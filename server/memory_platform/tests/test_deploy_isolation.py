@@ -60,6 +60,31 @@ class IsolationValidationTests(unittest.TestCase):
         self.assertEqual(base['services']['memory-postgres']['build']['target'], 'postgres-pgvector')
 
 
+    def test_isolated_portal_subnets_and_addresses_differ_from_the_installed_ones(self):
+        import ipaddress
+        import yaml
+
+        base = yaml.safe_load(COMPOSE.read_text(encoding='utf-8'))
+        override = yaml.load(deploy.isolation_override('kairos-rehearsal', 18790, 15173).replace('!override', ''), Loader=yaml.SafeLoader)
+        for name in ('portal-api', 'portal-edge'):
+            self.assertIn(name, override['networks'])
+        installed = [ipaddress.ip_network(base['networks'][link]['ipam']['config'][0]['subnet'].split(':-')[1][:-1])
+                     for link in ('portal-api', 'portal-edge')]
+        api, web = (override['services'][service] for service in ('memory-api', 'memory-web'))
+        edge, link = (override['networks'][name]['ipam']['config'][0] for name in ('portal-edge', 'portal-api'))
+        for new in (edge, link):
+            subnet = ipaddress.ip_network(new['subnet'])
+            self.assertFalse(any(subnet.overlaps(old) for old in installed))
+            self.assertIn(ipaddress.ip_address(new['gateway']), subnet)
+        self.assertFalse(ipaddress.ip_network(edge['subnet']).overlaps(ipaddress.ip_network(link['subnet'])))
+        nginx, upstream = (service['networks']['portal-api']['ipv4_address'] for service in (web, api))
+        self.assertEqual(web['extra_hosts']['memory-api'], upstream)
+        self.assertEqual(api['environment']['MEMORY_TRUSTED_PROXIES'], f"{nginx}/32,{edge['gateway']}/32")
+        self.assertEqual(len({nginx, upstream, link['gateway']}), 3)
+        for address in (nginx, upstream):
+            self.assertIn(ipaddress.ip_address(address), ipaddress.ip_network(link['subnet']))
+
+
 class IsolatedDeploymentTests(unittest.TestCase):
     def secrets(self, root):
         (root / 'docker-compose.yml').write_text(COMPOSE.read_text(encoding='utf-8'), encoding='utf-8')

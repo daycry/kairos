@@ -434,8 +434,8 @@ class McpServiceTests(unittest.TestCase):
         self.assertEqual(override['networks']['mcp']['name'], 'kairos-rehearsal_mcp')
 
     def test_the_new_network_of_an_upgrade_is_created_by_the_start_not_a_missing_infrastructure_error(self):
-        # An installation that predates kairos-mcp has no `knowledge-graphs_mcp` network: `up` creates it; any other missing network still stops.
-        self.assertEqual(deploy.NEW_NETWORKS, ('mcp',))
+        # The start creates these networks on upgrade; a missing pre-existing network still stops deployment.
+        self.assertEqual(deploy.NEW_NETWORKS, ('mcp', 'portal-api', 'portal-edge'))
 
     def test_the_diagnosis_knows_the_service_and_its_network(self):
         source = (self.root / 'scripts' / 'diagnose-deployment.py').read_text(encoding='utf-8')

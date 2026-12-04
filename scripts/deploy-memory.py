@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import errno
 import hashlib
 import http.cookiejar
+from ipaddress import IPv4Network
 import json
 import os
 import re
@@ -55,7 +56,8 @@ ISOLATED_PRIVATE_FILES = ('memory-platform.env', 'compose.override.yml', 'deploy
 VOLUMES = (DEFAULT_PROJECT + '_memory-postgres-data', DEFAULT_PROJECT + '_memory-backups')
 SERVICES = ('memory-api', 'memory-worker', 'memory-mcp', 'memory-web')
 OPERATOR_SERVICES = (('memory-probe', 'probe', 'probe_recreated'), ('memory-backup', 'backup', 'backup_recreated'))  # (service, profile, report key): opt-in services of the `operator` image
-NEW_NETWORKS = ('mcp',)  # networks that an installation made before this release does not have yet: the start creates them, a missing one is not an error
+REHEARSAL_PORTAL_SUBNET = '10.245.238.0/28'
+NEW_NETWORKS = ('mcp', 'portal-api', 'portal-edge')  # networks that an installation made before this release does not have yet: the start creates them, a missing one is not an error
 BACKFILL_TIMEOUT_SECONDS = 1800  # queues jobs in short transactions; the worker does the embedding after `start`
 BACKFILL_REPORT_KEYS = ('status', 'reason', 'enqueued', 'derived', 'failed', 'pending', 'remaining', 'batches', 'embedding_filled', 'stale_marked')  # counts only, never anything else
 STUB_SERVICE, STUB_PORT, STUB_DIMENSIONS = 'embed-stub', 11434, 768  # the simulated embedding provider of an isolated rehearsal (T-71, T-72); 768 = nomic-embed-text, the vector index
@@ -525,8 +527,17 @@ def embed_stub_services(project):
 """
 
 
-def isolation_override(project, api_port, web_port, embed_stub=False):
-    """Compose override that moves one deployment away from every installed name and port."""
+def isolation_override(project, api_port, web_port, embed_stub=False, portal_subnet=REHEARSAL_PORTAL_SUBNET):
+    """Compose override that moves a rehearsal away from the installed networks, names and ports."""
+    try:
+        portal = IPv4Network(portal_subnet)
+        if portal.prefixlen != 28:
+            raise ValueError('expected /28')
+    except ValueError:
+        raise DeploymentError('MEMORY_REHEARSAL_PORTAL_SUBNET must be an aligned IPv4 /28') from None
+    link, edge = portal.subnets(prefixlen_diff=1)
+    link_gateway, web_ip, api_ip = link[1], link[2], link[3]
+    edge_gateway = edge[1]
     image = lambda name: isolated_image(project, name)
     stub = embed_stub_services(project) if embed_stub else ''
     return f"""# Generated for the isolated project {project}; it replaces every fixed name of docker-compose.yml.
@@ -538,11 +549,18 @@ services:
   memory-api:
     image: {image('api')}
     ports: !override ['127.0.0.1:{api_port}:8790']
+    networks:
+      portal-api: {{ipv4_address: {api_ip}}}
+    environment:
+      MEMORY_TRUSTED_PROXIES: '{web_ip}/32,{edge_gateway}/32'
   memory-worker: {{image: {image('worker')}}}
   memory-mcp: {{image: {image('mcp')}}}
   memory-web:
     image: {image('web')}
     ports: !override ['127.0.0.1:{web_port}:8080']
+    networks:
+      portal-api: {{ipv4_address: {web_ip}}}
+    extra_hosts: !override {{memory-api: {api_ip}}}
   memory-admin: {{image: {image('operator')}}}
   memory-backup: {{image: {image('operator')}}}
   memory-probe: {{image: {image('operator')}}}
@@ -550,6 +568,12 @@ services:
   inference: {{name: {project}_inference}}
   webui: {{name: {project}_webui}}
   mcp: {{name: {project}_mcp}}
+  portal-api:
+    ipam:
+      config: !override [{{subnet: {link}, gateway: {link_gateway}}}]
+  portal-edge:
+    ipam:
+      config: !override [{{subnet: {edge}, gateway: {edge_gateway}}}]
 volumes:
   memory-postgres-data: {{name: {project}_memory-postgres-data}}
   memory-backups: {{name: {project}_memory-backups}}
@@ -1168,7 +1192,8 @@ class Deployment:
             self.private.mkdir(parents=True, exist_ok=True)
             check_isolation_names(self.project, (self.root / 'docker-compose.yml').read_text(encoding='utf-8'))
             override = safe_path(self.private / 'compose.override.yml')
-            override.write_text(isolation_override(self.project, self.api_port, self.web_port, self.embed_stub), encoding='utf-8')
+            subnet = config.get('MEMORY_REHEARSAL_PORTAL_SUBNET', REHEARSAL_PORTAL_SUBNET)
+            override.write_text(isolation_override(self.project, self.api_port, self.web_port, self.embed_stub, subnet), encoding='utf-8')
             self.compose.extend(['-f', str(override)])
         self.compose.extend(['--profile', 'memory', '--profile', 'memory-admin'])
         self.run(self.compose + ['config', '--quiet'])
