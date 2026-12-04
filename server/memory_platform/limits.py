@@ -17,6 +17,7 @@ from .config import (
     DEFAULT_LOGIN_IPV6_PREFIX,
     DEFAULT_LOGIN_MAX_FAILURES as DEFAULT_MAX_FAILURES,
     DEFAULT_LOGIN_WINDOW as DEFAULT_WINDOW,
+    LOGIN_USERNAME_MAX_LENGTH,
     check_login_failures,
     check_login_ipv6_prefix,
 )
@@ -58,6 +59,8 @@ def ip_bucket(client_ip):
         return client_ip
     if address.ipv4_mapped is not None:
         return str(address.ipv4_mapped)
+    if address.sixtofour is not None:
+        return str(address.sixtofour)
     return str(IPv6Network((int(address), LOGIN.ipv6_prefix), strict=False))
 
 
@@ -68,14 +71,9 @@ _WAIT = f"ceil(extract(epoch FROM happened_at + {_WINDOW} - statement_timestamp(
 # The composite index can seek to the IP and time range. A time-only index scan still stays within the window.
 IP_WAIT = (f"SELECT {_WAIT} AS wait FROM memory.login_attempts WHERE client_ip=%(ip)s "
            f"AND happened_at > {_CUTOFF} ORDER BY happened_at DESC OFFSET %(skip)s LIMIT 1")
-# Audit events have no time index. Bound the scan by the primary key as for successful password changes (DC-5).
-# The timestamps follow the insertion order of the ids, subject to the same clock/order caveat at the boundary.
-USER_WAIT = (
-    f"SELECT {_WAIT} AS wait FROM memory.audit_events WHERE id > COALESCE(("
-    f"SELECT id FROM memory.audit_events WHERE happened_at <= {_CUTOFF} ORDER BY id DESC LIMIT 1), 0) "
-    f"AND actor_id=%(user)s AND action='password.change_failed' AND happened_at > {_CUTOFF} "
-    "ORDER BY happened_at DESC OFFSET %(skip)s LIMIT 1"
-)
+# Password changes and anonymous logins share the IP index, but have different user keys.
+USER_WAIT = (f"SELECT {_WAIT} AS wait FROM memory.login_attempts WHERE username=%(user)s "
+             f"AND happened_at > {_CUTOFF} ORDER BY happened_at DESC OFFSET %(skip)s LIMIT 1")
 # The time index bounds the scan; the username filter is applied only within the window. Used for telemetry.
 USER_FAILURES = f"SELECT count(*) AS n FROM memory.login_attempts WHERE username=%(user)s AND happened_at > {_CUTOFF}"
 
@@ -92,9 +90,14 @@ def check_ip(c, client_ip):
         raise too_many('rate_limited', wait)
 
 
+def password_change_key(user_id):
+    """The key is longer than any login username, including failures saved by older releases."""
+    return 'password-change:'.ljust(LOGIN_USERNAME_MAX_LENGTH, ':') + ':' + user_id
+
+
 def check_user_or_ip(c, user_id, client_ip):
     """429 `rate_limited` when the user has too many failed password changes or the IP has too many failures. Use the longer wait."""
-    waits = [w for w in (_wait(c, USER_WAIT, user=user_id), _wait(c, IP_WAIT, ip=client_ip)) if w is not None]
+    waits = [w for w in (_wait(c, USER_WAIT, user=password_change_key(user_id)), _wait(c, IP_WAIT, ip=client_ip)) if w is not None]
     if waits:
         raise too_many('rate_limited', max(waits))
 

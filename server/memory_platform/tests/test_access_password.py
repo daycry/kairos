@@ -3,6 +3,7 @@
 The oracle of A-01: with two sessions open, changing the password from one closes the other on its next request, keeps the first, keeps the keys, and leaves an audit event.
 """
 import json
+from contextlib import contextmanager
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -50,6 +51,7 @@ class PasswordRouteTests(pw.Fixture):
         self.assertEqual(second.get('/v1/auth/me').status_code, 200)
         done = self.change(first, first_headers)
         self.assertEqual(done.status_code, 200, done.text)
+        self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts'), 0)
         self.assertEqual(second.get('/v1/auth/me').status_code, 401, 'the other session is closed on its next request')
         self.assertEqual(first.get('/v1/auth/me').status_code, 200, 'the session that changed it stays')
         with self.assertRaises(MemoryError) as old:
@@ -75,7 +77,10 @@ class PasswordRouteTests(pw.Fixture):
         before = self.count('SELECT count(*) FROM memory.login_attempts')
         refused = self.change(client, headers, current='not-the-password-999')
         self.assertEqual((refused.status_code, refused.json()['error']['code']), (403, 'invalid_current_password'))
-        self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts WHERE username=%s AND client_ip=%s', 'ana', 'testclient'), 1, 'the wrong current password (the correct login of the fixture is not a failure, T-26)')
+        actor = self.auth.authenticate_session(client.cookies.get('memory_session'))
+        key = limits.password_change_key(actor['id'])
+        self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts WHERE username=%s AND client_ip=%s', key, 'testclient'), 1)
+        self.assertEqual(self.count("SELECT resource_id FROM memory.audit_events WHERE action='password.change_failed'"), actor['id'])
         self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts'), before + 1)
         self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='password.changed'"), 0)
         self.assertEqual(self.auth.login('ana', pw.PASSWORD, '192.0.2.71')['actor']['username'], 'ana', 'the old password still works')
@@ -266,6 +271,17 @@ class PasswordRouteTests(pw.Fixture):
             self.assertEqual(self.change(client, headers, current='wrong').status_code, 403)
         self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE client_ip=%s", bucket), 1)
 
+    def test_ipv6_login_failures_block_password_change_before_the_gate(self):
+        session, headers = self.session()
+        with TestClient(self.app, client=('2001:db8:0:1::1', 50000)) as anonymous:
+            for _ in range(10):
+                failed = anonymous.post('/v1/auth/login', json={'username': 'ana', 'password': 'wrong'}, headers={'Origin': ORIGIN})
+                self.assertEqual(failed.status_code, 401, failed.text)
+        with TestClient(self.app, client=('2001:db8:0:1::2', 50000), cookies=session.cookies) as client:
+            with patch.object(passwords, 'GATE', self.busy_gate()), pw.Derivations() as spy:
+                blocked = self.change(client, headers)
+        self.assertEqual((blocked.status_code, blocked.json()['error']['code'], spy.calls), (429, 'rate_limited', []))
+
     def test_only_the_users_failed_password_changes_from_other_ips_block_her(self):
         session, headers = self.session()
         for suffix in range(1, 11):
@@ -275,18 +291,77 @@ class PasswordRouteTests(pw.Fixture):
         self.assertEqual(blocked.status_code, 429)
         self.assertEqual(blocked.json()['error']['code'], 'rate_limited')
         self.assertGreaterEqual(int(blocked.headers['Retry-After']), 1)
-        self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE username='ana'"), 10)
+        ana = self.auth.authenticate_session(session.cookies.get('memory_session'))
+        self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE username=%s", limits.password_change_key(ana['id'])), 10)
+        self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE username='ana'"), 0)
+        self.assertEqual(self.auth.login('ana', pw.PASSWORD, '192.0.2.90')['actor']['id'], ana['id'])
         other, other_headers = self.session('root-user', 'root-password-123')
         self.assertEqual(self.change(other, other_headers, current='root-password-123').status_code, 200)
 
-    def test_the_change_failure_count_uses_the_audit_primary_key_to_bound_old_history(self):
+    def test_the_change_failure_count_uses_the_time_index_instead_of_audit(self):
         with self.psycopg.connect(self.dsn) as c:
-            c.execute("INSERT INTO memory.audit_events(actor_id,action,happened_at) SELECT 'ana','password.change_failed',now()-interval '2 days' FROM generate_series(1,20000)")
-            c.execute("INSERT INTO memory.audit_events(actor_id,action) VALUES ('ana','password.change_failed')")
-            c.execute('ANALYZE memory.audit_events')
-            plan = '\n'.join(row[0] for row in c.execute('EXPLAIN ' + limits.USER_WAIT, {'user': 'ana', 'window': 900, 'skip': 9}).fetchall())
-        self.assertIn('audit_events_pkey', plan)
-        self.assertRegex(plan, r'Index Cond: [^\n]*id >')
+            c.execute("INSERT INTO memory.login_attempts(username,client_ip,happened_at) SELECT 'old','testclient',now()-interval '2 days' FROM generate_series(1,20000)")
+            c.execute("INSERT INTO memory.login_attempts(username,client_ip) VALUES ('ana','testclient')")
+            c.execute('ANALYZE memory.login_attempts')
+            plan = '\n'.join(row[0] for row in c.execute('EXPLAIN ' + limits.USER_WAIT, {'user': 'ana', 'window': 86400, 'skip': 9}).fetchall())
+        self.assertNotIn('audit_events', plan)
+        self.assertIn('login_attempt_time', plan)
+        self.assertRegex(plan, r'Index Cond: [^\n]*happened_at >')
+
+    def test_changes_reserve_before_verifying_under_the_user_and_ip_limits(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier, Condition
+
+        session, _ = self.session()
+        other, _ = self.session('root-user', 'root-password-123')
+        actors = [self.auth.authenticate_session(client.cookies.get('memory_session')) for client in (session, other)]
+        attempts = 4
+        for same_user in (True, False):
+            with self.subTest(limit='user' if same_user else 'ip'):
+                limits.configure_login(2, 60)
+                with self.psycopg.connect(self.dsn) as c:
+                    c.execute('TRUNCATE memory.login_attempts')
+                    c.execute("DELETE FROM memory.audit_events WHERE action='password.change_failed'")
+                start, condition = Barrier(attempts), Condition()
+                decided = []
+
+                def verify(*args):
+                    with condition:
+                        decided.append('derived')
+                        condition.notify_all()
+                        self.assertTrue(condition.wait_for(lambda: len(decided) == attempts, timeout=15))
+                    return False
+
+                def change(i):
+                    actor = actors[0] if same_user else actors[i % len(actors)]
+                    ip = f'192.0.2.{i + 1}' if same_user else f'2001:db8:0:1::{i + 1}'
+                    start.wait(15)
+                    try:
+                        self.store.change_password(actor, 'wrong', NEW, client_ip=ip)
+                    except MemoryError as exc:
+                        if exc.code == 'rate_limited':
+                            with condition:
+                                decided.append('blocked')
+                                condition.notify_all()
+                        return exc.code
+
+                with patch.object(passwords, 'verify_password', verify), ThreadPoolExecutor(max_workers=attempts) as pool:
+                    outcomes = list(pool.map(change, range(attempts)))
+                self.assertCountEqual(decided, ['derived'] * 2 + ['blocked'] * 2)
+                self.assertCountEqual(outcomes, ['invalid_current_password'] * 2 + ['rate_limited'] * 2)
+                self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts'), 2)
+                self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='password.change_failed'"), 2)
+
+    def test_an_internal_password_change_error_removes_the_reservation(self):
+        client, headers = self.session()
+
+        def verify(*args):
+            self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts'), 1)
+            raise RuntimeError('fixture failure')
+
+        with patch.object(passwords, 'verify_password', verify), self.assertRaisesRegex(RuntimeError, 'fixture failure'):
+            self.change(client, headers)
+        self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts'), 0)
 
     def test_the_failure_of_the_current_password_is_recorded_under_the_advisory_locks_of_the_login(self):
         client, headers = self.session()
@@ -300,23 +375,24 @@ class PasswordRouteTests(pw.Fixture):
             self.assertEqual(self.change(client, headers, current='not-the-password-999').status_code, 403)
         insert = next(i for i, (query, _) in enumerate(seen) if query.startswith('INSERT INTO memory.login_attempts'))
         locks = [params for query, params in seen[:insert] if 'pg_advisory_xact_lock' in query]
-        self.assertEqual(locks[-2:], [('login-ip:testclient',), ('login-user:ana',)], 'the two locks of Auth.login, in its order, right before the recount and the insert')
+        actor = self.auth.authenticate_session(client.cookies.get('memory_session'))
+        key = limits.password_change_key(actor['id'])
+        self.assertEqual(locks[-2:], [('login-ip:testclient',), ('login-user:' + key,)], 'the shared IP lock and the password-change user lock precede the reservation')
 
-    def test_a_failure_recorded_meanwhile_by_other_requests_is_recounted_under_the_lock(self):
-        """Ten failures of the IP may arrive while this request derives: under the lock the recount sees them and the eleventh is not written (429, like the login)."""
+    def test_a_failure_recorded_after_the_initial_check_is_recounted_before_derivation(self):
         client, headers = self.session()
-        real = passwords.verify_password
 
-        def failures_arrive(password, encoded):
-            result = real(password, encoded)
-            with self.psycopg.connect(self.dsn) as c:  # ten failures of the IP (the correct login of the fixture is not one, T-26)
-                for _ in range(10):
-                    c.execute("INSERT INTO memory.login_attempts(username,client_ip) VALUES('someone','testclient')")
-            return result
-        with patch('memory_platform.store_access.passwords.verify_password', failures_arrive):
+        class Gate:
+            @contextmanager
+            def hold(gate, bucket):
+                with self.psycopg.connect(self.dsn) as c:
+                    c.execute("INSERT INTO memory.login_attempts(username,client_ip) SELECT 'someone',%s FROM generate_series(1,10)", (bucket,))
+                yield
+
+        with patch.object(passwords, 'GATE', Gate()), pw.Derivations() as spy:
             refused = self.change(client, headers, current='not-the-password-999')
-        self.assertEqual((refused.status_code, refused.json()['error']['code']), (429, 'rate_limited'))
-        self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE client_ip='testclient'"), 10, 'the eleventh was not written')
+        self.assertEqual((refused.status_code, refused.json()['error']['code'], spy.calls), (429, 'rate_limited', []))
+        self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE client_ip='testclient'"), 10)
 
     def test_an_old_hash_costs_the_cheap_check_and_one_target_derivation_not_two(self):
         """Gap 6: `change_password` no longer derives the rehash of the current password (the login's) when the stored hash is an old one."""

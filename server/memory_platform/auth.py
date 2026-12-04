@@ -5,6 +5,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 
+from .config import LOGIN_USERNAME_MAX_LENGTH
 from .errors import Forbidden, MemoryError, NotFound, Unauthorized
 from .auth_scope import invalidate_auth, savepoint
 from . import limits, observability, passwords
@@ -36,6 +37,16 @@ def lock_attempts(c, username, client_ip):
     (so two requests never wait for each other in a circle) and for the length of the transaction."""
     for lock in sorted(('login-user:'+username, 'login-ip:'+client_ip)):
         c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (lock,))
+
+
+def cleanup_attempt(store, attempt):
+    """Undo an attempt after an internal error when a connection is available."""
+    if attempt is not None:
+        try:
+            with connection_wait(0.05), store.transaction() as c:
+                c.execute('DELETE FROM memory.login_attempts WHERE id=%s', (attempt,))
+        except Exception as exc:
+            observability.log_failure('login_attempt_cleanup_failed', exc, 'warning')
 
 
 def token_hash(token):
@@ -100,6 +111,8 @@ class Auth:
         5) a right password removes ITS row in the transaction that opens the session (a success neither counts nor clears the failures of its IP); an authentication refusal after 3 keeps it as a failure
         and publishes `login_user_failures` (the count of the name in the window and, for a user that exists, its id; never the name typed nor the password: it blocks nothing). For internal errors, undo the reservation in a separate transaction when the database is reachable."""
         bucket = limits.ip_bucket(client_ip)
+        # HTTP already enforces this length. Keep direct callers out of the reserved password-change namespace too.
+        login_name = username[:LOGIN_USERNAME_MAX_LENGTH]
         with self.store.transaction() as c:
             limits.check_ip(c, bucket)
         with passwords.GATE.hold(bucket):
@@ -109,8 +122,8 @@ class Auth:
                 with self.store.transaction() as c:
                     lock_attempts(c, username, bucket)
                     limits.check_ip(c, bucket)
-                    attempt = c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s) RETURNING id', (username, bucket)).fetchone()['id']
-                    failures = limits.user_failures(c, username)  # read on every attempt, a user that exists or not: the same statements whatever the name
+                    attempt = c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s) RETURNING id', (login_name, bucket)).fetchone()['id']
+                    failures = limits.user_failures(c, login_name)  # read on every attempt, a user that exists or not: the same statements whatever the name
                     row = c.execute('SELECT * FROM memory.actors WHERE username=%s AND NOT disabled', (username,)).fetchone()
                 user_id = row['id'] if row else None
                 # One derivation at the target cost for every attempt: unknown or disabled user (the dummy hash), wrong password and right password alike (passwords.py).
@@ -157,12 +170,7 @@ class Auth:
                 observability.log_event('login_user_failures', 'warning', user_id=user_id, count=failures)
                 raise
             except Exception:
-                if attempt is not None:
-                    try:
-                        with connection_wait(0.05), self.store.transaction() as c:
-                            c.execute('DELETE FROM memory.login_attempts WHERE id=%s', (attempt,))
-                    except Exception as exc:
-                        observability.log_failure('login_attempt_cleanup_failed', exc, 'warning')
+                cleanup_attempt(self.store, attempt)
                 raise
 
     def logout(self, token):

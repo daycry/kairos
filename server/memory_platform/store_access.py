@@ -12,7 +12,7 @@ import secrets
 from contextlib import nullcontext
 
 from . import limits, passwords
-from .auth import KEY_EXPIRY_MAX, lock_attempts, token_hash
+from .auth import KEY_EXPIRY_MAX, cleanup_attempt, lock_attempts, token_hash
 from .auth_scope import invalidate_auth
 from .errors import Conflict, Forbidden, MemoryError, NotFound
 from .store_common import as_dict, canonical, new_id
@@ -67,13 +67,10 @@ class AccessMixin:
     def change_password(self, actor, current, new, client_ip='', slot=None):
         """`POST /v1/auth/password`: with the right current password, replace the hash, close every OTHER session of the user and keep this one and the keys.
 
-        Only a session may do it (a key is a different credential and gets 403). The order is DC-5's: first the checks that need no derivation and take no slot (the credential is alive, the new
-        password has a valid length, the IP or the user is not blocked by failures: 429 `rate_limited`, the user has not made too many changes: 429 `too_many_attempts`, both from `limits.too_many`
-        with `Retry-After`), then the slot of the
-        gate (`slot`, a callable that returns a context manager: the route gives `passwords.GATE.hold(ip)`; none in the tests and `admin`), then the derivations: the verification of the current password
-        at the cost of ITS hash (a hash of an earlier release costs the cheap check, not a second derivation at the target cost) and the hash of the new one, outside any transaction.
-        A wrong current password adds a failure to the IP bucket and an audit event to the user bucket, committed together under the advisory locks of the login, and is
-        refused with 403. The last transaction locks the row of the user, checks the session again, recounts the changes and replaces the hash only if it is still the one that was verified."""
+        Check the live session, new password and limits before taking a gate slot. Under the user and IP advisory locks, check the failure limits again and reserve
+        one attempt before deriving, outside any transaction. A wrong password keeps the reservation and is audited. An internal error removes the reservation when
+        the database is reachable. A success removes it in the transaction that replaces the hash and closes the other sessions.
+        """
         bucket = limits.ip_bucket(client_ip)
         with self.transaction() as c:
             self._active(c, actor)  # the credential is alive: a revoked one is 401 before anything else is said about the request
@@ -83,30 +80,41 @@ class AccessMixin:
             limits.check_user_or_ip(c, actor['id'], bucket)
             password_changes_left(c, actor)
             stored = c.execute('SELECT password_hash FROM memory.actors WHERE id=%s', (actor['id'],)).fetchone()['password_hash']
-        with (slot or nullcontext)():
-            right = passwords.verify_password(current, stored)
-            fresh = passwords.hash_password(new) if right else None
-        if not right:
-            with self.transaction() as c:  # committed on its own, before the refusal is raised
-                lock_attempts(c, actor['username'], bucket)
-                limits.check_user_or_ip(c, actor['id'], bucket)  # other failures arrived while this request derived: not one more is written
-                c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (actor['username'], bucket))
-                self._audit(c, actor, 'password.change_failed', resource_id=actor['id'])
-            raise MemoryError('invalid_current_password', 'The current password is not correct', 403)
-        with self.transaction() as c:
-            # The row of the user is locked first (`admin set-password`, the login that replaces an old hash and another change take it too): the count of changes is exact for two requests at once, and
-            # `WHERE password_hash=<the one verified>` keeps a password changed meanwhile from being overwritten. The session is checked AFTER the lock, with the cache emptied (fix1 of the review of
-            # phase 3, gap 2): a disabling, `users/{id}/sessions/revoke` or `revoke-others` that closed it while this derived holds that row until it commits, and then this request is 401, with
-            # nothing changed and no event. Only the other LIVE sessions are closed (gap 5): an expired one is already dead.
-            c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR NO KEY UPDATE', (actor['id'],))
-            invalidate_auth(c)
-            self._active(c, actor)
-            password_changes_left(c, actor)
-            if not c.execute('UPDATE memory.actors SET password_hash=%s WHERE id=%s AND password_hash=%s', (fresh, actor['id'], stored)).rowcount:
-                raise Conflict('The password changed while this request was running')
-            c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND id<>%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (actor['id'], actor['session_id']))
-            self._access_changed(c, actor, 'password.changed', resource_id=actor['id'])
-        return {'changed': True}
+        key = limits.password_change_key(actor['id'])
+        attempt = None
+        try:
+            with (slot or nullcontext)():
+                with self.transaction() as c:
+                    lock_attempts(c, key, bucket)
+                    limits.check_user_or_ip(c, actor['id'], bucket)
+                    attempt = c.execute(
+                        'INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s) RETURNING id', (key, bucket),
+                    ).fetchone()['id']
+                right = passwords.verify_password(current, stored)
+                fresh = passwords.hash_password(new) if right else None
+            if not right:
+                with self.transaction() as c:
+                    self._audit(c, actor, 'password.change_failed', resource_id=actor['id'])
+            else:
+                with self.transaction() as c:
+                    # The row of the user is locked first (`admin set-password`, the login that replaces an old hash and another change take it too): the count of changes is exact for two requests at once, and
+                    # `WHERE password_hash=<the one verified>` keeps a password changed meanwhile from being overwritten. The session is checked AFTER the lock, with the cache emptied (fix1 of the review of
+                    # phase 3, gap 2): a disabling, `users/{id}/sessions/revoke` or `revoke-others` that closed it while this derived holds that row until it commits, and then this request is 401, with
+                    # nothing changed and no event. Only the other LIVE sessions are closed (gap 5): an expired one is already dead.
+                    c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR NO KEY UPDATE', (actor['id'],))
+                    invalidate_auth(c)
+                    self._active(c, actor)
+                    password_changes_left(c, actor)
+                    if not c.execute('UPDATE memory.actors SET password_hash=%s WHERE id=%s AND password_hash=%s', (fresh, actor['id'], stored)).rowcount:
+                        raise Conflict('The password changed while this request was running')
+                    c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND id<>%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (actor['id'], actor['session_id']))
+                    c.execute('DELETE FROM memory.login_attempts WHERE id=%s', (attempt,))
+                    self._access_changed(c, actor, 'password.changed', resource_id=actor['id'])
+                return {'changed': True}
+        except Exception:
+            cleanup_attempt(self, attempt)
+            raise
+        raise MemoryError('invalid_current_password', 'The current password is not correct', 403)
 
     def set_password(self, username, new, revoke_keys=False):
         """`admin set-password`: the recovery of an account by the operator (no actor, no current password). The user's hash is replaced and EVERY session of the user is closed, the

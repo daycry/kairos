@@ -208,6 +208,7 @@ def trusted_proxies(raw):
     return tuple(networks)
 
 
+LOGIN_USERNAME_MAX_LENGTH = 128
 DEFAULT_LOGIN_IPV6_PREFIX = 64
 LOGIN_IPV6_PREFIX_ERROR = 'MEMORY_LOGIN_IPV6_PREFIX must be a whole number between 32 and 128'
 

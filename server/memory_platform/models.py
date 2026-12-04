@@ -2,6 +2,7 @@
 from typing import Any, Annotated, Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, AwareDatetime
+from .config import LOGIN_USERNAME_MAX_LENGTH
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -32,7 +33,7 @@ class Policy(Model):
     temporal_projection: bool
 
 class Login(Model):
-    username: Annotated[str, Field(max_length=128)]
+    username: Annotated[str, Field(max_length=LOGIN_USERNAME_MAX_LENGTH)]
     password: Annotated[str, Field(max_length=1024)]
 
 class CapturePolicy(Model):
@@ -95,7 +96,7 @@ class KeyInput(Model):
     expires_at: AwareDatetime | None = None
 
 class UserInput(Model):
-    username: Annotated[str, Field(max_length=128)]
+    username: Annotated[str, Field(max_length=LOGIN_USERNAME_MAX_LENGTH)]
     password: Annotated[str, Field(max_length=1024)]
     project_ids: Annotated[list[Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]], Field(max_length=100)]
     scopes: Annotated[list[Literal['read', 'write', 'admin', 'publish', 'validate']], Field(max_length=5)]
