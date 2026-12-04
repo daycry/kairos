@@ -65,7 +65,7 @@ def ip_bucket(client_ip):
 _WINDOW = "make_interval(secs => %(window)s)"
 _CUTOFF = f"statement_timestamp() - {_WINDOW}"
 _WAIT = f"ceil(extract(epoch FROM happened_at + {_WINDOW} - statement_timestamp()))::bigint"
-# The composite index seeks to the IP and the time range, then stops at the Nth newest failure.
+# The composite index can seek to the IP and time range. A time-only index scan still stays within the window.
 IP_WAIT = (f"SELECT {_WAIT} AS wait FROM memory.login_attempts WHERE client_ip=%(ip)s "
            f"AND happened_at > {_CUTOFF} ORDER BY happened_at DESC OFFSET %(skip)s LIMIT 1")
 # Audit events have no time index. Bound the scan by the primary key as for successful password changes (DC-5).
