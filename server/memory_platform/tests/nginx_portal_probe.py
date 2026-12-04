@@ -8,8 +8,8 @@ the host. Containers are `--rm` and named with a prefix (`KAIROS_PORTAL_PROBE_PR
 
 Since T-28 (CA-13, CA-14) the stubs also echo the `X-Forwarded-For` they receive: every route of nginx to the API sends it (the address of the client
 appended by `$proxy_add_x_forwarded_for`); `/mcp` does not need it. A second part, `login`, puts the REAL API (`KAIROS_PORTAL_PROBE_API_IMAGE`, the test image with
-its PostgreSQL, the code of this checkout mounted read-only) behind the real nginx: the API trusts only the internal network that it shares with nginx
-(`MEMORY_TRUSTED_PROXIES` = its subnet) and two client containers on another network log in through nginx. Client A fails ten times, client B enters (200)
+its PostgreSQL, the code of this checkout mounted read-only) behind the real nginx. The API trusts only the address of nginx on the back network
+and two client containers on another network log in through nginx. Client A fails ten times, client B enters (200)
 and its session keeps B's address, not the one of nginx; the eleventh attempt of A gets 429 with `Retry-After`, also when A writes another address in the header.
 `python -m memory_platform.tests.nginx_portal_probe [routes] [login]` (both by default).
 
@@ -164,8 +164,12 @@ def login():
         try:
             docker('network', 'create', back)
             docker('network', 'create', front)
-            subnet = json.loads(docker('network', 'inspect', back).stdout)[0]['IPAM']['Config'][0]['Subnet']
-            docker('run', '-d', '--rm', '--name', api, '--network', back, '--network-alias', 'memory-api', '-e', 'TRUSTED=' + subnet, '--tmpfs', '/tmp',
+            # Allocate nginx's address first. Wait to start nginx itself until its upstream resolves and is healthy.
+            docker('run', '-d', '--rm', '--name', web, '--network', back, '-v', f'{ROOT / "web" / "nginx.conf"}:/etc/nginx/nginx.conf:ro', '--tmpfs', '/tmp',
+                   '--entrypoint', '/bin/sh', pinned_image(), '-c',
+                   'until curl -fs -o /dev/null http://memory-api:8790/health/ready; do sleep 0.3; done; exec nginx -g "daemon off;"')
+            nginx_ip = json.loads(docker('inspect', web).stdout)[0]['NetworkSettings']['Networks'][back]['IPAddress']
+            docker('run', '-d', '--rm', '--name', api, '--network', back, '--network-alias', 'memory-api', '-e', 'TRUSTED=' + nginx_ip, '--tmpfs', '/tmp',
                    '-v', f'{ROOT / "server"}:/src:ro', '-v', f'{ROOT / "docs" / "contracts"}:/docs/contracts:ro', '-v', f'{script}:/probe_api.py:ro', '--entrypoint', '/opt/memory-venv/bin/python', API_IMAGE, '/probe_api.py')
             docker('run', '-d', '--rm', '--name', mcp_stub, '--network', back, '--network-alias', 'memory-mcp', '-v', f'{stub}:/stub.py:ro', STUB_IMAGE, 'python3', '/stub.py', 'mcp', '8791')
             ready = False
@@ -178,7 +182,6 @@ def login():
             check('the API answers on the internal network', ready, '' if ready else docker('logs', '--tail', '20', api, check=False).stderr[-600:])
             if not ready:
                 return failures
-            docker('run', '-d', '--rm', '--name', web, '--network', back, '-v', f'{ROOT / "web" / "nginx.conf"}:/etc/nginx/nginx.conf:ro', '--tmpfs', '/tmp', pinned_image())
             docker('network', 'connect', front, web)
             for client in (client_a, client_b):
                 docker('run', '-d', '--rm', '--name', client, '--network', front, '--entrypoint', 'sleep', pinned_image(), '600')

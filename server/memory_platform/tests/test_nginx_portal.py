@@ -54,6 +54,8 @@ class PortalNginxTests(unittest.TestCase):
         probe = (Path(__file__).parent / 'nginx_portal_probe.py').read_text(encoding='utf-8')
         self.assertIn("seen['forwarded'] == '127.0.0.1' or not api", probe)
         self.assertIn("trusted_proxies=(os.environ['TRUSTED'],)", probe)
+        self.assertTrue("'TRUSTED=' + nginx_ip" in probe and "'TRUSTED=' + subnet" not in probe,
+                        'the login probe must trust the nginx host rather than the bridge subnet')
         self.assertIn('uvicorn.run(create_app(settings), **SERVER_OPTIONS)', probe)
         for check in ('B, from another IP, enters (200)', 'the session of B keeps the address of B, not the one of nginx', 'the eleventh of A is 429 with Retry-After',
                       'a header written by A does not dodge the block'):
