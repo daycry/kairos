@@ -11,14 +11,14 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from memory_platform import config, limits, passwords
-from memory_platform.app import client_address, create_app
+from memory_platform.app import _address, client_address, create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.tests import test_passwords as pw
 
 ORIGIN = 'http://127.0.0.1:5173'
 WRONG = 'not-the-password-999'
-TRUSTED = config.trusted_proxies('10.0.0.0/8, 172.16.0.0/12')
+TRUSTED = config.trusted_proxies('10.0.0.0/24, 172.18.0.0/24')
 
 
 def through(app, peer):
@@ -56,8 +56,19 @@ class AddressTests(unittest.TestCase):
         self.assertEqual(client_address('10.0.0.2', [], TRUSTED), '10.0.0.2')
         self.assertEqual(client_address('10.0.0.2', ['172.18.0.9, 10.0.0.3'], TRUSTED), '172.18.0.9')
 
+    def test_an_ipv6_zone_in_a_forwarded_address_falls_back_to_the_peer(self):
+        self.assertEqual(client_address('10.0.0.2', ['fe80::1%client-zone'], TRUSTED), '10.0.0.2')
+
+    def test_the_forwarded_walk_is_bounded_across_header_lines(self):
+        peer = '10.0.0.2'
+        trusted_hops = ','.join(['10.0.0.3'] * 8)
+        with patch('memory_platform.app._address', wraps=_address) as parse:
+            self.assertEqual(client_address(peer, ['203.0.113.5', trusted_hops, trusted_hops], TRUSTED), peer)
+            self.assertLessEqual(parse.call_count, 17)  # includes the peer
+        self.assertEqual(client_address(peer, ['10.0.0.3,' * 200 + '203.0.113.5', trusted_hops], TRUSTED), '203.0.113.5')
+
     def test_ipv6_and_mapped_ipv4(self):
-        trusted = config.trusted_proxies('10.0.0.0/8,fd00::/8')
+        trusted = config.trusted_proxies('10.0.0.0/24,fd00::/64')
         self.assertEqual(client_address('::ffff:10.0.0.2', ['2001:db8::5'], trusted), '2001:db8::5')
         self.assertEqual(client_address('fd00::2', ['::ffff:203.0.113.5'], trusted), '203.0.113.5')
 
@@ -65,20 +76,26 @@ class AddressTests(unittest.TestCase):
 class SettingsTests(unittest.TestCase):
     def test_the_list_and_its_refusals(self):
         self.assertEqual(config.trusted_proxies(''), ())
-        self.assertEqual([str(n) for n in config.trusted_proxies(' 10.0.0.0/8 , 172.18.0.5,fd00::/8 ')], ['10.0.0.0/8', '172.18.0.5/32', 'fd00::/8'])
-        for raw in ('nonsense', '10.0.0.1/8', '0.0.0.0/0', '::/0', '10.0.0.0/8,,', '10.0.0.0/33'):
+        self.assertEqual([str(n) for n in config.trusted_proxies(' 10.0.0.0/24 , 172.18.0.5,fd00::/64 ')], ['10.0.0.0/24', '172.18.0.5/32', 'fd00::/64'])
+        for raw in ('nonsense', '10.0.0.1/24', '0.0.0.0/0', '::/0', '10.0.0.0/24,,', '10.0.0.0/33'):
             with self.subTest(raw=raw), self.assertRaises(ValueError) as raised:
                 config.trusted_proxies(raw)
             self.assertIn('MEMORY_TRUSTED_PROXIES', str(raised.exception))
 
+    def test_broad_proxy_networks_stop_startup(self):
+        for raw in ('0.0.0.0/1,128.0.0.0/1', '10.0.0.0/23', 'fd00::/63'):
+            with self.subTest(raw=raw), patch.dict('os.environ', {'MEMORY_DSN': 'postgresql://unused', 'MEMORY_TRUSTED_PROXIES': raw}):
+                with self.assertRaisesRegex(ValueError, 'MEMORY_TRUSTED_PROXIES'):
+                    Settings.from_env()
+
     def test_an_invalid_list_stops_the_start(self):
-        with patch.dict('os.environ', {'MEMORY_DSN': 'postgresql://unused', 'MEMORY_TRUSTED_PROXIES': '10.0.0.0/8,example.org'}), self.assertRaises(ValueError) as raised:
+        with patch.dict('os.environ', {'MEMORY_DSN': 'postgresql://unused', 'MEMORY_TRUSTED_PROXIES': '10.0.0.0/24,example.org'}), self.assertRaises(ValueError) as raised:
             Settings.from_env()
         self.assertIn('MEMORY_TRUSTED_PROXIES', str(raised.exception))
         with self.assertRaises(ValueError):
             Settings('unused', trusted_proxies=('bad',))
-        with patch.dict('os.environ', {'MEMORY_DSN': 'postgresql://unused', 'MEMORY_TRUSTED_PROXIES': '172.16.0.0/12'}):
-            self.assertEqual(Settings.from_env().trusted_proxies, ('172.16.0.0/12',))
+        with patch.dict('os.environ', {'MEMORY_DSN': 'postgresql://unused', 'MEMORY_TRUSTED_PROXIES': '172.18.0.0/24'}):
+            self.assertEqual(Settings.from_env().trusted_proxies, ('172.18.0.0/24',))
         with patch.dict('os.environ', {'MEMORY_DSN': 'postgresql://unused'}):
             self.assertEqual(Settings.from_env().trusted_proxies, (), 'unset: no proxy is trusted, as before')
 
@@ -99,7 +116,7 @@ class HttpTests(pw.Fixture):
         self.addCleanup(limits.configure_login, limits.DEFAULT_MAX_FAILURES, limits.DEFAULT_WINDOW)
         self.auth = Auth(self.store, [ORIGIN])  # the CSRF of a session is checked against the origins of Auth
         with patch.object(passwords, 'GATE', passwords.GATE):
-            self.app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False, trusted_proxies=('10.0.0.0/8',)), store=self.store, auth=self.auth)
+            self.app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False, trusted_proxies=('10.0.0.0/24',)), store=self.store, auth=self.auth)
 
     def client(self, peer):
         client = TestClient(through(self.app, peer))

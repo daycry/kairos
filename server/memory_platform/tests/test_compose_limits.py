@@ -137,8 +137,10 @@ class LoggingAndHostsTests(unittest.TestCase):
         self.assertEqual(self.services['ollama']['extra_hosts'], ['host.docker.internal:host-gateway'])
         self.assertIn('host.docker.internal', self.services['ollama']['environment']['OLLAMA_UPSTREAM'], 'the default upstream is the one that name resolves')
 
-    def test_only_ollama_gets_extra_hosts(self):
-        self.assertEqual([n for n, s in self.services.items() if 'extra_hosts' in s], ['ollama'])
+    def test_only_ollama_maps_the_docker_host_gateway(self):
+        names = [name for name, service in self.services.items()
+                 if any(host.startswith('host.docker.internal') for host in service.get('extra_hosts', ()))]
+        self.assertEqual(names, ['ollama'])
 
     def test_the_documentation_explains_the_linux_case(self):
         text = OPERATIONS.read_text(encoding='utf-8')
@@ -289,15 +291,47 @@ class ProbeServiceTests(unittest.TestCase):
             self.assertIsNotNone(row, name)
             self.assertIn(f'`{default}`', row, name)
 
-    def test_t27_memory_api_trusts_the_private_ranges_of_docker_and_the_manual_says_it(self):
-        # CA-14 (R-07): the variable is defined for every service of the shared environment; its default parses and is the one of the manual
+    def test_only_the_web_proxy_on_its_dedicated_link_is_trusted(self):
+        from ipaddress import ip_address, ip_network
+        from memory_platform.app import client_address
         from memory_platform.config import trusted_proxies
-        shared = compose()['x-memory-environment']
-        self.assertEqual(shared['MEMORY_TRUSTED_PROXIES'], '${MEMORY_TRUSTED_PROXIES:-172.16.0.0/12,192.168.0.0/16}')
-        self.assertEqual([str(n) for n in trusted_proxies('172.16.0.0/12,192.168.0.0/16')], ['172.16.0.0/12', '192.168.0.0/16'])
-        self.assertIn('MEMORY_TRUSTED_PROXIES', self.services['memory-api']['environment'])
+
+        def default(value):
+            if value.startswith('${'):
+                return value.split(':-', 1)[1].removesuffix('}')
+            return value
+
+        api, web = (self.services[name] for name in ('memory-api', 'memory-web'))
+        trusted = trusted_proxies(default(api['environment']['MEMORY_TRUSTED_PROXIES']))
+        self.assertEqual(len(trusted), 1)
+        self.assertEqual(trusted[0].prefixlen, 32)
+        link = 'portal-api'
+        self.assertEqual([name for name, service in self.services.items() if link in service.get('networks', ())], ['memory-api', 'memory-web'])
+        network = compose()['networks'][link]
+        self.assertTrue(network['internal'])
+        addressing, = network['ipam']['config']
+        subnet = ip_network(default(addressing['subnet']))
+        gateway = default(addressing['gateway'])
+        web_link = web['networks'][link]['ipv4_address']
+        api_link = api['networks'][link]['ipv4_address']
+        self.assertEqual(api['environment']['MEMORY_TRUSTED_PROXIES'], web_link)
+        self.assertEqual(web['extra_hosts']['memory-api'], api_link)
+        nginx_ip, api_ip = default(web_link), default(api_link)
+        self.assertEqual(len({gateway, nginx_ip, api_ip}), 3)
+        for address in (gateway, nginx_ip, api_ip):
+            self.assertIn(ip_address(address), subnet)
+        caller = '198.51.100.7'
+        self.assertEqual(client_address(nginx_ip, [caller], trusted), caller)
+        self.assertEqual(client_address(nginx_ip, [caller + ',172.26.0.1'], trusted), '172.26.0.1')
+        for peer in (gateway, api_ip, '172.26.0.1', '172.26.0.4', '192.168.1.40', '127.0.0.1'):
+            self.assertEqual(client_address(peer, [caller], trusted), peer)
         text = CONFIGURATION.read_text(encoding='utf-8')
-        for name, default in (('MEMORY_TRUSTED_PROXIES', '172.16.0.0/12,192.168.0.0/16'), ('MEMORY_LOGIN_MAX_FAILURES', '10'), ('MEMORY_LOGIN_WINDOW', '900')):
+        for name, default in (('MEMORY_TRUSTED_PROXIES', nginx_ip + '/32'), ('MEMORY_LOGIN_MAX_FAILURES', '10'), ('MEMORY_LOGIN_WINDOW', '900')):
             row = next((line for line in text.splitlines() if line.startswith(f'| `{name}`')), None)
             self.assertIsNotNone(row, name)
             self.assertIn(f'`{default}`', row, name)
+
+    def test_the_manual_explains_shared_login_buckets(self):
+        text = OPERATIONS.read_text(encoding='utf-8')
+        self.assertTrue(all(term in text for term in ('NAT, CGNAT', '/64 IPv6', 'se bloquea entera')),
+                        'document the full shared bucket block')

@@ -185,14 +185,13 @@ def check_login_failures(max_failures, window):
     return max_failures, window
 
 
-TRUSTED_PROXIES_ERROR = ('MEMORY_TRUSTED_PROXIES must be a comma-separated list of IP addresses or CIDR networks (such as 172.16.0.0/12), '
-                         'without host bits and never a whole address family (0.0.0.0/0, ::/0)')
+TRUSTED_PROXIES_ERROR = ('MEMORY_TRUSTED_PROXIES must be a comma-separated list of unscoped IP addresses or CIDR networks without host bits '
+                         'and with prefixes of at least /24 (IPv4) or /64 (IPv6)')
 
 
 def trusted_proxies(raw):
     """The networks of MEMORY_TRUSTED_PROXIES (CA-14): the peers whose `X-Forwarded-For` the API believes. `raw` is the text of the variable or an iterable of entries; empty = none
-    (the header is ignored, the peer is the client). An entry that is not an address or a network, a network with host bits, or one that covers a whole family is a ValueError
-    that names the variable: the process does not start with a list it cannot trust."""
+    (the header is ignored, the peer is the client). Invalid, scoped or overly broad entries raise a ValueError naming the variable."""
     items = raw.split(',') if isinstance(raw, str) else list(raw)
     if isinstance(raw, str) and not raw.strip():
         return ()
@@ -202,7 +201,8 @@ def trusted_proxies(raw):
             network = ipaddress.ip_network(item.strip() if isinstance(item, str) else item, strict=True)
         except (TypeError, ValueError):
             raise ValueError(TRUSTED_PROXIES_ERROR) from None
-        if network.prefixlen == 0:
+        minimum = 24 if network.version == 4 else 64
+        if network.prefixlen < minimum or '%' in str(network):
             raise ValueError(TRUSTED_PROXIES_ERROR)
         networks.append(network)
     return tuple(networks)

@@ -50,17 +50,22 @@ PASSWORD_LIMIT_ERROR = {
 SERVER_OPTIONS = {'host': '0.0.0.0', 'port': 8790, 'log_config': None, 'access_log': False, 'proxy_headers': False}
 
 
+MAX_FORWARDED_HOPS = 16
+
+
 def _address(text):
-    """An IP address as the API compares and keeps it (an IPv4 mapped in IPv6 is the IPv4); ValueError for anything else (a port, brackets, a name, an empty entry)."""
-    address = ipaddress.ip_address(text.strip())
+    """Parse an unscoped IP address, normalizing mapped IPv4. Invalid addresses and IPv6 zone identifiers raise ValueError."""
+    text = text.strip()
+    if '%' in text:
+        raise ValueError('IP addresses must not contain a zone identifier')
+    address = ipaddress.ip_address(text)
     return address.ipv4_mapped or address if address.version == 6 else address
 
 
 def client_address(peer, forwarded, trusted):
-    """The IP of the client (CA-14, S-02). `peer` is the address that connected, `forwarded` the values of every `X-Forwarded-For` line in order, `trusted` the networks of
-    MEMORY_TRUSTED_PROXIES. With no trusted proxy, or a peer that is not one, the peer is the client and the header is ignored (it cannot dodge a block nor block another IP).
-    Otherwise the list is walked from the right, the side the proxies append to, and the first address that is not a trusted proxy is the client: what a client wrote on the left is
-    never reached. An entry on that walk that is not an address makes the header worthless: the peer. Every hop trusted: the leftmost."""
+    """Read up to MAX_FORWARDED_HOPS from the right of X-Forwarded-For, starting only at a trusted peer.
+    Return the first untrusted IP, or the leftmost if the whole list is trusted. Fall back to the peer on malformed or inconclusive input.
+    """
     if not trusted:
         return peer
     try:
@@ -69,15 +74,23 @@ def client_address(peer, forwarded, trusted):
         return peer
     if not any(hop in network for network in trusted):
         return peer
-    entries = [entry for value in forwarded for entry in value.split(',')]
-    for entry in reversed(entries):
-        try:
-            hop = _address(entry)
-        except ValueError:
+
+    remaining = MAX_FORWARDED_HOPS
+    for value in reversed(forwarded):
+        if not remaining:
             return peer
-        if not any(hop in network for network in trusted):
-            return str(hop)
-    return str(hop) if entries else peer
+        entries = value.rsplit(',', remaining)
+        for entry in reversed(entries[-remaining:]):
+            try:
+                hop = _address(entry)
+            except ValueError:
+                return peer
+            if not any(hop in network for network in trusted):
+                return str(hop)
+        if len(entries) > remaining:
+            return peer
+        remaining -= len(entries)
+    return str(hop) if forwarded else peer
 
 
 class BodyLimit:
