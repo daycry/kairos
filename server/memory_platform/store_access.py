@@ -72,14 +72,15 @@ class AccessMixin:
         with `Retry-After`), then the slot of the
         gate (`slot`, a callable that returns a context manager: the route gives `passwords.GATE.hold(ip)`; none in the tests and `admin`), then the derivations: the verification of the current password
         at the cost of ITS hash (a hash of an earlier release costs the cheap check, not a second derivation at the target cost) and the hash of the new one, outside any transaction.
-        A wrong current password changes nothing and is a failed login of `client_ip`: it is recorded (committed on its own, under the advisory locks of the login, with the same recount) and
+        A wrong current password adds a failure to the IP bucket and an audit event to the user bucket, committed together under the advisory locks of the login, and is
         refused with 403. The last transaction locks the row of the user, checks the session again, recounts the changes and replaces the hash only if it is still the one that was verified."""
+        bucket = limits.ip_bucket(client_ip)
         with self.transaction() as c:
             self._active(c, actor)  # the credential is alive: a revoked one is 401 before anything else is said about the request
             if actor.get('credential_type') != 'session':
                 raise Forbidden('Only a signed-in session may change the password')
             passwords.check_length(new)  # before anything is derived
-            limits.check_user_or_ip(c, actor['username'], client_ip)
+            limits.check_user_or_ip(c, actor['id'], bucket)
             password_changes_left(c, actor)
             stored = c.execute('SELECT password_hash FROM memory.actors WHERE id=%s', (actor['id'],)).fetchone()['password_hash']
         with (slot or nullcontext)():
@@ -87,9 +88,10 @@ class AccessMixin:
             fresh = passwords.hash_password(new) if right else None
         if not right:
             with self.transaction() as c:  # committed on its own, before the refusal is raised
-                lock_attempts(c, actor['username'], client_ip)
-                limits.check_user_or_ip(c, actor['username'], client_ip)  # other failures arrived while this request derived: not one more is written
-                c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (actor['username'], client_ip))
+                lock_attempts(c, actor['username'], bucket)
+                limits.check_user_or_ip(c, actor['id'], bucket)  # other failures arrived while this request derived: not one more is written
+                c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (actor['username'], bucket))
+                self._audit(c, actor, 'password.change_failed', resource_id=actor['id'])
             raise MemoryError('invalid_current_password', 'The current password is not correct', 403)
         with self.transaction() as c:
             # The row of the user is locked first (`admin set-password`, the login that replaces an old hash and another change take it too): the count of changes is exact for two requests at once, and

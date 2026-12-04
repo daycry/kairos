@@ -34,6 +34,16 @@ ROTATION_ERRORS = {401: ACCESS_ERRORS[401], 403: {'model': m.Error, 'description
 # `GET /v1/users/{id}/sessions` also answers 404 for an unknown user (fix1 of the review of phase 3, gap 10), published since T-26 (review of phase 3, attempt 2, outside the lens).
 USER_SESSIONS_ERRORS = {**ACCESS_ERRORS, 404: {'model': m.Error, 'description': 'No such user'}}
 
+RATE_LIMIT_ERROR = {
+    'model': m.Error,
+    'description': 'rate_limited: client rate limit exceeded',
+    'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}},
+}
+PASSWORD_LIMIT_ERROR = {
+    **RATE_LIMIT_ERROR,
+    'description': 'rate_limited: too many failed attempts for the client or user. too_many_attempts: too many successful password changes',
+}
+
 # How `memory-api` is served (`python -m memory_platform.app`; the end-to-end tests run the same). One process (the Prometheus registry lives in it), our own JSON access line
 # instead of uvicorn's, and uvicorn's own proxy headers OFF: it would otherwise rewrite the address of the client from `X-Forwarded-For` for peers in FORWARDED_ALLOW_IPS
 # (127.0.0.1 by default), and MEMORY_TRUSTED_PROXIES must be the only authority on who the client is (CA-14).
@@ -134,7 +144,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         attach_pool(store, settings, 'api')
     auth = auth or Auth(store, settings.allowed_origins, settings.session_ttl)
     passwords.configure_gate(settings.login_concurrency)  # the semaphore of every password derivation of this process
-    limits.configure_login(settings.login_max_failures, settings.login_window)  # the block of the login by the IP of the client (CA-13)
+    limits.configure_login(settings.login_max_failures, settings.login_window, settings.login_ipv6_prefix)  # the block of the login by the IP of the client (CA-13)
     if retrieval is None:
         from .retrieval import Retrieval
         retrieval = Retrieval(store, settings)
@@ -263,7 +273,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
                 store._global_admin(c, actor)  # the resolver decides, not the `is_admin` that travels in the actor dictionary
             return metrics_response()
 
-    @app.post('/v1/auth/login', operation_id='memory_login')
+    @app.post('/v1/auth/login', operation_id='memory_login', responses={429: RATE_LIMIT_ERROR})
     def login(payload: m.Login, request: Request):
         if request.headers.get('origin') not in settings.allowed_origins:
             raise Forbidden('Invalid login origin')
@@ -287,12 +297,12 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         response.delete_cookie(COOKIE, path='/')
         return response
 
-    @app.post('/v1/auth/password', operation_id='memory_change_password')
+    @app.post('/v1/auth/password', operation_id='memory_change_password', responses={429: PASSWORD_LIMIT_ERROR})
     def change_password(payload: m.PasswordChange, request: Request, actor=Depends(identity)):
         # Session and CSRF only (`identity` checks the CSRF of a session; the store refuses a key). The store decides the 429 (failures of the IP or the user, too many changes) BEFORE the slot
         # (DC-5) and takes it, ONE slot of the gate of this process like the login, only around the two derivations.
         ip = client_ip(request)
-        return store.change_password(actor, payload.current_password, payload.new_password, ip, slot=lambda: passwords.GATE.hold(ip))
+        return store.change_password(actor, payload.current_password, payload.new_password, ip, slot=lambda: passwords.GATE.hold(limits.ip_bucket(ip)))
 
     @app.get('/v1/auth/sessions', operation_id='memory_own_sessions', response_model=m.WebSessions, responses=ACCESS_ERRORS)
     def sessions(actor=Depends(identity)):
@@ -461,11 +471,11 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def users(actor=Depends(identity)):
         return {'items': store.list_users(actor)}
 
-    @app.post('/v1/users', operation_id='memory_create_user')
+    @app.post('/v1/users', operation_id='memory_create_user', responses={429: RATE_LIMIT_ERROR})
     def user(payload: m.UserInput, request: Request, actor=Depends(identity)):
         ip = client_ip(request)
         # The password of the new user is derived under the same gate as the login, but the store authorizes (403) and refuses a duplicate (409) before it takes the slot.
-        return store.create_user(actor, payload, slot=lambda: passwords.GATE.hold(ip))
+        return store.create_user(actor, payload, slot=lambda: passwords.GATE.hold(limits.ip_bucket(ip)))
 
     @app.patch('/v1/users/{user_id}', operation_id='memory_update_user', response_model=m.UserState)
     def update_user(user_id: str, payload: m.UserUpdate, actor=Depends(identity)):

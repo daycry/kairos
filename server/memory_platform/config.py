@@ -208,6 +208,23 @@ def trusted_proxies(raw):
     return tuple(networks)
 
 
+DEFAULT_LOGIN_IPV6_PREFIX = 64
+LOGIN_IPV6_PREFIX_ERROR = 'MEMORY_LOGIN_IPV6_PREFIX must be a whole number between 1 and 128'
+
+
+def check_login_ipv6_prefix(prefix):
+    if type(prefix) is not int or not 1 <= prefix <= 128:
+        raise ValueError(LOGIN_IPV6_PREFIX_ERROR)
+    return prefix
+
+
+def login_ipv6_prefix_setting(environ):
+    raw = environ.get('MEMORY_LOGIN_IPV6_PREFIX', str(DEFAULT_LOGIN_IPV6_PREFIX))
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 3:
+        raise ValueError(LOGIN_IPV6_PREFIX_ERROR)
+    return check_login_ipv6_prefix(int(raw))
+
+
 def login_failure_settings(environ=None):
     """(MEMORY_LOGIN_MAX_FAILURES, MEMORY_LOGIN_WINDOW): whole numbers, 1 to 1000 failures (default 10) in 60 to 86400 seconds (default 900, 15 minutes)."""
     environ = os.environ if environ is None else environ
@@ -620,6 +637,8 @@ class Settings:
     login_window: int = DEFAULT_LOGIN_WINDOW  # MEMORY_LOGIN_WINDOW: seconds those failures count
     trusted_proxies: tuple[str, ...] = ()  # MEMORY_TRUSTED_PROXIES: networks whose X-Forwarded-For the API believes (app.client_address); empty = the peer is the client
 
+    login_ipv6_prefix: int = DEFAULT_LOGIN_IPV6_PREFIX  # MEMORY_LOGIN_IPV6_PREFIX: IPv6 bits shared by a login bucket
+
     def __post_init__(self):
         if self.metrics_mode not in METRICS_MODES:
             raise ValueError('metrics_mode must be one of: ' + ', '.join(METRICS_MODES))
@@ -631,6 +650,7 @@ class Settings:
         check_tcp(self.keepalives_idle, self.keepalives_interval, self.keepalives_count, self.tcp_user_timeout_ms)
         check_login_concurrency(self.login_concurrency)
         check_login_failures(self.login_max_failures, self.login_window)
+        check_login_ipv6_prefix(self.login_ipv6_prefix)
         trusted_proxies(self.trusted_proxies)
 
     @classmethod
@@ -693,4 +713,5 @@ class Settings:
             keepalives_idle=keepalives_idle, keepalives_interval=keepalives_interval, keepalives_count=keepalives_count, tcp_user_timeout_ms=tcp_user_timeout_ms,
             metrics_mode=metrics_mode, mount_mcp=mount_mcp, login_concurrency=login_concurrency(),
             login_max_failures=login_max_failures, login_window=login_window, trusted_proxies=proxies,
+            login_ipv6_prefix=login_ipv6_prefix_setting(os.environ),
         )

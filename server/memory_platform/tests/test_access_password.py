@@ -244,14 +244,27 @@ class PasswordRouteTests(pw.Fixture):
         self.assertEqual((blocked.status_code, blocked.json()['error']['code'], spy.calls), (429, 'rate_limited', []))
         self.assertGreaterEqual(int(blocked.headers['Retry-After']), 1)
 
-    def test_the_failures_of_the_user_block_the_change_with_the_plazo_of_the_user(self):
-        """DC-5 keeps the user bucket for the change of password (an attacker with a stolen session and many IPs): ten failures of the name from other IPs, the oldest 14 minutes ago."""
+    def test_anonymous_login_failures_do_not_block_the_users_password_change(self):
         client, headers = self.session()
-        with self.psycopg.connect(self.dsn) as c:
-            c.execute("INSERT INTO memory.login_attempts(username,client_ip,happened_at) SELECT 'ana','198.51.100.'||g,clock_timestamp()-make_interval(mins => 14) FROM generate_series(1,10) g")
-        blocked = self.change(client, headers)
+        with TestClient(self.app, client=('198.51.100.40', 50000)) as anonymous:
+            for _ in range(10):
+                failed = anonymous.post('/v1/auth/login', json={'username': 'ana', 'password': 'wrong'}, headers={'Origin': ORIGIN})
+                self.assertEqual(failed.status_code, 401, failed.text)
+        self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE username='ana'"), 10)
+        result = self.change(client, headers)
+        self.assertEqual(result.status_code, 200, result.text)
+
+    def test_only_the_users_failed_password_changes_from_other_ips_block_her(self):
+        session, headers = self.session()
+        for suffix in range(1, 11):
+            with TestClient(self.app, client=(f'198.51.100.{suffix}', 50000), cookies=session.cookies) as client:
+                self.assertEqual(self.change(client, headers, current='wrong').status_code, 403)
+        blocked = self.change(session, headers)
         self.assertEqual((blocked.status_code, blocked.json()['error']['code']), (429, 'rate_limited'))
-        self.assertTrue(1 <= int(blocked.headers['Retry-After']) <= 60, blocked.headers['Retry-After'])
+        self.assertGreaterEqual(int(blocked.headers['Retry-After']), 1)
+        self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE username='ana'"), 10)
+        other, other_headers = self.session('root-user', 'root-password-123')
+        self.assertEqual(self.change(other, other_headers).status_code, 200)
 
     def test_the_failure_of_the_current_password_is_recorded_under_the_advisory_locks_of_the_login(self):
         client, headers = self.session()

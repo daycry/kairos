@@ -128,6 +128,18 @@ class ContractAdditiveTests(unittest.TestCase):
         cls.exported = load_exporter().contracts()
         cls.base = {path.name: json.loads(path.read_text(encoding='utf-8')) for path in BASE.glob('*.json')}
 
+    def test_password_routes_document_the_429_codes_and_retry_after(self):
+        paths = self.exported['memory-platform.openapi.json']['paths']
+        for route in ('/v1/auth/login', '/v1/auth/password', '/v1/users'):
+            with self.subTest(route=route):
+                responses = paths[route]['post']['responses']
+                self.assertIn('429', responses)
+                limited = responses['429']
+                self.assertIn('rate_limited', limited['description'])
+                self.assertEqual('too_many_attempts' in limited['description'], route == '/v1/auth/password')
+                self.assertEqual(limited['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
+                self.assertEqual(limited['content']['application/json']['schema']['$ref'], '#/components/schemas/Error')
+
     def test_the_rule_detects_removals_changes_and_new_required_fields(self):
         base = {'tools': [{'name': 'a', 'inputSchema': {'required': ['x'], 'properties': {'x': {'default': True}}}}]}
         grown = json.loads(json.dumps(base))

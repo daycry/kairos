@@ -134,13 +134,31 @@ class OrderTests(Fixture):
 
     def test_the_count_reads_the_index_login_attempt_ip_time(self):
         with self.psycopg.connect(self.dsn) as c:
-            c.execute("INSERT INTO memory.login_attempts(username,client_ip) SELECT 'u'||g, '10.'||(g%250)||'.'||(g/250%250)||'.1' FROM generate_series(1,20000) g")
+            c.execute("INSERT INTO memory.login_attempts(username,client_ip,happened_at) SELECT 'ana', '10.1.1.1', now()-interval '2 days' FROM generate_series(1,20000)")
             c.execute('ANALYZE memory.login_attempts')
             plan = '\n'.join(row[0] for row in c.execute('EXPLAIN ' + limits.IP_WAIT, {'ip': '10.1.1.1', 'window': 900, 'skip': 9}).fetchall())
         self.assertIn('login_attempt_ip_time', plan)
+        self.assertRegex(plan, r'Index Cond: [^\n]*happened_at >')
+
+    def test_internal_errors_opening_a_session_do_not_consume_the_ip_budget(self):
+        ip = '192.0.2.45'
+        with patch.object(self.auth, '_actor', side_effect=RuntimeError('session unavailable')):
+            for _ in range(10):
+                with self.assertRaisesRegex(RuntimeError, 'session unavailable'):
+                    self.auth.login('ana', pw.PASSWORD, ip)
+        self.assertEqual(self.auth.login('ana', pw.PASSWORD, ip)['actor']['username'], 'ana')
+        self.assertEqual(self.rows(), 0)
 
 
 class UserFailuresTests(Fixture):
+    def test_the_user_failure_count_uses_the_timestamp_index_for_the_window(self):
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute("INSERT INTO memory.login_attempts(username,client_ip,happened_at) SELECT 'ana', '10.1.1.1', now()-interval '2 days' FROM generate_series(1,20000)")
+            c.execute('ANALYZE memory.login_attempts')
+            plan = '\n'.join(row[0] for row in c.execute('EXPLAIN ' + limits.USER_FAILURES, {'user': 'ana', 'window': 900}).fetchall())
+        self.assertIn('login_attempt_time', plan)
+        self.assertRegex(plan, r'Index Cond: [^\n]*happened_at >')
+
     def published(self):
         return observability.REGISTRY.get_sample_value('kairos_login_user_failures_total') or 0
 
@@ -179,6 +197,17 @@ class UserFailuresTests(Fixture):
 
 
 class SettingsTests(Fixture):
+    def test_the_ipv6_prefix_is_loaded_at_start_and_validated(self):
+        with patch.dict('os.environ', {'MEMORY_DSN': 'postgresql://unused', 'MEMORY_LOGIN_IPV6_PREFIX': '56'}):
+            settings = Settings.from_env()
+        create_app(settings, store=self.store, auth=self.auth)
+        self.fail_login('2001:db8:0:1::1', times=10)
+        self.assertEqual(self.blocked('2001:db8:0:2::1').code, 'rate_limited')
+        for value in ('0', '129', '/64'):
+            with self.subTest(value=value), patch.dict('os.environ', {'MEMORY_DSN': 'postgresql://unused', 'MEMORY_LOGIN_IPV6_PREFIX': value}):
+                with self.assertRaisesRegex(ValueError, 'MEMORY_LOGIN_IPV6_PREFIX'):
+                    Settings.from_env()
+
     def test_the_limits_come_from_the_settings(self):
         create_app(Settings(self.dsn, login_max_failures=3, login_window=60, mount_mcp=False), store=self.store, auth=self.auth)
         self.fail_login('192.0.2.30', times=3)
@@ -200,6 +229,34 @@ class SettingsTests(Fixture):
 
 
 class HttpTests(Fixture):
+    def test_ipv6_shares_the_failure_bucket_but_sessions_keep_the_full_address(self):
+        app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False), store=self.store, auth=self.auth)
+        for suffix in range(1, 11):
+            with TestClient(app, client=(f'2001:db8:0:1::{suffix}', 50000)) as client:
+                failure = client.post('/v1/auth/login', json={'username': 'ana', 'password': WRONG}, headers={'Origin': ORIGIN})
+                self.assertEqual(failure.status_code, 401, failure.text)
+        for ip, status in (('2001:db8:0:1::11', 429), ('2001:db8:0:2::11', 200)):
+            with TestClient(app, client=(ip, 50000)) as client:
+                result = client.post('/v1/auth/login', json={'username': 'ana', 'password': pw.PASSWORD}, headers={'Origin': ORIGIN})
+                self.assertEqual(result.status_code, status, result.text)
+        self.assertEqual(self.rows('SELECT array_agg(DISTINCT client_ip) FROM memory.login_attempts'), ['2001:db8:0:1::/64'])
+        self.assertEqual(self.rows('SELECT client_ip FROM memory.web_sessions'), '2001:db8:0:2::11')
+
+    def test_login_takes_one_gate_slot_per_ipv6_prefix(self):
+        create_app(Settings(self.dsn, mount_mcp=False), store=self.store, auth=self.auth)
+        gate = passwords.LoginGate(2, 0)
+        with patch.object(passwords, 'GATE', gate), gate.hold('2001:db8:0:1::/64'):
+            self.assertEqual(self.blocked('2001:db8:0:1::11').code, 'login_busy')
+
+    def test_retry_after_rounds_up_the_fractional_sql_wait(self):
+        app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), login_max_failures=1, mount_mcp=False), store=self.store, auth=self.auth)
+        with TestClient(app) as client, self.psycopg.connect(self.dsn) as c:
+            c.execute("INSERT INTO memory.login_attempts(username,client_ip,happened_at) VALUES ('ana','testclient',clock_timestamp()-interval '889.2 seconds')")
+            c.commit()
+            blocked = client.post('/v1/auth/login', json={'username': 'ana', 'password': pw.PASSWORD}, headers={'Origin': ORIGIN})
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(blocked.headers['Retry-After'], '11')
+
     def test_the_http_429_has_retry_after_and_the_body_of_dc2(self):
         app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False), store=self.store, auth=self.auth)
         with TestClient(app) as client:

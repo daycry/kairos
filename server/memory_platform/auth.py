@@ -97,20 +97,22 @@ class Auth:
         Order (DC-5): 1) an IP with `limits.LOGIN.max_failures` failures in the window is answered 429 `rate_limited` with `Retry-After`, before anything else (no slot of the gate, no derivation,
         nothing written); 2) the slot of the IP in the gate (full: 503 `login_busy`, not a failure); 3) under the advisory locks of the IP and the name, the IP is counted again and the attempt
         is written BEFORE the derivation, so attempts in flight count (with several processes, twenty attempts of one IP at once never get more than `max_failures` derivations); 4) one derivation;
-        5) a right password removes ITS row in the transaction that opens the session (a success neither counts nor clears the failures of its IP); every refusal after 3 keeps it as a failure
-        and publishes `login_user_failures` (the count of the name in the window and, for a user that exists, its id; never the name typed nor the password: it blocks nothing)."""
+        5) a right password removes ITS row in the transaction that opens the session (a success neither counts nor clears the failures of its IP); an authentication refusal after 3 keeps it as a failure
+        and publishes `login_user_failures` (the count of the name in the window and, for a user that exists, its id; never the name typed nor the password: it blocks nothing). For internal errors, undo the reservation in a separate transaction when the database is reachable."""
+        bucket = limits.ip_bucket(client_ip)
         with self.store.transaction() as c:
-            limits.check_ip(c, client_ip)
-        with passwords.GATE.hold(client_ip):
-            # A separate committed transaction keeps the attempt even when authentication raises.
-            with self.store.transaction() as c:
-                lock_attempts(c, username, client_ip)
-                limits.check_ip(c, client_ip)
-                attempt = c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s) RETURNING id', (username, client_ip)).fetchone()['id']
-                failures = limits.user_failures(c, username)  # read on every attempt, a user that exists or not: the same statements whatever the name
-                row = c.execute('SELECT * FROM memory.actors WHERE username=%s AND NOT disabled', (username,)).fetchone()
-            user_id = row['id'] if row else None
+            limits.check_ip(c, bucket)
+        with passwords.GATE.hold(bucket):
+            attempt = None
             try:
+                # A separate committed transaction keeps the attempt even when authentication raises.
+                with self.store.transaction() as c:
+                    lock_attempts(c, username, bucket)
+                    limits.check_ip(c, bucket)
+                    attempt = c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s) RETURNING id', (username, bucket)).fetchone()['id']
+                    failures = limits.user_failures(c, username)  # read on every attempt, a user that exists or not: the same statements whatever the name
+                    row = c.execute('SELECT * FROM memory.actors WHERE username=%s AND NOT disabled', (username,)).fetchone()
+                user_id = row['id'] if row else None
                 # One derivation at the target cost for every attempt: unknown or disabled user (the dummy hash), wrong password and right password alike (passwords.py).
                 right, rehash = check_login(password, row['password_hash'] if row else None)
                 if not right or not row:
@@ -153,6 +155,14 @@ class Auth:
             except Unauthorized:
                 observability.LOGIN_USER_FAILURES.inc()
                 observability.log_event('login_user_failures', 'warning', user_id=user_id, count=failures)
+                raise
+            except Exception:
+                if attempt is not None:
+                    try:
+                        with connection_wait(0.05), self.store.transaction() as c:
+                            c.execute('DELETE FROM memory.login_attempts WHERE id=%s', (attempt,))
+                    except Exception as exc:
+                        observability.log_failure('login_attempt_cleanup_failed', exc, 'warning')
                 raise
 
     def logout(self, token):
