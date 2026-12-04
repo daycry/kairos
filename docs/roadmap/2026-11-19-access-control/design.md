@@ -189,6 +189,8 @@ Tres hipótesis se miden en CA-09 y no se dan por ciertas: `hashlib.scrypt` libe
 
 **Ajustes de DC-5 tras la revisión de la Fase 5 (intento 1, 2026-12-04; decisiones del usuario).** El cubo por usuario de `POST /v1/auth/password` cuenta solo los cambios fallidos de ese usuario (sesión autenticada con la contraseña actual incorrecta), no los fallos de login anónimos con su nombre, que siguen contando solo para su IP: así un tercero no puede bloquear el cambio de contraseña de otro («Solo cambios fallidos»). El cubo de una dirección IPv6 es su prefijo (por defecto /64, configurable); IPv4 sigue por dirección exacta («Agrupar IPv6 por /64»). Solo la dirección de nginx es proxy de confianza en el Compose, no los rangos privados de Docker.
 
+**Ajustes de DC-5 tras la revisión de la Fase 5 (intento 2, 2026-12-04; decisión del usuario).** El proxy HTTPS del anfitrión (Caddy → `127.0.0.1:5173`) llega a nginx por la pasarela de una red de Docker; para que la API vea la IP real sin confiar en rangos privados, el puerto publicado de `memory-web` entra por una red dedicada con subred fija, y su pasarela (/32) es el segundo proxy de confianza junto a la dirección de nginx («Red de entrada fija»). Solo los procesos del anfitrión llegan por esa pasarela, porque el puerto se publica en `127.0.0.1`.
+
 **DC-6 · Esquema 13: lista cerrada (D-07, CA-10).** Todo se crea en el hito A. Solo columnas e índices, como exige CA-10.
 
 | Tabla | Columna o índice | Tipo | Quién lo usa | Hito que lo usa |
