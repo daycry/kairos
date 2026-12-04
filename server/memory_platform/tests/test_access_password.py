@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from memory_platform import passwords
+from memory_platform import limits, passwords
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
@@ -254,17 +254,39 @@ class PasswordRouteTests(pw.Fixture):
         result = self.change(client, headers)
         self.assertEqual(result.status_code, 200, result.text)
 
+    def test_password_change_uses_the_same_ipv6_failure_and_gate_bucket_as_login(self):
+        session, headers = self.session()
+        ip = '2001:db8:0:1::11'
+        bucket = '2001:db8:0:1::/64'
+        gate = passwords.LoginGate(2, 0)
+        with TestClient(self.app, client=(ip, 50000), cookies=session.cookies) as client:
+            with patch.object(passwords, 'GATE', gate), gate.hold(bucket):
+                busy = self.change(client, headers, current='wrong')
+                self.assertEqual((busy.status_code, busy.json()['error']['code']), (503, 'login_busy'))
+            self.assertEqual(self.change(client, headers, current='wrong').status_code, 403)
+        self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE client_ip=%s", bucket), 1)
+
     def test_only_the_users_failed_password_changes_from_other_ips_block_her(self):
         session, headers = self.session()
         for suffix in range(1, 11):
             with TestClient(self.app, client=(f'198.51.100.{suffix}', 50000), cookies=session.cookies) as client:
                 self.assertEqual(self.change(client, headers, current='wrong').status_code, 403)
         blocked = self.change(session, headers)
-        self.assertEqual((blocked.status_code, blocked.json()['error']['code']), (429, 'rate_limited'))
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(blocked.json()['error']['code'], 'rate_limited')
         self.assertGreaterEqual(int(blocked.headers['Retry-After']), 1)
         self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE username='ana'"), 10)
         other, other_headers = self.session('root-user', 'root-password-123')
         self.assertEqual(self.change(other, other_headers).status_code, 200)
+
+    def test_the_change_failure_count_uses_the_audit_primary_key_to_bound_old_history(self):
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute("INSERT INTO memory.audit_events(actor_id,action,happened_at) SELECT 'ana','password.change_failed',now()-interval '2 days' FROM generate_series(1,20000)")
+            c.execute("INSERT INTO memory.audit_events(actor_id,action) VALUES ('ana','password.change_failed')")
+            c.execute('ANALYZE memory.audit_events')
+            plan = '\n'.join(row[0] for row in c.execute('EXPLAIN ' + limits.USER_WAIT, {'user': 'ana', 'window': 900, 'skip': 9}).fetchall())
+        self.assertIn('audit_events_pkey', plan)
+        self.assertRegex(plan, r'Index Cond: [^\n]*id >')
 
     def test_the_failure_of_the_current_password_is_recorded_under_the_advisory_locks_of_the_login(self):
         client, headers = self.session()

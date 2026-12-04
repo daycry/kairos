@@ -173,6 +173,14 @@ class HttpTests(pw.Fixture):
             self.assertEqual(created.status_code, 200, created.text)
         self.assertEqual(spy.ips, ['203.0.113.20', '203.0.113.21'])
 
+        root_headers['X-Forwarded-For'] = '2001:db8:0:1::42'
+        gate = passwords.LoginGate(2, 0)
+        with patch.object(passwords, 'GATE', gate), gate.hold('2001:db8:0:1::/64'):
+            busy = root.post('/v1/users', json={'username': 'cid', 'password': 'another-password-123',
+                                                'project_ids': ['p1'], 'scopes': ['read']}, headers=root_headers)
+        self.assertEqual(busy.status_code, 503)
+        self.assertEqual(busy.json()['error']['code'], 'login_busy')
+
     def test_metrics_in_internal_mode_is_still_404_through_the_proxy(self):
         proxy = self.client('10.0.0.2')
         self.assertEqual(proxy.get('/metrics', headers={'X-Forwarded-For': '203.0.113.30'}).status_code, 404)

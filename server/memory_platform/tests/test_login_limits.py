@@ -146,8 +146,8 @@ class OrderTests(Fixture):
             for _ in range(10):
                 with self.assertRaisesRegex(RuntimeError, 'session unavailable'):
                     self.auth.login('ana', pw.PASSWORD, ip)
+        self.assertEqual(self.rows(), 0, 'errors leave no failed attempts')
         self.assertEqual(self.auth.login('ana', pw.PASSWORD, ip)['actor']['username'], 'ana')
-        self.assertEqual(self.rows(), 0)
 
 
 class UserFailuresTests(Fixture):
@@ -203,7 +203,7 @@ class SettingsTests(Fixture):
         create_app(settings, store=self.store, auth=self.auth)
         self.fail_login('2001:db8:0:1::1', times=10)
         self.assertEqual(self.blocked('2001:db8:0:2::1').code, 'rate_limited')
-        for value in ('0', '129', '/64'):
+        for value in ('0', '31', '129', '/64'):
             with self.subTest(value=value), patch.dict('os.environ', {'MEMORY_DSN': 'postgresql://unused', 'MEMORY_LOGIN_IPV6_PREFIX': value}):
                 with self.assertRaisesRegex(ValueError, 'MEMORY_LOGIN_IPV6_PREFIX'):
                     Settings.from_env()

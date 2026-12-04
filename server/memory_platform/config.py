@@ -209,11 +209,11 @@ def trusted_proxies(raw):
 
 
 DEFAULT_LOGIN_IPV6_PREFIX = 64
-LOGIN_IPV6_PREFIX_ERROR = 'MEMORY_LOGIN_IPV6_PREFIX must be a whole number between 1 and 128'
+LOGIN_IPV6_PREFIX_ERROR = 'MEMORY_LOGIN_IPV6_PREFIX must be a whole number between 32 and 128'
 
 
 def check_login_ipv6_prefix(prefix):
-    if type(prefix) is not int or not 1 <= prefix <= 128:
+    if type(prefix) is not int or not 32 <= prefix <= 128:
         raise ValueError(LOGIN_IPV6_PREFIX_ERROR)
     return prefix
 
