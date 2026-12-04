@@ -132,6 +132,45 @@ class OrderTests(Fixture):
         self.assertEqual(sorted(outcomes), ['rate_limited'] * 10 + ['unauthorized'] * 10)
         self.assertEqual(self.rows("SELECT count(*) FROM memory.login_attempts WHERE client_ip='192.0.2.21'"), 10)
 
+    def test_a_blocked_ipv6_prefix_is_refused_before_the_gate(self):
+        self.fail_login('2001:db8:0:1::1', times=10)
+        gate = OpenGate()
+        with patch.object(passwords, 'GATE', gate), pw.Derivations() as spy:
+            error = self.blocked('2001:db8:0:1::2')
+        self.assertEqual((error.code, gate.held, spy.calls), ('rate_limited', [], []))
+
+    def test_concurrent_logins_at_distinct_ipv6_addresses_share_lock_and_budget(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from memory_platform import auth
+
+        limits.configure_login(2, 60)
+        addresses = [f'2001:db8:0:1::{i}' for i in range(1, 7)]
+        before_reservation = threading.Barrier(len(addresses))
+        lock_buckets = []
+        locks = auth.lock_attempts
+
+        class ConcurrentGate:
+            @contextmanager
+            def hold(self, bucket):
+                before_reservation.wait(15)
+                yield
+
+        def lock(c, username, bucket):
+            lock_buckets.append(bucket)
+            locks(c, username, bucket)
+
+        def attempt(entry):
+            index, ip = entry
+            return self.blocked(ip, username=f'user-{index}', password=WRONG).code
+
+        with patch.object(passwords, 'GATE', ConcurrentGate()), patch.object(auth, 'lock_attempts', lock):
+            with ThreadPoolExecutor(max_workers=len(addresses)) as pool:
+                outcomes = list(pool.map(attempt, enumerate(addresses)))
+
+        self.assertEqual(lock_buckets, ['2001:db8:0:1::/64'] * len(addresses))
+        self.assertCountEqual(outcomes, ['unauthorized'] * 2 + ['rate_limited'] * 4)
+        self.assertEqual(self.rows(), 2)
+
     def test_the_ip_wait_uses_the_time_bound_as_an_index_condition(self):
         with self.psycopg.connect(self.dsn) as c:
             c.execute("INSERT INTO memory.login_attempts(username,client_ip,happened_at) SELECT 'ana', '10.1.1.1', now()-interval '2 days' FROM generate_series(1,20000)")
@@ -209,6 +248,17 @@ class SettingsTests(Fixture):
             with self.subTest(value=value), patch.dict('os.environ', {'MEMORY_DSN': 'postgresql://unused', 'MEMORY_LOGIN_IPV6_PREFIX': value}):
                 with self.assertRaisesRegex(ValueError, 'MEMORY_LOGIN_IPV6_PREFIX'):
                     Settings.from_env()
+
+    def test_ipv6_prefix_accepts_both_integer_endpoints(self):
+        for value in (32, 128):
+            with self.subTest(value=value):
+                self.assertEqual(config.login_ipv6_prefix_setting({'MEMORY_LOGIN_IPV6_PREFIX': str(value)}), value)
+                self.assertEqual(Settings(self.dsn, login_ipv6_prefix=value).login_ipv6_prefix, value)
+
+    def test_ipv6_prefix_requires_an_integer_in_settings(self):
+        for value in (64.0, '64', True):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'MEMORY_LOGIN_IPV6_PREFIX'):
+                Settings(self.dsn, login_ipv6_prefix=value)
 
     def test_the_limits_come_from_the_settings(self):
         create_app(Settings(self.dsn, login_max_failures=3, login_window=60, mount_mcp=False), store=self.store, auth=self.auth)

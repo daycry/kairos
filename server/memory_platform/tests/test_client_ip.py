@@ -67,6 +67,26 @@ class AddressTests(unittest.TestCase):
             self.assertLessEqual(parse.call_count, 17)  # includes the peer
         self.assertEqual(client_address(peer, ['10.0.0.3,' * 200 + '203.0.113.5', trusted_hops], TRUSTED), '203.0.113.5')
 
+    def test_the_forwarded_walk_is_bounded_within_a_single_header_line(self):
+        peer = '10.0.0.2'
+        hops = ',10.0.0.3'
+        self.assertEqual(client_address(peer, ['203.0.113.5' + hops * 15], TRUSTED), '203.0.113.5')
+        with patch('memory_platform.app._address', wraps=_address) as parse:
+            self.assertEqual(client_address(peer, ['203.0.113.5' + hops * 16], TRUSTED), peer)
+            self.assertEqual(parse.call_count, 17)  # includes the peer
+        self.assertEqual(client_address(peer, ['10.0.0.3' + hops * 16], TRUSTED), peer)
+
+    def test_mapped_ipv4_shares_its_ipv4_bucket(self):
+        for ipv4 in ('192.0.2.1', '192.0.2.2'):
+            with self.subTest(ipv4=ipv4):
+                self.assertEqual(limits.ip_bucket('::ffff:' + ipv4), limits.ip_bucket(ipv4))
+
+    def test_6to4_shares_its_embedded_ipv4_bucket(self):
+        for ip in ('2002:c000:0201:1::1', '2002:c000:0201:ffff::1'):
+            with self.subTest(ip=ip):
+                self.assertEqual(limits.ip_bucket(ip), limits.ip_bucket('192.0.2.1'))
+        self.assertEqual(limits.ip_bucket('2002:c000:0202::1'), limits.ip_bucket('192.0.2.2'))
+
     def test_ipv6_and_mapped_ipv4(self):
         trusted = config.trusted_proxies('10.0.0.0/24,fd00::/64')
         self.assertEqual(client_address('::ffff:10.0.0.2', ['2001:db8::5'], trusted), '2001:db8::5')
@@ -81,6 +101,11 @@ class SettingsTests(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(ValueError) as raised:
                 config.trusted_proxies(raw)
             self.assertIn('MEMORY_TRUSTED_PROXIES', str(raised.exception))
+
+    def test_a_trusted_proxy_cannot_have_an_ipv6_zone(self):
+        for raw in ('fe80::1%eth0', '10.0.0.2, fe80::1%eth0/128'):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, 'MEMORY_TRUSTED_PROXIES'):
+                config.trusted_proxies(raw)
 
     def test_broad_proxy_networks_stop_startup(self):
         for raw in ('0.0.0.0/1,128.0.0.0/1', '10.0.0.0/23', 'fd00::/63'):
