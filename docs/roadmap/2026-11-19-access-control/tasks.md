@@ -851,7 +851,7 @@ fix1 (revisión de la fase 3, T-18 intento 1): suite completa una vez, en primer
 ### T-26 — Login: contar solo los fallos y bloquear por IP con `Retry-After` (CA-12, CA-13)
 
 - **Descripción**: `login_attempts` solo recibe fallos; un acierto no cuenta ni borra los de su IP. Bloqueo solo por IP de cliente: `MEMORY_LOGIN_MAX_FAILURES` en `MEMORY_LOGIN_WINDOW` (10 en 15 min) → 429 `rate_limited` con `Retry-After`, decidido antes del semáforo de T-08 y de scrypt. Lo construye `server/memory_platform/limits.py`, que nace aquí solo con el constructor único del 429 (DC-2) y crece en el hito B. Los fallos por usuario se publican como `login_user_failures`, sin bloquear (P-05). El recuento es correcto con logins concurrentes y usa el índice `login_attempt_ip_time`. Fuente: CA-12, CA-13, CA-15; S-02; DC-2; DC-5.
-- **Changelog**: El inicio de sesión cuenta solo los fallos y bloquea por IP de cliente (10 fallos en 15 min, 429 con `Retry-After`); ya no bloquea por nombre de usuario.
+- **Changelog**: El inicio de sesión cuenta solo los fallos y bloquea por IP de cliente (10 fallos en 15 min, 429 con `Retry-After`); ya no bloquea por nombre de usuario. `MEMORY_LOGIN_IPV6_PREFIX` ajusta el cubo IPv6 y los fallos de cambio de contraseña producen 429 por usuario o cubo de IP.
 - **Estado**: completado
 - **Cerrada**: 2026-11-27
 - **Tiempo humano**: est. 6.5h · real —
@@ -860,7 +860,7 @@ fix1 (revisión de la fase 3, T-18 intento 1): suite completa una vez, en primer
 - **Previsión IA**: 184 k in / 16 k out tok · ⚠️ verificar €
 - **Dependencias**: T-25
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/auth.py`, `server/memory_platform/limits.py`, `server/memory_platform/passwords.py`, `server/memory_platform/app.py`, `server/memory_platform/config.py`, `server/memory_platform/observability.py`, `server/memory_platform/tests/test_login_limits.py`, `server/memory_platform/tests/test_auth.py`, `server/memory_platform/tests/test_auth_race.py`, `server/memory_platform/tests/test_observability.py`, `server/memory_platform/tests/test_prune_tables.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_access_password.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_contract_additive.py` (añadidos con nota: 429 de `POST /v1/auth/password` sin `Retry-After` (revisión fase 2, intento 2, gap 6; intento 3, gap 5); 404 y esquema `Error` en el OpenAPI (revisión fase 3, intento 2); `server/memory_platform/models.py` añadido con nota en T-26: el esquema `Error` declara su sobre con el modelo nuevo `ErrorBody`)
+- **Archivos**: `server/memory_platform/auth.py`, `server/memory_platform/limits.py`, `server/memory_platform/passwords.py`, `server/memory_platform/app.py`, `server/memory_platform/config.py`, `server/memory_platform/observability.py`, `server/memory_platform/tests/test_login_limits.py`, `server/memory_platform/tests/test_auth.py`, `server/memory_platform/tests/test_auth_race.py`, `server/memory_platform/tests/test_observability.py`, `server/memory_platform/tests/test_prune_tables.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_access_password.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_contract_additive.py` (añadidos con nota: 429 de `POST /v1/auth/password` sin `Retry-After` (revisión fase 2, intento 2, gap 6; intento 3, gap 5); 404 y esquema `Error` en el OpenAPI (revisión fase 3, intento 2); `server/memory_platform/models.py` añadido con nota en T-26: el esquema `Error` declara su sobre con el modelo nuevo `ErrorBody`), `docs/configuration.md`, `server/memory_platform/tests/test_client_ip.py` y `docs/operations.md` (añadidos con nota en T-26: cubos, auditoría y 503 de la revisión de fase 5)
 - **Cubre (tests)**: —
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_login_limits|test_auth|test_auth_race|test_observability|test_prune_tables|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos. Evidencia (dirigidas en `kairos-test:i4p4-fix2`, árbol montado, PostgreSQL efímero, sin red): `test_login_limits`, `test_access_password`, `test_auth`, `test_passwords`, `test_auth_cache`, `test_contract_additive`, `test_observability`, `test_prune_tables`, `test_auth_race`, `test_metrics`, `test_access_sessions`, `test_access_users` → `SEL_RESULT tests=320 failures=1 errors=0 skipped=0`; la roja, `test_metrics…test_the_providers_own_timeout_is_counted_once` (`1.0 != 2.0`), falla igual sobre el código de 5963463 en esta forma de ejecución; tras renombrar `fail_login`: `test_login_limits`, `test_contract_additive`, `test_auth`, `test_observability` → `SEL_RESULT tests=62 failures=0 errors=0 skipped=0`. La suite completa la cierra T-29
 
@@ -881,12 +881,14 @@ RED: `server/memory_platform/tests/test_login_limits.py (14 pruebas, código de 
 
 **Notas**: Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `ccb7fccb5c83`.
 
-**Notas**: fix1 (revisión de la fase 5, intento 1): Commits `af07069`, `d6a5ecb`, `c66c14f`, `3e1faa1` (filas 2–6 y 11). El cambio fallido registra `password.change_failed` por actor y conserva su fila por IP. La consulta de cambios usa la clave primaria de auditoría con el margen de orden de DC-5; los recuentos de login usan `statement_timestamp()` en la cota del índice. IPv6 comparte el prefijo (por defecto /64, configurable /32–/128) en el contador y las tres rutas bajo el semáforo. Los errores internos intentan deshacer su reserva. El OpenAPI añade solo los tres 429 con `Retry-After`. RED: diez logins anónimos dieron 429 al cambio de ana; IPv6 rotada dio 200 y ocupó otro hueco; los EXPLAIN filtraron por tiempo fuera del índice; diez errores internos dejaron diez filas; falta 429 en los tres contratos. SQL con `floor`: 10 en vez de 11 · 2026-12-04. Mutantes en rojo: contar logins, quitar auditoría, IPv6 por host, omitir o relajar el ajuste, usar IP completa en cada ruta del semáforo, guardar prefijo en sesión, corte volátil (dos planes), quitar cota por id, conservar reserva, `ceil` → `floor` y eliminar el mínimo del encabezado.
+**Notas**: Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `9539e1c34204`.
+**Notas**: fix2 (revisión de la fase 5, intento 2): `ea3772a`, `f5dd1af`, `1a68072`, `643f8f5`. RED: 4 verificaciones para límite 2 (usuario e IP), consulta sobre auditoría, 6to4 por /64, 429 indebido en alta y 503 ausentes · 2026-12-05. Rojos B5, B12–B15, V2/V4/V5, sin 6to4, reserva o limpieza, 503 ausente y corte volátil en `USER_WAIT`. La clave de cambio queda fuera del máximo de 128 caracteres del login. EXPLAIN usa el índice de tiempo. OpenAPI aditivo frente a `main`.
+
 
 ### T-27 — IP real del cliente: `MEMORY_TRUSTED_PROXIES` y `X-Forwarded-For` en nginx (CA-14)
 
 - **Descripción**: La API toma la dirección no fiable más a la derecha de `X-Forwarded-For`, y solo si el par inmediato pertenece a `MEMORY_TRUSTED_PROXIES`; vacía, ignora la cabecera y se comporta como hoy. `web/nginx.conf` envía la cabecera en sus tres bloques hacia la API y el Compose define la variable con sus redes internas. Los dos ficheros los usa la instalación desplegada: ninguna tarea ejecuta su `up` (R-07). Fuente: CA-14; S-02; R-07.
-- **Changelog**: Nueva `MEMORY_TRUSTED_PROXIES`: detrás del proxy web, la API registra la IP real del cliente; el proxy envía `X-Forwarded-For`.
+- **Changelog**: Nueva `MEMORY_TRUSTED_PROXIES`: detrás del proxy web, la API registra la IP real del cliente; el proxy envía `X-Forwarded-For`. Las redes nuevas `portal-api` y `portal-edge` se ajustan con `MEMORY_PORTAL_*`. Revisar cualquier `MEMORY_TRUSTED_PROXIES` explícito en `.env` y recrear `memory-api` y `memory-web`.
 - **Estado**: completado
 - **Cerrada**: 2026-11-27
 - **Tiempo humano**: est. 5.5h · real —
@@ -895,7 +897,7 @@ RED: `server/memory_platform/tests/test_login_limits.py (14 pruebas, código de 
 - **Previsión IA**: 156 k in / 14 k out tok · ⚠️ verificar €
 - **Dependencias**: T-26
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/tests/nginx_portal_probe.py`, `server/memory_platform/app.py`, `server/memory_platform/auth.py`, `server/memory_platform/config.py`, `web/nginx.conf`, `docker-compose.yml`, `server/memory_platform/tests/test_client_ip.py`, `server/memory_platform/tests/test_nginx_routes.py`, `server/memory_platform/tests/test_compose_limits.py`, `docs/configuration.md`, `docs/operations.md`, `server/memory_platform/tests/test_nginx_portal.py` (añadido con nota en T-27: fijaba el texto exacto de `location = /health/ready`, que ahora lleva la cabecera)
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/auth.py`, `server/memory_platform/config.py`, `web/nginx.conf`, `docker-compose.yml`, `server/memory_platform/tests/test_client_ip.py`, `server/memory_platform/tests/test_nginx_routes.py`, `server/memory_platform/tests/test_compose_limits.py`, `docs/configuration.md`, `docs/operations.md`, `server/memory_platform/tests/test_nginx_portal.py` (añadido con nota en T-27: fijaba el texto exacto de `location = /health/ready`, que ahora lleva la cabecera), `scripts/deploy-memory.py`, `server/memory_platform/tests/test_deploy.py`, `server/memory_platform/tests/test_deploy_isolation.py` y `server/memory_platform/tests/nginx_portal_probe.py` (añadidos con nota en T-27: actualización, ensayo aislado y sonda de nginx)
 - **Cubre (tests)**: —
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_client_ip|test_nginx_routes|test_compose_limits|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos. Evidencia (dirigidas en `kairos-test:i4p4-fix2`, árbol montado, sin red): `test_client_ip`, `test_login_limits`, `test_passwords`, `test_contract_additive`, `test_api`, `test_compose_limits`, `test_nginx_routes`, `test_nginx_portal`, `test_access_sessions`, `test_access_users`, `test_access_password` → `SEL_RESULT tests=232 failures=0 errors=0 skipped=0`. La suite completa la cierra T-29
 
@@ -917,7 +919,9 @@ RED: `test_client_ip + test_nginx_routes + test_compose_limits + test_nginx_port
 
 **Notas**: Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `4ed677f95c93`.
 
-**Notas**: fix1 (revisión de la fase 5, intento 1): Commits `274f22b`, `9bdfcd3`, `b682347`, `44f6c96` (filas 1 y 7–10). Enlace dedicado `10.245.237.0/29`, libre en el inventario de Docker y de rutas del anfitrión; pasarela .1, nginx .2 (única /32 confiable), API .3. Compose config y pruebas dirigidas validan la ruta desde el nginx, las pasarelas de publicación, otros pares y la LAN. Se añadió `nginx_portal_probe.py` a Archivos de T-27 y se actualizó su comprobación estática. RED: dos proxies de red en Compose, sonda con confianza en toda la red, aceptación de una zona IPv6 y prefijos demasiado amplios, NAT omitida y recorrido de 17 saltos · 2026-12-04. Mutantes en rojo: confiar en la pasarela o subred de la sonda, admitir zona o CIDR amplio, quitar NAT del manual y ampliar el recorrido a 1024. Manuales actualizados con la recreación de los dos servicios en el siguiente despliegue. La sonda real quedó sin ejecutar.
+**Notas**: Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `d8e819e74cf8`.
+**Notas**: fix2 (revisión de la fase 5, intento 2): `643f8f5`, `0ad2e3c`, `cf3ecba`. RED: falta `portal-edge` y la actualización solo admite `mcp` · 2026-12-05. Rojos Z2, X3/X5, omitir IPAM del ensayo o redes de actualización. Compose config verificó dos /32, la prioridad de entrada, override de `.env` y dos /29 distintos en el ensayo. En Desktop 4.101.0/Engine 29.10.1/Compose 5.8.1 el par de nginx fue .9; la API guardó 198.51.100.40 (.9 sin su confianza). Linux nativo pendiente de verificación operativa.
+
 
 ### T-28 — Pruebas de login con proxy simulado y nginx real (CA-13, CA-14)
 
@@ -949,6 +953,8 @@ RED: `test_client_ip + test_nginx_routes + test_compose_limits + test_nginx_port
 RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, sin la cabecera` falló con 8 de 17 rutas sin X-Forwarded-For (forwarded null) y 4 de 8 comprobaciones de login: B recibe 429 por los fallos de A, la API guarda la IP de nginx, y A esquiva su bloqueo con una cabecera propia (200) · 2026-11-27.
 
 **Notas**: Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `865b594a7d8b`.
+**Notas**: fix2 (revisión de la fase 5, intento 2): `cf3ecba`. nginx real y PostgreSQL efímero: 17 rutas y 8 comprobaciones de login, 0 fallos. B entró, A recibió 429 con `Retry-After`. Recursos `kairos-probe-fix2-*` retirados. TDD n/a: repetición de la sonda.
+
 
 ### T-29 — Cierre de fase: suites y subida del mínimo
 
@@ -978,7 +984,7 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 
 **Notas**: Parada del 2026-11-27 (decisión del usuario), registrada por error en T-30: T-26 (`7f934b5`), T-27 (`283d87c`) y T-28 (`4de6edd`) ya estaban cerradas y subidas. La depuración dirigida quedó interrumpida y estaban pendientes la suite completa, la subida del mínimo desde 1786 y el archivo de notas, completados en este cierre.
 
-**Notas**: fix1 (revisión de la fase 5, intento 1): Suite completa una vez en primer plano sobre `3e1faa1` en `kairos-test:i4p5-fix1`, exit 0 en 1301 s. `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1839}`. Mínimo 1825 → 1839 (T-26 +10, T-27 +4) en los cuatro sitios y `test_ci_workflow.py` (48 pruebas) OK. Dirigidas sin red y con PostgreSQL efímero: 5 pruebas en verde. OpenAPI verificado contra la copia exportada y contra el contrato previo; esquema y MCP idénticos. TDD n/a: cierre de fase.
+**Notas**: Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `ae50aa4a28fb`.
 
 ### T-30 — Revisión adversarial de la fase (dos lentes)
 

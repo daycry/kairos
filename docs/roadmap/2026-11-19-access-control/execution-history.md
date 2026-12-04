@@ -739,3 +739,21 @@ Lentes: A+B+C+D (Opus 5.5, esfuerzo alto) sobre `5963463..0e983d9`; implementer 
 | 13 | Minor | El ledger rondaba su límite práctico de 245 000 bytes con esta sección (orquestador) | T-30 | corregido (orquestador, en este commit): sección del intento 2 de la fase 4 archivada | `tasks.md`; `execution-history.md` |
 
 Fuera de lente, sin fila: con varios procesos, 9 fallos previos y 5 logins correctos a la vez dejan 4 en 429 (los intentos en vuelo cuentan; declarado); filas con `happened_at` en el futuro dan un `retry_after` mayor que la ventana; un par IPv4-mapped que no es de confianza se guarda sin normalizar (no ocurre con uvicorn en `0.0.0.0`); T-29 tiene dos párrafos de notas (como T-24; sin cambio).
+
+## Archivado 2026-12-05 — T-26 · Notas, fix1 de la revisión de la fase 5 (bytes sin cambios)
+
+SHA-256 del bloque: `9539e1c3420474c946019a82976f30f8960678c8c4e5c815250911ce7669286c`.
+
+**Notas**: fix1 (revisión de la fase 5, intento 1): Commits `af07069`, `d6a5ecb`, `c66c14f`, `3e1faa1` (filas 2–6 y 11). El cambio fallido registra `password.change_failed` por actor y conserva su fila por IP. La consulta de cambios usa la clave primaria de auditoría con el margen de orden de DC-5; los recuentos de login usan `statement_timestamp()` en la cota del índice. IPv6 comparte el prefijo (por defecto /64, configurable /32–/128) en el contador y las tres rutas bajo el semáforo. Los errores internos intentan deshacer su reserva. El OpenAPI añade solo los tres 429 con `Retry-After`. RED: diez logins anónimos dieron 429 al cambio de ana; IPv6 rotada dio 200 y ocupó otro hueco; los EXPLAIN filtraron por tiempo fuera del índice; diez errores internos dejaron diez filas; falta 429 en los tres contratos. SQL con `floor`: 10 en vez de 11 · 2026-12-04. Mutantes en rojo: contar logins, quitar auditoría, IPv6 por host, omitir o relajar el ajuste, usar IP completa en cada ruta del semáforo, guardar prefijo en sesión, corte volátil (dos planes), quitar cota por id, conservar reserva, `ceil` → `floor` y eliminar el mínimo del encabezado.
+
+## Archivado 2026-12-05 — T-27 · Notas, fix1 de la revisión de la fase 5 (bytes sin cambios)
+
+SHA-256 del bloque: `d8e819e74cf8121305a2b7c946697e92a4974a2c3e8dbfd88365d45de50b3b01`.
+
+**Notas**: fix1 (revisión de la fase 5, intento 1): Commits `274f22b`, `9bdfcd3`, `b682347`, `44f6c96` (filas 1 y 7–10). Enlace dedicado `10.245.237.0/29`, libre en el inventario de Docker y de rutas del anfitrión; pasarela .1, nginx .2 (única /32 confiable), API .3. Compose config y pruebas dirigidas validan la ruta desde el nginx, las pasarelas de publicación, otros pares y la LAN. Se añadió `nginx_portal_probe.py` a Archivos de T-27 y se actualizó su comprobación estática. RED: dos proxies de red en Compose, sonda con confianza en toda la red, aceptación de una zona IPv6 y prefijos demasiado amplios, NAT omitida y recorrido de 17 saltos · 2026-12-04. Mutantes en rojo: confiar en la pasarela o subred de la sonda, admitir zona o CIDR amplio, quitar NAT del manual y ampliar el recorrido a 1024. Manuales actualizados con la recreación de los dos servicios en el siguiente despliegue. La sonda real quedó sin ejecutar.
+
+## Archivado 2026-12-05 — T-29 · Notas, fix1 de la revisión de la fase 5 (bytes sin cambios)
+
+SHA-256 del bloque: `ae50aa4a28fb194950fcf46ab9b566b53671cdcf55ad17d32aaee573033efcd7`.
+
+**Notas**: fix1 (revisión de la fase 5, intento 1): Suite completa una vez en primer plano sobre `3e1faa1` en `kairos-test:i4p5-fix1`, exit 0 en 1301 s. `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1839}`. Mínimo 1825 → 1839 (T-26 +10, T-27 +4) en los cuatro sitios y `test_ci_workflow.py` (48 pruebas) OK. Dirigidas sin red y con PostgreSQL efímero: 5 pruebas en verde. OpenAPI verificado contra la copia exportada y contra el contrato previo; esquema y MCP idénticos. TDD n/a: cierre de fase.
