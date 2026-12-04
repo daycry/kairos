@@ -164,6 +164,7 @@ def login():
         try:
             docker('network', 'create', back)
             docker('network', 'create', front)
+            docker('run', '-d', '--rm', '--name', mcp_stub, '--network', back, '--network-alias', 'memory-mcp', '-v', f'{stub}:/stub.py:ro', STUB_IMAGE, 'python3', '/stub.py', 'mcp', '8791')
             # Allocate nginx's address first. Wait to start nginx itself until its upstream resolves and is healthy.
             docker('run', '-d', '--rm', '--name', web, '--network', back, '-v', f'{ROOT / "web" / "nginx.conf"}:/etc/nginx/nginx.conf:ro', '--tmpfs', '/tmp',
                    '--entrypoint', '/bin/sh', pinned_image(), '-c',
@@ -171,7 +172,6 @@ def login():
             nginx_ip = json.loads(docker('inspect', web).stdout)[0]['NetworkSettings']['Networks'][back]['IPAddress']
             docker('run', '-d', '--rm', '--name', api, '--network', back, '--network-alias', 'memory-api', '-e', 'TRUSTED=' + nginx_ip, '--tmpfs', '/tmp',
                    '-v', f'{ROOT / "server"}:/src:ro', '-v', f'{ROOT / "docs" / "contracts"}:/docs/contracts:ro', '-v', f'{script}:/probe_api.py:ro', '--entrypoint', '/opt/memory-venv/bin/python', API_IMAGE, '/probe_api.py')
-            docker('run', '-d', '--rm', '--name', mcp_stub, '--network', back, '--network-alias', 'memory-mcp', '-v', f'{stub}:/stub.py:ro', STUB_IMAGE, 'python3', '/stub.py', 'mcp', '8791')
             ready = False
             for _ in range(120):  # the API creates its database first
                 probe = docker('run', '--rm', '--network', back, '--entrypoint', 'curl', pinned_image(), '-s', '-o', '/dev/null', '-w', '%{http_code}', 'http://memory-api:8790/health/ready', check=False)
