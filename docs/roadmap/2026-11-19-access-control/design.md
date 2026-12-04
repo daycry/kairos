@@ -187,6 +187,8 @@ Con `MEMORY_TRUSTED_PROXIES` vacío todos los clientes comparten la IP del proxy
 
 Tres hipótesis se miden en CA-09 y no se dan por ciertas: `hashlib.scrypt` libera el GIL, cuánta memoria ocupa la API en reposo, y `memory-bootstrap` (256 MB) y `memory-admin` pueden derivar con el coste objetivo.
 
+**Ajustes de DC-5 tras la revisión de la Fase 5 (intento 1, 2026-12-04; decisiones del usuario).** El cubo por usuario de `POST /v1/auth/password` cuenta solo los cambios fallidos de ese usuario (sesión autenticada con la contraseña actual incorrecta), no los fallos de login anónimos con su nombre, que siguen contando solo para su IP: así un tercero no puede bloquear el cambio de contraseña de otro («Solo cambios fallidos»). El cubo de una dirección IPv6 es su prefijo (por defecto /64, configurable); IPv4 sigue por dirección exacta («Agrupar IPv6 por /64»). Solo la dirección de nginx es proxy de confianza en el Compose, no los rangos privados de Docker.
+
 **DC-6 · Esquema 13: lista cerrada (D-07, CA-10).** Todo se crea en el hito A. Solo columnas e índices, como exige CA-10.
 
 | Tabla | Columna o índice | Tipo | Quién lo usa | Hito que lo usa |
