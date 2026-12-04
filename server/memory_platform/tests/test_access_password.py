@@ -277,7 +277,7 @@ class PasswordRouteTests(pw.Fixture):
         self.assertGreaterEqual(int(blocked.headers['Retry-After']), 1)
         self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE username='ana'"), 10)
         other, other_headers = self.session('root-user', 'root-password-123')
-        self.assertEqual(self.change(other, other_headers).status_code, 200)
+        self.assertEqual(self.change(other, other_headers, current='root-password-123').status_code, 200)
 
     def test_the_change_failure_count_uses_the_audit_primary_key_to_bound_old_history(self):
         with self.psycopg.connect(self.dsn) as c:

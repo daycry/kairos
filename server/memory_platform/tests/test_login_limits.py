@@ -135,6 +135,8 @@ class OrderTests(Fixture):
     def test_the_count_reads_the_index_login_attempt_ip_time(self):
         with self.psycopg.connect(self.dsn) as c:
             c.execute("INSERT INTO memory.login_attempts(username,client_ip,happened_at) SELECT 'ana', '10.1.1.1', now()-interval '2 days' FROM generate_series(1,20000)")
+            # With recent traffic from other IPs, the composite index must seek to both the IP and the window.
+            c.execute("INSERT INTO memory.login_attempts(username,client_ip) SELECT 'other', '192.0.2.'||(g%250+1) FROM generate_series(1,10000) g")
             c.execute('ANALYZE memory.login_attempts')
             plan = '\n'.join(row[0] for row in c.execute('EXPLAIN ' + limits.IP_WAIT, {'ip': '10.1.1.1', 'window': 900, 'skip': 9}).fetchall())
         self.assertIn('login_attempt_ip_time', plan)
