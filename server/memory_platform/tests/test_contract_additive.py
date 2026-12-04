@@ -130,7 +130,8 @@ class ContractAdditiveTests(unittest.TestCase):
 
     def test_password_routes_document_the_429_codes_and_retry_after(self):
         paths = self.exported['memory-platform.openapi.json']['paths']
-        for route in ('/v1/auth/login', '/v1/auth/password', '/v1/users'):
+        self.assertNotIn('429', paths['/v1/users']['post']['responses'])
+        for route in ('/v1/auth/login', '/v1/auth/password'):
             with self.subTest(route=route):
                 responses = paths[route]['post']['responses']
                 self.assertIn('429', responses)
@@ -139,6 +140,17 @@ class ContractAdditiveTests(unittest.TestCase):
                 self.assertEqual('too_many_attempts' in limited['description'], route == '/v1/auth/password')
                 self.assertEqual(limited['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
                 self.assertEqual(limited['content']['application/json']['schema']['$ref'], '#/components/schemas/Error')
+
+    def test_password_routes_document_login_busy_and_retry_after(self):
+        paths = self.exported['memory-platform.openapi.json']['paths']
+        for route in ('/v1/auth/login', '/v1/auth/password', '/v1/users'):
+            with self.subTest(route=route):
+                responses = paths[route]['post']['responses']
+                self.assertIn('503', responses)
+                busy = responses['503']
+                self.assertIn('login_busy', busy['description'])
+                self.assertEqual(busy['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
+                self.assertEqual(busy['content']['application/json']['schema']['$ref'], '#/components/schemas/Error')
 
     def test_the_rule_detects_removals_changes_and_new_required_fields(self):
         base = {'tools': [{'name': 'a', 'inputSchema': {'required': ['x'], 'properties': {'x': {'default': True}}}}]}

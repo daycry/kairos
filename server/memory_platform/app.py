@@ -44,6 +44,11 @@ PASSWORD_LIMIT_ERROR = {
     'description': 'rate_limited: too many failed attempts for the client or user. too_many_attempts: too many successful password changes',
 }
 
+LOGIN_BUSY_ERROR = {
+    **RATE_LIMIT_ERROR,
+    'description': 'login_busy: the password derivation gate is full or this client already occupies a slot',
+}
+
 # How `memory-api` is served (`python -m memory_platform.app`; the end-to-end tests run the same). One process (the Prometheus registry lives in it), our own JSON access line
 # instead of uvicorn's, and uvicorn's own proxy headers OFF: it would otherwise rewrite the address of the client from `X-Forwarded-For` for peers in FORWARDED_ALLOW_IPS
 # (127.0.0.1 by default), and MEMORY_TRUSTED_PROXIES must be the only authority on who the client is (CA-14).
@@ -286,7 +291,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
                 store._global_admin(c, actor)  # the resolver decides, not the `is_admin` that travels in the actor dictionary
             return metrics_response()
 
-    @app.post('/v1/auth/login', operation_id='memory_login', responses={429: RATE_LIMIT_ERROR})
+    @app.post('/v1/auth/login', operation_id='memory_login', responses={429: RATE_LIMIT_ERROR, 503: LOGIN_BUSY_ERROR})
     def login(payload: m.Login, request: Request):
         if request.headers.get('origin') not in settings.allowed_origins:
             raise Forbidden('Invalid login origin')
@@ -310,7 +315,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         response.delete_cookie(COOKIE, path='/')
         return response
 
-    @app.post('/v1/auth/password', operation_id='memory_change_password', responses={429: PASSWORD_LIMIT_ERROR})
+    @app.post('/v1/auth/password', operation_id='memory_change_password', responses={429: PASSWORD_LIMIT_ERROR, 503: LOGIN_BUSY_ERROR})
     def change_password(payload: m.PasswordChange, request: Request, actor=Depends(identity)):
         # Session and CSRF only (`identity` checks the CSRF of a session; the store refuses a key). The store decides the 429 (failures of the IP or the user, too many changes) BEFORE the slot
         # (DC-5) and takes it, ONE slot of the gate of this process like the login, only around the two derivations.
@@ -484,7 +489,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def users(actor=Depends(identity)):
         return {'items': store.list_users(actor)}
 
-    @app.post('/v1/users', operation_id='memory_create_user', responses={429: RATE_LIMIT_ERROR})
+    @app.post('/v1/users', operation_id='memory_create_user', responses={503: LOGIN_BUSY_ERROR})
     def user(payload: m.UserInput, request: Request, actor=Depends(identity)):
         ip = client_ip(request)
         # The password of the new user is derived under the same gate as the login, but the store authorizes (403) and refuses a duplicate (409) before it takes the slot.
