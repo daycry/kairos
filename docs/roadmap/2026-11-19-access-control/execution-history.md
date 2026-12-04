@@ -678,3 +678,38 @@ Lentes: A+B+C+D (Opus 5.5) sobre `f098c1e..c7326e8` (fix1: `786eebb`..`725c374`;
 | 3 | Minor | Cuatro cabeceras del archivo decían «(bytes sin cambios)» aunque el fix1 normalizó el prefijo de esas notas al archivarlas (lente A) | T-24 | corregido (orquestador, en este commit): cabeceras con el cambio de prefijo declarado | `execution-history.md` (T-19, T-20, T-22 y T-23, fix1 de la fase 4) |
 
 Fuera de lente, sin fila: la descripción del 404 de la rotación (`app.py:31`, OpenAPI) dice «global administrator with a session» y omite el actor bootstrap (lentes A, B y C); entra en el fix2.
+
+
+**Medición del fix1 (revisión de la fase 5, intento 1)**
+
+```json
+{
+  "artefacto": "kairos-i4p5-fix1",
+  "inicio": "2026-12-04T20:16:07Z",
+  "fin": "2026-12-04T21:22:23Z",
+  "fuente": "estimado",
+  "tokens_reales": null,
+  "eur": null,
+  "horas_ia": null,
+  "duracion": null,
+  "duracion_reloj": "1h 6m",
+  "ratio_usado": 300000,
+  "ratio_origen": "default no calibrado (300000)",
+  "nota": "estima tokens/horas a juicio y márcalo como estimado",
+  "tokens_procedencia": "sin_medida",
+  "tokens_cobertura": "sin_medida",
+  "transcripts_leidos": null,
+  "transcripts_subagente": null,
+  "transcripts_con_error": null,
+  "coste_procedencia": "sin_coste",
+  "coste_cobertura": "sin_coste",
+  "coste_sin_precio": [],
+  "tarifa_verificada_el": null,
+  "avisos": [
+    "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+    "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+    "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+    "ventana sin respuestas del modelo (¿start y close seguidos?)"
+  ]
+}
+```
