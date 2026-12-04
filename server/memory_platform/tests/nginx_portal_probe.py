@@ -174,7 +174,7 @@ def login():
                    '-v', f'{ROOT / "server"}:/src:ro', '-v', f'{ROOT / "docs" / "contracts"}:/docs/contracts:ro', '-v', f'{script}:/probe_api.py:ro', '--entrypoint', '/opt/memory-venv/bin/python', API_IMAGE, '/probe_api.py')
             ready = False
             for _ in range(120):  # the API creates its database first
-                probe = docker('run', '--rm', '--network', back, '--entrypoint', 'curl', pinned_image(), '-s', '-o', '/dev/null', '-w', '%{http_code}', 'http://memory-api:8790/health/ready', check=False)
+                probe = docker('exec', web, 'curl', '-s', '-o', '/dev/null', '-w', '%{http_code}', 'http://memory-api:8790/health/ready', check=False)
                 if probe.stdout == '200':
                     ready = True
                     break
