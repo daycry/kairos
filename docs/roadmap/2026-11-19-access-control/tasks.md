@@ -985,6 +985,8 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 **Notas**: Parada del 2026-11-27 (decisión del usuario), registrada por error en T-30: T-26 (`7f934b5`), T-27 (`283d87c`) y T-28 (`4de6edd`) ya estaban cerradas y subidas. La depuración dirigida quedó interrumpida y estaban pendientes la suite completa, la subida del mínimo desde 1786 y el archivo de notas, completados en este cierre.
 
 **Notas**: Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `ae50aa4a28fb`.
+**Notas**: fix2 (revisión de la fase 5, intento 2): Suite sobre `3bd8b58`, exit 1. `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 1, "llm_chat_calls": 0, "passed": false, "skipped": 0, "tests": 1852}`. Fallo del guard de transacciones corregido en `c185c78` (8 dirigidas OK, mutante sin excepción rojo). Mínimo vigente 1839; `test_ci_workflow.py` 48 OK con ese mínimo. TDD n/a: cierre.
+
 
 ### T-30 — Revisión adversarial de la fase (dos lentes)
 
