@@ -72,7 +72,7 @@ class ComposeRouteTests(unittest.TestCase):
         self.assertEqual(self.web['depends_on']['memory-api']['condition'], 'service_healthy')
 
     def test_web_reaches_kairos_mcp_over_the_internal_network_and_keeps_its_own(self):
-        self.assertEqual(set(self.web['networks']), {'webui', 'mcp', 'portal-api'})
+        self.assertEqual(set(self.web['networks']), {'portal-edge', 'mcp', 'portal-api'})
         self.assertIs(self.compose['networks']['mcp']['internal'], True)
         self.assertNotIn('ports', self.compose['services']['memory-mcp'])  # still not published: the proxy is the only way in
 

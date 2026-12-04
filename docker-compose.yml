@@ -160,7 +160,7 @@ services:
     restart: unless-stopped
     environment:
       <<: *memory-environment
-      MEMORY_TRUSTED_PROXIES: *portal-web-ip  # A single IPv4 host (/32) on portal-api
+      MEMORY_TRUSTED_PROXIES: "${MEMORY_TRUSTED_PROXIES:-${MEMORY_PORTAL_WEB_IP:-10.245.237.2}/32,${MEMORY_PORTAL_EDGE_GATEWAY:-10.245.237.9}/32}"
     secrets: [memory_dsn]
     networks:
       memory-data: {}
@@ -237,10 +237,10 @@ services:
     profiles: [memory]
     restart: unless-stopped
     networks:
-      webui: {}
+      portal-edge: {gw_priority: 1}  # Published ports use this bridge's default gateway.
       mcp: {}  # kairos-mcp serves /mcp (T-52)
       portal-api: {ipv4_address: *portal-web-ip}
-    # Both services also share other networks. Pin nginx's upstream to the dedicated link.
+    # The services also share mcp. Pin nginx's API upstream to portal-api.
     extra_hosts: {memory-api: *portal-api-ip}
     ports: ['127.0.0.1:5173:8080']
     depends_on:
@@ -351,6 +351,13 @@ networks:
       config:
         - subnet: ${MEMORY_PORTAL_SUBNET:-10.245.237.0/29}
           gateway: ${MEMORY_PORTAL_GATEWAY:-10.245.237.1}
+
+  portal-edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${MEMORY_PORTAL_EDGE_SUBNET:-10.245.237.8/29}
+          gateway: ${MEMORY_PORTAL_EDGE_GATEWAY:-10.245.237.9}
 
 volumes:
   memory-postgres-data: {name: knowledge-graphs_memory-postgres-data}

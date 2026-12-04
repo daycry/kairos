@@ -291,42 +291,53 @@ class ProbeServiceTests(unittest.TestCase):
             self.assertIsNotNone(row, name)
             self.assertIn(f'`{default}`', row, name)
 
-    def test_only_the_web_proxy_on_its_dedicated_link_is_trusted(self):
+    def test_only_nginx_and_the_published_port_gateway_are_trusted(self):
         from ipaddress import ip_address, ip_network
+        import re
         from memory_platform.app import client_address
         from memory_platform.config import trusted_proxies
 
-        def default(value):
-            if value.startswith('${'):
-                return value.split(':-', 1)[1].removesuffix('}')
+        def resolve(value, **environment):
+            # Compose applies inner defaults before the outer one.
+            while '$' in value:
+                result = re.sub(r'\$\{([A-Z_]+):-([^{}]*)\}', lambda m: environment.get(m[1]) or m[2], value)
+                self.assertNotEqual(result, value)
+                value = result
             return value
 
         api, web = (self.services[name] for name in ('memory-api', 'memory-web'))
-        trusted = trusted_proxies(default(api['environment']['MEMORY_TRUSTED_PROXIES']))
-        self.assertEqual(len(trusted), 1)
-        self.assertEqual(trusted[0].prefixlen, 32)
-        link = 'portal-api'
+        networks = compose()['networks']
+        edge, link = 'portal-edge', 'portal-api'
+        self.assertEqual([name for name, service in self.services.items() if edge in service.get('networks', ())], ['memory-web'])
         self.assertEqual([name for name, service in self.services.items() if link in service.get('networks', ())], ['memory-api', 'memory-web'])
-        network = compose()['networks'][link]
-        self.assertTrue(network['internal'])
-        addressing, = network['ipam']['config']
-        subnet = ip_network(default(addressing['subnet']))
-        gateway = default(addressing['gateway'])
-        web_link = web['networks'][link]['ipv4_address']
-        api_link = api['networks'][link]['ipv4_address']
-        self.assertEqual(api['environment']['MEMORY_TRUSTED_PROXIES'], web_link)
-        self.assertEqual(web['extra_hosts']['memory-api'], api_link)
-        nginx_ip, api_ip = default(web_link), default(api_link)
+        self.assertTrue(networks[link]['internal'])
+        self.assertFalse(networks[edge].get('internal', False))
+        self.assertGreater(web['networks'][edge]['gw_priority'], max(config.get('gw_priority', 0) for name, config in web['networks'].items() if name != edge))
+        link_config, = networks[link]['ipam']['config']
+        edge_config, = networks[edge]['ipam']['config']
+        link_subnet, edge_subnet = (ip_network(resolve(config['subnet'])) for config in (link_config, edge_config))
+        gateway, ingress = (resolve(config['gateway']) for config in (link_config, edge_config))
+        nginx_ip, api_ip = (resolve(service['networks'][link]['ipv4_address']) for service in (web, api))
+        self.assertEqual(web['extra_hosts']['memory-api'], api['networks'][link]['ipv4_address'])
         self.assertEqual(len({gateway, nginx_ip, api_ip}), 3)
         for address in (gateway, nginx_ip, api_ip):
-            self.assertIn(ip_address(address), subnet)
+            self.assertIn(ip_address(address), link_subnet)
+        self.assertIn(ip_address(ingress), edge_subnet)
+        self.assertFalse(link_subnet.overlaps(edge_subnet))
+
+        setting = api['environment']['MEMORY_TRUSTED_PROXIES']
+        trusted = trusted_proxies(resolve(setting))
+        self.assertEqual([str(net) for net in trusted], [nginx_ip + '/32', ingress + '/32'])
+        self.assertEqual(resolve(setting, MEMORY_PORTAL_WEB_IP='10.1.1.2', MEMORY_PORTAL_EDGE_GATEWAY='10.2.2.1'), '10.1.1.2/32,10.2.2.1/32')
+        self.assertEqual(resolve(setting, MEMORY_TRUSTED_PROXIES='10.3.3.2/32'), '10.3.3.2/32')
         caller = '198.51.100.7'
+        self.assertEqual(client_address(nginx_ip, [f'{caller}, {ingress}'], trusted), caller)
         self.assertEqual(client_address(nginx_ip, [caller], trusted), caller)
         self.assertEqual(client_address(nginx_ip, [caller + ',172.26.0.1'], trusted), '172.26.0.1')
         for peer in (gateway, api_ip, '172.26.0.1', '172.26.0.4', '192.168.1.40', '127.0.0.1'):
             self.assertEqual(client_address(peer, [caller], trusted), peer)
         text = CONFIGURATION.read_text(encoding='utf-8')
-        for name, default in (('MEMORY_TRUSTED_PROXIES', nginx_ip + '/32'), ('MEMORY_LOGIN_MAX_FAILURES', '10'), ('MEMORY_LOGIN_WINDOW', '900')):
+        for name, default in (('MEMORY_TRUSTED_PROXIES', resolve(setting)), ('MEMORY_LOGIN_MAX_FAILURES', '10'), ('MEMORY_LOGIN_WINDOW', '900')):
             row = next((line for line in text.splitlines() if line.startswith(f'| `{name}`')), None)
             self.assertIsNotNone(row, name)
             self.assertIn(f'`{default}`', row, name)
