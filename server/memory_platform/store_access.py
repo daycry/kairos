@@ -82,6 +82,7 @@ class AccessMixin:
             stored = c.execute('SELECT password_hash FROM memory.actors WHERE id=%s', (actor['id'],)).fetchone()['password_hash']
         key = limits.password_change_key(actor['id'])
         attempt = None
+        verified_wrong = False
         try:
             with (slot or nullcontext)():
                 with self.transaction() as c:
@@ -91,6 +92,7 @@ class AccessMixin:
                         'INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s) RETURNING id', (key, bucket),
                     ).fetchone()['id']
                 right = passwords.verify_password(current, stored)
+                verified_wrong = not right
                 fresh = passwords.hash_password(new) if right else None
             if not right:
                 with self.transaction() as c:
@@ -112,7 +114,9 @@ class AccessMixin:
                     self._access_changed(c, actor, 'password.changed', resource_id=actor['id'])
                 return {'changed': True}
         except Exception:
-            cleanup_attempt(self, attempt)
+            # Once verified wrong, this attempt must count even if auditing fails.
+            if not verified_wrong:
+                cleanup_attempt(self, attempt)
             raise
         raise MemoryError('invalid_current_password', 'The current password is not correct', 403)
 

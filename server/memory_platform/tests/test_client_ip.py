@@ -87,6 +87,13 @@ class AddressTests(unittest.TestCase):
                 self.assertEqual(limits.ip_bucket(ip), limits.ip_bucket('192.0.2.1'))
         self.assertEqual(limits.ip_bucket('2002:c000:0202::1'), limits.ip_bucket('192.0.2.2'))
 
+    def test_teredo_shares_the_client_ipv4_bucket_independently_of_the_server(self):
+        # The complement of c000:0201 (192.0.2.1) is 3fff:fdfe.
+        for ip in ('2001:0:cb00:7101:0:ffff:3fff:fdfe', '2001:0:cb00:7102:8000:1234:3fff:fdfe'):
+            with self.subTest(ip=ip):
+                self.assertEqual(limits.ip_bucket(ip), limits.ip_bucket('192.0.2.1'))
+        self.assertEqual(limits.ip_bucket('2001:0:cb00:7101:0:ffff:3fff:fdfd'), limits.ip_bucket('192.0.2.2'))
+
     def test_ipv6_and_mapped_ipv4(self):
         trusted = config.trusted_proxies('10.0.0.0/24,fd00::/64')
         self.assertEqual(client_address('::ffff:10.0.0.2', ['2001:db8::5'], trusted), '2001:db8::5')

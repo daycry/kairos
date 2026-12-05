@@ -13,13 +13,20 @@ from fastapi.testclient import TestClient
 from memory_platform import limits, passwords
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
-from memory_platform.config import Settings
+from memory_platform.config import LOGIN_USERNAME_MAX_LENGTH, Settings
 from memory_platform.errors import MemoryError, Unauthorized
 from memory_platform.store_access import password_changes_left
 from memory_platform.tests import test_passwords as pw
 
 ORIGIN = 'http://127.0.0.1:5173'
 NEW = 'brand-new-password-456'
+
+
+class PasswordChangeKeyTests(unittest.TestCase):
+    def test_even_an_empty_user_id_has_a_key_beyond_the_login_name_limit(self):
+        for user_id in ('', 'a', '0' * 32, 'é' * 256):
+            with self.subTest(user_id=user_id):
+                self.assertGreater(len(limits.password_change_key(user_id)), LOGIN_USERNAME_MAX_LENGTH)
 
 
 class PasswordRouteTests(pw.Fixture):
@@ -259,6 +266,42 @@ class PasswordRouteTests(pw.Fixture):
         result = self.change(client, headers)
         self.assertEqual(result.status_code, 200, result.text)
 
+    def reserved_login_names(self, user_id):
+        full = limits.password_change_key(user_id)
+        return (full, full[:LOGIN_USERNAME_MAX_LENGTH], 'password-change:' + user_id)
+
+    def test_reserved_names_in_direct_login_cannot_fill_the_password_change_bucket(self):
+        session = self.auth.login('ana', pw.PASSWORD, '192.0.2.10')
+        actor = self.auth.authenticate_session(session['session_token'])
+        for index, name in enumerate(self.reserved_login_names(actor['id'])):
+            with self.subTest(name=name):
+                ip = f'192.0.2.{20 + index}'
+                with patch('memory_platform.auth.check_login', return_value=(False, None)):
+                    for _ in range(limits.LOGIN.max_failures):
+                        with self.assertRaises(Unauthorized):
+                            self.auth.login(name, 'wrong', ip)
+                self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts WHERE client_ip=%s', ip),
+                                 limits.LOGIN.max_failures)
+                self.assertEqual(self.store.change_password(actor, pw.PASSWORD, pw.PASSWORD, '192.0.2.10'),
+                                 {'changed': True})
+
+    def test_reserved_names_in_http_login_cannot_fill_the_password_change_bucket(self):
+        session, headers = self.session()
+        actor = self.auth.authenticate_session(session.cookies.get('memory_session'))
+        for index, name in enumerate(self.reserved_login_names(actor['id'])):
+            with self.subTest(name=name):
+                ip = f'192.0.2.{30 + index}'
+                fits = len(name) <= LOGIN_USERNAME_MAX_LENGTH
+                with TestClient(self.app, client=(ip, 50000)) as anonymous:
+                    with patch('memory_platform.auth.check_login', return_value=(False, None)):
+                        for _ in range(limits.LOGIN.max_failures):
+                            failed = anonymous.post('/v1/auth/login', json={'username': name, 'password': 'wrong'},
+                                                    headers={'Origin': ORIGIN})
+                            self.assertEqual(failed.status_code, 401 if fits else 422)
+                self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts WHERE client_ip=%s', ip),
+                                 limits.LOGIN.max_failures if fits else 0)
+                self.assertEqual(self.change(session, headers, new=pw.PASSWORD).status_code, 200)
+
     def test_password_change_uses_the_same_ipv6_failure_and_gate_bucket_as_login(self):
         session, headers = self.session()
         ip = '2001:db8:0:1::11'
@@ -362,6 +405,34 @@ class PasswordRouteTests(pw.Fixture):
         with patch.object(passwords, 'verify_password', verify), self.assertRaisesRegex(RuntimeError, 'fixture failure'):
             self.change(client, headers)
         self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts'), 0)
+
+    def test_a_failed_audit_keeps_a_verified_wrong_password_in_both_buckets(self):
+        session, headers = self.session()
+        actor = self.auth.authenticate_session(session.cookies.get('memory_session'))
+        limits.configure_login(2, 60)
+        with TestClient(self.app, cookies=session.cookies, raise_server_exceptions=False,
+                        client=('192.0.2.41', 50000)) as client:
+            with patch.object(self.store, '_audit', side_effect=RuntimeError('audit unavailable')) as audit:
+                for _ in range(2):
+                    response = self.change(client, headers, current='wrong')
+                    self.assertEqual((response.status_code, response.json()['error']['code']), (503, 'service_unavailable'))
+                self.assertEqual(audit.call_count, 2)
+        key = limits.password_change_key(actor['id'])
+        self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts WHERE username=%s AND client_ip=%s',
+                                    key, '192.0.2.41'), 2)
+        self.assertEqual(self.change(session, headers).status_code, 429)
+        with self.assertRaises(MemoryError) as blocked:
+            self.auth.login('ana', pw.PASSWORD, '192.0.2.41')
+        self.assertEqual(blocked.exception.code, 'rate_limited')
+
+    def test_a_failed_audit_after_a_verified_correct_password_releases_the_reservation(self):
+        session, headers = self.session()
+        with TestClient(self.app, cookies=session.cookies, raise_server_exceptions=False) as client:
+            with patch.object(self.store, '_audit', side_effect=RuntimeError('audit unavailable')) as audit:
+                self.assertEqual(self.change(client, headers).status_code, 503)
+                self.assertEqual(audit.call_args.args[2], 'password.changed')
+        self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts'), 0)
+        self.assertEqual(self.change(session, headers).status_code, 200)
 
     def test_the_failure_of_the_current_password_is_recorded_under_the_advisory_locks_of_the_login(self):
         client, headers = self.session()

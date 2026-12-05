@@ -50,7 +50,7 @@ def configure_login(max_failures, window, ipv6_prefix=DEFAULT_LOGIN_IPV6_PREFIX)
 
 
 def ip_bucket(client_ip):
-    """Keep IPv4 by address and group IPv6 by prefix. Non-IP peers (e.g. a local socket) keep their own bucket."""
+    """Bucket IPv4 and its tunnelling forms by address, other IPv6 by prefix, and non-IP peers by name."""
     if ':' not in client_ip:
         return client_ip
     try:
@@ -61,6 +61,8 @@ def ip_bucket(client_ip):
         return str(address.ipv4_mapped)
     if address.sixtofour is not None:
         return str(address.sixtofour)
+    if (teredo := address.teredo) is not None:
+        return str(teredo[1])
     return str(IPv6Network((int(address), LOGIN.ipv6_prefix), strict=False))
 
 
