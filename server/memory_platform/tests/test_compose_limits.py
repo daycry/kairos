@@ -19,6 +19,29 @@ def compose():
     return yaml.safe_load(COMPOSE.read_text(encoding='utf-8'))
 
 
+class PortalNetworkTests(unittest.TestCase):
+    def test_other_networks_do_not_overlap_either_portal_subnet(self):
+        from ipaddress import ip_network
+
+        def subnets(network):
+            for entry in network.get('ipam', {}).get('config', ()):
+                if 'subnet' in entry:
+                    value = entry['subnet']
+                    default = re.fullmatch(r'\$\{[A-Z_]+:-([^{}]+)\}', value)
+                    yield ip_network(default[1] if default else value)
+
+        networks = compose()['networks']
+        portal = ('portal-api', 'portal-edge')
+        for key in portal:
+            expected, = subnets(networks[key])
+            for name, network in networks.items():
+                if name in portal:
+                    continue
+                for other in subnets(network):
+                    with self.subTest(portal=key, network=name):
+                        self.assertFalse(expected.overlaps(other), f'{key} {expected} overlaps {name} {other}')
+
+
 def mebibytes(size):
     found = re.fullmatch(r'(\d+(?:\.\d+)?)([mg])', size)
     return float(found[1])*(1024 if found[2] == 'g' else 1)

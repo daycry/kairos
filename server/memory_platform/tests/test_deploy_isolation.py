@@ -25,6 +25,11 @@ def arguments(**changes):
 
 
 class IsolationValidationTests(unittest.TestCase):
+    def test_the_rehearsal_portal_subnet_must_be_an_aligned_ipv4_slash_28(self):
+        for subnet in ('192.0.2.0/30', '192.0.2.1/28'):
+            with self.subTest(subnet=subnet), self.assertRaisesRegex(deploy.DeploymentError, 'aligned IPv4 /28'):
+                deploy.isolation_override('kairos-rehearsal', 18790, 15173, portal_subnet=subnet)
+
     def test_default_project_keeps_its_names_and_rejects_rehearsal_ports(self):
         deploy.validate_isolation('knowledge-graphs', 8790, 5173)
         self.assertEqual(deploy.project_volumes('knowledge-graphs'), deploy.VOLUMES)
@@ -93,6 +98,26 @@ class IsolatedDeploymentTests(unittest.TestCase):
         for name in ('postgres_password', 'dsn', 'bootstrap_password'):
             (folder / name).write_text('synthetic-only', encoding='utf-8')
         return folder
+
+    def test_prepare_uses_the_rehearsal_portal_subnet_from_its_environment_file(self):
+        import yaml
+
+        with workspace() as root:
+            secrets = self.secrets(root)
+            instance = deploy.Deployment(arguments(secret_dir=str(secrets), project_name='kairos-rehearsal',
+                                                   api_port=18790, web_port=15173), root)
+            instance.private.mkdir(parents=True)
+            (instance.private / 'memory-platform.env').write_text(
+                f'MEMORY_SECRETS_DIR={secrets.as_posix()}\nMEMORY_REHEARSAL_PORTAL_SUBNET=192.0.2.32/28\n',
+                encoding='utf-8')
+            effective = {'secrets': {'memory_postgres': {'file': str(secrets / 'postgres_password')}},
+                         'volumes': {str(i): {'name': name} for i, name in enumerate(instance.volumes)}}
+            with patch.object(instance, 'run', return_value=json.dumps(effective)), contextlib.redirect_stdout(io.StringIO()):
+                instance.prepare()
+            override_path = instance.private / 'compose.override.yml'
+            override = yaml.safe_load(override_path.read_text(encoding='utf-8').replace('!override', ''))
+            for name, subnet in (('portal-api', '192.0.2.32/29'), ('portal-edge', '192.0.2.40/29')):
+                self.assertEqual(override['networks'][name]['ipam']['config'][0]['subnet'], subnet)
 
     def test_isolated_run_uses_only_its_own_project_files_names_and_environment(self):
         with workspace() as root:
