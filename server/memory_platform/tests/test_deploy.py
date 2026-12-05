@@ -441,3 +441,14 @@ class McpServiceTests(unittest.TestCase):
         source = (self.root / 'scripts' / 'diagnose-deployment.py').read_text(encoding='utf-8')
         self.assertIn("'memory-mcp'", source)
         self.assertIn('knowledge-graphs_mcp', source)
+
+    def test_the_diagnosis_inspects_both_portal_networks(self):
+        spec = importlib.util.spec_from_file_location('diagnose', self.root / 'scripts' / 'diagnose-deployment.py')
+        diagnose = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(diagnose)
+        result = Mock(returncode=0, stdout='', stderr='')
+        with patch.object(diagnose.subprocess, 'run', return_value=result) as run, contextlib.redirect_stdout(io.StringIO()):
+            diagnose.main()
+        networks = [args[0][-1] for args, _ in run.call_args_list if args[0][:3] == ['docker', 'network', 'inspect']]
+        for name in ('knowledge-graphs_portal-api', 'knowledge-graphs_portal-edge'):
+            self.assertIn(name, networks)

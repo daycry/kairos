@@ -54,7 +54,9 @@ def main():
     report['containers'] = states
     report['networks'] = []
     network_format = '{"name":{{json .Name}},"driver":{{json .Driver}},"internal":{{json .Internal}},"labels":{{json .Labels}},"containers":{{json .Containers}}}'
-    for name in ('knowledge-graphs_memory-data', 'knowledge-graphs_webui', 'knowledge-graphs_inference', 'knowledge-graphs_mcp', 'knowledge-graphs_egress'):
+    for name in ('knowledge-graphs_memory-data', 'knowledge-graphs_webui', 'knowledge-graphs_inference',
+                 'knowledge-graphs_mcp', 'knowledge-graphs_egress', 'knowledge-graphs_portal-api',
+                 'knowledge-graphs_portal-edge'):
         report['networks'].append(run(['docker', 'network', 'inspect', '--format', network_format, name]))
     print(json.dumps(report, indent=2, ensure_ascii=True))
 

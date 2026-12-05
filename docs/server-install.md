@@ -4,7 +4,7 @@ Esta guía instala una instancia nueva. Para actualizar una instalación con dat
 
 ## Requisitos
 
-- Docker Desktop funcionando en Windows, o Docker Engine con Compose en un servidor Linux.
+- Docker Desktop funcionando en Windows, o Docker Engine 28 o posterior y Compose 2.33.1 o posterior en Linux. El Compose usa `gw_priority` para la pasarela de entrada y `volume.subpath` para montar subdirectorios de volúmenes.
 - Python 3.11 o posterior para los scripts del operador. El backend y sus dependencias se construyen dentro de Docker.
 - Git y, si clonas mediante GitHub CLI, una sesión de `gh` con acceso al repositorio.
 - Acceso de red para descargar las imágenes y dependencias durante la primera construcción.
@@ -73,6 +73,8 @@ Prueba una memoria sintética, comprueba su recibo y procesamiento y recupérala
 Utiliza un nombre DNS y un proxy HTTPS. El ejemplo [Caddyfile.example](../server/memory_platform/Caddyfile.example) redirige hacia la web local. Mantén `5173` y `8790` enlazados a loopback; no expongas directamente PostgreSQL.
 
 Configura `MEMORY_ALLOWED_ORIGINS` con el origen HTTPS exacto y `MEMORY_COOKIE_SECURE=1` antes de recrear los servicios. Un origen es el esquema y el dominio, sin rutas ni barra final. Para los clientes, la URL base será la dirección HTTPS del servidor y MCP estará en `/mcp/`; no necesitan acceso a carpetas remotas.
+
+Comprueba en el VPS la cadena Caddy → `portal-edge` → nginx → API. Cuando el verificador abre sesión, envía una IP de prueba por el puerto local y comprueba la IP guardada en la sesión. Si usas `--verify-key-file`, sigue la comprobación manual de [Claves y acceso](operations.md#claves-y-acceso).
 
 ## Actualizar, comprobar y recuperar
 
