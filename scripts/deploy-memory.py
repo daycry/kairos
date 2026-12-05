@@ -26,6 +26,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+from urllib.parse import urlsplit
 import urllib.request
 import uuid
 
@@ -57,6 +58,7 @@ VOLUMES = (DEFAULT_PROJECT + '_memory-postgres-data', DEFAULT_PROJECT + '_memory
 SERVICES = ('memory-api', 'memory-worker', 'memory-mcp', 'memory-web')
 OPERATOR_SERVICES = (('memory-probe', 'probe', 'probe_recreated'), ('memory-backup', 'backup', 'backup_recreated'))  # (service, profile, report key): opt-in services of the `operator` image
 REHEARSAL_PORTAL_SUBNET = '10.245.238.0/28'
+PORTAL_PROBE_IP = '198.51.100.40'  # TEST-NET-2. Only sent by the host verifier.
 NEW_NETWORKS = ('mcp', 'portal-api', 'portal-edge')  # networks that an installation made before this release does not have yet: the start creates them, a missing one is not an error
 BACKFILL_TIMEOUT_SECONDS = 1800  # queues jobs in short transactions; the worker does the embedding after `start`
 BACKFILL_REPORT_KEYS = ('status', 'reason', 'enqueued', 'derived', 'failed', 'pending', 'remaining', 'batches', 'embedding_filled', 'stale_marked')  # counts only, never anything else
@@ -1295,7 +1297,18 @@ class Deployment:
             raise DeploymentError('Compose resolves a different secret directory')
         if {value.get('name') for value in effective['volumes'].values()} != set(self.volumes):
             raise DeploymentError('Compose resolves different data volumes')
+        environment = effective.get('services', {}).get('memory-api', {}).get('environment', {})
+        self.verification_origins = [origin.strip() for origin in (environment.get('MEMORY_ALLOWED_ORIGINS') or '').split(',')
+                                     if origin.strip()]
         return effective
+
+    def verify_deployed_runtime(self, manifest, *, check_client_ip=True):
+        origin = f'http://127.0.0.1:{self.web_port}'
+        allowed = self.verification_origins
+        login_origin = origin if not allowed or origin in allowed else allowed[0]
+        return verify_runtime(manifest, self.secret_dir, self.args.verify_key_file, origin,
+                              self.report.setdefault('warnings', []), login_origin=login_origin,
+                              check_client_ip=check_client_ip)
 
     def invalid_previous(self, previous):
         """What is wrong with `images.previous`: a key that is not one of IMAGE_NAMES (never `postgres`), or a tag that is not exactly `<image_repo(key)>:<version>-<mark>`."""
@@ -1357,7 +1370,8 @@ class Deployment:
         self.step('verify')
         final = self.long_operator('content-manifest')
         compare_content(before, final)
-        self.report['verification'] = verify_runtime(final, self.secret_dir, self.args.verify_key_file, f'http://127.0.0.1:{self.web_port}', self.report.setdefault('warnings', []))
+        # A previous image may predate the sessions endpoint or the portal ingress check.
+        self.report['verification'] = self.verify_deployed_runtime(final, check_client_ip=False)
         if self.roundtrip:
             self.step('roundtrip')
             self.report['roundtrip'] = self.run_roundtrip()
@@ -1455,9 +1469,7 @@ class Deployment:
         final = self.long_operator('content-manifest')
         if before:
             compare_content(before, final)
-        self.report['verification'] = verify_runtime(final, self.secret_dir,
-                                                    self.args.verify_key_file, f'http://127.0.0.1:{self.web_port}',
-                                                    self.report.setdefault('warnings', []))
+        self.report['verification'] = self.verify_deployed_runtime(final)
         if self.roundtrip:
             self.step('roundtrip')
             self.report['roundtrip'] = self.run_roundtrip()
@@ -1473,10 +1485,18 @@ class Deployment:
 class Portal:
     """The web entry as a browser or a client uses it: HTTP to the published port, a session cookie with its CSRF token, or a Bearer for `/mcp/`."""
 
-    def __init__(self, origin):
+    def __init__(self, origin, *, login_origin=None):
         self.origin = origin
-        self.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        self.headers = {'Accept': 'application/json, text/event-stream', 'Origin': origin}
+        policy = http.cookiejar.DefaultCookiePolicy()
+        loopback = urlsplit(origin).hostname == '127.0.0.1'
+        if loopback:
+            # The operator speaks directly to the host's HTTP listener, even when browsers use a Secure cookie over Caddy HTTPS.
+            policy.secure_protocols += ('http',)
+        handlers = [urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar(policy))]
+        if loopback:
+            handlers.append(urllib.request.ProxyHandler({}))
+        self.client = urllib.request.build_opener(*handlers)
+        self.headers = {'Accept': 'application/json, text/event-stream', 'Origin': login_origin or origin}
 
     def exchange(self, path, value=None, method=None, bearer=None, host=None):
         """(status, body) of one request; an HTTP error status is an answer here, not an exception."""
@@ -1540,25 +1560,35 @@ def revoke_key(portal, key_id, name, warnings):
     return None
 
 
-def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1:5173', warnings=None):
+def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1:5173', warnings=None,
+                   *, login_origin=None, check_client_ip=True):
     """Read actual MCP tools, projects and complete paginated document manifests.
 
     `/mcp/` of the web entry is kairos-mcp, which takes a Bearer and never the portal cookie: with a session login the check first creates a read key
     for the projects of the manifest (at most 100, what a key can name; the rest is reported as not checked) and revokes it at the end, also when the check fails.
     """
-    portal = Portal(origin)
+    portal = Portal(origin, login_origin=login_origin)
     request = portal.request
     bearer, temporary_key, key_name, granted, result = None, None, None, None, None
     if key_file:
         bearer = safe_path(Path(key_file)).read_text(encoding='utf-8').strip()
     else:
-        portal.login(bootstrap_password(safe_path(secret_dir / 'bootstrap_password')))
-        if not manifest['projects']:
-            # A key needs at least one project to be granted on, and an installation without projects has nothing to read: the `/mcp/` check is not possible (and is reported as such).
-            portal.logout()
-            return {'transport': 'MCP HTTP', 'tools': [], 'projects': 0, 'documents_verified': 0, 'mcp_checked': False, 'reason': 'the installation has no project to authorize a key on'}
+        if check_client_ip:
+            portal.headers['X-Forwarded-For'] = PORTAL_PROBE_IP
+        try:
+            portal.login(bootstrap_password(safe_path(secret_dir / 'bootstrap_password')))
+        finally:
+            portal.headers.pop('X-Forwarded-For', None)
     try:
         if not key_file:
+            if check_client_ip:
+                sessions = request('/v1/auth/sessions').get('items', [])
+                if not any(row.get('current') and row.get('client_ip') == PORTAL_PROBE_IP for row in sessions):
+                    raise DeploymentError('Portal did not record the forwarded client IP. Check portal-edge and '
+                                          'MEMORY_TRUSTED_PROXIES; clients may share a single login rate-limit bucket.')
+            if not manifest['projects']:
+                # A verification key needs at least one project. Report that only the session was checked.
+                return {'transport': 'MCP HTTP', 'tools': [], 'projects': 0, 'documents_verified': 0, 'mcp_checked': False, 'reason': 'the installation has no project to authorize a key on'}
             granted = sorted(p['id'] for p in manifest['projects'])[:MAX_KEY_PROJECTS]
             key_name = 'deployment-verify-' + uuid.uuid4().hex[:8]
             created = request('/v1/keys', {'name': key_name, 'project_ids': granted, 'scopes': ['read']})

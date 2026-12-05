@@ -1,5 +1,6 @@
 """Deployment ordering, fail-closed behavior and read-only content fingerprints."""
 import contextlib
+from http.client import HTTPMessage
 import importlib.util
 import io
 import json
@@ -162,6 +163,62 @@ class DeploymentTests(unittest.TestCase):
                 self.assert_portal_preflight_refuses(
                     networks, services, rf'{portal}.*overlap.*another-project',
                     [('existing-v6', '2001:db8::/64'), ('another-project', occupied)])
+
+
+class PortalVerificationTests(unittest.TestCase):
+    def verify(self, client_ip, *, key_file=False):
+        with workspace() as root:
+            (root / 'bootstrap_password').write_text('only-a-test-password', encoding='utf-8')
+            key = root / 'verify-key'
+            key.write_text('only-a-test-key', encoding='utf-8')
+            self.calls = []
+
+            def exchange(portal, path, *args, **kwargs):
+                self.calls.append((portal.origin, path, dict(portal.headers)))
+                if path == '/v1/auth/login':
+                    return 200, b'{"csrf_token":"test-csrf"}'
+                if path == '/v1/auth/sessions':
+                    return 200, json.dumps({'items': [{'current': False, 'client_ip': '198.51.100.40'},
+                                                       {'current': True, 'client_ip': client_ip}]}).encode()
+                if path == '/v1/auth/logout':
+                    return 200, b'{}'
+                raise deploy.DeploymentError('fixture stops at MCP')
+
+            with patch.object(deploy.Portal, 'exchange', exchange):
+                return deploy.verify_runtime({'projects': []}, root, key if key_file else None)
+
+    def test_runtime_checks_the_current_session_through_the_published_port_even_without_projects(self):
+        self.assertFalse(self.verify('198.51.100.40')['mcp_checked'])
+        self.assertEqual([path for _, path, _ in self.calls], ['/v1/auth/login', '/v1/auth/sessions', '/v1/auth/logout'])
+        origin, _, headers = self.calls[0]
+        self.assertEqual(origin, 'http://127.0.0.1:5173')
+        self.assertEqual(headers.get('X-Forwarded-For'), '198.51.100.40')
+        self.assertNotIn('X-Forwarded-For', self.calls[-1][2])
+
+    def test_runtime_rejects_a_shared_proxy_bucket_and_still_closes_its_session(self):
+        with self.assertRaisesRegex(deploy.DeploymentError, 'single.*bucket'):
+            self.verify('192.0.2.9')
+        self.assertEqual(self.calls[-1][1], '/v1/auth/logout')
+
+    def test_runtime_with_a_read_key_does_not_attempt_a_password_login(self):
+        with self.assertRaisesRegex(deploy.DeploymentError, 'fixture stops at MCP'):
+            self.verify(None, key_file=True)
+        self.assertEqual([path for _, path, _ in self.calls], ['/mcp/'])
+
+    def test_runtime_session_supports_the_vps_https_origin_and_secure_cookie_on_loopback(self):
+        portal = deploy.Portal('http://127.0.0.1:5173', login_origin='https://vps.example')
+        self.assertEqual(portal.headers['Origin'], 'https://vps.example')
+        jar = next(handler.cookiejar for handler in portal.client.handlers if hasattr(handler, 'cookiejar'))
+        response = Mock()
+        response.info.return_value = HTTPMessage()
+        response.info.return_value.add_header('Set-Cookie', 'memory_session=test; Path=/; Secure; HttpOnly')
+        local = deploy.urllib.request.Request(portal.origin + '/v1/auth/sessions')
+        jar.extract_cookies(response, local)
+        jar.add_cookie_header(local)
+        self.assertEqual(local.get_header('Cookie'), 'memory_session=test')
+        remote = deploy.urllib.request.Request('http://vps.example/v1/auth/sessions')
+        jar.add_cookie_header(remote)
+        self.assertIsNone(remote.get_header('Cookie'))
 
 
 if __name__ == '__main__':
