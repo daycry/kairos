@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import errno
 import hashlib
 import http.cookiejar
-from ipaddress import IPv4Network
+from ipaddress import IPv4Address, IPv4Network, ip_network
 import json
 import os
 import re
@@ -662,6 +662,43 @@ def check_network(desired, observed):
     return {'name': desired['name'], 'expected_hash': expected, 'recorded_hash': actual}
 
 
+def portal_networks(effective):
+    """Validate the fixed IPv4 bridges and addresses in the resolved Compose model."""
+    networks = effective.get('networks', {})
+    if not {'portal-api', 'portal-edge'} & networks.keys():
+        return {}
+    portals = {}
+    for key, prefix in (('portal-api', 'MEMORY_PORTAL'), ('portal-edge', 'MEMORY_PORTAL_EDGE')):
+        try:
+            network = networks[key]
+            config, = network['ipam']['config']
+            subnet = IPv4Network(config['subnet'])
+            docker_name = network['name']
+        except (KeyError, TypeError, ValueError):
+            raise DeploymentError(f'{key}: {prefix}_SUBNET must be an aligned IPv4 subnet') from None
+        fields = [f'{prefix}_GATEWAY']
+        if key == 'portal-api':
+            fields += ['MEMORY_PORTAL_WEB_IP', 'MEMORY_PORTAL_API_IP']
+        try:
+            addresses = [IPv4Address(config['gateway'])]
+            if key == 'portal-api':
+                addresses += [IPv4Address(effective['services'][service]['networks'][key]['ipv4_address'])
+                              for service in ('memory-web', 'memory-api')]
+            if len(set(addresses)) != len(addresses) or any(
+                address not in subnet or address in (subnet.network_address, subnet.broadcast_address)
+                for address in addresses
+            ):
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            raise DeploymentError(f'{key}: {", ".join(fields)} must be distinct usable IPv4 addresses in {subnet}') from None
+        portals[key] = docker_name, subnet
+    _, link = portals['portal-api']
+    _, edge = portals['portal-edge']
+    if link.overlaps(edge):
+        raise DeploymentError(f'portal-api {link} overlaps portal-edge {edge}; choose disjoint MEMORY_PORTAL subnets')
+    return portals
+
+
 class Deployment:
     def __init__(self, args, root=ROOT):
         self.args, self.root = args, root
@@ -957,7 +994,7 @@ class Deployment:
         self.report['images'] = {'version': version, 'mark': mark, 'previous': previous, 'kept': kept, 'current': {}, 'current_versions': {}, **({'good': promoted} if promoted['ids'] else {})}
 
     def record_running_release(self):
-        """Fix4 (review of phase 10, attempt 4, gap 1): at the START of a deployment (after the lock and the engine check, which writes nothing, and before `configuration` and every other phase) a project with no `images.good` and a last state
+        """Fix4 (review of phase 10, attempt 4, gap 1): at the START of a deployment (after the lock and the read-only engine and portal preflight checks, before `configuration`) a project with no `images.good` and a last state
         that can be trusted (no report, or an old `complete` / `rolled_back`: the real state of an installation made before the record) has the release that RUNS recorded as good, by id, and saved
         at once as `in_progress`: the images of its containers (and `:latest` of `operator`, same rule as `image_to_tag`). Any interruption or failure after this, whenever it comes, leaves a record
         that `--rollback` and the next tagging can use. If the last state cannot be trusted (`failed`, `interrupted`, `in_progress`) and there is no record nothing is invented: a warning says so and
@@ -1155,6 +1192,68 @@ class Deployment:
             except OSError:
                 pass
 
+    def compose_env_files(self):
+        paths = [self.private / 'memory-platform.env']
+        if not self.isolated:
+            paths.insert(0, self.root / '.env')
+        return [path for path in paths if path.is_file()]
+
+    def rehearsal_override(self):
+        check_isolation_names(self.project, (self.root / 'docker-compose.yml').read_text(encoding='utf-8'))
+        subnet = read_env(self.private / 'memory-platform.env').get('MEMORY_REHEARSAL_PORTAL_SUBNET', REHEARSAL_PORTAL_SUBNET)
+        return isolation_override(self.project, self.api_port, self.web_port, self.embed_stub, subnet)
+
+    def preflight_portal_networks(self):
+        """Resolve the actual Compose settings before writing configuration or starting any phase that mutates deployment state."""
+        self.phase = 'network preflight'
+        with contextlib.ExitStack() as stack:
+            env_files = self.compose_env_files()
+            compose_files = [self.root / 'docker-compose.yml']
+            if self.isolated:
+                # The rehearsal never uses the installed project's .env, even before its own file exists.
+                directory = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='kairos-portal-')))
+                if not env_files:
+                    empty_env = directory / 'empty.env'
+                    empty_env.touch()
+                    env_files.append(empty_env)
+                override = directory / 'compose.override.yml'
+                override.write_text(self.rehearsal_override(), encoding='utf-8')
+                compose_files.append(override)
+            command = self.compose[:]
+            for path in env_files:
+                command.extend(['--env-file', str(path)])
+            for path in compose_files:
+                command.extend(['-f', str(path)])
+            try:
+                effective = decode_json(self.run(command + ['--profile', 'memory', '--profile', 'memory-admin',
+                                                            'config', '--format', 'json']))
+            except DeploymentError:
+                # This read happens before loading the private values used to redact Compose diagnostics.
+                self.report.pop('command_failure', None)
+                raise DeploymentError('Compose could not resolve the portal networks; check MEMORY_PORTAL_* and Compose configuration') from None
+        portals = portal_networks(effective)
+        if not portals:
+            return
+        inventory = self.run(['docker', 'network', 'ls', '--no-trunc', '--format', '{{json .}}'])
+        try:
+            existing = [decode_json(line) for line in inventory.splitlines()]
+            names = {network['Name'] for network in existing}
+            missing = {key: subnet for key, (name, subnet) in portals.items() if name not in names}
+            if not missing or not existing:
+                return
+            observed = decode_json(self.run(['docker', 'network', 'inspect', *(network['ID'] for network in existing)]))
+            for network in observed:
+                for config in (network.get('IPAM') or {}).get('Config') or ():
+                    if not config.get('Subnet'):
+                        continue
+                    occupied = ip_network(config['Subnet'])
+                    for key, subnet in missing.items():
+                        if subnet.overlaps(occupied):
+                            raise DeploymentError(f'{key} {subnet} overlaps Docker network {printable(network["Name"])} '
+                                                  f'({occupied}); choose a free MEMORY_PORTAL subnet')
+        except (KeyError, TypeError, ValueError):
+            raise DeploymentError('Could not read the Docker network inventory for portal subnet preflight') from None
+
     def prepare(self):
         """The `configuration` phase, shared by `apply` and `rollback`: the project's own configuration, secrets and compose files, and what Compose resolves from them."""
         self.step('configuration')
@@ -1177,23 +1276,17 @@ class Deployment:
             if not path.is_file() or not path.read_text(encoding='utf-8').strip():
                 raise DeploymentError('Existing private configuration is incomplete; nothing was replaced')
             self.secret_values.append(path.read_text(encoding='utf-8').strip())
-        if self.isolated:
-            # Always an explicit --env-file: without one Compose would load the installed project's root .env.
+        env_files = self.compose_env_files()
+        if self.isolated and not env_files:
             env_file = self.private / 'memory-platform.env'
-            if not env_file.is_file():
-                raise DeploymentError('The rehearsal needs its own ' + str(env_file) + ' (scripts/memory-admin.py prepare --env-output); the installed .env is never used')
-            self.compose.extend(['--env-file', str(env_file)])
-        else:
-            for path in (self.root / '.env', self.private / 'memory-platform.env'):
-                if path.is_file():
-                    self.compose.extend(['--env-file', str(path)])
+            raise DeploymentError('The rehearsal needs its own ' + str(env_file) + ' (scripts/memory-admin.py prepare --env-output); the installed .env is never used')
+        for path in env_files:
+            self.compose.extend(['--env-file', str(path)])
         self.compose.extend(['-f', str(self.root / 'docker-compose.yml')])
         if self.isolated:
             self.private.mkdir(parents=True, exist_ok=True)
-            check_isolation_names(self.project, (self.root / 'docker-compose.yml').read_text(encoding='utf-8'))
             override = safe_path(self.private / 'compose.override.yml')
-            subnet = config.get('MEMORY_REHEARSAL_PORTAL_SUBNET', REHEARSAL_PORTAL_SUBNET)
-            override.write_text(isolation_override(self.project, self.api_port, self.web_port, self.embed_stub, subnet), encoding='utf-8')
+            override.write_text(self.rehearsal_override(), encoding='utf-8')
             self.compose.extend(['-f', str(override)])
         self.compose.extend(['--profile', 'memory', '--profile', 'memory-admin'])
         self.run(self.compose + ['config', '--quiet'])
@@ -1237,6 +1330,7 @@ class Deployment:
         self.step('engine')
         self.run(['docker', 'version', '--format', '{{.Server.Version}}'])
         self.run(['docker', 'compose', 'version', '--short'])
+        self.preflight_portal_networks()
         self.prepare()
         self.step('rollback')
         target = {name: self.probe(['docker', 'image', 'inspect', '--format', '{{.Id}}', tag]) for name, tag in previous.items()}
@@ -1285,8 +1379,9 @@ class Deployment:
         self.step('engine')
         self.run(['docker', 'version', '--format', '{{.Server.Version}}'])
         self.run(['docker', 'compose', 'version', '--short'])
-        self.record_running_release()  # after the engine check (which writes nothing), before `configuration` and every other phase
-        # No secret creation, image build or service change precedes this check.
+        self.preflight_portal_networks()
+        self.phase = 'engine'
+        self.record_running_release()  # after the read-only checks, before configuration or service changes
         effective = self.prepare()
         if not self.args.fresh:
             for volume in self.volumes:
@@ -1833,7 +1928,7 @@ def settle(deployment, exc):
             headline = f'Kairos stopped during {deployment.phase}. {reason} No later phase was run.{container_note(deployment.report)} Inspect the current state before retrying; '
             tail = 'credentials are not printed.'
         try:
-            if deployment.phase != 'engine':
+            if deployment.phase not in ('engine', 'network preflight'):
                 deployment.save_report()
         except (OSError, DeploymentError) as error:
             print(f'WARNING: the report could not be saved: {printable(getattr(error, "strerror", None) or str(error))}', file=sys.stderr)

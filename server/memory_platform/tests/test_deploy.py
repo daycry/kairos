@@ -101,6 +101,68 @@ class DeploymentTests(unittest.TestCase):
         with self.assertRaises(deploy.DeploymentError):
             deploy.safe_path(path)
 
+    def portal_networks(self):
+        names = {net: {'name': f'knowledge-graphs_{net}', 'ipam': {'config': [{'subnet': subnet, 'gateway': gateway}]}}
+                 for net, subnet, gateway in (('portal-api', '192.0.2.0/29', '192.0.2.1'),
+                                              ('portal-edge', '192.0.2.8/29', '192.0.2.9'))}
+        services = {service: {'networks': {'portal-api': {'ipv4_address': ip}}}
+                    for service, ip in (('memory-web', '192.0.2.2'), ('memory-api', '192.0.2.3'))}
+        return names, services
+
+    def assert_portal_preflight_refuses(self, networks, services, message, docker_networks=()):
+        with workspace() as root:
+            secrets = root / 'not-created'
+            instance = deploy.Deployment(SimpleNamespace(fresh=True, secret_dir=str(secrets), verify_key_file=None), root)
+            inspected = Mock(return_value=json.dumps([{'Name': name, 'IPAM': {'Config': [{'Subnet': subnet}]}}
+                                                       for name, subnet in docker_networks]))
+            mutations = []
+
+            def run(command, **kwargs):
+                if command[-3:] == ['config', '--format', 'json']:
+                    return json.dumps({'networks': networks, 'services': services})
+                if command[:3] == ['docker', 'network', 'ls']:
+                    return '\n'.join(json.dumps({'ID': str(i), 'Name': name})
+                                     for i, (name, _) in enumerate(docker_networks))
+                if command[:3] == ['docker', 'network', 'inspect']:
+                    return inspected(command)
+                if command[:3] != ['docker', 'compose', 'version'] and command[:2] not in (['docker', 'version'], ['docker', 'ps']):
+                    mutations.append(command)
+                    raise deploy.DeploymentError('fixture stopped before mutation')
+                return ''
+
+            with patch.object(instance, 'run', side_effect=run), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(deploy.DeploymentError, message):
+                    instance.apply()
+            self.assertEqual(mutations, [])
+            self.assertFalse(secrets.exists())
+            self.assertFalse((root / '.private').exists())
+            if docker_networks:
+                inspected.assert_called()
+
+    def test_portal_preflight_refuses_overlapping_portal_networks_before_secret_creation(self):
+        networks, services = self.portal_networks()
+        networks['portal-api']['ipam']['config'][0]['subnet'] = '192.0.2.0/28'
+        self.assert_portal_preflight_refuses(networks, services, r'portal-api.*overlap.*portal-edge')
+
+    def test_portal_preflight_refuses_invalid_or_duplicate_addresses(self):
+        for field, value in (('subnet', '192.0.2.1/29'), ('gateway', '192.0.2.7'), ('gateway', '192.0.2.2'),
+                             ('web', '192.0.2.0'), ('api', '192.0.2.10')):
+            with self.subTest(field=field, value=value):
+                networks, services = self.portal_networks()
+                if field in ('web', 'api'):
+                    services[f'memory-{field}']['networks']['portal-api']['ipv4_address'] = value
+                else:
+                    networks['portal-api']['ipam']['config'][0][field] = value
+                self.assert_portal_preflight_refuses(networks, services, r'portal-api.*MEMORY_PORTAL')
+
+    def test_portal_preflight_refuses_a_collision_with_a_docker_network_from_another_project(self):
+        for portal, occupied in (('portal-api', '192.0.2.0/29'), ('portal-edge', '192.0.2.8/30')):
+            with self.subTest(portal=portal):
+                networks, services = self.portal_networks()
+                self.assert_portal_preflight_refuses(
+                    networks, services, rf'{portal}.*overlap.*another-project',
+                    [('existing-v6', '2001:db8::/64'), ('another-project', occupied)])
+
 
 if __name__ == '__main__':
     unittest.main()

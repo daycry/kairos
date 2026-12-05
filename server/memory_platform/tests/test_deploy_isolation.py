@@ -145,7 +145,12 @@ class IsolatedDeploymentTests(unittest.TestCase):
             self.assertNotIn('knowledge-graphs', joined)
             self.assertNotIn(str(root / '.env'), joined)
             self.assertNotIn(str(root / '.private' / 'memory-platform.env'), joined)
-            compose = next(command for command in commands if command[:2] == ['docker', 'compose'] and '-p' in command)
+            preflight = next(command for command in commands if command[-3:] == ['config', '--format', 'json'])
+            temporary_override = Path(preflight[max(i for i, part in enumerate(preflight) if part == '-f') + 1])
+            self.assertEqual(temporary_override.name, override.name)
+            self.assertNotEqual(temporary_override, override)
+            self.assertFalse(temporary_override.exists())
+            compose = next(command for command in commands if 'build' in command)
             self.assertEqual(compose[2:4], ['-p', 'kairos-rehearsal'])
             override = own / 'compose.override.yml'
             self.assertEqual(compose.count('--env-file'), 1)

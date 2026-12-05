@@ -1024,7 +1024,7 @@ class LegacyInstallationTests(unittest.TestCase):
                 real = harness.docker
 
                 def stop(command, **kwargs):
-                    if command[-3:] == ['config', '--format', 'json']:  # the first thing `configuration` runs
+                    if harness.instance.phase == 'configuration' and command[-3:] == ['config', '--format', 'json']:
                         raise KeyboardInterrupt()
                     return real(command, **kwargs)
                 with harness.patches(), patch.object(harness.instance, 'run', side_effect=stop), self.assertRaises(KeyboardInterrupt):
