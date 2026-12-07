@@ -215,7 +215,8 @@ class LoginGate:
                 self._ips.discard(ip)
                 if reserved:
                     self._accounts.difference_update(accounts)
-                    self._cond.notify_all()
+                    if not accounts.isdisjoint(self._account_queues):
+                        self._cond.notify_all()
                 raise
 
     def _leave(self, ip, accounts):
