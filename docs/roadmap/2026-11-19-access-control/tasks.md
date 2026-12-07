@@ -1128,7 +1128,7 @@ Suite Docker completa (una ejecución en `kairos-test:i4p6-fix2`, exit 0): 1894 
 - **Previsión IA**: 43 k in / 4 k out tok · ⚠️ verificar €
 - **Dependencias**: T-32
 - **Tipo**: test
-- **Archivos**: `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`
+- **Archivos**: `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`; añadidos con nota (revisión del hito A, T-32: filas 12, 14, 16 y 19 del intento 1 y fila 13 del intento 2): `server/memory_platform/app.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_contract_additive.py`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `server/memory_platform/tests/nginx_portal_probe.py`, `docs/roadmap/2026-11-19-access-control/review.md`
 - **Cubre (tests)**: —
 - **Verificación**:
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep MEMORY_TEST_RESULT` → 0 fallos, errores y omitidos; `tests` ≥ mínimo vigente
@@ -1142,6 +1142,7 @@ Suite Docker completa (una ejecución en `kairos-test:i4p6-fix2`, exit 0): 1894 
 - [ ] `test_migrations_additive.py` y `test_contract_additive.py` pasan; mismas herramientas MCP
 - [ ] CA-01 a CA-15 y CA-38 (a) tienen evidencia en `Notas` de su tarea
 - [ ] Mismas entradas en los dos idiomas; no cambia la versión ni se publica nada
+- [ ] Ampliación (T-32): el OpenAPI declara con el esquema `Error` las respuestas de error de `PATCH /v1/users/{id}`, `PUT /v1/users/{id}/grants`, `POST /v1/users/{id}/sessions/revoke`, `POST /v1/auth/password` y el 422 `invalid_key_expiry` de `POST /v1/keys`; la CI ejecuta todo `scripts/tests`; los `curl` de `nginx_portal_probe.py` llevan `--max-time`; los diferidos sin tarea quedan resueltos o asignados en `review.md`
 
 **Subtareas**
 - [ ] Comprobaciones, de una en una
