@@ -97,18 +97,21 @@ class FakePortal:
     """Records every request of `verify_runtime`; answers like a stack whose `/mcp/` takes a Bearer and never the session."""
     instances = []
 
-    def __init__(self, origin):
+    def __init__(self, origin, *, login_origin=None):
         self.calls, self.headers = [], {}
         FakePortal.instances.append(self)
 
     def login(self, password):
         self.calls.append(('login', None))
+        self.client_ip = self.headers.get('X-Forwarded-For')
 
     def logout(self):
         self.calls.append(('logout', None))
 
     def request(self, path, value=None, method=None, bearer=None, host=None):
         self.calls.append((method or 'POST', path, bearer))
+        if path == '/v1/auth/sessions':
+            return {'items': [{'current': True, 'client_ip': self.client_ip}]}
         if path == '/v1/keys':
             return {'id': 'key-1', 'token': 'synthetic-token'}
         if path.startswith('/v1/keys/'):
@@ -147,7 +150,7 @@ class VerifyRuntimeTests(unittest.TestCase):
         calls = FakePortal.instances[0].calls
         self.assertEqual(report['projects'], 1)
         order = [call[0] if call[0] in ('login', 'logout') else call[1] for call in calls]
-        self.assertEqual(order[:2], ['login', '/v1/keys'])
+        self.assertEqual(order[:3], ['login', '/v1/auth/sessions', '/v1/keys'])
         self.assertEqual(order[-2:], ['/v1/keys/key-1', 'logout'])  # the key is revoked while the session is still valid, then the session closes
         self.assertTrue(all(call[2] == 'synthetic-token' for call in calls if len(call) == 3 and call[1] == '/mcp/'))
         self.assertTrue(any(call[1] == '/mcp/' for call in calls))
@@ -160,7 +163,8 @@ class VerifyRuntimeTests(unittest.TestCase):
             (Path(directory) / 'bootstrap_password').write_text('synthetic-password' + chr(10), encoding='utf-8')
             report = deploy.verify_runtime({'projects': [], 'documents': []}, Path(directory))
         self.assertIs(report['mcp_checked'], False)
-        self.assertEqual([call[0] if call[0] in ('login', 'logout') else call[1] for call in FakePortal.instances[0].calls], ['login', 'logout'])
+        self.assertEqual([call[0] if call[0] in ('login', 'logout') else call[1] for call in FakePortal.instances[0].calls],
+                         ['login', '/v1/auth/sessions', 'logout'])
 
 
 class RevocationTests(unittest.TestCase):
