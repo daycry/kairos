@@ -1391,7 +1391,7 @@ class Deployment:
                 raise DeploymentError('rollback_password_reset_failed: the operator image is unavailable; no service was changed')
             manifest_image = target['operator']
         before = self.long_operator('content-manifest', image=manifest_image)
-        incompatible = []
+        incompatible = None  # not checked when the reset is skipped (`null`, never an empty list that reads as «none»)
         warning = None
         if skip_reset:
             warning = 'Admin password reset skipped: no newer operator is available and the services already run the destination images.'
@@ -1406,7 +1406,8 @@ class Deployment:
             except DeploymentError:
                 raise DeploymentError('rollback_password_reset_failed: could not reset admin from bootstrap_password using the newer operator; no service was changed') from None
         self.report['rollback'] = {'from': running, 'to': dict(previous), 'migrated': False, 'retagged': list(stale), 'recreated': differing,
-                                   'operator_image': pinned_operator or live_operator, 'admin_password_reset': not skip_reset, 'incompatible_users': incompatible}
+                                   'operator_image': None if skip_reset else pinned_operator or live_operator, 'admin_password_reset': not skip_reset,
+                                   'incompatible_users': incompatible}
         if warning:
             self.report['rollback']['warning'] = warning
         self.report['status'] = 'in_progress'

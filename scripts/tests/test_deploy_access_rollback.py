@@ -101,10 +101,46 @@ class RollbackCredentialTests(unittest.TestCase):
             obj.rollback()
         obj.operator.assert_not_called()
         self.assertFalse(obj.report['rollback']['admin_password_reset'])
+        self.assertIsNone(obj.report['rollback']['operator_image'])
+        self.assertIsNone(obj.report['rollback']['incompatible_users'])
         self.assertIn('newer operator', obj.report['rollback']['warning'])
         self.assertIn(obj.report['rollback']['warning'], output.getvalue())
         obj.run.assert_any_call(['docker', 'tag', previous['api'], 'live:api'])
         self.assertFalse(any('up' in call.args[0] for call in obj.run.call_args_list))
+
+    def test_a_newer_operator_resets_admin_even_if_all_services_already_run_the_destination(self):
+        obj = self.instance
+        previous = obj.report['images']['previous']
+        obj.served_images.return_value = {service: previous[name] for name, service in deploy.ROLLBACK_SERVICES.items()}
+        obj.rollback()
+        obj.operator.assert_called_once()
+        report = obj.report['rollback']
+        self.assertTrue(report['admin_password_reset'])
+        self.assertEqual(report['operator_image'], 'live:operator')
+        self.assertEqual(report['recreated'], [])
+
+    def test_missing_latest_operator_uses_destination_for_the_initial_manifest_only(self):
+        obj = self.instance
+        previous = obj.report['images']['previous']
+        obj.served_images.return_value = {service: previous[name] for name, service in deploy.ROLLBACK_SERVICES.items()}
+        obj.probe.side_effect = lambda command: None if command[-1] == 'live:operator' else command[-1]
+        obj.rollback()
+        first, final = obj.long_operator.call_args_list
+        self.assertEqual((first.args, first.kwargs), (('content-manifest',), {'image': previous['operator']}))
+        self.assertEqual((final.args, final.kwargs), (('content-manifest',), {}))
+        obj.operator.assert_not_called()
+
+    def test_missing_live_and_destination_operator_aborts_before_manifest_and_save(self):
+        obj = self.instance
+        previous = obj.report['images']['previous']
+        previous.pop('operator')
+        obj.served_images.return_value = {service: previous[name] for name, service in deploy.ROLLBACK_SERVICES.items()}
+        obj.probe.side_effect = lambda command: None if command[-1] == 'live:operator' else command[-1]
+        with self.assertRaisesRegex(deploy.DeploymentError, 'rollback_password_reset_failed.*image is unavailable'):
+            obj.rollback()
+        obj.long_operator.assert_not_called()
+        obj.operator.assert_not_called()
+        obj.save_report.assert_not_called()
 
     def test_save_pins_the_operator_before_the_first_tag_even_if_interrupted(self):
         obj = self.instance
