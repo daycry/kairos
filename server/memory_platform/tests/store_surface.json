@@ -371,7 +371,7 @@
     "set_password": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, username, new, revoke_keys=False)"
+      "signature": "(self, username, new, revoke_keys=False, *, legacy_cost=False)"
     },
     "set_policy": {
       "contextmanager": false,
