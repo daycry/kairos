@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 from contextlib import ExitStack, contextmanager
+from datetime import datetime
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -60,6 +61,29 @@ class ExpiryTests(KeysFixture):
                 self.assertEqual((result.status_code, result.json().get('error', {}).get('code')), (422, 'invalid_key_expiry'))
         result = client.post('/v1/keys', json={**payload, 'expires_at': issuer['expires_at']}, headers=bearer)
         self.assertEqual(result.status_code, 200, result.text)
+
+    def test_an_expiring_key_cannot_create_a_user(self):
+        client, headers = self.admin_session()
+        scope = {'project_ids': ['p1'], 'scopes': ['read', 'admin']}
+        created = client.post('/v1/keys', json={'name': 'dated', 'expires_at': '2998-01-01T00:00:00Z', **scope}, headers=headers)
+        self.assertEqual(created.status_code, 200, created.text)
+        with pw.Derivations() as spy:
+            result = self.client().post('/v1/users', json={'username': 'delegate', 'password': pw.PASSWORD, **scope},
+                                        headers=self.bearer(created.json()['token']))
+        self.assertEqual((result.status_code, result.json().get('error', {}).get('code')), (403, 'forbidden'))
+        self.assertEqual(spy.calls, [])
+        self.assertEqual(self.count("SELECT count(*) FROM memory.actors WHERE username='delegate'"), 0)
+
+    def test_a_dated_admin_key_bounds_the_successor_of_an_undated_sister(self):
+        client, headers = self.admin_session()
+        scope = {'project_ids': ['p1'], 'scopes': ['read', 'admin']}
+        issuer = client.post('/v1/keys', json={'name': 'dated', 'expires_at': '2998-01-01T00:00:00Z', **scope}, headers=headers).json()
+        sister = client.post('/v1/keys', json={'name': 'undated', **scope}, headers=headers).json()
+        self.assertIsNone(sister['expires_at'])
+        result = self.client().post(f'/v1/keys/{sister["id"]}/rotate', headers=self.bearer(issuer['token']))
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(datetime.fromisoformat(result.json()['expires_at']) if result.json()['expires_at'] else None,
+                         datetime.fromisoformat(issuer['expires_at']))
 
     def test_audit_correlates_issued_users_and_keys_to_the_session_or_key_id(self):
         login = self.auth.login('bea', pw.PASSWORD, '198.51.100.55')

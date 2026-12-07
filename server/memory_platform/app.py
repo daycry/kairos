@@ -46,8 +46,10 @@ PASSWORD_LIMIT_ERROR = {
 
 LOGIN_BUSY_ERROR = {
     **RATE_LIMIT_ERROR,
-    'description': 'login_busy: the password derivation gate is full or this client already occupies a slot',
+    'description': 'login_busy: the password derivation gate is full, this client already has a reservation, or the wait for the account or a derivation slot expired',
 }
+
+CREATE_USER_FORBIDDEN = {**ACCESS_ERRORS[403], 'description': 'The caller lacks permission, uses an API key with an expiry, or fails the session origin or CSRF check'}
 
 # How `memory-api` is served (`python -m memory_platform.app`; the end-to-end tests run the same). One process (the Prometheus registry lives in it), our own JSON access line
 # instead of uvicorn's, and uvicorn's own proxy headers OFF: it would otherwise rewrite the address of the client from `X-Forwarded-For` for peers in FORWARDED_ALLOW_IPS
@@ -497,7 +499,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def users(actor=Depends(identity)):
         return {'items': store.list_users(actor)}
 
-    @app.post('/v1/users', operation_id='memory_create_user', responses={503: LOGIN_BUSY_ERROR})
+    @app.post('/v1/users', operation_id='memory_create_user', responses={403: CREATE_USER_FORBIDDEN, 503: LOGIN_BUSY_ERROR})
     def user(payload: m.UserInput, request: Request, actor=Depends(identity)):
         ip = client_ip(request)
         # The password of the new user is derived under the same gate as the login, but the store authorizes (403) and refuses a duplicate (409) before it takes the slot.

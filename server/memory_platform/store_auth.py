@@ -215,6 +215,9 @@ class AuthMixin:
 
         def may_create(c):  # 403/401 for a credential that may not delegate this, 409 for a username that exists; no derivation
             self._delegate(c, actor, data['project_ids'], data['scopes'])
+            _, issuer = self._active(c, actor)
+            if issuer and issuer['expires_at'] is not None:
+                raise Forbidden('An expiring API key cannot create users')
             if c.execute('SELECT 1 FROM memory.actors WHERE username=%s', (data['username'],)).fetchone():
                 raise Conflict('Username already exists')
         with self.transaction() as c:
@@ -290,9 +293,17 @@ class AuthMixin:
                 if key:
                     rows = [r for r in rows if set(r['project_ids']) <= set(key['project_ids']) and set(r['scopes']) <= set(key['scopes'])]
                 if key or actor.get('credential_type') != 'session':
-                    for r in rows:
-                        for p in r['project_ids']:
-                            self._require(c, actor, p, 'admin')
+                    manageable = []
+                    for row in rows:
+                        try:
+                            for project in row['project_ids']:
+                                self._require(c, actor, project, 'admin')
+                        except (NotFound, Forbidden):
+                            if not key:
+                                raise
+                        else:
+                            manageable.append(row)
+                    rows = manageable
             else:
                 rows = c.execute('SELECT id,name,prefix,project_ids,scopes,revoked_at,created_at,expires_at,last_used_at FROM memory.api_keys ORDER BY created_at,id').fetchall()
             return clean(rows)

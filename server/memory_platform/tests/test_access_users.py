@@ -439,6 +439,30 @@ class GrantsTests(UsersFixture):
                              {key['id']: ['p2'] for key in keys})
         self.assertEqual(session.delete('/v1/keys/' + keys[1]['id'], headers=headers).status_code, 200)
 
+    def test_bearer_inventory_omits_keys_outside_the_owners_current_admin_grants(self):
+        self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'p2','admin')", (self.bea,))
+        owner, headers = self.session()
+
+        def issue(name, projects):
+            result = owner.post('/v1/keys', headers=headers, json={'name': name, 'project_ids': projects, 'scopes': ['read', 'admin']})
+            self.assertEqual(result.status_code, 200, result.text)
+            return result.json()
+
+        retained = issue('retained', ['p1'])
+        caller = issue('both', ['p1', 'p2'])
+        root, root_headers = self.root()
+        bearer = {'Authorization': 'Bearer ' + caller['token']}
+        client = self.client()
+        for p2_permissions in (['read'], []):
+            with self.subTest(p2_permissions=p2_permissions):
+                grants = [{'project_id': 'p1', 'permissions': ['admin']}]
+                if p2_permissions:
+                    grants.append({'project_id': 'p2', 'permissions': p2_permissions})
+                self.assertEqual(self.put(root, root_headers, self.bea, grants).status_code, 200)
+                listed = client.get('/v1/keys', headers=bearer)
+                self.assertEqual(listed.status_code, 200, listed.text)
+                self.assertEqual([key['id'] for key in listed.json()['items']], [retained['id']])
+
     def test_a_key_loses_admin_on_a_project_the_owner_can_still_read(self):
         actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.50')['actor']
         key = self.store.create_key(actor, {'name': 'old', 'project_ids': ['p1'], 'scopes': ['admin', 'read']})
@@ -669,6 +693,25 @@ class RevokeKeyLocksTests(UsersFixture):
                 self.assertNotIsInstance(ended, BaseException, ended)
                 with self.assertRaises(Unauthorized):
                     self.store.list_keys(login['actor'])
+
+    def test_a_read_key_cannot_revoke_a_sister_of_the_same_owner(self):
+        caller, target = self.key(), self.key()
+        result = self.client().delete(f'/v1/keys/{target["id"]}', headers={'Authorization': 'Bearer ' + caller['token']})
+        self.assertEqual(result.status_code, 403, result.text)
+        self.assertFalse(self.revoked(target['id']))
+        self.assertEqual(self.with_key(target['token']), 200)
+
+    def test_an_owning_session_is_checked_again_after_waiting_for_logout(self):
+        login = self.auth.login('bea', pw.PASSWORD, '198.51.100.125')
+        target = self.key()
+        waited, ended, result = self.run_held(lambda: self.auth.logout(login['session_token']),
+                                             lambda: self.store.revoke_key(login['actor'], target['id']),
+                                             auth_module, 'invalidate_auth')
+        self.assertTrue(waited)
+        self.assertNotIsInstance(ended, BaseException, ended)
+        self.assertIsInstance(result, Unauthorized, result)
+        self.assertFalse(self.revoked(target['id']))
+        self.assertEqual(self.events('key.revoked', target['id']), 0)
 
     def test_a_caller_that_may_not_revoke_the_key_is_refused_before_it_waits_for_any_lock(self):
         root = self.auth.login('root-user', 'root-password-123', '198.51.100.123')['actor']

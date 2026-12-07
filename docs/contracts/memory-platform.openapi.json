@@ -2265,7 +2265,7 @@
                 }
               }
             },
-            "description": "login_busy: the password derivation gate is full or this client already occupies a slot",
+            "description": "login_busy: the password derivation gate is full, this client already has a reservation, or the wait for the account or a derivation slot expired",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",
@@ -2371,7 +2371,7 @@
                 }
               }
             },
-            "description": "login_busy: the password derivation gate is full or this client already occupies a slot",
+            "description": "login_busy: the password derivation gate is full, this client already has a reservation, or the wait for the account or a derivation slot expired",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",
@@ -5139,6 +5139,16 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The caller lacks permission, uses an API key with an expiry, or fails the session origin or CSRF check"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -5157,7 +5167,7 @@
                 }
               }
             },
-            "description": "login_busy: the password derivation gate is full or this client already occupies a slot",
+            "description": "login_busy: the password derivation gate is full, this client already has a reservation, or the wait for the account or a derivation slot expired",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",
