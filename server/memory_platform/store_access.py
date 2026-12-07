@@ -15,6 +15,7 @@ from . import limits, passwords
 from .auth import cleanup_attempt, lock_attempts, token_hash
 from .auth_scope import invalidate_auth
 from .errors import Conflict, Forbidden, MemoryError, NotFound
+from .store_auth import audit_issuance_credential
 from .store_common import as_dict, canonical, new_id
 
 # `POST /v1/auth/password`: at most this many CORRECT changes per user in the last 15 minutes (fix1 of the review of phase 2, gap 1). The failures have their own limit (10 per user or per IP,
@@ -320,6 +321,6 @@ class AccessMixin:
             old = c.execute("UPDATE memory.api_keys SET replaced_by=%s, expires_at=LEAST(COALESCE(expires_at,'infinity'::timestamptz),clock_timestamp()+(%s * interval '1 second')) WHERE id=%s RETURNING expires_at",
                             (kid, grace, key_id)).fetchone()
             self._access_changed(c, actor, 'key.rotated', resource_id=canonical({'key': key_id, 'replaced_by': kid}))
-            self._audit_issuance_credential(c, actor, 'key.rotated', kid)
+            audit_issuance_credential(self._audit, c, actor, 'key.rotated', kid)
         return {'id': kid, 'name': key['name'], 'token': token, 'project_ids': key['project_ids'], 'scopes': key['scopes'],
                 'expires_at': new['expires_at'].isoformat() if new['expires_at'] else None, 'previous_id': key_id, 'previous_expires_at': old['expires_at'].isoformat()}

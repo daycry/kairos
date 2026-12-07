@@ -33,6 +33,15 @@ def _load_active(c, actor):
     return row, None
 
 
+def audit_issuance_credential(audit, c, actor, action, resource_id):
+    kind = actor['credential_type']
+    if kind in ('bearer', 'session'):
+        credential_id = actor['key_id'] if kind == 'bearer' else actor['session_id']
+        audit(c, actor, 'access.credential', resource_id=canonical({
+            'action': action, 'resource_id': resource_id, 'credential_type': kind, 'credential_id': credential_id,
+        }))
+
+
 class AuthMixin:
     def migrate(self):
         with self.transaction() as c:
@@ -127,14 +136,6 @@ class AuthMixin:
 
     def _audit(self, c, actor, action, project_id=None, resource_id=None):
         c.execute('INSERT INTO memory.audit_events(actor_id,action,project_id,resource_id) VALUES(%s,%s,%s,%s)', (actor['id'], action, project_id, resource_id))
-
-    def _audit_issuance_credential(self, c, actor, action, resource_id):
-        kind = actor['credential_type']
-        if kind in ('bearer', 'session'):
-            credential_id = actor['key_id'] if kind == 'bearer' else actor['session_id']
-            self._audit(c, actor, 'access.credential', resource_id=canonical({
-                'action': action, 'resource_id': resource_id, 'credential_type': kind, 'credential_id': credential_id,
-            }))
 
     def list_projects(self, actor):
         with self.transaction() as c:
@@ -238,7 +239,7 @@ class AuthMixin:
                         c.execute('INSERT INTO memory.project_grants VALUES(%s,%s,%s) ON CONFLICT DO NOTHING', (aid, project, scope))
                 invalidate_auth(c)
                 self._audit(c, actor, 'user.created', resource_id=aid)
-                self._audit_issuance_credential(c, actor, 'user.created', aid)
+                audit_issuance_credential(self._audit, c, actor, 'user.created', aid)
         except pg_errors.UniqueViolation:  # two creations of the same name at once: the one that lost is a 409 as well
             raise Conflict('Username already exists') from None
         return {'id': aid, 'username': data['username'], 'project_ids': data['project_ids'], 'scopes': data['scopes']}
@@ -277,7 +278,7 @@ class AuthMixin:
             c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s)', (kid, actor['id'], data['name'], token_hash(token), token[:10], canonical(data['project_ids']), canonical(data['scopes']), expires['at']))
             invalidate_auth(c)
             self._audit(c, actor, 'key.created', resource_id=kid)
-            self._audit_issuance_credential(c, actor, 'key.created', kid)
+            audit_issuance_credential(self._audit, c, actor, 'key.created', kid)
         return {'id': kid, 'name': data['name'], 'token': token, 'key': token, 'project_ids': data['project_ids'], 'scopes': data['scopes'],
                 'expires_at': expires['at'].isoformat() if expires['at'] else None}
 
@@ -304,7 +305,7 @@ class AuthMixin:
                 raise NotFound()
             own_session = row['actor_id'] == actor['id'] and actor.get('credential_type') == 'session'
             # The caller is authorized WITHOUT any lock first (fix1 of the review of phase 4, gap 4): one that may not revoke the key never waits for, nor makes wait, the rows of its
-            # owner. The 404 of an unknown id before the 403 of a key the caller may not revoke stays (gap 3: the policy of `revoke_key` does not change; the ids are random UUIDs).
+            # owner. For keys owned by someone else, the 404 of an unknown id and the 403 for missing permissions stay as before.
             if not own_session:
                 for project in row['project_ids']:
                     self._require(c, actor, project, 'admin')
