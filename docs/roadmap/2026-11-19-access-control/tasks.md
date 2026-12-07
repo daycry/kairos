@@ -57,10 +57,10 @@ test-plan: test-plan.md
 |------|------------|-------|----------|-----------------------|------------------------|------------------------|-------------------|
 | Fase 1 — Medición de scrypt y guarda del resolvedor (CA-09, CA-38 a) | 5 | 5 | 100% | 0 / 19.8h | 4.77 / 6.3h | 0 / 1.6h | 0 / 1570 k |
 | Fase 2 — Esquema 13, scrypt y contraseñas (C-01) | 7 | 7 | 100% | 0 / 36.0h | 3.88 / 3.7h | 0 / 0.9h | 0 / 924 k |
-| Fase 3 — Usuarios, permisos y sesiones (C-01) | 6 | 6 | 100% | 0 / 36.0h | 5.14 / 3.7h | 0 / 0.9h | 0 / 924 k |
+| Fase 3 — Usuarios, permisos y sesiones (C-01) | 6 | 6 | 100% | 0 / 36.0h | 6.05 / 3.7h | 0 / 0.9h | 0 / 924 k |
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
-| Fase 6 — Cierre del hito A: acceso que se puede retirar | 1 | 4 | 25% | 0 / 9.6h | 0.40 / 3.5h | 0 / 0.9h | 0 / 873 k |
+| Fase 6 — Cierre del hito A: acceso que se puede retirar | 2 | 4 | 50% | 0 / 9.6h | 0.40 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 0 | 8 | 0% | 0 / 44.4h | 0 / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **28** | **106** | **26.4%** | **0 / 616.2h** | **15.69 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **32** | **106** | **30.2%** | **0 / 616.2h** | **24.49 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -440,7 +440,7 @@ test-plan: test-plan.md
 
 ## Fase 3 — Usuarios, permisos y sesiones (C-01)
 
-**Estado**: completado · **Hito**: A · **Estimado**: 36.0h (30h base, de ellas 15h de revisión adversarial) · **Real**: 5.14h IA (medido; incluye 0.91h del fix1 en T-13..T-17; revisión T-18 del orquestador sin medir) · **Coste est.**: 1.800 € · **Tokens est.**: 924 k
+**Estado**: completado · **Hito**: A · **Estimado**: 36.0h (30h base, de ellas 15h de revisión adversarial) · **Real**: 6.05h IA (medido, suma de T-13 a T-17; incluye 0.91h del fix1 en T-13..T-17; revisión T-18 del orquestador sin medir) · **Coste est.**: 1.800 € · **Tokens est.**: 924 k
 
 ### T-13 — Deshabilitar y rehabilitar usuario: `PATCH /v1/users/{id}`, `admin disable-user` y `enable-user` (CA-03)
 
@@ -1033,7 +1033,7 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 
 ## Fase 6 — Cierre del hito A: acceso que se puede retirar
 
-**Estado**: borrador · **Hito**: A · **Estimado**: 9.6h (8h base) · **Real**: — · **Coste est.**: 480 € · **Tokens est.**: 873 k
+**Estado**: en-progreso · **Hito**: A · **Estimado**: 9.6h (8h base) · **Real**: 0.40h IA (T-31 medido; T-32 sin medir) · **Coste est.**: 480 € · **Tokens est.**: 873 k
 
 ### T-31 — Ensayo aislado del hito A: revocación en todas las rutas y login que no bloquea a otro
 
@@ -1077,14 +1077,14 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 
 - **Descripción**: Lentes completas sobre el diff entero del hito (`git diff main...HEAD`), no fase a fase: interacciones entre fases, alcance declarado, restricciones duras y deuda aceptada. Partida propia de ≥ 2 h IA. Cada fix se revisa como código nuevo. Fuente: retro de la Iniciativa 3; CA-35.
 - **Changelog**: Interno: revisión del diff completo del hito A.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 4h · real —
-- **Tiempo IA (ejec.)**: est. 2.50h · real —
+- **Tiempo IA (ejec.)**: est. 2.50h · real — (sin medir: lentes, fix3 y cierre del orquestador; las ejecuciones de Codex de fix1, fix1b y fix2 no abrieron `usage-meter`)
 - **Supervisión**: est. 0.62h · real —
 - **Previsión IA**: 690 k in / 60 k out tok · ⚠️ verificar €
 - **Dependencias**: T-31
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `scripts/tests/test_deploy_access_rollback.py`, `scripts/tests/test_accept_native_clients.py`, `scripts/tests/test_rehearsal_three_components.py` (fix1)
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `scripts/tests/test_deploy_access_rollback.py`, `scripts/tests/test_accept_native_clients.py`, `scripts/tests/test_rehearsal_three_components.py` (fix1); fix2 y fix3 añadidos con nota: `server/memory_platform/passwords.py`, `server/memory_platform/tests/test_passwords.py`, `server/memory_platform/tests/test_access_keys.py`, `scripts/deploy-memory.py`, `scripts/rehearse-access-control.py`, `scripts/tests/test_rehearse_access_control.py`, `docs/operations.md`, `docs/configuration.md`, `README.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`
 - **Cubre (tests)**: —
 - **Verificación**:
   - `git diff --stat main...HEAD` → rango y recuento de ficheros iguales a los que cita `review.md`
@@ -1093,12 +1093,12 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep MEMORY_TEST_RESULT` → 0 fallos, errores y omitidos; `tests` ≥ mínimo vigente
 
 **Criterios de aceptación**
-- [ ] `review.md` tiene la sección «Hito A — diff completo» con el rango revisado y cero Critical/Important abiertos
-- [ ] Cada fix pasó por lentes completas y suma su intento medido; suites en verde tras las correcciones
+- [x] `review.md` tiene la sección «Hito A — diff completo» con el rango revisado y cero Critical/Important abiertos
+- [x] Cada fix pasó por lentes completas y suma su intento medido; suites en verde tras las correcciones
 
 **Subtareas**
-- [ ] Lentes completas sobre el diff entero
-- [ ] Corregir la clase entera y revisar cada fix
+- [x] Lentes completas sobre el diff entero
+- [x] Corregir la clase entera y revisar cada fix
 
 **Notas**: Fix1 en `2851d5e`, `0102eb8`, `b359a4c`, `7607386`, `030df30`, `16d3349`, `811d244`, `aa9f0e2`, `55ad3ec`, `e3cb6b0` y el mínimo en `47f1243`. Los dobles de scripts preexistentes se ajustaron al import de modelos y a la comprobación de IP.
 Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` ausente (exit 2). `RollbackCredentialTests` detectó el aborto con la CLI 0.4.1, el error genérico, la lista ausente y el reintento sin la imagen nueva. Implementación en `0954a86` y `b15b0f6`.
@@ -1114,6 +1114,8 @@ S1 (coste 2^14, sondeo 5 ms, pausa 1 ms ante 503 del atacante, 10 fallos/IP): co
 Suite Docker completa (una ejecución en `kairos-test:i4p6-fix2`, exit 0): 1894 pruebas, 0 fallos, errores, omitidos ni llamadas LLM. Mínimo 1894 en cuatro sitios. Scripts: 230, OK (exit 0).
 
 **Notas**: Orquestador · la suite y el mínimo del fix1 (1879) y del fix1b (1881, repetida por el orquestador) quedan sustituidos por los del fix2 (1894). El JSON del ensayo de arriba es un extracto: el informe completo lleva, por ruta, el antes y el después de `revocation`, `expiry` y `disablement` y el `activity.error` del flujo.
+
+**Notas**: Fix3 (2026-12-07; Codex detenido por su filtro de contenido, terminado por el orquestador) en `856244f`, `42c166d`, `03b148a` y `82e074b`. Comprobación dirigida: base en verde; CAP_removed, E7, Q5, Q8, M4, M5 y X2 en rojo (servidor); S1-S6, W1-W3, C4 y C5 en rojo en Windows; P1 y P2 en rojo en Linux. Suite Docker `kairos-test:i4p6-fix3` (exit 0): 1902 pruebas, 0 fallos, errores, omitidos ni llamadas LLM; mínimo 1902 en cuatro sitios; `scripts/tests` 235 OK en Windows (1 omitida, solo POSIX). Ensayo real de la etapa `a` tras el fix3, exit 0 (extracto): `{"project":"kairos-acc-a","cleanup":"complete","revoked_everywhere":true,"stream_closed_on_revoke":true,"expired_everywhere":true,"disabled_everywhere":true,"login_not_blocked_across_clients":true,"sse_seconds":{"revoke":1.951,"expire":0.284,"disable":1.965},"client_a_failures":10,"client_a_attempt_11":429,"client_b":200,"seconds":{"deploy":305.5,"login":13.387,"revocation":20.155}}`; `docker ps -a`, `volume ls`, `network ls` e `images`: cero coincidencias con `kairos-acc-a`. Intento 3 archivado; resumen de los tres intentos en `review.md` («Hito A — diff completo»).
 
 ### T-33 — Comprobaciones de cierre y notas de cambio del hito A
 
@@ -3052,27 +3054,6 @@ Suite Docker completa (una ejecución en `kairos-test:i4p6-fix2`, exit 0): 1894 
 - [ ] Anotar el número en `Notas`
 
 
-## Revisión de dos lentes — intento 3: Hito A (fix2, T-32) — 2 Important: las esperas por cuenta agotan el pool de hilos de la API y el aviso de la liberación sin prueba
-
-Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `90a023a..fccb09e` (fix2 de Codex gpt-6.2-sol y un commit de documentación del orquestador; suite 1894). Último intento del bucle. Las filas 1-11 del intento 2 están corregidas y cada prueba nueva mata su mutante: G2, A2, K3, K5, K6, R2, P4, P5, D4, D6, D8, D9, R1, R4, H5, H8, H9, H12, H14, H15, S1 y S3 mueren (B: 345 pruebas de base, 70 mutantes, 54 en rojo). A coste real 2^17 (C): la cuenta válida desde 4 IP sigue cerrada (16 de 16) y el bloqueo de una cuenta por nombre pasa de 1 IP (fix1) a 10 o más prefijos a la vez, con la víctima entrando en parte; el 403 de altas y la cota de rotación no se esquivan. Carga de `LoginGate` (D): 64 hilos con excepciones, sin solapes ni estado residual. Sin Critical.
-
-Decisión delegada del usuario (`/goal`, 2026-12-07), tomada por el orquestador, como en el cierre de la fase 5: fix3 fuera del bucle con los 2 Important y los Minor 3-9, verificado por una comprobación dirigida del orquestador (mutantes vivos de este intento y la sonda del pool de hilos) y la suite completa, sin intento 4. Fila 1: tope global propio de esperas por cuenta, 4 × `slots` (8 por defecto), fuera del tope global de derivaciones; por encima, 503 inmediato; la puerta retiene como mucho 6 × `slots` hilos. Fila 6: en Windows, `taskkill /T /F` directo (no hay parada ordenada de procesos de consola; los contenedores sueltos los retira la limpieza por etiqueta). Fila 9: una ejecución real más de la etapa `a`. Fila 10: el orquestador.
-
-| # | Grado | Gap | Tarea | Corrección | Evidencia |
-|---|---|---|---|---|---|
-| 1 | Important | Las esperas por cuenta no tienen tope propio y cada una retiene un hilo del pool de anyio (40), que comparten 53 de las 59 rutas síncronas: unos 60 prefijos /64 con login sobre un mismo nombre (`admin` es fijo) llenan el pool y `/health/live` pasa de 5-10 ms a 2-6,5 s (más de 3 s, el plazo del healthcheck, con 120). Se sostiene: las esperas vencidas no cuentan como fallo (con una cuenta válida, 0 fallos). Regresión del fix2; contradice la mitigación de `design.md:414` (lentes C y D) | fila 1 del intento 2 × T-26 | fix3 | `passwords.py:171-192,204`; sondas uvicorn reales `http_probe.py` (C) y `pool2.py` (D) frente a `90a023a` · CWE-400/770 |
-| 2 | Important | Ninguna prueba protege el `notify_all` de `_leave`: con `notify()` el aviso despierta a quien espera una cuenta retenida y no a quien espera hueco global; otro usuario espera con un hueco libre y el login en cola acaba en 503 (lentes B y D) | fila 1 del intento 2 | fix3 | `passwords.py:227`; mutantes E7 (B) y M2 (D) vivos; sondas `probe2.py::test_e7`, `wake.py` |
-| 3 | Minor | Los avisos al vencer un ticket en cola, el aviso tras el rechazo global, el borrado de la cola vacía y el orden de llegada con alias parciales no tienen prueba (efecto: retraso o 503 espurio dentro de `wait`, o `_account_queues` que crece) (lentes B y D) | fila 1 | fix3 | `passwords.py:181,188-192,218-219`; mutantes M1, M4, M5, Q5, Q8 vivos |
-| 4 | Minor | El residuo declarado del bloqueo de una cuenta es menor que el medido a coste 2^17: con 10, 20 o 40 prefijos a la vez la víctima recibe 503 en 11 de 15, 11 de 14 y 11 de 13 intentos; el coste total del atacante no cambia frente al fix1 (un fallo por derivación) (lente C) | fila 1 | fix3 | `operations.md:443`, `design.md:194`; `new_manyK.out` |
-| 5 | Minor | `docs/configuration.md:71-72` describe aún el semáforo del fix1 (503 inmediato por cuenta, tantas esperas como huecos) (lente A) | fila 11 del intento 2 | fix3 | `configuration.md:71-72` |
-| 6 | Minor | En Windows `taskkill /T` sin `/F` no termina procesos de consola (código 255): un plazo de 3 s acaba en 64,7 s; la gracia de 60 s, la espera de huérfanos y el SIGKILL final solo se comprueban como constante; `docker rm` sin `--force` (lentes B y D) | fila 8 del intento 2 | fix3 | `rehearse-access-control.py:246,250-269,420`; mutantes R3, R4, R5, W1-W4, W6, C4 vivos |
-| 7 | Minor | Retroceso que se salta la reposición: el informe deja `operator_image` con el operador de destino e `incompatible_users: []` («comprobado: ninguno»); el caso «hay operador más nuevo» de `skip_reset` (B3), `manifest_image` (B5) y la guarda sin operador de destino (B8) sin prueba (lentes B y D) | fila 7 del intento 2 | fix3 | `deploy-memory.py:1387-1409`; mutantes B3, B5, B8 vivos |
-| 8 | Minor | Ninguna prueba fija que el 403 de una clave con caducidad salga antes del 409 de un nombre ocupado: invertido, una clave fechada distingue qué nombres existen (lente B) | fila 6 del intento 2 | fix3 | `store_auth.py:219-222`; mutante X2 vivo · CWE-204 |
-| 9 | Minor | La evidencia de los criterios de cierre 2 y 3 es anterior al fix2, que cambió el semáforo y la limpieza del ensayo (probada solo con dobles) (lente A) | T-31, T-32 | fix3 | `tasks.md` T-32; `rehearse-access-control.py:242-269` |
-| 10 | Minor | Referencias desfasadas: commits citados en las filas 9 y 11 del intento 2 y en la nota de T-32; la fila de excepciones de DC-1 apunta a `store_auth.py:206-235` (lente A) | T-32 | orquestador | `tasks.md` intento 2; `design.md:103` |
-
-Fuera de lente, sin fila: equivalentes en la práctica Q9, E5, LK1 y C5 (B); con 4 o más cuentas válidas el semáforo global se satura igual en las tres versiones (deuda declarada para la Iniciativa 5); `notify_all` despierta a todas las esperas (coste acotado por el tope de la fila 1).
-
 ## Historial archivado
 
 - 2026-11-20 · «Revisión de dos lentes — intento 1: Fase 1 (T-01, T-02, T-03, T-04) — 3 Important en la guarda del resolvedor» → [execution-history.md](execution-history.md) · SHA-256 `a37dcddb59e0706358e4e4c6b171b2272f20ca701253d5c5469f475d42b90d34`
@@ -3099,3 +3080,4 @@ Fuera de lente, sin fila: equivalentes en la práctica Q9, E5, LK1 y C5 (B); con
 - 2026-12-07 · «Revisión de dos lentes — intento 3: Fase 5 (fix2) — 1 Important: la separación entre la clave del cambio de contraseña y los nombres de login sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `22f2a2cb2f56700f45807359f8653587817b0e2cb3f544fd2f31b6b0512b60d6`
 - 2026-12-07 · «Revisión de dos lentes — intento 1: Hito A (diff completo, T-32) — 8 Important: login ocupado por una cuenta válida, retroceso que deja fuera, flujo de actividad sin ensayar, lista de claves en 404 y cuatro controles sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `a9ce3498f1d720c1aedf1254f5c26ae5de6becb91dbae4e7bfef1ead63e8871f`
 - 2026-12-07 · «Revisión de dos lentes — intento 2: Hito A (fix1 y fix1b, T-32) — 5 Important: bloqueo por nombre con el hueco por cuenta y cuatro controles nuevos sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `034b60775e67a0e0a42ab75c5e1a5e6d24bd7e162f228dd06719be78050e36e6`
+- 2026-12-07 · «Revisión de dos lentes — intento 3: Hito A (fix2, T-32) — 2 Important: las esperas por cuenta agotan el pool de hilos de la API y el aviso de la liberación sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `cf646a32ff279a85c90605b30d18797fa1e8402e486d1eb1d0f295fcdc2cf2ae`

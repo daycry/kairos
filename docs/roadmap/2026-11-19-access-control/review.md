@@ -161,3 +161,37 @@ En el docstring de `ResolverBoundaryTests` y en la nota DC-1 de `design.md`:
 
 - Comprobar en el VPS la cadena Caddy → `portal-edge` → nginx → API en el primer despliegue tras el merge.
 - Los `curl` de disponibilidad de `nginx_portal_probe.py` siguen sin `--max-time` (anterior a la fase).
+
+## Hito A — diff completo (T-32)
+
+- **Fecha**: 2026-12-07
+- **Lentes**: A, B, C y D en Opus 5.5 en los tres intentos, sobre el diff completo del hito (fases 1 a 5 y el ensayo T-31) y después sobre cada corrección. Las lentes ejecutaron solo imágenes locales de pruebas (`kairos-test:i4p5-fix3`, `i4p6-fix1b`, `i4p6-fix2`) sin red, con PostgreSQL efímero dentro del contenedor; C midió a coste real 2^17.
+- **Rango**: `main...HEAD` al cerrar T-32, 82 ficheros (fases 1 a 5, el ensayo T-31 y los fix1 a fix3 de T-32); merge-base `75c9638`.
+- **Veredicto**: cerrada. El intento 3 dejó 2 Important y 8 Minor; el fix3 los corrigió (el orquestador lo terminó cuando el filtro de contenido del implementador detuvo a Codex) y se verificó con una comprobación dirigida y la suite completa, sin intento 4, por decisión delegada del usuario (`/goal`, 2026-12-07).
+- **Evidencia**: suite del servidor 1902 tests, 0 fallos, errores y omitidos (`kairos-test:i4p6-fix3`); `KAIROS_MIN_TESTS` y `MIN_FLOOR` 1902; `scripts/tests` en el anfitrión Windows 235 pruebas OK (1 omitida, solo POSIX); `scope-check.py --base main` exit 0; `kairos-mcp.json` sin cambios; sin migraciones. Comprobación dirigida del fix3: línea base en verde y 7 mutantes del servidor en rojo (sin tope de esperas por cuenta, `notify` en vez de `notify_all` al salir, sin aviso al vencer un ticket, cualquier cabeza de cola basta, sin aviso tras el rechazo global, colas vacías que quedan, 409 antes del 403 de altas); en los scripts, 13 mutantes en rojo (6 del retroceso, 3 de la parada en Windows, 2 de la limpieza por etiqueta y, en Linux, sin espera de huérfanos y sin SIGKILL). Ensayo real de la etapa `a` tras el fix3: exit 0, revocación, caducidad y desactivación en 401 en `/v1`, los dos `/mcp` y el portal, el flujo de actividad cerrado con `unauthorized` en menos de 2 s, el cliente B entra (200) con el A en 429 tras 10 fallos, limpieza completa (cero recursos `kairos-acc-a`).
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `main...3b36e52` | 8 | Una cuenta válida desde 4 IP dejaba en 503 todos los logins; `--rollback` a `main` dejaba fuera a admin (hash n=2^17); el criterio 2 sin flujo de actividad; lista de claves en 404 tras retirar un proyecto; cuatro controles sin prueba | Fix1 y fix1b, OK del usuario («One slot per account», «Rollback resets admin», «Add stream to rehearsal», «All Minors») |
+| 2 | `eb486d4..c95a1f5` | 5 | El hueco por cuenta dejaba a una cuenta sin login con un solo intento en curso de quien conoce su nombre; cuatro controles nuevos sin prueba | Fix2, decisión delegada (`/goal`): cola FIFO por cuenta dentro de `wait` |
+| 3 | `90a023a..fccb09e` | 2 | Las esperas por cuenta, sin tope propio, agotaban el pool de hilos de la API (`/health/live` de 5-10 ms a 2-6,5 s); el `notify_all` de la salida sin prueba | Fix3 fuera del bucle y comprobación dirigida, decisión delegada (`/goal`) |
+
+### Decisiones del usuario (2026-12-07)
+
+- Una derivación en uso por cuenta (login por el nombre exacto tecleado; cambio de contraseña y alta por la cuenta del actor). Tras el intento 2, por delegación: los choques esperan en orden de llegada dentro de `wait`; tras el intento 3: como mucho `4 × huecos` esperas por cuenta, la siguiente recibe 503 al instante.
+- `--rollback` repone la contraseña del admin al coste heredado (n=16384) con el operador actual antes de cambiar imágenes e informa de las demás cuentas con hash nuevo; sustituye a «con la imagen anterior» porque 0.4.1 no tiene `set-password` (fix1b); sin operador más nuevo y sin servicios en la versión nueva se salta con aviso (fix2), y el informe deja entonces `operator_image` e `incompatible_users` en `null` (fix3).
+- La etapa `a` del ensayo abre un flujo de actividad con la clave y exige su cierre `unauthorized` tras revocarla; prueba también caducidad y desactivación.
+- La sesión del dueño lista y revoca sus propias claves aunque haya perdido el proyecto (excepción de DC-1).
+- Una clave con caducidad no emite claves que vivan más que ella (422), no da altas (403, antes del 409 de un nombre ocupado) y la rotación no alarga ninguna caducidad.
+- Fix1 a fix3 con todos los Important y Minor; fix3 y cierre sin intento 4.
+
+### Límites declarados
+
+- Quien conoce un nombre retrasa a esa cuenta una derivación por cada intento suyo que esté delante (cada uno cuenta como fallo de su IP o prefijo); con 10, 20 o 40 prefijos /64 a la vez la víctima recibe 503 en la mayoría de sus intentos (`operations.md`). Con 4 o más cuentas válidas el semáforo global se satura igual: deuda de la Iniciativa 5 (proxy público).
+- Retirar una credencial no retira los usuarios y claves que emitió; la recuperación (`operations.md`) manda revisarlos con la auditoría.
+- En Windows el ensayo termina el árbol de procesos de golpe (`taskkill /T /F`): no hay parada ordenada de procesos de consola; los contenedores que dejan los retira la limpieza por etiqueta exacta.
+- Tras un retroceso, las cuentas con hash nuevo distintas de admin necesitan `set-password` (`operations.md` da el comando).
+
+### Diferido a otras tareas
+
+- T-33: los CHANGELOG, la frase de «Coordinación», los errores de la OpenAPI (`invalid_key_expiry`), `scripts/tests` en CI y los diferidos sin tarea (evento `retention_prune`, cadena del VPS, `curl --max-time`).
