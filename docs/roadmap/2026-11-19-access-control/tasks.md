@@ -216,7 +216,7 @@ test-plan: test-plan.md
 **Subtareas**
 - [x] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: doce intentos con lentes A, B, C y D (tabla en `review.md`; detalle de los doce intentos en `execution-history.md`). Sin Critical ni Important abiertos tras el fix12. Desviación declarada del criterio «cada fix con su revisión completa»: el fix12 se verificó con una comprobación dirigida del orquestador en `kairos-test:i4p1-fix12` (los cinco casos `raise` en rojo, `memory.{t}` en rojo, prosa en verde, paquete `({}, [])`, `ResolverBoundaryTests` 27 OK) por decisión del usuario «Fix12 mínimo y cerrar» (2026-11-23). Límites de la guarda declarados en el docstring y en DC-1.
+**Notas**: doce intentos con lentes A, B, C y D (tabla en `review.md`; detalle de los doce intentos en `execution-history.md`). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `86b511a1951b`.
 
 ---
 
@@ -621,7 +621,7 @@ fix1 (revisión de la fase 3, T-18 intento 1): suite completa una vez, en primer
 **Subtareas**
 - [x] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: dos intentos con lentes A, B, C y D en Opus 5.5 (tabla en `review.md`; detalle de los dos intentos en `execution-history.md`). Intento 1: 3 Important → fix1 (`b57b0df`..`3e6c4af`, suite 1745). Intento 2: sin Critical ni Important; 3 Minor: uno de ledger corregido por el orquestador, uno aceptado como límite del marco y uno diferido a T-22. Verificación: `scope-check.py --base main` exit 0 · `openapi-lint --diff` contra `cc44e76` 0 rompedores de 6 · `ledger-lint` 0 incoherencias.
+**Notas**: dos intentos con lentes A, B, C y D en Opus 5.5 (tabla en `review.md`; detalle de los dos intentos en `execution-history.md`). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `8f99666d3ee7`.
 
 ---
 
@@ -886,7 +886,7 @@ RED: `server/memory_platform/tests/test_login_limits.py (14 pruebas, código de 
 
 **Notas fix2 (continuación)**: `c185c78`.
 
-**Notas**: fix3 (revisión de la fase 5, intento 3): RED: la auditoría devolvía 503 y dejaba 0 de 2 reservas; Teredo devolvía el /64 del servidor en vez de la IPv4 del cliente · 2026-12-05. `fa99c02` (filas 1, 2 y 4): clave más larga que 128 incluso con ID vacío, y cambio correcto tras fallos anónimos por store y HTTP. R10 dio 429 y clave corta; L1 dio 429 por store. Los mutantes de compensación incondicional y de omitirla tras el acierto dejaron 0 de 2 y 1 de 0 reservas, respectivamente. Los mutantes de Teredo sin normalizar y por servidor fallaron. Dirigidas con PostgreSQL efímero y sin red: 17 OK.
+**Notas**: fix3 (revisión de la fase 5, intento 3): RED: la auditoría devolvía 503 y dejaba 0 de 2 reservas; Teredo devolvía el /64 del servidor en vez de la IPv4 del cliente · 2026-12-05. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `4365c932c791`.
 
 **Notas fix3 (continuación)**: Lente B sobre fix3: R10 y L1 rojos en las pruebas nuevas del control existente. `ce0ac8b`. RED: `test_the_variables_and_their_refusals` terminó con `ObjectInUse` al borrar su base del fixture en la tanda de 352 · 2026-12-05. La prueba y el fixture son idénticos en `8866e12..eaaf31e`. En `kairos-test:i4p5-fix2`, sin DSN se omitía y con PostgreSQL efímero pasó 12/12. Las tres pruebas de configuración pura ahora se ejecutan sin crear una base. Tanda dirigida de login, cambio y guarda del env: 30 OK, sin omitidas.
 
@@ -918,7 +918,7 @@ RED: `server/memory_platform/tests/test_login_limits.py (14 pruebas, código de 
 - [x] IP real en la API, nginx y Compose
 - [x] Manuales
 
-**Notas**: Revisión fase 2, intento 2, gap 7 (diferido aquí y a T-55): el hueco por IP de la compuerta de T-08 lo toman el login, `POST /v1/auth/password` y `POST /v1/users` (`app.py`, `request.client.host`); tras nginx todos comparten hoy la IP del proxy, así que un admin de proyecto que encadena altas autorizadas ocupa el hueco de todos. La IP real de esta tarea debe llegar también a esas dos rutas, no solo al login, para que cada cliente ocupe solo el hueco de su IP.
+**Notas**: Revisión fase 2, intento 2, gap 7 (diferido aquí y a T-55): el hueco por IP de la compuerta de T-08 lo toman el login, `POST /v1/auth/password` y `POST /v1/users` (`app.py`, `request.client.host`); tras nginx todos comparten hoy la IP del proxy, así que un admin de proyecto que encadena altas autorizadas ocupa el hueco de todos. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `45cf89c1b4ef`.
 
 
 RED: `test_client_ip + test_nginx_routes + test_compose_limits + test_nginx_portal (44 pruebas, código de 7f934b5 con web/nginx.conf y docker-compose.yml de HEAD)` falló con 5 fallos y 2 errores: no existe client_address en app ni trusted_proxies en config; X-Forwarded-For ausente en /memory-api/, /v1/ y /health/ready (0 != 3) · 2026-11-27.
@@ -926,7 +926,7 @@ RED: `test_client_ip + test_nginx_routes + test_compose_limits + test_nginx_port
 **Notas**: Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `4ed677f95c93`.
 
 **Notas**: Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `d8e819e74cf8`.
-**Notas**: fix2 (revisión de la fase 5, intento 2): `643f8f5`, `0ad2e3c`, `cf3ecba`. RED: falta `portal-edge` y la actualización solo admite `mcp` · 2026-12-05. Rojos Z2, X3/X5, omitir IPAM del ensayo o redes de actualización. Compose config verificó dos /32, la prioridad de entrada, override de `.env` y dos /29 distintos en el ensayo. En Desktop 4.101.0/Engine 29.10.1/Compose 5.8.1 el par de nginx fue .9; la API guardó 198.51.100.40 (.9 sin su confianza). Linux nativo pendiente de verificación operativa.
+**Notas**: fix2 (revisión de la fase 5, intento 2): `643f8f5`, `0ad2e3c`, `cf3ecba`. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `5f406952d898`.
 
 **Notas fix2 (continuación)**: `f5dd1af` y `3bd8b58`.
 
@@ -994,13 +994,13 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 
 **Notas**: Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `3d6325bed4a6`.
 
-**Notas**: Parada del 2026-11-27 (decisión del usuario), registrada por error en T-30: T-26 (`7f934b5`), T-27 (`283d87c`) y T-28 (`4de6edd`) ya estaban cerradas y subidas. La depuración dirigida quedó interrumpida y estaban pendientes la suite completa, la subida del mínimo desde 1786 y el archivo de notas, completados en este cierre.
+**Notas**: Parada del 2026-11-27 (decisión del usuario), registrada por error en T-30: T-26 (`7f934b5`), T-27 (`283d87c`) y T-28 (`4de6edd`) ya estaban cerradas y subidas. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `263e04f33618`.
 
 **Notas**: Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `ae50aa4a28fb`.
 **Notas**: fix2 (revisión de la fase 5, intento 2): Suite sobre `3bd8b58`, exit 1. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `7662e6eac33f`.
 
 
-**Notas**: fix3 (revisión de la fase 5, intento 3): Suite única sobre `9239cf7` (`kairos-test:i4p5-fix3`, exit 0). `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1869}`. Mínimo 1852 → 1869 en los cuatro sitios. `python -m unittest discover -s scripts/tests -p test_ci_workflow.py` dio 48 OK en 155.188 s. TDD n/a: cierre.
+**Notas**: fix3 (revisión de la fase 5, intento 3): Suite única sobre `9239cf7` (`kairos-test:i4p5-fix3`, exit 0). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `b06a1c2684e2`.
 
 
 ### T-30 — Revisión adversarial de la fase (dos lentes)
@@ -1063,9 +1063,9 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 - [x] Ejecutar la etapa `a` en primer plano
 - [x] Retirar el proyecto
 
-**Notas**: Implementación y pruebas en `bd9f56c`. RED: `test_rehearse_access_control.py` falló antes de implementar con `T-31 stage a CLI is missing` (8 fallos, exit 1) · 2026-12-07. El primer ensayo reprodujo el 403 del MCP interno por `Origin` y retiró el proyecto. El doble de esa ruta quedó en rojo antes de corregir el origen. Verificación final con dobles: 8 OK, exit 0.
+**Notas**: Implementación y pruebas en `bd9f56c`. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `1c6fbf357745`.
 
-**Notas**: Ensayo real en primer plano, segundo intento, exit 0 (CA-11 en el alcance de T-31 y CA-13). Compose conservó el env y el override en la consulta local a PostgreSQL. `docker ps -a`, `docker volume ls`, `docker network ls` y `docker images` devolvieron exit 0 y quedaron vacíos al filtrar por `kairos-acc-a`. `.private/rehearsal-kairos-acc-a` ausente. Medidor: `{"fuente":"estimado","duracion_reloj":"22m","tokens_reales":null,"artefacto":"access-control/T-31"}`.
+**Notas**: Ensayo real en primer plano, segundo intento, exit 0 (CA-11 en el alcance de T-31 y CA-13). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `5872557cbe36`.
 
 ```json
 {"cleanup":"complete","login":{"client_a_attempt_11":429,"client_a_failures":[401,401,401,401,401,401,401,401,401,401],"client_a_recorded_ip":"198.51.100.31","client_b":200,"client_b_recorded_ip":"203.0.113.31","retry_after_seconds":888},"login_not_blocked_across_clients":true,"portal_subnet":"10.245.238.0/28","ports":{"api":55782,"web":55783},"project":"kairos-acc-a","revocation":{"internal_mcp":{"after":401,"before":200},"portal_session":{"after":401,"before":200},"v1":{"after":401,"before":200},"web_mcp":{"after":401,"before":200}},"revoked_everywhere":true,"seconds":{"deploy":210.54,"login":16.378,"revocation":5.949},"stage":"a","steps":["preflight","deploy","revocation","login"]}
