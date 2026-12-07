@@ -1,6 +1,7 @@
 """Native operator safety and full PostgreSQL backup/restore checks."""
 import contextlib
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -15,6 +16,7 @@ from memory_platform import passwords
 from memory_platform.admin import backfill_chunks, main, store_fingerprints, content_manifest
 from memory_platform.auth import token_hash
 from memory_platform.errors import MemoryError
+from memory_platform.store_access import AccessMixin
 from memory_platform.store_jobs import stored_item_vector
 from memory_platform.tests import test_passwords as pw
 from memory_platform.tests.test_store import create_core, event
@@ -138,6 +140,72 @@ class OperatorSafetyTests(unittest.TestCase):
             with patch('memory_platform.admin.Settings.from_env', return_value=self.settings), patch('memory_platform.admin.Store'), patch('memory_platform.admin.subprocess.run') as run, contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 main(['restore-check', '--backup', str(root/'unused.dump'), '--target-dsn-file', str(target)])
             run.assert_not_called()
+
+
+def main_verify_password(password, encoded):
+    # Reference implementation from main (0.4.1), server/memory_platform/auth.py.
+    try:
+        data = json.loads(encoded)
+        if data['v'] != 1:
+            return False
+        digest = hashlib.scrypt(password.encode(), salt=bytes.fromhex(data['salt']), n=data['n'], r=data['r'], p=data['p'])
+        return hmac.compare_digest(digest.hex(), data['hash'])
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+class LegacyPasswordTests(unittest.TestCase):
+    PASSWORD = 'synthetic-password-for-rollback'
+
+    def reset(self, other_actors=()):
+        connection = Mock()
+        select_user = Mock()
+        select_user.fetchone.return_value = {'id': 'admin-id'}
+        update = Mock(rowcount=1)
+        select_others = Mock()
+        select_others.fetchall.return_value = other_actors
+        connection.execute.side_effect = [select_user, update, update, select_others]
+        store = AccessMixin()
+        store.transaction = lambda: contextlib.nullcontext(connection)
+        store._access_changed = Mock()
+        settings = Mock(dsn='postgresql://fixture@127.0.0.1/fixture')
+        with workspace() as root:
+            secret = root / 'bootstrap_password'
+            secret.write_bytes((self.PASSWORD + '\n').encode())
+            with patch('memory_platform.admin.Settings.from_env', return_value=settings), patch('memory_platform.admin.Store', return_value=store), contextlib.redirect_stdout(io.StringIO()) as output:
+                main(['set-password', '--username', 'admin', '--password-file', str(secret), '--legacy-cost'])
+        _, params = connection.execute.call_args_list[1].args
+        return params[0], output.getvalue(), connection.execute.call_args_list
+
+    def test_legacy_cost_writes_a_v1_hash_accepted_by_main_and_rehashed_by_the_current_login(self):
+        with patch.object(passwords, 'TARGET', (2 ** 17, 8, 1)):
+            encoded, output, queries = self.reset()
+            data = json.loads(encoded)
+            self.assertEqual(set(data), {'v', 'n', 'r', 'p', 'salt', 'hash'})
+            self.assertEqual((data['v'], data['n'], data['r'], data['p']), (1, 16384, 8, 1))
+            self.assertTrue(main_verify_password(self.PASSWORD, encoded))
+            self.assertTrue(passwords.verify_password(self.PASSWORD, encoded))
+            ok, rehashed = passwords.check_login(self.PASSWORD, encoded)
+        self.assertTrue(ok)
+        self.assertEqual(json.loads(rehashed)['n'], 2 ** 17)
+        self.assertFalse(main_verify_password(self.PASSWORD, rehashed))
+        with self.assertRaises(ValueError):
+            hashlib.scrypt(self.PASSWORD.encode(), salt=bytes.fromhex(data['salt']), n=2 ** 17, r=8, p=1)
+        self.assertEqual(json.loads(output)['sessions_revoked'], 1)
+        self.assertEqual(json.loads(output)['keys_revoked'], 0)
+        self.assertFalse(any('memory.api_keys' in query.args[0] for query in queries))
+
+    def test_legacy_reset_reports_only_names_of_accounts_with_incompatible_hashes(self):
+        legacy = {'v': 1, 'n': 16384, 'r': 8, 'p': 1, 'salt': '00' * 16, 'hash': 'ab' * 64}
+        stronger = dict(legacy, n=2 ** 17)
+        malformed = dict(legacy, salt='invalid')
+        others = [{'username': name, 'password_hash': value} for name, value in (
+            ('anna', json.dumps(malformed)), ('ben', json.dumps(legacy)), ('zoe', json.dumps(stronger)))]
+        _, output, queries = self.reset(others)
+        self.assertEqual(json.loads(output)['incompatible_users'], ['anna', 'zoe'])
+        self.assertNotIn(legacy['hash'], output)
+        self.assertNotIn(legacy['salt'], output)
+        self.assertEqual(queries[-1].args[1], ('admin-id', '!service-account'))
 
 
 class AdminPostgresTests(unittest.TestCase):

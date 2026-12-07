@@ -26,14 +26,21 @@ MIN_LENGTH, MAX_LENGTH = 12, 1024
 # (`tests/__init__.py`), and `tests/test_passwords.py` runs the real one. `DEFAULT_PARAMS` is never rebound.
 DEFAULT_PARAMS = (2 ** 17, 8, 1)
 TARGET = DEFAULT_PARAMS
+LEGACY_PARAMS = (16384, 8, 1)
+LEGACY_MAXMEM = 32 * (1 << 20)  # OpenSSL's default used by Kairos 0.4.1.
+SERVICE_PASSWORD_HASH = '!service-account'  # marker for an account with no password login
 SALT_BYTES = 16
 _DUMMY_SALT = bytes(SALT_BYTES)
 _DUMMY_DIGEST = bytes(64)
 
 
+def _scrypt_memory(n, r, p):
+    return 128 * r * (n + p + 2)
+
+
 def _maxmem(n, r, p):
-    """What OpenSSL needs for these parameters (128*r*(n+2) for the table plus 128*r*p for the blocks) with a megabyte of margin. The default of `hashlib.scrypt` (32 MiB) rejects `n=2^17`."""
-    return 128 * r * (n + p + 2) + (1 << 20)
+    """What OpenSSL needs for these parameters, with a megabyte of margin."""
+    return _scrypt_memory(n, r, p) + (1 << 20)
 
 
 def _derive(password, salt, params):
@@ -68,11 +75,21 @@ def check_length(password):
         raise MemoryError('invalid_password', 'Password must contain 12 to 1024 characters', 422)
 
 
-def hash_password(password):
-    """A new hash at the target cost (one derivation). The length rule of the service is checked here, before deriving."""
+def hash_password(password, *, legacy_cost=False):
+    """Derive a new hash at the target cost, or at the fixed 0.4.1 cost for operator recovery."""
     check_length(password)
+    params = LEGACY_PARAMS if legacy_cost else TARGET
     salt = secrets.token_bytes(SALT_BYTES)
-    return _encode(salt, TARGET, _derive(password, salt, TARGET))
+    return _encode(salt, params, _derive(password, salt, params))
+
+
+def legacy_hash_compatible(encoded):
+    """Check the format and the old verifier's scrypt memory limit without deriving a password."""
+    try:
+        (n, r, p), _, digest = _parse(encoded)
+    except (ValueError, KeyError, TypeError):
+        return False
+    return len(digest) == 64 and n.bit_length() <= 16 * r and _scrypt_memory(n, r, p) <= LEGACY_MAXMEM
 
 
 def verify_password(password, encoded):

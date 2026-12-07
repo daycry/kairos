@@ -364,6 +364,7 @@ def main(argv=None):
     set_password = commands.add_parser('set-password', help='Recover an account: set the password of --username from --password-file (one final newline is removed, nothing else) and close every session of the user; the API keys stay unless --revoke-keys; nothing secret is printed')
     set_password.add_argument('--username', required=True)
     set_password.add_argument('--password-file', required=True)
+    set_password.add_argument('--legacy-cost', action='store_true', help='use the fixed scrypt cost of Kairos 0.4.1 for rollback and list other usernames with incompatible password hashes')
     set_password.add_argument('--revoke-keys', action='store_true', help='also revoke every API key of the user, in the same transaction (the account may have been used by someone else, who may have made keys)')
     for name, verb in (('disable-user', 'Disable --username: every session of the user is closed and its API keys stop working while it is disabled; never the last active administrator'),
                        ('enable-user', 'Enable --username again: the API keys that were not revoked work again, the sessions closed by disable-user do not')):
@@ -528,7 +529,7 @@ def main(argv=None):
     elif args.command == 'set-password':
         password = password_from_file(Path(args.password_file))
         try:
-            result = store.set_password(args.username, password, revoke_keys=args.revoke_keys)
+            result = store.set_password(args.username, password, revoke_keys=args.revoke_keys, legacy_cost=args.legacy_cost)
         except MemoryError as error:
             raise SystemExit(f'set_password_failed: {error.code}') from None  # the code only: neither the password nor a hash is in it
         print(json.dumps({'status': 'password_set', **result}, sort_keys=True))

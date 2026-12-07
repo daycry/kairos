@@ -32,12 +32,12 @@ from . import observability
 from .auth import Auth, token_hash
 from .backup import write_atomic
 from .errors import Forbidden, NotFound, Unauthorized
+from .passwords import SERVICE_PASSWORD_HASH
 
 PROBE_PROJECT = 'kairos-probe'
 PROBE_TITLE = 'Kairos round-trip probe'  # the mark of a project that is the probe's: a project of that id with another title is somebody else's and is never adopted
 PROBE_KEY_NAME = 'kairos-probe'
 SERVICE_USERNAME = 'kairos-probe'  # the actor that owns the probe key and so signs every audit row of a run (never an administrator)
-SERVICE_PASSWORD_HASH = '!service-account'  # not a hash `verify_password` can read: nobody logs in as this actor; it is also the mark of an actor that is ours
 SERVICE_GRANTS = ('read', 'write', 'admin')  # `admin` on this one project is the least the permission model lets an actor create and revoke its own keys with (`_delegate`); it is no global role
 PROBE_SCOPES = ('read', 'write')  # never publish, validate or admin: the probe writes notes, it cannot publish or delegate
 PROBE_POLICY = {'capture_mode': 'summary', 'temporal_projection': False}  # capture off refuses notes; `summary` is the least that accepts them

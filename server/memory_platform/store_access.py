@@ -121,14 +121,14 @@ class AccessMixin:
             raise
         raise MemoryError('invalid_current_password', 'The current password is not correct', 403)
 
-    def set_password(self, username, new, revoke_keys=False):
+    def set_password(self, username, new, revoke_keys=False, *, legacy_cost=False):
         """`admin set-password`: the recovery of an account by the operator (no actor, no current password). The user's hash is replaced and EVERY session of the user is closed, the
         current one too: whoever knew the old password may be the one holding a session. The API keys of the user stay (they are credentials of their own) unless `revoke_keys`: then
         they are revoked in the same transaction, which is what recovering an account that someone else had access to needs (a key that person made would otherwise keep working).
         The audit event is `password.reset`, with no actor (the operator is not an actor of the service) and the user as the resource, plus `keys.revoked` when keys were revoked.
         Returns what the command may print: the user and how many sessions and keys it closed (the live ones: an expired session is already dead and is not rewritten), never the password or its hash.
-        One derivation at the target cost, outside the transaction; `passwords.GATE` is the API's and is not used here."""
-        fresh = passwords.hash_password(new)
+        Derive once outside the transaction. Legacy mode also reports other accounts whose hashes cannot be read by 0.4.1."""
+        fresh = passwords.hash_password(new, legacy_cost=legacy_cost)
         with self.transaction() as c:
             row = c.execute('SELECT id FROM memory.actors WHERE username=%s', (username,)).fetchone()
             if not row:
@@ -139,7 +139,12 @@ class AccessMixin:
             if keys:
                 self._audit(c, {'id': None}, 'keys.revoked', resource_id=row['id'])
             self._access_changed(c, {'id': None}, 'password.reset', resource_id=row['id'])
-        return {'username': username, 'sessions_revoked': closed, 'keys_revoked': keys}
+            result = {'username': username, 'sessions_revoked': closed, 'keys_revoked': keys}
+            if legacy_cost:
+                others = c.execute('SELECT username,password_hash FROM memory.actors WHERE id<>%s AND password_hash<>%s ORDER BY username',
+                                   (row['id'], passwords.SERVICE_PASSWORD_HASH)).fetchall()
+                result['incompatible_users'] = [other['username'] for other in others if not passwords.legacy_hash_compatible(other['password_hash'])]
+        return result
 
     def set_user_disabled(self, actor, user_id, disabled):
         """`PATCH /v1/users/{id}` (CA-03): the global administrator disables or enables a user. Disabling closes every session of the user and leaves the keys without value while it lasts
