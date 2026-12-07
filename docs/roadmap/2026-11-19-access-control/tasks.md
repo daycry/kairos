@@ -60,7 +60,7 @@ test-plan: test-plan.md
 | Fase 3 — Usuarios, permisos y sesiones (C-01) | 6 | 6 | 100% | 0 / 36.0h | 5.14 / 3.7h | 0 / 0.9h | 0 / 924 k |
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
-| Fase 6 — Cierre del hito A: acceso que se puede retirar | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
+| Fase 6 — Cierre del hito A: acceso que se puede retirar | 1 | 4 | 25% | 0 / 9.6h | 0.40 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 0 | 8 | 0% | 0 / 44.4h | 0 / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
@@ -1039,9 +1039,10 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 
 - **Descripción**: Crear `scripts/rehearse-access-control.py` (etapas `a`, `b` y `all`) y ejecutar la etapa `a` en un proyecto Compose desechable `kairos-acc-a`: una clave revocada deja de funcionar en `/v1` y en los dos `/mcp`, una sesión cerrada deja de valer en el portal, y diez fallos de login de un cliente no bloquean a otro. Fuente: CA-11, CA-13; criterios de cierre 2 y 3 del plan director.
 - **Changelog**: Interno: ensayo aislado del hito A (revocación en todas las rutas y login entre clientes).
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-07
 - **Tiempo humano**: est. 2h · real —
-- **Tiempo IA (ejec.)**: est. 0.21h · real —
+- **Tiempo IA (ejec.)**: est. 0.21h · real 0.40h (medido con reloj, 24 min 3 s)
 - **Supervisión**: est. 0.05h · real —
 - **Previsión IA**: 57 k in / 5 k out tok · ⚠️ verificar €
 - **Dependencias**: T-30
@@ -1053,14 +1054,22 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
   - `python scripts/rehearse-access-control.py --project-name kairos-acc-a --embed-stub --stage a` → `revoked_everywhere` y `login_not_blocked_across_clients`
 
 **Criterios de aceptación**
-- [ ] Un solo proyecto `kairos-acc-a`, retirado al acabar; nada `knowledge-graphs-*`
-- [ ] La salida con las dos marcas queda en `Notas`
-- [ ] Si recrea un servicio, usa los mismos `-f` de Compose con que se creó (gotcha pendiente `2026-11-19-compose-recreate-loses-overrides.md`)
+- [x] Un solo proyecto `kairos-acc-a`, retirado al acabar; nada `knowledge-graphs-*`
+- [x] La salida con las dos marcas queda en `Notas`
+- [x] Si recrea un servicio, usa los mismos `-f` de Compose con que se creó (gotcha pendiente `2026-11-19-compose-recreate-loses-overrides.md`)
 
 **Subtareas**
-- [ ] Script por etapas y su prueba con dobles
-- [ ] Ejecutar la etapa `a` en primer plano
-- [ ] Retirar el proyecto
+- [x] Script por etapas y su prueba con dobles
+- [x] Ejecutar la etapa `a` en primer plano
+- [x] Retirar el proyecto
+
+**Notas**: Implementación y pruebas en `bd9f56c`. RED: `test_rehearse_access_control.py` falló antes de implementar con `T-31 stage a CLI is missing` (8 fallos, exit 1) · 2026-12-07. El primer ensayo reprodujo el 403 del MCP interno por `Origin` y retiró el proyecto. El doble de esa ruta quedó en rojo antes de corregir el origen. Verificación final con dobles: 8 OK, exit 0.
+
+**Notas**: Ensayo real en primer plano, segundo intento, exit 0 (CA-11 en el alcance de T-31 y CA-13). Compose conservó el env y el override en la consulta local a PostgreSQL. `docker ps -a`, `docker volume ls`, `docker network ls` y `docker images` devolvieron exit 0 y quedaron vacíos al filtrar por `kairos-acc-a`. `.private/rehearsal-kairos-acc-a` ausente. Medidor: `{"fuente":"estimado","duracion_reloj":"22m","tokens_reales":null,"artefacto":"access-control/T-31"}`.
+
+```json
+{"cleanup":"complete","login":{"client_a_attempt_11":429,"client_a_failures":[401,401,401,401,401,401,401,401,401,401],"client_a_recorded_ip":"198.51.100.31","client_b":200,"client_b_recorded_ip":"203.0.113.31","retry_after_seconds":888},"login_not_blocked_across_clients":true,"portal_subnet":"10.245.238.0/28","ports":{"api":55782,"web":55783},"project":"kairos-acc-a","revocation":{"internal_mcp":{"after":401,"before":200},"portal_session":{"after":401,"before":200},"v1":{"after":401,"before":200},"web_mcp":{"after":401,"before":200}},"revoked_everywhere":true,"seconds":{"deploy":210.54,"login":16.378,"revocation":5.949},"stage":"a","steps":["preflight","deploy","revocation","login"]}
+```
 
 ### T-32 — Revisión del diff completo del hito A
 
