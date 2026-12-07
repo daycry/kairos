@@ -832,3 +832,57 @@ Decisión del usuario (2026-12-05): «Fix3 y cerrar»: fix3 con el Important y t
 Fuera de lente, sin fila: un 409 por contraseña cambiada mientras derivaba borra su reserva (solo revela un acierto); 6to4 con IPv4 privada o de loopback embebida cae en ese cubo (TCP no completa la vuelta); NAT64 e IPv4-compatible sobreagrupan; los `curl` de disponibilidad de `nginx_portal_probe.py` no tienen `--max-time` (anterior al fix2).
 
 Verificación del fix3 (`eaaf31e..0d2acbc`, Codex gpt-6.2-sol; la primera ejecución se cortó por un error de conexión y se retomó), sin intento 4 por decisión del usuario: comprobación dirigida del orquestador en `kairos-test:i4p5-fix3` (sin red, PostgreSQL efímero): línea base de 346 pruebas en verde; R10, L1, D10, D11, C6b y C6c en rojo; la compensación incondicional tras el veredicto incorrecto (código del fix2) deja en rojo la auditoría que falla; no compensar nunca deja en rojo el acierto y el error interno; Teredo sin normalizar o por el servidor, en rojo. Suite 1869 (Codex sobre `9239cf7`; el orquestador comprobó que la imagen es posterior al último cambio de código); mínimo 1869 en los cuatro sitios; `test_ci_workflow` 48 OK; `ledger-lint` 0 incoherencias; `scope-check --base main` exit 0; fines de línea iguales en los 9 commits; `schema.sql`, `kairos-mcp.json`, `design.md`, `web/nginx.conf` y `docker-compose.yml` sin cambios.
+
+## Archivado 2026-12-07 — T-19 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `9f5fd6b7245b8d7a4f61b573845d3d7c7b62d902527811dcd2ddb0929e9f9f93`.
+
+**Notas**: fix2 (revisión de la fase 4, intento 2, fila 2, CWE-778; decisión del usuario «Fix it in fix2»): un intento de `last_used_at` que no entra se reintenta a los `LAST_USED_RETRY` = 5 s (`auth.py:24, :72`), no al minuto; tras uno que entra, al minuto (`:83`); el reloj sigue moviéndose antes del intento (las peticiones de en medio no reintentan) y la espera de conexión sigue en 0,05 s. Aviso `key_last_used_deferred` como mucho uno por minuto y clave (`LAST_USED_WARN_EVERY`, `:79-81`) con `key_id` (`observability.py:26`), nunca el token ni el `prefix`. RED: `LastUsedTests` (3 pruebas nuevas, contra el código de 748d1a4 con solo la constante añadida) falló con Tuples differ: (1, 0) != (2, 1), Lists differ: [1000.0, 1060.0, 1120.0] != [1000.0, 1005.0, …] y KeyError: 'key_id' · 2026-11-27. La prueba del fix1 que fijaba el reintento al minuto se sustituye. Mutantes (copias; intacta 8 OK): fallo al minuto, sin retroceso, aviso por fallo, éxito sin minuto, aviso sin `key_id`, `key_id` fuera de `FIELDS`, sin espera corta de conexión → los 7 en rojo. Dirigidas: `test_access_keys`, `test_probe_provisioning`, `test_store_pool`, `test_observability`, `test_auth`, `test_auth_cache`, `test_auth_race`, `test_revocation_matrix` → `RESULT run=186 fail=0 err=0 skip=0`.
+
+## Archivado 2026-12-07 — T-20 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `a8cc6d8f0df4cdf0fcfd82e4c8fbd873730b3599597963535b567d1af1a5781c`.
+
+**Notas**: fix2 (revisión de la fase 4, intento 2, fila 1 y nota fuera de lente; decisión del usuario «Small fix2 and close»): prueba `RotationTests.test_a_global_administrator_demoted_while_the_rotation_waits_gets_the_404_and_no_key` (zed, admin global y de p1, rota la clave de bea mientras otra transacción le quita `is_admin` y retiene su fila, o la suya y la de bea; espera vista en `pg_stat_activity`, sin sleep → 404, sin clave, `replaced_by` NULL, sin `key.rotated`). TDD n/a: protege código existente; el rojo es el mutante n1 de la lente B (segunda `may_rotate` → `_delegate`, `store_access.py:288`, sobre copia): 2 fallos (entrega la clave); sin la segunda comprobación: 3; copia intacta: 18 OK. El 404 de `ROTATION_ERRORS` (`app.py:31`) y el OpenAPI (exportado en `kairos-test:i4p4-fix1`) nombran el actor bootstrap; `openapi-lint --diff` contra `e9646a5`: 0 rompedores de 1; `kairos-mcp.json` sin cambios. Dirigidas: `test_access_keys` + `test_auth_cache` + `test_contract_additive` → `RESULT run=106 fail=0 err=0 skip=0`.
+
+## Archivado 2026-12-07 — T-23 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `cf70296e40c86f014edbc690c1cfa0d97938818e2be109928b65537d1447785c`.
+
+**Notas**: fix2 (revisión de la fase 4, intento 2, fila 2 y nota fuera de lente): TDD n/a: documentación. `docs/operations.md:398` dice que un intento de `last_used_at` que no entra se reintenta a los 5 s, que el aviso lleva `key_id` (uno por minuto y clave), cuánto puede retrasarse (un minuto con el servidor sano; quien retenga la fila más de 50 ms cada 5 s lo mantiene atrasado), que es un dato de mejor esfuerzo y no de auditoría, y qué hacer si se sospecha de una clave (rotar con gracia 0 o revocar; `key_last_used_deferred` por `key_id`; `audit_events` por el dueño). `:400`: el administrador general rota con sesión o como actor de bootstrap de `memory-admin`; `:440`: `key_id` entre los campos del log. Cotejado con `auth.py:21-28` y `observability.py:26`.
+
+## Archivado 2026-12-07 — T-24 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `095835e5b653eee1f4454467f237b0f6836ae9ab6ce99494835aaacf7f34f37d`.
+
+**Notas**: fix2 (revisión de la fase 4, intento 2): TDD n/a: cierre. Suite completa una vez, en primer plano, sobre `f0d5119` (`docker build -f server/memory_platform/Dockerfile --target test --progress=plain -t kairos-test:i4p4-fix2 .`, exit 0, 1674 s): `MEMORY_TEST_RESULT {"errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1786}` (1783 + 1 de T-20 + 3 de T-19 − 1 sustituida de T-19); las cuatro pruebas nuevas en `ok`; guarda T-02 sin cambios (sin SQL nuevo). Mínimo 1783 → 1786 en `ci.yml` (`KAIROS_MIN_TESTS`), `scripts/tests/test_ci_workflow.py` (`MIN_FLOOR`), `docs/operations.md:500` y `README.md:252`; `python -m unittest discover -s scripts/tests -p test_ci_workflow.py` → `Ran 48 tests … OK`. Cliente sin cambios (no se repite `npm test`).
+
+## Archivado 2026-12-07 — T-25 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `d0f8794026e37a95758c980639880580bd6da97ced7deacc6ee60ed6ad5ed034`.
+
+**Notas**: dos intentos con lentes A, B, C y D en Opus 5.5 (tabla en `review.md`; detalle de los dos intentos en `execution-history.md`). Intento 1: 2 Important (un admin de proyecto rotaba la clave de otro usuario y recibía su token; el bloqueo del llamante en `rotate_key` sin prueba) y 9 Minor → fix1 (`786eebb`..`725c374`, suite 1783) con las decisiones del usuario «Owner or global admin» e «Important + all Minors». Intento 2: sin Critical ni Important; 3 Minor → fix2 (`748d1a4`..`3985cf4`, suite 1786) con las decisiones «Small fix2 and close» y «Fix it in fix2». Desviación declarada del criterio «cada fix con su revisión completa»: el fix2 se verificó con una comprobación dirigida del orquestador en `kairos-test:i4p4-fix2` (`test_access_keys` 33 OK; el mutante n1, segunda comprobación de la rotación sustituida por `_delegate`, deja 2 rojas; el reintento de `last_used_at` al minuto deja 2 rojas), por decisión del usuario. Verificación: `scope-check.py --base main` exit 0 · `openapi-lint --diff` contra `e9646a5` 0 rompedores de 1 · `ledger-lint` 0 incoherencias.
+
+## Archivado 2026-12-07 — T-26 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `88f012aab9c54327fbec724a5742c0cbd7a7988d42414d9b77cea2fdcfce2325`.
+
+**Notas**: fix2 (revisión de la fase 5, intento 2): `ea3772a`, `f5dd1af`, `1a68072`, `643f8f5`. RED: 4 verificaciones para límite 2 (usuario e IP), consulta sobre auditoría, 6to4 por /64, 429 indebido en alta y 503 ausentes · 2026-12-05. Rojos B5, B12–B15, V2/V4/V5, sin 6to4, reserva o limpieza, 503 ausente y corte volátil en `USER_WAIT`. La clave de cambio queda fuera del máximo de 128 caracteres del login. EXPLAIN usa el índice de tiempo. OpenAPI aditivo frente a `main`. RED: `EveryTransactionTests` exigió registrar la transacción compensatoria que borra solo la reserva de la petición · 2026-12-05. Excepción revisada: 8 pruebas dirigidas verdes; al quitar la entrada, el guard vuelve a fallar.
+
+## Archivado 2026-12-07 — T-27 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `18f699f7436952e8883cd961fa3805ef1af3998c66940c2aa0de4b6ab90ba5e0`.
+
+**Notas**: fix3 (revisión de la fase 5, intento 3): RED: configuración inválida alcanzaba la preparación de secretos; el diagnóstico omitía ambas redes y la verificación cerraba sesión sin leer su IP ni detectar el cubo único · 2026-12-05. `19eb88e` (5): Compose e IPAM de Docker antes de preparar; rojos sin validar direcciones, sin detectar solapamiento mutuo o con Docker. `311897b` (3, 6, 7): avisos, diagnóstico y guía; retirar ambas redes deja el diagnóstico rojo. `9c650e3` (7): sesión en loopback con TEST-NET; rojos sin encabezado, sin comparación o sin cookie Secure; comprobación manual con clave de lectura y compatibilidad con rollback anterior. `d0ee0b1` (10, 11): D10 dio IndexError con /30; D11 escribió la subred por defecto; C6b y C6c solaparon ambos puentes. TDD n/a en prosa y referencias fix2 (fila 8).
+
+## Archivado 2026-12-07 — T-29 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `7662e6eac33f6c90755bc6bf6ddb64b0befd789d6cc66c53a375fb9dd683140a`.
+
+**Notas**: fix2 (revisión de la fase 5, intento 2): Suite sobre `3bd8b58`, exit 1. `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 1, "llm_chat_calls": 0, "passed": false, "skipped": 0, "tests": 1852}`. Fallo del guard de transacciones corregido en `c185c78` (8 dirigidas OK, mutante sin excepción rojo). Mínimo vigente 1839; `test_ci_workflow.py` 48 OK con ese mínimo. TDD n/a: cierre. Orquestador, suite repetida sobre `6045c4a` (`kairos-test:i4p5-fix2`, exit 0): `MEMORY_TEST_RESULT {"errors": 0, "failures": 0, "passed": true, "skipped": 0, "tests": 1852}`; mínimo 1839 → 1852 en los cuatro sitios (13 = T-26 +10, T-27 +3); `python -m unittest discover -s scripts/tests -p test_ci_workflow.py` con 1852 → `Ran 48 tests in 199.648s OK`.
+
+## Archivado 2026-12-07 — T-30 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `9ed974a487900135d00f3b97aa2596e468b39ec2ed5eee92b3b8946455bbbe00`.
+
+**Notas**: tres intentos con lentes A, B, C y D en Opus 5.5 (tabla en `review.md`; detalle de los tres intentos en `execution-history.md`). Intento 1: 4 Important (proxies de confianza demasiado amplios, cambio de contraseña bloqueable por un tercero, IPv6 por dirección, ventana sin índice) → fix1 (suite 1839) con las decisiones «Solo cambios fallidos», «Agrupar IPv6 por /64» e «Important + all Minors». Intento 2: 3 Important (clientes del proxy del anfitrión en un solo cubo, `deploy-memory.py` sin la red `portal-api`, cubo /64 del cambio sin prueba) → fix2 (suite 1852) con «Red de entrada fija» e «Important + all Minors». Intento 3: 1 Important (separación entre la clave del cambio y los nombres de login sin prueba) y 9 Minor → fix3 (`eaaf31e..0d2acbc`, suite 1869) con «Fix3 y cerrar». Desviación declarada del criterio «cada fix con su revisión completa»: el fix3 se verificó con una comprobación dirigida del orquestador en `kairos-test:i4p5-fix3` (línea base 346 OK; R10, L1, D10, D11, C6b, C6c, la compensación tras el veredicto incorrecto, no compensar nunca y los dos mutantes de Teredo, en rojo), por decisión del usuario. Verificación: `scope-check.py --base main` exit 0 · `ledger-lint` 0 incoherencias.
