@@ -129,3 +129,35 @@ En el docstring de `ResolverBoundaryTests` y en la nota DC-1 de `design.md`:
 ### Diferido a otras tareas
 
 - Nada nuevo. El 404 de `GET /v1/users/{id}/sessions` y el esquema `Error` siguen en T-26 (fase 3).
+
+## Fase 5 — Login que no se bloquea entre clientes (T-26 a T-30)
+
+- **Fecha**: 2026-12-07
+- **Lentes**: A, B, C y D en Opus 5.5 en los tres intentos (C por la IP del cliente y los proxies de confianza; D por el orden bloqueo → semáforo → scrypt y las consultas de la ventana). Las lentes ejecutaron solo imágenes locales de pruebas (`kairos-test:i4p5`, `-fix1`, `-fix2`) sin red, con PostgreSQL efímero dentro del contenedor; la sonda de nginx real del fix2 usó redes efímeras `kairos-probe-*`, ya borradas.
+- **Veredicto**: cerrada. El intento 3 dejó 1 Important y 9 Minor; el fix3 los corrigió y se verificó con una comprobación dirigida del orquestador y la suite completa, sin un intento 4, por decisión del usuario («Fix3 y cerrar», 2026-12-05).
+- **Evidencia**: suite del servidor 1869 tests, 0 fallos, errores y omitidos (`kairos-test:i4p5-fix3`); `KAIROS_MIN_TESTS` y `MIN_FLOOR` 1869; `test_ci_workflow` 48 OK; `scope-check.py --base main` exit 0; `kairos-mcp.json` sin cambios; sin migraciones. Comprobación dirigida del fix3: línea base de 346 pruebas en verde; 10 mutantes en rojo (clave del cambio acortada, nombre de login sin recortar, /28 del ensayo sin validar, subred del env ignorada, `mcp` y `webui` que cubren las redes del portal, compensación tras un veredicto incorrecto, no compensar nunca, Teredo sin normalizar y por el campo servidor).
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `5963463..0e983d9` | 4 | Proxies de confianza demasiado amplios; cambio de contraseña bloqueable por un tercero; IPv6 contada por dirección; ventana de tiempo sin índice | Fix1, OK del usuario («Solo cambios fallidos», «Agrupar IPv6 por /64», «Important + all Minors») |
+| 2 | `7cf3b86..fdc2bb7` | 3 | Los clientes del proxy HTTPS del anfitrión compartían un solo cubo; `deploy-memory.py` no conocía `portal-api`; el cubo /64 del cambio sin prueba | Fix2, OK del usuario («Red de entrada fija», «Important + all Minors») |
+| 3 | `196bb8e..8866e12` | 1 | La separación entre la clave del cambio de contraseña y los nombres de login, sin prueba; una auditoría que falla borraba un fallo ya verificado | Fix3 fuera del bucle y comprobación dirigida, OK del usuario («Fix3 y cerrar») |
+
+### Decisiones del usuario (2026-12-04 y 2026-12-05)
+
+- El cubo por usuario del cambio de contraseña cuenta solo los cambios fallidos, con una reserva en `login_attempts` antes de derivar y una clave más larga que cualquier nombre de usuario.
+- IPv6 se agrupa por prefijo (`MEMORY_LOGIN_IPV6_PREFIX`, /64 por defecto); IPv4-mapped, 6to4 y Teredo cuentan en su IPv4.
+- En el Compose solo son de confianza nginx (`.2` de `portal-api`) y la pasarela `.9` de la red de entrada fija `portal-edge`, por la que entra el proxy HTTPS del anfitrión. Notas en DC-5.
+- Fix1 y fix2 con los Important y todos los Minor; fix3 y cierre sin intento 4.
+
+### Límites declarados
+
+- Clientes detrás de un mismo NAT, o de un mismo prefijo IPv6, comparten cubo.
+- Confiar en la pasarela `.9` permite a cualquier proceso del anfitrión que hable con `127.0.0.1:5173` elegir su IP con `X-Forwarded-For`; es aceptable en un VPS sin otros usuarios locales (`docs/configuration.md`).
+- El comportamiento de `gw_priority` en Linux no se comprobó aquí (solo Docker Desktop); la verificación de `deploy-memory.py` exige que la sesión registre la IP reenviada y falla si todo llega como un solo cubo.
+- 6to4 con una IPv4 privada embebida cae en ese cubo; NAT64 e IPv4-compatible sobreagrupan; un 409 por una contraseña cambiada mientras se derivaba borra su reserva (solo revela un acierto).
+
+### Diferido a otras tareas
+
+- Comprobar en el VPS la cadena Caddy → `portal-edge` → nginx → API en el primer despliegue tras el merge.
+- Los `curl` de disponibilidad de `nginx_portal_probe.py` siguen sin `--max-time` (anterior a la fase).

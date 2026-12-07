@@ -59,7 +59,7 @@ test-plan: test-plan.md
 | Fase 2 — Esquema 13, scrypt y contraseñas (C-01) | 7 | 7 | 100% | 0 / 36.0h | 3.88 / 3.7h | 0 / 0.9h | 0 / 924 k |
 | Fase 3 — Usuarios, permisos y sesiones (C-01) | 6 | 6 | 100% | 0 / 36.0h | 5.14 / 3.7h | 0 / 0.9h | 0 / 924 k |
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
-| Fase 5 — Login que no se bloquea entre clientes (C-02) | 4 | 5 | 80.0% | 0 / 43.2h | 1.88 / 4.4h | 0 / 1.1h | 0 / 1109 k |
+| Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 0 | 8 | 0% | 0 / 44.4h | 0 / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
@@ -846,7 +846,7 @@ fix1 (revisión de la fase 3, T-18 intento 1): suite completa una vez, en primer
 
 ## Fase 5 — Login que no se bloquea entre clientes (C-02)
 
-**Estado**: borrador · **Hito**: A · **Estimado**: 43.2h (36h base, de ellas 18h de revisión adversarial) · **Real**: — · **Coste est.**: 2.160 € · **Tokens est.**: 1109 k
+**Estado**: completado · **Hito**: A · **Estimado**: 43.2h (36h base, de ellas 18h de revisión adversarial) · **Real**: 6.28h IA (medido; T-26 a T-29 1.88h y las ejecuciones de Codex de los fix1 a fix3 4.40h, imputadas a T-30; lentes y verificación del orquestador sin medir) · **Coste est.**: 2.160 € · **Tokens est.**: 1109 k
 
 ### T-26 — Login: contar solo los fallos y bloquear por IP con `Retry-After` (CA-12, CA-13)
 
@@ -1007,9 +1007,10 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 1,0 × la implementación. Superficie: suplantación de IP por cabecera, bloqueo de terceros, enumeración de usuarios por tiempo o por respuesta y el orden bloqueo → semáforo → scrypt.
 - **Changelog**: Interno: revisión adversarial de la fase.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-07
 - **Tiempo humano**: est. 18h · real —
-- **Tiempo IA (ejec.)**: est. 1.85h · real —
+- **Tiempo IA (ejec.)**: est. 1.85h · real 4.40h (medido con reloj: las cuatro ejecuciones de Codex de los fix: fix1 1.27h, fix2 0.90h, fix3 1.06h cortada y 1.17h al retomarla; las lentes y la verificación del orquestador, sin medir)
 - **Supervisión**: est. 0.46h · real —
 - **Previsión IA**: 510 k in / 44 k out tok · ⚠️ verificar €
 - **Dependencias**: T-29
@@ -1021,10 +1022,12 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
   - `python3 "$SHAREDKIT/scope-check.py" docs/roadmap/2026-11-19-access-control` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
+- [x] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
 
 **Subtareas**
-- [ ] Lentes A y B; corregir y repetir hasta cero abiertos
+- [x] Lentes A y B; corregir y repetir hasta cero abiertos
+
+**Notas**: tres intentos con lentes A, B, C y D en Opus 5.5 (tabla en `review.md`; detalle de los tres intentos en `execution-history.md`). Intento 1: 4 Important (proxies de confianza demasiado amplios, cambio de contraseña bloqueable por un tercero, IPv6 por dirección, ventana sin índice) → fix1 (suite 1839) con las decisiones «Solo cambios fallidos», «Agrupar IPv6 por /64» e «Important + all Minors». Intento 2: 3 Important (clientes del proxy del anfitrión en un solo cubo, `deploy-memory.py` sin la red `portal-api`, cubo /64 del cambio sin prueba) → fix2 (suite 1852) con «Red de entrada fija» e «Important + all Minors». Intento 3: 1 Important (separación entre la clave del cambio y los nombres de login sin prueba) y 9 Minor → fix3 (`eaaf31e..0d2acbc`, suite 1869) con «Fix3 y cerrar». Desviación declarada del criterio «cada fix con su revisión completa»: el fix3 se verificó con una comprobación dirigida del orquestador en `kairos-test:i4p5-fix3` (línea base 346 OK; R10, L1, D10, D11, C6b, C6c, la compensación tras el veredicto incorrecto, no compensar nunca y los dos mutantes de Teredo, en rojo), por decisión del usuario. Verificación: `scope-check.py --base main` exit 0 · `ledger-lint` 0 incoherencias.
 
 ---
 
@@ -3046,25 +3049,4 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 - 2026-12-04 · «Revisión de dos lentes — intento 2: Fase 4 (fix1) (T-19, T-20, T-22, T-23, T-24) — sin Critical ni Important; 3 Minor» → [execution-history.md](execution-history.md) · SHA-256 `051676bae068014a0eb0d10c839d7730fdbba8136f065ad9ae58859933524ae8`
 - 2026-12-04 · «Revisión de dos lentes — intento 1: Fase 5 (T-26, T-27, T-28, T-29) — 4 Important: proxies de confianza demasiado amplios, cambio de contraseña bloqueable por un tercero, IPv6 por dirección, ventana sin índice» → [execution-history.md](execution-history.md) · SHA-256 `b4301b3029df6478cf54e55c0e13a5f5655e71d7a40222fc04a2c1def1b9598a`
 - 2026-12-05 · «Revisión de dos lentes — intento 2: Fase 5 (fix1) — 3 Important: clientes del proxy del anfitrión en un solo cubo, `deploy-memory.py` sin la red `portal-api`, cubo /64 del cambio de contraseña sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `25c55a877df4f2a2583f24c09df9f667d9a4d23af7be409e53a30ac213242503`
-
-## Revisión de dos lentes — intento 3: Fase 5 (fix2) — 1 Important: la separación entre la clave del cambio de contraseña y los nombres de login sin prueba
-
-Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `196bb8e..8866e12` (fix2 de Codex gpt-6.2-sol; suite 1852 repetida por el orquestador; intentos 1 y 2 en `execution-history.md`). Las filas 1-16 del intento 2 están corregidas según DC-5 (A). B, con Docker sobre `kairos-test:i4p5-fix2`: línea base de 335 pruebas en verde; 60 mutantes, 54 en rojo (incluidos los 11 vivos del intento 2) y 6 vivos (filas 1, 10 y 11); 14 sondas en verde (12 cambios erróneos concurrentes de un usuario o de una /64 dan `max_failures` derivaciones; un acierto o un error interno no dejan fila; 10 logins anónimos con el nombre no bloquean el cambio; 6to4 cuenta en su IPv4). C: solo nginx y los procesos del anfitrión llegan como `.2` y `.9`; overrides incoherentes de `MEMORY_PORTAL_*` fallan de forma segura; la clave no llega a métricas ni logs. D: sin ciclos de bloqueo; `USER_WAIT` acotado por el semáforo (~3 200 filas en la ventana por defecto); con un Engine sin `gw_priority`, `portal-edge` sigue siendo la única red no interna de `memory-web`. A: 6 archivados byte a byte; 13 pruebas nuevas = 1852 − 1839; OpenAPI aditivo frente a `main`.
-
-Decisión del usuario (2026-12-05): «Fix3 y cerrar»: fix3 con el Important y todos los Minor, verificado por una comprobación dirigida del orquestador (mutantes vivos y la auditoría que falla) y la suite completa, sin un intento 4.
-
-| # | Grado | Gap | Tarea | Corrección | Evidencia |
-|---|---|---|---|---|---|
-| 1 | Important | Ninguna prueba protege la separación entre `password_change_key` y los nombres de login, el control que impide bloquear desde fuera el cambio de otro: con la clave acortada (R10) diez logins anónimos con `password-change:<id>` (52 caracteres, 401 por HTTP) dan 429 al cambio de `ana`; sin el recorte a 128 en `Auth.login` (L1), igual para un llamante directo (lente B) | T-26 | pendiente (fix3) | `limits.py:93-95`; `auth.py:115`; mutantes R10 y L1 vivos; sonda p4 · CWE-645, CWE-307 |
-| 2 | Minor | Con la contraseña actual ya verificada como incorrecta, si falla la transacción del evento `password.change_failed` (pool saturado, plazo), `cleanup_attempt` borra la reserva: el fallo no cuenta para el usuario ni para la IP y el tiempo (una derivación de menos) delata el veredicto con una sesión robada (lentes C y D; D lo ejecutó con un store falso, B lo vio en p3) | T-26 | pendiente (fix3): no compensar cuando el veredicto ya es incorrecto | `store_access.py:93-98, :114-116`; sonda `probe_cleanup.py` de D · CWE-307, CWE-208 |
-| 3 | Minor | El fix2 borró de `docs/configuration.md` el aviso «incluir a clientes en la lista les permite elegir su IP» (riesgo del criterio de T-27); no se dice que la confianza en `.9` deja a cualquier proceso del anfitrión que hable con `127.0.0.1:5173` elegir su IP con `X-Forwarded-For`, ni que un override como `10.245.237.8/29` pasa la validación (lentes A y C) | T-27 | pendiente (fix3) | `docs/configuration.md:75`; `docs/operations.md:161, :423` · CWE-348 |
-| 4 | Minor | Teredo no solo agrupa: el /64 incluye el campo servidor, y un cliente con una IPv4 lo varía y reparte 2^32 cubos (hipótesis; requiere relés Teredo) (lente C) | T-26 | pendiente (fix3) | `limits.py:51-62`; sonda de C · CWE-307 |
-| 5 | Minor | `deploy-memory.py` no valida antes del primer cambio las subredes de `portal-api` y `portal-edge` (solapamiento entre ellas, que `config` acepta, ni con redes existentes): se crean en `start`, tras copia y migración, y `--rollback` repetiría el fallo (hipótesis) (lente D) | T-27 | pendiente (fix3) | `deploy-memory.py:60, :1294-1300, :1356` |
-| 6 | Minor | `scripts/diagnose-deployment.py` no inspecciona `portal-api` ni `portal-edge`, la red que hay que comprobar en el VPS (precedente: `mcp`) (lente A) | T-27 | pendiente (fix3) | `diagnose-deployment.py:57`; `test_deploy.py:440-443` |
-| 7 | Minor | `docs/server-install.md` y `Caddyfile.example` no remiten a la cadena Caddy → `portal-edge` → nginx → API ni a su comprobación en Linux, ni recogen las versiones mínimas de Engine y Compose; la comprobación es manual (D sugiere que `verify_runtime` compare el `client_ip` de su sesión con la pasarela de entrada) (lentes A y D) | T-27 | pendiente (fix3) | `docs/server-install.md:7, :73-75`; `Caddyfile.example:1-8`; `docs/operations.md:427` |
-| 8 | Minor | Las notas fix2 no citan todos sus commits: T-26 omite `c185c78`; T-27 omite `f5dd1af` y `3bd8b58` (lente A) | T-26, T-27 | pendiente (fix3) | `tasks.md` notas fix2 |
-| 9 | Minor | La nota de T-29 no anotaba `test_ci_workflow` con el mínimo final 1852 (lente A) | T-29 | corregido (orquestador, en este commit): 48 OK | `tasks.md` T-29 |
-| 10 | Minor | `MEMORY_REHEARSAL_PORTAL_SUBNET` y la validación del /28 alineado no tienen prueba; con un /30 sale `IndexError` en vez de `DeploymentError` (lentes A y B) | T-27 | pendiente (fix3) | `deploy-memory.py:531-537, :1195-1196`; mutantes D10 y D11 vivos |
-| 11 | Minor | Ninguna prueba impide que otra red del Compose (`mcp`, `webui`) declare una subred que incluya la de `portal-api` (hipótesis: la IPAM de Docker lo rechazaría en `up`) (lente B) | T-27 | pendiente (fix3) | `docker-compose.yml:345-346`; mutantes C6b y C6c vivos |
-
-Fuera de lente, sin fila: un 409 por contraseña cambiada mientras derivaba borra su reserva (solo revela un acierto); 6to4 con IPv4 privada o de loopback embebida cae en ese cubo (TCP no completa la vuelta); NAT64 e IPv4-compatible sobreagrupan; los `curl` de disponibilidad de `nginx_portal_probe.py` no tienen `--max-time` (anterior al fix2).
+- 2026-12-07 · «Revisión de dos lentes — intento 3: Fase 5 (fix2) — 1 Important: la separación entre la clave del cambio de contraseña y los nombres de login sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `22f2a2cb2f56700f45807359f8653587817b0e2cb3f544fd2f31b6b0512b60d6`
