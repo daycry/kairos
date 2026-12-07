@@ -140,6 +140,13 @@ def public_actor(actor):
     return {k: actor[k] for k in ('id', 'username', 'scopes', 'project_ids') if k in actor}
 
 
+def _password_slot(actor, ip):
+    accounts = [('actor', actor['id'])]
+    if (username := actor.get('username')) is not None:
+        accounts.append(('username', username))  # aliases the same account's login reservation
+    return passwords.GATE.hold(limits.ip_bucket(ip), *accounts)
+
+
 MOUNT_ROUTES = {'/mcp': 'mcp'}  # closed labels of the mounted sub-applications, for the access log
 
 
@@ -320,10 +327,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # Session and CSRF only (`identity` checks the CSRF of a session; the store refuses a key). The store decides the 429 (failures of the IP or the user, too many changes) BEFORE the slot
         # (DC-5) and takes it, ONE slot of the gate of this process like the login, only around the two derivations.
         ip = client_ip(request)
-        # Reserve the authenticated ID and its username, which is also the login's reservation.
         return store.change_password(actor, payload.current_password, payload.new_password, ip,
-                                     slot=lambda: passwords.GATE.hold(limits.ip_bucket(ip), ('actor', actor['id']),
-                                                                      ('username', actor['username'])))
+                                     slot=lambda: _password_slot(actor, ip))
 
     @app.get('/v1/auth/sessions', operation_id='memory_own_sessions', response_model=m.WebSessions, responses=ACCESS_ERRORS)
     def sessions(actor=Depends(identity)):
@@ -497,8 +502,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         ip = client_ip(request)
         # The password of the new user is derived under the same gate as the login, but the store authorizes (403) and refuses a duplicate (409) before it takes the slot.
         # Charge the caller, so choosing a different new username does not buy a second slot.
-        return store.create_user(actor, payload, slot=lambda: passwords.GATE.hold(limits.ip_bucket(ip), ('actor', actor['id']),
-                                                                                   ('username', actor['username'])))
+        return store.create_user(actor, payload, slot=lambda: _password_slot(actor, ip))
 
     @app.patch('/v1/users/{user_id}', operation_id='memory_update_user', response_model=m.UserState)
     def update_user(user_id: str, payload: m.UserUpdate, actor=Depends(identity)):
