@@ -30,6 +30,7 @@ IP_A, IP_B = '198.51.100.31', '203.0.113.31'  # TEST-NET-2 and TEST-NET-3
 LOGIN = '/v1/auth/login'
 ACTIVITY = f'/v1/activity?project_id={DATA_PROJECT}'
 STREAM_CLOSE_SECONDS = 5.0  # one 2 s server poll plus a 3 s margin, well below its normal 25 s reconnect
+DEPLOYMENT_STOP_GRACE = 60
 EXPIRY_LEAD_SECONDS = 8.0
 MCP_PROJECTS = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                 'params': {'name': 'projects', 'arguments': {}}}
@@ -241,16 +242,31 @@ class AccessRehearsal(ops.OperationsRehearsal):
     def stop_deployment_group(process, windows):
         try:
             if windows:
-                subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True, timeout=15)
+                with suppress(OSError, subprocess.TimeoutExpired):
+                    subprocess.run(['taskkill', '/PID', str(process.pid), '/T'], capture_output=True, timeout=15)
             else:
                 with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGTERM)
-                try:
-                    with suppress(subprocess.TimeoutExpired):
-                        process.communicate(timeout=10)
-                finally:
-                    with suppress(ProcessLookupError):
-                        os.killpg(process.pid, signal.SIGKILL)
+            deadline = time.monotonic() + DEPLOYMENT_STOP_GRACE
+            try:
+                process.communicate(timeout=DEPLOYMENT_STOP_GRACE)
+                if not windows:
+                    # An orphan can close both pipes before exiting. Give it the rest of the grace period.
+                    while time.monotonic() < deadline:
+                        try:
+                            os.killpg(process.pid, 0)
+                        except ProcessLookupError:
+                            return
+                        time.sleep(min(0.1, max(0, deadline - time.monotonic())))
+                else:
+                    return
+            except subprocess.TimeoutExpired:
+                pass
+            if windows:
+                subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True, timeout=15)
+            else:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
         finally:
             if process.poll() is None:
                 process.kill()
@@ -396,6 +412,13 @@ class AccessRehearsal(ops.OperationsRehearsal):
         login['client_b_recorded_ip'] = current[0]
         self.report['login_not_blocked_across_clients'] = True
 
+    def remove_one_off_containers(self):
+        label = 'label=com.docker.compose.project=' + self.project
+        command = ['docker', 'ps', '-a', '--filter', label, '--format', '{{.Names}}']
+        for name in self.run(command).split():
+            if name != self.project and not name.startswith((self.project + '-', self.project + '_')):
+                self.run(['docker', 'rm', '--force', '--volumes', name], check=False)
+
     def cleanup(self):
         problems = []
 
@@ -406,6 +429,7 @@ class AccessRehearsal(ops.OperationsRehearsal):
                 problems.append(label)
                 return []
 
+        attempt('could not remove Compose one-off containers', self.remove_one_off_containers)
         attempt('could not remove Compose resources', self.remove_by_label)
         for reference in attempt('could not list rehearsal images', self.image_references):
             attempt(f'could not remove {reference}',

@@ -1,11 +1,14 @@
 """T-31 acceptance checks with Docker and the portal replaced by doubles."""
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
 from io import BytesIO, StringIO
+import os
 import json
 from pathlib import Path
 import runpy
 import signal
 import subprocess
+import sys
 import time
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -300,11 +303,117 @@ class AccessRehearsalTests(unittest.TestCase):
         transport = Mock()
         stream = self.access.ActivityStream(BytesIO(unauthorized), transport)
         self.assertEqual(stream.require_unauthorized_close(time.monotonic())['error'], 'unauthorized')
-        for body in (b'', b'event: end\ndata: {"reason":"reconnect"}\n\n', unauthorized + b': keep-alive\n\n'):
+        wrong_error = unauthorized.replace(b'unauthorized', b'internal_error')
+        for body in (b'', b'event: end\ndata: {"reason":"reconnect"}\n\n', wrong_error, unauthorized + b': keep-alive\n\n'):
             with self.subTest(body=body), self.assertRaisesRegex(self.access.RehearsalError, 'unauthorized and EOF'):
                 self.access.ActivityStream(BytesIO(body), transport).require_unauthorized_close(time.monotonic())
         with self.assertRaisesRegex(self.access.RehearsalError, 'deadline'):
             self.access.ActivityStream(BytesIO(unauthorized), transport).require_unauthorized_close(time.monotonic() - 10)
+
+    def test_wait_for_expiry_waits_until_the_timestamp(self):
+        now = datetime.now(timezone.utc)
+        with patch.dict(self.namespace['AccessRehearsal'].wait_for_expiry.__globals__, {'datetime': Mock(now=Mock(return_value=now))}), \
+                patch.object(time, 'sleep') as sleep:
+            self.access.AccessRehearsal.wait_for_expiry(now + timedelta(seconds=1.25))
+        sleep.assert_called_once_with(1.25)
+
+    def test_wait_for_expiry_rejects_an_elapsed_or_too_distant_deadline(self):
+        now = datetime.now(timezone.utc)
+        clock = Mock(now=Mock(return_value=now))
+        with patch.dict(self.namespace['AccessRehearsal'].wait_for_expiry.__globals__, {'datetime': clock}), patch.object(time, 'sleep') as sleep:
+            for seconds in (-1, 0, self.namespace['EXPIRY_LEAD_SECONDS'] + 1):
+                with self.subTest(seconds=seconds), self.assertRaisesRegex(self.access.RehearsalError, 'before expiry'):
+                    self.access.AccessRehearsal.wait_for_expiry(now + timedelta(seconds=seconds))
+        sleep.assert_not_called()
+
+    def test_cleanup_removes_one_off_containers_by_the_exact_label(self):
+        label = f'label=com.docker.compose.project={PROJECT}'
+        one_off = 'kairos-deploy-migrate-0123456789'
+        owned = {PROJECT + '-memory-api-1', one_off}
+        foreign = 'not-our-project-memory-api-1'
+        removed = []
+
+        def docker(command, **kwargs):
+            if command[:2] == ['docker', 'ps']:
+                return 0, '\n'.join(sorted(owned if label in command else owned | {foreign})), ''
+            if command[:2] == ['docker', 'rm']:
+                name = command[-1]
+                owned.remove(name)
+                removed.append(name)
+            return 0, '', ''
+
+        with TemporaryDirectory() as folder:
+            args = SimpleNamespace(project_name=PROJECT, stage='a', embed_stub=True)
+            rehearsal = self.access.AccessRehearsal(args, root=Path(folder), run=docker)
+            self.assertEqual(rehearsal.cleanup(), 'complete')
+        self.assertCountEqual(removed, [PROJECT + '-memory-api-1', one_off])
+
+    def test_cleanup_is_not_taken_over_if_reservation_fails(self):
+        with TemporaryDirectory() as folder:
+            args = SimpleNamespace(project_name=PROJECT, stage='a', embed_stub=True)
+            rehearsal = self.access.AccessRehearsal(args, root=Path(folder), run=Mock())
+            with patch.object(rehearsal, 'remaining', return_value=[]), patch.object(rehearsal, 'select_ports', return_value=(1, 2)), \
+                    patch.object(rehearsal, 'check_subnet'), patch.object(rehearsal, 'cleanup') as cleanup, \
+                    patch.object(Path, 'mkdir', side_effect=FileExistsError):
+                with self.assertRaises(FileExistsError):
+                    rehearsal.rehearse()
+            cleanup.assert_not_called()
+
+    def test_real_deployment_timeout_stops_the_group_and_cleanup_ignores_a_signal(self):
+        args = SimpleNamespace(project_name=PROJECT, stage='a', embed_stub=True)
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            script = root / 'deploy-memory.py'
+            pid_file, term_file = root / 'child.pid', root / 'child.term'
+            script.write_text(
+                'import os, signal, subprocess, sys, time\n'
+                'from pathlib import Path\n'
+                'if sys.argv[1] == "child":\n'
+                '    def stopped(*_):\n'
+                '        Path("child.term").touch()\n'
+                '        sys.exit(0)\n'
+                '    signal.signal(signal.SIGTERM, stopped)\n'
+                '    Path("child.pid").write_text(str(os.getpid()))\n'
+                '    time.sleep(20)\n'
+                'else:\n'
+                '    signal.signal(signal.SIGTERM, lambda *_: None)\n'
+                '    subprocess.run([sys.executable, __file__, "child"], check=True)\n',
+                encoding='utf-8')
+            rehearsal = self.access.AccessRehearsal(args, root=root, run=Mock())
+            globals_ = self.access.AccessRehearsal.stop_deployment_group.__globals__
+
+            def deploy_forever():
+                self.assertGreaterEqual(globals_.get('DEPLOYMENT_STOP_GRACE', 60), 60)
+                with patch.dict(globals_, {'DEPLOYMENT_STOP_GRACE': 1}):
+                    rehearsal.subprocess_run([sys.executable, str(script), 'parent'], timeout=2)
+
+            def cleanup():
+                signal.raise_signal(signal.SIGTERM)
+                return 'complete'
+
+            def interrupt(*_):
+                raise SystemExit(143)
+
+            previous = signal.signal(signal.SIGTERM, interrupt)
+            try:
+                with patch.object(rehearsal, 'remaining', return_value=[]), patch.object(rehearsal, 'select_ports', return_value=(1, 2)), \
+                        patch.object(rehearsal, 'check_subnet'), patch.object(rehearsal, 'deploy', side_effect=deploy_forever), \
+                        patch.object(rehearsal, 'cleanup', side_effect=cleanup):
+                    with self.assertRaisesRegex(self.access.RehearsalError, 'timed out'):
+                        rehearsal.rehearse()
+                self.assertEqual(rehearsal.report['cleanup'], 'complete')
+                self.assertTrue(pid_file.is_file(), 'the real child must have started')
+                if os.name == 'nt':
+                    child = pid_file.read_text()
+                    listing = subprocess.run(['tasklist', '/FI', f'PID eq {child}', '/FO', 'CSV', '/NH'],
+                                             capture_output=True, text=True, timeout=10, check=True)
+                    self.assertNotIn(f'"{child}"', listing.stdout)
+                else:
+                    self.assertTrue(term_file.exists(), 'the grandchild did not receive SIGTERM')
+            finally:
+                signal.signal(signal.SIGTERM, previous)
+                if rehearsal.work is not None:
+                    rehearsal.work.rmdir()
 
     def test_deployment_subprocess_stops_its_group_on_deadline_and_interrupt(self):
         args = SimpleNamespace(project_name=PROJECT, stage='a', embed_stub=True)
