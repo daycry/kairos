@@ -194,4 +194,7 @@ En el docstring de `ResolverBoundaryTests` y en la nota DC-1 de `design.md`:
 
 ### Diferido a otras tareas
 
-- T-33: los CHANGELOG, la frase de «Coordinación», los errores de la OpenAPI (`invalid_key_expiry`), `scripts/tests` en CI y los diferidos sin tarea (evento `retention_prune`, cadena del VPS, `curl --max-time`).
+- T-33: los CHANGELOG, la frase de «Coordinación», los errores de la OpenAPI (`invalid_key_expiry`) y `scripts/tests` en CI.
+- Decisión delegada del usuario (`/goal`, 2026-12-07). `prune_tables` conserva un único evento `retention_prune` por ejecución con los recuentos por tabla. Un evento por fila borrada multiplicaría la auditoría que la retención intenta acotar.
+- Decisión delegada del usuario (`/goal`, 2026-12-07). Comprobar la cadena Caddy → `portal-edge` → nginx → API en el VPS durante el primer despliegue tras el merge. La comprobación está en [server-install.md, línea 77](../../server-install.md#L77).
+- Decisión delegada del usuario (`/goal`, 2026-12-07). `curl --max-time` incorporado en T-33 a todos los `curl` de `nginx_portal_probe.py`.
