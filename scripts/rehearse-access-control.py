@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Rehearse milestone A with a disposable Compose deployment and embedding stub."""
 import argparse
+from contextlib import contextmanager, suppress
+from datetime import datetime, timedelta, timezone
+from http.client import HTTPConnection
 from ipaddress import ip_network
 import importlib.util
 import json
@@ -9,11 +12,14 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import time
 from urllib.error import HTTPError
+from urllib.parse import urlsplit
 from urllib.request import Request
 
 
@@ -22,6 +28,9 @@ PROJECT = 'kairos-acc-a'
 DATA_PROJECT, TEST_USER = 'access-rehearsal', 'access-rehearsal'
 IP_A, IP_B = '198.51.100.31', '203.0.113.31'  # TEST-NET-2 and TEST-NET-3
 LOGIN = '/v1/auth/login'
+ACTIVITY = f'/v1/activity?project_id={DATA_PROJECT}'
+STREAM_CLOSE_SECONDS = 5.0  # one 2 s server poll plus a 3 s margin, well below its normal 25 s reconnect
+EXPIRY_LEAD_SECONDS = 8.0
 MCP_PROJECTS = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                 'params': {'name': 'projects', 'arguments': {}}}
 FUTURE_STAGES = {'b': 'T-67 (phase 12)', 'all': 'T-103 (phase 18)'}
@@ -63,6 +72,66 @@ class Portal(deployment.Portal):
         status, body, _ = self.exchange_response(path, value, method, bearer, host)
         return status, body
 
+    @contextmanager
+    def activity(self, token):
+        origin = urlsplit(self.origin)
+        connection = HTTPConnection(origin.hostname, origin.port, timeout=STREAM_CLOSE_SECONDS)
+        try:
+            connection.connect()
+            transport = connection.sock
+            connection.request('GET', ACTIVITY, headers={**self.headers, 'Authorization': 'Bearer ' + token,
+                                                         'Accept': 'text/event-stream'})
+            with connection.getresponse() as response:
+                expect('Opening activity stream', response.status, 200)
+                if response.headers.get_content_type() != 'text/event-stream':
+                    raise RehearsalError('Expected an activity event stream')
+                stream = ActivityStream(response, transport)
+                connected = stream.frame(time.monotonic() + STREAM_CLOSE_SECONDS)
+                if connected != b': connected':
+                    raise RehearsalError('Activity stream did not send its connected event')
+                yield stream
+        except OSError:
+            raise RehearsalError('Activity stream could not be opened or closed within its deadline') from None
+        finally:
+            connection.close()
+
+
+class ActivityStream:
+    def __init__(self, response, transport):
+        self.response, self.transport = response, transport
+
+    def frame(self, deadline):
+        data = bytearray()
+        while len(data) <= 8192:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise RehearsalError('Activity stream did not close within its deadline')
+            self.transport.settimeout(left)
+            byte = self.response.read(1)
+            if not byte:
+                if data:
+                    raise RehearsalError('Activity stream ended with an incomplete frame')
+                return None
+            data.extend(byte)
+            if data.endswith(b'\n\n'):
+                return bytes(data[:-2])
+        raise RehearsalError('Activity frame exceeded the rehearsal limit')
+
+    def require_unauthorized_close(self, started):
+        deadline = started + STREAM_CLOSE_SECONDS
+        while (frame := self.frame(deadline)) is not None:
+            if frame.startswith(b'event: end'):
+                break
+            if frame.startswith(b'event: error\ndata: '):
+                try:
+                    code = json.loads(frame.partition(b'\ndata: ')[2])['error']['code']
+                except (KeyError, TypeError, ValueError):
+                    code = None
+                if code == 'unauthorized' and self.frame(deadline) is None:
+                    return {'error': code, 'closed_seconds': round(time.monotonic() - started, 3)}
+                break
+        raise RehearsalError('Activity stream did not end with unauthorized and EOF')
+
 
 def expect(label, status, wanted):
     if status != wanted:
@@ -85,7 +154,8 @@ class AccessRehearsal(ops.OperationsRehearsal):
         self.work = None
         self.steps = []
         self.report = dict(project=self.project, stage='a', steps=self.steps,
-                           revoked_everywhere=False, login_not_blocked_across_clients=False)
+                           revoked_everywhere=False, login_not_blocked_across_clients=False,
+                           stream_closed_on_revoke=False, expired_everywhere=False, disabled_everywhere=False)
 
     def step(self, name):
         self.steps.append(name)
@@ -149,10 +219,47 @@ class AccessRehearsal(ops.OperationsRehearsal):
                   '--api-port', str(self.api_port), '--web-port', str(self.web_port),
                   '--embed-stub', '--no-verify-backup'], timeout=ops.restore_module.DEPLOY_TIMEOUT)
 
-    def user_login(self, client, password, ip=None):
+    def subprocess_run(self, command, timeout=ops.restore_module.STEP_TIMEOUT, environment=None):
+        if command[0] != sys.executable or Path(command[1]).name != 'deploy-memory.py':
+            return super().subprocess_run(command, timeout, environment)
+        windows = os.name == 'nt'
+        group = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {'start_new_session': True}
+        try:
+            with subprocess.Popen(command, cwd=self.root, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  text=True, encoding='utf-8', errors='replace', **group) as process:
+                try:
+                    out, err = process.communicate(timeout=timeout)
+                except BaseException:
+                    with deployment.ignoring_signals():
+                        self.stop_deployment_group(process, windows)
+                    raise
+                return process.returncode, out, err
+        except (OSError, subprocess.TimeoutExpired):
+            raise RehearsalError('The deployment subprocess could not run or timed out') from None
+
+    @staticmethod
+    def stop_deployment_group(process, windows):
+        try:
+            if windows:
+                subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True, timeout=15)
+            else:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    with suppress(subprocess.TimeoutExpired):
+                        process.communicate(timeout=10)
+                finally:
+                    with suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=15)
+
+    def user_login(self, client, password, ip=None, *, username=TEST_USER):
         if ip is not None:
             client.headers['X-Forwarded-For'] = ip
-        status, body, headers = client.exchange_response(LOGIN, {'username': TEST_USER, 'password': password})
+        status, body, headers = client.exchange_response(LOGIN, {'username': username, 'password': password})
         if status == 200:
             client.headers['X-CSRF-Token'] = json.loads(body)['csrf_token']
         return status, headers
@@ -161,12 +268,8 @@ class AccessRehearsal(ops.OperationsRehearsal):
         admin = self.portal_factory(self.web_origin)
         admin.login(bootstrap_password(self.work / 'secrets' / 'bootstrap_password'))
         admin.request('/v1/projects', {'id': DATA_PROJECT, 'title': 'Access rehearsal'})
-        owner_id = admin.request('/v1/users', {'username': TEST_USER, 'password': password,
-                                             'project_ids': [DATA_PROJECT], 'scopes': ['read', 'admin']})['id']
-        owner = self.portal_factory(self.web_origin)
-        status, _ = self.user_login(owner, password)
-        expect('Key owner login', status, 200)
-        key = owner.request('/v1/keys', {'name': 'access-rehearsal', 'project_ids': [DATA_PROJECT], 'scopes': ['read']})
+        owner_id, owner = self.key_owner(admin, TEST_USER, password)
+        key = self.issue_key(owner)
         api, web = self.portal_factory(self.api_origin), self.portal_factory(self.web_origin)
         # MCP's transport allows the deployed web Origin, even when called on the API port.
         api.headers['Origin'] = self.web_origin
@@ -174,6 +277,50 @@ class AccessRehearsal(ops.OperationsRehearsal):
                   ('internal_mcp', api, '/mcp/', MCP_PROJECTS),
                   ('web_mcp', web, '/mcp/', MCP_PROJECTS))
         measurements = self.report['revocation'] = {}
+        self.check_key_retirement(routes, key, measurements,
+                                  lambda: admin.request(f'/v1/keys/{key["id"]}', method='DELETE'))
+        self.report['stream_closed_on_revoke'] = True
+        self.check_portal_retirement(owner, measurements,
+                                     lambda: admin.request(f'/v1/users/{owner_id}/sessions/revoke', {}))
+        self.report['revoked_everywhere'] = True
+
+        # A future expiry gives time to verify the credential and connect the stream while it is live.
+        _, expiry_owner = self.key_owner(admin, TEST_USER + '-expiry', password)
+        expiry = datetime.now(timezone.utc) + timedelta(seconds=EXPIRY_LEAD_SECONDS)
+        expiring = self.issue_key(expiry_owner, expires_at=expiry.isoformat())
+        self.check_key_retirement(routes, expiring, self.report.setdefault('expiry', {}),
+                                  lambda: self.wait_for_expiry(expiry))
+        self.report['expired_everywhere'] = True
+
+        disabled_id, disabled_owner = self.key_owner(admin, TEST_USER + '-disabled', password)
+        disabled_key = self.issue_key(disabled_owner)
+        disabled = self.report['disablement'] = {}
+        self.check_portal_before(disabled_owner, disabled)
+        self.check_key_retirement(routes, disabled_key, disabled,
+                                  lambda: admin.request(f'/v1/users/{disabled_id}', {'disabled': True}, method='PATCH'))
+        self.check_portal_after(disabled_owner, disabled)
+        self.report['disabled_everywhere'] = True
+
+    def key_owner(self, admin, username, password):
+        owner_id = admin.request('/v1/users', {'username': username, 'password': password,
+                                             'project_ids': [DATA_PROJECT], 'scopes': ['read', 'admin']})['id']
+        owner = self.portal_factory(self.web_origin)
+        status, _ = self.user_login(owner, password, username=username)
+        expect('Key owner login', status, 200)
+        return owner_id, owner
+
+    @staticmethod
+    def issue_key(owner, **expiry):
+        return owner.request('/v1/keys', {'name': 'access-rehearsal', 'project_ids': [DATA_PROJECT], 'scopes': ['read'], **expiry})
+
+    @staticmethod
+    def wait_for_expiry(expiry):
+        remaining = (expiry - datetime.now(timezone.utc)).total_seconds()
+        if not 0 < remaining <= EXPIRY_LEAD_SECONDS:
+            raise RehearsalError('The expiring credential did not start its stream before expiry')
+        time.sleep(remaining)
+
+    def check_key_retirement(self, routes, key, measurements, retire):
         for name, client, path, payload in routes:
             status, body, _ = client.exchange_response(path, payload, bearer=key['token'])
             measurements[name] = {'before': status}
@@ -190,21 +337,31 @@ class AccessRehearsal(ops.OperationsRehearsal):
             except (KeyError, IndexError, TypeError, ValueError):
                 raise RehearsalError(f'Live key on {name}: missing project in the response') from None
 
-        admin.request(f'/v1/keys/{key["id"]}', method='DELETE')
+        with routes[0][1].activity(key['token']) as stream:
+            retire()
+            measurements['activity'] = stream.require_unauthorized_close(time.monotonic())
         for name, client, path, payload in routes:
             status, _, _ = client.exchange_response(path, payload, bearer=key['token'])
             measurements[name]['after'] = status
-            expect(f'Revoked key on {name}', status, 401)
+            expect(f'Retired key on {name}', status, 401)
 
+    def check_portal_retirement(self, owner, measurements, retire):
+        self.check_portal_before(owner, measurements)
+        retire()
+        self.check_portal_after(owner, measurements)
+
+    @staticmethod
+    def check_portal_before(owner, measurements):
         status, _, _ = owner.exchange_response('/v1/auth/me')
         measurements['portal_session'] = {'before': status}
         expect('Live session in the portal', status, 200)
-        admin.request(f'/v1/users/{owner_id}/sessions/revoke', {})
+
+    @staticmethod
+    def check_portal_after(owner, measurements):
         # This client retains the original cookie, independent of the administrator.
         status, _, _ = owner.exchange_response('/v1/auth/me')
         measurements['portal_session']['after'] = status
         expect('Closed session in the portal', status, 401)
-        self.report['revoked_everywhere'] = True
 
     def verify_login(self, password):
         client_a = self.portal_factory(self.web_origin)
@@ -272,10 +429,13 @@ class AccessRehearsal(ops.OperationsRehearsal):
         self.check_subnet()
         self.api_origin, self.web_origin = (f'http://127.0.0.1:{port}' for port in (self.api_port, self.web_port))
         password = secrets.token_urlsafe(24)
-        self.private.mkdir(parents=True, exist_ok=False)
         timings = self.report['seconds'] = {}
+        reserved = False
         try:
-            self.work = Path(tempfile.mkdtemp(prefix='kairos-access-'))
+            with deployment.ignoring_signals():
+                self.private.mkdir(parents=True, exist_ok=False)
+                reserved = True
+                self.work = Path(tempfile.mkdtemp(prefix='kairos-access-'))
             for name, action, arguments in (('deploy', self.deploy, ()),
                                             ('revocation', self.revoke_access, (password,)),
                                             ('login', self.verify_login, (password,))):
@@ -286,7 +446,9 @@ class AccessRehearsal(ops.OperationsRehearsal):
                 finally:
                     timings[name] = round(time.monotonic() - start, 3)
         finally:
-            self.report['cleanup'] = self.cleanup()
+            if reserved:
+                with deployment.ignoring_signals():
+                    self.report['cleanup'] = self.cleanup()
         if self.report['cleanup'] != 'complete':
             raise RehearsalError('Rehearsal cleanup ' + self.report['cleanup'])
         return self.report
@@ -303,11 +465,11 @@ def main(argv=None):
         parser.error(str(error))
     try:
         rehearsal.apply()
-    except (Exception, KeyboardInterrupt) as error:
+    except (Exception, KeyboardInterrupt, SystemExit) as error:
         detail = str(error) if isinstance(error, RehearsalError) else type(error).__name__
         print(f'rehearsal_failed: {detail}', file=sys.stderr)
         print(json.dumps(rehearsal.report, sort_keys=True))
-        return 1
+        return error.code if isinstance(error, SystemExit) and isinstance(error.code, int) and error.code else 1
     print(json.dumps(rehearsal.report, sort_keys=True))
     return 0
 

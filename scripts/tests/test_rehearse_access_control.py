@@ -1,13 +1,16 @@
 """T-31 acceptance checks with Docker and the portal replaced by doubles."""
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 import runpy
+import signal
+import subprocess
+import time
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +27,13 @@ class Fixture:
         self.resources = {}
         self.key_revoked = self.session_closed = False
         self.bad_logins = 0
+        self.expired = self.disabled = False
+        self.users, self.keys = {}, {}
+
+    def wait_for_expiry(self, expiry):
+        assert self.keys['expiry']['expires_at'] == expiry.isoformat()
+        self.events.append('expire_key')
+        self.expired = True
 
     def docker(self, command, timeout=None, environment=None):
         if command[0] != 'docker':
@@ -36,6 +46,10 @@ class Fixture:
                 'network': PROJECT + '_portal-api',
                 'image': f'rehearsal-{PROJECT}-api:latest',
             })
+            if interruption := self.faults.get('interrupt'):
+                if interruption == 'SIGTERM':
+                    signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+                raise interruption
             private = self.root / '.private' / f'rehearsal-{PROJECT}'
             assert private.is_dir(), 'the project directory must be reserved before deployment'
             (private / 'memory-platform.env').touch()
@@ -49,7 +63,7 @@ class Fixture:
             assert Path(command[command.index('--env-file') + 1]).name == 'memory-platform.env', command
             assert 'exec' in command and 'memory-postgres' in command and 'memory.login_attempts' in command[-1], command
             self.events.append('read_a_ip')
-            return 0, f"{self.faults.get('recorded_a', IP_A)}|{self.bad_logins}", ''
+            return 0, f"{self.faults.get('recorded_a', IP_A)}|{self.faults.get('failure_count', self.bad_logins)}", ''
         if command[1:3] == ['network', 'inspect']:
             return 0, '[]', ''
         if command[1] == 'rm' or command[2] == 'rm':
@@ -84,11 +98,16 @@ class Fixture:
                     assert self.session == 'admin'
                     fixture.events.append('create_user')
                     fixture.username, fixture.password = value['username'], value['password']
-                    return {'id': 'user-id'}
+                    name = fixture.username
+                    user = 'user-id' if not name.endswith(('-expiry', '-disabled')) else name.rsplit('-', 1)[-1]
+                    fixture.users[name] = user
+                    return {'id': user}
                 if path == '/v1/keys':
-                    assert self.session == 'owner'
+                    assert self.session in ('user-id', 'expiry', 'disabled')
                     fixture.events.append('create_key')
-                    return {'id': 'key-id', 'token': 'synthetic-key'}
+                    fixture.keys[self.session] = value
+                    key_id = 'key-id' if self.session == 'user-id' else self.session
+                    return {'id': key_id, 'token': self.session}
                 if path == '/v1/keys/key-id' and method == 'DELETE':
                     assert self.session == 'admin'
                     fixture.events.append('revoke_key')
@@ -99,16 +118,24 @@ class Fixture:
                     fixture.events.append('close_session')
                     fixture.session_closed = True
                     return {'revoked': 1}
+                if path == '/v1/users/disabled':
+                    assert self.session == 'admin' and method == 'PATCH' and value == {'disabled': True}
+                    fixture.events.append('disable_owner')
+                    fixture.disabled = True
+                    return {'disabled': True}
                 if path == '/v1/auth/sessions':
                     assert self.session == 'b'
                     fixture.events.append('read_b_ip')
-                    return {'items': [{'current': True, 'client_ip': fixture.faults.get('recorded_b', IP_B)}]}
+                    return {'items': [
+                        {'current': not fixture.faults.get('no_current'), 'client_ip': fixture.faults.get('recorded_b', IP_B)},
+                        *([{'current': False, 'client_ip': IP_B}] if fixture.faults.get('extra_session') else []),
+                    ]}
                 raise AssertionError(path)
 
             def exchange_response(self, path, value=None, method=None, bearer=None, host=None):
                 headers = {}
                 if path == '/v1/auth/login':
-                    assert origin == fixture.web_origin and value['username'] == fixture.username
+                    assert origin == fixture.web_origin and value['username'] in fixture.users
                     forwarded = self.headers.get('X-Forwarded-For')
                     if forwarded == IP_A:
                         assert value['password'] != fixture.password
@@ -124,13 +151,17 @@ class Fixture:
                         self.session = 'b'
                         return fixture.faults.get('b_status', 200), b'{"csrf_token":"synthetic"}', headers
                     fixture.events.append('login_owner')
-                    self.session = 'owner'
+                    self.session = fixture.users[value['username']]
                     return 200, b'{"csrf_token":"synthetic"}', headers
                 if path == '/v1/auth/me':
-                    assert origin == fixture.web_origin and self.session == 'owner'
-                    fixture.events.append('session_after' if fixture.session_closed else 'session_before')
-                    return (401 if fixture.session_closed and not fixture.faults.get('session_alive') else 200), b'', headers
-                assert bearer == 'synthetic-key'
+                    assert origin == fixture.web_origin and self.session in ('user-id', 'disabled')
+                    closed = fixture.session_closed if self.session == 'user-id' else fixture.disabled
+                    fixture.events.append('session_after' if closed else 'session_before')
+                    if not closed and fixture.faults.get('bad_live_session'):
+                        return 401, b'', headers
+                    alive = fixture.faults.get('session_alive') if self.session == 'user-id' else fixture.faults.get('disabled_session_alive')
+                    return (401 if closed and not alive else 200), b'', headers
+                assert bearer in fixture.keys
                 if path == '/v1/projects' and origin == fixture.api_origin:
                     route, body = 'v1', {'projects': [{'id': fixture.project_id}]}
                 else:
@@ -142,9 +173,32 @@ class Fixture:
                     body = {'jsonrpc': '2.0', 'id': value['id'], 'result': {
                         'content': [{'type': 'text', 'text': json.dumps({'projects': [{'id': fixture.project_id}]})}],
                     }}
-                fixture.events.append(('after_' if fixture.key_revoked else 'before_') + route)
-                status = 401 if fixture.key_revoked and fixture.faults.get('key_alive') != route else 200
+                retired = self.retired(bearer)
+                fixture.events.append(('after_' if retired else 'before_') + route)
+                still_alive = fixture.faults.get('key_alive') == route if bearer == 'user-id' else fixture.faults.get(bearer + '_alive') == route
+                status = 401 if retired and not still_alive else 200
+                if not retired and fixture.faults.get('bad_live_key') == route:
+                    status = 401
+                if not retired and fixture.faults.get('missing_project') == route:
+                    body = {'projects': []}
                 return status, json.dumps(body).encode(), headers
+
+            def retired(self, token):
+                return {'user-id': fixture.key_revoked, 'expiry': fixture.expired, 'disabled': fixture.disabled}[token]
+
+            @contextmanager
+            def activity(self, token):
+                assert origin == fixture.api_origin and not self.retired(token)
+                fixture.events.append('open_stream_' + token)
+
+                def require_close(started):
+                    assert self.retired(token)
+                    fixture.events.append('close_stream_' + token)
+                    if fixture.faults.get('live_stream') == token:
+                        raise fixture.stream_error('activity rejected without the required close')
+                    return {'error': 'unauthorized', 'closed_seconds': 0.1}
+
+                yield SimpleNamespace(require_unauthorized_close=require_close)
 
         return FakePortal()
 
@@ -165,7 +219,9 @@ class AccessRehearsalTests(unittest.TestCase):
             fixture.api_origin, fixture.web_origin = 'http://127.0.0.1:28792', 'http://127.0.0.1:25175'
             args = SimpleNamespace(project_name=PROJECT, stage='a', embed_stub=True)
             rehearsal = self.access.AccessRehearsal(args, root=fixture.root, run=fixture.docker, portal=fixture.portal)
+            fixture.stream_error = self.access.RehearsalError
             with patch.object(rehearsal, 'select_ports', return_value=(28792, 25175)), \
+                    patch.object(rehearsal, 'wait_for_expiry', side_effect=fixture.wait_for_expiry), \
                     patch.dict(self.namespace, {'bootstrap_password': lambda path: 'synthetic-bootstrap'}), \
                     patch.dict(self.namespace, {'AccessRehearsal': lambda parsed: rehearsal}), \
                     redirect_stdout(out), redirect_stderr(err):
@@ -180,9 +236,13 @@ class AccessRehearsalTests(unittest.TestCase):
         self.assertTrue(report['revoked_everywhere'])
         self.assertTrue(report['login_not_blocked_across_clients'])
         self.assertNotIn('synthetic', json.dumps(report))
+        before, after = (['before_' + route for route in ROUTES], ['after_' + route for route in ROUTES])
         order = ['deploy', 'bootstrap', 'create_user', 'login_owner', 'create_key',
-                 *['before_' + route for route in ROUTES], 'revoke_key', *['after_' + route for route in ROUTES],
-                 'session_before', 'close_session', 'session_after', *['login_a'] * 11, 'login_b',
+                 *before, 'open_stream_user-id', 'revoke_key', 'close_stream_user-id', *after,
+                 'session_before', 'close_session', 'session_after',
+                 'create_user', 'login_owner', 'create_key', *before, 'open_stream_expiry', 'expire_key', 'close_stream_expiry', *after,
+                 'create_user', 'login_owner', 'create_key', 'session_before', *before, 'open_stream_disabled', 'disable_owner',
+                 'close_stream_disabled', *after, 'session_after', *['login_a'] * 11, 'login_b',
                  'read_a_ip', 'read_b_ip', 'remove_ps', 'remove_volume', 'remove_network', 'remove_image']
         self.assertEqual(fixture.events, order)
         self.assertFalse(fixture.resources)
@@ -194,6 +254,75 @@ class AccessRehearsalTests(unittest.TestCase):
 
     def test_closed_session_must_stop_working(self):
         self.assert_failure(fault={'session_alive': True}, error='session', mark='revoked_everywhere')
+
+    def test_a_live_key_must_return_200_even_with_the_expected_project_in_the_body(self):
+        self.assert_failure(fault={'bad_live_key': 'v1'}, error='HTTP 200', mark='revoked_everywhere')
+
+    def test_a_successful_live_key_response_has_to_include_the_rehearsal_project(self):
+        self.assert_failure(fault={'missing_project': 'v1'}, error='missing project', mark='revoked_everywhere')
+
+    def test_the_portal_must_accept_the_session_before_it_is_closed(self):
+        self.assert_failure(fault={'bad_live_session': True}, error='HTTP 200', mark='revoked_everywhere')
+
+    def test_ten_failures_must_be_recorded_for_client_a(self):
+        self.assert_failure(fault={'failure_count': 9}, error='ten failures', mark='login_not_blocked_across_clients')
+
+    def test_only_the_current_session_counts_for_client_b(self):
+        self.assertEqual(self.run_stage(extra_session=True)[0], 0)
+        self.assert_failure(fault={'no_current': True}, error='current session', mark='login_not_blocked_across_clients')
+
+    def test_cleanup_runs_on_system_exit_keyboard_interrupt_and_sigterm(self):
+        for interruption in (SystemExit(3), KeyboardInterrupt(), 'SIGTERM'):
+            with self.subTest(interruption=interruption):
+                self.assert_failure(fault={'interrupt': interruption}, error='rehearsal_failed', mark='revoked_everywhere')
+
+    def test_stage_a_proves_stream_closure_expiry_and_user_disablement(self):
+        code, report, err, _ = self.run_stage()
+        self.assertEqual(code, 0, err)
+        for mark in ('stream_closed_on_revoke', 'expired_everywhere', 'disabled_everywhere'):
+            self.assertTrue(report.get(mark), mark)
+
+    def test_expiry_and_disabling_must_stop_access_on_every_route(self):
+        for cause, mark in (('expiry', 'expired_everywhere'), ('disabled', 'disabled_everywhere')):
+            for route in ROUTES:
+                with self.subTest(cause=cause, route=route):
+                    self.assert_failure(fault={cause + '_alive': route}, error=route, mark=mark)
+        self.assert_failure(fault={'disabled_session_alive': True}, error='portal', mark='disabled_everywhere')
+
+    def test_each_retirement_must_close_an_already_open_stream(self):
+        for key, mark in (('user-id', 'stream_closed_on_revoke'), ('expiry', 'expired_everywhere'),
+                          ('disabled', 'disabled_everywhere')):
+            with self.subTest(key=key):
+                self.assert_failure(fault={'live_stream': key}, error='activity', mark=mark)
+
+    def test_activity_requires_an_unauthorized_frame_and_eof_before_its_deadline(self):
+        unauthorized = b'event: error\ndata: {"error":{"code":"unauthorized"}}\n\n'
+        transport = Mock()
+        stream = self.access.ActivityStream(BytesIO(unauthorized), transport)
+        self.assertEqual(stream.require_unauthorized_close(time.monotonic())['error'], 'unauthorized')
+        for body in (b'', b'event: end\ndata: {"reason":"reconnect"}\n\n', unauthorized + b': keep-alive\n\n'):
+            with self.subTest(body=body), self.assertRaisesRegex(self.access.RehearsalError, 'unauthorized and EOF'):
+                self.access.ActivityStream(BytesIO(body), transport).require_unauthorized_close(time.monotonic())
+        with self.assertRaisesRegex(self.access.RehearsalError, 'deadline'):
+            self.access.ActivityStream(BytesIO(unauthorized), transport).require_unauthorized_close(time.monotonic() - 10)
+
+    def test_deployment_subprocess_stops_its_group_on_deadline_and_interrupt(self):
+        args = SimpleNamespace(project_name=PROJECT, stage='a', embed_stub=True)
+        rehearsal = self.access.AccessRehearsal(args)
+        command = [self.namespace['sys'].executable, str(ROOT / 'scripts/deploy-memory.py')]
+        process_module = self.namespace['subprocess']
+        for error, expected in ((subprocess.TimeoutExpired(command, 1), self.access.RehearsalError),
+                                (KeyboardInterrupt(), KeyboardInterrupt), (SystemExit(143), SystemExit)):
+            with self.subTest(error=error), patch.object(process_module, 'Popen') as popen, \
+                    patch.object(rehearsal, 'stop_deployment_group') as stop:
+                process = popen.return_value.__enter__.return_value
+                process.communicate.side_effect = error
+                with self.assertRaises(expected):
+                    rehearsal.subprocess_run(command, timeout=1)
+                windows = self.namespace['os'].name == 'nt'
+                options = popen.call_args.kwargs
+                self.assertTrue(options.get('creationflags' if windows else 'start_new_session'))
+                stop.assert_called_once_with(process, windows)
 
     def test_b_must_not_be_blocked_and_a_must_get_429_with_retry_after(self):
         for fault, error in (({'b_status': 429}, 'client B'), ({'a_status': 401}, '429'),
