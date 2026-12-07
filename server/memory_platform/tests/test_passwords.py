@@ -4,6 +4,7 @@ Derivations are counted (`passwords._derive` is the only call to `hashlib.scrypt
 the tests marked REAL run `passwords.DEFAULT_PARAMS`.
 """
 import ast
+import contextlib
 import hashlib
 import json
 import os
@@ -363,6 +364,79 @@ class GateTests(unittest.TestCase):
                     self.fail('no slot was free')
             self.assertEqual(seen, [2.0])
         with gate.hold('192.0.2.2'):  # the refused IP was forgotten
+            pass
+
+    def test_a_global_wait_timeout_releases_the_account_and_ip(self):
+        gate = passwords.LoginGate(1, wait=0, clock=Clock(), wait_on=no_wait)
+        with gate.hold('192.0.2.1', ('username', 'alba')):
+            with self.assertRaises(MemoryError) as raised:
+                with gate.hold('192.0.2.2', ('username', 'ana')):
+                    self.fail('no global slot was free')
+            self.assertEqual(raised.exception.code, 'login_busy')
+        with gate.hold('192.0.2.3', ('username', 'ana')):
+            pass
+        with gate.hold('192.0.2.2'):
+            pass
+
+    def test_aliases_wait_in_arrival_order_without_using_the_other_slot(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        waiting = threading.Condition()
+        arrivals, entered = set(), []
+        owners = ('username', 'ana'), ('actor', 'ana-id')
+
+        def wait_on(cond, timeout):
+            with waiting:
+                arrivals.add(threading.get_ident())
+                waiting.notify_all()
+            cond.wait(timeout)
+
+        gate = passwords.LoginGate(2, clock=Clock(), wait_on=wait_on)
+
+        def attempt(number, *accounts):
+            with gate.hold(f'192.0.2.{number}', *accounts):
+                entered.append(number)
+
+        with ThreadPoolExecutor(max_workers=3) as threads:
+            with gate.hold('192.0.2.1', owners[0]):
+                futures = []
+                for number, accounts in ((2, owners), (3, owners[:1]), (4, owners[1:])):
+                    futures.append(threads.submit(attempt, number, *accounts))
+                    with waiting:
+                        self.assertTrue(waiting.wait_for(lambda: len(arrivals) == number - 1, timeout=2))
+                self.assertEqual(entered, [])
+                self.assertEqual(gate._waiting, 0)
+                attempt(5, ('username', 'bea'))
+            for future in futures:
+                future.result(timeout=5)
+        self.assertEqual(entered[0:2], [5, 2])
+        self.assertCountEqual(entered[2:], [3, 4])
+
+    def test_account_and_global_waits_share_a_deadline(self):
+        clock, waits = Clock(), []
+
+        def wait_on(cond, timeout):
+            waits.append(timeout)
+            if len(waits) == 1:
+                clock.now += 1
+                held.close()
+                cleanup.enter_context(replacement)
+            else:
+                clock.now += timeout
+
+        gate = passwords.LoginGate(1, wait=2, clock=clock, wait_on=wait_on)
+        account = ('username', 'ana')
+        current = gate.hold('192.0.2.1', account)
+        replacement = gate.hold('192.0.2.2', ('username', 'bea'))
+        with contextlib.ExitStack() as cleanup:
+            held = cleanup.enter_context(contextlib.ExitStack())
+            held.enter_context(current)
+            with self.assertRaises(MemoryError) as raised:
+                with gate.hold('192.0.2.3', account):
+                    self.fail('no global slot was free')
+            self.assertEqual(raised.exception.code, 'login_busy')
+            self.assertEqual(waits, [2, 1])
+        with gate.hold('192.0.2.3', account):
             pass
 
     def test_a_slot_is_given_back_when_the_work_inside_fails(self):

@@ -16,6 +16,7 @@ import json
 import secrets
 import threading
 import time
+from collections import deque
 from contextlib import contextmanager
 
 from .config import DEFAULT_LOGIN_CONCURRENCY
@@ -141,9 +142,10 @@ class LoginGate:
     """The semaphore of every derivation of the API (login, change of password, creation of a user): `slots` derivations at a time (about 128 MB each), CA-09 / DC-5.
 
     Order of the checks of an attempt (the 429 of an IP blocked by failures comes BEFORE this, in `Auth.login`, and never gets here):
-    1. an IP and an account each hold at most one slot, in use or waiting: a second attempt for either is refused at once;
-    2. at most `slots` attempts wait, and for `wait` seconds at most; one more, or the end of the wait, is refused;
-    3. refused = 503 `login_busy` with `Retry-After`, which is not a failed login (nothing is written).
+    1. an IP holds at most one reservation, including while it waits: a second attempt is refused at once;
+    2. an account reserves at most one global slot, in use or waiting. Contenders queue in arrival order for each account alias;
+    3. at most `slots` account-ready attempts wait for global slots. The account and global waits share one `wait` deadline;
+    4. refused = 503 `login_busy` with `Retry-After`, which is not a failed login (nothing is written).
     Thread based (the routes of the API are synchronous and run in a thread pool). `clock` and `wait_on(condition, timeout)` are injectable so a test needs no real time."""
 
     def __init__(self, slots, wait=2.0, clock=time.monotonic, wait_on=None, retry_after=2):
@@ -153,42 +155,80 @@ class LoginGate:
         self._cond = threading.Condition()
         self._using, self._waiting = 0, 0
         self._ips, self._accounts = set(), set()
+        self._account_queues = {}
 
     def _busy(self):
         return MemoryError('login_busy', 'Too many password checks at once; retry shortly', 503, retry_after=self.retry_after)
 
+    def _wait_for_change(self, deadline):
+        left = deadline - self._clock()
+        if left <= 0:
+            raise self._busy()
+        self._wait_on(self._cond, left)
+        if self._clock() >= deadline:
+            raise self._busy()
+
+    def _reserve_accounts(self, accounts, deadline):
+        if self._accounts.isdisjoint(accounts) and accounts.isdisjoint(self._account_queues):
+            self._accounts.update(accounts)
+            return
+        ticket = object()
+        queues = {account: self._account_queues.setdefault(account, deque()) for account in accounts}
+        for queue in queues.values():
+            queue.append(ticket)
+        admitted = False
+        try:
+            while not self._accounts.isdisjoint(accounts) or any(queue[0] is not ticket for queue in queues.values()):
+                self._wait_for_change(deadline)
+            self._accounts.update(accounts)
+            admitted = True
+        finally:
+            for account, queue in queues.items():
+                queue.remove(ticket)
+                if not queue:
+                    del self._account_queues[account]
+            # A timeout can make the next ticket eligible, even if nobody releases a derivation.
+            if not admitted:
+                self._cond.notify_all()
+
     def _enter(self, ip, accounts):
         with self._cond:
-            if ip in self._ips or not self._accounts.isdisjoint(accounts) or self._waiting >= self.slots:
+            if ip in self._ips:
                 raise self._busy()
-            self._ips.add(ip)
-            self._accounts.update(accounts)
             deadline = self._clock() + self.wait
-            self._waiting += 1
+            self._ips.add(ip)
+            reserved = False
             try:
-                while self._using >= self.slots:
-                    left = deadline - self._clock()
-                    if left <= 0:
-                        raise self._busy()
-                    self._wait_on(self._cond, left)
+                self._reserve_accounts(accounts, deadline)
+                reserved = True
+                if self._waiting >= self.slots:
+                    raise self._busy()
+                if self._using >= self.slots:
+                    self._waiting += 1
+                    try:
+                        while self._using >= self.slots:
+                            self._wait_for_change(deadline)
+                    finally:
+                        self._waiting -= 1
                 self._using += 1
             except BaseException:
                 self._ips.discard(ip)
-                self._accounts.difference_update(accounts)
+                if reserved:
+                    self._accounts.difference_update(accounts)
+                    self._cond.notify_all()
                 raise
-            finally:
-                self._waiting -= 1
 
     def _leave(self, ip, accounts):
         with self._cond:
             self._using -= 1
             self._ips.discard(ip)
             self._accounts.difference_update(accounts)
-            self._cond.notify()
+            self._cond.notify_all()
 
     @contextmanager
     def hold(self, ip, *accounts):
         """Hold both the IP and account reservations, or raise 503 `login_busy`."""
+        accounts = frozenset(accounts)
         self._enter(ip, accounts)
         try:
             yield

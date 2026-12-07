@@ -170,6 +170,74 @@ class HttpTests(pw.Fixture):
         self.assertEqual((blocked.status_code, blocked.json()['error']['code']), (429, 'rate_limited'))
         self.assertGreaterEqual(int(blocked.headers['Retry-After']), 1)
 
+    def test_correct_login_waits_for_a_failure_from_another_ip(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from memory_platform import auth as auth_module
+
+        held, waiting, release = Event(), Event(), Event()
+        real_check = auth_module.check_login
+
+        def check(password, encoded):
+            if password == WRONG:
+                held.set()
+                if not release.wait(5):
+                    raise AssertionError('The fixture did not release its login')
+            return real_check(password, encoded)
+
+        def wait_on(cond, timeout):
+            waiting.set()
+            cond.wait(timeout)
+
+        gate = passwords.LoginGate(2, clock=pw.Clock(), wait_on=wait_on)
+        first, second = self.client('10.0.0.2'), self.client('10.0.0.2')
+        with patch.object(passwords, 'GATE', gate), patch.object(auth_module, 'check_login', check), ThreadPoolExecutor(2) as threads:
+            failed = threads.submit(self.login, first, '203.0.113.1', WRONG)
+            try:
+                self.assertTrue(held.wait(5))
+                correct = threads.submit(self.login, second, '203.0.113.2')
+                self.assertTrue(waiting.wait(2), 'the correct login did not wait for ana')
+                self.assertFalse(correct.done())
+            finally:
+                release.set()
+            self.assertEqual(failed.result(timeout=5).status_code, 401)
+            self.assertEqual(correct.result(timeout=5).status_code, 200)
+
+    def test_login_holds_the_same_account_as_password_changes_and_user_creation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from memory_platform import auth as auth_module
+
+        real_check = auth_module.check_login
+        gate = passwords.LoginGate(2, wait=0)
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute("INSERT INTO memory.project_grants SELECT id, 'p1', 'admin' FROM memory.actors WHERE username='ana'")
+        for path, data in (
+            ('/v1/users', {'username': 'new-user', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']}),
+            ('/v1/auth/password', {'current_password': pw.PASSWORD, 'new_password': 'replacement-password-456'}),
+        ):
+            with self.subTest(path=path):
+                first, second = self.client('10.0.0.2'), self.client('10.0.0.2')
+                session = self.login(second, '203.0.113.2')
+                headers = {'Origin': ORIGIN, 'X-Forwarded-For': '203.0.113.2', 'X-CSRF-Token': session.json()['csrf_token']}
+                held, release = Event(), Event()
+
+                def check(password, encoded):
+                    held.set()
+                    if not release.wait(5):
+                        raise AssertionError('The fixture did not release its login')
+                    return real_check(password, encoded)
+
+                with patch.object(passwords, 'GATE', gate), patch.object(auth_module, 'check_login', check), ThreadPoolExecutor(1) as threads:
+                    failed = threads.submit(self.login, first, '203.0.113.1', WRONG)
+                    try:
+                        self.assertTrue(held.wait(5))
+                        busy = second.post(path, json=data, headers=headers)
+                        self.assertEqual((busy.status_code, busy.json().get('error', {}).get('code')), (503, 'login_busy'))
+                    finally:
+                        release.set()
+                    self.assertEqual(failed.result(timeout=5).status_code, 401)
+
     def test_the_session_and_the_failures_keep_the_ip_of_the_client_not_the_one_of_the_proxy(self):
         proxy = self.client('10.0.0.2')
         self.assertEqual(self.login(proxy, '203.0.113.3', WRONG).status_code, 401)
