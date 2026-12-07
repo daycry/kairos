@@ -237,7 +237,30 @@ class UserFailuresTests(Fixture):
         self.assertIn('login_user_failures', stream.getvalue())
 
 
-class SettingsTests(Fixture):
+class SettingsTests(unittest.TestCase):
+    def test_ipv6_prefix_accepts_both_integer_endpoints(self):
+        for value in (32, 128):
+            with self.subTest(value=value):
+                self.assertEqual(config.login_ipv6_prefix_setting({'MEMORY_LOGIN_IPV6_PREFIX': str(value)}), value)
+                self.assertEqual(Settings('unused', login_ipv6_prefix=value).login_ipv6_prefix, value)
+
+    def test_ipv6_prefix_requires_an_integer_in_settings(self):
+        for value in (64.0, '64', True):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'MEMORY_LOGIN_IPV6_PREFIX'):
+                Settings('unused', login_ipv6_prefix=value)
+
+    def test_the_variables_and_their_refusals(self):
+        self.assertEqual(config.login_failure_settings({}), (10, 900))
+        self.assertEqual(config.login_failure_settings({'MEMORY_LOGIN_MAX_FAILURES': '5', 'MEMORY_LOGIN_WINDOW': '600'}), (5, 600))
+        for env in ({'MEMORY_LOGIN_MAX_FAILURES': '0'}, {'MEMORY_LOGIN_MAX_FAILURES': 'ten'}, {'MEMORY_LOGIN_MAX_FAILURES': '1001'},
+                    {'MEMORY_LOGIN_WINDOW': '59'}, {'MEMORY_LOGIN_WINDOW': '86401'}, {'MEMORY_LOGIN_WINDOW': '15m'}):
+            with self.subTest(env=env), self.assertRaises(ValueError):
+                config.login_failure_settings(env)
+        with self.assertRaises(ValueError):
+            Settings('unused', login_max_failures=0)
+
+
+class ConfiguredLimitsTests(Fixture):
     def test_the_ipv6_prefix_is_loaded_at_start_and_validated(self):
         with patch.dict('os.environ', {'MEMORY_DSN': 'postgresql://unused', 'MEMORY_LOGIN_IPV6_PREFIX': '56'}):
             settings = Settings.from_env()
@@ -249,17 +272,6 @@ class SettingsTests(Fixture):
                 with self.assertRaisesRegex(ValueError, 'MEMORY_LOGIN_IPV6_PREFIX'):
                     Settings.from_env()
 
-    def test_ipv6_prefix_accepts_both_integer_endpoints(self):
-        for value in (32, 128):
-            with self.subTest(value=value):
-                self.assertEqual(config.login_ipv6_prefix_setting({'MEMORY_LOGIN_IPV6_PREFIX': str(value)}), value)
-                self.assertEqual(Settings(self.dsn, login_ipv6_prefix=value).login_ipv6_prefix, value)
-
-    def test_ipv6_prefix_requires_an_integer_in_settings(self):
-        for value in (64.0, '64', True):
-            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'MEMORY_LOGIN_IPV6_PREFIX'):
-                Settings(self.dsn, login_ipv6_prefix=value)
-
     def test_the_limits_come_from_the_settings(self):
         create_app(Settings(self.dsn, login_max_failures=3, login_window=60, mount_mcp=False), store=self.store, auth=self.auth)
         self.fail_login('192.0.2.30', times=3)
@@ -268,16 +280,6 @@ class SettingsTests(Fixture):
         self.assertTrue(1 <= error.retry_after <= 60, error.retry_after)
         create_app(Settings(self.dsn, mount_mcp=False), store=self.store, auth=self.auth)
         self.assertEqual((limits.LOGIN.max_failures, limits.LOGIN.window), (10, 900))
-
-    def test_the_variables_and_their_refusals(self):
-        self.assertEqual(config.login_failure_settings({}), (10, 900))
-        self.assertEqual(config.login_failure_settings({'MEMORY_LOGIN_MAX_FAILURES': '5', 'MEMORY_LOGIN_WINDOW': '600'}), (5, 600))
-        for env in ({'MEMORY_LOGIN_MAX_FAILURES': '0'}, {'MEMORY_LOGIN_MAX_FAILURES': 'ten'}, {'MEMORY_LOGIN_MAX_FAILURES': '1001'},
-                    {'MEMORY_LOGIN_WINDOW': '59'}, {'MEMORY_LOGIN_WINDOW': '86401'}, {'MEMORY_LOGIN_WINDOW': '15m'}):
-            with self.subTest(env=env), self.assertRaises(ValueError):
-                config.login_failure_settings(env)
-        with self.assertRaises(ValueError):
-            Settings('unused', login_max_failures=0)
 
 
 class HttpTests(Fixture):
