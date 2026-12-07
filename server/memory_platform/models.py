@@ -141,7 +141,7 @@ class KeyRotated(Model):
     previous_expires_at: AwareDatetime
 
 class WebSession(Model):
-    """One session of the user, as `GET /v1/auth/sessions` shows it: never its token, its CSRF token or their hashes. `created_at` and `client_ip` are null for a session opened before version 13 kept them."""
+    """One session of the user, as `GET /v1/auth/sessions` shows it, without its token, CSRF token or hashes. For sessions opened before version 13, `created_at` records migration time and `client_ip` is null."""
     id: str
     created_at: AwareDatetime | None = None
     expires_at: AwareDatetime
