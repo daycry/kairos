@@ -86,11 +86,11 @@ def routes():
             docker('run', '-d', '--rm', '--name', mcp_stub, '--network', network, '--network-alias', 'memory-mcp', '-v', f'{script}:/stub.py:ro', STUB_IMAGE, 'python3', '/stub.py', 'mcp', '8791')
             docker('run', '-d', '--rm', '--name', web, '--network', network, '-v', f'{ROOT / "web" / "nginx.conf"}:/etc/nginx/nginx.conf:ro', '--tmpfs', '/tmp', pinned_image())
             for _ in range(30):
-                if docker('exec', web, 'curl', '-s', '-o', '/dev/null', 'http://localhost:8080/health/live', check=False).returncode == 0:
+                if docker('exec', web, 'curl', '--max-time', '5', '-s', '-o', '/dev/null', 'http://localhost:8080/health/live', check=False).returncode == 0:
                     break
                 docker('exec', web, 'sleep', '0.3', check=False)
             for url, expected in CASES:
-                run = docker('exec', web, 'curl', '-s', '--path-as-is', '-w', '\n%{http_code}', '-X', 'GET', 'http://localhost:8080' + url, check=False)
+                run = docker('exec', web, 'curl', '--max-time', '5', '-s', '--path-as-is', '-w', '\n%{http_code}', '-X', 'GET', 'http://localhost:8080' + url, check=False)
                 body, _, code = run.stdout.rpartition('\n')
                 if expected is None:
                     ok = code == '404' and '"target"' not in body
@@ -147,7 +147,7 @@ def login():
             failures.append(name)
 
     def curl(client, *args):
-        run = docker('exec', client, 'curl', '-s', '-D', '/dev/stderr', '-w', '\n%{http_code}', *args, check=False)
+        run = docker('exec', client, 'curl', '--max-time', '5', '-s', '-D', '/dev/stderr', '-w', '\n%{http_code}', *args, check=False)
         body, _, code = run.stdout.rpartition('\n')
         return code, body, run.stderr
 
@@ -168,13 +168,13 @@ def login():
             # Allocate nginx's address first. Wait to start nginx itself until its upstream resolves and is healthy.
             docker('run', '-d', '--rm', '--name', web, '--network', back, '-v', f'{ROOT / "web" / "nginx.conf"}:/etc/nginx/nginx.conf:ro', '--tmpfs', '/tmp',
                    '--entrypoint', '/bin/sh', pinned_image(), '-c',
-                   'until curl -fs -o /dev/null http://memory-api:8790/health/ready; do sleep 0.3; done; exec nginx -g "daemon off;"')
+                   'until curl --max-time 5 -fs -o /dev/null http://memory-api:8790/health/ready; do sleep 0.3; done; exec nginx -g "daemon off;"')
             nginx_ip = json.loads(docker('inspect', web).stdout)[0]['NetworkSettings']['Networks'][back]['IPAddress']
             docker('run', '-d', '--rm', '--name', api, '--network', back, '--network-alias', 'memory-api', '-e', 'TRUSTED=' + nginx_ip, '--tmpfs', '/tmp',
                    '-v', f'{ROOT / "server"}:/src:ro', '-v', f'{ROOT / "docs" / "contracts"}:/docs/contracts:ro', '-v', f'{script}:/probe_api.py:ro', '--entrypoint', '/opt/memory-venv/bin/python', API_IMAGE, '/probe_api.py')
             ready = False
             for _ in range(120):  # the API creates its database first
-                probe = docker('exec', web, 'curl', '-s', '-o', '/dev/null', '-w', '%{http_code}', 'http://memory-api:8790/health/ready', check=False)
+                probe = docker('exec', web, 'curl', '--max-time', '5', '-s', '-o', '/dev/null', '-w', '%{http_code}', 'http://memory-api:8790/health/ready', check=False)
                 if probe.stdout == '200':
                     ready = True
                     break

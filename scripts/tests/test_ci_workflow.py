@@ -618,11 +618,11 @@ class SuiteGateStepTests(unittest.TestCase):
                 self.assertNotEqual(mutant, original, 'the mutation changed nothing')
                 self.assertTrue(gate_problems(mutant), 'mutant survived: ' + name)
 
-    def test_a_job_of_the_workflow_runs_this_test_file(self):
-        # Without this the protection above would only run on a laptop: the CI must execute it on Linux, where bash is always there.
-        pattern = r'python -m unittest discover -s scripts/tests -p test_ci_workflow\.py'
-        runners = [name for name, block in jobs(read()).items() if re.search(pattern, block)]
-        self.assertTrue(runners, 'no job runs scripts/tests/test_ci_workflow.py')
+    def test_a_linux_job_runs_the_entire_script_suite(self):
+        pattern = r'(?m)^\s*run: python -m unittest discover -s scripts/tests[ \t]*$'
+        runners = [block for block in jobs(read()).values() if re.search(pattern, block)]
+        self.assertTrue(any(re.search(r'(?m)^\s*runs-on: ubuntu-[\w.]+$', block) for block in runners),
+                        'no Linux job discovers all of scripts/tests')
 
 
 class SupplyChainTests(unittest.TestCase):
