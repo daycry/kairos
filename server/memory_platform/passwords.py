@@ -143,7 +143,7 @@ class LoginGate:
 
     Order of the checks of an attempt (the 429 of an IP blocked by failures comes BEFORE this, in `Auth.login`, and never gets here):
     1. an IP holds at most one reservation, including while it waits: a second attempt is refused at once;
-    2. an account reserves at most one global slot, in use or waiting. Contenders queue in arrival order for each account alias;
+    2. an account reserves at most one global slot, in use or waiting. Contenders queue in arrival order for each account alias, with at most `4 * slots` account waiters in total;
     3. at most `slots` account-ready attempts wait for global slots. The account and global waits share one `wait` deadline;
     4. refused = 503 `login_busy` with `Retry-After`, which is not a failed login (nothing is written).
     Thread based (the routes of the API are synchronous and run in a thread pool). `clock` and `wait_on(condition, timeout)` are injectable so a test needs no real time."""
@@ -154,6 +154,7 @@ class LoginGate:
         self._wait_on = wait_on or (lambda cond, timeout: cond.wait(timeout))
         self._cond = threading.Condition()
         self._using, self._waiting = 0, 0
+        self._account_waiting = 0
         self._ips, self._accounts = set(), set()
         self._account_queues = {}
 
@@ -172,10 +173,14 @@ class LoginGate:
         if self._accounts.isdisjoint(accounts) and accounts.isdisjoint(self._account_queues):
             self._accounts.update(accounts)
             return
+        # Account waiters share the API's worker pool, but do not use the global derivation queue.
+        if self._account_waiting >= 4 * self.slots:
+            raise self._busy()
         ticket = object()
         queues = {account: self._account_queues.setdefault(account, deque()) for account in accounts}
         for queue in queues.values():
             queue.append(ticket)
+        self._account_waiting += 1
         admitted = False
         try:
             while not self._accounts.isdisjoint(accounts) or any(queue[0] is not ticket for queue in queues.values()):
@@ -183,6 +188,7 @@ class LoginGate:
             self._accounts.update(accounts)
             admitted = True
         finally:
+            self._account_waiting -= 1
             for account, queue in queues.items():
                 queue.remove(ticket)
                 if not queue:

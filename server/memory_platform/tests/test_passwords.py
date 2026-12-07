@@ -8,14 +8,17 @@ import contextlib
 import hashlib
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
 import threading
+import time
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from memory_platform import passwords
 from memory_platform.auth import Auth
@@ -476,6 +479,238 @@ class GateTests(unittest.TestCase):
             self.assertEqual(passwords.GATE.slots, 3)
             create_app(Settings('unused'), Mock(), Mock(), Mock())
             self.assertEqual(passwords.GATE.slots, 2)
+
+
+class GateSchedule:
+    """Observe when real contenders sleep or enter, and control specific wakeups."""
+    def __init__(self, case, slots, *, clock=time.monotonic):
+        self.case = case
+        self.local = threading.local()
+        self.events = {}
+        self.before_wait = {}
+        self.after_wait = {}
+        self.workers = ThreadPoolExecutor(max_workers=20)
+        case.addCleanup(self.workers.shutdown)
+        self.gate = passwords.LoginGate(slots, wait=2.0, clock=clock, wait_on=self.wait)
+
+    @staticmethod
+    def pause(condition, until):
+        condition.release()
+        try:
+            if not until.wait(5):
+                raise AssertionError('test did not release a paused contender')
+        finally:
+            condition.acquire()
+
+    def wait(self, condition, timeout):
+        name = self.local.name
+        self.events[name].put('waiting')
+        if name in self.before_wait:
+            self.pause(condition, self.before_wait.pop(name))
+        else:
+            condition.wait(timeout)
+        if name in self.after_wait:
+            self.pause(condition, self.after_wait.pop(name))
+
+    def start(self, name, *accounts):
+        self.events[name] = queue.Queue()
+
+        def run():
+            self.local.name = name
+            try:
+                with self.gate.hold(name, *accounts):
+                    self.events[name].put('entered')
+            except MemoryError as error:
+                self.events[name].put((error.status_code, error.code))
+        return self.workers.submit(run)
+
+    def expect(self, name, event, timeout=1, *, rewakes=False):
+        try:
+            deadline = time.monotonic() + timeout
+            seen = self.events[name].get(timeout=timeout)
+            while rewakes and seen == 'waiting':
+                seen = self.events[name].get(timeout=max(0, deadline - time.monotonic()))
+        except queue.Empty:
+            self.case.fail(f'{name} did not report {event!r} within {timeout}s')
+        self.case.assertEqual(seen, event, name)
+
+
+class GateQueueTests(unittest.TestCase):
+    BUSY = (503, 'login_busy')
+    NAME = ('username', 'ana')
+    ACTOR = ('actor', 'ana-id')
+    OTHER = ('username', 'zoe')
+
+    def test_account_waiters_hold_at_most_four_times_slots_in_addition_to_global_capacity(self):
+        slots = 2
+        schedule = GateSchedule(self, slots)
+        gate = schedule.gate
+        with gate.hold('holder-a', self.NAME), gate.hold('holder-b', self.OTHER):
+            for i in range(4 * slots):
+                name = f'account-{i}'
+                schedule.start(name, self.NAME if i % 2 else self.OTHER)
+                schedule.expect(name, 'waiting')
+            for i in range(slots):
+                name = f'global-{i}'
+                schedule.start(name, ('username', name))
+                schedule.expect(name, 'waiting')
+            extra = [f'excess-{i}' for i in range(4)]
+            for name in extra:
+                schedule.start(name, self.NAME, self.ACTOR)
+            for name in extra:
+                schedule.expect(name, self.BUSY, timeout=0.5)
+            with gate._cond:
+                self.assertEqual(len(gate._ips), 6 * slots)
+                self.assertEqual((gate._using, gate._waiting), (slots, slots))
+                self.assertTrue(gate._ips.isdisjoint(extra))
+
+    def test_releasing_a_slot_wakes_the_global_waiter_behind_an_account_waiter(self):
+        schedule = GateSchedule(self, 2)
+        with schedule.gate.hold('holder-x', self.NAME):
+            with schedule.gate.hold('holder-y', self.OTHER):
+                schedule.start('account', self.NAME)
+                schedule.expect('account', 'waiting')
+                schedule.start('global', ('username', 'other'))
+                schedule.expect('global', 'waiting')
+            schedule.expect('global', 'entered', timeout=0.5)
+        schedule.expect('account', 'entered', rewakes=True)
+
+    def test_expired_ticket_wakes_the_next_contender_for_its_free_alias(self):
+        clock = Clock()
+        schedule = GateSchedule(self, 2, clock=clock)
+        expire = schedule.before_wait['early'] = threading.Event()
+        with schedule.gate.hold('holder', self.ACTOR):
+            schedule.start('early', self.ACTOR, self.NAME)
+            try:
+                schedule.expect('early', 'waiting')
+                clock.now = 1.0
+                schedule.start('next', self.NAME)
+                schedule.expect('next', 'waiting')
+                clock.now = 2.0
+            finally:
+                expire.set()
+            schedule.expect('early', self.BUSY)
+            schedule.expect('next', 'entered', timeout=0.5)
+
+    def test_expiring_the_last_ticket_removes_all_empty_account_queues(self):
+        gate = passwords.LoginGate(2, wait=0.0, clock=Clock(), wait_on=no_wait)
+        with gate.hold('holder', self.NAME):
+            with self.assertRaises(MemoryError) as raised:
+                with gate.hold('queued', self.ACTOR, self.NAME):
+                    self.fail('expired ticket entered')
+            self.assertEqual(raised.exception.code, 'login_busy')
+            self.assertEqual(gate._account_queues, {})
+
+    def test_global_rejection_wakes_the_next_account_contender(self):
+        schedule = GateSchedule(self, 1)
+        resume_global = schedule.after_wait['global'] = threading.Event()
+        resume_first = schedule.after_wait['first'] = threading.Event()
+        try:
+            with schedule.gate.hold('holder', self.NAME):
+                schedule.start('global', self.OTHER)
+                schedule.expect('global', 'waiting')
+                schedule.start('first', self.NAME)
+                schedule.expect('first', 'waiting')
+                schedule.start('next', self.NAME)
+                schedule.expect('next', 'waiting')
+            schedule.expect('next', 'waiting')
+            resume_first.set()
+            schedule.expect('first', self.BUSY)
+            schedule.expect('next', self.BUSY, timeout=0.5)
+        finally:
+            resume_first.set()
+            resume_global.set()
+        schedule.expect('global', 'entered')
+
+    def test_later_password_change_cannot_overtake_a_login_with_only_the_name(self):
+        schedule = GateSchedule(self, 2)
+        resume_login = schedule.after_wait['login'] = threading.Event()
+        try:
+            with schedule.gate.hold('holder', self.NAME):
+                schedule.start('login', self.NAME)
+                schedule.expect('login', 'waiting')
+                schedule.start('change', self.ACTOR, self.NAME)
+                schedule.expect('change', 'waiting')
+            # The later request reacquires the lock first, but needs both aliases.
+            schedule.expect('change', 'waiting')
+        finally:
+            resume_login.set()
+        schedule.expect('login', 'entered')
+        schedule.expect('change', 'entered')
+
+
+class LoginPoolTests(unittest.TestCase):
+    def test_same_account_waiters_leave_workers_for_health_and_authenticated_get(self):
+        from anyio.to_thread import current_default_thread_limiter
+        from fastapi.testclient import TestClient
+        from memory_platform.app import create_app
+        from memory_platform.config import Settings
+
+        async def pool_size():
+            return current_default_thread_limiter().total_tokens
+
+        origin = 'http://127.0.0.1:5173'
+        conn = Mock()
+        conn.execute.side_effect = lambda sql, *args: Mock(fetchone=lambda: {'id': 'attempt'} if sql.startswith('INSERT') else None)
+        store = Mock()
+        store.transaction.side_effect = lambda: contextlib.nullcontext(conn)
+        auth = Auth(store, (origin,))
+        deriving, release = threading.Event(), threading.Event()
+
+        def slow_derivation(*args):
+            deriving.set()
+            if not release.wait(10):
+                raise AssertionError('test did not release the derivation')
+            return b''
+
+        def timed_get(path):
+            start = time.monotonic()
+            response = client.get(path, headers={'Authorization': 'Bearer pool-test'})
+            return path, response.status_code, time.monotonic() - start
+
+        settings = Settings('', allowed_origins=(origin,), trusted_proxies=('127.0.0.1/32',), mount_mcp=False)
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(passwords, 'GATE', passwords.GATE))
+            app = create_app(settings, store=store, auth=auth)
+            stack.enter_context(patch('memory_platform.auth.limits.check_ip', return_value=None))
+            stack.enter_context(patch('memory_platform.auth.limits.user_failures', return_value=0))
+            stack.enter_context(patch.object(passwords, '_derive', side_effect=slow_derivation))
+            bearer = stack.enter_context(patch.object(auth, 'authenticate_bearer', return_value={'id': 'reader', 'credential_type': 'bearer'}))
+            client = stack.enter_context(TestClient(app, client=('127.0.0.1', 12345)))
+            count = client.portal.call(pool_size)
+            workers = stack.enter_context(ThreadPoolExecutor(max_workers=count + 2))
+            reached = threading.Condition()
+            buckets = set()
+            real_enter = passwords.GATE._enter
+
+            def enter(ip, accounts):
+                with reached:
+                    buckets.add(ip)
+                    reached.notify_all()
+                return real_enter(ip, accounts)
+
+            def login(i):
+                return client.post('/v1/auth/login', json={'username': 'ana', 'password': PASSWORD},
+                                   headers={'Origin': origin, 'X-Forwarded-For': f'2001:db8:0:{i:x}::1'})
+
+            stack.enter_context(patch.object(passwords.GATE, '_enter', side_effect=enter))
+            try:
+                logins = [workers.submit(login, i) for i in range(1, count + 1)]
+                self.assertTrue(deriving.wait(5))
+                with reached:
+                    self.assertTrue(reached.wait_for(lambda: len(buckets) == count, timeout=5))
+                checks = [workers.submit(timed_get, path) for path in ('/health/live', '/v1/auth/me')]
+                timings = [check.result(timeout=5) for check in checks]
+            finally:
+                release.set()
+            statuses = [request.result(timeout=10).status_code for request in logins]
+        print('Login pool probe:', ', '.join(f'{path} {elapsed:.3f}s' for path, _, elapsed in timings), flush=True)
+        for path, status, elapsed in timings:
+            with self.subTest(path=path):
+                self.assertEqual(status, 200)
+                self.assertLess(elapsed, 0.5)
+        bearer.assert_called_once_with('pool-test')
+        self.assertIn(503, statuses)
 
 
 class BusyLoginTests(Fixture):

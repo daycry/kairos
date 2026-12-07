@@ -74,6 +74,15 @@ class ExpiryTests(KeysFixture):
         self.assertEqual(spy.calls, [])
         self.assertEqual(self.count("SELECT count(*) FROM memory.actors WHERE username='delegate'"), 0)
 
+    def test_an_expiring_project_admin_key_gets_403_even_for_an_existing_username(self):
+        client, headers = self.admin_session()
+        scope = {'project_ids': ['p1'], 'scopes': ['read', 'admin']}
+        issued = client.post('/v1/keys', json={'name': 'dated', 'expires_at': '2998-01-01T00:00:00Z', **scope}, headers=headers)
+        self.assertEqual(issued.status_code, 200, issued.text)
+        response = self.client().post('/v1/users', json={'username': 'ana', 'password': pw.PASSWORD, **scope},
+                                      headers=self.bearer(issued.json()['token']))
+        self.assertEqual((response.status_code, response.json()['error']['code']), (403, 'forbidden'))
+
     def test_a_dated_admin_key_bounds_the_successor_of_an_undated_sister(self):
         client, headers = self.admin_session()
         scope = {'project_ids': ['p1'], 'scopes': ['read', 'admin']}
