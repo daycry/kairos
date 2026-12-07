@@ -33,6 +33,19 @@ ROTATION_ERRORS = {401: ACCESS_ERRORS[401], 403: {'model': m.Error, 'description
 
 # `GET /v1/users/{id}/sessions` also answers 404 for an unknown user (fix1 of the review of phase 3, gap 10), published since T-26 (review of phase 3, attempt 2, outside the lens).
 USER_SESSIONS_ERRORS = {**ACCESS_ERRORS, 404: {'model': m.Error, 'description': 'No such user'}}
+USER_UPDATE_ERRORS = {
+    **USER_SESSIONS_ERRORS,
+    409: {'model': m.Error, 'description': 'conflict: An administrator cannot disable itself or the last active administrator'},
+    422: {'model': m.Error, 'description': 'invalid_user_update: Nothing to change. invalid_request: Invalid request body'},
+}
+USER_GRANTS_ERRORS = {
+    **USER_SESSIONS_ERRORS,
+    422: {'model': m.Error, 'description': 'invalid_grants: Unknown or duplicate project. invalid_request: Invalid request body'},
+}
+KEY_EXPIRY_ERROR = {
+    'model': m.Error,
+    'description': 'invalid_key_expiry: The expiry is outside the allowed range or exceeds the issuing key\'s expiry. invalid_request: Invalid request body',
+}
 
 RATE_LIMIT_ERROR = {
     'model': m.Error,
@@ -50,6 +63,14 @@ LOGIN_BUSY_ERROR = {
 }
 
 CREATE_USER_FORBIDDEN = {**ACCESS_ERRORS[403], 'description': 'The caller lacks permission, uses an API key with an expiry, or fails the session origin or CSRF check'}
+PASSWORD_CHANGE_ERRORS = {
+    **ACCESS_ERRORS,
+    403: {**ACCESS_ERRORS[403], 'description': 'The caller lacks a session with an allowed origin and CSRF token, or the current password is incorrect (invalid_current_password)'},
+    409: {'model': m.Error, 'description': 'conflict: The password changed while this request was running'},
+    422: {'model': m.Error, 'description': 'invalid_password: Invalid new password. invalid_request: Invalid request body'},
+    429: PASSWORD_LIMIT_ERROR,
+    503: LOGIN_BUSY_ERROR,
+}
 
 # How `memory-api` is served (`python -m memory_platform.app`; the end-to-end tests run the same). One process (the Prometheus registry lives in it), our own JSON access line
 # instead of uvicorn's, and uvicorn's own proxy headers OFF: it would otherwise rewrite the address of the client from `X-Forwarded-For` for peers in FORWARDED_ALLOW_IPS
@@ -324,7 +345,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         response.delete_cookie(COOKIE, path='/')
         return response
 
-    @app.post('/v1/auth/password', operation_id='memory_change_password', responses={429: PASSWORD_LIMIT_ERROR, 503: LOGIN_BUSY_ERROR})
+    @app.post('/v1/auth/password', operation_id='memory_change_password', responses=PASSWORD_CHANGE_ERRORS)
     def change_password(payload: m.PasswordChange, request: Request, actor=Depends(identity)):
         # Session and CSRF only (`identity` checks the CSRF of a session; the store refuses a key). The store decides the 429 (failures of the IP or the user, too many changes) BEFORE the slot
         # (DC-5) and takes it, ONE slot of the gate of this process like the login, only around the two derivations.
@@ -378,7 +399,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         return AgentStore(store).work_write(actor, project_id, payload.list, payload.fields,
                                            payload.request_id, payload.expected_version)
 
-    @app.post('/v1/keys', operation_id='memory_create_key')
+    @app.post('/v1/keys', operation_id='memory_create_key', responses={422: KEY_EXPIRY_ERROR})
     def key(payload: m.KeyInput, actor=Depends(identity)):
         return store.create_key(actor, payload)
 
@@ -506,13 +527,13 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # Charge the caller, so choosing a different new username does not buy a second slot.
         return store.create_user(actor, payload, slot=lambda: _password_slot(actor, ip))
 
-    @app.patch('/v1/users/{user_id}', operation_id='memory_update_user', response_model=m.UserState)
+    @app.patch('/v1/users/{user_id}', operation_id='memory_update_user', response_model=m.UserState, responses=USER_UPDATE_ERRORS)
     def update_user(user_id: str, payload: m.UserUpdate, actor=Depends(identity)):
         # Global administrator with a session and CSRF (`identity` checks the CSRF of a session; the store refuses a key and anyone else with 403). Disabling closes the sessions of the user.
         # A body without a change is 422, decided by the store AFTER it authorizes the caller (403 first).
         return store.set_user_disabled(actor, user_id, payload.disabled)
 
-    @app.put('/v1/users/{user_id}/grants', operation_id='memory_replace_grants', response_model=m.UserGrants)
+    @app.put('/v1/users/{user_id}/grants', operation_id='memory_replace_grants', response_model=m.UserGrants, responses=USER_GRANTS_ERRORS)
     def replace_grants(user_id: str, payload: m.GrantsInput, actor=Depends(identity)):
         # Global administrator with a session and CSRF; the next request of the user's sessions and keys sees the new grants (the cache lives one transaction).
         return store.replace_grants(actor, user_id, payload.grants)
@@ -522,7 +543,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # Global administrator with a session (CA-42): the live sessions of a user, the fields of `GET /v1/auth/sessions`; a key or anyone else gets 403.
         return {'items': store.list_user_sessions(actor, user_id)}
 
-    @app.post('/v1/users/{user_id}/sessions/revoke', operation_id='memory_revoke_user_sessions', response_model=m.UserSessionsRevoked)
+    @app.post('/v1/users/{user_id}/sessions/revoke', operation_id='memory_revoke_user_sessions', response_model=m.UserSessionsRevoked, responses=USER_SESSIONS_ERRORS)
     def revoke_user_sessions(user_id: str, actor=Depends(identity)):
         # Global administrator with a session and CSRF: every session of the user is closed.
         return store.revoke_user_sessions(actor, user_id)

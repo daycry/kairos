@@ -173,9 +173,21 @@ class ContractAdditiveTests(unittest.TestCase):
         self.assertNotIn('matched_chunk', json.dumps(self.base))
         self.assertEqual(len(self.base['kairos-mcp.json']['tools']), EXPECTED_TOOLS)
 
+    def assert_contract_additive(self, name, baseline, exported, context):
+        if name == 'memory-platform.openapi.json':
+            # Both snapshots advertised FastAPI's default for POST /v1/keys, but the
+            # route already used the public Error envelope via its validation handler.
+            baseline = json.loads(json.dumps(baseline))
+            responses = baseline['paths']['/v1/keys']['post']['responses']
+            self.assertEqual(responses.pop('422'), {
+                'description': 'Validation Error',
+                'content': {'application/json': {'schema': {'$ref': '#/components/schemas/HTTPValidationError'}}},
+            })
+        self.assertEqual(additive_violations(baseline, json.loads(json.dumps(exported))), [], context)
+
     def test_ca33_the_exported_contracts_only_gain_and_still_have_thirty_four_tools(self):
         for name, value in self.exported.items():
-            self.assertEqual(additive_violations(self.base[name], json.loads(json.dumps(value))), [], name)
+            self.assert_contract_additive(name, self.base[name], value, name)
         tools = self.exported['kairos-mcp.json']['tools']
         self.assertEqual(len(tools), EXPECTED_TOOLS)
         self.assertEqual([tool['name'] for tool in tools], [tool['name'] for tool in self.base['kairos-mcp.json']['tools']])
@@ -258,7 +270,7 @@ class ContractAdditiveTests(unittest.TestCase):
             self.assertEqual(set(base), {'kairos-mcp.json', 'memory-platform.openapi.json'}, commit)
             self.assertEqual(len(base['kairos-mcp.json']['tools']), EXPECTED_TOOLS, commit)
             for name, value in self.exported.items():
-                self.assertEqual(additive_violations(base[name], json.loads(json.dumps(value))), [], (commit, name))
+                self.assert_contract_additive(name, base[name], value, (commit, name))
             self.assertEqual([tool['name'] for tool in self.exported['kairos-mcp.json']['tools']], [tool['name'] for tool in base['kairos-mcp.json']['tools']], commit)
         # `23ced03` already had the optional budget of search and context: against it, no existing key of any tool changes at all
         latest = {tool['name']: tool for tool in json.loads((BASE_23CED03 / 'kairos-mcp.json').read_text(encoding='utf-8'))['tools']}
@@ -310,6 +322,25 @@ class ContractAdditiveTests(unittest.TestCase):
         self.assertFalse({'token', 'token_hash', 'csrf_hash', 'csrf_token'} & set(schemas['WebSession']['properties']))
         declared = {(tool['x-kairos-endpoint'].get('path'), tool['x-kairos-endpoint'].get('method', '').lower()) for tool in self.exported['kairos-mcp.json']['tools'] if tool['x-kairos-endpoint'] != 'local'}
         self.assertFalse(declared & set(routes), 'the MCP contract does not change: no tool reaches the access routes')
+
+    def test_t33_access_errors_use_the_public_error_envelope(self):
+        paths = self.exported['memory-platform.openapi.json']['paths']
+        routes = {
+            ('/v1/users/{user_id}', 'patch'): (401, 403, 404, 409, 422),
+            ('/v1/users/{user_id}/grants', 'put'): (401, 403, 404, 422),
+            ('/v1/users/{user_id}/sessions/revoke', 'post'): (401, 403, 404),
+            ('/v1/auth/password', 'post'): (401, 403, 409, 422, 429, 503),
+            ('/v1/keys', 'post'): (422,),
+        }
+        for (path, method), statuses in routes.items():
+            responses = paths[path][method]['responses']
+            for status in statuses:
+                with self.subTest(path=path, method=method, status=status):
+                    response = responses[str(status)]
+                    self.assertEqual(response['content']['application/json']['schema'], {'$ref': '#/components/schemas/Error'})
+                    if status in (429, 503):
+                        self.assertEqual(response['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
+        self.assertIn('invalid_key_expiry', paths['/v1/keys']['post']['responses']['422']['description'])
 
     def test_the_exact_check_rejects_a_restricting_key_anywhere_in_a_tool(self):
 
