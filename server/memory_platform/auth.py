@@ -106,7 +106,7 @@ class Auth:
         """Open a session (CA-09, CA-12, CA-13, DC-5). Only failures stay in `login_attempts`, and only the IP of the client blocks (`limits.py`; P-05: never the name).
 
         Order (DC-5): 1) an IP with `limits.LOGIN.max_failures` failures in the window is answered 429 `rate_limited` with `Retry-After`, before anything else (no slot of the gate, no derivation,
-        nothing written); 2) the slot of the IP in the gate (full: 503 `login_busy`, not a failure); 3) under the advisory locks of the IP and the name, the IP is counted again and the attempt
+        nothing written); 2) a slot for both the IP and the account (full: 503 `login_busy`, not a failure); 3) under the advisory locks of the IP and the name, the IP is counted again and the attempt
         is written BEFORE the derivation, so attempts in flight count (with several processes, twenty attempts of one IP at once never get more than `max_failures` derivations); 4) one derivation;
         5) a right password removes ITS row in the transaction that opens the session (a success neither counts nor clears the failures of its IP); an authentication refusal after 3 keeps it as a failure
         and publishes `login_user_failures` (the count of the name in the window and, for a user that exists, its id; never the name typed nor the password: it blocks nothing). For internal errors, undo the reservation in a separate transaction when the database is reachable."""
@@ -115,7 +115,8 @@ class Auth:
         login_name = username[:LOGIN_USERNAME_MAX_LENGTH]
         with self.store.transaction() as c:
             limits.check_ip(c, bucket)
-        with passwords.GATE.hold(bucket):
+        # Match the exact username used by the database comparison, even when the account does not exist.
+        with passwords.GATE.hold(bucket, ('username', username)):
             attempt = None
             try:
                 # A separate committed transaction keeps the attempt even when authentication raises.

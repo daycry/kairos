@@ -3,7 +3,7 @@
 The oracle of A-01: with two sessions open, changing the password from one closes the other on its next request, keeps the first, keeps the keys, and leaves an audit event.
 """
 import json
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -455,7 +455,7 @@ class PasswordRouteTests(pw.Fixture):
 
         class Gate:
             @contextmanager
-            def hold(gate, bucket):
+            def hold(gate, bucket, *accounts):
                 with self.psycopg.connect(self.dsn) as c:
                     c.execute("INSERT INTO memory.login_attempts(username,client_ip) SELECT 'someone',%s FROM generate_series(1,10)", (bucket,))
                 yield
@@ -728,7 +728,10 @@ class LoginRetryTests(pw.Fixture):
                 outcome[n] = self.auth.login('ana', pw.PASSWORD, '192.0.2.%d' % (90 + n))
             except BaseException as exc:  # reported below
                 outcome[n] = exc
-        with patch.object(auth_module, 'check_login', check), patch.object(auth_module, 'savepoint', savepoint), patch.object(observability, 'log_failure') as failed:
+        # Two API processes have independent gates. Exercise the database race across them.
+        with patch.object(passwords.GATE, 'hold', side_effect=lambda ip, *accounts: nullcontext()), \
+                patch.object(auth_module, 'check_login', check), patch.object(auth_module, 'savepoint', savepoint), \
+                patch.object(observability, 'log_failure') as failed:
             threads = [threading.Thread(target=login, args=(n,)) for n in (1, 2)]
             for thread in threads:
                 thread.start()

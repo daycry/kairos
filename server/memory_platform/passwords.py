@@ -124,7 +124,7 @@ class LoginGate:
     """The semaphore of every derivation of the API (login, change of password, creation of a user): `slots` derivations at a time (about 128 MB each), CA-09 / DC-5.
 
     Order of the checks of an attempt (the 429 of an IP blocked by failures comes BEFORE this, in `Auth.login`, and never gets here):
-    1. an IP holds at most one slot, in use or waiting: a second attempt of the same IP is refused at once, so one address cannot fill the gate;
+    1. an IP and an account each hold at most one slot, in use or waiting: a second attempt for either is refused at once;
     2. at most `slots` attempts wait, and for `wait` seconds at most; one more, or the end of the wait, is refused;
     3. refused = 503 `login_busy` with `Retry-After`, which is not a failed login (nothing is written).
     Thread based (the routes of the API are synchronous and run in a thread pool). `clock` and `wait_on(condition, timeout)` are injectable so a test needs no real time."""
@@ -134,16 +134,18 @@ class LoginGate:
         self._clock = clock
         self._wait_on = wait_on or (lambda cond, timeout: cond.wait(timeout))
         self._cond = threading.Condition()
-        self._using, self._waiting, self._ips = 0, 0, set()
+        self._using, self._waiting = 0, 0
+        self._ips, self._accounts = set(), set()
 
     def _busy(self):
         return MemoryError('login_busy', 'Too many password checks at once; retry shortly', 503, retry_after=self.retry_after)
 
-    def _enter(self, ip):
+    def _enter(self, ip, accounts):
         with self._cond:
-            if ip in self._ips or self._waiting >= self.slots:
+            if ip in self._ips or not self._accounts.isdisjoint(accounts) or self._waiting >= self.slots:
                 raise self._busy()
             self._ips.add(ip)
+            self._accounts.update(accounts)
             deadline = self._clock() + self.wait
             self._waiting += 1
             try:
@@ -155,24 +157,26 @@ class LoginGate:
                 self._using += 1
             except BaseException:
                 self._ips.discard(ip)
+                self._accounts.difference_update(accounts)
                 raise
             finally:
                 self._waiting -= 1
 
-    def _leave(self, ip):
+    def _leave(self, ip, accounts):
         with self._cond:
             self._using -= 1
             self._ips.discard(ip)
+            self._accounts.difference_update(accounts)
             self._cond.notify()
 
     @contextmanager
-    def hold(self, ip):
-        """The slot of `ip` for the length of the `with`: `MemoryError` 503 `login_busy` when there is none."""
-        self._enter(ip)
+    def hold(self, ip, *accounts):
+        """Hold both the IP and account reservations, or raise 503 `login_busy`."""
+        self._enter(ip, accounts)
         try:
             yield
         finally:
-            self._leave(ip)
+            self._leave(ip, accounts)
 
 
 GATE = LoginGate(DEFAULT_LOGIN_CONCURRENCY)  # the one of the process: memory is per process, so is the gate. `create_app` sets its slots from the settings.

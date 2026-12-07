@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import unittest
 import uuid
 from pathlib import Path
@@ -415,6 +416,61 @@ class BusyLoginTests(Fixture):
     def attempts(self):
         with self.psycopg.connect(self.dsn) as c:
             return c.execute('SELECT count(*) FROM memory.login_attempts').fetchone()[0]
+
+    def test_four_client_ips_using_one_valid_account_leave_a_slot_for_another_account(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from memory_platform import auth as auth_module
+
+        gate = passwords.LoginGate(2, wait=0.25)
+        first = threading.Event()
+        second = threading.Event()
+        release = threading.Event()
+        check = auth_module.check_login
+        entered = []
+
+        def verify(password, encoded):
+            if password == PASSWORD:
+                entered.append(encoded)
+                (first if len(entered) == 1 else second).set()
+                if not release.wait(10):
+                    raise AssertionError('The fixture did not release its login')
+            return check(password, encoded)
+
+        def login(number):
+            results = []
+            for _ in range(1 if number == 1 else 3):
+                try:
+                    results.append(self.auth.login('ana', PASSWORD, f'192.0.2.{number}')['actor']['username'])
+                except MemoryError as error:
+                    results.append(error.code)
+            return results
+
+        with patch.object(passwords, 'TARGET', passwords.DEFAULT_PARAMS):
+            self.set_hash(passwords.hash_password(PASSWORD))
+            self.set_hash(passwords.hash_password('root-password-123'), 'root-user')
+            with patch.object(passwords, 'GATE', gate), patch.object(auth_module, 'check_login', verify), ThreadPoolExecutor(max_workers=4) as threads:
+                held = threads.submit(login, 1)
+                try:
+                    self.assertTrue(first.wait(5))
+                    contenders = [threads.submit(login, number) for number in range(2, 5)]
+                    # With the regression, a second same-account login holds the other slot.
+                    for future in contenders:
+                        if second.is_set():
+                            break
+                        try:
+                            future.result(timeout=0.5)
+                        except TimeoutError:
+                            break
+                    try:
+                        other = self.auth.login('root-user', 'root-password-123', '198.51.100.1')
+                    except MemoryError as error:
+                        self.fail(f'A different account received {error.code}')
+                    self.assertEqual(other['actor']['username'], 'root-user')
+                    self.assertEqual([future.result(timeout=5) for future in contenders], [['login_busy'] * 3] * 3)
+                finally:
+                    release.set()
+                self.assertEqual(held.result(timeout=5), ['ana'])
+        self.assertEqual(len(entered), 1)
 
     def test_a_busy_login_is_a_503_that_does_not_count_as_a_failure_and_derives_nothing(self):
         with patch.object(passwords, 'GATE', self.busy_gate()), Derivations() as spy:

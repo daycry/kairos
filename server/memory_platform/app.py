@@ -320,7 +320,10 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # Session and CSRF only (`identity` checks the CSRF of a session; the store refuses a key). The store decides the 429 (failures of the IP or the user, too many changes) BEFORE the slot
         # (DC-5) and takes it, ONE slot of the gate of this process like the login, only around the two derivations.
         ip = client_ip(request)
-        return store.change_password(actor, payload.current_password, payload.new_password, ip, slot=lambda: passwords.GATE.hold(limits.ip_bucket(ip)))
+        # Reserve the authenticated ID and its username, which is also the login's reservation.
+        return store.change_password(actor, payload.current_password, payload.new_password, ip,
+                                     slot=lambda: passwords.GATE.hold(limits.ip_bucket(ip), ('actor', actor['id']),
+                                                                      ('username', actor['username'])))
 
     @app.get('/v1/auth/sessions', operation_id='memory_own_sessions', response_model=m.WebSessions, responses=ACCESS_ERRORS)
     def sessions(actor=Depends(identity)):
@@ -493,7 +496,9 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def user(payload: m.UserInput, request: Request, actor=Depends(identity)):
         ip = client_ip(request)
         # The password of the new user is derived under the same gate as the login, but the store authorizes (403) and refuses a duplicate (409) before it takes the slot.
-        return store.create_user(actor, payload, slot=lambda: passwords.GATE.hold(limits.ip_bucket(ip)))
+        # Charge the caller, so choosing a different new username does not buy a second slot.
+        return store.create_user(actor, payload, slot=lambda: passwords.GATE.hold(limits.ip_bucket(ip), ('actor', actor['id']),
+                                                                                   ('username', actor['username'])))
 
     @app.patch('/v1/users/{user_id}', operation_id='memory_update_user', response_model=m.UserState)
     def update_user(user_id: str, payload: m.UserUpdate, actor=Depends(identity)):

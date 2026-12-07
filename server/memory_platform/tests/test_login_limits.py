@@ -28,7 +28,7 @@ class OpenGate:
         self.held = []
 
     @contextmanager
-    def hold(self, ip):
+    def hold(self, ip, *accounts):
         self.held.append(ip)
         yield
 
@@ -151,7 +151,7 @@ class OrderTests(Fixture):
 
         class ConcurrentGate:
             @contextmanager
-            def hold(self, bucket):
+            def hold(self, bucket, *accounts):
                 before_reservation.wait(15)
                 yield
 
