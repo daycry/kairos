@@ -841,12 +841,19 @@ class Deployment:
         self.report['phases'].append(name)
         print(f'Kairos: {name}', flush=True)
 
-    def operator(self, *args, timeout=120, name=None):
+    def operator(self, *args, timeout=120, name=None, image=None):
         """One `memory-admin` command. A command with a `name` runs in a container of that name, which is stopped and removed if the command fails, times out or is interrupted (Ctrl-C, SIGTERM): the client
         that `subprocess` kills is not the container, and a dump or a migration that kept running would leave a copy half written or a second one next to a retry (the SIGTERM of `docker stop` makes
         the dump clean up and rolls the migration back). Every `compose run` of a deployment is named (fix4, gap 3)."""
-        command = self.compose + ['run', '--rm', '--no-deps', '-T'] + (['--name', name] if name else []) + ['memory-admin', *args]
-        return decode_json(self.run_reaping(command, name, timeout))
+        with contextlib.ExitStack() as stack:
+            compose = self.compose
+            if image is not None:
+                directory = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='kairos-rollback-')))
+                override = directory / 'operator-image.json'
+                override.write_text(json.dumps({'services': {'memory-admin': {'image': image, 'pull_policy': 'never'}}}), encoding='utf-8')
+                compose = compose + ['-f', str(override)]
+            command = compose + ['run', '--rm', '--no-deps', '-T'] + (['--name', name] if name else []) + ['memory-admin', *args]
+            return decode_json(self.run_reaping(command, name, timeout))
 
     def container_name(self, what):
         return f'kairos-deploy-{what}-{uuid.uuid4().hex[:10]}'
@@ -1141,9 +1148,9 @@ class Deployment:
             elif result.get('database'):
                 result['cleanup'] = 'complete'  # nothing had been created yet, so nothing is left
 
-    def long_operator(self, verb, *args):
+    def long_operator(self, verb, *args, image=None):
         """A command that reads or dumps the whole database: the `--backup-timeout`, in a container that is reaped on failure."""
-        return self.operator(verb, *args, timeout=self.backup_timeout, name=self.container_name(verb))
+        return self.operator(verb, *args, timeout=self.backup_timeout, name=self.container_name(verb), image=image)
 
     def spy_report(self):
         report = decode_json(self.run(self.compose + ['exec', '-T', STUB_SERVICE, 'python', '-c', SPY_QUERY]))
@@ -1321,8 +1328,20 @@ class Deployment:
                 problems.append(f'{name}: {str(tag)[:80]!r}')
         return problems
 
+    def rollback_operator_image(self, recorded, previous, destination):
+        """Find the newer operator by id when a rollback already moved its :latest tag."""
+        prior = self.load_status().get('rollback')
+        current = recorded.get('current')
+        candidates = [prior.get('operator_image') if isinstance(prior, dict) and prior.get('to') == previous else None,
+                      current.get('operator') if isinstance(current, dict) else None]
+        for candidate in candidates:
+            if isinstance(candidate, str) and IMAGE_ID.fullmatch(candidate) and candidate != destination:
+                if self.probe(['docker', 'image', 'inspect', '--format', '{{.Id}}', candidate]) == candidate:
+                    return candidate
+        return None
+
     def rollback(self):
-        """`--rollback` (T-63, CA-24, O-06): restore the previous images and reset the admin password with their hash implementation. No backup, migration, bootstrap or backfill.
+        """`--rollback` (T-63, CA-24, O-06): reset the admin password at the legacy cost before restoring the previous images. No backup, migration, bootstrap or backfill.
 
         It relies on the migrations being additive (the code of the previous release works on the migrated database: docs/operations.md). Without recorded tags (or if one is gone) it ends with
         `no_previous_images` before any service, image or volume is touched. The images are put back in `:latest` and only the services of the four tagged images are recreated, with
@@ -1359,26 +1378,31 @@ class Deployment:
         if not stale and not differing:  # complete: the containers AND `:latest` are the previous images; a rollback would only report one that did not happen (fix1, fix2, fix3)
             raise AlreadyAtPrevious('the containers and :latest of every image already are the images of the previous deployment (' + ', '.join(previous.values()) + '): there is nothing to go back to; no service was changed. '
                                     ':latest is that deployment\'s, so if a service is stopped, starting it again (docker compose ... up -d --no-build) runs those images; the next --apply builds again')
-        unavailable = ('rollback_password_reset_unavailable: the previous operator image must support '
-                       'admin set-password --username --password-file; no service was changed')
-        if 'operator' not in previous:
-            raise DeploymentError(unavailable + ' (no previous operator image is recorded)')
-        try:
-            help_text = self.run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'python',
-                                  previous['operator'], '-m', 'memory_platform.admin', 'set-password', '--help'])
-        except DeploymentError:
-            raise DeploymentError(unavailable) from None
-        if not all(flag in help_text for flag in ('--username', '--password-file')):
-            raise DeploymentError(unavailable)
         running = {name: served.get(ROLLBACK_SERVICES[name]) if name in ROLLBACK_SERVICES else latest[name] for name in previous}
-        before = self.long_operator('content-manifest')
-        self.report['rollback'] = {'from': running, 'to': dict(previous), 'migrated': False, 'retagged': list(stale), 'recreated': [service for service in differing]}
+        live_operator = latest['operator'] if 'operator' in latest else self.probe(['docker', 'image', 'inspect', '--format', '{{.Id}}', self.image('operator')])
+        pinned_operator = None
+        if not live_operator or live_operator == target.get('operator'):
+            pinned_operator = self.rollback_operator_image(recorded, previous, target.get('operator'))
+        if not (pinned_operator or live_operator):
+            raise DeploymentError('rollback_password_reset_failed: the operator image is unavailable; no service was changed')
+        before = self.long_operator('content-manifest', image=pinned_operator)
+        try:
+            # Compose mounts the same bootstrap_password file read by verify_runtime.
+            reset = self.operator('set-password', '--username', 'admin', '--password-file', '/run/secrets/memory_bootstrap',
+                                  '--legacy-cost', name=self.container_name('rollback-password'), image=pinned_operator)
+            incompatible = reset.get('incompatible_users') if isinstance(reset, dict) and reset.get('status') == 'password_set' else None
+            if not isinstance(incompatible, list) or not all(isinstance(name, str) for name in incompatible):
+                raise DeploymentError('Unexpected password reset result')
+        except DeploymentError:
+            raise DeploymentError('rollback_password_reset_failed: could not reset admin from bootstrap_password using the newer operator; no service was changed') from None
+        self.report['rollback'] = {'from': running, 'to': dict(previous), 'migrated': False, 'retagged': list(stale), 'recreated': differing,
+                                   'operator_image': pinned_operator or live_operator, 'admin_password_reset': True, 'incompatible_users': incompatible}
+        self.report['status'] = 'in_progress'
+        self.save_report()  # Preserve the newer operator id even if interrupted after retagging.
+        usernames = ', '.join(printable(name, limit=1024) for name in incompatible)
+        print('Users whose password hashes need a reset on Kairos 0.4.1: ' + (usernames or 'none'), flush=True)
         for name in stale:
             self.run(['docker', 'tag', previous[name], self.image(name)])
-        # Compose mounts the same bootstrap_password file read by verify_runtime.
-        self.operator('set-password', '--username', 'admin', '--password-file', '/run/secrets/memory_bootstrap',
-                      name=self.container_name('rollback-password'))
-        self.report['rollback']['admin_password_reset'] = True
         if differing:  # only the containers that are not at the target: one that already is stays as it is (fix3)
             self.run(self.compose + ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '90', *differing])
         self.refresh_operator_services()  # the operator image was retagged: what runs it (probe, copy cycle) goes back with it
