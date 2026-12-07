@@ -1194,8 +1194,11 @@ class Deployment:
             except OSError:
                 pass
 
-    def compose_env_files(self):
-        paths = [self.private / 'memory-platform.env']
+    def compose_env_files(self, *, allow_missing_rehearsal=False):
+        private_env = self.private / 'memory-platform.env'
+        if self.isolated and not allow_missing_rehearsal and not private_env.is_file():
+            raise DeploymentError('The rehearsal needs its own ' + str(private_env) + ' (scripts/memory-admin.py prepare --env-output); the installed .env is never used')
+        paths = [private_env]
         if not self.isolated:
             paths.insert(0, self.root / '.env')
         return [path for path in paths if path.is_file()]
@@ -1207,17 +1210,19 @@ class Deployment:
 
     def preflight_portal_networks(self):
         """Resolve the actual Compose settings before writing configuration or starting any phase that mutates deployment state."""
-        self.phase = 'network preflight'
+        env_files = self.compose_env_files(allow_missing_rehearsal=self.args.fresh)
         with contextlib.ExitStack() as stack:
-            env_files = self.compose_env_files()
             compose_files = [self.root / 'docker-compose.yml']
             if self.isolated:
-                # The rehearsal never uses the installed project's .env, even before its own file exists.
                 directory = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='kairos-portal-')))
                 if not env_files:
+                    # A fresh rehearsal creates its own configuration in prepare; keep Compose off the installed .env until then.
                     empty_env = directory / 'empty.env'
                     empty_env.touch()
                     env_files.append(empty_env)
+            self.run(['docker', 'compose', 'version', '--short'])
+            self.phase = 'network preflight'
+            if self.isolated:
                 override = directory / 'compose.override.yml'
                 override.write_text(self.rehearsal_override(), encoding='utf-8')
                 compose_files.append(override)
@@ -1278,11 +1283,7 @@ class Deployment:
             if not path.is_file() or not path.read_text(encoding='utf-8').strip():
                 raise DeploymentError('Existing private configuration is incomplete; nothing was replaced')
             self.secret_values.append(path.read_text(encoding='utf-8').strip())
-        env_files = self.compose_env_files()
-        if self.isolated and not env_files:
-            env_file = self.private / 'memory-platform.env'
-            raise DeploymentError('The rehearsal needs its own ' + str(env_file) + ' (scripts/memory-admin.py prepare --env-output); the installed .env is never used')
-        for path in env_files:
+        for path in self.compose_env_files():
             self.compose.extend(['--env-file', str(path)])
         self.compose.extend(['-f', str(self.root / 'docker-compose.yml')])
         if self.isolated:
@@ -1342,7 +1343,6 @@ class Deployment:
         self.report['phases'] = []
         self.step('engine')
         self.run(['docker', 'version', '--format', '{{.Server.Version}}'])
-        self.run(['docker', 'compose', 'version', '--short'])
         self.preflight_portal_networks()
         self.prepare()
         self.step('rollback')
@@ -1392,7 +1392,6 @@ class Deployment:
     def apply(self):
         self.step('engine')
         self.run(['docker', 'version', '--format', '{{.Server.Version}}'])
-        self.run(['docker', 'compose', 'version', '--short'])
         self.preflight_portal_networks()
         self.phase = 'engine'
         self.record_running_release()  # after the read-only checks, before configuration or service changes

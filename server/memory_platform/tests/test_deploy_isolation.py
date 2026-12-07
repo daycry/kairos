@@ -145,6 +145,7 @@ class IsolatedDeploymentTests(unittest.TestCase):
             self.assertNotIn('knowledge-graphs', joined)
             self.assertNotIn(str(root / '.env'), joined)
             self.assertNotIn(str(root / '.private' / 'memory-platform.env'), joined)
+            override = own / 'compose.override.yml'
             preflight = next(command for command in commands if command[-3:] == ['config', '--format', 'json'])
             temporary_override = Path(preflight[max(i for i, part in enumerate(preflight) if part == '-f') + 1])
             self.assertEqual(temporary_override.name, override.name)
@@ -152,7 +153,6 @@ class IsolatedDeploymentTests(unittest.TestCase):
             self.assertFalse(temporary_override.exists())
             compose = next(command for command in commands if 'build' in command)
             self.assertEqual(compose[2:4], ['-p', 'kairos-rehearsal'])
-            override = own / 'compose.override.yml'
             self.assertEqual(compose.count('--env-file'), 1)
             self.assertEqual(compose[compose.index('--env-file') + 1], str(own / 'memory-platform.env'))
             self.assertIn(str(override), compose)
@@ -225,7 +225,7 @@ class IsolatedDeploymentTests(unittest.TestCase):
             with patch.object(instance, 'run', side_effect=lambda command, **kw: commands.append(command) or ''), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(deploy.DeploymentError) as raised:
                 instance.apply()
             self.assertIn('needs its own', str(raised.exception))
-            self.assertFalse(any('config' in command for command in commands))
+            self.assertFalse(any(command[:2] == ['docker', 'compose'] for command in commands))
 
     def migrate_run(self, backfill_answer=None, fail_stop=False, fail_when=None, verify_answer=None, restore_answer=None, expect_failure=False, project='kairos-rehearsal', probe_running=None, backup_running=None, config_files=None, **changes):
         """Run the isolated apply() with a fake runner; returns (instance, ordered compose/operator commands)."""
@@ -589,13 +589,22 @@ class VerifyBackupPhaseTests(unittest.TestCase):
 
     def test_a_fresh_installation_has_no_previous_copy_and_nothing_to_verify(self):
         with workspace() as root:
-            instance, secrets = IsolatedDeploymentTests('migrate_run').isolated(root)
+            instance, secrets = IsolatedDeploymentTests('migrate_run').isolated(root, with_env=False)
             instance.args.fresh = True
             commands = []
+            own_env = instance.private / 'memory-platform.env'
+            preflight_env_files = []
 
             def run(command, **kwargs):
                 commands.append(command)
+                if 'prepare' in command:
+                    own_env.write_text(f'MEMORY_SECRETS_DIR={secrets.as_posix()}\n', encoding='utf-8')
                 if command[-3:] == ['config', '--format', 'json']:
+                    env_file = Path(command[command.index('--env-file') + 1])
+                    self.assertTrue(env_file.is_file())
+                    if not own_env.exists():
+                        preflight_env_files.append(env_file)
+                        self.assertNotEqual(env_file, root / '.env')
                     return json.dumps({'secrets': {'memory_postgres': {'file': str(secrets / 'postgres_password')}}, 'volumes': {str(i): {'name': n} for i, n in enumerate(instance.volumes)}})
                 if command[-1] == 'inspect':
                     return '{"tables":{}}'
@@ -609,4 +618,6 @@ class VerifyBackupPhaseTests(unittest.TestCase):
             with patch.object(instance, 'run', side_effect=run), patch.object(deploy, 'verify_runtime', return_value={}), contextlib.redirect_stdout(io.StringIO()):
                 instance.apply()
             self.assertNotIn('verify_backup', instance.report)
+            self.assertEqual(len(preflight_env_files), 1)
+            self.assertFalse(preflight_env_files[0].exists())
             self.assertFalse([label(command) for command in commands if label(command) in ('network-create', 'database-start', 'operator:verify-backup')])
