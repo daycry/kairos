@@ -1071,6 +1071,8 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 {"cleanup":"complete","login":{"client_a_attempt_11":429,"client_a_failures":[401,401,401,401,401,401,401,401,401,401],"client_a_recorded_ip":"198.51.100.31","client_b":200,"client_b_recorded_ip":"203.0.113.31","retry_after_seconds":888},"login_not_blocked_across_clients":true,"portal_subnet":"10.245.238.0/28","ports":{"api":55782,"web":55783},"project":"kairos-acc-a","revocation":{"internal_mcp":{"after":401,"before":200},"portal_session":{"after":401,"before":200},"v1":{"after":401,"before":200},"web_mcp":{"after":401,"before":200}},"revoked_everywhere":true,"seconds":{"deploy":210.54,"login":16.378,"revocation":5.949},"stage":"a","steps":["preflight","deploy","revocation","login"]}
 ```
 
+**Notas**: Ampliado por el fix1 de T-32 (`0102eb8`): la etapa `a` comprueba también el cierre de un flujo de actividad abierto, la caducidad y la desactivación (marcas `stream_closed_on_revoke`, `expired_everywhere`, `disabled_everywhere`); evidencia en las notas de T-32.
+
 ### T-32 — Revisión del diff completo del hito A
 
 - **Descripción**: Lentes completas sobre el diff entero del hito (`git diff main...HEAD`), no fase a fase: interacciones entre fases, alcance declarado, restricciones duras y deuda aceptada. Partida propia de ≥ 2 h IA. Cada fix se revisa como código nuevo. Fuente: retro de la Iniciativa 3; CA-35.
@@ -1110,6 +1112,8 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 RED en la base: login correcto sin espera, inventario 403/404, alta 200, retroceso abortado y un one-off pendiente. Mutante → regresor: G2 → `GateTests` (cuenta retenida); A2 → `HttpTests` (cambio y alta 200); K5/K6 → `RevokeKeyLocksTests` (revocación); K3 → `GrantsTests` (inventario excesivo); R2 → `ExpiryTests` (fecha ausente); P4/P5 → `LegacyPasswordTests` (hash incompatible aceptado); D4/R1, D6, D8, D9, R4 → `RollbackCredentialTests` (persistencia, validación, destino, operador ausente y candidato); H5/H8/H9 y S1/H12, S3/H15, H14 → `AccessRehearsalTests` (código, espera, cota, SIGTERM al nieto, señal en limpieza y reserva). El test de capacidad vio avisos espurios al rechazar. Las 11 `GateTests` pasan tras `f22ea1b`.
 S1 (coste 2^14, sondeo 5 ms, pausa 1 ms ante 503 del atacante, 10 fallos/IP): con 1 IP, víctima 7 × 200 y 51 × 503 → 11 × 200; con 3 IP, 9 × 200 y 159 × 503 → 11 × 200. Residuo: una derivación de retraso por cada intento anterior con ese nombre exacto. Los fallos cuentan por IP/prefijo. Si la cola supera el plazo común, hay 503. Las esperas usan hilos de API aunque no ocupen huecos globales.
 Suite Docker completa (una ejecución en `kairos-test:i4p6-fix2`, exit 0): 1894 pruebas, 0 fallos, errores, omitidos ni llamadas LLM. Mínimo 1894 en cuatro sitios. Scripts: 230, OK (exit 0).
+
+**Notas**: Orquestador · la suite y el mínimo del fix1 (1879) y del fix1b (1881, repetida por el orquestador) quedan sustituidos por los del fix2 (1894). El JSON del ensayo de arriba es un extracto: el informe completo lleva, por ruta, el antes y el después de `revocation`, `expiry` y `disablement` y el `activity.error` del flujo.
 
 ### T-33 — Comprobaciones de cierre y notas de cambio del hito A
 
