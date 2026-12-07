@@ -60,7 +60,7 @@ test-plan: test-plan.md
 | Fase 3 — Usuarios, permisos y sesiones (C-01) | 6 | 6 | 100% | 0 / 36.0h | 6.05 / 3.7h | 0 / 0.9h | 0 / 924 k |
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
-| Fase 6 — Cierre del hito A: acceso que se puede retirar | 2 | 4 | 50% | 0 / 9.6h | 0.40 / 3.5h | 0 / 0.9h | 0 / 873 k |
+| Fase 6 — Cierre del hito A: acceso que se puede retirar | 3 | 4 | 75% | 0 / 9.6h | 1.18 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 0 | 8 | 0% | 0 / 44.4h | 0 / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **32** | **106** | **30.2%** | **0 / 616.2h** | **24.49 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **33** | **106** | **31.1%** | **0 / 616.2h** | **25.27 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1033,7 +1033,7 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 
 ## Fase 6 — Cierre del hito A: acceso que se puede retirar
 
-**Estado**: en-progreso · **Hito**: A · **Estimado**: 9.6h (8h base) · **Real**: 0.40h IA (T-31 medido; T-32 sin medir) · **Coste est.**: 480 € · **Tokens est.**: 873 k
+**Estado**: en-progreso · **Hito**: A · **Estimado**: 9.6h (8h base) · **Real**: 1.18h IA (T-31 medido y T-33 por reloj; T-32 sin medir) · **Coste est.**: 480 € · **Tokens est.**: 873 k
 
 ### T-31 — Ensayo aislado del hito A: revocación en todas las rutas y login que no bloquea a otro
 
@@ -1121,14 +1121,15 @@ Suite Docker completa (una ejecución en `kairos-test:i4p6-fix2`, exit 0): 1894 
 
 - **Descripción**: Comprobar migraciones solo aditivas (la versión 13 no se reabre), diff aditivo de ambos contratos, `kairos-mcp.json` sin cambios, ningún ensayo ni prueba contra recursos `knowledge-graphs-*` y suites con 0 fallos y 0 omitidos. Escribir las entradas del hito en los dos CHANGELOG, bajo «Sin publicar», y repasar la frase «Coordinación» del plan: rutas nuevas, campos de `/v1/auth/me`, bloqueo de login por IP, 503 `login_busy` y `MEMORY_TRUSTED_PROXIES`. Fuente: CA-10, CA-37.
 - **Changelog**: Interno: comprobaciones de cierre y notas de cambio del hito A.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-07
 - **Tiempo humano**: est. 1.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.15h · real —
+- **Tiempo IA (ejec.)**: est. 0.15h · real 0.78h (reloj)
 - **Supervisión**: est. 0.04h · real —
 - **Previsión IA**: 43 k in / 4 k out tok · ⚠️ verificar €
 - **Dependencias**: T-32
 - **Tipo**: test
-- **Archivos**: `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`; añadidos con nota (revisión del hito A, T-32: filas 12, 14, 16 y 19 del intento 1 y fila 13 del intento 2): `server/memory_platform/app.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_contract_additive.py`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `server/memory_platform/tests/nginx_portal_probe.py`, `docs/roadmap/2026-11-19-access-control/review.md`
+- **Archivos**: `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`; añadidos con nota (revisión del hito A, T-32: filas 12, 14, 16 y 19 del intento 1 y fila 13 del intento 2): `server/memory_platform/app.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_contract_additive.py`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `server/memory_platform/tests/nginx_portal_probe.py`, `docs/roadmap/2026-11-19-access-control/review.md`; añadidos para el cierre: `server/memory_platform/tests/test_versions.py` (guarda de la sección 0.4.1); `README.md` y `docs/operations.md` (mínimo tras la suite)
 - **Cubre (tests)**: —
 - **Verificación**:
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep MEMORY_TEST_RESULT` → 0 fallos, errores y omitidos; `tests` ≥ mínimo vigente
@@ -1139,14 +1140,26 @@ Suite Docker completa (una ejecución en `kairos-test:i4p6-fix2`, exit 0): 1894 
   - lectura: los dos CHANGELOG listan lo mismo y cada ítem del hito en «Coordinación» tiene su entrada
 
 **Criterios de aceptación**
-- [ ] `test_migrations_additive.py` y `test_contract_additive.py` pasan; mismas herramientas MCP
-- [ ] CA-01 a CA-15 y CA-38 (a) tienen evidencia en `Notas` de su tarea
-- [ ] Mismas entradas en los dos idiomas; no cambia la versión ni se publica nada
-- [ ] Ampliación (T-32): el OpenAPI declara con el esquema `Error` las respuestas de error de `PATCH /v1/users/{id}`, `PUT /v1/users/{id}/grants`, `POST /v1/users/{id}/sessions/revoke`, `POST /v1/auth/password` y el 422 `invalid_key_expiry` de `POST /v1/keys`; la CI ejecuta todo `scripts/tests`; los `curl` de `nginx_portal_probe.py` llevan `--max-time`; los diferidos sin tarea quedan resueltos o asignados en `review.md`
+- [x] `test_migrations_additive.py` y `test_contract_additive.py` pasan; mismas herramientas MCP
+- [x] CA-01 a CA-15 y CA-38 (a) tienen evidencia en `Notas` de su tarea
+- [x] Mismas entradas en los dos idiomas; no cambia la versión ni se publica nada
+- [x] Ampliación (T-32): el OpenAPI declara con el esquema `Error` las respuestas de error de `PATCH /v1/users/{id}`, `PUT /v1/users/{id}/grants`, `POST /v1/users/{id}/sessions/revoke`, `POST /v1/auth/password` y el 422 `invalid_key_expiry` de `POST /v1/keys`; la CI ejecuta todo `scripts/tests`; los `curl` de `nginx_portal_probe.py` llevan `--max-time`; los diferidos sin tarea quedan resueltos o asignados en `review.md`
 
 **Subtareas**
-- [ ] Comprobaciones, de una en una
-- [ ] CHANGELOG y «Coordinación»
+- [x] Comprobaciones, de una en una
+- [x] CHANGELOG y «Coordinación»
+
+**Notas**: `3ae97e8`, `40bb41f`, `e168e5a` y `dc0dcae`. Evidencia en Notas (incluye archivo) CA-01→T-09, CA-02→T-10, CA-03→T-13, CA-04→T-14, CA-05→T-15, CA-06→T-19, CA-07→T-20, CA-08→T-21, CA-09→T-01/T-07/T-08, CA-10→T-06/T-11, CA-11→T-22/T-31, CA-12→T-26, CA-13→T-26/T-28/T-31, CA-14→T-27/T-28, CA-15→T-26/T-27/T-28, CA-38(a)→T-02/T-03.
+- Contrato aditivo: 21 OK, exit 0. El 422 generado por FastAPI se corrige al sobre real `Error`.
+- Exportación: exit 0, ambos JSON MCP sin diferencias.
+- Imagen MCP y suite sin red: exit 0, 141 OK.
+- Cliente: exit 0, 105, `fail 0`.
+- Scripts en Windows: exit 0, 235, 1 omitida (POSIX); Linux aislado sin red: exit 0, 235 sin omitidas.
+- Servidor aislado, exit 0, `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1903}`. Mínimo 1902 → 1903 en cuatro sitios.
+- Migraciones OK en la suite; diff de `schema.sql` idéntico a `main...2a54e87` (+28).
+- `ledger-lint`: 0 incoherencias, exit 0. `scope-check --base main`: exit 0.
+- Estadísticas Git iguales con y sin `--ignore-cr-at-eol` en cada commit.
+- Reloj UTC 21:30:33–22:17:11. `usage-meter`: `{"artefacto":"access-control/T-33","inicio":"2026-12-07T21:34:42Z","fin":"2026-12-07T22:17:11Z","fuente":"estimado","tokens_reales":null,"eur":null,"horas_ia":null,"duracion":null,"duracion_reloj":"42m","ratio_usado":300000,"ratio_origen":"default no calibrado (300000)","nota":"estima tokens/horas a juicio y márcalo como estimado","tokens_procedencia":"sin_medida","tokens_cobertura":"sin_medida","transcripts_leidos":null,"transcripts_subagente":null,"transcripts_con_error":null,"coste_procedencia":"sin_coste","coste_cobertura":"sin_coste","coste_sin_precio":[],"tarifa_verificada_el":null,"avisos":["CALIBRATION: fila marcada (estimado); fuera de la mediana","CALIBRATION: fila marcada (estimado); fuera de la mediana","CALIBRATION: fila marcada (estimado); fuera de la mediana","ventana sin respuestas del modelo (¿start y close seguidos?)"]}`.
 
 ### T-34 — Pull request del hito A (solo con OK del usuario)
 
