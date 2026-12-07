@@ -1343,7 +1343,7 @@ class Deployment:
     def rollback(self):
         """`--rollback` (T-63, CA-24, O-06): reset the admin password at the legacy cost before restoring the previous images. No backup, migration, bootstrap or backfill.
 
-        It relies on the migrations being additive (the code of the previous release works on the migrated database: docs/operations.md). Without recorded tags (or if one is gone) it ends with
+        See docs/operations.md for the rollback requirements. Without recorded tags (or if one is gone) it ends with
         `no_previous_images` before any service, image or volume is touched. The images are put back in `:latest` and only the services of the four tagged images are recreated, with
         `--no-deps --no-build`; the content manifest is read before and after and must be equal; the runtime check (and the round trip with `--roundtrip`) closes it.
         """
@@ -1383,24 +1383,39 @@ class Deployment:
         pinned_operator = None
         if not live_operator or live_operator == target.get('operator'):
             pinned_operator = self.rollback_operator_image(recorded, previous, target.get('operator'))
+        newer_operator = pinned_operator or (live_operator if live_operator != target.get('operator') else None)
+        skip_reset = not newer_operator and not differing
+        manifest_image = pinned_operator
         if not (pinned_operator or live_operator):
-            raise DeploymentError('rollback_password_reset_failed: the operator image is unavailable; no service was changed')
-        before = self.long_operator('content-manifest', image=pinned_operator)
-        try:
-            # Compose mounts the same bootstrap_password file read by verify_runtime.
-            reset = self.operator('set-password', '--username', 'admin', '--password-file', '/run/secrets/memory_bootstrap',
-                                  '--legacy-cost', name=self.container_name('rollback-password'), image=pinned_operator)
-            incompatible = reset.get('incompatible_users') if isinstance(reset, dict) and reset.get('status') == 'password_set' else None
-            if not isinstance(incompatible, list) or not all(isinstance(name, str) for name in incompatible):
-                raise DeploymentError('Unexpected password reset result')
-        except DeploymentError:
-            raise DeploymentError('rollback_password_reset_failed: could not reset admin from bootstrap_password using the newer operator; no service was changed') from None
+            if not skip_reset or not target.get('operator'):
+                raise DeploymentError('rollback_password_reset_failed: the operator image is unavailable; no service was changed')
+            manifest_image = target['operator']
+        before = self.long_operator('content-manifest', image=manifest_image)
+        incompatible = []
+        warning = None
+        if skip_reset:
+            warning = 'Admin password reset skipped: no newer operator is available and the services already run the destination images.'
+        else:
+            try:
+                # Compose mounts the same bootstrap_password file read by verify_runtime.
+                reset = self.operator('set-password', '--username', 'admin', '--password-file', '/run/secrets/memory_bootstrap',
+                                      '--legacy-cost', name=self.container_name('rollback-password'), image=pinned_operator)
+                incompatible = reset.get('incompatible_users') if isinstance(reset, dict) and reset.get('status') == 'password_set' else None
+                if not isinstance(incompatible, list) or not all(isinstance(name, str) for name in incompatible):
+                    raise DeploymentError('Unexpected password reset result')
+            except DeploymentError:
+                raise DeploymentError('rollback_password_reset_failed: could not reset admin from bootstrap_password using the newer operator; no service was changed') from None
         self.report['rollback'] = {'from': running, 'to': dict(previous), 'migrated': False, 'retagged': list(stale), 'recreated': differing,
-                                   'operator_image': pinned_operator or live_operator, 'admin_password_reset': True, 'incompatible_users': incompatible}
+                                   'operator_image': pinned_operator or live_operator, 'admin_password_reset': not skip_reset, 'incompatible_users': incompatible}
+        if warning:
+            self.report['rollback']['warning'] = warning
         self.report['status'] = 'in_progress'
         self.save_report()  # Preserve the newer operator id even if interrupted after retagging.
-        usernames = ', '.join(printable(name, limit=1024) for name in incompatible)
-        print('Users whose password hashes need a reset on Kairos 0.4.1: ' + (usernames or 'none'), flush=True)
+        if warning:
+            print(warning, flush=True)
+        else:
+            usernames = ', '.join(printable(name, limit=1024) for name in incompatible)
+            print('Users whose password hashes need a reset on Kairos 0.4.1: ' + (usernames or 'none'), flush=True)
         for name in stale:
             self.run(['docker', 'tag', previous[name], self.image(name)])
         if differing:  # only the containers that are not at the target: one that already is stays as it is (fix3)

@@ -195,6 +195,18 @@ class LegacyPasswordTests(unittest.TestCase):
         self.assertEqual(json.loads(output)['keys_revoked'], 0)
         self.assertFalse(any('memory.api_keys' in query.args[0] for query in queries))
 
+    def test_legacy_compatibility_requires_the_verifiers_digest_size(self):
+        encoded = passwords.hash_password(self.PASSWORD, legacy_cost=True)
+        truncated = json.dumps(dict(json.loads(encoded), hash='ab' * 63))
+        self.assertTrue(passwords.legacy_hash_compatible(encoded))
+        self.assertFalse(main_verify_password(self.PASSWORD, truncated))
+        self.assertFalse(passwords.legacy_hash_compatible(truncated))
+
+    def test_legacy_compatibility_checks_scrypts_n_limit_for_small_r(self):
+        encoded = json.dumps({'v': 1, 'n': 2 ** 16, 'r': 1, 'p': 1, 'salt': '00' * 16, 'hash': 'ab' * 64})
+        self.assertFalse(main_verify_password(self.PASSWORD, encoded))
+        self.assertFalse(passwords.legacy_hash_compatible(encoded))
+
     def test_legacy_reset_reports_only_names_of_accounts_with_incompatible_hashes(self):
         legacy = {'v': 1, 'n': 16384, 'r': 8, 'p': 1, 'salt': '00' * 16, 'hash': 'ab' * 64}
         stronger = dict(legacy, n=2 ** 17)

@@ -91,10 +91,72 @@ class RollbackCredentialTests(unittest.TestCase):
         obj.rollback()
         self.assertEqual(obj.operator.call_args.kwargs['image'], current_operator)
 
-    def test_a_current_operator_that_already_matches_the_destination_can_reset_admin(self):
+    def test_the_destination_operator_does_not_reset_admin_after_a_build_failure(self):
         obj = self.instance
         previous = obj.report['images']['previous']
         obj.image.side_effect = lambda name: previous['operator'] if name == 'operator' else 'live:' + name
+        obj.served_images.return_value = {service: previous[name] for name, service in deploy.ROLLBACK_SERVICES.items()}
+        obj.operator.side_effect = deploy.DeploymentError('invalid choice: set-password')
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            obj.rollback()
+        obj.operator.assert_not_called()
+        self.assertFalse(obj.report['rollback']['admin_password_reset'])
+        self.assertIn('newer operator', obj.report['rollback']['warning'])
+        self.assertIn(obj.report['rollback']['warning'], output.getvalue())
+        obj.run.assert_any_call(['docker', 'tag', previous['api'], 'live:api'])
+        self.assertFalse(any('up' in call.args[0] for call in obj.run.call_args_list))
+
+    def test_save_pins_the_operator_before_the_first_tag_even_if_interrupted(self):
+        obj = self.instance
+        previous = obj.report['images']['previous']
+        saved = []
+        obj.save_report.side_effect = lambda: saved.append(json.loads(json.dumps(obj.report)))
+
+        def interrupted(command, **kwargs):
+            if command[:2] == ['docker', 'tag']:
+                raise KeyboardInterrupt
+
+        obj.run.side_effect = interrupted
+        with self.assertRaises(KeyboardInterrupt):
+            obj.rollback()
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]['status'], 'in_progress')
+        self.assertEqual(saved[0]['rollback']['operator_image'], 'live:operator')
+        self.assertEqual(saved[0]['rollback']['to'], previous)
+
+    def test_reset_result_must_report_only_a_list_of_usernames(self):
+        obj = self.instance
+        for reset in ({'status': 'password_set', 'incompatible_users': 'anna'},
+                      {'status': 'password_set', 'incompatible_users': [123]},
+                      {'status': 'unexpected', 'incompatible_users': []}):
+            with self.subTest(reset=reset), self.assertRaisesRegex(deploy.DeploymentError, 'rollback_password_reset_failed'):
+                obj.operator.return_value = reset
+                obj.rollback()
+        self.assertFalse(any(call.args[0][:2] == ['docker', 'tag'] for call in obj.run.call_args_list))
+
+    def test_retry_ignores_a_saved_destination_id_and_finds_the_recorded_newer_operator(self):
+        self.check_retry_candidate(saved_destination=True)
+
+    def test_retry_uses_the_recorded_newer_operator_when_no_prior_rollback_saved_it(self):
+        self.check_retry_candidate(saved_destination=False)
+
+    def check_retry_candidate(self, *, saved_destination):
+        obj = self.instance
+        previous = obj.report['images']['previous']
+        newer, destination = 'sha256:' + 'a' * 64, 'sha256:' + 'b' * 64
+        previous['operator'] = destination
+        obj.report['images']['current'] = {'operator': newer}
+        if saved_destination:
+            obj.load_status.return_value = {'rollback': {'to': previous, 'operator_image': destination}}
+        obj.image.side_effect = lambda name: destination if name == 'operator' else 'live:' + name
         obj.rollback()
-        self.assertIsNone(obj.operator.call_args.kwargs['image'])
-        self.assertTrue(obj.report['rollback']['admin_password_reset'])
+        self.assertEqual(obj.operator.call_args.kwargs['image'], newer)
+
+    def test_no_operator_image_aborts_before_reset_or_manifest_if_services_differ(self):
+        obj = self.instance
+        obj.probe.side_effect = lambda command: None if command[-1] == 'live:operator' else command[-1]
+        with self.assertRaisesRegex(deploy.DeploymentError, 'rollback_password_reset_failed.*image is unavailable'):
+            obj.rollback()
+        obj.operator.assert_not_called()
+        obj.long_operator.assert_not_called()
+        obj.run.assert_called_once_with(['docker', 'version', '--format', '{{.Server.Version}}'])

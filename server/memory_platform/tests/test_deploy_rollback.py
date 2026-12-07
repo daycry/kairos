@@ -489,6 +489,26 @@ class GoodReleaseTests(unittest.TestCase):
             with harness.again().patches(), self.assertRaises(deploy.AlreadyAtPrevious):
                 harness.instance.rollback()
 
+    def test_an_early_build_failure_with_only_the_destination_operator_can_retag(self):
+        table, status = after_two_deployments()
+        destination = sid('old-operator')
+        table[f'{repo("operator")}:latest'] = destination
+        status['images']['current']['operator'] = destination
+        served = {service: sid('old-' + name) for name, service in SERVICE_OF.items()}
+        with Harness(table, status, served=served) as harness:
+            def old_cli(command, **kwargs):
+                if 'set-password' in command:
+                    raise deploy.DeploymentError('invalid choice: set-password')
+                return harness.docker(command, **kwargs)
+
+            with harness.patches(), patch.object(harness.instance, 'run', side_effect=old_cli), contextlib.redirect_stdout(io.StringIO()) as output:
+                harness.instance.rollback()
+            self.assertEqual(harness.docker.images[f'{repo("api")}:latest'], sid('old-api'))
+            self.assertEqual(harness.docker.served, served)
+            rollback = harness.status()['rollback']
+            self.assertFalse(rollback['admin_password_reset'])
+            self.assertIn(rollback['warning'], output.getvalue())
+
     def test_fix3_a_stray_latest_of_the_operator_image_alone_is_put_back_and_nothing_is_recreated(self):
         with Harness(in_use('v1')) as harness:
             harness.apply()
