@@ -242,31 +242,27 @@ class AccessRehearsal(ops.OperationsRehearsal):
     def stop_deployment_group(process, windows):
         try:
             if windows:
+                # Console processes on Windows have no graceful stop (`taskkill /T` without `/F` cannot end them):
+                # terminate the tree at once; the containers they leave are removed by the cleanup by exact label.
                 with suppress(OSError, subprocess.TimeoutExpired):
-                    subprocess.run(['taskkill', '/PID', str(process.pid), '/T'], capture_output=True, timeout=15)
-            else:
-                with suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGTERM)
+                    subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True, timeout=15)
+                return
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGTERM)
             deadline = time.monotonic() + DEPLOYMENT_STOP_GRACE
             try:
                 process.communicate(timeout=DEPLOYMENT_STOP_GRACE)
-                if not windows:
-                    # An orphan can close both pipes before exiting. Give it the rest of the grace period.
-                    while time.monotonic() < deadline:
-                        try:
-                            os.killpg(process.pid, 0)
-                        except ProcessLookupError:
-                            return
-                        time.sleep(min(0.1, max(0, deadline - time.monotonic())))
-                else:
-                    return
+                # An orphan can close both pipes before exiting. Give it the rest of the grace period.
+                while time.monotonic() < deadline:
+                    try:
+                        os.killpg(process.pid, 0)
+                    except ProcessLookupError:
+                        return
+                    time.sleep(min(0.1, max(0, deadline - time.monotonic())))
             except subprocess.TimeoutExpired:
                 pass
-            if windows:
-                subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True, timeout=15)
-            else:
-                with suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
         finally:
             if process.poll() is None:
                 process.kill()

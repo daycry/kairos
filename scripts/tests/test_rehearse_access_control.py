@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import runpy
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -337,6 +338,7 @@ class AccessRehearsalTests(unittest.TestCase):
             if command[:2] == ['docker', 'ps']:
                 return 0, '\n'.join(sorted(owned if label in command else owned | {foreign})), ''
             if command[:2] == ['docker', 'rm']:
+                self.assertEqual(command[2:-1], ['--force', '--volumes'])
                 name = command[-1]
                 owned.remove(name)
                 removed.append(name)
@@ -414,6 +416,81 @@ class AccessRehearsalTests(unittest.TestCase):
                 signal.signal(signal.SIGTERM, previous)
                 if rehearsal.work is not None:
                     rehearsal.work.rmdir()
+
+    def assert_stubborn_grandchild_is_stopped(self, *, close_pipes=False):
+        windows = os.name == 'nt'
+        group = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {'start_new_session': True}
+        child_code = r'''
+import os, signal, socket, sys, time
+from pathlib import Path
+signal.signal(signal.SIGTERM, lambda *_: Path(sys.argv[2]).touch())
+if sys.argv[3] == 'closed':
+    with open(os.devnull, 'wb') as sink:
+        os.dup2(sink.fileno(), 1)
+        os.dup2(sink.fileno(), 2)
+with socket.create_connection(('127.0.0.1', int(sys.argv[1]))) as conn:
+    conn.sendall(str(os.getpid()).encode() + b'\n')
+    time.sleep(120)
+'''
+        with TemporaryDirectory() as folder, socket.socket() as listener:
+            marker = Path(folder) / 'term'
+            listener.bind(('127.0.0.1', 0))
+            listener.listen(1)
+            listener.settimeout(8)
+            command = [sys.executable, '-c', 'import subprocess,sys; subprocess.run(sys.argv[1:], check=True)',
+                       sys.executable, '-c', child_code, str(listener.getsockname()[1]), str(marker),
+                       'closed' if close_pipes else 'open']
+            with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group) as deployment:
+                # The socket stays open as long as the grandchild lives, independently of stdout and stderr.
+                child = None
+                stopped = False
+                try:
+                    connection, _ = listener.accept()
+                    with connection, connection.makefile('rb') as pid_file:
+                        connection.settimeout(2)
+                        child = int(pid_file.readline())
+                        stop = self.access.AccessRehearsal.stop_deployment_group
+                        grace = 0.35
+                        with patch.dict(stop.__globals__, {'DEPLOYMENT_STOP_GRACE': grace}), \
+                                patch.object(deployment, 'communicate', wraps=deployment.communicate) as communicate, \
+                                patch.object(subprocess, 'run', wraps=subprocess.run) as run:
+                            start = time.monotonic()
+                            stop(deployment, windows)
+                            elapsed = time.monotonic() - start
+                        self.assertLess(elapsed, 4)
+                        self.assertIsNotNone(deployment.poll())
+                        if windows:
+                            run.assert_called_once_with(['taskkill', '/PID', str(deployment.pid), '/T', '/F'],
+                                                       capture_output=True, timeout=15)
+                            communicate.assert_not_called()
+                        else:
+                            self.assertTrue(marker.exists(), 'the grandchild must receive SIGTERM first')
+                            self.assertGreaterEqual(elapsed, grace - 0.02)
+                        try:
+                            self.assertEqual(connection.recv(1), b'', 'the grandchild must be gone')
+                        except ConnectionResetError:
+                            pass  # Windows can reset the socket when terminating the process.
+                        except TimeoutError:
+                            self.fail('the grandchild is still alive after cleanup')
+                        stopped = True
+                finally:
+                    if not stopped:
+                        if windows:
+                            pid = deployment.pid if deployment.poll() is None else child
+                            if pid is not None:
+                                subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], capture_output=True, timeout=15)
+                        else:
+                            try:
+                                os.killpg(deployment.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+
+    def test_a_real_grandchild_with_open_pipes_cannot_outlive_a_deployment_stop(self):
+        self.assert_stubborn_grandchild_is_stopped()
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX process-group grace after inherited pipes close')
+    def test_a_real_posix_orphan_with_closed_pipes_gets_the_grace_then_is_killed(self):
+        self.assert_stubborn_grandchild_is_stopped(close_pipes=True)
 
     def test_deployment_subprocess_stops_its_group_on_deadline_and_interrupt(self):
         args = SimpleNamespace(project_name=PROJECT, stage='a', embed_stub=True)
