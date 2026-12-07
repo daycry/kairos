@@ -1000,6 +1000,9 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 **Notas**: fix2 (revisión de la fase 5, intento 2): Suite sobre `3bd8b58`, exit 1. `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 1, "llm_chat_calls": 0, "passed": false, "skipped": 0, "tests": 1852}`. Fallo del guard de transacciones corregido en `c185c78` (8 dirigidas OK, mutante sin excepción rojo). Mínimo vigente 1839; `test_ci_workflow.py` 48 OK con ese mínimo. TDD n/a: cierre. Orquestador, suite repetida sobre `6045c4a` (`kairos-test:i4p5-fix2`, exit 0): `MEMORY_TEST_RESULT {"errors": 0, "failures": 0, "passed": true, "skipped": 0, "tests": 1852}`; mínimo 1839 → 1852 en los cuatro sitios (13 = T-26 +10, T-27 +3); `python -m unittest discover -s scripts/tests -p test_ci_workflow.py` con 1852 → `Ran 48 tests in 199.648s OK`.
 
 
+**Notas**: fix3 (revisión de la fase 5, intento 3): Suite única sobre `9239cf7` (`kairos-test:i4p5-fix3`, exit 0). `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1869}`. Mínimo 1852 → 1869 en los cuatro sitios. `python -m unittest discover -s scripts/tests -p test_ci_workflow.py` dio 48 OK en 155.188 s. TDD n/a: cierre.
+
+
 ### T-30 — Revisión adversarial de la fase (dos lentes)
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 1,0 × la implementación. Superficie: suplantación de IP por cabecera, bloqueo de terceros, enumeración de usuarios por tiempo o por respuesta y el orden bloqueo → semáforo → scrypt.
