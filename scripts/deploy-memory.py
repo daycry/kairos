@@ -1322,7 +1322,7 @@ class Deployment:
         return problems
 
     def rollback(self):
-        """`--rollback` (T-63, CA-24, O-06): the services go back to the images tagged by the previous deployment, WITHOUT migrating: no backup, no `migrate`, no bootstrap, no backfill, no data touched.
+        """`--rollback` (T-63, CA-24, O-06): restore the previous images and reset the admin password with their hash implementation. No backup, migration, bootstrap or backfill.
 
         It relies on the migrations being additive (the code of the previous release works on the migrated database: docs/operations.md). Without recorded tags (or if one is gone) it ends with
         `no_previous_images` before any service, image or volume is touched. The images are put back in `:latest` and only the services of the four tagged images are recreated, with
@@ -1359,11 +1359,26 @@ class Deployment:
         if not stale and not differing:  # complete: the containers AND `:latest` are the previous images; a rollback would only report one that did not happen (fix1, fix2, fix3)
             raise AlreadyAtPrevious('the containers and :latest of every image already are the images of the previous deployment (' + ', '.join(previous.values()) + '): there is nothing to go back to; no service was changed. '
                                     ':latest is that deployment\'s, so if a service is stopped, starting it again (docker compose ... up -d --no-build) runs those images; the next --apply builds again')
+        unavailable = ('rollback_password_reset_unavailable: the previous operator image must support '
+                       'admin set-password --username --password-file; no service was changed')
+        if 'operator' not in previous:
+            raise DeploymentError(unavailable + ' (no previous operator image is recorded)')
+        try:
+            help_text = self.run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'python',
+                                  previous['operator'], '-m', 'memory_platform.admin', 'set-password', '--help'])
+        except DeploymentError:
+            raise DeploymentError(unavailable) from None
+        if not all(flag in help_text for flag in ('--username', '--password-file')):
+            raise DeploymentError(unavailable)
         running = {name: served.get(ROLLBACK_SERVICES[name]) if name in ROLLBACK_SERVICES else latest[name] for name in previous}
         before = self.long_operator('content-manifest')
         self.report['rollback'] = {'from': running, 'to': dict(previous), 'migrated': False, 'retagged': list(stale), 'recreated': [service for service in differing]}
         for name in stale:
             self.run(['docker', 'tag', previous[name], self.image(name)])
+        # Compose mounts the same bootstrap_password file read by verify_runtime.
+        self.operator('set-password', '--username', 'admin', '--password-file', '/run/secrets/memory_bootstrap',
+                      name=self.container_name('rollback-password'))
+        self.report['rollback']['admin_password_reset'] = True
         if differing:  # only the containers that are not at the target: one that already is stays as it is (fix3)
             self.run(self.compose + ['up', '-d', '--no-deps', '--no-build', '--wait', '--wait-timeout', '90', *differing])
         self.refresh_operator_services()  # the operator image was retagged: what runs it (probe, copy cycle) goes back with it

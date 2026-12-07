@@ -59,6 +59,9 @@ class Docker:
 
     def __call__(self, command, **kwargs):
         self.commands.append(list(command))
+        if command[:2] == ['docker', 'run'] and command[-2:] == ['set-password', '--help']:
+            assert self.resolve(command[command.index('-m') - 1]), command
+            return 'usage: admin set-password --username USERNAME --password-file PASSWORD_FILE'
         if command[:2] == ['docker', 'ps'] and any('config_files' in part for part in command):  # the Compose files a running operator service was created with
             assert 'label=com.docker.compose.project=' + PROJECT in command and 'label=com.docker.compose.oneoff=False' in command, command  # only the question of this project is answered
             answer = self.config_files.get(next(part.rsplit('=', 1)[1] for part in command if part.startswith('label=com.docker.compose.service=')), self.default_files)
@@ -693,7 +696,9 @@ class RollbackTests(unittest.TestCase):
             commands = harness.rollback()
             text = [' '.join(c) for c in commands]
             for forbidden in ('migrate', 'bootstrap', 'backfill', ' backup', 'verify-backup', ' down', ' rm ', '--volumes', ' stop', 'prune', ' build', 'volume', 'network create'):
-                self.assertFalse([t for t in text if forbidden in t and 'content-manifest' not in t and 'config' not in t and 'image inspect' not in t and not t.endswith('ps --status running --services')], forbidden)  # the listing of the opt-in services names the profile `backup`
+                self.assertFalse([t for t in text if forbidden in t and 'content-manifest' not in t and 'config' not in t and 'image inspect' not in t
+                                  and 'set-password --username admin --password-file /run/secrets/memory_bootstrap' not in t
+                                  and not t.endswith('ps --status running --services')], forbidden)
             self.assertFalse([t for t in text if 'memory-migrate' in t or 'memory-bootstrap' in t or 'memory-postgres' in t])
             tags = [c for c in commands if c[:2] == ['docker', 'tag']]
             self.assertEqual({c[2]: c[3] for c in tags}, {f'{repo(name)}:0.4.0-20261103T100000Z': f'{repo(name)}:latest' for name in NAMES})
@@ -1450,13 +1455,14 @@ class Fix5Tests(unittest.TestCase):
                 self.assertFalse([c for c in harness.docker.commands if 'up' in c or c[:2] == ['docker', 'tag']], 'nothing was touched')
                 self.assertEqual((harness.private / 'deployment-status.json').read_text(encoding='utf-8'), before)
 
-    def test_gap1_only_the_images_that_are_in_the_destination_are_promoted_to_good(self):
+    def test_rollback_requires_a_recorded_destination_operator_for_password_recovery(self):
         table, status = after_two_deployments()
-        status['images']['previous'].pop('operator')  # the operator image is not a service: it is not part of the destination
+        status['images']['previous'].pop('operator')
         with Harness(table, status) as harness:
             code, err = cli(harness, rollback=True)
-            self.assertEqual(code, 0, err)
-            self.assertEqual(harness.status()['images']['good']['ids'], {name: sid(f'old-{name}') for name in SERVICE_OF})
+            self.assertNotEqual(code, 0)
+            self.assertIn('rollback_password_reset_unavailable', err)
+            self.assertFalse([c for c in harness.docker.commands if 'up' in c or c[:2] == ['docker', 'tag']])
 
     @unittest.skipUnless(hasattr(signal, 'raise_signal') and hasattr(signal, 'SIGTERM'), 'needs signals')
     def test_gap2_a_signal_between_the_end_of_settle_or_apply_and_the_disarm_still_releases_the_lock(self):
