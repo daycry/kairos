@@ -423,6 +423,56 @@ class GrantsTests(UsersFixture):
     def audit(self):
         return [json.loads(r[0]) for r in self.observer.execute("SELECT resource_id FROM memory.audit_events WHERE action='grants.replaced' ORDER BY id").fetchall()]
 
+    def test_own_key_inventory_and_revocation_survive_removing_all_grants(self):
+        session, headers = self.session()
+        actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.50')['actor']
+        self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'p2','admin')", (self.bea,))
+        keys = [self.store.create_key(actor, {'name': name, 'project_ids': ['p2'], 'scopes': ['read']})
+                for name in ('already-revoked', 'still-live')]
+        self.assertEqual(session.delete('/v1/keys/' + keys[0]['id'], headers=headers).status_code, 200)
+        root, root_headers = self.root()
+        for grants in ([{'project_id': 'p1', 'permissions': ['admin']}], []):
+            self.assertEqual(self.put(root, root_headers, self.bea, grants).status_code, 200)
+            listed = session.get('/v1/keys')
+            self.assertEqual(listed.status_code, 200, listed.text)
+            self.assertEqual({row['id']: row['project_ids'] for row in listed.json()['items']},
+                             {key['id']: ['p2'] for key in keys})
+        self.assertEqual(session.delete('/v1/keys/' + keys[1]['id'], headers=headers).status_code, 200)
+
+    def test_a_key_loses_admin_on_a_project_the_owner_can_still_read(self):
+        actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.50')['actor']
+        key = self.store.create_key(actor, {'name': 'old', 'project_ids': ['p1'], 'scopes': ['admin', 'read']})
+        headers = {'Authorization': 'Bearer ' + key['token']}
+        payload = {'capture_mode': 'summary', 'temporal_projection': False}
+        client = self.client()
+        self.assertEqual(client.put('/v1/projects/p1/policy', json=payload, headers=headers).status_code, 200)
+        root, root_headers = self.root()
+        self.assertEqual(self.put(root, root_headers, self.bea, [{'project_id': 'p1', 'permissions': ['read']}]).status_code, 200)
+        self.assertEqual(client.get('/v1/projects/p1/policy', headers=headers).status_code, 200)
+        self.assertEqual(client.put('/v1/projects/p1/policy', json=payload, headers=headers).status_code, 403)
+
+    def test_a_key_inventory_of_projects_tracks_removed_grants_on_rest_and_mcp(self):
+        from memory_platform.tests.chain_harness import BASE, ChainClient
+
+        self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'p2','admin')", (self.bea,))
+        actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.50')['actor']
+        key = self.store.create_key(actor, {'name': 'both', 'project_ids': ['p1', 'p2'], 'scopes': ['read']})
+        headers = {'Authorization': 'Bearer ' + key['token'], 'Accept': 'application/json, text/event-stream'}
+        app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN, BASE), mount_mcp=True), store=self.store, auth=self.auth)
+        call = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'projects', 'arguments': {}}}
+        root, root_headers = self.root()
+        with ChainClient(app, base_url=BASE) as chain:
+            for expected in ({'p1', 'p2'}, {'p1'}):
+                if expected == {'p1'}:
+                    self.assertEqual(self.put(root, root_headers, self.bea, [{'project_id': 'p1', 'permissions': ['read']}]).status_code, 200)
+                rest = chain.get('/v1/projects', headers=headers)
+                mcp = chain.server_mcp.post('/mcp/', headers=headers, json=call)
+                with self.subTest(route='rest', expected=expected):
+                    self.assertEqual({p['id'] for p in rest.json()['projects']}, expected)
+                with self.subTest(route='mcp', expected=expected):
+                    value = json.loads(mcp.json()['result']['content'][0]['text'])
+                    self.assertEqual({p['id'] for p in value['projects']}, expected)
+
     def test_the_oracle_the_session_and_the_key_lose_the_project_taken_away_on_their_next_request(self):
         session, _ = self.session()
         actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.50')['actor']

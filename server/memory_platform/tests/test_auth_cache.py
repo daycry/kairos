@@ -125,6 +125,10 @@ class CountingTests(Fixture):
 
 
 class RevocationTests(Fixture):
+    def test_unknown_credential_type_cannot_act_as_a_known_actor(self):
+        with self.assertRaises(Unauthorized):
+            self.store.list_projects(dict(self.admin, credential_type='unknown'))
+
     def test_a_key_revoked_between_two_requests_on_the_same_connection_is_refused_by_the_second(self):
         store = self.pooled(1)
         created, actor = self.key()

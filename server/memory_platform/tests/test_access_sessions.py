@@ -177,6 +177,14 @@ class SessionsRaceTests(UsersFixture):
             self.auth.authenticate_session(login['session_token'])
         self.assertEqual([item['current'] for item in self.store.list_own_sessions(current)], [True], 'the current one stays')
 
+    def test_password_reset_closes_a_session_inserted_by_a_login_in_progress(self):
+        waited, login, reset = self.hold_login('bea', pw.PASSWORD,
+                                              lambda: self.store.set_password('bea', 'new-test-password'))
+        self.assertTrue(waited)
+        self.assertIsInstance(reset, dict)
+        with self.assertRaises(Unauthorized):
+            self.auth.authenticate_session(login['session_token'])
+
     def test_a_login_in_progress_while_the_administrator_closes_them_gets_closed_too(self):
         root = self.auth.login('root-user', 'root-password-123', '198.51.100.22')['actor']
         waited, login, closed = self.hold_login('bea', pw.PASSWORD, lambda: self.store.revoke_user_sessions(root, self.bea))

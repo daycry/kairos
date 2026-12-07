@@ -12,7 +12,7 @@ import secrets
 from contextlib import nullcontext
 
 from . import limits, passwords
-from .auth import KEY_EXPIRY_MAX, cleanup_attempt, lock_attempts, token_hash
+from .auth import cleanup_attempt, lock_attempts, token_hash
 from .auth_scope import invalidate_auth
 from .errors import Conflict, Forbidden, MemoryError, NotFound
 from .store_common import as_dict, canonical, new_id
@@ -270,9 +270,8 @@ class AccessMixin:
     def rotate_key(self, actor, key_id, grace_seconds=None):
         """`POST /v1/keys/{id}/rotate` (CA-07): a new key with the name, projects and permissions of the old one and the SAME owner (`actor_id`: the rotation replaces the key of
         a machine, whichever of the two that may do it asks for it), shown once in this answer. The old key stops at the end of the grace (`grace_seconds`, ROTATION_GRACE by default,
-        0 = at once; never later than its own expiry) and keeps the id of its successor in `replaced_by`. The new key expires after the same number of SECONDS the old one was given
-        (from now, whatever the time zone of the session; at most KEY_EXPIRY_MAX), or never if the old one never did (P-03): a rotation neither widens nor shortens what the key was
-        made for.
+        0 = at once; never later than its own expiry) and keeps the id of its successor in `replaced_by`. The successor is bounded by the original expiry and by the expiry of a
+        bearer performing the rotation, if either has one.
 
         Who may (decision of the user, 2026-11-27; fix1 of the review of phase 4, gap 1): the OWNER of the key or the global administrator (a session or the bootstrap, never a key:
         `_global_admin`), with a credential that may issue the key (`_delegate`: admin and each scope on each project of the key). Anyone else gets the 404 of an unknown key
@@ -312,14 +311,15 @@ class AccessMixin:
             if key['replaced_by']:
                 raise Conflict('This key was already rotated')
             token, kid = 'mp_'+secrets.token_urlsafe(48), new_id()
-            # The lifetime in seconds (gap 7: `expires_at-created_at` is an interval of days, which a session with summer time adds as calendar days, an hour more or less), and
-            # never past KEY_EXPIRY_MAX (gap 5: a key that expires on the last day a key may have is rotated, not a 503)
+            _, issuer = self._active(c, actor)
+            # LEAST ignores NULL in PostgreSQL: either finite expiry bounds the successor.
             new = c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at) SELECT %s,actor_id,name,%s,%s,project_ids,scopes,"
-                            "CASE WHEN expires_at IS NULL THEN NULL ELSE LEAST(clock_timestamp()+(extract(epoch FROM expires_at-created_at)*interval '1 second'),%s::timestamptz) END "
+                            "LEAST(expires_at,%s::timestamptz) "
                             "FROM memory.api_keys WHERE id=%s RETURNING expires_at",
-                            (kid, token_hash(token), token[:10], KEY_EXPIRY_MAX, key_id)).fetchone()
+                            (kid, token_hash(token), token[:10], issuer['expires_at'] if issuer else None, key_id)).fetchone()
             old = c.execute("UPDATE memory.api_keys SET replaced_by=%s, expires_at=LEAST(COALESCE(expires_at,'infinity'::timestamptz),clock_timestamp()+(%s * interval '1 second')) WHERE id=%s RETURNING expires_at",
                             (kid, grace, key_id)).fetchone()
             self._access_changed(c, actor, 'key.rotated', resource_id=canonical({'key': key_id, 'replaced_by': kid}))
+            self._audit_issuance_credential(c, actor, 'key.rotated', kid)
         return {'id': kid, 'name': key['name'], 'token': token, 'project_ids': key['project_ids'], 'scopes': key['scopes'],
                 'expires_at': new['expires_at'].isoformat() if new['expires_at'] else None, 'previous_id': key_id, 'previous_expires_at': old['expires_at'].isoformat()}

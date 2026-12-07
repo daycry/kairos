@@ -49,6 +49,32 @@ class KeysFixture(UsersFixture):
 
 
 class ExpiryTests(KeysFixture):
+    def test_a_dated_key_can_only_issue_keys_within_its_own_expiry(self):
+        client, headers = self.admin_session()
+        payload = {'name': 'issuer', 'project_ids': ['p1'], 'scopes': ['read', 'admin']}
+        issuer = client.post('/v1/keys', json={**payload, 'expires_at': '2998-01-01T00:00:00Z'}, headers=headers).json()
+        bearer = self.bearer(issuer['token'])
+        for requested in ({}, {'expires_at': '2999-01-01T00:00:00Z'}):
+            with self.subTest(requested=requested):
+                result = client.post('/v1/keys', json={**payload, **requested}, headers=bearer)
+                self.assertEqual((result.status_code, result.json().get('error', {}).get('code')), (422, 'invalid_key_expiry'))
+        result = client.post('/v1/keys', json={**payload, 'expires_at': issuer['expires_at']}, headers=bearer)
+        self.assertEqual(result.status_code, 200, result.text)
+
+    def test_audit_correlates_issued_users_and_keys_to_the_session_or_key_id(self):
+        login = self.auth.login('bea', pw.PASSWORD, '198.51.100.55')
+        session = login['actor']
+        spec = {'project_ids': ['p1'], 'scopes': ['admin', 'read']}
+        issuer = self.store.create_key(session, {'name': 'issuer', **spec})
+        bearer = self.auth.authenticate_bearer(issuer['token'])
+        child = self.store.create_user(bearer, {'username': 'audit-child', 'password': pw.PASSWORD, **spec})
+        rotated = self.store.rotate_key(bearer, issuer['id'])
+        rows = self.observer.execute("SELECT actor_id,resource_id FROM memory.audit_events WHERE action='access.credential' ORDER BY id").fetchall()
+        self.assertEqual([(actor, json.loads(resource)) for actor, resource in rows], [
+            (self.bea, {'action': 'key.created', 'resource_id': issuer['id'], 'credential_type': 'session', 'credential_id': session['session_id']}),
+            (self.bea, {'action': 'user.created', 'resource_id': child['id'], 'credential_type': 'bearer', 'credential_id': issuer['id']}),
+            (self.bea, {'action': 'key.rotated', 'resource_id': rotated['id'], 'credential_type': 'bearer', 'credential_id': issuer['id']}),
+        ])
     def test_a_key_without_expiry_never_expires_and_one_with_expiry_gets_401_once_it_passes(self):
         client, headers = self.admin_session()
         plain = client.post('/v1/keys', json={'name': 'plain', 'project_ids': ['p1'], 'scopes': ['read']}, headers=headers)
@@ -360,6 +386,18 @@ class RotationTests(KeysFixture):
     def seconds_left(self, key_id):
         return self.count('SELECT extract(epoch FROM expires_at-clock_timestamp()) FROM memory.api_keys WHERE id=%s', key_id)
 
+    def test_password_reset_with_revoke_keys_revokes_both_sides_of_rotation(self):
+        rotated = self.rotate().json()
+        self.assertEqual([self.with_key(self.old['token']), self.with_key(rotated['token'])], [200, 200])
+        self.store.set_password('bea', 'new-test-password', revoke_keys=True)
+        self.assertEqual([self.with_key(self.old['token']), self.with_key(rotated['token'])], [401, 401])
+
+    def test_rotated_key_starts_without_last_use_even_when_the_old_key_was_used(self):
+        self.assertEqual(self.with_key(self.old['token']), 200)
+        self.assertIsNotNone(self.row(self.old['id'], 'last_used_at')[0])
+        rotated = self.rotate().json()
+        self.assertEqual(self.row(rotated['id'], 'last_used_at'), (None,))
+
     def test_the_new_key_has_the_name_projects_permissions_and_owner_of_the_old_one_and_is_shown_once(self):
         done = self.rotate()
         self.assertEqual(done.status_code, 200, done.text)
@@ -404,16 +442,15 @@ class RotationTests(KeysFixture):
         self.assertEqual(done.status_code, 200, done.text)
         self.assertEqual([self.with_key(self.old['token']), self.with_key(done.json()['token'])], [401, 200])
 
-    def test_the_grace_never_extends_the_old_key_and_the_new_one_keeps_the_lifetime(self):
+    def test_the_grace_and_the_successor_never_extend_the_original_expiry(self):
         made = self.bea_client.post('/v1/keys', json={'name': 'dated', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '2999-01-01T00:00:00Z'}, headers=self.headers).json()
         # made 5 days ago, expires in an hour: its lifetime is 5 days and an hour, and it has less left than the grace of 24 h
         self.observer.execute("UPDATE memory.api_keys SET created_at=clock_timestamp()-interval '5 days', expires_at=clock_timestamp()+interval '1 hour' WHERE id=%s", (made['id'],))
+        original = self.row(made['id'], 'expires_at')[0]
         done = self.rotate(made['id'])
         self.assertEqual(done.status_code, 200, done.text)
         self.assertLessEqual(self.seconds_left(made['id']), 3600, 'the grace does not extend the old key')
-        lifetime = self.seconds_left(done.json()['id'])
-        self.assertTrue(5 * 86400 + 3600 - 120 < lifetime <= 5 * 86400 + 3600, 'the new key lasts what the old one was given: %s' % lifetime)
-        self.assertIsNotNone(done.json()['expires_at'])
+        self.assertEqual(self.row(done.json()['id'], 'expires_at')[0], original)
 
     def test_a_revoked_an_expired_and_an_already_rotated_key_are_409_and_issue_nothing(self):
         revoked = self.bea_client.post('/v1/keys', json={'name': 'revoked', 'project_ids': ['p1'], 'scopes': ['read']}, headers=self.headers).json()
@@ -605,9 +642,7 @@ class RotationTests(KeysFixture):
         self.assertTrue(done.json()['expires_at'].startswith('9999-12-31T00:00:00'), done.json())
         self.assertTrue(86400 - 120 < self.seconds_left(far.json()['id']) <= 86400, 'the old one keeps the grace')
 
-    def test_the_new_key_lasts_the_seconds_the_old_one_was_given_whatever_the_time_zone_of_the_session(self):
-        # fix1 of the review of phase 4, gap 7: the lifetime is added in seconds; an interval of days would follow the calendar of the session's time zone (one hour more or less
-        # across a change of summer time in Europe/Madrid)
+    def test_the_new_key_keeps_the_original_expiry_across_time_zones(self):
         real = self.store.transaction
 
         @contextmanager
@@ -620,11 +655,11 @@ class RotationTests(KeysFixture):
         made = self.bea_client.post('/v1/keys', json={'name': 'dst', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '2999-01-01T00:00:00Z'}, headers=self.headers).json()
         self.observer.execute("UPDATE memory.api_keys SET created_at=t0, expires_at=t0+%s*interval '1 second' FROM (SELECT clock_timestamp()-interval '1 hour' AS t0) n WHERE id=%s",
                               (days * 86400, made['id']))  # one instant for both: the lifetime is exactly that many days
+        original = self.row(made['id'], 'expires_at')
         bea = self.auth.login('bea', pw.PASSWORD, '198.51.100.98')['actor']
         with patch.object(self.store, 'transaction', madrid):
             done = self.store.rotate_key(bea, made['id'])
-        given = float(self.count('SELECT extract(epoch FROM expires_at-created_at) FROM memory.api_keys WHERE id=%s', done['id']))
-        self.assertAlmostEqual(given, days * 86400, delta=60, msg='the new key lasts %s s, the old one was given %s s (%d days)' % (given, days * 86400, days))
+        self.assertEqual(self.row(done['id'], 'expires_at'), original)
 
     def test_the_route_publishes_its_body_answer_and_errors(self):
         document = self.app.openapi()
