@@ -134,11 +134,11 @@ class SettingsTests(unittest.TestCase):
 
 class GateSpy:
     def __init__(self):
-        self.ips = []
+        self.reservations = []
 
     @contextmanager
-    def hold(self, ip):
-        self.ips.append(ip)
+    def hold(self, ip, *accounts):
+        self.reservations.append((ip, accounts))
         yield
 
 
@@ -203,7 +203,10 @@ class HttpTests(pw.Fixture):
             self.assertEqual(changed.status_code, 200, changed.text)
             created = root.post('/v1/users', json={'username': 'bea', 'password': 'another-password-123', 'project_ids': ['p1'], 'scopes': ['read']}, headers=root_headers)
             self.assertEqual(created.status_code, 200, created.text)
-        self.assertEqual(spy.ips, ['203.0.113.20', '203.0.113.21'])
+        self.assertEqual(spy.reservations, [
+            ('203.0.113.20', (('actor', login.json()['actor']['id']), ('username', 'ana'))),
+            ('203.0.113.21', (('actor', root_login.json()['actor']['id']), ('username', 'root-user'))),
+        ])
 
         root_headers['X-Forwarded-For'] = '2001:db8:0:1::42'
         gate = passwords.LoginGate(2, 0)
