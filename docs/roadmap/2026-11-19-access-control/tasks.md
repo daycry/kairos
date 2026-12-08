@@ -60,7 +60,7 @@ test-plan: test-plan.md
 | Fase 3 — Usuarios, permisos y sesiones (C-01) | 6 | 6 | 100% | 0 / 36.0h | 6.05 / 3.7h | 0 / 0.9h | 0 / 924 k |
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
-| Fase 6 — Cierre del hito A: acceso que se puede retirar | 3 | 4 | 75% | 0 / 9.6h | 1.18 / 3.5h | 0 / 0.9h | 0 / 873 k |
+| Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 0 | 8 | 0% | 0 / 44.4h | 0 / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **33** | **106** | **31.1%** | **0 / 616.2h** | **25.27 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **34** | **106** | **32.1%** | **0 / 616.2h** | **25.32 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1033,7 +1033,7 @@ RED: `nginx_portal_probe.py (routes + login) con el web/nginx.conf de 7f934b5, s
 
 ## Fase 6 — Cierre del hito A: acceso que se puede retirar
 
-**Estado**: en-progreso · **Hito**: A · **Estimado**: 9.6h (8h base) · **Real**: 1.18h IA (T-31 medido y T-33 por reloj; T-32 sin medir) · **Coste est.**: 480 € · **Tokens est.**: 873 k
+**Estado**: completado · **Hito**: A · **Estimado**: 9.6h (8h base) · **Real**: 1.23h IA (T-31 medido; T-33 y T-34 por reloj; T-32 sin medir) · **Coste est.**: 480 € · **Tokens est.**: 873 k
 
 ### T-31 — Ensayo aislado del hito A: revocación en todas las rutas y login que no bloquea a otro
 
@@ -1165,9 +1165,10 @@ Suite Docker completa (una ejecución en `kairos-test:i4p6-fix2`, exit 0): 1894 
 
 - **Descripción**: Abrir el PR del hito A desde `feat/access-control`, solo con el OK expreso del usuario; la tarea no se cierra hasta que el PR exista. Sin merges ni publicación. Fuente: evaluación (un PR por hito).
 - **Changelog**: Interno: PR del hito A.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-08
 - **Tiempo humano**: est. 0.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.05h · real —
+- **Tiempo IA (ejec.)**: est. 0.05h · real 0.05h (reloj)
 - **Supervisión**: est. 0.01h · real —
 - **Previsión IA**: 14 k in / 1 k out tok · ⚠️ verificar €
 - **Dependencias**: T-33
@@ -1177,12 +1178,14 @@ Suite Docker completa (una ejecución en `kairos-test:i4p6-fix2`, exit 0): 1894 
 - **Verificación**: `gh pr view --json number,state,headRefName` → PR abierto desde `feat/access-control` (`state: OPEN`)
 
 **Criterios de aceptación**
-- [ ] OK expreso del usuario anotado en `Notas`
-- [ ] El PR enlaza el ledger y lista los criterios de cierre 2 y 3 del plan director con su evidencia; CI en verde o equivalente local anotado
+- [x] OK expreso del usuario anotado en `Notas`
+- [x] El PR enlaza el ledger y lista los criterios de cierre 2 y 3 del plan director con su evidencia; CI en verde o equivalente local anotado
 
 **Subtareas**
-- [ ] Pedir el OK y abrir el PR
-- [ ] Anotar el número en `Notas`
+- [x] Pedir el OK y abrir el PR
+- [x] Anotar el número en `Notas`
+
+**Notas**: OK expreso del usuario el 2026-12-08 («Si» a abrir el PR sin merge). PR [daycry/kairos#7](https://github.com/daycry/kairos/pull/7) abierto desde `feat/access-control` hacia `main`, sin merge. El cuerpo enlaza este ledger y `review.md` y cita los criterios 2 y 3 con el ensayo real de la etapa `a` tras el fix3 (T-32). CI en verde en `822ac73`; suite 1903.
 
 ---
 
