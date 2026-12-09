@@ -35,8 +35,21 @@ class PrivacyCostTests(unittest.TestCase):
             (r'prefix {\"APP_\u0054OKEN\":\"fixture\"}', r'prefix {\"APP_\u0054OKEN\":\"[REDACTADO]\"}'),
             ('FIXTURE_TOKEN="example-placeholder-value"', 'FIXTURE_TOKEN="example-placeholder-value"'),
             ('password=changeme123', 'password=[REDACTADO]'),
-            ('password=fixture\r\nordinary', 'password=[REDACTADO]\r\nordinary'),
+        )
+        for before, after in cases:
+            with self.subTest(before=before):
+                self.assertEqual(_sanitize_text(before), (after, after != before))
+
+    def test_credential_redaction_preserves_quote_crlf_name_and_dsn_boundaries(self):
+        name128 = r'9\u0041' + 'a' * 117 + '_TOKEN'
+        name129 = r'9\u0041' + 'a' * 118 + '_TOKEN'
+        cases = (
             (r'password=x:\"token="fixture"', 'password=[REDACTADO]"token="fixture"'),
+            ('password=fixture\r\nordinary', 'password=[REDACTADO]\r\nordinary'),
+            ('token=${FIXTURE}\r\nordinary', 'token=${FIXTURE}\r\nordinary'),
+            ('prefix ' + name128 + '=fixture', 'prefix ' + name128 + '=[REDACTADO]'),
+            ('prefix ' + name129 + '=fixture', 'prefix ' + name129 + '=fixture'),
+            ('mongodb://u:p@one.invalid,two.invalid:27017/db?next=amqp://v:q@three.invalid tail', '[REDACTADO] tail'),
         )
         for before, after in cases:
             with self.subTest(before=before):
@@ -58,8 +71,6 @@ class PrivacyCostTests(unittest.TestCase):
             ('a' * 123 + '_TOKEN', False),
             (r'\u0041' * 127 + r'\u0041', False),
             (r'\u0041' * 128 + '_TOKEN', True),
-            (r'9\u0041' + 'a' * 117 + '_TOKEN', True),
-            (r'9\u0041' + 'a' * 118 + '_TOKEN', False),
         )
         for name, redacted in cases:
             with self.subTest(name=name):
