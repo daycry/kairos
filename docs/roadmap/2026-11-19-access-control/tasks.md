@@ -1178,7 +1178,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 ## Fase 7 — Mediciones del hito B y superficie de secretos (C-06)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 2.86h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 4.11h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
 
 ### T-35 — Medición previa del perfil real de peticiones del cliente (CA-16)
 
