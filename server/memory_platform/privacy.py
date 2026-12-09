@@ -12,22 +12,34 @@ from .errors import MemoryError
 MAX_TEXT=1_048_576
 PRIVATE='[PRIVADO]'
 REDACTED='[REDACTADO]'
-_CANDIDATE=re.compile(r'<\s*/?\s*private\b',re.IGNORECASE)
-_TAG=re.compile(r'<\s*(/?)\s*private\s*>',re.IGNORECASE)
-_PEM=re.compile(r'-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----')
+_CANDIDATE=re.compile(r'<\s*(?:/\s*)?private\b',re.IGNORECASE)
+_TAG=re.compile(r'<\s*(?:(/)\s*)?private\s*>',re.IGNORECASE)
 _PEM_BEGIN=re.compile(r'-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----')
+_PEM_END=re.compile(r'-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----')
+_SCHEME_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+_SCHEME_CHARS = frozenset(_SCHEME_LETTERS + '0123456789+.-')
+_DSN_USERINFO = re.compile(r'''[^\s/@"'<>]*''')
+_DSN_HOST = re.compile(r'''[^\s"'<>]+''')
 _OPENAI=re.compile(r'(?<![A-Za-z0-9_-])sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])')
 _AWS=re.compile(r'(?<![A-Z0-9])AKIA[A-Z0-9]{16}(?![A-Z0-9])')
 _BEARER=re.compile(r'\bBearer[ \t]+(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|[A-Za-z0-9._~+/=-]{24,})',re.IGNORECASE)
 _PROVIDER=re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[A-Za-z0-9_-]{30,})')
 _JWT=re.compile(r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}')
-_DSN=re.compile(r'''\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/@"'<>]*:[^\s/@"'<>]*@[^\s"'<>]+''')
 _SECRET_NAME=re.compile(r'(?:^|_)(?:password|passwd|pwd|passphrase|secret|token|credentials?|api_?key|access_?key(?:_id)?|secret_access_key|access_token|client_secret|private_key|connection_string|authorization|cookie|dsn)$|^pgpassword$',re.IGNORECASE)
-_NAMES=re.compile(r'''(?<![A-Za-z0-9_.-])((?:\\*["'])?((?:[A-Za-z_]|\\+u[0-9a-fA-F]{4})(?:[A-Za-z0-9_.-]|\\+u[0-9a-fA-F]{4}){0,127})(?:\\*["'])?\s*[:=]\s*)''')
-_SAFE_VALUE=re.compile(r'^(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$',re.IGNORECASE)
+# A backslash run can start at its first character allowed by the lookbehind.
+# Any later start in that run would only shorten the same escape.
+_NAMES=re.compile(r'''(?<![A-Za-z0-9_.-])(?:(?<!\\)|(?<=[A-Za-z0-9_.-]\\)|(?!\\))((?:\\*["'])?((?:[A-Za-z_]|\\+u[0-9a-fA-F]{4})(?:[A-Za-z0-9_.-]|\\+u[0-9a-fA-F]{4}){0,127})(?:\\*["'])?\s*[:=]\s*)''')
+_SAFE_VALUE=re.compile(r'(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})',re.IGNORECASE)
+_ASSIGNMENT_PLACEHOLDER = re.compile(
+    r'''(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[\s,;&}\]"'])''',
+    re.IGNORECASE,
+)
+_ASSIGNMENT_QUOTE = re.compile(r'''(\\*)(["'])''')
+_ASSIGNMENT_END = re.compile(r'''[\r\n&}\]"']''')
+
 
 def secret_name(key):
-    key=re.sub(r'\\+u([0-9a-fA-F]{4})',lambda m:chr(int(m[1],16)),key)
+    key=re.sub(r'(?<!\\)\\+u([0-9a-fA-F]{4})',lambda m:chr(int(m[1],16)),key)
     return bool(_SECRET_NAME.search(re.sub(r'([a-z0-9])([A-Z])',r'\1_\2',key).replace('.','_').replace('-','_')))
 
 def _assignments(text):
@@ -36,9 +48,9 @@ def _assignments(text):
         if match.start()<position or not secret_name(match[2]):
             continue
         begin=match.end(); end=begin
-        if re.match(r'''(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[\s,;&}\]"'])''',text[begin:],re.IGNORECASE):
+        if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
             continue
-        quote=re.match(r'''(\\*)(["'])''',text[begin:])
+        quote = _ASSIGNMENT_QUOTE.match(text, begin)
         if quote:
             begin+=len(quote[0]); end=begin
             while end<len(text):
@@ -52,11 +64,57 @@ def _assignments(text):
                 raise MemoryError('invalid_secret_assignment','Secret assignments must have balanced quotes',422)
             end-=len(quote[1])
         else:
-            while end<len(text) and not re.match(r'''[\r\n&}\]"']''',text[end]): end+=1
-        if end<=begin or _SAFE_VALUE.fullmatch(text[begin:end]):
+            stop = _ASSIGNMENT_END.search(text, begin)
+            end = stop.start() if stop else len(text)
+        if end <= begin or _SAFE_VALUE.fullmatch(text, begin, end):
             continue
         parts.extend([text[position:begin],REDACTED]); position=end; changed=True
     return ''.join(parts)+text[position:],changed
+
+
+def _pem_spans(text):
+    position = 0
+    while begin := _PEM_BEGIN.search(text, position):
+        end = _PEM_END.search(text, begin.end())
+        if not end:
+            break
+        position = end.end()
+        yield begin.start(), position
+
+
+def _dsn_spans(text):
+    position = 0
+    while (separator := text.find('://', position)) >= 0:
+        # Scheme runs cannot cross a separator. Userinfo stops at the first
+        # slash, so it cannot rescan the userinfo of the next separator.
+        start = None
+        for index in range(separator - 1, position - 1, -1):
+            character = text[index]
+            if character not in _SCHEME_CHARS:
+                break
+            if character in _SCHEME_LETTERS:
+                previous = text[index - 1] if index else ''
+                if not (previous.isalnum() or previous == '_'):
+                    start = index
+        position = separator + 3
+        if start is None:
+            continue
+        userinfo_end = _DSN_USERINFO.match(text, position).end()
+        if text[userinfo_end:userinfo_end + 1] != '@' or text.find(':', position, userinfo_end) < 0:
+            continue
+        host = _DSN_HOST.match(text, userinfo_end + 1)
+        if host:
+            position = host.end()
+            yield start, position
+
+
+def _redact_spans(text, spans):
+    parts = []
+    position = 0
+    for start, end in spans:
+        parts.extend((text[position:start], REDACTED))
+        position = end
+    return ''.join(parts) + text[position:] if parts else text
 
 
 def strip_private(text):
@@ -118,12 +176,16 @@ def _sanitize_text(text,nesting=0):
         else:
             clean,redacted=_json_clean(decoded,nesting+1)
             if redacted: return json.dumps(clean,ensure_ascii=False,separators=(',',':')),True
-    for pattern in (_PEM,_OPENAI,_AWS,_BEARER,_PROVIDER,_JWT,_DSN):
-        def replacement(match):
-            return REDACTED
-        updated=pattern.sub(replacement,text)
-        changed=changed or updated!=text
-        text=updated
+    updated = _redact_spans(text, _pem_spans(text))
+    changed = changed or updated != text
+    text = updated
+    for pattern in (_OPENAI, _AWS, _BEARER, _PROVIDER, _JWT):
+        updated = pattern.sub(REDACTED, text)
+        changed = changed or updated != text
+        text = updated
+    updated = _redact_spans(text, _dsn_spans(text))
+    changed = changed or updated != text
+    text = updated
     if _PEM_BEGIN.search(text):
         raise MemoryError('invalid_private_key_block','Private key blocks must be complete before redaction',422)
     updated,assigned=_assignments(text)
