@@ -15,7 +15,8 @@ def assert_boundary(test, config):
     networks = config['networks']
     test.assertIs(networks['inference'].get('internal', False), True, 'inference must be internal')
     for name, service in services.items():
-        test.assertIn(service.get('network_mode', 'none'), {'none'}, f'{name} uses network_mode')
+        if 'network_mode' in service:
+            test.assertIn(service['network_mode'], {'none'}, f'{name} uses network_mode')
     external = {name for name, service in services.items()
                 if any(not networks[network].get('internal', False) for network in service.get('networks', {}))}
     # memory-api reaches the outside through webui and memory-web through portal-edge.
@@ -23,6 +24,8 @@ def assert_boundary(test, config):
     test.assertEqual(external, {'ollama', 'memory-api', 'memory-web'}, 'external network access')
     test.assertEqual({name for name, service in services.items() if 'inference' in (service.get('networks') or {})},
                      {'ollama', 'memory-api', 'memory-worker'}, 'inference membership')
+    test.assertEqual({name for name, service in services.items() if 'egress' in (service.get('networks') or {})},
+                     {'ollama'}, 'egress membership')
     for name, service in services.items():
         for port in service.get('ports', []):
             test.assertEqual(port.get('host_ip'), '127.0.0.1', f'{name} publishes beyond loopback')
@@ -63,13 +66,21 @@ class ComposeSecurityTests(unittest.TestCase):
         assert_boundary(self, self.rendered(self.example))
 
     def test_boundary_rejects_network_modes(self):
-        for mode in ('host', 'service:ollama'):
+        for mode in ('host', 'service:ollama', 'bridge', 'container:x'):
             with self.subTest(mode=mode):
                 rendered = self.rendered(self.example)
                 service = rendered['services']['memory-worker']
                 del service['networks']
                 service['network_mode'] = mode
                 with self.assertRaisesRegex(AssertionError, 'network_mode'):
+                    assert_boundary(self, rendered)
+
+    def test_boundary_rejects_loopback_services_added_to_egress(self):
+        for name in ('memory-api', 'memory-web'):
+            with self.subTest(service=name):
+                rendered = self.rendered(self.example)
+                rendered['services'][name]['networks']['egress'] = None
+                with self.assertRaisesRegex(AssertionError, 'egress membership'):
                     assert_boundary(self, rendered)
 
     def test_boundary_guards_reject_mutants_of_the_compose_file(self):

@@ -647,7 +647,7 @@ def local_admin_share(value):
     if not drive.startswith('\\\\'):
         return False
     host, _, share = drive[2:].partition('\\')
-    local = {'localhost', '127.0.0.1', '::1', socket.gethostname().casefold(),
+    local = {'localhost', '127.0.0.1', '::1', '[::1]', socket.gethostname().casefold(),
              os.environ.get('COMPUTERNAME', '').casefold()}
     return host.casefold() in local and re.fullmatch(r'[A-Za-z]\$', share) is not None
 

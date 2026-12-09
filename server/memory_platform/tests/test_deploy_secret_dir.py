@@ -17,6 +17,9 @@ deploy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(deploy)
 
 
+UNSAFE_LOCATION = 'secrets_dir_unsafe: choose a private directory outside the repository and synchronized folders'
+
+
 class SecretDirectoryTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -25,14 +28,26 @@ class SecretDirectoryTests(unittest.TestCase):
         self.root = self.base / 'checkout'
         self.root.mkdir()
 
-    def refuses(self, args, environment=None, message='secrets_dir_unsafe'):
+    def refuses(self, args, environment=None, message=UNSAFE_LOCATION):
         with patch.dict(os.environ, environment or {}, clear=True), \
              patch.object(deploy.subprocess, 'run') as run, \
              patch.object(deploy.Deployment, 'apply', side_effect=deploy.DeploymentError('fixture reached first phase')) as apply, \
              patch.object(deploy.Deployment, 'rollback', side_effect=deploy.DeploymentError('fixture reached rollback')) as rollback, \
              contextlib.redirect_stderr(io.StringIO()) as errors, contextlib.redirect_stdout(io.StringIO()):
-            with self.assertRaises(SystemExit) as stopped:
-                deploy.main(args, self.root)
+            resolve = Path.resolve
+            abspath = os.path.abspath
+
+            def no_smb(operation, value, *extra, **options):
+                # If an early UNC guard is removed, exercise the generic
+                # resolution error without accessing a Windows network share.
+                if str(value).replace('/', chr(92)).startswith(chr(92) * 2):
+                    raise OSError('synthetic UNC resolution failure')
+                return operation(value, *extra, **options)
+
+            with patch.object(Path, 'resolve', lambda value, *a, **k: no_smb(resolve, value, *a, **k)), \
+                 patch.object(os.path, 'abspath', lambda value: str(value) if str(value).startswith(chr(92) * 2) else abspath(value)):
+                with self.assertRaises(SystemExit) as stopped:
+                    deploy.main(args, self.root)
             self.assertNotEqual(stopped.exception.code, 0)
         self.assertIn(message, errors.getvalue())
         run.assert_not_called()
@@ -106,12 +121,55 @@ class SecretDirectoryTests(unittest.TestCase):
                     self.refuses(['--apply', '--secret-dir', str(location / 'secret')], {variable: str(profile)})
 
     def test_local_administrative_unc_paths(self):
-        for host in ('localhost', '127.0.0.1', '::1', deploy.socket.gethostname()):
+        for host in ('LOCALHOST', '127.0.0.1', '::1', '[::1]', deploy.socket.gethostname()):
             with self.subTest(host=host):
-                self.refuses(['--dry-run', '--secret-dir', fr'\\{host}\C$\checkout\secret'])
+                self.refuses(['--dry-run', '--secret-dir', fr'\\{host}\d$\checkout\secret'])
+
+    def test_configured_sync_path_spellings_and_resolution(self):
+        folder = self.base / 'synced-fixture'
+        actual = self.base / 'relocated-fixture'
+        alias = self.base / 'outside-alias'
+        resolve = Path.resolve
+        targets = {folder: actual, folder / 'key': self.base / 'away',
+                   actual / 'key': self.base / 'away', alias: actual / 'key'}
+        def resolve_fixture(path, *args, **kwargs):
+            return targets[path] if path in targets else resolve(path, *args, **kwargs)
+
+        with patch.object(Path, 'resolve', resolve_fixture):
+            for target in (folder / 'key', actual / 'key', alias):
+                with self.subTest(target=target):
+                    self.refuses(['--apply', '--secret-dir', str(target)], {'OneDrive': str(folder)})
+
+    def test_named_sync_root_rejects_lexical_and_resolved_paths(self):
+        alias = self.base / 'outside-alias'
+        resolve = Path.resolve
+        destination = self.base / 'GoogleDrive-Fixture' / 'key'
+        for lexical, resolved in ((alias, destination), (destination, alias)):
+            with self.subTest(lexical=lexical), patch.object(
+                    Path, 'resolve', lambda path, *a, **k: resolved if path == lexical else resolve(path, *a, **k)):
+                self.refuses(['--apply', '--secret-dir', str(lexical)])
+
+    def test_sync_root_comparison_ignores_case_but_not_siblings(self):
+        self.assertTrue(deploy.inside_sync_root('X:/Sync/child', 'x:/sync'))
+        self.assertFalse(deploy.inside_sync_root('X:/sync-other/key', 'X:/sync'))
+
+    def test_checkout_absolute_and_resolved_spellings_are_checked_independently(self):
+        actual = self.base / 'relocated-checkout'
+        resolve = Path.resolve
+        destinations = {self.root: actual, self.root / 'key': self.base / 'away', actual / 'key': self.base / 'away'}
+        def resolve_fixture(path, *args, **kwargs):
+            return destinations[path] if path in destinations else resolve(path, *args, **kwargs)
+
+        with patch.object(Path, 'resolve', resolve_fixture):
+            for target in (self.root / 'key', actual / 'key'):
+                with self.subTest(target=target):
+                    self.refuses(['--apply', '--secret-dir', str(target)])
 
     def test_extended_repository_paths(self):
         long_path = str(self.root / 'not-created')
+        prefix = chr(92) * 2 + '?' + chr(92)
+        self.assertEqual(deploy.ordinary_path(prefix + long_path), long_path)
+        self.assertEqual(deploy.ordinary_path(prefix + 'UNC' + chr(92) + 'localhost'), chr(92) * 2 + 'localhost')
         self.refuses(['--dry-run', '--secret-dir', '\\\\?\\' + long_path])
         self.refuses(['--dry-run', '--secret-dir', r'\\?\UNC\localhost\C$\checkout\secret'])
 
