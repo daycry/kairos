@@ -12,11 +12,17 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def assert_boundary(test, config):
     services = config['services']
-    test.assertIs(config['networks']['inference'].get('internal', False), True, 'inference must be internal')
+    networks = config['networks']
+    test.assertIs(networks['inference'].get('internal', False), True, 'inference must be internal')
+    for name, service in services.items():
+        test.assertIn(service.get('network_mode', 'none'), {'none'}, f'{name} uses network_mode')
+    external = {name for name, service in services.items()
+                if any(not networks[network].get('internal', False) for network in service.get('networks', {}))}
+    # memory-api reaches the outside through webui and memory-web through portal-edge.
+    # Both publish only on loopback. Closing memory-api egress is an Initiative 5 decision.
+    test.assertEqual(external, {'ollama', 'memory-api', 'memory-web'}, 'external network access')
     test.assertEqual({name for name, service in services.items() if 'inference' in (service.get('networks') or {})},
                      {'ollama', 'memory-api', 'memory-worker'}, 'inference membership')
-    test.assertEqual({name for name, service in services.items() if 'egress' in (service.get('networks') or {})},
-                     {'ollama'}, 'egress membership')
     for name, service in services.items():
         for port in service.get('ports', []):
             test.assertEqual(port.get('host_ip'), '127.0.0.1', f'{name} publishes beyond loopback')
@@ -56,11 +62,22 @@ class ComposeSecurityTests(unittest.TestCase):
     def test_inference_egress_and_published_ports(self):
         assert_boundary(self, self.rendered(self.example))
 
+    def test_boundary_rejects_network_modes(self):
+        for mode in ('host', 'service:ollama'):
+            with self.subTest(mode=mode):
+                rendered = self.rendered(self.example)
+                service = rendered['services']['memory-worker']
+                del service['networks']
+                service['network_mode'] = mode
+                with self.assertRaisesRegex(AssertionError, 'network_mode'):
+                    assert_boundary(self, rendered)
+
     def test_boundary_guards_reject_mutants_of_the_compose_file(self):
         mutations = (
             ('networks: [mcp]', 'networks: [mcp, inference]', 'inference membership'),
             ('127.0.0.1:8790:8790', '0.0.0.0:8790:8790', 'publishes beyond loopback'),
-            ('networks: [memory-data, inference]', 'networks: [memory-data, inference, egress]', 'egress membership'),
+            ('networks: [memory-data, inference]', 'networks: [memory-data, inference, egress]', 'external network access'),
+            ('networks: [memory-data, inference]', 'networks: [memory-data, inference, webui]', 'external network access'),
             ('internal: true, name: knowledge-graphs_inference', 'internal: false, name: knowledge-graphs_inference',
              'inference must be internal'),
         )
