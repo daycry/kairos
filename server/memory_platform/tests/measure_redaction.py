@@ -162,11 +162,14 @@ TEXT_STRESS = {
     'quote_unclosed': filled('password="', '\\'),
     # Private candidate/tag, PEM end search and scheme/userinfo/host scanning.
     'private_open_spacing': filled('<', ' ', 'private'),
+    'private_candidate_near_miss': filled('<', ' ', 'public'),
     'private_close_spacing': filled('<private>< /', '\t', 'private>'),
     'private_tail_spacing': filled('<private', ' ', 'x'),
     'pem_nested_openers': filled('', '-----BEGIN ENCRYPTED PRIVATE KEY-----\n'),
     'dsn_long_scheme': filled('', 'a.+-1', '://user:fixture@host'),
     'dsn_long_host': filled('x://u:p@', 'h'),
+    'dsn_host_chain': filled('', 'h://u:p@', 'h'),
+    'jwt_dash': filled('', 'eyJ-'),
     # Long token bodies, Bearer whitespace, JWT segments and failed JWT arm.
     'openai_long': filled('sk-svcacct-', 'A'),
     'aws_near_misses': 'AKIA' + 'A' * 15 + ' AKIA' + 'B' * 17 + ' ',

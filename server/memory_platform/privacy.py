@@ -24,14 +24,16 @@ _OPENAI=re.compile(r'(?<![A-Za-z0-9_-])sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}(
 _AWS=re.compile(r'(?<![A-Z0-9])AKIA[A-Z0-9]{16}(?![A-Z0-9])')
 _BEARER=re.compile(r'\bBearer[ \t]+(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|[A-Za-z0-9._~+/=-]{24,})',re.IGNORECASE)
 _PROVIDER=re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[A-Za-z0-9_-]{30,})')
-_JWT=re.compile(r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}')
+_JWT_PREFIX = re.compile(r'\beyJ')
+_JWT_RUN = re.compile(r'[A-Za-z0-9_-]*')
+_JWT_TAIL = re.compile(r'\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}')
 _SECRET_NAME=re.compile(r'(?:^|_)(?:password|passwd|pwd|passphrase|secret|token|credentials?|api_?key|access_?key(?:_id)?|secret_access_key|access_token|client_secret|private_key|connection_string|authorization|cookie|dsn)$|^pgpassword$',re.IGNORECASE)
 _NAME_INITIAL = frozenset(_SCHEME_LETTERS + '_')
 _NAME_CHARS = _NAME_INITIAL | frozenset('0123456789.-')
 _NAME_QUOTES = frozenset(('"', "'"))
 _HEX_CHARS = frozenset('0123456789abcdefABCDEF')
 _ASSIGNMENT_SEPARATOR = re.compile(r'''[A-Za-z0-9_.'"-]\s*[:=]\s*''')
-_SAFE_VALUE=re.compile(r'(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})',re.IGNORECASE)
+_SAFE_VALUE=re.compile(r'^(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$',re.IGNORECASE)
 _ASSIGNMENT_PLACEHOLDER = re.compile(
     r'''(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[\s,;&}\]"'])''',
     re.IGNORECASE,
@@ -116,7 +118,7 @@ def _assignments(text):
         else:
             stop = _ASSIGNMENT_END.search(text, begin)
             end = stop.start() if stop else len(text)
-        if end <= begin or _SAFE_VALUE.fullmatch(text, begin, end):
+        if end <= begin or _SAFE_VALUE.fullmatch(text[begin:end]):
             continue
         parts.extend([text[position:begin],REDACTED]); position=end; changed=True
     return ''.join(parts)+text[position:],changed
@@ -158,6 +160,17 @@ def _dsn_spans(text):
             yield start, position
 
 
+def _jwt_spans(text):
+    position = 0
+    while prefix := _JWT_PREFIX.search(text, position):
+        # A later prefix in the same run has the same tail and fewer characters.
+        # Searching for the first prefix also preserves Python's Unicode boundary.
+        position = _JWT_RUN.match(text, prefix.end()).end()
+        if position - prefix.end() >= 8 and (tail := _JWT_TAIL.match(text, position)):
+            position = tail.end()
+            yield prefix.start(), position
+
+
 def _redact_spans(text, spans):
     parts = []
     position = 0
@@ -196,7 +209,38 @@ def strip_private(text):
     return ''.join(parts),changed
 
 
-def _json_clean(value,nesting):
+def _input_length(value):
+    """Count original text across the call without rescanning its contents."""
+    pending = [(value, 0)]
+    visited = length = 0
+    while pending:
+        item, depth = pending.pop()
+        visited += 1
+        if visited > 10000 or depth > 16:
+            raise MemoryError('invalid_capture_text', 'Privacy input exceeds its supported bound', 422)
+        if isinstance(item, str):
+            length += len(item)
+        elif isinstance(item, dict):
+            pending.extend((child, depth + 1) for child in item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend((child, depth + 1) for child in item)
+    return length
+
+
+class _ScanBudget:
+    def __init__(self, value):
+        self.value = value
+        self.remaining = None
+
+    def spend(self, length):
+        if self.remaining is None:
+            self.remaining = 4 * _input_length(self.value)
+        self.remaining -= length
+        if self.remaining < 0:
+            raise MemoryError('invalid_capture_text', 'Serialized privacy input exceeds its scan budget', 422)
+
+
+def _json_clean(value, nesting, budget):
     nodes=0; changed=False
     def visit(item,depth=0):
         nonlocal nodes,changed
@@ -204,7 +248,7 @@ def _json_clean(value,nesting):
         if nodes>10000 or depth>16:
             raise MemoryError('invalid_capture_text','Privacy input exceeds its supported bound',422)
         if isinstance(item,str):
-            clean,redacted=_sanitize_text(item,nesting); changed|=redacted; return clean
+            clean,redacted=_sanitize_text(item,nesting,budget); changed|=redacted; return clean
         if isinstance(item,list): return [visit(child,depth+1) for child in item]
         if isinstance(item,dict):
             output={}
@@ -216,23 +260,29 @@ def _json_clean(value,nesting):
         return item
     return visit(value),changed
 
-def _sanitize_text(text,nesting=0):
+def _sanitize_text(text, nesting=0, budget=None):
     if nesting>8:
         raise MemoryError('invalid_capture_text','Serialized privacy input is too deeply nested',422)
+    if nesting and budget is not None:
+        budget.spend(len(text))
+    original = text
     text,changed=strip_private(text)
     if re.match(r'^\s*[{[\"]',text):
         try: decoded=json.loads(text)
         except (ValueError,RecursionError): pass
         else:
-            clean,redacted=_json_clean(decoded,nesting+1)
+            clean,redacted=_json_clean(decoded,nesting+1,budget or _ScanBudget(original))
             if redacted: return json.dumps(clean,ensure_ascii=False,separators=(',',':')),True
     updated = _redact_spans(text, _pem_spans(text))
     changed = changed or updated != text
     text = updated
-    for pattern in (_OPENAI, _AWS, _BEARER, _PROVIDER, _JWT):
+    for pattern in (_OPENAI, _AWS, _BEARER, _PROVIDER):
         updated = pattern.sub(REDACTED, text)
         changed = changed or updated != text
         text = updated
+    updated = _redact_spans(text, _jwt_spans(text))
+    changed = changed or updated != text
+    text = updated
     updated = _redact_spans(text, _dsn_spans(text))
     changed = changed or updated != text
     text = updated
@@ -243,12 +293,13 @@ def _sanitize_text(text,nesting=0):
 
 
 def sanitize_payload(payload):
+    budget = _ScanBudget(payload)
     result=copy.deepcopy(payload)
     changed=False
     def sanitize(value):
         nonlocal changed
         if isinstance(value,str):
-            updated,redacted=_sanitize_text(value)
+            updated,redacted=_sanitize_text(value,budget=budget)
             changed=changed or redacted
             return updated
         return value
@@ -264,7 +315,7 @@ def sanitize_payload(payload):
         if isinstance(fact,dict):
             for key in ('subject','predicate','object','evidence_quote'):
                 if isinstance(fact.get(key),str):
-                    cleaned,redacted=_sanitize_text(fact[key])
+                    cleaned,redacted=_sanitize_text(fact[key],budget=budget)
                     drop=drop or redacted
                     fact[key]=cleaned
         if drop:
@@ -275,7 +326,7 @@ def sanitize_payload(payload):
         result['facts']=facts
     if result.get('source') is not None:
         try:
-            sensitive=has_sensitive(result['source'])
+            sensitive=_has_sensitive(result['source'],budget)
         except MemoryError as exc:
             if exc.code not in {'invalid_private_block','invalid_private_key_block'}:
                 raise
@@ -294,6 +345,10 @@ def redact_log(text):
 
 
 def has_sensitive(value):
+    return _has_sensitive(value, _ScanBudget(value))
+
+
+def _has_sensitive(value, budget):
     pending=[(value,0)]
     visited=0
     while pending:
@@ -301,7 +356,7 @@ def has_sensitive(value):
         visited+=1
         if visited>10000 or depth>16:
             raise MemoryError('invalid_capture_text','Privacy input exceeds its supported bound',422)
-        if isinstance(current,str) and _sanitize_text(current)[1]:
+        if isinstance(current,str) and _sanitize_text(current,budget=budget)[1]:
             return True
         if isinstance(current,dict):
             for key,item in current.items():

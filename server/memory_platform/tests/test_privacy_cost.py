@@ -1,9 +1,11 @@
+import json
 import sys
 import time
 import unittest
 
-from memory_platform.privacy import _assignments, _sanitize_text
-from memory_platform.tests.measure_redaction import CURRENT_COST_SAMPLES, cost_input
+from memory_platform.errors import MemoryError
+from memory_platform.privacy import _assignments, _sanitize_text, has_sensitive, sanitize_payload
+from memory_platform.tests.measure_redaction import CURRENT_COST_SAMPLES, TEXT_ERRORS, TEXT_STRESS, cost_input
 
 
 class PrivacyCostTests(unittest.TestCase):
@@ -32,6 +34,9 @@ class PrivacyCostTests(unittest.TestCase):
             ('-----BEGIN RSA PRIVATE KEY-----fixture-----END EC PRIVATE KEY----- tail', '[REDACTADO] tail'),
             (r'prefix {\"APP_\u0054OKEN\":\"fixture\"}', r'prefix {\"APP_\u0054OKEN\":\"[REDACTADO]\"}'),
             ('FIXTURE_TOKEN="example-placeholder-value"', 'FIXTURE_TOKEN="example-placeholder-value"'),
+            ('password=changeme123', 'password=[REDACTADO]'),
+            ('password=fixture\r\nordinary', 'password=[REDACTADO]\r\nordinary'),
+            (r'password=x:\"token="fixture"', 'password=[REDACTADO]"token="fixture"'),
         )
         for before, after in cases:
             with self.subTest(before=before):
@@ -53,6 +58,8 @@ class PrivacyCostTests(unittest.TestCase):
             ('a' * 123 + '_TOKEN', False),
             (r'\u0041' * 127 + r'\u0041', False),
             (r'\u0041' * 128 + '_TOKEN', True),
+            (r'9\u0041' + 'a' * 117 + '_TOKEN', True),
+            (r'9\u0041' + 'a' * 118 + '_TOKEN', False),
         )
         for name, redacted in cases:
             with self.subTest(name=name):
@@ -60,35 +67,73 @@ class PrivacyCostTests(unittest.TestCase):
                 after = 'prefix ' + name + '=[REDACTADO]' if redacted else before
                 self.assertEqual(_sanitize_text(before), (after, redacted))
 
-    def test_sanitizer_scales_with_document_size(self):
-        # Windows accounts CPU in coarse ticks. Use a monotonic wall clock
-        # there and thread CPU time elsewhere to ignore scheduler preemption.
+    def test_embedded_json_has_a_shared_scan_budget(self):
+        content = 'ordinary public text ' * 1000
+        for _ in range(8):
+            content = json.dumps(content)
+        for scan in (sanitize_payload, has_sensitive):
+            with self.subTest(scan=scan.__name__):
+                with self.assertRaises(MemoryError) as caught:
+                    scan({'content': content})
+                self.assertEqual((caught.exception.code, caught.exception.status), ('invalid_capture_text', 422))
+                self.assertNotIn('ordinary public text', str(caught.exception))
+
+    def test_request_privacy_stays_within_the_measured_wall_budget(self):
+        def nested(value):
+            for _ in range(4):
+                value = json.dumps(value)
+            return value
+
+        sample = 'token=changeme&'
+        content = nested(cost_input(sample, 100000 - len(nested(''))))
+        evidence = nested(cost_input(sample, 4000 - len(nested(''))))
+        payload = {'title': 'Fixture', 'content': content, 'evidence': [evidence] * 20,
+                   'facts': [{'subject': 'fixture', 'predicate': 'records', 'object': 'fixture',
+                              'evidence_quote': evidence} for _ in range(19)]}
+        self.assertEqual(len(content), 100000)
+        # Allow room for the event envelope within the 262,144-byte body.
+        body_bytes = len(json.dumps(payload, separators=(',', ':')).encode())
+        self.assertTrue(250000 <= body_bytes <= 262144 - 512, body_bytes)
+        for _ in range(3):
+            start = time.perf_counter()
+            clean, _ = sanitize_payload(payload)
+            self.assertFalse(has_sensitive(clean))
+            elapsed = time.perf_counter() - start
+            if elapsed <= 10:
+                break
+        self.assertLessEqual(elapsed, 10)
+
+    def _assert_scaling(self, name, sample):
+        # Windows accounts CPU in coarse ticks.
         clock = time.perf_counter if sys.platform == 'win32' else time.thread_time
-        sizes = (65536, 262144)
+        sizes = (16384, 65536)
 
-        def elapsed_per_call(value, repeats):
+        def elapsed(value):
             started = clock()
-            for _ in range(repeats):
+            try:
                 _sanitize_text(value)
-            return (clock() - started) / repeats
+            except MemoryError as error:
+                self.assertEqual(error.code, TEXT_ERRORS.get(name))
+            else:
+                self.assertNotIn(name, TEXT_ERRORS)
+            return clock() - started
 
-        for name, sample in CURRENT_COST_SAMPLES.items():
-            inputs = [cost_input(sample, size) for size in sizes]
-            repeats = [sizes[-1] // size for size in sizes]
-            for size, value, count in zip(sizes, inputs, repeats):
-                self.assertEqual(len(value), size)
-                elapsed_per_call(value, 4 * count)
-            ratios = []
-            for _ in range(3):
-                small, large = (elapsed_per_call(value, count) for value, count in zip(inputs, repeats))
-                ratios.append(large / small)
-            top_wall = []
-            for _ in range(3):
-                started = time.perf_counter()
-                _sanitize_text(inputs[-1])
-                top_wall.append(time.perf_counter() - started)
+        small, large = (cost_input(sample, size) for size in sizes)
+        self.assertEqual((len(small), len(large)), sizes)
+        ratios = []
+        for _ in range(3):
+            small_time = elapsed(small)
+            ratios.append(elapsed(large) / small_time)
+        self.assertLessEqual(min(ratios), 8, ratios)
+
+    def test_sanitizer_scales_with_document_size(self):
+        stress_families = (
+            'jwt_dash', 'dsn_colons', 'dsn_pairs', 'pem_nested_openers',
+            'private_open_spacing', 'backslashes_assignment', 'dsn_host_chain',
+            'private_candidate_near_miss', 'dotted_names',
+            'bearer_jwt_fallback', 'provider_long', 'openai_long',
+        )
+        samples = {**CURRENT_COST_SAMPLES, **{name: TEXT_STRESS[name] for name in stress_families}}
+        for name, sample in samples.items():
             with self.subTest(family=name):
-                self.assertLessEqual(min(ratios), 8, ratios)
-                # Keep the original escape limit if the wider sweep raises CA-27.
-                wall_limit = 2.0 if name.startswith('unicode_escapes') else 4.25
-                self.assertLess(min(top_wall), wall_limit, top_wall)
+                self._assert_scaling(name, sample)

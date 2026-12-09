@@ -126,6 +126,7 @@ class IngestMixin:
         if occurred.tzinfo is None:
             raise MemoryError('invalid_time', 'Timezone is required', 422)
         event['occurred_at'] = occurred.astimezone(timezone.utc).isoformat()
+        self.require_permission(actor, event['project_id'], 'write')
         payload = event['payload'] = dict(event['payload'])
         try:
             payload,redacted=sanitize_payload(payload)

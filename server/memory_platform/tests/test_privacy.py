@@ -2,14 +2,25 @@ import json
 import hashlib
 import unittest
 import uuid
+from unittest.mock import Mock, patch
 
 from memory_platform.auth import Auth
-from memory_platform.errors import MemoryError,NotFound
+from memory_platform.errors import Forbidden,MemoryError,NotFound
+from memory_platform.store_ingest import IngestMixin
 from memory_platform.privacy import has_sensitive,sanitize_payload,strip_private
 from memory_platform.tests.test_store import create_core,event,extraction_receipt
 
 
 class PrivacyUnitTests(unittest.TestCase):
+    def test_write_permission_precedes_privacy_work(self):
+        store = Mock()
+        store.require_permission.side_effect = Forbidden()
+        with patch('memory_platform.store_ingest.sanitize_payload') as sanitize:
+            with self.assertRaises(Forbidden):
+                IngestMixin.ingest_event(store, {'id': 'reader'}, event('fixture'))
+        store.require_permission.assert_called_once_with({'id': 'reader'}, 'fixture', 'write')
+        sanitize.assert_not_called()
+
     def test_prefixed_assignments_nested_serialization_and_provider_formats(self):
         secret='V7m9R2t5N8q3C6b1K4w0Z9s2D5h8J6p3'
         texts=['DB_PASSWORD='+secret,'export AWS_SECRET_ACCESS_KEY="'+secret+'"','https://host/?GITHUB_TOKEN='+secret,
