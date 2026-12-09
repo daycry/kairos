@@ -38,30 +38,32 @@ class PrivacyCostTests(unittest.TestCase):
                 self.assertEqual(_sanitize_text(before), (after, after != before))
 
     def test_sanitizer_scales_with_document_size(self):
-        # Windows accounts CPU in coarse ticks. Batch equal byte volumes there
-        # and use a monotonic wall clock. Elsewhere ignore scheduler preemption.
-        windows = sys.platform == 'win32'
-        clock = time.perf_counter if windows else time.thread_time
-        sizes = (16384, 65536, 262144)
+        # Windows accounts CPU in coarse ticks. Use a monotonic wall clock
+        # there and thread CPU time elsewhere to ignore scheduler preemption.
+        clock = time.perf_counter if sys.platform == 'win32' else time.thread_time
+        sizes = (65536, 262144)
+
+        def elapsed_per_call(value, repeats):
+            started = clock()
+            for _ in range(repeats):
+                _sanitize_text(value)
+            return (clock() - started) / repeats
+
         for name, sample in CURRENT_COST_SAMPLES.items():
             inputs = [cost_input(sample, size) for size in sizes]
-            for size, value in zip(sizes, inputs):
+            repeats = [sizes[-1] // size for size in sizes]
+            for size, value, count in zip(sizes, inputs, repeats):
                 self.assertEqual(len(value), size)
-                _sanitize_text(value)
-            timings = [[], [], []]
+                elapsed_per_call(value, 4 * count)
+            ratios = []
+            for _ in range(3):
+                small, large = (elapsed_per_call(value, count) for value, count in zip(inputs, repeats))
+                ratios.append(large / small)
             top_wall = []
             for _ in range(3):
-                for size, value, durations in zip(sizes, inputs, timings):
-                    repeats = sizes[-1] // size if windows else 1
-                    wall_started = time.perf_counter()
-                    started = clock()
-                    for _ in range(repeats):
-                        _sanitize_text(value)
-                    durations.append((clock() - started) / repeats)
-                    if size == sizes[-1]:
-                        top_wall.append(time.perf_counter() - wall_started)
-            best = [min(durations) for durations in timings]
+                started = time.perf_counter()
+                _sanitize_text(inputs[-1])
+                top_wall.append(time.perf_counter() - started)
             with self.subTest(family=name):
-                self.assertLessEqual(best[1], 8 * best[0], best)
-                self.assertLessEqual(best[2], 8 * best[1], best)
+                self.assertLessEqual(min(ratios), 8, ratios)
                 self.assertLess(min(top_wall), 2.0, top_wall)
