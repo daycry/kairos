@@ -80,6 +80,11 @@ class PrivacyUnitTests(unittest.TestCase):
         ):
             with self.subTest(text=original):
                 self.assertEqual(sanitize_payload({'content': original})[0]['content'], expected)
+        # When a structured value is redacted, preserve JSON property names
+        # as in the original sanitizer while applying the budget to those names.
+        structured = json.dumps({token: 'public', 'password': 'synthetic-value'})
+        cleaned, _ = sanitize_payload({'content': structured})
+        self.assertEqual(json.loads(cleaned['content']), {token: 'public', 'password': '[REDACTADO]'})
 
     def test_write_permission_precedes_privacy_work(self):
         store = Mock()

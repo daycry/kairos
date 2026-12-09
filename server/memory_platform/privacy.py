@@ -221,7 +221,7 @@ class _ScanBudget:
             raise MemoryError('invalid_capture_text', 'Serialized privacy input exceeds its scan budget', 422)
 
 
-def _json_clean(value, nesting, budget):
+def _json_clean(value, nesting, budget, budget_only):
     nodes=0; changed=False
     def visit(item,depth=0):
         nonlocal nodes,changed
@@ -229,33 +229,40 @@ def _json_clean(value, nesting, budget):
         if nodes>10000 or depth>16:
             raise MemoryError('invalid_capture_text','Privacy input exceeds its supported bound',422)
         if isinstance(item,str):
-            clean,redacted=_sanitize_text(item,nesting,budget); changed|=redacted; return clean
+            clean,redacted=_sanitize_text(item,nesting,budget,budget_only=budget_only); changed|=redacted; return clean
         if isinstance(item,list): return [visit(child,depth+1) for child in item]
         if isinstance(item,dict):
             output={}
             for key,child in item.items():
-                safe_key, redacted = _sanitize_text(key, nesting, budget)
-                changed |= redacted
+                _sanitize_text(key, nesting, budget, budget_only=True)
                 if secret_name(key) and child is not None and child!='' and not (isinstance(child,str) and _SAFE_VALUE.fullmatch(child)):
-                    output[safe_key]=REDACTED; changed=True
-                else: output[safe_key]=visit(child,depth+1)
+                    output[key]=REDACTED; changed=True
+                else: output[key]=visit(child,depth+1)
             return output
         return item
     return visit(value),changed
 
-def _sanitize_text(text, nesting=0, budget=None):
+def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False):
     if nesting>8:
         raise MemoryError('invalid_capture_text','Serialized privacy input is too deeply nested',422)
     if nesting and budget is not None:
         budget.spend(len(text))
     original = text
-    text,changed=strip_private(text)
+    if budget_only:
+        if len(text) > MAX_TEXT:
+            raise MemoryError('invalid_capture_text', 'Capture text exceeds its supported bound', 422)
+        changed = False
+    else:
+        text,changed=strip_private(text)
     if re.match(r'^\s*[{[\"]',text):
         try: decoded=json.loads(text)
         except (ValueError,RecursionError): pass
         else:
-            clean,redacted=_json_clean(decoded,nesting+1,budget if budget is not None else _ScanBudget(len(original)))
-            if redacted: return json.dumps(clean,ensure_ascii=False,separators=(',',':')),True
+            allowance = budget if budget is not None else _ScanBudget(len(original))
+            clean,redacted=_json_clean(decoded,nesting+1,allowance,budget_only)
+            if redacted and not budget_only: return json.dumps(clean,ensure_ascii=False,separators=(',',':')),True
+    if budget_only:
+        return text, False
     updated = _redact_spans(text, _pem_spans(text))
     changed = changed or updated != text
     text = updated
@@ -348,7 +355,7 @@ def has_sensitive(value):
         elif isinstance(current,dict):
             for key,item in current.items():
                 name = str(key)
-                sensitive |= _sanitize_text(name)[1]
+                _sanitize_text(name, budget_only=True)
                 if secret_name(name) and item is not None and item!='' and not (isinstance(item,str) and _SAFE_VALUE.fullmatch(item)):
                     sensitive = True
                 else:
