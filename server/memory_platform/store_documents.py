@@ -75,28 +75,28 @@ def fill_up(found,fallback,limit):
 
 class DocumentsMixin:
     def publish_document(self, actor, project_id, document):
-        data = json.loads(canonical(as_dict(document)))
-        try:
-            sensitive=has_sensitive(data)
-        except MemoryError as exc:
-            if exc.code in {'invalid_private_block','invalid_private_key_block'}:
-                raise MemoryError('sensitive_source_requires_review','Approved sources require privacy review before publication',422) from None
-            raise
-        if sensitive:
-            raise MemoryError('sensitive_source_requires_review','Approved sources require privacy review before publication',422)
-        try:
-            source_hash=hashlib.sha256(data['content'].encode('utf-8')).hexdigest()
-        except (KeyError,AttributeError,UnicodeError):
-            raise MemoryError('invalid_source_content','Published content must be valid UTF-8 text',422) from None
-        if data.get('source',{}).get('sha256')!=source_hash:
-            raise MemoryError('source_hash_mismatch','Source SHA-256 must match the exact UTF-8 content',422)
-        iid = data['document_id'] = str(uuid.UUID(str(data['document_id'])))
-        if isinstance(data.get('validation'),dict):
-            data['validation']['validated_by'] = actor['id']
-        content_hash = digest(data)
         with self.transaction() as c:
             self._require(c,actor,project_id,'publish')
             self._require(c,actor,project_id,'validate')
+            data = json.loads(canonical(as_dict(document)))
+            try:
+                sensitive=has_sensitive(data)
+            except MemoryError as exc:
+                if exc.code in {'invalid_private_block','invalid_private_key_block'}:
+                    raise MemoryError('sensitive_source_requires_review','Approved sources require privacy review before publication',422) from None
+                raise
+            if sensitive:
+                raise MemoryError('sensitive_source_requires_review','Approved sources require privacy review before publication',422)
+            try:
+                source_hash=hashlib.sha256(data['content'].encode('utf-8')).hexdigest()
+            except (KeyError,AttributeError,UnicodeError):
+                raise MemoryError('invalid_source_content','Published content must be valid UTF-8 text',422) from None
+            if data.get('source',{}).get('sha256')!=source_hash:
+                raise MemoryError('source_hash_mismatch','Source SHA-256 must match the exact UTF-8 content',422)
+            iid = data['document_id'] = str(uuid.UUID(str(data['document_id'])))
+            if isinstance(data.get('validation'),dict):
+                data['validation']['validated_by'] = actor['id']
+            content_hash = digest(data)
             if not data.get('source',{}).get('sha256') or not data.get('validation',{}).get('evidence'):
                 raise MemoryError('evidence_required','Published documents require source hash and validation evidence',422)
             # Authority is authenticated, never taken from caller's claimed validated_by.

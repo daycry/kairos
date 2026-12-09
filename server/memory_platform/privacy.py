@@ -209,32 +209,13 @@ def strip_private(text):
     return ''.join(parts),changed
 
 
-def _input_length(value):
-    """Count original text across the call without rescanning its contents."""
-    pending = [(value, 0)]
-    visited = length = 0
-    while pending:
-        item, depth = pending.pop()
-        visited += 1
-        if visited > 10000 or depth > 16:
-            raise MemoryError('invalid_capture_text', 'Privacy input exceeds its supported bound', 422)
-        if isinstance(item, str):
-            length += len(item)
-        elif isinstance(item, dict):
-            pending.extend((child, depth + 1) for child in item.values())
-        elif isinstance(item, (list, tuple)):
-            pending.extend((child, depth + 1) for child in item)
-    return length
-
-
 class _ScanBudget:
-    def __init__(self, value):
-        self.value = value
-        self.remaining = None
+    """One allowance for the decoded descendants of an original string."""
+
+    def __init__(self, length):
+        self.remaining = 4 * length
 
     def spend(self, length):
-        if self.remaining is None:
-            self.remaining = 4 * _input_length(self.value)
         self.remaining -= length
         if self.remaining < 0:
             raise MemoryError('invalid_capture_text', 'Serialized privacy input exceeds its scan budget', 422)
@@ -253,9 +234,11 @@ def _json_clean(value, nesting, budget):
         if isinstance(item,dict):
             output={}
             for key,child in item.items():
+                safe_key, redacted = _sanitize_text(key, nesting, budget)
+                changed |= redacted
                 if secret_name(key) and child is not None and child!='' and not (isinstance(child,str) and _SAFE_VALUE.fullmatch(child)):
-                    output[key]=REDACTED; changed=True
-                else: output[key]=visit(child,depth+1)
+                    output[safe_key]=REDACTED; changed=True
+                else: output[safe_key]=visit(child,depth+1)
             return output
         return item
     return visit(value),changed
@@ -271,7 +254,7 @@ def _sanitize_text(text, nesting=0, budget=None):
         try: decoded=json.loads(text)
         except (ValueError,RecursionError): pass
         else:
-            clean,redacted=_json_clean(decoded,nesting+1,budget or _ScanBudget(original))
+            clean,redacted=_json_clean(decoded,nesting+1,budget if budget is not None else _ScanBudget(len(original)))
             if redacted: return json.dumps(clean,ensure_ascii=False,separators=(',',':')),True
     updated = _redact_spans(text, _pem_spans(text))
     changed = changed or updated != text
@@ -293,13 +276,12 @@ def _sanitize_text(text, nesting=0, budget=None):
 
 
 def sanitize_payload(payload):
-    budget = _ScanBudget(payload)
     result=copy.deepcopy(payload)
     changed=False
     def sanitize(value):
         nonlocal changed
         if isinstance(value,str):
-            updated,redacted=_sanitize_text(value,budget=budget)
+            updated,redacted=_sanitize_text(value)
             changed=changed or redacted
             return updated
         return value
@@ -315,7 +297,7 @@ def sanitize_payload(payload):
         if isinstance(fact,dict):
             for key in ('subject','predicate','object','evidence_quote'):
                 if isinstance(fact.get(key),str):
-                    cleaned,redacted=_sanitize_text(fact[key],budget=budget)
+                    cleaned,redacted=_sanitize_text(fact[key])
                     drop=drop or redacted
                     fact[key]=cleaned
         if drop:
@@ -326,7 +308,7 @@ def sanitize_payload(payload):
         result['facts']=facts
     if result.get('source') is not None:
         try:
-            sensitive=_has_sensitive(result['source'],budget)
+            sensitive=has_sensitive(result['source'])
         except MemoryError as exc:
             if exc.code not in {'invalid_private_block','invalid_private_key_block'}:
                 raise
@@ -345,24 +327,24 @@ def redact_log(text):
 
 
 def has_sensitive(value):
-    return _has_sensitive(value, _ScanBudget(value))
-
-
-def _has_sensitive(value, budget):
     pending=[(value,0)]
     visited=0
+    sensitive=False
     while pending:
         current,depth=pending.pop()
         visited+=1
         if visited>10000 or depth>16:
             raise MemoryError('invalid_capture_text','Privacy input exceeds its supported bound',422)
-        if isinstance(current,str) and _sanitize_text(current,budget=budget)[1]:
-            return True
-        if isinstance(current,dict):
+        if isinstance(current,str):
+            sensitive |= _sanitize_text(current)[1]
+        elif isinstance(current,dict):
             for key,item in current.items():
-                if secret_name(str(key)) and item is not None and item!='' and not (isinstance(item,str) and _SAFE_VALUE.fullmatch(item)):
-                    return True
-            pending.extend((item,depth+1) for item in current.values())
+                name = str(key)
+                sensitive |= _sanitize_text(name)[1]
+                if secret_name(name) and item is not None and item!='' and not (isinstance(item,str) and _SAFE_VALUE.fullmatch(item)):
+                    sensitive = True
+                else:
+                    pending.append((item,depth+1))
         elif isinstance(current,(list,tuple)):
             pending.extend((item,depth+1) for item in current)
-    return False
+    return sensitive

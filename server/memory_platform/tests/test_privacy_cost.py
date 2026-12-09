@@ -95,7 +95,7 @@ class PrivacyCostTests(unittest.TestCase):
                 value = json.dumps(value)
             return value
 
-        sample = 'token=changeme&'
+        sample = TEXT_STRESS['dsn_pairs']
         content = nested(cost_input(sample, 100000 - len(nested(''))))
         evidence = nested(cost_input(sample, 4000 - len(nested(''))))
         payload = {'title': 'Fixture', 'content': content, 'evidence': [evidence] * 20,

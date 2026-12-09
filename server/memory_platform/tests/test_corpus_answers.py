@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import httpx
 
@@ -14,6 +15,12 @@ from memory_platform.corpus_answer_tools import register_corpus_answer_tools
 from memory_platform.errors import Conflict, MemoryError, Unauthorized
 from memory_platform.providers import ProviderError
 from memory_platform.tests.test_store import create_core, event
+
+
+def nested_public_text(text):
+    for _ in range(6):
+        text = json.dumps({'body': text, 'status': 200}, separators=(',', ':'))
+    return text
 
 
 def settings():
@@ -71,6 +78,19 @@ class CorpusAnswerTransportTests(unittest.TestCase):
             with self.assertRaises(ProviderError):
                 validate_answer(bad, sources)
 
+    def test_answer_budget_failure_uses_existing_provider_error(self):
+        too_nested = nested_public_text('ordinary text ' * 60)
+        source = {'ref': 'fixture', 'content': 'public excerpt'}
+        citations = [{'ref': 'fixture', 'quote': 'public excerpt'}]
+        with self.assertRaisesRegex(ProviderError, 'corpus_answer_invalid'):
+            validate_answer({'answer': too_nested, 'citations': citations}, [source])
+
+    def test_quote_budget_failure_uses_existing_citation_error(self):
+        too_nested = nested_public_text('ordinary text ' * 60)
+        source = {'ref': 'fixture', 'content': 'Public excerpt: ' + too_nested}
+        with self.assertRaisesRegex(ProviderError, 'corpus_answer_citation_invalid'):
+            validate_answer({'answer': 'Public answer', 'citations': [{'ref': 'fixture', 'quote': too_nested}]}, [source])
+
     def test_truncated_or_invalid_usage_is_not_accepted(self):
         sources = [{'ref': 'episodic:p:id:1', 'content': 'fencing'}]
         for changes in ({'done_reason': 'length'}, {'done': False}, {'eval_count': 1025}, {'prompt_eval_count': True}, {'message': {'content': 'not json'}}):
@@ -112,6 +132,20 @@ class CorpusAnswerDatabaseTests(unittest.TestCase):
 
     def args(self, request='request-1', question='fencing'):
         return (self.actor, self.project, 'review', question, request, self.corpus['session_id'], self.corpus['version'])
+
+    def test_saved_legacy_json_is_excluded_when_answers_are_enabled(self):
+        # Simulate a row accepted before the per-string budget in this isolated store.
+        legacy = event(self.project, generate=False, payload={
+            'title': 'Legacy fixture', 'content': nested_public_text('fixturebudgetonly ' * 70),
+        })
+        with patch('memory_platform.store_ingest.sanitize_payload', side_effect=lambda payload: (payload, False)), \
+             patch('memory_platform.store_ingest.has_sensitive', return_value=False):
+            self.store.ingest_event(self.actor, legacy)
+        self.agent.build_corpus(self.actor, self.project, 'review')
+        self.corpus = self.agent.prime_corpus(self.actor, self.project, 'review')
+        receipt = asyncio.run(self.service.answer(*self.args(question='fixturebudgetonly')))
+        self.assertEqual(receipt['status'], 'no_evidence')
+        self.assertEqual(self.provider.calls, [])
 
     def test_generation_persist_reload_continuity_and_exact_repeat(self):
         first = asyncio.run(self.service.answer(*self.args()))

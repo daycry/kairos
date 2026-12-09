@@ -2,16 +2,76 @@ import json
 import hashlib
 import unittest
 import uuid
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from memory_platform.auth import Auth
 from memory_platform.errors import Forbidden,MemoryError,NotFound
 from memory_platform.store_ingest import IngestMixin
+from memory_platform.store_documents import DocumentsMixin
 from memory_platform.privacy import has_sensitive,sanitize_payload,strip_private
 from memory_platform.tests.test_store import create_core,event,extraction_receipt
 
 
+def budget_text(case):
+    value = case['fill'] * case['repeat']
+    for layer in case['layers']:
+        if layer in {'object', 'ascii-object'}:
+            value = {'body': value, 'status': 200}
+        elif layer == 'key':
+            value = {value: None}
+        elif layer == 'capture':
+            value = {'input': {'command': 'ls'}, 'result': value, 'status': 'completed', 'tool': 'bash'}
+        value = json.dumps(value, ensure_ascii=layer == 'ascii-object', separators=(',', ':'))
+    return value
+
+
 class PrivacyUnitTests(unittest.TestCase):
+    def test_publication_permission_precedes_privacy_work(self):
+        store = Mock()
+        store.transaction.return_value = context = unittest.mock.MagicMock()
+        store._require.side_effect = Forbidden()
+        with patch('memory_platform.store_documents.has_sensitive', return_value=True) as scan:
+            with self.assertRaises(Forbidden):
+                DocumentsMixin.publish_document(store, {'id': 'reader'}, 'fixture', {'content': 'fixture'})
+        store._require.assert_called_once_with(context.__enter__.return_value, {'id': 'reader'}, 'fixture', 'publish')
+        scan.assert_not_called()
+
+    def test_shared_budget_cases_agree_for_ingest_and_detection(self):
+        cases = json.loads(Path(__file__).with_name('privacy-budget-cases.json').read_text(encoding='utf-8'))
+        for case in cases:
+            text = budget_text(case)
+            payload = {'content': text, 'title': 'unrelated' * 10000}
+            for scan, value, expected in (
+                (sanitize_payload, payload, (payload, False)),
+                (has_sensitive, payload, False),
+                (has_sensitive, text, False),
+            ):
+                with self.subTest(case=case['name'], scan=scan.__name__, wrapped=isinstance(value, dict)):
+                    if case['accept']:
+                        self.assertEqual(scan(value), expected)
+                    else:
+                        with self.assertRaises(MemoryError) as caught:
+                            scan(value)
+                        self.assertEqual((caught.exception.status, caught.exception.code), (422, 'invalid_capture_text'))
+
+    def test_jwt_scanner_preserves_segment_and_unicode_boundaries(self):
+        token = 'eyJa_b-cdef.a_bc-def.a-bc_def'
+        for original, expected in (
+            (token, '[REDACTADO]'),
+            ('(' + token + ')', '([REDACTADO])'),
+            ('x' + token, 'x' + token),
+            ('é' + token, 'é' + token),
+            ('EYJ' + token[3:], 'EYJ' + token[3:]),
+            (token.replace('cdef.', 'cd\u00e9f.', 1), token.replace('cdef.', 'cd\u00e9f.', 1)),
+            (token.replace('cdef.', 'cde.', 1), token.replace('cdef.', 'cde.', 1)),
+            (token.replace('a_bc-def.', 'a_bc-de.', 1), token.replace('a_bc-def.', 'a_bc-de.', 1)),
+            (token[:-1], token[:-1]),
+            (token.rsplit('.', 1)[0], token.rsplit('.', 1)[0]),
+        ):
+            with self.subTest(text=original):
+                self.assertEqual(sanitize_payload({'content': original})[0]['content'], expected)
+
     def test_write_permission_precedes_privacy_work(self):
         store = Mock()
         store.require_permission.side_effect = Forbidden()
