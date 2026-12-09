@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -24,7 +25,7 @@ class SecretDirectoryTests(unittest.TestCase):
         self.root = self.base / 'checkout'
         self.root.mkdir()
 
-    def refuses(self, args, environment=None):
+    def refuses(self, args, environment=None, message='secrets_dir_unsafe'):
         with patch.dict(os.environ, environment or {}, clear=True), \
              patch.object(deploy.subprocess, 'run') as run, \
              patch.object(deploy.Deployment, 'apply', side_effect=deploy.DeploymentError('fixture reached first phase')) as apply, \
@@ -33,7 +34,7 @@ class SecretDirectoryTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as stopped:
                 deploy.main(args, self.root)
             self.assertNotEqual(stopped.exception.code, 0)
-        self.assertIn('secrets_dir_unsafe', errors.getvalue())
+        self.assertIn(message, errors.getvalue())
         run.assert_not_called()
         apply.assert_not_called()
         rollback.assert_not_called()
@@ -43,6 +44,21 @@ class SecretDirectoryTests(unittest.TestCase):
         for command in (['--dry-run'], ['--apply', '--fresh'], ['--apply', '--rollback']):
             with self.subTest(command=command):
                 self.refuses([*command, '--secret-dir', str(self.root / 'secrets')])
+
+    def test_explicit_directory_cannot_override_configured_directory(self):
+        configured = self.base / 'configured-secrets'
+        requested = self.base / 'requested-secrets'
+        (self.root / '.env').write_text(f'MEMORY_SECRETS_DIR={configured.as_posix()}\n', encoding='utf-8')
+        self.refuses(['--dry-run', '--secret-dir', str(requested)],
+                     message='--secret-dir differs from existing configuration')
+
+    def test_roundtrip_rejects_checkout_directory_before_portal_login(self):
+        unsafe = self.root / 'roundtrip-secret'
+        with patch.object(deploy, 'Portal', side_effect=deploy.DeploymentError('fixture reached portal')) as portal:
+            with self.assertRaisesRegex(deploy.DeploymentError, 'secrets_dir_unsafe'):
+                deploy.roundtrip('http://127.0.0.1:25175', 'fixture-password', unsafe, self.root)
+        portal.assert_not_called()
+        self.assertFalse(unsafe.exists())
 
     def test_detects_sync_roots_in_windows_macos_and_linux_forms(self):
         for path in (r'X:\Users\alice\ONEDRIVE - Example\secret', r'\\server\Dropbox\secret',
@@ -208,7 +224,7 @@ class PrivateSurfaceTests(unittest.TestCase):
         finally:
             lock.release()
 
-    def test_roundtrip_key_is_outside_private_even_while_the_client_holds_it(self):
+    def _check_roundtrip_key(self, check_mode=False):
         token = 'mp_synthetic-roundtrip-sentinel'
         self.instance.private.mkdir(parents=True)
         portal = Mock()
@@ -221,6 +237,8 @@ class PrivateSurfaceTests(unittest.TestCase):
             self.assertEqual(key_file.read_text(encoding='utf-8').strip(), token)
             self.assertFalse(key_file.is_relative_to(self.root))
             self.check_private((token,))
+            if check_mode:
+                self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600)
             raise deploy.DeploymentError('fixture reached CLI')
 
         with patch.object(deploy, 'Portal', return_value=portal), patch.object(deploy, 'CliBridge', side_effect=client_start), \
@@ -228,6 +246,17 @@ class PrivateSurfaceTests(unittest.TestCase):
             with self.assertRaisesRegex(deploy.DeploymentError, 'fixture reached CLI'):
                 self.instance.run_roundtrip()
         self.check_private((token,))
+
+    def test_roundtrip_key_is_outside_private_even_while_the_client_holds_it(self):
+        self._check_roundtrip_key()
+
+    @unittest.skipUnless(os.name == 'posix', 'temporary key mode requires POSIX file permissions')
+    def test_roundtrip_key_has_private_mode_while_the_client_holds_it(self):
+        previous_umask = os.umask(0o022)
+        try:
+            self._check_roundtrip_key(check_mode=True)
+        finally:
+            os.umask(previous_umask)
 
 
 if __name__ == '__main__':
