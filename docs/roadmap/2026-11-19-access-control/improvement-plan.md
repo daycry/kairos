@@ -217,10 +217,10 @@ Los rellenan las tareas de medición antes de que ninguna tarea fije un valor. H
 | Huecos de `MEMORY_LOGIN_CONCURRENCY` | según la memoria medida | **2 por defecto**; tope aconsejado `(mem_limit − 460 MB) × 0,8 / 128 MB`: 3 con 1 GB (VPS), 9 con 2 GB | 460 MB = ~100 MB de base de la API + 360 MB de una respuesta máxima (comentario del Compose). Con 2 huecos y 1 GB: 100 + 360 + 2 × 128 = 716 MB (70 %); con 3: 844 MB (82 %); con 4: 972 MB (95 %, no). Medido en la API de 1 GB: 6 derivaciones simultáneas de 128 MB llegan a 814 MB y 8 a 967 MB, sin OOM pero sin margen para respuestas | T-01 |
 | `MEMORY_BOOTSTRAP_MEM_LIMIT` | 256 MB | **256 MB, no se sube**: `n=2^17` cabe con una derivación | Pico 163,5 MB de 256 MB; `memory-bootstrap` deriva de una en una (T-07 lo fija con una prueba) | T-01 |
 | ¿`hashlib.scrypt` libera el GIL? Memoria de la API en reposo | hipótesis | **Sí libera el GIL** (un hilo reloj de 1 ms no se detiene: hueco máximo 1,3-17 ms frente a 0,26-0,80 s de derivación). **API en reposo: ~60 MB** de RSS con el módulo importado (sin pool ni respuestas); tras derivar `n=2^17` vuelve a 60 MB | — | T-01 |
-| Tasa y ráfaga por credencial (`MEMORY_RATE_LIMIT_*`) | sin valor | pendiente | pendiente | T-35 |
-| Cubo de la clase `identity` | sin valor | pendiente | pendiente | T-35 |
-| Cuota diaria (`MEMORY_WRITE_QUOTA_PER_DAY`) y lote de escritura | lote de 20 | pendiente | pendiente | T-35 |
-| Flujos por credencial y global | 4 / 50 | pendiente | pendiente | T-35 |
+| Tasa y ráfaga por credencial (`MEMORY_RATE_LIMIT_*`) | sin valor | Propuesta con tres perfiles: **160 peticiones/min y ráfaga 20**; pico de publicación 52/min y 6/s | 3,08× y 3,33×; falta el pico de hooks | T-35 |
+| Cubo de la clase `identity` | sin valor | Propuesta: **12 lecturas/min y ráfaga 12**; publicación 3/min y 3/s | 4× en ambos; falta identidad de hooks | T-35 |
+| Cuota diaria (`MEMORY_WRITE_QUOTA_PER_DAY`) y lote de escritura | lote de 20 | Propuesta: **9.000 escrituras/día, lote 32**; sonda 571/día y publicación 10 por operación | 15,76× sobre el día medido; lote 3,2× sobre las 10 escrituras de la operación completa. Sin anulación para la sonda o la reindexación medidas; falta verificar hooks | T-35 |
+| Flujos por credencial y global | 4 / 50 | Pendiente del escenario de hooks con flujos concurrentes | Los otros tres escenarios registraron 0 flujos; sin margen medible | T-35 |
 | Umbral y longitud mínima del detector de entropía | sin valor | pendiente | objetivo: 0 redacciones en el corpus sin secretos | T-36 |
 | Cota de tiempo de las reglas (servidor y cliente) | sin valor | pendiente | pendiente | T-37 |
 

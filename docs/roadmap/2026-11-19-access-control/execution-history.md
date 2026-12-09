@@ -1064,3 +1064,176 @@ SHA-256 del bloque: `89efb1ae7b3b244e5896518c3db2f940c121e91060c20e84e28bad55e8f
 - `ledger-lint`: 0 incoherencias, exit 0. `scope-check --base main`: exit 0.
 - Estadísticas Git iguales con y sin `--ignore-cr-at-eol` en cada commit.
 - Reloj UTC 21:30:33–22:17:11. `usage-meter`: `{"artefacto":"access-control/T-33","inicio":"2026-12-07T21:34:42Z","fin":"2026-12-07T22:17:11Z","fuente":"estimado","tokens_reales":null,"eur":null,"horas_ia":null,"duracion":null,"duracion_reloj":"42m","ratio_usado":300000,"ratio_origen":"default no calibrado (300000)","nota":"estima tokens/horas a juicio y márcalo como estimado","tokens_procedencia":"sin_medida","tokens_cobertura":"sin_medida","transcripts_leidos":null,"transcripts_subagente":null,"transcripts_con_error":null,"coste_procedencia":"sin_coste","coste_cobertura":"sin_coste","coste_sin_precio":[],"tarifa_verificada_el":null,"avisos":["CALIBRATION: fila marcada (estimado); fuera de la mediana","CALIBRATION: fila marcada (estimado); fuera de la mediana","CALIBRATION: fila marcada (estimado); fuera de la mediana","ventana sin respuestas del modelo (¿start y close seguidos?)"]}`.
+
+
+## Mediciones de la fase 7 (2026-12-09)
+
+### T-35 · Perfil y limpieza
+
+Los intentos 1 y 2 terminaron con exit 1 por falta de recibos y un fallo de IPC, respectivamente. El intento 3 terminó con exit 1 por el diagnóstico de status y dejó tres escenarios verificados. Las extrapolaciones usan un ciclo por día para la publicación y la reindexación, y el periodo real para la sonda. El reloj de la tarea incluye los tres despliegues.
+
+```json
+{
+  "task": "T-35",
+  "clock": {
+    "start": "12:48:25",
+    "end": "13:23:24",
+    "zone": "Europe/Madrid",
+    "seconds": 2099
+  },
+  "attempts": [
+    {
+      "cleanup": "complete",
+      "portal_subnet": "10.245.238.0/28",
+      "ports": {
+        "api": 65460,
+        "web": 65461
+      },
+      "probe_provision": {
+        "status": "provisioned"
+      },
+      "project": "kairos-acc-m",
+      "scenarios": {},
+      "steps": [
+        "preflight",
+        "deploy",
+        "fixtures",
+        "probe_provision",
+        "hooks"
+      ]
+    },
+    {
+      "cleanup": "complete",
+      "portal_subnet": "10.245.238.0/28",
+      "ports": {
+        "api": 60834,
+        "web": 60835
+      },
+      "probe_provision": {
+        "status": "provisioned"
+      },
+      "project": "kairos-acc-m",
+      "scenarios": {},
+      "steps": [
+        "preflight",
+        "deploy",
+        "fixtures",
+        "probe_provision",
+        "hooks"
+      ]
+    },
+    {
+      "cleanup": "complete",
+      "hook_diagnostics": {
+        "mcp_unavailable": 1,
+        "operation_failed": 3
+      },
+      "portal_subnet": "10.245.238.0/28",
+      "ports": {
+        "api": 49218,
+        "web": 49219
+      },
+      "probe_provision": {
+        "status": "provisioned"
+      },
+      "project": "kairos-acc-m",
+      "scenario_failures": {
+        "hooks": "Client status failed (1, ['operation_failed'])"
+      },
+      "scenarios": {
+        "memory_probe": {
+          "extrapolation_period_seconds": 302.926,
+          "identity": {
+            "mean_per_minute": 0.0,
+            "peak_per_minute": 0,
+            "peak_per_second": 0,
+            "requests": 0
+          },
+          "mean_per_minute": 14.655,
+          "open_streams": 0,
+          "peak_per_minute": 8,
+          "peak_per_second": 5,
+          "peak_streams_per_credential": 0,
+          "probe_cycle_seconds": 2.926,
+          "requests": 8,
+          "routes": {
+            "GET /v1/projects/{project_id}/events/{event_id}/status 200": 2,
+            "POST /v1/events 202": 2,
+            "POST /v1/search 200": 4
+          },
+          "seconds": 32.754,
+          "writes": 2,
+          "writes_per_day": 571
+        },
+        "publication": {
+          "documents": 10,
+          "extrapolation_period_seconds": 86400,
+          "identity": {
+            "mean_per_minute": 13.727,
+            "peak_per_minute": 3,
+            "peak_per_second": 3,
+            "requests": 3
+          },
+          "mean_per_minute": 237.941,
+          "open_streams": 0,
+          "peak_per_minute": 52,
+          "peak_per_second": 6,
+          "peak_streams_per_credential": 0,
+          "requests": 52,
+          "routes": {
+            "GET /v1/auth/me 200": 3,
+            "GET /v1/projects 200": 1,
+            "GET /v1/projects/{project_id}/capture-policy 200": 1,
+            "GET /v1/projects/{project_id}/documents/{document_id} 200": 38,
+            "GET /v1/projects/{project_id}/manifest 200": 2,
+            "POST /v1/projects/{project_id}/documents 202": 10
+          },
+          "seconds": 13.113,
+          "writes": 10,
+          "writes_per_day": 10
+        },
+        "reindex": {
+          "corpus_version": 2,
+          "extrapolation_period_seconds": 86400,
+          "identity": {
+            "mean_per_minute": 0.0,
+            "peak_per_minute": 0,
+            "peak_per_second": 0,
+            "requests": 0
+          },
+          "mean_per_minute": 207.622,
+          "open_streams": 0,
+          "peak_per_minute": 3,
+          "peak_per_second": 3,
+          "peak_streams_per_credential": 0,
+          "requests": 3,
+          "routes": {
+            "POST /v1/events 202": 1,
+            "POST /v1/projects/{project_id}/corpora 200": 1,
+            "POST /v1/projects/{project_id}/corpora/{name:path}/rebuild 200": 1
+          },
+          "seconds": 0.867,
+          "writes": 3,
+          "writes_per_day": 3
+        }
+      },
+      "steps": [
+        "preflight",
+        "deploy",
+        "fixtures",
+        "probe_provision",
+        "hooks",
+        "reindex",
+        "memory_probe",
+        "publication"
+      ]
+    }
+  ],
+  "cleanup_remaining": {
+    "containers": 0,
+    "volumes": 0,
+    "networks": 0,
+    "images": 0
+  }
+}
+```
