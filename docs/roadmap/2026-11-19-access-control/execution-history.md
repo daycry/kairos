@@ -1237,3 +1237,385 @@ Los intentos 1 y 2 terminaron con exit 1 por falta de recibos y un fallo de IPC,
   }
 }
 ```
+
+### T-36 · Barrido de entropía
+
+```json
+{
+  "controls": {
+    "bare_high_entropy": true,
+    "commit_sha": true,
+    "named_high_entropy": true,
+    "path": true,
+    "sha256": true,
+    "uuid": true
+  },
+  "corpus": {
+    "bytes": 4520779,
+    "files": 207,
+    "lines": 55366
+  },
+  "mode": "entropy",
+  "protected_occurrences": {
+    "commit_sha": 2031,
+    "path": 9740,
+    "sha256": 1451,
+    "uuid": 99
+  },
+  "rows": [
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 16,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 3.8
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 24,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 3.8
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 28,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 3.8
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 32,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 3.8
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 16,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.0
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 24,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.0
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 28,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.0
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 32,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.0
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 16,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.2
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 24,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.2
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 28,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.2
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 32,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.2
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 16,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.4
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 24,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.4
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 28,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.4
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 32,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.4
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 16,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.6
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 24,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.6
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 28,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.6
+    },
+    {
+      "affected": [
+        {
+          "column": 11,
+          "entropy": 4.625,
+          "file": "docs/roadmap/2026-11-05-automatic-memory/testing/review-triage.py",
+          "fragment": "[REDACTED]",
+          "length": 32,
+          "line": 15
+        }
+      ],
+      "minimum_length": 32,
+      "redacted": 1,
+      "redactions_per_thousand_lines": 0.018062,
+      "threshold": 4.6
+    },
+    {
+      "affected": [],
+      "minimum_length": 16,
+      "redacted": 0,
+      "redactions_per_thousand_lines": 0.0,
+      "threshold": 4.7
+    },
+    {
+      "affected": [],
+      "minimum_length": 24,
+      "redacted": 0,
+      "redactions_per_thousand_lines": 0.0,
+      "threshold": 4.7
+    },
+    {
+      "affected": [],
+      "minimum_length": 28,
+      "redacted": 0,
+      "redactions_per_thousand_lines": 0.0,
+      "threshold": 4.7
+    },
+    {
+      "affected": [],
+      "minimum_length": 32,
+      "redacted": 0,
+      "redactions_per_thousand_lines": 0.0,
+      "threshold": 4.7
+    }
+  ],
+  "clock": {
+    "start": "2026-12-09T13:24:37+01:00",
+    "end": "2026-12-09T13:28:25.411083+01:00",
+    "elapsed_seconds": 228
+  }
+}
+```

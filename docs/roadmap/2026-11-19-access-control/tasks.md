@@ -61,7 +61,7 @@ test-plan: test-plan.md
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 0 | 8 | 0% | 0 / 44.4h | 0.58h / 12.3h | 0 / 3.1h | 0 / 3082 k |
+| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 1 | 8 | 12% | 0 / 44.4h | 0.64h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **34** | **106** | **32.1%** | **0 / 616.2h** | **25.90 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **35** | **106** | **33.0%** | **0 / 616.2h** | **25.96 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1178,7 +1178,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 ## Fase 7 — Mediciones del hito B y superficie de secretos (C-06)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 0.58h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 0.64h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
 
 ### T-35 — Medición previa del perfil real de peticiones del cliente (CA-16)
 
@@ -1213,9 +1213,10 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 - **Descripción**: Prototipo del detector conservador (alta entropía solo junto a un nombre o contexto de secreto) y medición de su tasa de redacción sobre `docs/` y `retrieval_eval/dataset-v1.jsonl`, para varios umbrales y longitudes mínimas. Fuente: CA-24; P-07.
 - **Changelog**: Interno: medición previa del detector de entropía.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-09
 - **Tiempo humano**: est. 3h · real —
-- **Tiempo IA (ejec.)**: est. 2.00h · real —
+- **Tiempo IA (ejec.)**: est. 2.00h · real 0.06h
 - **Supervisión**: est. 0.50h · real —
 - **Previsión IA**: 552 k in / 48 k out tok · ⚠️ verificar €
 - **Dependencias**: ninguna
@@ -1225,12 +1226,14 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 - **Verificación**: `PYTHONPATH=server python -m memory_platform.tests.measure_redaction --mode entropy --corpus docs --dataset server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl` → JSON con `redacted` por umbral y los fragmentos afectados
 
 **Criterios de aceptación**
-- [ ] Umbral y longitud mínima propuestos en «Valores medidos», con la tasa medida (objetivo: 0 redacciones en el corpus sin secretos)
-- [ ] Hashes sha256, UUID, SHA de commit y rutas del corpus no se redactan con el umbral propuesto
+- [x] Umbral y longitud mínima propuestos en «Valores medidos», con la tasa medida (objetivo: 0 redacciones en el corpus sin secretos)
+- [x] Hashes sha256, UUID, SHA de commit y rutas del corpus no se redactan con el umbral propuesto
 
 **Subtareas**
-- [ ] Prototipo y barrido de umbrales
-- [ ] Anotar y proponer
+- [x] Prototipo y barrido de umbrales
+- [x] Anotar y proponer
+
+**Notas**: 4,7 bits/carácter y 24 caracteres: 0/55.366 líneas en 207 ficheros. Control positivo 4,807; máximo benigno 4,625. SHA-256, UUID, SHA de commit y rutas conservados. TDD n/a: prototipo de medición con controles.
 
 ### T-37 — Medición previa del coste de las reglas con entrada adversaria (CA-27)
 
