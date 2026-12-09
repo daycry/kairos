@@ -61,7 +61,7 @@ test-plan: test-plan.md
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 7 | 8 | 87.5% | 0 / 44.4h | 4.11h / 12.3h | 0 / 3.1h | 0 / 3082 k |
+| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 7 | 8 | 87.5% | 0 / 44.4h | 5.74h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **41** | **106** | **38.7%** | **0 / 616.2h** | **29.43 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **41** | **106** | **38.7%** | **0 / 616.2h** | **31.06 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1178,12 +1178,12 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 ## Fase 7 — Mediciones del hito B y superficie de secretos (C-06)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 4.11h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 5.74h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
 
 ### T-35 — Medición previa del perfil real de peticiones del cliente (CA-16)
 
 - **Descripción**: En un proyecto Compose aislado `kairos-acc-m`, medir peticiones por minuto (pico y media), escrituras por día y flujos abiertos de: una sesión con hooks, una reindexación, la sonda `memory-probe` y una publicación como la de custom-agents. Contar aparte las lecturas `/v1/auth/me` de `kairos-mcp`. Fuente: CA-16; P-06; R-03.
-- **Changelog**: Interno: medición previa del perfil de peticiones.
+- **Changelog**: Los hooks reciben confirmación de admisión por IPC en ≤ 1 s. El dispatcher persiste la captura después de comprobar el consentimiento.
 - **Estado**: completado
 - **Cerrada**: 2026-12-09
 - **Tiempo humano**: est. 5h · real —
@@ -1210,7 +1210,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 **Notas**: `de11d2b`. RED: falta de medición y de `PUT` de captura, después 2 OK. Tres escenarios medidos: pico 52/min y 6/s; identidad 3; sonda 571 escrituras/día. Hooks sin recibos completos tras 3 intentos; límites provisionales. Limpieza comprobada en los cuatro inventarios.
 
-**Notas**: `40dd809`. IPC de 2,2 s cortaba dos llamadas MCP y ocultaba el error de estado. RED en `lifecycle.test.mjs`: admisión sin respuesta y status sin código. Hooks 52/min, 5/s, identity 2/2, 10 escrituras. Límites 160/20, identity 12/12, 9.000/día, lote 32 (≥3×). Orquestador `/goal` 2026-12-09: portal 1 flujo/pestaña, 4/50. 2–3 pestañas: 1,3–2× por credencial. 2–6 personas con 3 pestañas: hasta 18, 2,8× global.
+**Notas**: `40dd809`. IPC de 2,2 s cortaba dos llamadas MCP y ocultaba el error de estado. RED en `lifecycle.test.mjs`: admisión sin respuesta y status sin código. Hooks 52/min, 5/s, identity 2/2, 10 escrituras. Límites 160/min y ráfaga 60 (margen calculado para tres publicaciones seguidas sin `rate_limited`), identity 12/12, 9.000/día, lote 32. Orquestador `/goal` 2026-12-09: portal 1 flujo/pestaña, 4/50. 2–3 pestañas: 1,3–2× por credencial. 2–6 personas con 3 pestañas: hasta 18, 2,8× global.
 
 ### T-36 — Medición previa del detector de entropía sobre un corpus sin secretos (CA-24)
 
@@ -1241,11 +1241,11 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 ### T-37 — Medición previa del coste de las reglas con entrada adversaria (CA-27)
 
 - **Descripción**: Medir el tiempo de las reglas actuales y de los patrones candidatos con entradas adversarias del tamaño máximo admitido, en `privacy.py` y en `client/lib/privacy.mjs`, y proponer la cota de CA-27. Detectar los patrones con retroceso costoso antes de implementarlos. Fuente: CA-27; R-05.
-- **Changelog**: Interno: medición previa del coste de la redacción.
+- **Changelog**: La redacción lineal de JWT elimina una denegación de servicio en servidor y cliente.
 - **Estado**: completado
 - **Cerrada**: 2026-12-09
 - **Tiempo humano**: est. 2h · real —
-- **Tiempo IA (ejec.)**: est. 1.50h · real 1.30h
+- **Tiempo IA (ejec.)**: est. 1.50h · real 1.95h
 - **Supervisión**: est. 0.38h · real —
 - **Previsión IA**: 414 k in / 36 k out tok · ⚠️ verificar €
 - **Dependencias**: T-36
@@ -1389,12 +1389,12 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Changelog**: Interno: revisión adversarial de la fase.
 - **Estado**: en-progreso
 - **Tiempo humano**: est. 9h · real —
-- **Tiempo IA (ejec.)**: est. 0.92h · real —
+- **Tiempo IA (ejec.)**: est. 0.92h · real 0.98h
 - **Supervisión**: est. 0.23h · real —
 - **Previsión IA**: 255 k in / 22 k out tok · ⚠️ verificar €
 - **Dependencias**: T-41
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `client/lib/capture.mjs`, `scripts/memory-admin.py` (fix1, filas 11–12)
 - **Cubre (tests)**: —
 - **Verificación**:
   - lectura: `review.md` de la fase sin Critical ni Important abiertos y con una fila por intento
