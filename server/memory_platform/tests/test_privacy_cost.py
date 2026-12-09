@@ -108,22 +108,23 @@ class PrivacyCostTests(unittest.TestCase):
         clock = time.perf_counter if sys.platform == 'win32' else time.thread_time
         sizes = (16384, 65536)
 
-        def elapsed(value):
+        def elapsed(value, repeats):
             started = clock()
-            try:
-                _sanitize_text(value)
-            except MemoryError as error:
-                self.assertEqual(error.code, TEXT_ERRORS.get(name))
-            else:
-                self.assertNotIn(name, TEXT_ERRORS)
-            return clock() - started
+            for _ in range(repeats):
+                try:
+                    _sanitize_text(value)
+                except MemoryError as error:
+                    self.assertEqual(error.code, TEXT_ERRORS.get(name))
+                else:
+                    self.assertNotIn(name, TEXT_ERRORS)
+            return (clock() - started) / repeats
 
         small, large = (cost_input(sample, size) for size in sizes)
         self.assertEqual((len(small), len(large)), sizes)
         ratios = []
         for _ in range(3):
-            small_time = elapsed(small)
-            ratios.append(elapsed(large) / small_time)
+            small_time = elapsed(small, 4)
+            ratios.append(elapsed(large, 1) / small_time)
         self.assertLessEqual(min(ratios), 8, ratios)
 
     def test_sanitizer_scales_with_document_size(self):
