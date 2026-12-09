@@ -3801,3 +3801,11 @@ Client
 ```
 
 La prueba de despliegue en el host pasó con el Python nativo y las dependencias del entorno virtual en `PYTHONPATH` (231 pruebas, dos omisiones de plataforma). El lanzador del entorno virtual presentaba un PID distinto al del proceso que mantenía el bloqueo de despliegue en las pruebas de Windows.
+
+Suite aislada del servidor, una ejecución y mínimo 1925 en las cuatro ubicaciones del cierre.
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1925}
+```
+
+Cliente aislado: 119 pruebas, cero fallos. La ejecución simultánea con Docker superó el segundo en el hook. La repetición con Docker terminado y la prueba dirigida dieron verde. Scripts: 246 pruebas, OK con una omisión de plataforma. El guard de CI se volvió a ejecutar después de actualizar el mínimo. El tiempo de T-42 corresponde al fix1 medido en reloj.
