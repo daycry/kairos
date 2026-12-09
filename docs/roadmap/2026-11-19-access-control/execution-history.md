@@ -2271,3 +2271,7 @@ Reloj 2026-12-09T13:31:47+01:00 a 2026-12-09T13:36:10.627919+01:00 (263 s). RED 
 ### T-39 · Compose y datos de despliegue
 
 Reloj 2026-12-09T13:36:15+01:00 a 2026-12-09T13:42:25.515136+01:00 (370 s). RED: config sin variable devolvía 0 y el centinela de la clave de ida y vuelta quedaba bajo el checkout cuando se abría el cliente. Verde: 3 pruebas Compose (4 mutantes), 8 de despliegue y 22 de ida y vuelta con dobles. La guarda de la salida comprueba la red egress y sus miembros. La CI ya ejecuta la suite de scripts que renderiza el Compose con su entorno de prueba.
+
+### T-40 · Permisos del fichero de clave
+
+Reloj 2026-12-09T13:42:29+01:00 a 2026-12-09T13:52:07.249465+01:00 (578 s). RED: faltó el rechazo antes del transporte en POSIX; doctor nunca consultó icacls en las dos pruebas de Windows. Verde: los tres casos pasaron con dobles del descriptor, transporte y comando de ACL, sin omisiones.

@@ -61,7 +61,7 @@ test-plan: test-plan.md
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 4 | 8 | 50% | 0 / 44.4h | 0.86h / 12.3h | 0 / 3.1h | 0 / 3082 k |
+| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 5 | 8 | 62% | 0 / 44.4h | 1.02h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **38** | **106** | **35.8%** | **0 / 616.2h** | **26.18 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **39** | **106** | **36.8%** | **0 / 616.2h** | **26.34 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1178,7 +1178,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 ## Fase 7 — Mediciones del hito B y superficie de secretos (C-06)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 0.86h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 1.02h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
 
 ### T-35 — Medición previa del perfil real de peticiones del cliente (CA-16)
 
@@ -1325,25 +1325,28 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 - **Descripción**: En POSIX el cliente falla con `key_file_too_open`, sin enviar nada, si grupo u otros tienen permisos sobre el fichero de clave. En Windows, `kairos doctor` avisa, en el mejor esfuerzo, de ACL abiertas (`icacls`) o de una clave en una carpeta sincronizada (P-09). Fuente: CA-32; S-11; P-09.
 - **Changelog**: El cliente rechaza en POSIX un fichero de clave legible por otros (`key_file_too_open`); en Windows, `kairos doctor` avisa.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-09
 - **Tiempo humano**: est. 5.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.56h · real —
+- **Tiempo IA (ejec.)**: est. 0.56h · real 0.16h
 - **Supervisión**: est. 0.14h · real —
 - **Previsión IA**: 156 k in / 14 k out tok · ⚠️ verificar €
 - **Dependencias**: T-39
 - **Tipo**: client
-- **Archivos**: `client/lib/files.mjs`, `client/lib/mcp.mjs`, `client/lib/errors.mjs`, `client/tests/mcp.test.mjs`, `client/tests/install.test.mjs`, `client/README.md`
+- **Archivos**: `client/lib/files.mjs`, `client/lib/mcp.mjs`, `client/lib/errors.mjs`, `client/tests/mcp.test.mjs`, `client/tests/install.test.mjs`, `client/README.md`, `client/tests/{code-analysis,doctor-outbox,lifecycle}.test.mjs`, `client/tests/legacy-upgrade.mjs` (modos de las claves sintéticas)
 - **Cubre (tests)**: M-02
 - **Verificación**: `cd client && npm test` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Modo `0644` o `0640` → `key_file_too_open` y ninguna petición sale (servidor simulado sin llamadas); `0600` funciona
-- [ ] En Windows el aviso no bloquea y un fallo de `icacls` no rompe `doctor`
-- [ ] Ningún mensaje contiene la clave; `client/README.md` describe `key_file_too_open` y el aviso de Windows
+- [x] Modo `0644` o `0640` → `key_file_too_open` y ninguna petición sale (servidor simulado sin llamadas); `0600` funciona
+- [x] En Windows el aviso no bloquea y un fallo de `icacls` no rompe `doctor`
+- [x] Ningún mensaje contiene la clave; `client/README.md` describe `key_file_too_open` y el aviso de Windows
 
 **Subtareas**
-- [ ] Pruebas en rojo y comprobación POSIX
-- [ ] Aviso de Windows
+- [x] Pruebas en rojo y comprobación POSIX
+- [x] Aviso de Windows
+
+**Notas**: RED: el transporte admitía 0644 y `doctor` omitía `icacls`. Verde: tres pruebas con dobles en Windows, 0644/0640 sin peticiones, 0600 aceptado y avisos sin bloqueo, incluso si falla `icacls`. Sin valores de clave en diagnósticos.
 
 ### T-41 — Cierre de fase: suites y subida del mínimo
 
