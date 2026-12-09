@@ -26,9 +26,11 @@ _BEARER=re.compile(r'\bBearer[ \t]+(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[
 _PROVIDER=re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[A-Za-z0-9_-]{30,})')
 _JWT=re.compile(r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}')
 _SECRET_NAME=re.compile(r'(?:^|_)(?:password|passwd|pwd|passphrase|secret|token|credentials?|api_?key|access_?key(?:_id)?|secret_access_key|access_token|client_secret|private_key|connection_string|authorization|cookie|dsn)$|^pgpassword$',re.IGNORECASE)
-# A backslash run can start at its first character allowed by the lookbehind.
-# Any later start in that run would only shorten the same escape.
-_NAMES=re.compile(r'''(?<![A-Za-z0-9_.-])(?:(?<!\\)|(?<=[A-Za-z0-9_.-]\\)|(?!\\))((?:\\*["'])?((?:[A-Za-z_]|\\+u[0-9a-fA-F]{4})(?:[A-Za-z0-9_.-]|\\+u[0-9a-fA-F]{4}){0,127})(?:\\*["'])?\s*[:=]\s*)''')
+_NAME_INITIAL = frozenset(_SCHEME_LETTERS + '_')
+_NAME_CHARS = _NAME_INITIAL | frozenset('0123456789.-')
+_NAME_QUOTES = frozenset(('"', "'"))
+_HEX_CHARS = frozenset('0123456789abcdefABCDEF')
+_ASSIGNMENT_SEPARATOR = re.compile(r'[:=]\s*')
 _SAFE_VALUE=re.compile(r'(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})',re.IGNORECASE)
 _ASSIGNMENT_PLACEHOLDER = re.compile(
     r'''(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[\s,;&}\]"'])''',
@@ -42,12 +44,61 @@ def secret_name(key):
     key=re.sub(r'(?<!\\)\\+u([0-9a-fA-F]{4})',lambda m:chr(int(m[1],16)),key)
     return bool(_SECRET_NAME.search(re.sub(r'([a-z0-9])([A-Z])',r'\1_\2',key).replace('.','_').replace('-','_')))
 
+def _backslash_start(text, end):
+    while end and text[end - 1] == '\\':
+        end -= 1
+    return end
+
+
+def _assignment_names(text):
+    # A name cannot cross a separator. Walk back from each separator once,
+    # counting a Unicode escape as one name character without decoding it.
+    for separator in _ASSIGNMENT_SEPARATOR.finditer(text):
+        end = separator.start()
+        while end and text[end - 1].isspace():
+            end -= 1
+        if end and text[end - 1] in _NAME_QUOTES:
+            end = _backslash_start(text, end - 1)
+
+        start = end
+        name_start = None
+        for length in range(1, 129):
+            if (start >= 6 and text.startswith('\\u', start - 6)
+                    and all(text[index] in _HEX_CHARS for index in range(start - 4, start))):
+                # The 'u' can start a literal five-character name suffix.
+                # After a name character, only the second slash can start
+                # a match. The rest of the run would repeat the same escape.
+                if length + 4 <= 128:
+                    name_start = start - 5
+                start = _backslash_start(text, start - 5)
+                first_allowed = start
+                if start and text[start - 1] in _NAME_CHARS:
+                    first_allowed += 1
+                if text[first_allowed] == '\\':
+                    name_start = first_allowed
+            else:
+                if not start or text[start - 1] not in _NAME_CHARS:
+                    break
+                start -= 1
+                if text[start] in _NAME_INITIAL and (not start or text[start - 1] not in _NAME_CHARS):
+                    name_start = start
+
+        if name_start is None:
+            continue
+        match_start = name_start
+        if name_start and text[name_start - 1] in _NAME_QUOTES:
+            match_start = _backslash_start(text, name_start - 1)
+            if match_start and text[match_start - 1] in _NAME_CHARS:
+                match_start += 1
+        yield match_start, name_start, end, separator.end()
+
+
 def _assignments(text):
     position=0; parts=[]; changed=False
-    for match in _NAMES.finditer(text):
-        if match.start()<position or not secret_name(match[2]):
+    for match_start, name_start, name_end, begin in _assignment_names(text):
+        if match_start < position or not secret_name(text[name_start:name_end]):
             continue
-        begin=match.end(); end=begin
+        end = begin
         if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
             continue
         quote = _ASSIGNMENT_QUOTE.match(text, begin)

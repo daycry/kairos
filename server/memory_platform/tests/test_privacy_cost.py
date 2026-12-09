@@ -37,6 +37,26 @@ class PrivacyCostTests(unittest.TestCase):
             with self.subTest(before=before):
                 self.assertEqual(_sanitize_text(before), (after, after != before))
 
+    def test_escaped_names_preserve_recognition_and_the_128_token_limit(self):
+        cases = (
+            (r'\u0070\u0061\u0073\u0073\u0077\u006f\u0072\u0064', True),
+            (r'9\u0070assword', False),
+            (r'9\\u0070assword', True),
+            (r'\U0070assword', False),
+            (r'\u00z0assword', False),
+            (r'a_\u0070assword', True),
+            (r'\"a_\u0070assword\"', True),
+            ('a' * 122 + '_TOKEN', True),
+            ('a' * 123 + '_TOKEN', False),
+            (r'\u0041' * 127 + r'\u0041', False),
+            (r'\u0041' * 128 + '_TOKEN', True),
+        )
+        for name, redacted in cases:
+            with self.subTest(name=name):
+                before = 'prefix ' + name + '=fixture'
+                after = 'prefix ' + name + '=[REDACTADO]' if redacted else before
+                self.assertEqual(_sanitize_text(before), (after, redacted))
+
     def test_sanitizer_scales_with_document_size(self):
         # Windows accounts CPU in coarse ticks. Use a monotonic wall clock
         # there and thread CPU time elsewhere to ignore scheduler preemption.
