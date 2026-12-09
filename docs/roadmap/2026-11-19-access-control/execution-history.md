@@ -2263,3 +2263,7 @@ Los intentos 1 y 2 terminaron con exit 1 por falta de recibos y un fallo de IPC,
   }
 }
 ```
+
+### T-38 · Directorio de secretos
+
+Reloj 2026-12-09T13:31:47+01:00 a 2026-12-09T13:36:10.627919+01:00 (263 s). RED exit 1: faltó el rechazo en el plan, apply y rollback. Verde: 6 pruebas; el mutante volvió a romper el mismo oráculo. Ensayos con dobles: 78 pruebas, una POSIX omitida en Windows. Plan con la configuración local externa: exit 0.

@@ -126,11 +126,13 @@ class Harness:
 
     def __init__(self, images=None, status=None, manifests=None, served=None, **changes):
         self.workspace = workspace()
-        self.root = self.workspace.__enter__()
+        work = self.workspace.__enter__()
+        self.root = work / 'checkout'
+        self.root.mkdir()
         (self.root / 'client').mkdir()
         (self.root / 'client' / 'package.json').write_text(json.dumps({'version': VERSION}), encoding='utf-8')
         (self.root / 'docker-compose.yml').write_text(COMPOSE.read_text(encoding='utf-8'), encoding='utf-8')
-        self.secrets = self.root / 'private-secrets'
+        self.secrets = work / 'private-secrets'
         self.secrets.mkdir()
         for name in ('postgres_password', 'dsn', 'bootstrap_password'):
             (self.secrets / name).write_text('synthetic-only', encoding='utf-8')

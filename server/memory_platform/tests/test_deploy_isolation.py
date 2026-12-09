@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import re
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -93,8 +94,9 @@ class IsolationValidationTests(unittest.TestCase):
 class IsolatedDeploymentTests(unittest.TestCase):
     def secrets(self, root):
         (root / 'docker-compose.yml').write_text(COMPOSE.read_text(encoding='utf-8'), encoding='utf-8')
-        folder = root / 'rehearsal-secrets'
-        folder.mkdir()
+        directory = tempfile.TemporaryDirectory(prefix='kairos-test-secrets-')
+        self.addCleanup(directory.cleanup)
+        folder = Path(directory.name).resolve()
         for name in ('postgres_password', 'dsn', 'bootstrap_password'):
             (folder / name).write_text('synthetic-only', encoding='utf-8')
         return folder

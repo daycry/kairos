@@ -59,8 +59,10 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][:2], ['docker', 'version'])
 
     def test_existing_volume_with_empty_database_cannot_be_bootstrapped(self):
-        with workspace() as root:
-            secrets = root / 'private-secrets'
+        with workspace() as work:
+            root = work / 'checkout'
+            root.mkdir()
+            secrets = work / 'private-secrets'
             secrets.mkdir()
             for name in ('postgres_password', 'dsn', 'bootstrap_password'):
                 (secrets/name).write_text('synthetic-only', encoding='utf-8')
@@ -111,8 +113,10 @@ class DeploymentTests(unittest.TestCase):
         return names, services
 
     def assert_portal_preflight_refuses(self, networks, services, message, docker_networks=()):
-        with workspace() as root:
-            secrets = root / 'not-created'
+        with workspace() as work:
+            root = work / 'checkout'
+            root.mkdir()
+            secrets = work / 'not-created'
             instance = deploy.Deployment(SimpleNamespace(fresh=True, secret_dir=str(secrets), verify_key_file=None), root)
             inspected = Mock(return_value=json.dumps([{'Name': name, 'IPAM': {'Config': [{'Subnet': subnet}]}}
                                                        for name, subnet in docker_networks]))

@@ -602,6 +602,49 @@ def read_env(path):
     return values
 
 
+SYNC_NAMES = {'onedrive', 'dropbox', 'icloud drive', 'iclouddrive', 'google drive', 'my drive', 'googledrive'}
+
+
+def synced_path(path):
+    # Split both styles, including drive letters and UNC share names.
+    parts = str(path).replace('\\', '/').casefold().split('/')
+    return (any(part in SYNC_NAMES or part.startswith('onedrive - ') for part in parts)
+            or any(pair == ('library', 'mobile documents') for pair in zip(parts, parts[1:])))
+
+
+def validate_secret_dir(value, root):
+    """Resolve the directory without creating it or opening any secret."""
+    path = root / Path(value).expanduser()
+    lexical = Path(os.path.abspath(path))
+    message = 'secrets_dir_unsafe: choose a private directory outside the repository and synchronized folders'
+    try:
+        checkout = root.resolve()
+        if lexical.is_relative_to(checkout) or synced_path(lexical):
+            raise DeploymentError(message)
+        resolved = path.resolve()
+        sync_roots = [Path(os.environ[name]).expanduser().resolve() for name in ('OneDrive', 'OneDriveCommercial')
+                      if os.environ.get(name)]
+        if resolved.is_relative_to(checkout) or synced_path(resolved) or any(
+                lexical.is_relative_to(folder) or resolved.is_relative_to(folder) for folder in sync_roots):
+            raise DeploymentError(message)
+    except (OSError, RuntimeError, ValueError):
+        raise DeploymentError('secrets_dir_unsafe: the private directory could not be resolved') from None
+    return safe_path(path)
+
+
+def deployment_secret_dir(args, root, private):
+    isolated = (getattr(args, 'project_name', None) or DEFAULT_PROJECT) != DEFAULT_PROJECT
+    config = {} if isolated else read_env(root / '.env')
+    config.update(read_env(private / 'memory-platform.env'))
+    configured = (None if isolated else os.environ.get('MEMORY_SECRETS_DIR')) or config.get('MEMORY_SECRETS_DIR')
+    explicit = getattr(args, 'secret_dir', None)
+    requested = validate_secret_dir(explicit, root) if explicit else None
+    configured = validate_secret_dir(configured, root) if configured else None
+    if requested and configured and requested.resolve() != configured.resolve():
+        raise DeploymentError('--secret-dir differs from existing configuration; nothing was replaced')
+    return requested or configured
+
+
 def safe_path(path):
     path = path.absolute()
     for part in (path, *path.parents):
@@ -720,6 +763,7 @@ class Deployment:
         self.verify_backup = self.isolated if requested is None else bool(requested)  # on by default in a rehearsal, opt-in for the installed project
         self.volumes = project_volumes(self.project)
         self.private = safe_path(root / '.private' / ('rehearsal-' + self.project) if self.isolated else root / '.private')
+        self.secret_dir = deployment_secret_dir(args, root, self.private)
         if self.isolated:
             # An existing directory must be one of ours: never adopt (or write into) somebody else's .private subdirectory.
             if self.private.is_dir() and any(child.name not in ISOLATED_PRIVATE_FILES for child in self.private.iterdir()):
@@ -1270,17 +1314,10 @@ class Deployment:
 
     def prepare(self):
         """The `configuration` phase, shared by `apply` and `rollback`: the project's own configuration, secrets and compose files, and what Compose resolves from them."""
+        self.secret_dir = deployment_secret_dir(self.args, self.root, self.private)
         self.step('configuration')
-        # An isolated rehearsal never reads the installed project's .env or private configuration.
-        config = {} if self.isolated else read_env(self.root / '.env')
-        config.update(read_env(self.private / 'memory-platform.env'))
-        configured_dir = (None if self.isolated else os.environ.get('MEMORY_SECRETS_DIR')) or config.get('MEMORY_SECRETS_DIR')
-        if self.args.secret_dir and configured_dir and Path(self.args.secret_dir).resolve() != Path(configured_dir).resolve():
-            raise DeploymentError('--secret-dir differs from existing configuration; nothing was replaced')
-        secret_dir = self.args.secret_dir or configured_dir
-        if not secret_dir:
+        if not self.secret_dir:
             raise DeploymentError('Configure MEMORY_SECRETS_DIR or --secret-dir before deployment')
-        self.secret_dir = safe_path(Path(secret_dir))
         if self.args.fresh:
             self.run([sys.executable, str(self.root / 'scripts/memory-admin.py'), 'prepare',
                       '--secret-dir', str(self.secret_dir),
@@ -1940,6 +1977,10 @@ def main(argv=None, root=ROOT):
                 raise DeploymentError('--embed-stub and --roundtrip are only for an isolated --project-name')
             if args.roundtrip and not args.embed_stub:
                 raise DeploymentError('--roundtrip needs --embed-stub')
+            private = root / '.private'
+            if args.project_name != DEFAULT_PROJECT:
+                private /= 'rehearsal-' + args.project_name
+            deployment_secret_dir(args, root, private)
         except DeploymentError as exc:
             parser.error(str(exc))
         verifying = args.verify_backup if args.verify_backup is not None else args.project_name != DEFAULT_PROJECT

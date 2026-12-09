@@ -61,7 +61,7 @@ test-plan: test-plan.md
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 2 | 8 | 25% | 0 / 44.4h | 0.69h / 12.3h | 0 / 3.1h | 0 / 3082 k |
+| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 3 | 8 | 38% | 0 / 44.4h | 0.76h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **36** | **106** | **34.0%** | **0 / 616.2h** | **26.01 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **37** | **106** | **34.9%** | **0 / 616.2h** | **26.08 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1178,7 +1178,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 ## Fase 7 — Mediciones del hito B y superficie de secretos (C-06)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 0.69h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 0.76h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
 
 ### T-35 — Medición previa del perfil real de peticiones del cliente (CA-16)
 
@@ -1267,28 +1267,31 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 - **Descripción**: `scripts/deploy-memory.py` valida `MEMORY_SECRETS_DIR`/`--secret-dir` antes de cualquier fase y sin efectos: aborta con `secrets_dir_unsafe` si está dentro del repositorio o de una carpeta sincronizada conocida (OneDrive, Dropbox, iCloud, Google Drive), resolviendo enlaces simbólicos. Fuente: CA-31; S-10; R-08.
 - **Changelog**: El despliegue aborta con `secrets_dir_unsafe` si el directorio de secretos está dentro del repositorio o de una carpeta sincronizada.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-09
 - **Tiempo humano**: est. 6h · real —
-- **Tiempo IA (ejec.)**: est. 0.62h · real —
+- **Tiempo IA (ejec.)**: est. 0.62h · real 0.07h
 - **Supervisión**: est. 0.15h · real —
 - **Previsión IA**: 170 k in / 15 k out tok · ⚠️ verificar €
 - **Dependencias**: ninguna
 - **Tipo**: devops
-- **Archivos**: `scripts/deploy-memory.py`, `server/memory_platform/tests/test_deploy.py`, `server/memory_platform/tests/test_deploy_isolation.py`
+- **Archivos**: `scripts/deploy-memory.py`, `server/memory_platform/tests/test_deploy.py`, `server/memory_platform/tests/test_deploy_isolation.py`, `server/memory_platform/tests/test_deploy_secret_dir.py`, `server/memory_platform/tests/test_deploy_rollback.py` (fixture externo)
 - **Cubre (tests)**: —
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_deploy|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
 
 **Criterios de aceptación**
-- [ ] Dentro del repo o de OneDrive, Dropbox, iCloud o Google Drive (rutas de Windows, macOS y Linux, con enlaces simbólicos) → `secrets_dir_unsafe` antes de la primera fase y sin escribir nada
-- [ ] Un directorio externo válido despliega igual que hoy
-- [ ] Mutante: quitar la validación deja la prueba en rojo
+- [x] Dentro del repo o de OneDrive, Dropbox, iCloud o Google Drive (rutas de Windows, macOS y Linux, con enlaces simbólicos) → `secrets_dir_unsafe` antes de la primera fase y sin escribir nada
+- [x] Un directorio externo válido despliega igual que hoy
+- [x] Mutante: quitar la validación deja la prueba en rojo
 
 **Subtareas**
-- [ ] Prueba en rojo (oráculo de A-06)
-- [ ] Validación sin efectos antes de las fases
-- [ ] Detección de carpetas sincronizadas
+- [x] Prueba en rojo (oráculo de A-06)
+- [x] Validación sin efectos antes de las fases
+- [x] Detección de carpetas sincronizadas
 
 **Notas**: Cada fix en `deploy-memory.py` suma un intento de revisión completo (evaluación; R-08).
+
+**Notas**: RED: la ruta del repo aceptada en plan, apply y rollback. Verde: 6 pruebas; el mutante sin validación vuelve a fallar el oráculo. Ensayos con dobles: 78, una POSIX omitida en Windows. `.env` con ruta externa: plan válido.
 
 ### T-39 — Compose sin `./secrets`, `.private/` sin secretos y guarda de la red `inference` (CA-31, CA-33)
 
