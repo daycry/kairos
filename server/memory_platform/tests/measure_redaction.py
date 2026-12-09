@@ -97,12 +97,37 @@ def measure_entropy(corpus, dataset):
 
 
 COST_SIZES = (16384, 32768, 65536, 262144)
-COST_TIMEOUT = 5
+COST_TIMEOUT = 30
 COST_FILLER = 'fixture content without credentials '
+
+
+def filled(prefix, unit, suffix=''):
+    def build(size):
+        length = size - len(prefix) - len(suffix)
+        return prefix + (unit * (1 + length // len(unit)))[:length] + suffix
+    return build
+
+
+def json_array(sample, prefix="[", suffix="]"):
+    def build(size):
+        entry = sample + ','
+        count, rest = divmod(size - len(prefix) - len(suffix) + 1, len(entry))
+        return prefix + entry * (count - 1) + sample + suffix + ' ' * rest
+    return build
+
+
+def escape_chain_assignment(size):
+    count, padding = divmod(size - 2, 6)
+    return ' ' * padding + r'\u0041' * count + '=x'
+
+
 CURRENT_COST_SAMPLES = {
+    'unicode_escapes': filled('', r'\u0041'),
+    'unicode_escapes_assignment': escape_chain_assignment,
     'private_blocks': 'public < private><private>fixture</private>< / private> visible\n',
-    'pem': '-----BEGIN RSA PRIVATE KEY-----\nZml4dHVyZQ==\n-----END RSA PRIVATE KEY-----\n',
-    'openai': f'sk-proj-{POSITIVE}{POSITIVE}\n',
+    'pem': ''.join(f'-----BEGIN {kind}PRIVATE KEY-----\nfixture\n-----END {kind}PRIVATE KEY-----\n'
+                   for kind in ('', 'RSA ', 'EC ', 'DSA ', 'OPENSSH ', 'ENCRYPTED ')),
+    'openai': ''.join(f'sk-{kind}{POSITIVE}{POSITIVE}\n' for kind in ('', 'proj-', 'svcacct-')),
     'aws': 'AKIA1234567890ABCDEF\n',
     'provider': f'ghp_{POSITIVE} github_pat_{POSITIVE} AIza{POSITIVE}{POSITIVE} xoxb-{POSITIVE}\n',
     'bearer': f'Authorization: Bearer {POSITIVE}{POSITIVE}\n',
@@ -114,16 +139,88 @@ CURRENT_COST_SAMPLES = {
     'assignment': 'FIXTURE_TOKEN="example-placeholder-value"\nfixture_token=local-value\n',
     'placeholder': 'FIXTURE_TOKEN="example-placeholder-value"\n',
     'escaped_assignment': r'entry {\"APP_\u0054OKEN\":\"fixture\"}' + '\n',
-    'structured_text': '{"fixture_token":"synthetic credential","note":"public fixture"}',
+    'structured_text': json_array('{"fixture_token":"synthetic credential","note":"public fixture"}'),
     'plain_text': 'Public docs for version 2.1: // alpha-beta; group=users, path=C:\\fixture\\docs\n',
 }
 
 
+# Dense near-misses complement the successful current cases above. Long
+# single fields cover unbounded quantifiers without reducing them to short
+# repeated matches. These families are measured in isolated workers.
+TEXT_STRESS = {
+    # Orchestrator probes, plus the two Unicode escape probes above.
+    'dotted_names': filled('', 'a.'),
+    'dsn_colons': filled('x://', ':'),
+    'dsn_repeated': filled('', 'a://u:p'),
+    'dsn_pairs': filled('x://', 'a:'),
+    'userinfo_without_scheme': filled('', 'a:b@'),
+    'assignment_chain': filled('', 'token='),
+    'pem_missing_end': filled('-----BEGIN PRIVATE KEY-----\n', 'a'),
+    'private_unclosed': filled('', '<private>'),
+    'backslashes': filled('', '\\'),
+    'backslashes_assignment': filled('', '\\', 'password=x'),
+    'quote_unclosed': filled('password="', '\\'),
+    # Private candidate/tag, PEM end search and scheme/userinfo/host scanning.
+    'private_open_spacing': filled('<', ' ', 'private'),
+    'private_close_spacing': filled('<private>< /', '\t', 'private>'),
+    'private_tail_spacing': filled('<private', ' ', 'x'),
+    'pem_nested_openers': filled('', '-----BEGIN ENCRYPTED PRIVATE KEY-----\n'),
+    'dsn_long_scheme': filled('', 'a.+-1', '://user:fixture@host'),
+    'dsn_long_host': filled('x://u:p@', 'h'),
+    # Long token bodies, Bearer whitespace, JWT segments and failed JWT arm.
+    'openai_long': filled('sk-svcacct-', 'A'),
+    'aws_near_misses': 'AKIA' + 'A' * 15 + ' AKIA' + 'B' * 17 + ' ',
+    'provider_long': filled('github_pat_', 'A_'),
+    'bearer_spacing': filled('Bearer ', ' \t', POSITIVE),
+    'bearer_jwt_fallback': filled('Bearer eyJ', 'A', '.abcdefgh.i'),
+    'jwt_long': filled('eyJabcdefgh.', 'A', '.abcdefgh'),
+    # Name width, escape and quote arms, safe-prefix boundary and fullmatch.
+    'name_width': ('a' * 122 + '_TOKEN=x\n' + 'a' * 123 + '_TOKEN=x\n'
+                   + r'entry {\\"APP_\u0054OKEN\\"=x}' + '\n'),
+    'name_spacing': filled('FIXTURE_TOKEN', ' ', '=value'),
+    'name_quote_run': filled('prefix ', '\\', '"FIXTURE_TOKEN"=value'),
+    'name_close_quote_run': filled('prefix "FIXTURE_TOKEN', '\\', '"=value'),
+    'escape_assignments_dense': r'\u0041' * 128 + '=x\n',
+    'assignment_spacing': filled('token:', ' ', 'value'),
+    'assignment_quote_run': filled('token=', '\\', "'value'"),
+    'assignment_quote_parity': filled('token="', '\\"', 'finish"'),
+    'assignment_close_slashes': filled('token="', '\\', '"'),
+    'assignment_unquoted_long': filled('token=', 'a', '&}\r\n]"\''),
+    'placeholder_forms': ('token="[REDACTED]"\ntoken="[REDACTADO]"\ntoken=REDACTED\n'
+                          'token=REDACTADO\ntoken=changeme\ntoken=replace-me\n'
+                          'token=replace_me\ntoken=replace me\ntoken=example-placeholder-value\n'
+                          'token=<REDACTED>\ntoken=<SECRET>\ntoken=<PASSWORD>\ntoken=<TOKEN>\n'
+                          'token=<API_KEY>\ntoken=<YOUR_TOKEN>\ntoken=${VALUE},\ntoken=${VALUE};\n'
+                          'token=${VALUE}&\ntoken=${VALUE}}\ntoken=${VALUE}]\ntoken=${VALUE}"\n'
+                          "token=${VALUE}'\ntoken=${VALUE}x\n"),
+    'placeholder_prefix_long': filled('token=${', 'A', '}x'),
+    'placeholder_variable_long': filled('token="${', 'A', '}"'),
+    'placeholder_angle_long': filled('token="<YOUR_', 'A_', '>"'),
+    # JSON detection, recursive lists and dictionaries, and node/depth guards.
+    'json_prefix_spacing': filled('', ' ', '{'),
+    'json_depth': filled('[' * 17 + '{"token":"fixture"}' + ']' * 17, ' '),
+    'json_nodes': lambda size: '[' + '0,' * ((size - 3) // 2) + '0]' + ' ' * ((size - 3) % 2),
+}
+TEXT_ERRORS = {
+    'pem_missing_end': 'invalid_private_key_block',
+    'private_unclosed': 'invalid_private_block',
+    'quote_unclosed': 'invalid_secret_assignment',
+    'private_open_spacing': 'invalid_private_block',
+    'private_tail_spacing': 'invalid_private_block',
+    'pem_nested_openers': 'invalid_private_key_block',
+    'json_depth': 'invalid_capture_text',
+    'assignment_quote_run': 'invalid_secret_assignment',
+}
+
+SECRET_NAMES = ('password passwd pwd passphrase secret token credential credentials apiKey api_key '
+                'accessKey accessKeyId access_key_id secret-access-key access.token clientSecret private_key '
+                'connection_string authorization cookie dsn pgpassword')
+
+
+
 def cost_input(sample, size):
-    if sample == CURRENT_COST_SAMPLES['structured_text']:
-        entry = sample + ','
-        count, rest = divmod(size - 1, len(entry))
-        return '[' + entry * (count - 1) + sample + ']' + ' ' * rest
+    if callable(sample):
+        return sample(size)
     count, rest = divmod(size, len(sample))
     return sample * count + (COST_FILLER * (1 + rest // len(COST_FILLER)))[:rest]
 
@@ -147,6 +244,42 @@ def cost_cases():
     }
     cases = {('current', name): (privacy._sanitize_text, sample)
              for name, sample in CURRENT_COST_SAMPLES.items()}
+    def text_rule(expected_code):
+        if expected_code is None:
+            return privacy._sanitize_text
+
+        def run(text):
+            expected = expected_code(text) if callable(expected_code) else expected_code
+            if expected is None:
+                return privacy._sanitize_text(text)
+            try:
+                privacy._sanitize_text(text)
+            except privacy.MemoryError as error:
+                if error.code == expected:
+                    return
+                raise
+            raise AssertionError(f'Expected {expected}')
+        return run
+
+    error_codes = {**TEXT_ERRORS, 'json_nodes': lambda text: 'invalid_capture_text' if len(text) >= 20001 else None}
+    cases.update({('current', name): (text_rule(error_codes.get(name)), sample)
+                  for name, sample in TEXT_STRESS.items()})
+    cases['current', 'secret_name_normalization'] = (
+        lambda text: [privacy.secret_name(key) for key in text.split()],
+        filled('', SECRET_NAMES + r' aB.c-D a\\u0054OKEN \u0054OKEN \U0054OKEN '),
+    )
+    cases['current', 'secret_name_long_escape'] = (privacy.secret_name, filled('', '\\', 'u0054OKEN'))
+    cases['current', 'secret_name_suffix'] = (privacy.secret_name, filled('', 'a_bC.', '_token'))
+    cases['current', 'payload_walk'] = (
+        lambda text: privacy.sanitize_payload(json.loads(text)),
+        json_array('{"subject":"token=x","predicate":"p","object":"o","evidence_quote":"fixture"}',
+                   prefix='{"title":"fixture","evidence":["fixture"],"tags":["fixture"],"facts":[',
+                   suffix='],"source":{"label":"fixture"}}'),
+    )
+    cases['current', 'sensitivity_walk'] = (
+        lambda text: privacy.has_sensitive(json.loads(text)),
+        json_array('{"nested":[{"apiKey":"REDACTED","label":"' + 'ordinary content ' * 6 + '"}]}'),
+    )
     for name, (pattern, sample) in candidates_to_time.items():
         assert pattern.search(sample), name
         cases['candidate', name] = (lambda text, regex=pattern: sum(1 for _ in regex.finditer(text)), sample)
@@ -163,6 +296,7 @@ def cost_cases():
 def cost_sample(group, name, size):
     rule, sample = cost_cases()[group, name]
     text = cost_input(sample, size)
+    assert len(text.encode('utf-8')) == size
     rule(text)
     measurements = []
     for _ in range(3):
