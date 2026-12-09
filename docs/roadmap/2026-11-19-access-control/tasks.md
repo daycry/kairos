@@ -1275,7 +1275,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 - **Previsión IA**: 170 k in / 15 k out tok · ⚠️ verificar €
 - **Dependencias**: ninguna
 - **Tipo**: devops
-- **Archivos**: `scripts/deploy-memory.py`, `server/memory_platform/tests/test_deploy.py`, `server/memory_platform/tests/test_deploy_isolation.py`, `server/memory_platform/tests/test_deploy_secret_dir.py`, `server/memory_platform/tests/test_deploy_rollback.py` (fixture externo)
+- **Archivos**: `scripts/deploy-memory.py`, `server/memory_platform/tests/test_deploy.py`, `server/memory_platform/tests/test_deploy_isolation.py`, `server/memory_platform/tests/test_deploy_secret_dir.py`, `server/memory_platform/tests/test_deploy_rollback.py` y `server/memory_platform/tests/test_deploy_lock.py` (fixtures)
 - **Cubre (tests)**: —
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_deploy|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
 
@@ -1291,7 +1291,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 **Notas**: Cada fix en `deploy-memory.py` suma un intento de revisión completo (evaluación; R-08).
 
-**Notas**: RED: la ruta del repo aceptada en plan, apply y rollback. Verde: 6 pruebas; el mutante sin validación vuelve a fallar el oráculo. Ensayos con dobles: 78, una POSIX omitida en Windows. `.env` con ruta externa: plan válido.
+**Notas**: RED: la ruta del repo aceptada en plan, apply y rollback. Verde: 6 pruebas; el mutante sin validación vuelve a fallar el oráculo. Ensayos con dobles: 78, una POSIX omitida en Windows. `.env` con ruta externa: plan válido. La primera suite detectó argumentos ficticios de directorio local en pruebas de bloqueo y rollback; retirados.
 
 ### T-39 — Compose sin `./secrets`, `.private/` sin secretos y guarda de la red `inference` (CA-31, CA-33)
 

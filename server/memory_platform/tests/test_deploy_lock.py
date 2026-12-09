@@ -28,7 +28,7 @@ deploy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(deploy)
 
 PROJECT = 'kairos-ops-lk'
-ARGV = ['--apply', '--project-name', PROJECT, '--api-port', '18790', '--web-port', '15173', '--secret-dir', 'unused']
+ARGV = ['--apply', '--project-name', PROJECT, '--api-port', '18790', '--web-port', '15173']
 OWNER_TIME = '2026-11-17T08:30:00Z'
 LOAD = "import importlib.util, sys\nspec = importlib.util.spec_from_file_location('d', sys.argv[1]); d = importlib.util.module_from_spec(spec); spec.loader.exec_module(d)\n"
 HOLDER = LOAD + "lock = d.DeployLock(sys.argv[2], sys.argv[3]); lock.acquire()\nprint('held', flush=True)\nimport time; time.sleep(120)\n"

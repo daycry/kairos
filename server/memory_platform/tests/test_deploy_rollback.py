@@ -817,7 +817,7 @@ class RollbackTests(unittest.TestCase):
 
 
 class RollbackCommandLineTests(unittest.TestCase):
-    ARGV = ['--apply', '--rollback', '--project-name', PROJECT, '--api-port', '18790', '--web-port', '15173', '--secret-dir', 'unused']
+    ARGV = ['--apply', '--rollback', '--project-name', PROJECT, '--api-port', '18790', '--web-port', '15173']
 
     def run_main(self, root, argv):
         out, err = io.StringIO(), io.StringIO()
