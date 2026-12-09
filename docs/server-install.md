@@ -28,6 +28,8 @@ Edita `.env` según la [referencia de configuración](configuration.md). En Wind
 
 En Linux, selecciona una ruta privada accesible para el operador y Docker, por ejemplo `/srv/kairos/secrets`, y configura esa misma ruta en `MEMORY_SECRETS_DIR`. El destino `host.docker.internal` del ejemplo está pensado para Docker Desktop: en otro entorno define un destino de Ollama que sea realmente accesible desde el contenedor.
 
+Configura `MEMORY_SECRETS_DIR` antes de usar Compose. Su directorio debe quedar fuera del repositorio y de carpetas sincronizadas. Si la ruta resuelve dentro de una de ellas o del repositorio, el despliegue termina con `secrets_dir_unsafe`.
+
 No copies credenciales a `.env.example`, al README ni al repositorio. `.env` y `.private` están excluidos de Git.
 
 ## Primera instalación

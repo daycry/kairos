@@ -2267,3 +2267,7 @@ Los intentos 1 y 2 terminaron con exit 1 por falta de recibos y un fallo de IPC,
 ### T-38 · Directorio de secretos
 
 Reloj 2026-12-09T13:31:47+01:00 a 2026-12-09T13:36:10.627919+01:00 (263 s). RED exit 1: faltó el rechazo en el plan, apply y rollback. Verde: 6 pruebas; el mutante volvió a romper el mismo oráculo. Ensayos con dobles: 78 pruebas, una POSIX omitida en Windows. Plan con la configuración local externa: exit 0.
+
+### T-39 · Compose y datos de despliegue
+
+Reloj 2026-12-09T13:36:15+01:00 a 2026-12-09T13:42:25.515136+01:00 (370 s). RED: config sin variable devolvía 0 y el centinela de la clave de ida y vuelta quedaba bajo el checkout cuando se abría el cliente. Verde: 3 pruebas Compose (4 mutantes), 8 de despliegue y 22 de ida y vuelta con dobles. La guarda de la salida comprueba la red egress y sus miembros. La CI ya ejecuta la suite de scripts que renderiza el Compose con su entorno de prueba.

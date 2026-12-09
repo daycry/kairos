@@ -32,6 +32,8 @@ Antes de actualizar, revisa [el ledger y sus evidencias](roadmap/2026-11-06-func
 
 La base no publica su puerto al exterior. Web y API escuchan en loopback en `5173` y `8790`. Para uso remoto prepara una entrada HTTPS y un origen permitido; no basta con sustituir loopback por una IP pública.
 
+Define `MEMORY_SECRETS_DIR` antes de ejecutar Docker Compose, también para `config`. Elige un directorio privado fuera del repositorio y de carpetas sincronizadas. El despliegue rechaza una ubicación insegura tras resolver enlaces con `secrets_dir_unsafe`, antes de tomar el bloqueo, y guarda la clave temporal de la ida y vuelta en el directorio externo de secretos.
+
 La configuración de [config.py](../server/memory_platform/config.py) rechaza orígenes remotos sin HTTPS o sin cookie segura. Revisa los nombres `MEMORY_ALLOWED_ORIGINS`, `MEMORY_COOKIE_SECURE`, `MEMORY_SECRETS_DIR`, `OLLAMA_UPSTREAM`, `MEMORY_LLM_MODEL` y `MEMORY_EMBEDDING_MODEL`. Los secretos se leen desde archivos; no documentes sus valores.
 
 ## Imagen PostgreSQL

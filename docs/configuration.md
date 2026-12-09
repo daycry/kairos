@@ -14,6 +14,8 @@ Kairos son tres componentes: el servidor (`memory-api` y `memory-worker`), kairo
 | `.private/memory-platform.env` | Referencia privada generada al directorio de secretos; la utiliza el despliegue | No |
 | Directorio de secretos externo | Contraseñas de PostgreSQL, DSN y contraseña de bootstrap | No |
 
+Define `MEMORY_SECRETS_DIR` para resolver Docker Compose, incluido `docker compose config`. Selecciona un directorio privado fuera del repositorio y de carpetas sincronizadas como OneDrive, Dropbox, iCloud Drive y Google Drive. El despliegue resuelve enlaces y rechaza una ubicación insegura antes de iniciar las fases con `secrets_dir_unsafe`.
+
 El script lee `.env` y después `.private/memory-platform.env`. Si el directorio de secretos ya está configurado, pasar otra ruta por `--secret-dir` provoca un rechazo; no se sustituyen credenciales. La limpieza de una carpeta de código no autoriza borrar volúmenes ni secretos externos.
 
 ## Opciones disponibles en `.env`

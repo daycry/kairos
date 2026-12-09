@@ -61,7 +61,7 @@ test-plan: test-plan.md
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 3 | 8 | 38% | 0 / 44.4h | 0.76h / 12.3h | 0 / 3.1h | 0 / 3082 k |
+| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 4 | 8 | 50% | 0 / 44.4h | 0.86h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **37** | **106** | **34.9%** | **0 / 616.2h** | **26.08 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **38** | **106** | **35.8%** | **0 / 616.2h** | **26.18 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1178,7 +1178,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 ## Fase 7 — Mediciones del hito B y superficie de secretos (C-06)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 0.76h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 0.86h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
 
 ### T-35 — Medición previa del perfil real de peticiones del cliente (CA-16)
 
@@ -1297,26 +1297,29 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 - **Descripción**: `docker-compose.yml` deja de caer en `./secrets`: sin `MEMORY_SECRETS_DIR` falla con un mensaje claro (el cambio llega a la instalación en su próximo `up`; hoy ya define la variable, R-07). Un test comprueba que nada de lo que el despliegue escribe en `.private/` contiene un secreto (P-08). Otro, sobre `docker compose config`, que la red `inference` es interna, que solo la usan el proxy de Ollama, `memory-api` y `memory-worker`, que solo el proxy tiene salida y que todo puerto publicado está en `127.0.0.1`. Fuente: CA-31, CA-33; S-10; P-08.
 - **Changelog**: El Compose ya no usa `./secrets` por defecto: `MEMORY_SECRETS_DIR` es obligatorio.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-09
 - **Tiempo humano**: est. 6h · real —
-- **Tiempo IA (ejec.)**: est. 0.62h · real —
+- **Tiempo IA (ejec.)**: est. 0.62h · real 0.10h
 - **Supervisión**: est. 0.15h · real —
 - **Previsión IA**: 170 k in / 15 k out tok · ⚠️ verificar €
 - **Dependencias**: T-38
 - **Tipo**: devops
-- **Archivos**: `docker-compose.yml`, `scripts/deploy-memory.py`, `server/memory_platform/tests/test_compose_limits.py`, `server/memory_platform/tests/test_deploy.py`, `docs/configuration.md`, `docs/server-install.md`, `docs/operations.md`
+- **Archivos**: `docker-compose.yml`, `scripts/deploy-memory.py`, `server/memory_platform/tests/test_compose_limits.py`, `server/memory_platform/tests/test_deploy.py`, `docs/configuration.md`, `docs/server-install.md`, `docs/operations.md`, `scripts/tests/test_compose_security.py`, `server/memory_platform/tests/test_deploy_secret_dir.py`
 - **Cubre (tests)**: —
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_compose_limits|test_deploy|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
 
 **Criterios de aceptación**
-- [ ] `docker compose config` sin `MEMORY_SECRETS_DIR` falla con un mensaje que nombra la variable
-- [ ] Lo que el despliegue escribe en `.private/` no contiene secretos (dobles de `subprocess` y valores centinela)
-- [ ] El test falla si un servicio nuevo entra en `inference` o si un puerto se publica fuera de `127.0.0.1` (mutantes sobre una copia del Compose)
-- [ ] Los manuales dicen que el directorio es obligatorio y externo, y describen `secrets_dir_unsafe`
+- [x] `docker compose config` sin `MEMORY_SECRETS_DIR` falla con un mensaje que nombra la variable
+- [x] Lo que el despliegue escribe en `.private/` no contiene secretos (dobles de `subprocess` y valores centinela)
+- [x] El test falla si un servicio nuevo entra en `inference` o si un puerto se publica fuera de `127.0.0.1` (mutantes sobre una copia del Compose)
+- [x] Los manuales dicen que el directorio es obligatorio y externo, y describen `secrets_dir_unsafe`
 
 **Subtareas**
-- [ ] Pruebas en rojo, Compose y mensaje
-- [ ] Guarda de `inference` y manuales
+- [x] Pruebas en rojo, Compose y mensaje
+- [x] Guarda de `inference` y manuales
+
+**Notas**: RED: Compose sin variable devolvía 0 y la clave temporal quedaba bajo `.private/`. Verde: 3 pruebas de Compose, 4 mutantes de red/puerto y 8 de despliegue con centinelas. 22 pruebas del ensayo CLI OK. Manuales y CRLF de operaciones comprobados.
 
 ### T-40 — Permisos del fichero de clave: `key_file_too_open` en POSIX y aviso de `doctor` en Windows (CA-32)
 

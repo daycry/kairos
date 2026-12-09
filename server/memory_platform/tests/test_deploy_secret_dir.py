@@ -2,11 +2,13 @@
 import contextlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 spec = importlib.util.spec_from_file_location('kairos_secret_directory', Path(__file__).parents[3] / 'scripts/deploy-memory.py')
@@ -83,6 +85,82 @@ class SecretDirectoryTests(unittest.TestCase):
         with patch.object(deploy, 'validate_secret_dir', side_effect=lambda path, *_: Path(path), create=True):
             with self.assertRaises(AssertionError):
                 self.refuses(['--dry-run', '--secret-dir', str(self.root / 'secrets')])
+
+
+class PrivateSurfaceTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        work = Path(temporary.name).resolve()
+        self.root, self.secrets = work / 'checkout', work / 'secrets'
+        self.root.mkdir()
+        self.secrets.mkdir()
+        self.sentinels = {'dsn': 'synthetic-only-dsn-sentinel',
+                          'postgres_password': 'synthetic-only-postgres-sentinel',
+                          'bootstrap_password': 'synthetic-only-bootstrap-sentinel'}
+        for name, value in self.sentinels.items():
+            (self.secrets / name).write_text(value, encoding='utf-8')
+        (self.root / 'docker-compose.yml').write_bytes((deploy.ROOT / 'docker-compose.yml').read_bytes())
+        args = SimpleNamespace(project_name='kairos-acc-test', api_port=28795, web_port=25175,
+                               secret_dir=str(self.secrets), fresh=True, verify_key_file=None, embed_stub=True)
+        self.instance = deploy.Deployment(args, self.root)
+
+    def check_private(self, extra=()):
+        self.assertTrue(self.instance.private.is_dir())
+        for path in self.instance.private.rglob('*'):
+            if path.is_file():
+                for secret in (*self.sentinels.values(), *extra):
+                    self.assertNotIn(secret.encode(), path.read_bytes(), path.name)
+
+    def test_configuration_lock_and_failure_report_contain_no_secrets(self):
+        admin_spec = importlib.util.spec_from_file_location('kairos_test_prepare', deploy.ROOT / 'scripts/memory-admin.py')
+        admin = importlib.util.module_from_spec(admin_spec)
+        admin_spec.loader.exec_module(admin)
+
+        def fake_process(command, **_):
+            if 'prepare' in command:
+                admin.prepare(command[command.index('prepare') + 1:])
+            if command[-3:] == ['config', '--format', 'json']:
+                self.assertEqual(_['env']['MEMORY_SECRETS_DIR'], self.secrets.as_posix())
+                payload = {'secrets': {'memory_postgres': {'file': str(self.secrets / 'postgres_password')}},
+                           'volumes': {str(i): {'name': name} for i, name in enumerate(self.instance.volumes)}}
+                return SimpleNamespace(returncode=0, stdout=json.dumps(payload), stderr='')
+            if command[-1] == 'failed-fixture':
+                return SimpleNamespace(returncode=1, stdout='', stderr=' '.join(self.sentinels.values()))
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+        lock = deploy.DeployLock(self.instance.private, self.instance.project)
+        lock.acquire()
+        try:
+            with patch.object(deploy.subprocess, 'run', side_effect=fake_process), contextlib.redirect_stdout(io.StringIO()):
+                self.instance.prepare()
+                with self.assertRaises(deploy.DeploymentError):
+                    self.instance.run(['docker', 'failed-fixture'])
+                self.instance.save_report()
+                self.check_private()
+        finally:
+            lock.release()
+
+    def test_roundtrip_key_is_outside_private_even_while_the_client_holds_it(self):
+        token = 'mp_synthetic-roundtrip-sentinel'
+        self.instance.private.mkdir(parents=True)
+        portal = Mock()
+        portal.request.side_effect = lambda path, *args, **kwargs: (
+            {'projects': [{'id': deploy.REHEARSAL_PROJECT_ID}]} if path == '/v1/projects' else {'id': 'fixture', 'token': token})
+        portal.exchange.side_effect = lambda _path, _request, **kwargs: (
+            (421, b'{}') if str(kwargs.get('host', '')).startswith('evil.') else (200, b'{}'))
+
+        def client_start(_root, _origin, key_file):
+            self.assertEqual(key_file.read_text(encoding='utf-8').strip(), token)
+            self.assertFalse(key_file.is_relative_to(self.root))
+            self.check_private((token,))
+            raise deploy.DeploymentError('fixture reached CLI')
+
+        with patch.object(deploy, 'Portal', return_value=portal), patch.object(deploy, 'CliBridge', side_effect=client_start), \
+             patch.object(self.instance, 'spy_report', return_value={'chat_calls': 0, 'embed_calls': 0}):
+            with self.assertRaisesRegex(deploy.DeploymentError, 'fixture reached CLI'):
+                self.instance.run_roundtrip()
+        self.check_private((token,))
 
 
 if __name__ == '__main__':

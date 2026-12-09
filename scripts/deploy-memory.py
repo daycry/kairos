@@ -788,6 +788,8 @@ class Deployment:
     def run(self, command, timeout=120, extra_env=None):
         """Run `command`; `extra_env` adds variables to ITS environment only (a secret that a `-e NAME` of docker takes from there, never from the argument list)."""
         environment = self.environment if not extra_env else dict(os.environ if self.environment is None else self.environment, **extra_env)
+        if command[:2] == ['docker', 'compose'] and self.secret_dir:
+            environment = dict(os.environ if environment is None else environment, MEMORY_SECRETS_DIR=self.secret_dir.as_posix())
         try:
             result = subprocess.run(command, cwd=self.root, capture_output=True, env=environment,
                                     text=True, encoding='utf-8', errors='replace', timeout=timeout)
@@ -1215,7 +1217,8 @@ class Deployment:
         password = bootstrap_password(safe_path(self.secret_dir / 'bootstrap_password'))
         origin = f'http://127.0.0.1:{self.web_port}'
         before = self.spy_report()
-        result = roundtrip(origin, password, self.private, self.root, warnings=self.report.setdefault('warnings', []))
+        with tempfile.TemporaryDirectory(prefix='roundtrip-', dir=self.secret_dir) as directory:
+            result = roundtrip(origin, password, Path(directory), self.root, warnings=self.report.setdefault('warnings', []))
         after = self.spy_report()
         if after['chat_calls']:
             raise DeploymentError(f"The server asked a language model {after['chat_calls']} time(s) during the round trip; there must be none")
@@ -1821,12 +1824,13 @@ class CliBridge:
         self.child.stdout.close()
 
 
-def roundtrip(origin, password, private, root, wait_seconds=90, warnings=None):
+def roundtrip(origin, password, key_directory, root, wait_seconds=90, warnings=None):
     """The three components end to end through the web entry (T-72, CA-31): the CLI talks to `/mcp/` of nginx, which is kairos-mcp, which calls `/v1`.
 
     A project and a read/write key are created through the portal; the CLI bridge writes one observation with `remember` and searches for it until the worker
     has indexed it. `allowed_hosts` parity: nginx forwards the `Host` it received, so kairos-mcp must accept the host names of the published origins and refuse any other.
     """
+    key_directory = validate_secret_dir(key_directory, root)
     portal = Portal(origin)
     portal.login(password)
     key_id = key_file = bridge = None
@@ -1836,11 +1840,12 @@ def roundtrip(origin, password, private, root, wait_seconds=90, warnings=None):
         portal.request('/v1/projects/' + REHEARSAL_PROJECT_ID + '/policy', {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')  # capture is off by default
         created = portal.request('/v1/keys', {'name': 'rehearsal-roundtrip', 'project_ids': [REHEARSAL_PROJECT_ID], 'scopes': ['read', 'write']})
         key_id, token = created['id'], created['token']
-        private.mkdir(parents=True, exist_ok=True)
-        key_file = safe_path(private / 'roundtrip.key')
-        key_file.write_text(token + '\n', encoding='utf-8')
-        if os.name != 'nt':
-            key_file.chmod(0o600)
+        key_directory.mkdir(parents=True, exist_ok=True)
+        path = safe_path(key_directory / 'roundtrip.key')
+        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        key_file = path
+        with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as stream:
+            stream.write(token + '\n')
         host = origin.split('//', 1)[1]
         listing = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {}}
         hosts = {}

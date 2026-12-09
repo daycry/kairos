@@ -19,6 +19,14 @@ def compose():
     return yaml.safe_load(COMPOSE.read_text(encoding='utf-8'))
 
 
+class SecretFileTests(unittest.TestCase):
+    def test_all_three_bindings_require_the_external_secret_directory(self):
+        for secret, filename in {'memory_postgres': 'postgres_password', 'memory_dsn': 'dsn',
+                                 'memory_bootstrap': 'bootstrap_password'}.items():
+            path = compose()['secrets'][secret]['file']
+            self.assertRegex(path, r'^\$\{MEMORY_SECRETS_DIR:\?[^}]*MEMORY_SECRETS_DIR[^}]*\}/' + filename + '$')
+
+
 class PortalNetworkTests(unittest.TestCase):
     def test_other_networks_do_not_overlap_either_portal_subnet(self):
         from ipaddress import ip_network
