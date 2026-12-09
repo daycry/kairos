@@ -1267,6 +1267,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 **Notas**: 262.144 B: peor caso 703,183 ms servidor y 59,005 ms cliente (asignaciones actuales). Cotas 2,2 s y 200 ms. Candidatos sin señal superlineal en los cuatro tamaños. Para T-44, sustituir copias del sufijo en asignaciones por escaneo por índice (Python `match(text, pos)`, JS regex sticky y cursor). TDD n/a: benchmark.
 
 **Reapertura (2026-12-09)** · Retroceso en DSN, PEM, tags y escapes, y cortes de sufijo. `ad7e33f`, `dff8b4f`, `75d5fd9`, `455c8a8`, `7526bc4`. RED asignaciones: 177.216/179.904 caracteres frente a 10.752. DSN Python 1,96→0,87, Node 2,02→1,07 (series distintas). Cotas 2,0 s y 500 ms a 262.144 B. 74 min 56 s de reloj. Cobertura por familias. La suite única dio 8,07× en proveedor; ajuste verde en Windows y Ubuntu. JSON en historial.
+Los nombres se escanean desde el separador. El rojo dio 6,097 s / 1.688 ms. Las cotas a 262.144 B son 4,25 s / 575 ms (3,03× / 3,13×). Fuzz 0/40.000. Esta pasada tomó 39 min. JSON en historial.
 
 ### T-38 — `secrets_dir_unsafe`: el despliegue rechaza un directorio de secretos inseguro (CA-31)
 

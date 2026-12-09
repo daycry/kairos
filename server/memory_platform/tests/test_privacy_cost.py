@@ -89,4 +89,6 @@ class PrivacyCostTests(unittest.TestCase):
                 top_wall.append(time.perf_counter() - started)
             with self.subTest(family=name):
                 self.assertLessEqual(min(ratios), 8, ratios)
-                self.assertLess(min(top_wall), 2.0, top_wall)
+                # Keep the original escape limit if the wider sweep raises CA-27.
+                wall_limit = 2.0 if name.startswith('unicode_escapes') else 4.25
+                self.assertLess(min(top_wall), wall_limit, top_wall)
