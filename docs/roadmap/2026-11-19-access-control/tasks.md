@@ -61,7 +61,7 @@ test-plan: test-plan.md
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 6 | 8 | 75% | 0 / 44.4h | 2.23h / 12.3h | 0 / 3.1h | 0 / 3082 k |
+| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 7 | 8 | 87.5% | 0 / 44.4h | 2.86h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **40** | **106** | **37.7%** | **0 / 616.2h** | **27.55 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **41** | **106** | **38.7%** | **0 / 616.2h** | **28.18 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1178,36 +1178,39 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 ## Fase 7 — Mediciones del hito B y superficie de secretos (C-06)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 2.23h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 2.86h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
 
 ### T-35 — Medición previa del perfil real de peticiones del cliente (CA-16)
 
 - **Descripción**: En un proyecto Compose aislado `kairos-acc-m`, medir peticiones por minuto (pico y media), escrituras por día y flujos abiertos de: una sesión con hooks, una reindexación, la sonda `memory-probe` y una publicación como la de custom-agents. Contar aparte las lecturas `/v1/auth/me` de `kairos-mcp`. Fuente: CA-16; P-06; R-03.
 - **Changelog**: Interno: medición previa del perfil de peticiones.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-09
 - **Tiempo humano**: est. 5h · real —
-- **Tiempo IA (ejec.)**: est. 4.00h · real 0.58h
+- **Tiempo IA (ejec.)**: est. 4.00h · real 1.21h
 - **Supervisión**: est. 1.00h · real —
 - **Previsión IA**: 1104 k in / 96 k out tok · ⚠️ verificar €
 - **Dependencias**: ninguna
 - **Tipo**: devops
-- **Archivos**: `scripts/measure-request-profile.py`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md` (tabla «Valores medidos»), `scripts/tests/test_measure_request_profile.py`, `scripts/rehearse-access-control.py` (reutilización de la apertura del flujo)
+- **Archivos**: `scripts/measure-request-profile.py`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md` (tabla «Valores medidos»), `scripts/tests/test_measure_request_profile.py`, `scripts/rehearse-access-control.py`, `client/lib/lifecycle.mjs`, `client/tests/lifecycle.test.mjs`, `client/README.md`
 - **Cubre (tests)**: —
 - **Verificación**: `python scripts/measure-request-profile.py --project-name kairos-acc-m --embed-stub` → JSON con `peak_per_minute`, `writes_per_day` y `open_streams` por escenario
 
 **Criterios de aceptación**
-- [ ] Queda en `Notas` y en «Valores medidos» **antes** de T-54: tasa, ráfaga, cuota diaria, lote de escritura, cubo de la clase `identity` y topes de flujos, cada uno con su margen declarado sobre el pico
+- [x] Queda en `Notas` y en «Valores medidos» **antes** de T-54: tasa, ráfaga, cuota diaria, lote de escritura, cubo de la clase `identity` y topes de flujos, cada uno con su margen declarado sobre el pico
 - [x] La sonda y la reindexación no agotan los valores propuestos, o llevan una anulación por clave propuesta
 - [x] Proyecto aislado retirado al acabar; nada `knowledge-graphs-*`
 
 **Subtareas**
 - [x] Script con los cuatro escenarios
 - [x] Ejecutar en primer plano y anotar
-- [ ] Proponer valores y margen
+- [x] Proponer valores y margen
 
 **Notas**: Estimada en 4 h IA: necesita la pila aislada completa y un cliente real.
 
 **Notas**: `de11d2b`. RED: falta de medición y de `PUT` de captura, después 2 OK. Tres escenarios medidos: pico 52/min y 6/s; identidad 3; sonda 571 escrituras/día. Hooks sin recibos completos tras 3 intentos; límites provisionales. Limpieza comprobada en los cuatro inventarios.
+
+**Notas**: `40dd809`. IPC de 2,2 s cortaba dos llamadas MCP y ocultaba el error de estado. RED en `lifecycle.test.mjs`: admisión sin respuesta y status sin código. Hooks 52/min, 5/s, identity 2/2, 10 escrituras. Límites 160/20, identity 12/12, 9.000/día, lote 32 (≥3×). Orquestador `/goal` 2026-12-09: portal 1 flujo/pestaña, 4/50. 2–3 pestañas: 1,3–2× por credencial. 2–6 personas con 3 pestañas: hasta 18, 2,8× global.
 
 ### T-36 — Medición previa del detector de entropía sobre un corpus sin secretos (CA-24)
 

@@ -1238,6 +1238,200 @@ Los intentos 1 y 2 terminaron con exit 1 por falta de recibos y un fallo de IPC,
 }
 ```
 
+### T-35 · Hooks (reintento)
+
+**Reproducción y aislamiento.** En Windows con Node 23.8.0, el script instaló el cliente con su `--root`, `--state-dir` y una URL loopback temporales contra un MCP HTTP simulado. Los diez eventos llegaron a `complete`. Durante la sesión se reprodujeron `operation_failed` y un `mcp_timeout`. Una segunda prueba aisló la admisión en el IPC real del dispatcher. A 1.250 ms por llamada de política y de estado, el IPC cerró a los 2.240 ms con `dispatcher_unavailable` y el CLI lo clasificó como `operation_failed`. El registro apareció después del cierre. Con el mismo estado y sin latencia añadida, la captura respondió en 85 ms. Un `status` con plazo vencido reprodujo el mismo diagnóstico genérico.
+
+**Causa y arreglo.** En `0325477`, `client/lib/lifecycle.mjs:123` aplicaba un plazo de 2.200 ms a la admisión completa, aunque `client/lib/dispatcher.mjs:60–72` encadena dos llamadas MCP con 1.800 ms por llamada. El `Error` sin código de `lifecycle.mjs:144` se traducía a `operation_failed` en `client/lib/errors.mjs:11`. El commit `40dd809` amplía a 4.500 ms el plazo de IPC para la captura y tipa los errores de transporte. RED en `client/tests/lifecycle.test.mjs` con salida 1, dos fallos por `dispatcher_unavailable` en la admisión y por ausencia de código en `status`. Verde con salida 0, dos pruebas. El script consulta recibos terminados por el temporizador normal del dispatcher y las consultas de estado toleran un arranque transitorio.
+
+**Ensayo aislado.** Los puertos se reservaron en loopback para verificar que estaban libres. La subred se contrastó con las redes de Docker. En el primer despliegue, la fase `database` informó de un comando no disponible o fuera de plazo. En el segundo, las diez capturas terminaron y los cuatro escenarios devolvieron métricas con exit 0. El primer sondeo del dispatcher durante ese arranque devolvió `dispatcher_not_running` y el siguiente continuó. Las cuatro listas filtradas de Docker estaban vacías antes y después de cada ejecución.
+
+**Flujos.** Según la decisión delegada del orquestador (`/goal`, 2026-12-09), el portal abre un flujo por pestaña de actividad. Los topes son 4 por credencial (1,3–2× con 2–3 pestañas) y 50 global (2,8× con hasta 18 flujos de 2–6 personas con 3 pestañas cada una). Se quitaron las tres conexiones artificiales del ensayo. El SSE del cliente transporta respuestas MCP.
+
+```json
+{
+  "task": "T-35",
+  "zone": "Europe/Madrid",
+  "date": "2026-12-09",
+  "attempts": [
+    {
+      "start": "15:24:11.017",
+      "end": "15:34:08.507",
+      "seconds": 597.49,
+      "exit_code": 1,
+      "failure": {
+        "phase": "database",
+        "message": "Command unavailable or timed out"
+      },
+      "report": {
+        "cleanup": "complete",
+        "portal_subnet": "10.245.238.0/28",
+        "ports": {
+          "api": 61969,
+          "web": 61970
+        },
+        "project": "kairos-acc-m",
+        "scenarios": {},
+        "steps": [
+          "preflight",
+          "deploy"
+        ]
+      },
+      "cleanup_remaining": {
+        "containers": 0,
+        "volumes": 0,
+        "networks": 0,
+        "images": 0
+      }
+    },
+    {
+      "start": "15:35:45.151",
+      "end": "15:44:07.398",
+      "seconds": 502.247,
+      "exit_code": 0,
+      "deployment_seconds": {
+        "postgres_up": 17.927,
+        "memory_files": 6.452
+      },
+      "report": {
+        "cleanup": "complete",
+        "hook_diagnostics": {
+          "dispatcher_not_running": 1
+        },
+        "portal_subnet": "10.245.238.0/28",
+        "ports": {
+          "api": 55710,
+          "web": 55711
+        },
+        "probe_provision": {
+          "status": "provisioned"
+        },
+        "project": "kairos-acc-m",
+        "scenario_failures": {},
+        "scenarios": {
+          "hooks": {
+            "extrapolation_period_seconds": 300,
+            "hooks": 10,
+            "identity": {
+              "mean_per_minute": 1.952,
+              "peak_per_minute": 2,
+              "peak_per_second": 2,
+              "requests": 2
+            },
+            "mean_per_minute": 50.741,
+            "open_streams": 0,
+            "peak_per_minute": 52,
+            "peak_per_second": 5,
+            "requests": 52,
+            "routes": {
+              "GET /v1/auth/me 200": 2,
+              "GET /v1/events/{event_id} 200": 10,
+              "GET /v1/projects/{project_id}/capture-policy 200": 20,
+              "GET /v1/projects/{project_id}/events/{event_id}/status 200": 10,
+              "POST /v1/context 200": 2,
+              "POST /v1/events 202": 10
+            },
+            "seconds": 61.489,
+            "writes": 10,
+            "writes_per_day": 2880
+          },
+          "memory_probe": {
+            "extrapolation_period_seconds": 302.556,
+            "identity": {
+              "mean_per_minute": 0.0,
+              "peak_per_minute": 0,
+              "peak_per_second": 0,
+              "requests": 0
+            },
+            "mean_per_minute": 23.471,
+            "open_streams": 0,
+            "peak_per_minute": 8,
+            "peak_per_second": 5,
+            "probe_cycle_seconds": 2.556,
+            "requests": 8,
+            "routes": {
+              "GET /v1/projects/{project_id}/events/{event_id}/status 200": 2,
+              "POST /v1/events 202": 2,
+              "POST /v1/search 200": 4
+            },
+            "seconds": 20.451,
+            "writes": 2,
+            "writes_per_day": 572
+          },
+          "publication": {
+            "documents": 10,
+            "extrapolation_period_seconds": 86400,
+            "identity": {
+              "mean_per_minute": 14.138,
+              "peak_per_minute": 3,
+              "peak_per_second": 3,
+              "requests": 3
+            },
+            "mean_per_minute": 249.774,
+            "open_streams": 0,
+            "peak_per_minute": 53,
+            "peak_per_second": 6,
+            "requests": 53,
+            "routes": {
+              "GET /v1/auth/me 200": 3,
+              "GET /v1/projects 200": 1,
+              "GET /v1/projects/{project_id}/capture-policy 200": 1,
+              "GET /v1/projects/{project_id}/documents/{document_id} 200": 39,
+              "GET /v1/projects/{project_id}/manifest 200": 2,
+              "POST /v1/projects/{project_id}/documents 202": 10
+            },
+            "seconds": 12.732,
+            "writes": 10,
+            "writes_per_day": 10
+          },
+          "reindex": {
+            "corpus_version": 2,
+            "extrapolation_period_seconds": 86400,
+            "identity": {
+              "mean_per_minute": 0.0,
+              "peak_per_minute": 0,
+              "peak_per_second": 0,
+              "requests": 0
+            },
+            "mean_per_minute": 929.845,
+            "open_streams": 0,
+            "peak_per_minute": 3,
+            "peak_per_second": 3,
+            "requests": 3,
+            "routes": {
+              "POST /v1/events 202": 1,
+              "POST /v1/projects/{project_id}/corpora 200": 1,
+              "POST /v1/projects/{project_id}/corpora/{name:path}/rebuild 200": 1
+            },
+            "seconds": 0.194,
+            "writes": 3,
+            "writes_per_day": 3
+          }
+        },
+        "steps": [
+          "preflight",
+          "deploy",
+          "fixtures",
+          "probe_provision",
+          "hooks",
+          "reindex",
+          "memory_probe",
+          "publication"
+        ]
+      },
+      "cleanup_remaining": {
+        "containers": 0,
+        "volumes": 0,
+        "networks": 0,
+        "images": 0
+      }
+    }
+  ]
+}
+```
+
+**Reloj IA del reintento.** 15:13:57–15:51:18 (Europe/Madrid), 2241 s. Acumulado con los 2.099 s anteriores, 4340 s (1.21 h). La suite de scripts terminó con exit 0 (241 pruebas, una omitida). La del cliente también terminó con exit 0 (110 aprobadas, fail 0).
+
 ### T-36 · Barrido de entropía
 
 ```json
