@@ -52,14 +52,66 @@ class RequestProfileTests(unittest.TestCase):
         self.assertGreater(bucket(three, per_minute=160, burst=20)['rate_limited'], 0)
         self.assertEqual(bucket(three, per_minute=160, burst=60)['rate_limited'], 0)
 
-    def test_scenario_clock_is_read_in_the_api_container(self):
+    def test_each_bucket_replays_timestamps_and_offsets_each_copy(self):
+        profile = self.profile_module()
+        records = [
+            {'event': 'http_request', 'ts': '2026-01-01T00:00:01Z', 'route': '/v1/search', 'method': 'POST', 'status': 200},
+            {'event': 'http_request', 'ts': '2026-01-01T00:00:03Z', 'route': '/v1/auth/me', 'method': 'GET', 'status': 200},
+        ]
+        start = 1767225600
+        with patch.object(profile, 'simulate_bucket', wraps=profile.simulate_bucket) as simulate:
+            profile.measure(lambda: None, lambda _: '\n'.join(map(json.dumps, records)), 60,
+                            now=Mock(side_effect=[start, start + 10]), repeats=3)
+        from unittest.mock import call
+        self.assertEqual(simulate.call_args_list, [
+            call([start + 1, start + 11, start + 21], per_minute=160, burst=60),
+            call([start + 3, start + 13, start + 23], per_minute=12, burst=12),
+        ])
+
+    def test_bucket_caps_refill_and_rejects_fractional_token(self):
+        profile = self.profile_module()
+        self.assertEqual(profile.simulate_bucket([0, 0.5, 100, 100], per_minute=60, burst=1),
+                         {'rate_limited': 2, 'minimum_tokens': 0.0})
+
+    def test_scenario_clock_is_calibrated_with_one_container_call(self):
         profile = self.profile_module()
         runner = profile.Profile(SimpleNamespace(project_name=profile.PROJECT, embed_stub=True))
         runner.compose_run = Mock(return_value='1767225600.125')
-        server_time = getattr(runner, 'server_time', None)
-        self.assertTrue(callable(server_time), 'the API container clock is missing')
-        self.assertEqual(server_time(), 1767225600.125)
-        self.assertEqual(runner.compose_run.call_args.args[:3], ('exec', '-T', 'memory-api'))
+        runner.clock = Mock(side_effect=[10.0, 10.25, 13.25])
+        self.assertEqual(runner.server_time(), 1767225600.25)
+        self.assertEqual(runner.server_time(), 1767225603.25)
+        runner.compose_run.assert_called_once_with('exec', '-T', 'memory-api', 'python', '-c', 'import time; print(time.time())')
+
+    def test_rehearsal_uses_calibrated_clock_and_repeats_publication(self):
+        profile = self.profile_module()
+        runner = profile.Profile(SimpleNamespace(project_name=profile.PROJECT, embed_stub=True))
+        runner.remaining = Mock(return_value=[])
+        runner.step = runner.check_subnet = runner.fixtures = runner.deploy = Mock()
+        runner.select_ports = Mock(return_value=(12345, 12346))
+        runner.cleanup = Mock(return_value='complete')
+        with tempfile.TemporaryDirectory() as work, patch.object(profile, 'measure', return_value={}) as measure:
+            runner.private = Path(work).resolve() / 'private'
+            with patch.object(profile.tempfile, 'mkdtemp', return_value=work):
+                runner.rehearse()
+        self.assertEqual([entry.kwargs['repeats'] for entry in measure.call_args_list], [1, 1, 1, 3])
+        self.assertTrue(all(entry.kwargs['now'] == runner.server_time for entry in measure.call_args_list))
+
+    def test_scenario_failure_takes_precedence_over_a_reported_cleanup_failure(self):
+        profile = self.profile_module()
+        runner = profile.Profile(SimpleNamespace(project_name=profile.PROJECT, embed_stub=True))
+        runner.remaining = Mock(return_value=[])
+        runner.step = runner.check_subnet = runner.fixtures = runner.deploy = Mock()
+        runner.select_ports = Mock(return_value=(12345, 12346))
+        runner.cleanup = Mock(return_value='incomplete: cleanup fixture')
+        with tempfile.TemporaryDirectory() as work, patch.object(profile, 'measure', side_effect=[
+            {}, {}, {}, profile.RehearsalError('publication fixture'),
+        ]):
+            runner.private = Path(work).resolve() / 'private'
+            with patch.object(profile.tempfile, 'mkdtemp', return_value=work):
+                with self.assertRaisesRegex(profile.RehearsalError, 'One or more scenarios failed'):
+                    runner.rehearse()
+        self.assertEqual(runner.report['scenario_failures'], {'publication': 'publication fixture'})
+        self.assertEqual(runner.report['cleanup'], 'incomplete: cleanup fixture')
 
     def test_cleanup_revokes_keys_and_removes_work_when_docker_fails(self):
         profile = self.profile_module()

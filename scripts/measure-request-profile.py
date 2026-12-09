@@ -120,6 +120,7 @@ class Profile(access.AccessRehearsal):
         self.names, self.steps = [], []
         self.report = {'project': PROJECT, 'steps': self.steps, 'scenarios': {}}
         self.sleep, self.clock = time.sleep, time.monotonic
+        self._server_clock_offset = None
 
     def cleanup(self):
         problems = []
@@ -198,8 +199,14 @@ class Profile(access.AccessRehearsal):
         return self.report
 
     def server_time(self):
-        output = self.compose_run('exec', '-T', 'memory-api', 'python', '-c', 'import time; print(time.time())')
-        return float(output.strip())
+        local = self.clock()
+        if self._server_clock_offset is None:
+            output = self.compose_run('exec', '-T', 'memory-api', 'python', '-c', 'import time; print(time.time())')
+            received = self.clock()
+            # Approximate where the remote sample falls within the round trip.
+            self._server_clock_offset = float(output.strip()) - (local + received) / 2
+            local = received
+        return local + self._server_clock_offset
 
     def read_log(self, started):
         since = datetime.fromtimestamp(started - 1, timezone.utc).isoformat()
