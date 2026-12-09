@@ -1,6 +1,8 @@
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -47,3 +49,36 @@ class RequestProfileTests(unittest.TestCase):
             runner.fixtures()
         runner.web.request.assert_any_call('/v1/projects/profile/policy',
                                            {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')
+
+    def test_hooks_wait_for_dispatcher_receipts_without_portal_streams_or_manual_sync(self):
+        profile = self.profile_module()
+        runner = profile.Profile(SimpleNamespace(project_name=profile.PROJECT, embed_stub=True))
+        runner.web = Mock()
+        runner.web_origin = 'http://127.0.0.1:12345'
+        runner.sleep = Mock()
+        runner.key_files = {'hooks': 'synthetic.key'}
+        hooks = []
+        initial_status = True
+
+        def client(command, *args, data=None, check=True):
+            nonlocal initial_status
+            if command == 'status':
+                if initial_status:
+                    initial_status = False
+                    return SimpleNamespace(returncode=1, stderr='kairos: dispatcher_unavailable')
+                status = {'records': len(hooks), 'phases': {'complete': len(hooks)}}
+                return SimpleNamespace(returncode=0, stdout=json.dumps(status))
+            if command == 'hook':
+                hooks.append(args[-1])
+                return SimpleNamespace(stderr='')
+            self.assertEqual(command, 'install')
+
+        runner.client = Mock(side_effect=client)
+        with tempfile.TemporaryDirectory() as work, patch.object(profile.subprocess, 'Popen') as popen:
+            runner.work = Path(work)
+            popen.return_value.poll.return_value = None
+            self.assertEqual(runner.hooks(), {'hooks': 10})
+
+        self.assertEqual(hooks, ['SessionStart', 'UserPromptSubmit', *['PostToolUse'] * 6, 'Stop', 'SessionEnd'])
+        self.assertEqual(runner.report['hook_diagnostics'], {'dispatcher_unavailable': 1})
+        runner.web.activity.assert_not_called()

@@ -2,7 +2,6 @@
 """Measure four workloads against one disposable Kairos deployment, using API access logs."""
 import argparse
 from collections import Counter, deque
-from contextlib import ExitStack
 from datetime import datetime, timezone
 from hashlib import sha256
 import importlib.util
@@ -76,13 +75,11 @@ def measure(action, read_log, period, *, now=time.time):
                 'peak_per_second': peak(timestamps, 1),
                 'mean_per_minute': round(60 * len(timestamps) / duration, 3)}
 
-    if 'concurrent_streams' in evidence and streams != evidence['concurrent_streams']:
-        raise RehearsalError('The API log did not record every concurrent stream')
     return {**rates([ts for ts, row in rows if row['route'] != IDENTITY]),
             'identity': rates([ts for ts, row in rows if row['route'] == IDENTITY]),
             'seconds': round(duration, 3), 'extrapolation_period_seconds': round(period, 3),
             'writes': writes, 'writes_per_day': math.ceil(writes * 86400 / period),
-            'open_streams': streams, 'peak_streams_per_credential': evidence.get('streams_per_credential', streams),
+            'open_streams': streams,
             'routes': dict(Counter(f"{row['method']} {row['route']} {row['status']}" for _, row in rows)),
             **evidence}
 
@@ -168,8 +165,8 @@ class Profile(access.AccessRehearsal):
         self.web.request(BASE + '/policy', {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')
         self.keys = {}
         self.key_files = {}
-        for name, scopes in (('hooks', ['read', 'write']), ('activity', ['read']),
-                             ('reindex', ['read', 'write']), ('publication', ['read', 'publish', 'validate'])):
+        for name, scopes in (('hooks', ['read', 'write']), ('reindex', ['read', 'write']),
+                             ('publication', ['read', 'publish', 'validate'])):
             token = self.web.request('/v1/keys', {'name': name, 'project_ids': [DATA_PROJECT], 'scopes': scopes})['token']
             self.keys[name] = token
             key = self.work / f'{name}.key'
@@ -204,34 +201,35 @@ class Profile(access.AccessRehearsal):
         with daemon_log.open('wb') as errors:
             daemon = subprocess.Popen(self.client_command('daemon'), cwd=self.root, stdout=subprocess.DEVNULL,
                                       stderr=errors)
+        def read_status():
+            if daemon.poll() is not None:
+                raise RehearsalError('The fixture dispatcher exited during the hook session')
+            result = self.client('status', check=False)
+            if result.returncode == 0:
+                return json.loads(result.stdout)
+            diagnostics.update(re.findall(r'kairos: ([a-z_]+)', result.stderr))
+            return None
+
         try:
-            self.wait_for('client dispatcher', lambda: self.client('status', check=False).returncode == 0, 15, 0.2)
+            self.wait_for('client dispatcher', read_status, 15, 0.2)
             session = str(uuid4())
+            for count, (event, fields) in enumerate(events, 1):
+                identity = str(uuid4())
+                data = {'cwd': str(consumer), 'session_id': session, 'event_id': identity, 'tool_use_id': identity, **fields}
+                for _ in range(3):
+                    hook = self.client('hook', '--runtime', 'claude', '--event', event, data=json.dumps(data), check=False)
+                    diagnostics.update(re.findall(r'kairos: ([a-z_]+)', hook.stderr))
+                    if self.wait_for('dispatcher status', read_status, 12, 0.3)['records'] == count:
+                        break
+                else:
+                    raise RehearsalError(f'The dispatcher did not admit hook {count} ({event})')
 
-            def status():
-                def read_status():
-                    if daemon.poll() is not None:
-                        raise RehearsalError('The fixture dispatcher exited during the hook session')
-                    result = self.client('status', check=False)
-                    return json.loads(result.stdout) if result.returncode == 0 else None
+            def receipts_complete():
+                status = read_status()
+                return status and status['phases']['complete'] == len(events)
 
-                return self.wait_for('dispatcher status', read_status, 12, 0.3)
-
-            with ExitStack() as stack:
-                for name in ('hooks', 'hooks', 'activity'):
-                    stack.enter_context(self.web.activity(self.keys[name], project=DATA_PROJECT))
-                for count, (event, fields) in enumerate(events, 1):
-                    identity = str(uuid4())
-                    data = {'cwd': str(consumer), 'session_id': session, 'event_id': identity, 'tool_use_id': identity, **fields}
-                    for _ in range(3):
-                        hook = self.client('hook', '--runtime', 'claude', '--event', event, data=json.dumps(data), check=False)
-                        diagnostics.update(re.findall(r'kairos: ([a-z_]+)', hook.stderr))
-                        if status()['records'] == count:
-                            break
-                    else:
-                        raise RehearsalError(f'The dispatcher did not admit hook {count} ({event})')
-            self.client('sync')
-            self.wait_for('hook capture receipts', lambda: status()['phases']['complete'] == len(events), 70, 0.4)
+            # The dispatcher delivers on its own timer, as it does for a normal session.
+            self.wait_for('hook capture receipts', receipts_complete, 70, 0.4)
         finally:
             daemon.terminate()
             try:
@@ -241,7 +239,7 @@ class Profile(access.AccessRehearsal):
                 daemon.wait()
             diagnostics.update(re.findall(r'kairos: ([a-z_]+)', daemon_log.read_text(encoding='utf-8', errors='replace')))
             self.report['hook_diagnostics'] = dict(diagnostics)
-        return {'hooks': len(events), 'concurrent_streams': 3, 'streams_per_credential': 2}
+        return {'hooks': len(events)}
 
     def reindex(self):
         token = self.keys['reindex']
