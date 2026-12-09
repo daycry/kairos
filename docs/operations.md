@@ -32,9 +32,11 @@ Antes de actualizar, revisa [el ledger y sus evidencias](roadmap/2026-11-06-func
 
 La base no publica su puerto al exterior. Web y API escuchan en loopback en `5173` y `8790`. Para uso remoto prepara una entrada HTTPS y un origen permitido; no basta con sustituir loopback por una IP pública.
 
-Define `MEMORY_SECRETS_DIR` antes de ejecutar Docker Compose, también para `config`. Elige un directorio privado fuera del repositorio y de carpetas sincronizadas. El despliegue rechaza una ubicación insegura tras resolver enlaces con `secrets_dir_unsafe`, antes de tomar el bloqueo, y guarda la clave temporal de la ida y vuelta en el directorio externo de secretos.
+Define `MEMORY_SECRETS_DIR` antes de ejecutar Docker Compose, también para `config`. Elige un directorio privado fuera del repositorio y de carpetas sincronizadas. El despliegue y `scripts/memory-admin.py prepare` comprueban la ubicación antes de escribir secretos y devuelven `secrets_dir_unsafe` si la ruta es insegura. El despliegue hace esta comprobación antes de tomar el bloqueo y guarda la clave temporal de la ida y vuelta en el directorio externo de secretos.
 
 La configuración de [config.py](../server/memory_platform/config.py) rechaza orígenes remotos sin HTTPS o sin cookie segura. Revisa los nombres `MEMORY_ALLOWED_ORIGINS`, `MEMORY_COOKIE_SECURE`, `MEMORY_SECRETS_DIR`, `OLLAMA_UPSTREAM`, `MEMORY_LLM_MODEL` y `MEMORY_EMBEDDING_MODEL`. Los secretos se leen desde archivos; no documentes sus valores.
+
+La guarda de CA-33 comprueba la salida a partir de las redes efectivas de Compose. `ollama` tiene salida por `egress`, `memory-api` por `webui` y `memory-web` por `portal-edge`. Los puertos de API y web se publican en `127.0.0.1`. Es una desviación declarada del criterio «solo el proxy tiene salida». Cerrar la salida de `memory-api` corresponde a la Iniciativa 5.
 
 ## Imagen PostgreSQL
 
@@ -451,6 +453,8 @@ En Linux, conserva Docker Engine 28 o posterior, Compose 2.33.1 o posterior y el
 El bootstrap crea el acceso inicial; no es un comando documentado de restablecimiento universal. Lee su contraseña de `--password-file` (o de `MEMORY_BOOTSTRAP_PASSWORD_FILE`) con la misma función que `set-password`: se quita **un** solo salto de línea final (LF o CRLF) y nada más, de modo que el mismo fichero da la misma contraseña con los dos comandos (hasta la versión 0.4.1 el bootstrap hacía además `strip()` y recortaba los espacios y saltos de línea de los extremos: una contraseña que empezara o acabara en espacio se creó recortada y hoy se escribiría con ellos). Un fichero que no es texto UTF-8 se rechaza con `password_file_invalid` sin mostrar ningún byte de su contenido; también uno que empieza por la marca de orden de bytes de UTF-8 (BOM, `EF BB BF`, la que escriben `Set-Content` y `Out-File -Encoding UTF8` de PowerShell 5.1): en lugar de entrar en la contraseña como un carácter invisible, da `password_file_invalid: the file starts with a byte order mark; save it as UTF-8 without BOM` (en PowerShell 5.1, guárdalo con `[IO.File]::WriteAllText(<ruta>, <texto>)`, que escribe UTF-8 sin BOM; en PowerShell 7, `-Encoding utf8NoBOM`). Un `U+FEFF` en otra posición es un carácter más de la contraseña. Los scripts del host que entran en el portal con `secrets/bootstrap_password` (`deploy-memory.py` en la ida y vuelta y en la verificación, `accept-native-clients.py` y `rehearse-reliable-operations.py`) leen el fichero con la misma regla. No lo presentes como cambio de contraseña garantizado para un usuario existente. Las contraseñas y DSN se manejan por archivos privados, nunca pegadas en documentación o incidencias.
 
 ## Monitorización y rendimiento
+
+CA-27 mide el coste de privacidad de una petición con el cuerpo máximo de 262.144 B y el campo `content` de hasta 100.000 caracteres. T-54 definirá el límite operativo de CPU o bytes.
 
 Observa latencia, tamaño de cola, intentos y errores del trabajador, salud de base y disponibilidad del modelo. Usa la misma consulta y los mismos datos para comparar rendimiento antes y después. No atribuyas mejoras a una optimización si cambió el ámbito o número de documentos.
 

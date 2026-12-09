@@ -3572,3 +3572,230 @@ El primer intento detectó argumentos ficticios de directorio local en pruebas d
   }
 }
 ```
+
+### Fix1 de la revisión de la fase 7
+
+| Filas | Rojo observado antes del cambio o con el mutante |
+|---|---|
+| 1–3 | `jwt_dash` superó 8× al cuadruplicar la entrada en Python y Node. Las reversiones de DSN, PEM, candidato de etiqueta y salto de host excedieron la cota. La primera muestra de espacios dejaba vivo al mutante de candidato. Una etiqueta casi válida lo dejó en rojo. |
+| 4 | Las dos implementaciones admitían ocho niveles de JSON y el servidor entraba en `sanitize_payload` antes de comprobar `write`. Tras el cambio, ambos escáneres devuelven `invalid_capture_text` con contenido incrustado que agota el presupuesto. |
+| 5–6 | La versión de prefijo de marcador deja visible `changeme123`. Quitar el comienzo de coincidencia con comillas cambia la salida de una asignación solapada. |
+| 7–8 | Se aceptaban componentes sincronizados, raíces configuradas y rutas alternativas al checkout. Las pruebas nuevas cubren nombres, variables, Dropbox, identidad de ancestros y UNC administrativo local. |
+| 9 | Dar al worker acceso a `webui` pasaba la guarda anterior. Los modos host y servicio quedaban fuera de su comprobación explícita. |
+| 10 | El informe carecía de marcas por petición y el cubo de 20 fichas limita la traza sintética de tres publicaciones. Se conservan 160/min y el margen declarado usa 60 fichas. Sin nuevo despliegue. |
+| 11 | Un hook esperaba el consentimiento y la consulta de estado con latencia artificial de 1.250 ms por llamada. El cliente recibía un diagnóstico genérico incluso con código autenticado. La prueba comprueba respuesta <1 s, disco intacto hasta el consentimiento y persistencia tras salir el hook. |
+| 12–13 | `prepare` llegaba a escribir en las ubicaciones de prueba, el alias corto omitía el aviso y `install` admitía un fichero 0644. Se comprueba también el código de `doctor` en la rama POSIX. |
+| 14 | El fallo simulado de Docker dejaba trabajo temporal. Una excepción de limpieza desplazaba la original. El perfil carecía de reloj de la API. |
+| 16 | El barrido anterior cronometraba una operación individual. La nueva cota mide el trabajo combinado por petición y el límite de CPU o bytes queda en T-54. |
+| 17 | Los mutantes de CRLF, 129 caracteres y ruta léxica sobrevivían. Se comprueban también la espera y el tipo `KairosError` por código. |
+| 18 | Actualización documental del tiempo y del Changelog. TDD no aplica a estos campos. |
+
+Se mantuvo la segunda pasada de privacidad. En 50.000 casos sintéticos con campos de texto y JSON, suprimirla cambió 802 decisiones de aceptación. Comparación diferencial de redacción con `08fa8b6`: Python 0/40.000 con la sonda T-37 y Node 0/50.000. Fuzz separado de límites JWT con Unicode, guiones y coincidencias consecutivas: 0/50.000 por runtime.
+
+El barrido usa Python 3.13 y Node 23.8 en Windows, con tres tiempos de reloj por combinación. Para el servidor se llenó `content` hasta 100.000 caracteres y, en la segunda forma, el cuerpo de la petición hasta 262.144 B con evidencias y hechos acotados. La cota usa el peor de los mejores tiempos por familia y forma. Para el cliente se midieron texto y árbol estructurado, incluidos los rechazos por tamaño del cuerpo. Son medidas de privacidad en este host. El perfil de publicación conserva la observación previa y la proyección de tres publicaciones.
+
+Mutantes ejecutados y resultado:
+
+```json
+[
+  [
+    "JWT regex servidor",
+    "jwt_dash",
+    "11.39× (mejor de tres), máximo 8×"
+  ],
+  [
+    "JWT regex cliente",
+    "jwt_dash",
+    "13.60× (mejor de tres), máximo 8×"
+  ],
+  [
+    "regex DSN antigua",
+    "dotted_names",
+    "16.99×, máximo 8×. El barrido completo superó 160 s"
+  ],
+  [
+    "regex PEM antigua",
+    "pem_nested_openers",
+    "15.11×, máximo 8×"
+  ],
+  [
+    "regex CANDIDATE antigua",
+    "private_candidate_near_miss",
+    "11.63×, máximo 8×"
+  ],
+  [
+    "dsn_no_skip_host",
+    "dsn_host_chain",
+    "16.09×, máximo 8×"
+  ],
+  [
+    "safe_value_prefix_only",
+    "password=changeme123",
+    "el mutante deja visible el valor sintético"
+  ],
+  [
+    "names_no_matchstart_quote",
+    "test_redaction_preserves_match_boundaries",
+    "el mutante vuelve a redactar una asignación solapada"
+  ],
+  [
+    "end_without_cr",
+    "test_redaction_preserves_match_boundaries",
+    "el mutante consume CR"
+  ],
+  [
+    "names_len_plus4_129",
+    "test_escaped_names_preserve_recognition_and_the_128_token_limit",
+    "el mutante acepta el candidato de 129 caracteres"
+  ],
+  [
+    "drop_onedrive",
+    "test_detects_sync_roots_in_windows_macos_and_linux_forms",
+    "falla la detección por componente"
+  ],
+  [
+    "drop_icloud_drive",
+    "test_detects_sync_roots_in_windows_macos_and_linux_forms",
+    "falla la detección de iCloud Drive"
+  ],
+  [
+    "no_lexical_repo",
+    "test_lexical_checkout_path_pointing_outside",
+    "acepta la ruta léxica dentro del checkout"
+  ],
+  [
+    "memory-worker en webui",
+    "test_boundary_guards_reject_mutants_of_the_compose_file",
+    "el conjunto con salida cambia"
+  ],
+  [
+    "network_mode: host",
+    "test_boundary_rejects_network_modes",
+    "la guarda rechaza network_mode"
+  ],
+  [
+    "network_mode: service:ollama",
+    "test_boundary_rejects_network_modes",
+    "la guarda rechaza network_mode"
+  ]
+]
+```
+
+Server
+
+```json
+{
+  "method": "sanitize_payload + has_sensitive",
+  "columns": ["content_chars", "body_bytes", "wall_ms", "result"],
+  "families": {
+    "unicode_escapes": [[100000, 116948, [40.125, 43.295, 37.873], "ok"], [100000, 262144, [90.29, 85.298, 112.736], "ok"]],
+    "unicode_escapes_assignment": [[100000, 116947, [58.334, 53.989, 62.51], "ok"], [100000, 262144, [113.713, 103.888, 97.234], "ok"]],
+    "private_blocks": [[100000, 101843, [20.86, 20.156, 21.444], "ok"], [100000, 262144, [43.886, 46.737, 47.416], "ok"]],
+    "pem": [[100000, 104457, [6.557, 6.266, 6.322], "ok"], [100000, 262144, [16.258, 15.766, 18.765], "ok"]],
+    "openai": [[100000, 101835, [5.769, 5.561, 5.282], "ok"], [100000, 262144, [13.448, 13.435, 13.102], "ok"]],
+    "aws": [[100000, 105042, [15.733, 15.085, 15.37], "ok"], [100000, 262144, [34.597, 36.219, 105.691], "ok"]],
+    "provider": [[100000, 100876, [28.974, 29.616, 38.922], "ok"], [100000, 262144, [82.726, 98.18, 98.06], "ok"]],
+    "bearer": [[100000, 101546, [106.882, 106.648, 126.567], "ok"], [100000, 262144, [254.418, 254.549, 176.6], "ok"]],
+    "bearer_jwt": [[100000, 101173, [77.976, 59.47, 70.226], "ok"], [100000, 262144, [182.154, 204.166, 208.391], "ok"]],
+    "jwt": [[100000, 101356, [37.81, 33.491, 36.236], "ok"], [100000, 262144, [100.203, 105.273, 96.411], "ok"]],
+    "dsn": [[100000, 102241, [87.531, 111.169, 77.696], "ok"], [100000, 262144, [227.464, 151.228, 169.863], "ok"]],
+    "public_url": [[100000, 101709, [176.298, 144.482, 155.54], "ok"], [100000, 262144, [442.7, 433.543, 534.755], "ok"]],
+    "nested_url": [[100000, 101730, [223.043, 261.221, 220.08], "ok"], [100000, 262144, [537.164, 700.873, 808.249], "ok"]],
+    "assignment": [[100000, 106161, [481.736, 445.063, 442.742], "ok"], [100000, 262144, [1018.5, 1179.795, 1224.36], "ok"]],
+    "placeholder": [[100000, 107421, [398.763, 363.318, 449.849], "ok"], [100000, 262144, [1668.624, 1018.887, 994.148], "ok"]],
+    "escaped_assignment": [[100000, 125921, [299.152, 278.31, 280.268], "ok"], [100000, 262144, [639.25, 731.8, 622.87], "ok"]],
+    "structured_text": [[100000, 112585, [442.099, 411.182, 419.141], "ok"], [100000, 262144, [593.912, 561.349, 665.948], "ok"]],
+    "plain_text": [[100000, 104127, [162.983, 183.915, 229.702], "ok"], [100000, 262144, [478.307, 474.783, 470.661], "ok"]],
+    "jwt_dash": [[100000, 100281, [70.282, 66.24, 74.653], "ok"], [100000, 262144, [169.113, 185.246, 172.751], "ok"]],
+    "dsn_colons": [[100000, 100281, [75.96, 101.754, 71.52], "ok"], [100000, 262144, [177.571, 190.408, 170.234], "ok"]],
+    "dsn_pairs": [[100000, 100281, [293.072, 314.823, 368.835], "ok"], [100000, 262144, [893.939, 1003.248, 1149.333], "ok"]],
+    "dsn_host_chain": [[100000, 100281, [27.332, 35.594, 40.992], "ok"], [100000, 262144, [106.799, 91.953, 99.812], "ok"]],
+    "pem_nested_openers": [[100000, 102912, [26.428, 25.299, 26.396], "invalid_private_key_block"], [100000, 262144, [24.792, 46.731, 51.21], "invalid_private_key_block"]],
+    "private_open_spacing": [[100000, 100281, [17.727, 21.117, 16.855], "invalid_private_block"], [100000, 262144, [9.29, 8.607, 8.305], "invalid_private_block"]],
+    "backslashes_assignment": [[100000, 200271, [69.578, 64.725, 79.137], "ok"], [100000, 262144, [96.164, 92.536, 87.081], "ok"]],
+    "placeholder_prefix_long": [[100000, 100281, [31.923, 35.66, 32.462], "ok"], [100000, 262144, [113.382, 100.631, 111.892], "ok"]],
+    "nested4_assignment": [[100000, 100311, [1662.656, 1865.653, 1636.758], "ok"], [100000, 262144, [4912.087, 3679.815, 3198.562], "ok"]],
+    "nested8_assignment": [[100000, 100791, [1.813, 2.402, 1.534], "invalid_capture_text"], [100000, 262144, [1635.328, 1775.575, 1649.4], "invalid_capture_text"]]
+  }
+}
+```
+
+Client
+
+```json
+{
+  "method": "sanitizeText y sanitizeTree",
+  "columns": ["chars", "bytes", "text_wall_ms", "text_result", "tree_wall_ms", "tree_result"],
+  "families": {
+    "unicode_escapes": [[100000, 100000, [0.629, 0.463, 0.371], "ok", [0.931, 0.623, 0.6], "ok"], [262144, 262144, [0.994, 0.982, 0.954], "ok", [2.126, 2.14, 2.792], "capture_body_too_large"]],
+    "unicode_escapes_assignment": [[100000, 100000, [0.489, 0.526, 0.673], "ok", [0.972, 0.757, 1.189], "ok"], [262144, 262144, [1.396, 1.511, 1.426], "ok", [3.141, 2.035, 6.578], "capture_body_too_large"]],
+    "private_blocks": [[100000, 100000, [3.991, 2.871, 3.182], "ok", [3.892, 2.796, 3.707], "ok"], [262144, 262144, [7.398, 7.933, 7.636], "ok", [5.993, 6.788, 5.496], "ok"]],
+    "pem": [[100000, 100000, [3.232, 0.846, 0.814], "ok", [0.969, 1.025, 0.962], "ok"], [262144, 262144, [2.697, 2.345, 2.461], "ok", [2.924, 6.578, 2.581], "ok"]],
+    "openai": [[100000, 100000, [1.215, 0.948, 0.875], "ok", [1.1, 1.101, 1.107], "ok"], [262144, 262144, [2.289, 2.347, 3.106], "ok", [5.136, 2.666, 2.504], "ok"]],
+    "aws": [[100000, 100000, [1.824, 1.794, 1.824], "ok", [2.252, 2.969, 2.216], "ok"], [262144, 262144, [19.308, 4.795, 4.764], "ok", [7.699, 7.26, 5.556], "capture_body_too_large"]],
+    "provider": [[100000, 100000, [1.482, 1.242, 1.26], "ok", [1.463, 1.641, 3.971], "ok"], [262144, 262144, [3.878, 18.454, 3.544], "ok", [5.542, 3.813, 10.33], "ok"]],
+    "bearer": [[100000, 100000, [4.283, 4.223, 6.608], "ok", [6.77, 6.808, 6.822], "ok"], [262144, 262144, [16.559, 18.14, 19.148], "ok", [19.325, 17.803, 17.169], "ok"]],
+    "bearer_jwt": [[100000, 100000, [4.848, 4.811, 4.535], "ok", [5.223, 6.368, 8.34], "ok"], [262144, 262144, [13.008, 12.687, 12.408], "ok", [13.824, 13.296, 13.206], "ok"]],
+    "jwt": [[100000, 100000, [1.465, 1.466, 1.409], "ok", [1.784, 1.643, 5.234], "ok"], [262144, 262144, [4.038, 3.957, 4.034], "ok", [6.847, 3.833, 3.731], "ok"]],
+    "dsn": [[100000, 100000, [8.579, 6.583, 6.943], "ok", [6.724, 6.249, 5.969], "ok"], [262144, 262144, [14.368, 14.074, 13.87], "ok", [14.577, 14.04, 15.122], "ok"]],
+    "public_url": [[100000, 100000, [6.347, 6.478, 7.457], "ok", [7.62, 13.114, 9.164], "ok"], [262144, 262144, [17.555, 34.968, 18.538], "ok", [25.28, 28.465, 19.728], "capture_body_too_large"]],
+    "nested_url": [[100000, 100000, [13.443, 17.426, 20.85], "ok", [14.129, 16.15, 13.509], "ok"], [262144, 262144, [44.158, 44.053, 39.541], "ok", [36.407, 33.71, 32.656], "capture_body_too_large"]],
+    "assignment": [[100000, 100000, [15.448, 14.435, 16.708], "ok", [17.503, 16.489, 16.086], "ok"], [262144, 262144, [43.052, 48.156, 42.323], "ok", [66.027, 50.727, 47.021], "capture_body_too_large"]],
+    "placeholder": [[100000, 100000, [14.155, 12.119, 12.022], "ok", [13.1, 14.423, 12.457], "ok"], [262144, 262144, [37.693, 40.511, 41.552], "ok", [37.679, 37.999, 72.511], "capture_body_too_large"]],
+    "escaped_assignment": [[100000, 100000, [31.431, 19.204, 25.389], "ok", [17.543, 23.003, 17.081], "capture_body_too_large"], [262144, 262144, [45.907, 44.923, 70.968], "ok", [58.677, 47.564, 49.326], "capture_body_too_large"]],
+    "structured_text": [[100000, 100000, [15.939, 13.346, 10.416], "ok", [11.352, 10.197, 9.738], "ok"], [262144, 262144, [27.864, 30.224, 32.816], "ok", [30.16, 26.516, 30.77], "ok"]],
+    "plain_text": [[100000, 100000, [9.647, 10.567, 10.014], "ok", [10.461, 11.16, 10.18], "ok"], [262144, 262144, [32.103, 34.633, 24.599], "ok", [28.935, 27.388, 34.294], "capture_body_too_large"]],
+    "dotted_names": [[100000, 100000, [0.815, 0.764, 0.758], "ok", [1.089, 1.036, 1.025], "ok"], [262144, 262144, [1.842, 2.46, 2.121], "ok", [2.942, 2.918, 3.375], "capture_body_too_large"]],
+    "dsn_colons": [[100000, 100000, [2.149, 1.947, 2.082], "ok", [2.299, 2.144, 2.23], "ok"], [262144, 262144, [17.07, 5.05, 6.08], "ok", [8.14, 7.82, 7.195], "capture_body_too_large"]],
+    "dsn_repeated": [[100000, 100000, [37.542, 39.384, 33.144], "ok", [44.084, 37.861, 42.559], "ok"], [262144, 262144, [125.335, 99.682, 98.137], "ok", [109.612, 96.788, 100.057], "capture_body_too_large"]],
+    "dsn_pairs": [[100000, 100000, [37.122, 35.448, 30.014], "ok", [36.103, 30.215, 36.102], "ok"], [262144, 262144, [102.179, 83.446, 84.006], "ok", [98.011, 88.833, 94.363], "capture_body_too_large"]],
+    "userinfo_without_scheme": [[100000, 100000, [14.366, 19.177, 19.466], "ok", [16.766, 19.955, 18.351], "ok"], [262144, 262144, [49.936, 43.495, 75.696], "ok", [56.417, 54.367, 46.431], "capture_body_too_large"]],
+    "assignment_chain": [[100000, 100000, [25.999, 23.248, 31.895], "ok", [23.489, 25.754, 34.986], "ok"], [262144, 262144, [74.994, 105.802, 103.8], "ok", [95.071, 102.19, 75.243], "ok"]],
+    "pem_missing_end": [[100000, 100000, [1.002, 0.882, 1.161], "invalid_private_key_block", [1.066, 0.909, 0.917], "invalid_private_key_block"], [262144, 262144, [4.855, 2.657, 2.442], "invalid_private_key_block", [2.774, 2.684, 2.857], "invalid_private_key_block"]],
+    "private_unclosed": [[100000, 100000, [5.356, 4.055, 5.193], "invalid_private_block", [3.928, 9.875, 7.924], "invalid_private_block"], [262144, 262144, [16.589, 12.631, 14.655], "invalid_private_block", [18.12, 11.8, 15.139], "invalid_private_block"]],
+    "backslashes": [[100000, 100000, [0.707, 0.597, 0.596], "ok", [1.957, 1.621, 1.676], "capture_body_too_large"], [262144, 262144, [1.581, 2.023, 1.995], "ok", [5.351, 5.189, 6.132], "capture_body_too_large"]],
+    "backslashes_assignment": [[100000, 100000, [0.69, 0.603, 0.578], "ok", [1.556, 1.641, 1.585], "capture_body_too_large"], [262144, 262144, [1.754, 2.266, 3.633], "ok", [5.631, 8.868, 7.699], "capture_body_too_large"]],
+    "quote_unclosed": [[100000, 100000, [2.014, 1.939, 2.024], "invalid_secret_assignment", [2.079, 2.016, 3.667], "invalid_secret_assignment"], [262144, 262144, [5.343, 5.336, 6.394], "invalid_secret_assignment", [9.197, 5.214, 10.724], "invalid_secret_assignment"]],
+    "private_open_spacing": [[100000, 100000, [1.045, 0.925, 0.922], "invalid_private_block", [0.991, 0.914, 0.86], "invalid_private_block"], [262144, 262144, [2.04, 2.221, 2.115], "invalid_private_block", [2.764, 5.59, 2.667], "invalid_private_block"]],
+    "private_candidate_near_miss": [[100000, 100000, [1.768, 2.136, 1.821], "ok", [9.637, 9.622, 2.433], "ok"], [262144, 262144, [4.57, 4.885, 6.054], "ok", [6.728, 11.146, 13.405], "capture_body_too_large"]],
+    "private_close_spacing": [[100000, 100000, [0.398, 0.313, 0.3], "ok", [0.393, 0.369, 0.352], "ok"], [262144, 262144, [1.422, 0.936, 0.97], "ok", [0.962, 1.038, 0.982], "ok"]],
+    "private_tail_spacing": [[100000, 100000, [0.394, 0.368, 0.307], "invalid_private_block", [0.394, 0.388, 0.378], "invalid_private_block"], [262144, 262144, [0.887, 0.881, 0.713], "invalid_private_block", [0.846, 0.897, 0.88], "invalid_private_block"]],
+    "pem_nested_openers": [[100000, 100000, [1.152, 1.063, 1.031], "invalid_private_key_block", [1.07, 1.058, 1.02], "invalid_private_key_block"], [262144, 262144, [2.645, 2.572, 2.944], "invalid_private_key_block", [3.658, 2.876, 2.452], "invalid_private_key_block"]],
+    "dsn_long_scheme": [[100000, 100000, [26.022, 23.358, 14.821], "ok", [20.813, 16.171, 25.48], "ok"], [262144, 262144, [49.688, 46.145, 44.126], "ok", [55.277, 59.576, 70.595], "ok"]],
+    "dsn_long_host": [[100000, 100000, [1.004, 4.567, 1.089], "ok", [1.146, 1.082, 1.089], "ok"], [262144, 262144, [2.38, 2.685, 2.539], "ok", [2.607, 10.213, 2.892], "ok"]],
+    "dsn_host_chain": [[100000, 100000, [0.614, 0.594, 0.537], "ok", [0.568, 0.537, 0.585], "ok"], [262144, 262144, [1.427, 1.395, 1.767], "ok", [1.426, 1.434, 1.487], "ok"]],
+    "jwt_dash": [[100000, 100000, [1.046, 0.849, 0.777], "ok", [1.307, 1.262, 3.229], "ok"], [262144, 262144, [2.028, 1.715, 1.827], "ok", [3.52, 4.166, 5.37], "capture_body_too_large"]],
+    "openai_long": [[100000, 100000, [2.88, 5.279, 2.094], "ok", [2.557, 3.211, 5.656], "ok"], [262144, 262144, [7.226, 6.12, 9.077], "ok", [16.705, 5.84, 11.705], "ok"]],
+    "aws_near_misses": [[100000, 100000, [1.785, 1.787, 1.763], "ok", [2.07, 1.92, 2.088], "ok"], [262144, 262144, [4.631, 4.818, 4.625], "ok", [5.57, 4.837, 5.829], "capture_body_too_large"]],
+    "provider_long": [[100000, 100000, [2.371, 6.711, 2.887], "ok", [2.293, 2.328, 2.463], "ok"], [262144, 262144, [15.171, 7.929, 6.762], "ok", [6.018, 5.714, 13.596], "ok"]],
+    "bearer_spacing": [[100000, 100000, [0.691, 0.646, 0.589], "ok", [0.662, 0.625, 0.67], "ok"], [262144, 262144, [1.591, 1.542, 1.572], "ok", [1.56, 1.631, 1.588], "ok"]],
+    "bearer_jwt_fallback": [[100000, 100000, [2.868, 2.698, 2.693], "ok", [2.749, 3.018, 7.436], "ok"], [262144, 262144, [7.998, 8.926, 8.55], "ok", [7.417, 8.22, 10.97], "ok"]],
+    "jwt_long": [[100000, 100000, [4.169, 4.281, 5.291], "ok", [3.536, 3.755, 5.75], "ok"], [262144, 262144, [10.129, 9.265, 8.803], "ok", [11.322, 15.277, 20.37], "ok"]],
+    "name_width": [[100000, 100000, [23.089, 29.465, 24.874], "ok", [27.928, 49.681, 26.839], "ok"], [262144, 262144, [99.913, 67.763, 59.247], "ok", [77.737, 57.431, 96.193], "capture_body_too_large"]],
+    "name_spacing": [[100000, 100000, [0.959, 0.963, 0.857], "ok", [1.325, 1.283, 17], "ok"], [262144, 262144, [3.646, 2.61, 2.438], "ok", [3.898, 7.534, 4.164], "capture_body_too_large"]],
+    "name_quote_run": [[100000, 100000, [1.096, 1.033, 1.041], "ok", [2.133, 2.194, 1.969], "capture_body_too_large"], [262144, 262144, [3.032, 3.288, 4.319], "ok", [5.62, 5.246, 20.042], "capture_body_too_large"]],
+    "name_close_quote_run": [[100000, 100000, [1.227, 1.087, 1.143], "ok", [2.075, 2.075, 2.081], "capture_body_too_large"], [262144, 262144, [12.04, 3.742, 3.722], "ok", [5.817, 28.236, 8.098], "capture_body_too_large"]],
+    "escape_assignments_dense": [[100000, 100000, [28.281, 21.976, 29.499], "ok", [34.655, 39.127, 21.598], "ok"], [262144, 262144, [51.491, 67.351, 85.036], "ok", [68.176, 67.138, 73.216], "capture_body_too_large"]],
+    "assignment_spacing": [[100000, 100000, [1.059, 1.083, 1.029], "ok", [3.615, 1.691, 1.498], "ok"], [262144, 262144, [3.319, 3.453, 3.357], "ok", [6.092, 4.6, 4.084], "capture_body_too_large"]],
+    "assignment_quote_run": [[100000, 100000, [0.71, 0.59, 0.531], "invalid_secret_assignment", [0.534, 0.575, 0.544], "invalid_secret_assignment"], [262144, 262144, [1.345, 1.462, 1.397], "invalid_secret_assignment", [1.493, 1.442, 1.365], "invalid_secret_assignment"]],
+    "assignment_quote_parity": [[100000, 100000, [3.014, 5.501, 2.953], "ok", [2.993, 6.337, 3.298], "ok"], [262144, 262144, [7.531, 8.854, 7.849], "ok", [11.487, 9.612, 14.485], "ok"]],
+    "assignment_close_slashes": [[100000, 100000, [2.903, 2.619, 3.092], "ok", [2.965, 3.269, 10.69], "ok"], [262144, 262144, [8.352, 13.177, 14.844], "ok", [23.169, 22.306, 17.946], "ok"]],
+    "assignment_unquoted_long": [[100000, 100000, [1.048, 1.11, 0.965], "ok", [1.039, 0.955, 1.016], "ok"], [262144, 262144, [2.456, 2.429, 19.972], "ok", [5.537, 2.455, 26.866], "ok"]],
+    "placeholder_forms": [[100000, 100000, [37.409, 48.659, 26.847], "ok", [32.824, 25.918, 21.738], "ok"], [262144, 262144, [79.888, 61.072, 86.613], "ok", [123.102, 92.622, 79.922], "capture_body_too_large"]],
+    "placeholder_prefix_long": [[100000, 100000, [1.965, 4.85, 2.658], "ok", [2.526, 2.372, 2.295], "ok"], [262144, 262144, [5.437, 8.813, 5.744], "ok", [5.663, 16.129, 6.103], "ok"]],
+    "placeholder_variable_long": [[100000, 100000, [2.854, 2.797, 2.842], "ok", [3.47, 3.442, 2.978], "ok"], [262144, 262144, [7.45, 6.962, 8.133], "ok", [9.773, 8.089, 14.951], "capture_body_too_large"]],
+    "placeholder_angle_long": [[100000, 100000, [2.228, 2.154, 6.301], "ok", [3.266, 2.377, 2.305], "ok"], [262144, 262144, [5.543, 7.204, 5.661], "ok", [7.505, 6.977, 18.49], "capture_body_too_large"]],
+    "json_prefix_spacing": [[100000, 100000, [8.858, 2.112, 1.953], "ok", [2.192, 4.788, 3.178], "ok"], [262144, 262144, [4.245, 5.887, 10.139], "ok", [5.477, 9.361, 11.685], "capture_body_too_large"]],
+    "json_depth": [[100000, 100000, [0.292, 0.211, 0.175], "capture_tree_too_large", [0.263, 0.221, 0.206], "capture_tree_too_large"], [262144, 262144, [0.388, 0.401, 0.345], "capture_tree_too_large", [0.423, 10.017, 1.288], "capture_tree_too_large"]],
+    "json_nodes": [[100000, 100000, [17.233, 3.369, 2.732], "capture_tree_too_large", [8.979, 4.546, 4.568], "capture_tree_too_large"], [262144, 262144, [7.408, 36.309, 7.399], "capture_tree_too_large", [13.729, 9.876, 7.842], "capture_tree_too_large"]],
+    "surrogate_high": [[99998, 100000, [2.362, 2.558, 3.225], "invalid_capture_text", [2.801, 2.203, 2.458], "invalid_capture_text"], [262142, 262144, [7.899, 6.664, 10.67], "invalid_capture_text", [10.39, 5.839, 11.036], "invalid_capture_text"]],
+    "surrogate_low": [[99998, 100000, [2.221, 2.156, 2.068], "invalid_capture_text", [2.145, 2.124, 2.132], "invalid_capture_text"], [262142, 262144, [8.31, 8.02, 5.541], "invalid_capture_text", [18.023, 5.207, 5.217], "invalid_capture_text"]],
+    "nested4_assignment": [[100000, 100000, [116.524, 81.64, 78.426], "ok", [110.878, 157.876, 72.547], "ok"], [262144, 262144, [44.73, 37.221, 40.779], "capture_body_too_large", [41.198, 40.324, 53.504], "capture_body_too_large"]],
+    "nested4_dsn": [[100000, 100000, [100.314, 114.786, 160.254], "ok", [124.928, 160.488, 91.996], "ok"], [262144, 262144, [52.684, 49.575, 44.707], "capture_body_too_large", [48.738, 44.016, 41.932], "capture_body_too_large"]],
+    "nested4_jwt_dash": [[100000, 100000, [4.338, 4.071, 4.505], "ok", [4.444, 4.321, 4.264], "ok"], [262144, 262144, [4.192, 4.149, 4.174], "capture_body_too_large", [4.362, 4.249, 5.184], "capture_body_too_large"]],
+    "nested8_assignment": [[100000, 100000, [0.817, 0.756, 0.791], "invalid_capture_text", [0.827, 0.787, 0.771], "invalid_capture_text"], [262144, 262144, [2.41, 2.37, 2.512], "invalid_capture_text", [2.445, 2.293, 2.128], "invalid_capture_text"]],
+    "nested8_dsn": [[100000, 100000, [0.803, 0.751, 0.773], "invalid_capture_text", [0.82, 2.691, 0.852], "invalid_capture_text"], [262144, 262144, [2.54, 2.553, 2.478], "invalid_capture_text", [13.561, 2.265, 2.373], "invalid_capture_text"]],
+    "nested8_jwt_dash": [[100000, 100000, [0.671, 0.624, 0.576], "invalid_capture_text", [0.675, 0.85, 0.639], "invalid_capture_text"], [262144, 262144, [2.027, 3.235, 2.419], "invalid_capture_text", [2.535, 2.469, 2.5], "invalid_capture_text"]]
+  }
+}
+```
