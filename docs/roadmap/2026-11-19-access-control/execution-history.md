@@ -2275,3 +2275,68 @@ Reloj 2026-12-09T13:36:15+01:00 a 2026-12-09T13:42:25.515136+01:00 (370 s). RED:
 ### T-40 · Permisos del fichero de clave
 
 Reloj 2026-12-09T13:42:29+01:00 a 2026-12-09T13:52:07.249465+01:00 (578 s). RED: faltó el rechazo antes del transporte en POSIX; doctor nunca consultó icacls en las dos pruebas de Windows. Verde: los tres casos pasaron con dobles del descriptor, transporte y comando de ACL, sin omisiones.
+
+### T-41 · Cierre local
+
+El primer intento detectó argumentos ficticios de directorio local en pruebas de bloqueo y rollback, y una coincidencia del texto de interpolación con el escáner de rutas de copia. Los cambios en 1806c40 y 9656ab6 corrigieron ambas causas. La repetición pasó las 1.912 pruebas y fijó ese mínimo en los cuatro sitios. Los scripts de Windows omitieron un caso POSIX y se ejecutó por separado en Linux, con red desactivada y solo scripts montados en lectura.
+
+```json
+{
+  "task": "T-41",
+  "clock": {
+    "start": "2026-12-09T13:52:12+01:00",
+    "end": "2026-12-09T15:04:59.219616+01:00",
+    "elapsed_seconds": 4367
+  },
+  "server_attempts": [
+    {
+      "commit": "ab41e26",
+      "start": "13:52:36",
+      "end": "14:31:09",
+      "exit": 1,
+      "result": {
+        "database": "PostgreSQL",
+        "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)",
+        "environment": "isolated-container-build",
+        "errors": 4,
+        "failures": 75,
+        "llm_chat_calls": 0,
+        "passed": false,
+        "skipped": 0,
+        "tests": 1912
+      }
+    },
+    {
+      "commit": "9656ab6",
+      "start": "14:32:37",
+      "end": "15:00:34",
+      "exit": 0,
+      "result": {
+        "database": "PostgreSQL",
+        "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)",
+        "environment": "isolated-container-build",
+        "errors": 0,
+        "failures": 0,
+        "llm_chat_calls": 0,
+        "passed": true,
+        "skipped": 0,
+        "tests": 1912
+      }
+    }
+  ],
+  "minimum": 1912,
+  "scripts": {
+    "windows_cases": 240,
+    "windows_skipped": 1,
+    "windows_exit": 0,
+    "linux_supplement": "test_a_real_posix_orphan_with_closed_pipes_gets_the_grace_then_is_killed",
+    "linux_exit": 0
+  },
+  "client": {
+    "tests": 108,
+    "failures": 0,
+    "skipped": 0,
+    "exit": 0
+  }
+}
+```
