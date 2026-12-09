@@ -13,6 +13,7 @@ import hashlib
 import http.cookiejar
 from ipaddress import IPv4Address, IPv4Network, ip_network
 import json
+import ntpath
 import os
 import re
 from pathlib import Path
@@ -602,31 +603,94 @@ def read_env(path):
     return values
 
 
-SYNC_NAMES = {'onedrive', 'dropbox', 'icloud drive', 'iclouddrive', 'google drive', 'my drive', 'googledrive'}
+SYNC_NAMES = {'my drive', 'mi unidad', 'shared drives', 'unidades compartidas',
+              'icloud drive', 'iclouddrive', 'mobile documents'}
+SYNC_PREFIXES = ('onedrive', 'dropbox', 'googledrive', 'google drive')
+_is_windows = os.name == 'nt'
 
 
 def synced_path(path):
-    # Split both styles, including drive letters and UNC share names.
     parts = str(path).replace('\\', '/').casefold().split('/')
-    return (any(part in SYNC_NAMES or part.startswith('onedrive - ') for part in parts)
-            or any(pair == ('library', 'mobile documents') for pair in zip(parts, parts[1:])))
+    return (any(part in SYNC_NAMES or part.startswith(SYNC_PREFIXES) for part in parts)
+            or ('library', 'cloudstorage') in zip(parts, parts[1:]))
+
+
+def sync_locations():
+    for name in ('OneDrive', 'OneDriveCommercial', 'OneDriveConsumer'):
+        if value := os.environ.get(name):
+            yield value
+    if _is_windows:
+        for name in ('LOCALAPPDATA', 'APPDATA'):
+            if not (profile := os.environ.get(name)):
+                continue
+            try:
+                accounts = json.loads((Path(profile) / 'Dropbox' / 'info.json').read_text(encoding='utf-8-sig'))
+            except (OSError, ValueError):
+                continue
+            if isinstance(accounts, dict):
+                for account in accounts.values():
+                    if isinstance(account, dict) and isinstance(account.get('path'), str) and account['path']:
+                        yield account['path']
+
+
+def ordinary_path(value):
+    prefix = value[:8].replace('/', '\\').casefold()
+    if prefix == '\\\\?\\unc\\':
+        return '\\\\' + value[8:]
+    if prefix.startswith('\\\\?\\'):
+        return value[4:]
+    return value
+
+
+def local_admin_share(value):
+    drive, _ = ntpath.splitdrive(value.replace('/', '\\'))
+    if not drive.startswith('\\\\'):
+        return False
+    host, _, share = drive[2:].partition('\\')
+    local = {'localhost', '127.0.0.1', '::1', socket.gethostname().casefold(),
+             os.environ.get('COMPUTERNAME', '').casefold()}
+    return host.casefold() in local and re.fullmatch(r'[A-Za-z]\$', share) is not None
+
+
+def inside_sync_root(path, folder):
+    name = str(path).replace('\\', '/').casefold().rstrip('/')
+    base = str(folder).replace('\\', '/').casefold().rstrip('/')
+    return name == base or name.startswith(base + '/')
+
+
+def checkout_ancestor(path, checkout):
+    for ancestor in (path, *path.parents):
+        try:
+            if os.path.samefile(ancestor, checkout):
+                return True
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+    return False
 
 
 def validate_secret_dir(value, root):
     """Resolve the directory without creating it or opening any secret."""
-    path = root / Path(value).expanduser()
-    lexical = Path(os.path.abspath(path))
     message = 'secrets_dir_unsafe: choose a private directory outside the repository and synchronized folders'
+    value = ordinary_path(os.fspath(value))
+    if local_admin_share(value):
+        raise DeploymentError(message)
+    path = root / Path(value).expanduser()
     try:
+        lexical = Path(ordinary_path(os.path.abspath(path)))
         checkout = root.resolve()
-        if lexical.is_relative_to(checkout) or synced_path(lexical):
+        if lexical.is_relative_to(root.absolute()) or lexical.is_relative_to(checkout) or synced_path(lexical):
             raise DeploymentError(message)
-        resolved = path.resolve()
-        sync_roots = [Path(os.environ[name]).expanduser().resolve() for name in ('OneDrive', 'OneDriveCommercial')
-                      if os.environ.get(name)]
-        if resolved.is_relative_to(checkout) or synced_path(resolved) or any(
-                lexical.is_relative_to(folder) or resolved.is_relative_to(folder) for folder in sync_roots):
+        resolved = Path(ordinary_path(str(path.resolve())))
+        if checkout_ancestor(resolved, checkout) or synced_path(resolved):
             raise DeploymentError(message)
+        for location in sync_locations():
+            try:
+                folder = Path(ordinary_path(location)).expanduser().absolute()
+                folders = (folder, folder.resolve())
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if any(inside_sync_root(target, folder) for target in (lexical, resolved) for folder in folders):
+                raise DeploymentError(message)
     except (OSError, RuntimeError, ValueError):
         raise DeploymentError('secrets_dir_unsafe: the private directory could not be resolved') from None
     return safe_path(path)

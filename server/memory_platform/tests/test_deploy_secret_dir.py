@@ -48,14 +48,20 @@ class SecretDirectoryTests(unittest.TestCase):
         for path in (r'X:\Users\alice\ONEDRIVE - Example\secret', r'\\server\Dropbox\secret',
                      r'\\server\share\GOOGLEDRIVE\secret', 'C:/Users/alice/My Drive/secrets',
                      '/Users/alice/Library/Mobile Documents/team/secrets', '/Users/alice/iCloudDrive/secrets',
-                     '/home/alice/Google Drive/secrets', '/home/alice/Dropbox/secrets'):
+                     '/home/alice/Google Drive/secrets', '/home/alice/Dropbox/secrets',
+                     '/home/alice/OneDrive/secrets', '/home/alice/OneDrive-Team/secrets',
+                     '/home/alice/Dropbox (Team)/secrets', '/home/alice/Dropbox-Team/secrets',
+                     '/home/alice/iCloud Drive/secrets', '/home/alice/Mobile Documents/secrets',
+                     '/home/alice/Mi unidad/secrets', '/home/alice/Shared drives/secrets',
+                     '/home/alice/Unidades compartidas/secrets', '/home/alice/GoogleDrive-Team/secrets',
+                     '/home/alice/Google Drive-Team/secrets', '/home/alice/Library/CloudStorage/Other/secrets'):
             with self.subTest(path=path):
                 self.refuses(['--apply', '--fresh', '--secret-dir', path])
 
     def test_config_and_custom_onedrive_roots_are_checked(self):
         external = self.base / 'arbitrary-sync-root'
         (self.root / '.env').write_text(f'MEMORY_SECRETS_DIR={(external / "secrets").as_posix()}\n', encoding='utf-8')
-        for variable in ('OneDrive', 'OneDriveCommercial'):
+        for variable in ('OneDrive', 'OneDriveCommercial', 'OneDriveConsumer'):
             with self.subTest(variable=variable):
                 self.refuses(['--apply'], {variable: str(external)})
         self.refuses(['--apply'], {'MEMORY_SECRETS_DIR': str(self.root / 'unsafe')})
@@ -71,6 +77,67 @@ class SecretDirectoryTests(unittest.TestCase):
         else:
             alias.symlink_to(destination, target_is_directory=True)
             self.refuses(['--apply', '--secret-dir', str(alias)])
+
+    def test_dropbox_configured_roots(self):
+        for variable in ('LOCALAPPDATA', 'APPDATA'):
+            with self.subTest(variable=variable):
+                profile = self.base / variable
+                info = profile / 'Dropbox' / 'info.json'
+                info.parent.mkdir(parents=True)
+                location = self.base / 'relocated'
+                info.write_text(json.dumps({'business': {'path': str(location)}}), encoding='utf-8')
+                with patch.object(deploy, '_is_windows', True):
+                    self.refuses(['--apply', '--secret-dir', str(location / 'secret')], {variable: str(profile)})
+
+    def test_local_administrative_unc_paths(self):
+        for host in ('localhost', '127.0.0.1', '::1', deploy.socket.gethostname()):
+            with self.subTest(host=host):
+                self.refuses(['--dry-run', '--secret-dir', fr'\\{host}\C$\checkout\secret'])
+
+    def test_extended_repository_paths(self):
+        long_path = str(self.root / 'not-created')
+        self.refuses(['--dry-run', '--secret-dir', '\\\\?\\' + long_path])
+        self.refuses(['--dry-run', '--secret-dir', r'\\?\UNC\localhost\C$\checkout\secret'])
+
+    def test_checks_checkout_identity_through_existing_ancestor(self):
+        alias = self.base / 'different-name'
+        alias.mkdir()
+        samefile = os.path.samefile
+
+        def identity(left, right):
+            return True if left == alias and right == self.root else samefile(left, right)
+
+        with patch.object(deploy.os.path, 'samefile', side_effect=identity):
+            self.refuses(['--dry-run', '--secret-dir', str(alias / 'not-created')])
+
+    def test_lexical_checkout_path_pointing_outside(self):
+        destination = self.base / 'outside'
+        destination.mkdir()
+        alias = self.root / 'alias'
+        try:
+            alias.symlink_to(destination, target_is_directory=True)
+        except OSError:
+            # Exercise the same lexical check on Windows without symlink privileges.
+            resolve = Path.resolve
+            with patch.object(Path, 'resolve', lambda self, *a, **k: destination if self == alias else resolve(self, *a, **k)):
+                self.refuses(['--apply', '--secret-dir', str(alias)])
+        else:
+            self.refuses(['--apply', '--secret-dir', str(alias)])
+
+    def test_admin_prepare_rejects_before_writing(self):
+        admin_spec = importlib.util.spec_from_file_location('test_memory_admin', Path(__file__).parents[3] / 'scripts/memory-admin.py')
+        admin = importlib.util.module_from_spec(admin_spec)
+        admin_spec.loader.exec_module(admin)
+        output = self.base / 'config.env'
+        for destination in (self.root / 'inside', self.base / 'Dropbox-X' / 'private'):
+            with self.subTest(destination=destination), patch.object(admin, 'ROOT', self.root), \
+                 patch.object(admin.secrets, 'token_urlsafe', return_value='synthetic-profile-test-token'), \
+                 contextlib.redirect_stderr(io.StringIO()) as errors, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    admin.prepare(['--secret-dir', str(destination), '--env-output', str(output)])
+                self.assertIn('secrets_dir_unsafe', errors.getvalue())
+                self.assertFalse(destination.exists())
+                self.assertFalse(output.exists())
 
     def test_external_path_from_a_checkout_in_onedrive_is_accepted(self):
         self.root = self.base / 'OneDrive - Example' / 'checkout'
