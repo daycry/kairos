@@ -5,18 +5,25 @@ import io
 import json
 from pathlib import Path
 import re
-import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from memory_platform.tests.test_admin import workspace
+from memory_platform.tests.test_admin import workspace as temporary_workspace
 
 spec = importlib.util.spec_from_file_location('kairos_deploy_isolation', Path(__file__).parents[3] / 'scripts/deploy-memory.py')
 deploy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(deploy)
 
 COMPOSE = Path(__file__).parents[3] / 'docker-compose.yml'
+
+
+@contextlib.contextmanager
+def workspace():
+    with temporary_workspace() as parent:
+        root = parent / 'checkout'
+        root.mkdir()
+        yield root
 
 
 def arguments(**changes):
@@ -94,9 +101,8 @@ class IsolationValidationTests(unittest.TestCase):
 class IsolatedDeploymentTests(unittest.TestCase):
     def secrets(self, root):
         (root / 'docker-compose.yml').write_text(COMPOSE.read_text(encoding='utf-8'), encoding='utf-8')
-        directory = tempfile.TemporaryDirectory(prefix='kairos-test-secrets-')
-        self.addCleanup(directory.cleanup)
-        folder = Path(directory.name).resolve()
+        folder = root.parent / 'rehearsal-secrets'
+        folder.mkdir()
         for name in ('postgres_password', 'dsn', 'bootstrap_password'):
             (folder / name).write_text('synthetic-only', encoding='utf-8')
         return folder
