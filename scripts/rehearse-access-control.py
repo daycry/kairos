@@ -28,7 +28,6 @@ PROJECT = 'kairos-acc-a'
 DATA_PROJECT, TEST_USER = 'access-rehearsal', 'access-rehearsal'
 IP_A, IP_B = '198.51.100.31', '203.0.113.31'  # TEST-NET-2 and TEST-NET-3
 LOGIN = '/v1/auth/login'
-ACTIVITY = f'/v1/activity?project_id={DATA_PROJECT}'
 STREAM_CLOSE_SECONDS = 5.0  # one 2 s server poll plus a 3 s margin, well below its normal 25 s reconnect
 DEPLOYMENT_STOP_GRACE = 60
 EXPIRY_LEAD_SECONDS = 8.0
@@ -74,13 +73,13 @@ class Portal(deployment.Portal):
         return status, body
 
     @contextmanager
-    def activity(self, token):
+    def activity(self, token, project=DATA_PROJECT):
         origin = urlsplit(self.origin)
         connection = HTTPConnection(origin.hostname, origin.port, timeout=STREAM_CLOSE_SECONDS)
         try:
             connection.connect()
             transport = connection.sock
-            connection.request('GET', ACTIVITY, headers={**self.headers, 'Authorization': 'Bearer ' + token,
+            connection.request('GET', f'/v1/activity?project_id={project}', headers={**self.headers, 'Authorization': 'Bearer ' + token,
                                                          'Accept': 'text/event-stream'})
             with connection.getresponse() as response:
                 expect('Opening activity stream', response.status, 200)
