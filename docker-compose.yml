@@ -366,6 +366,6 @@ volumes:
   memory-backups: {name: knowledge-graphs_memory-backups}
 
 secrets:
-  memory_postgres: {file: '${MEMORY_SECRETS_DIR:?MEMORY_SECRETS_DIR must point to an external private directory}/postgres_password'}
-  memory_dsn: {file: '${MEMORY_SECRETS_DIR:?MEMORY_SECRETS_DIR must point to an external private directory}/dsn'}
-  memory_bootstrap: {file: '${MEMORY_SECRETS_DIR:?MEMORY_SECRETS_DIR must point to an external private directory}/bootstrap_password'}
+  memory_postgres: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/postgres_password'}
+  memory_dsn: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/dsn'}
+  memory_bootstrap: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/bootstrap_password'}
