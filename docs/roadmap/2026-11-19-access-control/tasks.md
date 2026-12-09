@@ -1210,7 +1210,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 **Notas**: `de11d2b`. RED: falta de medición y de `PUT` de captura, después 2 OK. Tres escenarios medidos: pico 52/min y 6/s; identidad 3; sonda 571 escrituras/día. Hooks sin recibos completos tras 3 intentos; límites provisionales. Limpieza comprobada en los cuatro inventarios.
 
-**Notas**: `40dd809`. IPC de 2,2 s cortaba dos llamadas MCP y ocultaba el error de estado. RED en `lifecycle.test.mjs`: admisión sin respuesta y status sin código. Hooks 52/min, 5/s, identity 2/2, 10 escrituras. Límites 160/min y ráfaga 60 (margen calculado para tres publicaciones seguidas sin `rate_limited`), identity 12/12, 9.000/día, lote 32. Orquestador `/goal` 2026-12-09: portal 1 flujo/pestaña, 4/50. 2–3 pestañas: 1,3–2× por credencial. 2–6 personas con 3 pestañas: hasta 18, 2,8× global.
+**Notas**: `40dd809`. IPC de 2,2 s cortaba dos llamadas MCP y ocultaba el error de estado. RED en `lifecycle.test.mjs`: admisión sin respuesta y status sin código. Hooks 52/min, 5/s, identity 2/2, 10 escrituras. Límites 160/min y ráfaga 60 (proyección de ≤ 3 publicaciones seguidas al ritmo medido), identity 12/12, 9.000/día, lote 32. Orquestador `/goal` 2026-12-09: portal 1 flujo/pestaña, 4/50. 2–3 pestañas: 1,3–2× por credencial. 2–6 personas con 3 pestañas: hasta 18, 2,8× global.
 
 ### T-36 — Medición previa del detector de entropía sobre un corpus sin secretos (CA-24)
 
@@ -1267,7 +1267,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 **Notas**: 262.144 B: peor caso 703,183 ms servidor y 59,005 ms cliente (asignaciones actuales). Cotas 2,2 s y 200 ms. Candidatos sin señal superlineal en los cuatro tamaños. Para T-44, sustituir copias del sufijo en asignaciones por escaneo por índice (Python `match(text, pos)`, JS regex sticky y cursor). TDD n/a: benchmark.
 
 **Reapertura (2026-12-09)** · Retroceso en DSN, PEM, tags y escapes, y cortes de sufijo. `ad7e33f`, `dff8b4f`, `75d5fd9`, `455c8a8`, `7526bc4`. RED asignaciones: 177.216/179.904 caracteres frente a 10.752. DSN Python 1,96→0,87, Node 2,02→1,07 (series distintas). Cotas 2,0 s y 500 ms a 262.144 B. 74 min 56 s de reloj. Cobertura por familias. La suite única dio 8,07× en proveedor; ajuste verde en Windows y Ubuntu. JSON en historial.
-Los nombres se escanean desde el separador. El rojo dio 6,097 s / 1.688 ms. Las cotas a 262.144 B son 4,25 s / 575 ms (3,03× / 3,13×). Fuzz 0/40.000. Esta pasada tomó 39 min. JSON en historial.
+Los nombres se escanean desde el separador. El rojo dio 6,097 s / 1.688 ms. Las cotas vigentes por petición son 10 s en servidor y 400 ms en cliente (hasta 262.144 B). Fuzz 0/40.000. Esta pasada tomó 39 min. JSON en historial.
 
 ### T-38 — `secrets_dir_unsafe`: el despliegue rechaza un directorio de secretos inseguro (CA-31)
 
@@ -1326,6 +1326,8 @@ Los nombres se escanean desde el separador. El rojo dio 6,097 s / 1.688 ms. Las 
 - [x] Guarda de `inference` y manuales
 
 **Notas**: RED: Compose sin variable devolvía 0 y la clave temporal quedaba bajo `.private/`. Verde: 3 pruebas de Compose, 4 mutantes de red/puerto y 8 de despliegue con centinelas. 22 pruebas del ensayo CLI OK. Manuales y CRLF de operaciones comprobados.
+
+**Notas**: Desviación CA-33. `memory-api` sale por `webui` y `memory-web` por `portal-edge`. El cierre corresponde a la Iniciativa 5.
 
 ### T-40 — Permisos del fichero de clave: `key_file_too_open` en POSIX y aviso de `doctor` en Windows (CA-32)
 
@@ -1394,7 +1396,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Previsión IA**: 255 k in / 22 k out tok · ⚠️ verificar €
 - **Dependencias**: T-41
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `client/lib/capture.mjs`, `scripts/memory-admin.py` (fix1, filas 11–12)
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `client/lib/capture.mjs`, `scripts/memory-admin.py` (fix1, filas 11–12), `client/lib/dispatcher.mjs`, `server/memory_platform/store_ingest.py`, `server/memory_platform/tests/test_privacy.py`, `scripts/rehearse-reliable-operations.py`, `client/lib/lifecycle.mjs`, `client/lib/mcp.mjs`, `client/lib/privacy.mjs`, `client/tests/capture.test.mjs`, `client/tests/dispatcher.test.mjs`, `client/tests/lifecycle.test.mjs`, `client/tests/mcp.test.mjs`, `client/tests/privacy-budget-cases.json`, `client/README.md`, `server/memory_platform/privacy.py`, `server/memory_platform/corpus_answers.py`, `server/memory_platform/store_documents.py`, `server/memory_platform/tests/test_corpus_answers.py`, `server/memory_platform/tests/test_deploy_secret_dir.py`, `server/memory_platform/tests/test_privacy_cost.py`, `server/memory_platform/tests/privacy-budget-cases.json`, `scripts/deploy-memory.py`, `scripts/measure-request-profile.py`, `scripts/tests/test_compose_security.py`, `scripts/tests/test_measure_request_profile.py`, `scripts/tests/test_privacy_budget_cases.py`, `docs/configuration.md`, `docs/server-install.md`, `docs/operations.md`, `README.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/roadmap/2026-11-19-access-control/tasks.md`, `docs/roadmap/2026-11-19-access-control/execution-history.md`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`
 - **Cubre (tests)**: —
 - **Verificación**:
   - lectura: `review.md` de la fase sin Critical ni Important abiertos y con una fila por intento
@@ -1496,7 +1498,7 @@ Mínimo 1915 tras la reapertura de T-37.
 
 ### T-46 — Detector de entropía conservador y cota de tiempo, en servidor y cliente (CA-24, CA-27)
 
-- **Descripción**: Implementar el detector con el umbral y la longitud mínima de T-36: redacta una cadena de alta entropía solo junto a un nombre o contexto de secreto; nunca hashes, UUID, SHA de commit ni rutas. Un test pasa a las reglas definitivas una entrada adversaria del tamaño máximo admitido y comprueba la cota de T-37 en los dos módulos, por trabajo y con un margen de tiempo amplio. Fuente: CA-24, CA-27; P-07; R-05; R-10.
+- **Descripción**: Implementar el detector con el umbral y la longitud mínima de T-36: redacta una cadena de alta entropía solo junto a un nombre o contexto de secreto; nunca hashes, UUID, SHA de commit ni rutas. Un test pasa a las reglas definitivas una entrada adversaria del tamaño máximo admitido y comprueba la cota de T-37 por petición, 10 s en servidor y 400 ms en cliente. Fuente: CA-24, CA-27; P-07; R-05; R-10.
 - **Changelog**: Un detector conservador redacta cadenas de alta entropía solo cuando van junto a un nombre o contexto de secreto.
 - **Estado**: borrador
 - **Tiempo humano**: est. 4h · real —
@@ -1729,6 +1731,8 @@ Mínimo 1915 tras la reapertura de T-37.
 
 **Subtareas**
 - [ ] Tabla y recorrido (patrón `RouteTableTests`)
+
+**Ampliación (T-42)**: fijar el límite de CPU y bytes por petición y repetir la medición del perfil antes de T-55.
 
 ### T-55 — Cubo de fichas por credencial: 429 `rate_limited` con `Retry-After` (CA-17)
 

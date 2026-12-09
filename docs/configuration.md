@@ -14,7 +14,7 @@ Kairos son tres componentes: el servidor (`memory-api` y `memory-worker`), kairo
 | `.private/memory-platform.env` | Referencia privada generada al directorio de secretos; la utiliza el despliegue | No |
 | Directorio de secretos externo | Contraseñas de PostgreSQL, DSN y contraseña de bootstrap | No |
 
-Define `MEMORY_SECRETS_DIR` para resolver Docker Compose, incluido `docker compose config`. Selecciona un directorio privado fuera del repositorio y de carpetas sincronizadas como OneDrive, Dropbox, iCloud Drive y Google Drive. El despliegue resuelve enlaces y rechaza una ubicación insegura antes de iniciar las fases con `secrets_dir_unsafe`.
+Define `MEMORY_SECRETS_DIR` para resolver Docker Compose, incluido `docker compose config`. Selecciona un directorio privado fuera del repositorio y de carpetas sincronizadas. Se comprueban OneDrive, Dropbox, GoogleDrive y Google Drive (incluidos los nombres con esos prefijos), My Drive, Mi unidad, Shared drives, Unidades compartidas, iCloud Drive, iCloudDrive, Mobile Documents y Library/CloudStorage. También se comprueban las rutas configuradas por OneDrive, OneDriveCommercial y OneDriveConsumer, y las cuentas de Dropbox en `Dropbox/info.json` de `LOCALAPPDATA` y `APPDATA` en Windows. El despliegue resuelve enlaces y rechaza una ubicación insegura antes de iniciar las fases con `secrets_dir_unsafe`.
 
 El script lee `.env` y después `.private/memory-platform.env`. Si el directorio de secretos ya está configurado, pasar otra ruta por `--secret-dir` provoca un rechazo; no se sustituyen credenciales. La limpieza de una carpeta de código no autoriza borrar volúmenes ni secretos externos.
 
@@ -258,6 +258,8 @@ Las categorías proceden de los metadatos del contenido; las etiquetas son lista
 ## Configuración de clientes
 
 El instalador necesita URL base, proyecto, raíz local y ruta a una clave privada. No introduce la clave en los archivos públicos del proyecto. La conexión MCP, la captura y la inyección de contexto son opciones separadas; el análisis local de código está apagado por defecto y requiere `--code-analysis on`.
+
+La API responde 422 `invalid_capture_text` cuando el JSON incrustado supera el presupuesto de reescaneo de cuatro veces la longitud de cada cadena o los ocho niveles de anidación. El cliente aplica el mismo presupuesto al `content` serializado. El dispatcher admite hasta 64 capturas y 8 MiB en memoria. Si se alcanza cualquiera de los límites, responde `ipc_busy` y cuenta el descarte. `kairos status` y `kairos doctor` muestran `capture_discarded` y `capture_discard_error_code` del proceso activo. `doctor` queda en `degraded` mientras haya un `admission_error_code`, que se limpia tras una admisión correcta. Un 422 `invalid_capture_text` al entregar una captura se cuenta y retira sin reintento.
 
 `kairos doctor` avisa de una cola de capturas en disco que lleva demasiado tiempo sin entregarse: el umbral es 900 s y la variable de entorno `KAIROS_QUEUE_STALE_SECONDS` del proceso que lo ejecuta lo cambia (`docs/operations.md`, «Sonda de ida y vuelta»).
 

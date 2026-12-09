@@ -28,9 +28,11 @@ Edita `.env` según la [referencia de configuración](configuration.md). En Wind
 
 En Linux, selecciona una ruta privada accesible para el operador y Docker, por ejemplo `/srv/kairos/secrets`, y configura esa misma ruta en `MEMORY_SECRETS_DIR`. El destino `host.docker.internal` del ejemplo está pensado para Docker Desktop: en otro entorno define un destino de Ollama que sea realmente accesible desde el contenedor.
 
-Configura `MEMORY_SECRETS_DIR` antes de usar Compose. Su directorio debe quedar fuera del repositorio y de carpetas sincronizadas. Si la ruta resuelve dentro de una de ellas o del repositorio, el despliegue termina con `secrets_dir_unsafe`.
+Configura `MEMORY_SECRETS_DIR` antes de usar Compose. Su directorio debe quedar fuera del repositorio y de carpetas sincronizadas. El despliegue comprueba las rutas léxicas y resueltas y termina con `secrets_dir_unsafe` si la ubicación es insegura. Se comprueban OneDrive, Dropbox, GoogleDrive y Google Drive (incluidos los nombres con esos prefijos), My Drive, Mi unidad, Shared drives, Unidades compartidas, iCloud Drive, iCloudDrive, Mobile Documents y Library/CloudStorage. También se comprueban las rutas configuradas por OneDrive, OneDriveCommercial y OneDriveConsumer, y las cuentas de Dropbox en `Dropbox/info.json` de `LOCALAPPDATA` y `APPDATA` en Windows.
 
 No copies credenciales a `.env.example`, al README ni al repositorio. `.env` y `.private` están excluidos de Git.
+
+La API responde 422 `invalid_capture_text` cuando el JSON incrustado supera el presupuesto de reescaneo de cuatro veces la longitud de cada cadena o los ocho niveles de anidación. El cliente aplica el mismo presupuesto al `content` serializado. El dispatcher admite hasta 64 capturas y 8 MiB en memoria. Si se alcanza cualquiera de los límites, responde `ipc_busy` y cuenta el descarte. `kairos status` y `kairos doctor` muestran `capture_discarded` y `capture_discard_error_code` del proceso activo. `doctor` queda en `degraded` mientras haya un `admission_error_code`, que se limpia tras una admisión correcta. Un 422 `invalid_capture_text` al entregar una captura se cuenta y retira sin reintento.
 
 ## Primera instalación
 

@@ -3824,6 +3824,10 @@ MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (Pos
 
 Mínimo 1925 → 1929 en los cuatro sitios (`d52aa3c`). La guarda de CI pasó las 48 pruebas de `test_ci_workflow`. `ledger-lint` dio 0 incoherencias y `scope-check --base main` terminó con exit 0. Ledger de 252854 → 253278 bytes. Reloj de fix1b 35 min 48 s (0.60 h), sumado a T-42, a fase 7 y al total.
 
+### Fix2 de la revisión de la fase 7
+
+La fila 7 del intento 1 (archivada) debía citar `154d474`.
+
 ## Archivado 2026-12-10 — Revisión de dos lentes — intento 1: fase 7 (T-42) — 1 Critical y 10 Important: regla JWT cuadrática, pruebas de coste sin familias de estrés, carpetas sincronizadas y salida de red (bytes sin cambios)
 
 SHA-256 del bloque: `19feedbce943e19a5ed5b4f5ec49e6c05f4da397f31481ba32c4304e4257b824`.
