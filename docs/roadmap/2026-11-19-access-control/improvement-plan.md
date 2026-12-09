@@ -222,7 +222,7 @@ Los rellenan las tareas de medición antes de que ninguna tarea fije un valor. H
 | Cuota diaria (`MEMORY_WRITE_QUOTA_PER_DAY`) y lote de escritura | lote de 20 | Propuesta: **9.000 escrituras/día, lote 32**; sonda 571/día y publicación 10 por operación | 15,76× sobre el día medido; lote 3,2× sobre las 10 escrituras de la operación completa. Sin anulación para la sonda o la reindexación medidas; falta verificar hooks | T-35 |
 | Flujos por credencial y global | 4 / 50 | Pendiente del escenario de hooks con flujos concurrentes | Los otros tres escenarios registraron 0 flujos; sin margen medible | T-35 |
 | Umbral y longitud mínima del detector de entropía | sin valor | **4,7 bits por carácter y mínimo 24 caracteres**, con contexto explícito. 0 redacciones en 207 ficheros, 55.366 líneas | 0,075 bits/carácter sobre el candidato benigno máximo (4,625); control sintético positivo a 4,807. SHA-256, UUID, SHA de commit y rutas protegidos | T-36 |
-| Cota de tiempo de las reglas (servidor y cliente) | sin valor | pendiente | pendiente | T-37 |
+| Cota de tiempo de las reglas (servidor y cliente) | sin valor | **2,2 s servidor y 200 ms cliente por trabajo** a 262.144 B. Peor caso observado: 703,183 ms y 59,005 ms, respectivamente; candidatos hasta 165,813 ms y 27,576 ms | 3,13× y 3,39× sobre el peor observado; entrada ASCII al límite previo a la redacción, en cuatro tamaños | T-37 |
 
 ---
 

@@ -61,7 +61,7 @@ test-plan: test-plan.md
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 1 | 8 | 12% | 0 / 44.4h | 0.64h / 12.3h | 0 / 3.1h | 0 / 3082 k |
+| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 2 | 8 | 25% | 0 / 44.4h | 0.69h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **35** | **106** | **33.0%** | **0 / 616.2h** | **25.96 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **36** | **106** | **34.0%** | **0 / 616.2h** | **26.01 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1178,7 +1178,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 ## Fase 7 — Mediciones del hito B y superficie de secretos (C-06)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 0.64h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 0.69h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
 
 ### T-35 — Medición previa del perfil real de peticiones del cliente (CA-16)
 
@@ -1239,9 +1239,10 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 - **Descripción**: Medir el tiempo de las reglas actuales y de los patrones candidatos con entradas adversarias del tamaño máximo admitido, en `privacy.py` y en `client/lib/privacy.mjs`, y proponer la cota de CA-27. Detectar los patrones con retroceso costoso antes de implementarlos. Fuente: CA-27; R-05.
 - **Changelog**: Interno: medición previa del coste de la redacción.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-09
 - **Tiempo humano**: est. 2h · real —
-- **Tiempo IA (ejec.)**: est. 1.50h · real —
+- **Tiempo IA (ejec.)**: est. 1.50h · real 0.05h
 - **Supervisión**: est. 0.38h · real —
 - **Previsión IA**: 414 k in / 36 k out tok · ⚠️ verificar €
 - **Dependencias**: T-36
@@ -1253,12 +1254,14 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
   - `node client/tests/measure-redaction.mjs` → el mismo JSON para el cliente
 
 **Criterios de aceptación**
-- [ ] Cota propuesta en «Valores medidos» para servidor y cliente, con el tamaño máximo usado y el peor caso medido
-- [ ] Ningún patrón candidato crece de forma superlineal; el que lo haga queda reescrito o descartado antes de T-44
+- [x] Cota propuesta en «Valores medidos» para servidor y cliente, con el tamaño máximo usado y el peor caso medido
+- [x] Ningún patrón candidato crece de forma superlineal; el que lo haga queda reescrito o descartado antes de T-44
 
 **Subtareas**
-- [ ] Entradas adversarias por patrón
-- [ ] Medir en los dos módulos y proponer la cota
+- [x] Entradas adversarias por patrón
+- [x] Medir en los dos módulos y proponer la cota
+
+**Notas**: 262.144 B: peor caso 703,183 ms servidor y 59,005 ms cliente (asignaciones actuales). Cotas 2,2 s y 200 ms. Candidatos sin señal superlineal en los cuatro tamaños. Para T-44, sustituir copias del sufijo en asignaciones por escaneo por índice (Python `match(text, pos)`, JS regex sticky y cursor). TDD n/a: benchmark.
 
 ### T-38 — `secrets_dir_unsafe`: el despliegue rechaza un directorio de secretos inseguro (CA-31)
 

@@ -1619,3 +1619,647 @@ Los intentos 1 y 2 terminaron con exit 1 por falta de recibos y un fallo de IPC,
   }
 }
 ```
+
+### T-37 · Coste de las reglas
+
+```json
+{
+  "server": {
+    "maximum_bytes": 262144,
+    "mode": "cost",
+    "rows": [
+      {
+        "bytes": 4096,
+        "group": "current",
+        "pattern": "private_blocks",
+        "seconds": 0.001188,
+        "worst_seconds": 0.001453
+      },
+      {
+        "bytes": 32768,
+        "group": "current",
+        "pattern": "private_blocks",
+        "seconds": 0.015703,
+        "worst_seconds": 0.025679
+      },
+      {
+        "bytes": 131072,
+        "group": "current",
+        "pattern": "private_blocks",
+        "seconds": 0.076844,
+        "worst_seconds": 0.086559
+      },
+      {
+        "bytes": 262144,
+        "group": "current",
+        "pattern": "private_blocks",
+        "seconds": 0.15904,
+        "worst_seconds": 0.226543
+      },
+      {
+        "bytes": 4096,
+        "group": "current",
+        "pattern": "pem",
+        "seconds": 0.00056,
+        "worst_seconds": 0.000816
+      },
+      {
+        "bytes": 32768,
+        "group": "current",
+        "pattern": "pem",
+        "seconds": 0.009884,
+        "worst_seconds": 0.011667
+      },
+      {
+        "bytes": 131072,
+        "group": "current",
+        "pattern": "pem",
+        "seconds": 0.04733,
+        "worst_seconds": 0.052948
+      },
+      {
+        "bytes": 262144,
+        "group": "current",
+        "pattern": "pem",
+        "seconds": 0.062985,
+        "worst_seconds": 0.064173
+      },
+      {
+        "bytes": 4096,
+        "group": "current",
+        "pattern": "token_formats",
+        "seconds": 0.000969,
+        "worst_seconds": 0.000989
+      },
+      {
+        "bytes": 32768,
+        "group": "current",
+        "pattern": "token_formats",
+        "seconds": 0.010603,
+        "worst_seconds": 0.011457
+      },
+      {
+        "bytes": 131072,
+        "group": "current",
+        "pattern": "token_formats",
+        "seconds": 0.033961,
+        "worst_seconds": 0.037408
+      },
+      {
+        "bytes": 262144,
+        "group": "current",
+        "pattern": "token_formats",
+        "seconds": 0.083869,
+        "worst_seconds": 0.085661
+      },
+      {
+        "bytes": 4096,
+        "group": "current",
+        "pattern": "bearer_and_jwt",
+        "seconds": 0.000782,
+        "worst_seconds": 0.000787
+      },
+      {
+        "bytes": 32768,
+        "group": "current",
+        "pattern": "bearer_and_jwt",
+        "seconds": 0.007787,
+        "worst_seconds": 0.01337
+      },
+      {
+        "bytes": 131072,
+        "group": "current",
+        "pattern": "bearer_and_jwt",
+        "seconds": 0.033292,
+        "worst_seconds": 0.036117
+      },
+      {
+        "bytes": 262144,
+        "group": "current",
+        "pattern": "bearer_and_jwt",
+        "seconds": 0.067627,
+        "worst_seconds": 0.068262
+      },
+      {
+        "bytes": 4096,
+        "group": "current",
+        "pattern": "dsn",
+        "seconds": 0.001484,
+        "worst_seconds": 0.001542
+      },
+      {
+        "bytes": 32768,
+        "group": "current",
+        "pattern": "dsn",
+        "seconds": 0.011837,
+        "worst_seconds": 0.015518
+      },
+      {
+        "bytes": 131072,
+        "group": "current",
+        "pattern": "dsn",
+        "seconds": 0.092997,
+        "worst_seconds": 0.119506
+      },
+      {
+        "bytes": 262144,
+        "group": "current",
+        "pattern": "dsn",
+        "seconds": 0.161017,
+        "worst_seconds": 0.198289
+      },
+      {
+        "bytes": 4096,
+        "group": "current",
+        "pattern": "assignment",
+        "seconds": 0.010741,
+        "worst_seconds": 0.013605
+      },
+      {
+        "bytes": 32768,
+        "group": "current",
+        "pattern": "assignment",
+        "seconds": 0.084065,
+        "worst_seconds": 0.085135
+      },
+      {
+        "bytes": 131072,
+        "group": "current",
+        "pattern": "assignment",
+        "seconds": 0.309345,
+        "worst_seconds": 0.336668
+      },
+      {
+        "bytes": 262144,
+        "group": "current",
+        "pattern": "assignment",
+        "seconds": 0.688336,
+        "worst_seconds": 0.703183
+      },
+      {
+        "bytes": 4096,
+        "group": "candidate",
+        "pattern": "assignment_names",
+        "seconds": 0.000108,
+        "worst_seconds": 0.000121
+      },
+      {
+        "bytes": 32768,
+        "group": "candidate",
+        "pattern": "assignment_names",
+        "seconds": 0.0008,
+        "worst_seconds": 0.000804
+      },
+      {
+        "bytes": 131072,
+        "group": "candidate",
+        "pattern": "assignment_names",
+        "seconds": 0.00285,
+        "worst_seconds": 0.002982
+      },
+      {
+        "bytes": 262144,
+        "group": "candidate",
+        "pattern": "assignment_names",
+        "seconds": 0.006684,
+        "worst_seconds": 0.013133
+      },
+      {
+        "bytes": 4096,
+        "group": "candidate",
+        "pattern": "provider_prefixes",
+        "seconds": 0.000116,
+        "worst_seconds": 0.000135
+      },
+      {
+        "bytes": 32768,
+        "group": "candidate",
+        "pattern": "provider_prefixes",
+        "seconds": 0.000882,
+        "worst_seconds": 0.003898
+      },
+      {
+        "bytes": 131072,
+        "group": "candidate",
+        "pattern": "provider_prefixes",
+        "seconds": 0.003341,
+        "worst_seconds": 0.003448
+      },
+      {
+        "bytes": 262144,
+        "group": "candidate",
+        "pattern": "provider_prefixes",
+        "seconds": 0.006763,
+        "worst_seconds": 0.009461
+      },
+      {
+        "bytes": 4096,
+        "group": "candidate",
+        "pattern": "curl_user",
+        "seconds": 0.0002,
+        "worst_seconds": 0.002334
+      },
+      {
+        "bytes": 32768,
+        "group": "candidate",
+        "pattern": "curl_user",
+        "seconds": 0.001525,
+        "worst_seconds": 0.00158
+      },
+      {
+        "bytes": 131072,
+        "group": "candidate",
+        "pattern": "curl_user",
+        "seconds": 0.006,
+        "worst_seconds": 0.006107
+      },
+      {
+        "bytes": 262144,
+        "group": "candidate",
+        "pattern": "curl_user",
+        "seconds": 0.01469,
+        "worst_seconds": 0.015996
+      },
+      {
+        "bytes": 4096,
+        "group": "candidate",
+        "pattern": "basic_auth",
+        "seconds": 0.000177,
+        "worst_seconds": 0.000183
+      },
+      {
+        "bytes": 32768,
+        "group": "candidate",
+        "pattern": "basic_auth",
+        "seconds": 0.001368,
+        "worst_seconds": 0.011001
+      },
+      {
+        "bytes": 131072,
+        "group": "candidate",
+        "pattern": "basic_auth",
+        "seconds": 0.005349,
+        "worst_seconds": 0.006816
+      },
+      {
+        "bytes": 262144,
+        "group": "candidate",
+        "pattern": "basic_auth",
+        "seconds": 0.012568,
+        "worst_seconds": 0.026134
+      },
+      {
+        "bytes": 4096,
+        "group": "candidate",
+        "pattern": "entropy",
+        "seconds": 0.001781,
+        "worst_seconds": 0.004585
+      },
+      {
+        "bytes": 32768,
+        "group": "candidate",
+        "pattern": "entropy",
+        "seconds": 0.018653,
+        "worst_seconds": 0.026095
+      },
+      {
+        "bytes": 131072,
+        "group": "candidate",
+        "pattern": "entropy",
+        "seconds": 0.085591,
+        "worst_seconds": 0.106294
+      },
+      {
+        "bytes": 262144,
+        "group": "candidate",
+        "pattern": "entropy",
+        "seconds": 0.159086,
+        "worst_seconds": 0.165813
+      }
+    ],
+    "runtime": "python",
+    "version": "3.13.0"
+  },
+  "client": {
+    "mode": "cost",
+    "runtime": "node",
+    "version": "v23.8.0",
+    "maximum_bytes": 262144,
+    "rows": [
+      {
+        "group": "current",
+        "pattern": "private_blocks",
+        "bytes": 4096,
+        "seconds": 0.000585,
+        "worst_seconds": 0.004439
+      },
+      {
+        "group": "current",
+        "pattern": "private_blocks",
+        "bytes": 32768,
+        "seconds": 0.002785,
+        "worst_seconds": 0.00279
+      },
+      {
+        "group": "current",
+        "pattern": "private_blocks",
+        "bytes": 131072,
+        "seconds": 0.008118,
+        "worst_seconds": 0.009104
+      },
+      {
+        "group": "current",
+        "pattern": "private_blocks",
+        "bytes": 262144,
+        "seconds": 0.013667,
+        "worst_seconds": 0.016866
+      },
+      {
+        "group": "current",
+        "pattern": "pem",
+        "bytes": 4096,
+        "seconds": 7.8e-05,
+        "worst_seconds": 0.000611
+      },
+      {
+        "group": "current",
+        "pattern": "pem",
+        "bytes": 32768,
+        "seconds": 0.000612,
+        "worst_seconds": 0.000717
+      },
+      {
+        "group": "current",
+        "pattern": "pem",
+        "bytes": 131072,
+        "seconds": 0.001848,
+        "worst_seconds": 0.002185
+      },
+      {
+        "group": "current",
+        "pattern": "pem",
+        "bytes": 262144,
+        "seconds": 0.003339,
+        "worst_seconds": 0.00731
+      },
+      {
+        "group": "current",
+        "pattern": "token_formats",
+        "bytes": 4096,
+        "seconds": 0.000108,
+        "worst_seconds": 0.000158
+      },
+      {
+        "group": "current",
+        "pattern": "token_formats",
+        "bytes": 32768,
+        "seconds": 0.000696,
+        "worst_seconds": 0.000743
+      },
+      {
+        "group": "current",
+        "pattern": "token_formats",
+        "bytes": 131072,
+        "seconds": 0.003277,
+        "worst_seconds": 0.003548
+      },
+      {
+        "group": "current",
+        "pattern": "token_formats",
+        "bytes": 262144,
+        "seconds": 0.007714,
+        "worst_seconds": 0.008884
+      },
+      {
+        "group": "current",
+        "pattern": "bearer_and_jwt",
+        "bytes": 4096,
+        "seconds": 7.3e-05,
+        "worst_seconds": 0.000114
+      },
+      {
+        "group": "current",
+        "pattern": "bearer_and_jwt",
+        "bytes": 32768,
+        "seconds": 0.000499,
+        "worst_seconds": 0.000542
+      },
+      {
+        "group": "current",
+        "pattern": "bearer_and_jwt",
+        "bytes": 131072,
+        "seconds": 0.002213,
+        "worst_seconds": 0.002632
+      },
+      {
+        "group": "current",
+        "pattern": "bearer_and_jwt",
+        "bytes": 262144,
+        "seconds": 0.003887,
+        "worst_seconds": 0.004129
+      },
+      {
+        "group": "current",
+        "pattern": "dsn",
+        "bytes": 4096,
+        "seconds": 9.2e-05,
+        "worst_seconds": 0.00012
+      },
+      {
+        "group": "current",
+        "pattern": "dsn",
+        "bytes": 32768,
+        "seconds": 0.000702,
+        "worst_seconds": 0.000884
+      },
+      {
+        "group": "current",
+        "pattern": "dsn",
+        "bytes": 131072,
+        "seconds": 0.002731,
+        "worst_seconds": 0.011919
+      },
+      {
+        "group": "current",
+        "pattern": "dsn",
+        "bytes": 262144,
+        "seconds": 0.00702,
+        "worst_seconds": 0.012605
+      },
+      {
+        "group": "current",
+        "pattern": "assignment",
+        "bytes": 4096,
+        "seconds": 0.001226,
+        "worst_seconds": 0.00473
+      },
+      {
+        "group": "current",
+        "pattern": "assignment",
+        "bytes": 32768,
+        "seconds": 0.005337,
+        "worst_seconds": 0.018077
+      },
+      {
+        "group": "current",
+        "pattern": "assignment",
+        "bytes": 131072,
+        "seconds": 0.028284,
+        "worst_seconds": 0.032303
+      },
+      {
+        "group": "current",
+        "pattern": "assignment",
+        "bytes": 262144,
+        "seconds": 0.056807,
+        "worst_seconds": 0.059005
+      },
+      {
+        "group": "candidate",
+        "pattern": "assignment_names",
+        "bytes": 4096,
+        "seconds": 6e-05,
+        "worst_seconds": 0.000133
+      },
+      {
+        "group": "candidate",
+        "pattern": "assignment_names",
+        "bytes": 32768,
+        "seconds": 0.000423,
+        "worst_seconds": 0.000428
+      },
+      {
+        "group": "candidate",
+        "pattern": "assignment_names",
+        "bytes": 131072,
+        "seconds": 0.001004,
+        "worst_seconds": 0.001196
+      },
+      {
+        "group": "candidate",
+        "pattern": "assignment_names",
+        "bytes": 262144,
+        "seconds": 0.001693,
+        "worst_seconds": 0.002559
+      },
+      {
+        "group": "candidate",
+        "pattern": "provider_prefixes",
+        "bytes": 4096,
+        "seconds": 3.9e-05,
+        "worst_seconds": 5.3e-05
+      },
+      {
+        "group": "candidate",
+        "pattern": "provider_prefixes",
+        "bytes": 32768,
+        "seconds": 0.000294,
+        "worst_seconds": 0.000314
+      },
+      {
+        "group": "candidate",
+        "pattern": "provider_prefixes",
+        "bytes": 131072,
+        "seconds": 0.001443,
+        "worst_seconds": 0.001893
+      },
+      {
+        "group": "candidate",
+        "pattern": "provider_prefixes",
+        "bytes": 262144,
+        "seconds": 0.002313,
+        "worst_seconds": 0.002454
+      },
+      {
+        "group": "candidate",
+        "pattern": "curl_user",
+        "bytes": 4096,
+        "seconds": 1.6e-05,
+        "worst_seconds": 3.1e-05
+      },
+      {
+        "group": "candidate",
+        "pattern": "curl_user",
+        "bytes": 32768,
+        "seconds": 0.000126,
+        "worst_seconds": 0.00013
+      },
+      {
+        "group": "candidate",
+        "pattern": "curl_user",
+        "bytes": 131072,
+        "seconds": 0.00052,
+        "worst_seconds": 0.000644
+      },
+      {
+        "group": "candidate",
+        "pattern": "curl_user",
+        "bytes": 262144,
+        "seconds": 0.001315,
+        "worst_seconds": 0.001489
+      },
+      {
+        "group": "candidate",
+        "pattern": "basic_auth",
+        "bytes": 4096,
+        "seconds": 2.5e-05,
+        "worst_seconds": 3.5e-05
+      },
+      {
+        "group": "candidate",
+        "pattern": "basic_auth",
+        "bytes": 32768,
+        "seconds": 0.000177,
+        "worst_seconds": 0.000183
+      },
+      {
+        "group": "candidate",
+        "pattern": "basic_auth",
+        "bytes": 131072,
+        "seconds": 0.000697,
+        "worst_seconds": 0.00088
+      },
+      {
+        "group": "candidate",
+        "pattern": "basic_auth",
+        "bytes": 262144,
+        "seconds": 0.001571,
+        "worst_seconds": 0.00171
+      },
+      {
+        "group": "candidate",
+        "pattern": "entropy",
+        "bytes": 4096,
+        "seconds": 0.001175,
+        "worst_seconds": 0.001478
+      },
+      {
+        "group": "candidate",
+        "pattern": "entropy",
+        "bytes": 32768,
+        "seconds": 0.005073,
+        "worst_seconds": 0.005582
+      },
+      {
+        "group": "candidate",
+        "pattern": "entropy",
+        "bytes": 131072,
+        "seconds": 0.012041,
+        "worst_seconds": 0.034671
+      },
+      {
+        "group": "candidate",
+        "pattern": "entropy",
+        "bytes": 262144,
+        "seconds": 0.025973,
+        "worst_seconds": 0.027576
+      }
+    ]
+  },
+  "clock": {
+    "start": "2026-12-09T13:28:29+01:00",
+    "end": "2026-12-09T13:31:41.364473+01:00",
+    "elapsed_seconds": 192
+  }
+}
+```

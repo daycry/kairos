@@ -5,8 +5,10 @@ import json
 import math
 from pathlib import Path
 import re
+import statistics
 import subprocess
 import sys
+import time
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -29,6 +31,8 @@ REQUIRED = {
     'path': 'server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl',
 }
 POSITIVE = 'rG7k9Mo4Wq2Xh6Ts8Zb3Jf5Ln1Pv'
+DEFAULT_THRESHOLD = 4.7
+DEFAULT_LENGTH = 24
 
 
 def entropy(value):
@@ -92,13 +96,73 @@ def measure_entropy(corpus, dataset):
             'protected_occurrences': dict(protected), 'controls': checks, 'rows': rows}
 
 
+def measure_cost():
+    # Direct execution and `python -m` exercise the same implementation.
+    if not __package__:
+        sys.path.insert(0, str(ROOT / 'server'))
+    from memory_platform import privacy
+    from memory_platform.config import Settings
+
+    maximum = Settings('measurement').max_body_bytes
+    public = 'fixture content without credentials '
+    opaque = POSITIVE
+    current = {
+        'private_blocks': '<private>synthetic fixture</private> ',
+        'pem': '-----BEGIN PRIVATE KEY-----\nZml4dHVyZQ==\n-----END PRIVATE KEY-----\n',
+        'token_formats': f'sk-proj-{opaque}{opaque} ghp_{opaque} AKIA1234567890ABCDEF ',
+        'bearer_and_jwt': f'Bearer eyJ{opaque}.{opaque}.{opaque}\n',
+        'dsn': 'postgresql://fixture:synthetic@service.invalid/app\n',
+        'assignment': 'FIXTURE_TOKEN="example-placeholder-value"\n',
+    }
+    candidates_to_time = {
+        'assignment_names': (re.compile(r'(?<![\w.-])[A-Za-z][A-Za-z0-9_]{0,63}[ \t]{0,16}[:=][ \t]{0,16}["\x27]?[A-Za-z0-9_-]+'),
+                             f'FIXTURE_KEY={opaque}\nFIXTURE_PASS={opaque}\n'),
+        'provider_prefixes': (re.compile(r'\b(?:sk_live_|sk_test_|rk_live_|glpat-|hf_|npm_|mp_)[A-Za-z0-9_-]{16,}'),
+                              ' '.join(prefix + opaque for prefix in ('sk_live_', 'sk_test_', 'rk_live_', 'glpat-', 'hf_', 'npm_', 'mp_')) + ' '),
+        'curl_user': (re.compile(r'\bcurl(?=[ \t])[^\r\n]{0,256}?[ \t](?:-u|--user)(?:[ \t]{1,16}|=)["\x27]?[^\s"\'<>]+'),
+                      'curl --silent --user fixture:synthetic https://service.invalid\n'),
+        'basic_auth': (re.compile(r'\bAuthorization[ \t]{0,16}:[ \t]{0,16}Basic[ \t]{1,16}[A-Za-z0-9+/]+={0,2}', re.I),
+                       'Authorization: Basic Zml4dHVyZTpzeW50aGV0aWM=\n'),
+    }
+    rows = []
+
+    def time_rule(group, pattern, rule, sample):
+        for size in (maximum // 64, maximum // 8, maximum // 2, maximum):
+            # Keep complete fixtures at the boundary, with non-matching filler.
+            count, rest = divmod(size, len(sample))
+            text = sample * count + (public * (1 + rest // len(public)))[:rest]
+            measurements = []
+            for _ in range(3):
+                started = time.perf_counter()
+                rule(text)
+                measurements.append(time.perf_counter() - started)
+            rows.append({'group': group, 'pattern': pattern, 'bytes': size,
+                         'seconds': round(statistics.median(measurements), 6),
+                         'worst_seconds': round(max(measurements), 6)})
+
+    for name, sample in current.items():
+        time_rule('current', name, privacy._sanitize_text, sample)
+    for name, (pattern, sample) in candidates_to_time.items():
+        assert pattern.search(sample), name
+        time_rule('candidate', name, lambda text: sum(1 for _ in pattern.finditer(text)), sample)
+
+    def detect(text):
+        return sum(len(value) >= DEFAULT_LENGTH and score >= DEFAULT_THRESHOLD
+                   for _, _, value, score in candidates(text))
+
+    assert detect('API_TOKEN=' + opaque) == 1
+    time_rule('candidate', 'entropy', detect, f'path=/srv/fixture/reference API_TOKEN={opaque}\n')
+    return {'mode': 'cost', 'runtime': 'python', 'version': sys.version.split()[0], 'maximum_bytes': maximum, 'rows': rows}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--mode', choices=['entropy'], required=True)
+    parser.add_argument('--mode', choices=['entropy', 'cost'], required=True)
     parser.add_argument('--corpus', type=Path, default=ROOT / 'docs')
     parser.add_argument('--dataset', type=Path, default=DATASET)
     args = parser.parse_args()
-    print(json.dumps(measure_entropy(args.corpus.resolve(), args.dataset.resolve()), indent=2, sort_keys=True))
+    result = measure_cost() if args.mode == 'cost' else measure_entropy(args.corpus.resolve(), args.dataset.resolve())
+    print(json.dumps(result, indent=2, sort_keys=True))
 
 
 if __name__ == '__main__':
