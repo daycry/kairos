@@ -285,10 +285,12 @@ def sanitize_payload(payload):
             changed=changed or redacted
             return updated
         return value
-    for key in ('title','content','problem','correction'):
+    text_fields = ('title', 'content', 'problem', 'correction')
+    list_fields = ('evidence', 'tags')
+    for key in text_fields:
         if key in result:
             result[key]=sanitize(result[key])
-    for key in ('evidence','tags'):
+    for key in list_fields:
         if isinstance(result.get(key),list):
             result[key]=[sanitize(value) for value in result[key]]
     facts=[]
@@ -315,6 +317,12 @@ def sanitize_payload(payload):
             sensitive=True
         if sensitive:
             raise MemoryError('sensitive_source_requires_review','Sensitive source metadata requires privacy review',422)
+    # Classification and structured metadata keep their values. Their keys and
+    # strings still need the same scan bounds as the redacted fields.
+    metadata = {key: value for key, value in result.items()
+                if key not in (*text_fields, *list_fields, 'facts', 'source')}
+    if metadata:
+        has_sensitive(metadata)
     return result,changed
 
 

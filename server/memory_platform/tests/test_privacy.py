@@ -55,6 +55,15 @@ class PrivacyUnitTests(unittest.TestCase):
                             scan(value)
                         self.assertEqual((caught.exception.status, caught.exception.code), (422, 'invalid_capture_text'))
 
+    def test_metadata_uses_the_same_scan_budget_as_content(self):
+        text = budget_text({'fill': 'x', 'repeat': 350, 'layers': ['string'] * 5})
+        for payload in ({'structured': {'fixture': text}}, {'structured': {text: None}}):
+            for scan in (sanitize_payload, has_sensitive):
+                with self.subTest(field=next(iter(payload)), scan=scan.__name__):
+                    with self.assertRaises(MemoryError) as caught:
+                        scan(payload)
+                    self.assertEqual((caught.exception.status, caught.exception.code), (422, 'invalid_capture_text'))
+
     def test_jwt_scanner_preserves_segment_and_unicode_boundaries(self):
         token = 'eyJa_b-cdef.a_bc-def.a-bc_def'
         for original, expected in (
