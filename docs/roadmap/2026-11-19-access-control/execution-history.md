@@ -3584,7 +3584,7 @@ El primer intento detectó argumentos ficticios de directorio local en pruebas d
 | 9 | Dar al worker acceso a `webui` pasaba la guarda anterior. Los modos host y servicio quedaban fuera de su comprobación explícita. |
 | 10 | El informe carecía de marcas por petición y el cubo de 20 fichas limita la traza sintética de tres publicaciones. Se conservan 160/min y el margen declarado usa 60 fichas. Sin nuevo despliegue. |
 | 11 | Un hook esperaba el consentimiento y la consulta de estado con latencia artificial de 1.250 ms por llamada. El cliente recibía un diagnóstico genérico incluso con código autenticado. La prueba comprueba respuesta <1 s, disco intacto hasta el consentimiento y persistencia tras salir el hook. |
-| 12–13 | `prepare` llegaba a escribir en las ubicaciones de prueba, el alias corto omitía el aviso y `install` admitía un fichero 0644. Se comprueba también el código de `doctor` en la rama POSIX. |
+| 12–13 | `prepare` llegaba a escribir en las ubicaciones de prueba, el alias corto omitía el aviso y `install` admitía un fichero 0644. En macOS simulado, `Library/CloudStorage` tampoco emitía aviso. Se comprueba el código de `doctor` en la rama POSIX. |
 | 14 | El fallo simulado de Docker dejaba trabajo temporal. Una excepción de limpieza desplazaba la original. El perfil carecía de reloj de la API. |
 | 16 | El barrido anterior cronometraba una operación individual. La nueva cota mide el trabajo combinado por petición y el límite de CPU o bytes queda en T-54. |
 | 17 | Los mutantes de CRLF, 129 caracteres y ruta léxica sobrevivían. Se comprueban también la espera y el tipo `KairosError` por código. |
@@ -3799,3 +3799,5 @@ Client
   }
 }
 ```
+
+La prueba de despliegue en el host pasó con el Python nativo y las dependencias del entorno virtual en `PYTHONPATH` (231 pruebas, dos omisiones de plataforma). El lanzador del entorno virtual presentaba un PID distinto al del proceso que mantenía el bloqueo de despliegue en las pruebas de Windows.
