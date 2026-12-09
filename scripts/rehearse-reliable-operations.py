@@ -490,7 +490,9 @@ class OperationsRehearsal(restore_module.Rehearsal):
         self.step('probe_provision')
         out = self.compose_run('run', '--rm', '--no-deps', '-T', '--name', self.container('probe-provision'), 'memory-admin', 'probe-provision')
         lines = [line for line in out.splitlines() if line.startswith('{')]
-        self.report['probe_provision'] = {'status': self.json(lines[-1] if lines else '').get('status')}
+        result = self.json(lines[-1] if lines else '')
+        self.report['probe_provision'] = {'status': result.get('status')}
+        return result
 
     def probe_healthy(self):
         """A healthy installation: the probe ends with 0, `probe_ok` and `kairos_probe_success 1`; the queue it read (through the database of the project) is not stuck."""

@@ -23,6 +23,8 @@ PROJECT = 'kairos-acc-m'
 DATA_PROJECT = 'profile'
 BASE = '/v1/projects/' + DATA_PROJECT
 IDENTITY = '/v1/auth/me'
+RATE, BURST = 160, 60
+IDENTITY_RATE, IDENTITY_BURST = 12, 12
 WRITES = {'/v1/events', '/v1/projects/{project_id}/documents', '/v1/projects/{project_id}/corpora',
           '/v1/projects/{project_id}/corpora/{name:path}/rebuild'}
 spec = importlib.util.spec_from_file_location('access_rehearsal', ROOT / 'scripts/rehearse-access-control.py')
@@ -43,7 +45,24 @@ def peak(timestamps, seconds):
     return maximum
 
 
-def measure(action, read_log, period, *, now=time.time):
+def simulate_bucket(timestamps, *, per_minute, burst):
+    """Replay request timestamps against a full token bucket."""
+    tokens = minimum = float(burst)
+    limited = 0
+    previous = None
+    for timestamp in sorted(timestamps):
+        if previous is not None:
+            tokens = min(burst, tokens + (timestamp - previous) * per_minute / 60)
+        previous = timestamp
+        if tokens < 1:
+            limited += 1
+        else:
+            tokens -= 1
+        minimum = min(minimum, tokens)
+    return {'rate_limited': limited, 'minimum_tokens': round(minimum, 3)}
+
+
+def measure(action, read_log, period, *, now, repeats=1):
     started = now()
     evidence = action() or {}
     ended = now()
@@ -70,13 +89,17 @@ def measure(action, read_log, period, *, now=time.time):
     if 'probe_cycle_seconds' in evidence:
         period += evidence['probe_cycle_seconds']
 
-    def rates(timestamps):
-        return {'requests': len(timestamps), 'peak_per_minute': peak(timestamps, 60),
+    def rates(timestamps, rate, burst, copies=1):
+        times = sorted(timestamps)
+        replay = [timestamp + index * duration for index in range(copies) for timestamp in times]
+        return {'requests': len(times), 'timestamps': times, 'peak_per_minute': peak(times, 60),
+                'bucket': {'per_minute': rate, 'burst': burst, 'scenarios': copies,
+                           **simulate_bucket(replay, per_minute=rate, burst=burst)},
                 'peak_per_second': peak(timestamps, 1),
                 'mean_per_minute': round(60 * len(timestamps) / duration, 3)}
 
-    return {**rates([ts for ts, row in rows if row['route'] != IDENTITY]),
-            'identity': rates([ts for ts, row in rows if row['route'] == IDENTITY]),
+    return {**rates([ts for ts, row in rows if row['route'] != IDENTITY], RATE, BURST, repeats),
+            'identity': rates([ts for ts, row in rows if row['route'] == IDENTITY], IDENTITY_RATE, IDENTITY_BURST, repeats),
             'seconds': round(duration, 3), 'extrapolation_period_seconds': round(period, 3),
             'writes': writes, 'writes_per_day': math.ceil(writes * 86400 / period),
             'open_streams': streams,
@@ -92,25 +115,40 @@ class Profile(access.AccessRehearsal):
         self.root, self.project = ROOT, PROJECT
         self.private = ROOT / '.private' / f'rehearsal-{PROJECT}'
         self.work = None
+        self.key_ids = []
         self.run_command = self.subprocess_run
         self.names, self.steps = [], []
         self.report = {'project': PROJECT, 'steps': self.steps, 'scenarios': {}}
         self.sleep, self.clock = time.sleep, time.monotonic
 
     def cleanup(self):
-        # Compose owns the networks; use precisely the files that created them.
-        if all((self.private / name).is_file() for name in ('memory-platform.env', 'compose.override.yml')):
-            self.compose_run('down', '--volumes', '--remove-orphans', timeout=180, check=False)
-        for reference in self.image_references():
-            self.run(['docker', 'image', 'rm', reference], check=False)
-        remaining = self.remaining()
-        if remaining:
-            return 'incomplete: ' + ', '.join(remaining)
-        if self.private.is_dir() and self.private.resolve() == self.private:
-            shutil.rmtree(self.private)
-        if self.work:
-            shutil.rmtree(self.work)
-        return 'complete'
+        problems = []
+        try:
+            for key_id in self.key_ids:
+                try:
+                    self.web.request('/v1/keys/' + key_id, method='DELETE')
+                except Exception as error:
+                    problems.append(f'key revocation failed ({type(error).__name__})')
+            try:
+                # Compose owns these resources. Use the same files that created them.
+                if all((self.private / name).is_file() for name in ('memory-platform.env', 'compose.override.yml')):
+                    self.compose_run('down', '--volumes', '--remove-orphans', timeout=180, check=False)
+                for reference in self.image_references():
+                    self.run(['docker', 'image', 'rm', reference], check=False)
+                remaining = self.remaining()
+                if remaining:
+                    problems.extend(remaining)
+                elif self.private.is_dir() and self.private.resolve() == self.private:
+                    shutil.rmtree(self.private)
+            except Exception as error:
+                problems.append(f'Docker cleanup stopped ({type(error).__name__})')
+        finally:
+            if self.work:
+                try:
+                    shutil.rmtree(self.work)
+                except OSError as error:
+                    problems.append(f'temporary directory cleanup failed ({type(error).__name__})')
+        return 'incomplete: ' + ', '.join(problems) if problems else 'complete'
 
     def rehearse(self):
         if self.private.resolve() != self.private or self.private.exists() or self.remaining():
@@ -142,18 +180,26 @@ class Profile(access.AccessRehearsal):
             ):
                 self.step(name)
                 try:
-                    self.report['scenarios'][name] = measure(scenario, self.read_log, period)
+                    self.report['scenarios'][name] = measure(
+                        scenario, self.read_log, period, now=self.server_time, repeats=3 if name == 'publication' else 1)
                 except Exception as error:
                     failures[name] = str(error) if isinstance(error, RehearsalError) else type(error).__name__
         finally:
             if reserved:
-                with deployment.ignoring_signals():
-                    self.report['cleanup'] = self.cleanup()
-        if self.report['cleanup'] != 'complete':
-            raise RehearsalError(self.report['cleanup'])
+                try:
+                    with deployment.ignoring_signals():
+                        self.report['cleanup'] = self.cleanup()
+                except BaseException as error:
+                    self.report['cleanup'] = f'incomplete: cleanup stopped ({type(error).__name__})'
         if failures:
             raise RehearsalError('One or more scenarios failed')
+        if self.report['cleanup'] != 'complete':
+            raise RehearsalError(self.report['cleanup'])
         return self.report
+
+    def server_time(self):
+        output = self.compose_run('exec', '-T', 'memory-api', 'python', '-c', 'import time; print(time.time())')
+        return float(output.strip())
 
     def read_log(self, started):
         since = datetime.fromtimestamp(started - 1, timezone.utc).isoformat()
@@ -165,15 +211,20 @@ class Profile(access.AccessRehearsal):
         self.web.request(BASE + '/policy', {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')
         self.keys = {}
         self.key_files = {}
+        self.key_ids = []
         for name, scopes in (('hooks', ['read', 'write']), ('reindex', ['read', 'write']),
                              ('publication', ['read', 'publish', 'validate'])):
-            token = self.web.request('/v1/keys', {'name': name, 'project_ids': [DATA_PROJECT], 'scopes': scopes})['token']
+            key_record = self.web.request('/v1/keys', {'name': name, 'project_ids': [DATA_PROJECT], 'scopes': scopes})
+            self.key_ids.append(key_record['id'])
+            token = key_record['token']
             self.keys[name] = token
             key = self.work / f'{name}.key'
             with os.fdopen(os.open(key, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as stream:
                 stream.write(token + '\n')
             self.key_files[name] = key
-        self.probe_provision()
+        probe = self.probe_provision()
+        if probe.get('key') == 'created':
+            self.key_ids.append(probe['key_id'])
 
     def client_command(self, command, *args):
         return ['node', str(self.root / 'client/bin/kairos.mjs'), command, '--root', str(self.work / 'client'), *args]
