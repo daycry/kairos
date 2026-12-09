@@ -39,6 +39,9 @@ class PrivacyCostTests(unittest.TestCase):
 
     def test_escaped_names_preserve_recognition_and_the_128_token_limit(self):
         cases = (
+            ('pw', False),
+            ('pwd', True),
+            ('dsn', True),
             (r'\u0070\u0061\u0073\u0073\u0077\u006f\u0072\u0064', True),
             (r'9\u0070assword', False),
             (r'9\\u0070assword', True),

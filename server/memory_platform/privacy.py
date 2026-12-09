@@ -30,7 +30,7 @@ _NAME_INITIAL = frozenset(_SCHEME_LETTERS + '_')
 _NAME_CHARS = _NAME_INITIAL | frozenset('0123456789.-')
 _NAME_QUOTES = frozenset(('"', "'"))
 _HEX_CHARS = frozenset('0123456789abcdefABCDEF')
-_ASSIGNMENT_SEPARATOR = re.compile(r'[:=]\s*')
+_ASSIGNMENT_SEPARATOR = re.compile(r'''[A-Za-z0-9_.'"-]\s*[:=]\s*''')
 _SAFE_VALUE=re.compile(r'(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})',re.IGNORECASE)
 _ASSIGNMENT_PLACEHOLDER = re.compile(
     r'''(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[\s,;&}\]"'])''',
@@ -54,9 +54,7 @@ def _assignment_names(text):
     # A name cannot cross a separator. Walk back from each separator once,
     # counting a Unicode escape as one name character without decoding it.
     for separator in _ASSIGNMENT_SEPARATOR.finditer(text):
-        end = separator.start()
-        while end and text[end - 1].isspace():
-            end -= 1
+        end = separator.start() + 1
         if end and text[end - 1] in _NAME_QUOTES:
             end = _backslash_start(text, end - 1)
 
@@ -96,7 +94,8 @@ def _assignment_names(text):
 def _assignments(text):
     position=0; parts=[]; changed=False
     for match_start, name_start, name_end, begin in _assignment_names(text):
-        if match_start < position or not secret_name(text[name_start:name_end]):
+        # Even the shortest secret names (pwd and dsn) need three raw characters.
+        if match_start < position or name_end - name_start < 3 or not secret_name(text[name_start:name_end]):
             continue
         end = begin
         if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
