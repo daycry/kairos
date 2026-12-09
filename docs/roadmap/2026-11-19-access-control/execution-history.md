@@ -3809,3 +3809,17 @@ MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (Pos
 ```
 
 Cliente aislado: 119 pruebas, cero fallos. La ejecución simultánea con Docker superó el segundo en el hook. La repetición con Docker terminado y la prueba dirigida dieron verde. Scripts: 246 pruebas, OK con una omisión de plataforma. El guard de CI se volvió a ejecutar después de actualizar el mínimo. El tiempo de T-42 corresponde al fix1 medido en reloj.
+
+#### Fix1b (2026-12-09)
+
+- Fila 19 (`8d135c6`). Las mismas entradas sintéticas en cliente y servidor cubren la comilla de apertura solapada, CRLF al final de una asignación, nombres escapados en el límite de 128/129 y un DSN multihost con otro DSN en su URL. Mueren `js_no_matchstart_quote`, `js_end_without_cr`, `js_len_plus4_129` y `js_dsn_no_skip_host`. Las pruebas de estrés del fix1 ya hacen fallar `js_dsn_regex_revert`, `js_pem_regex_revert` y `js_candidate_revert`. La prueba homóloga de Python también mata `names_no_matchstart_quote`, `end_without_cr`, `names_len_plus4_129` y `dsn_no_skip_host`.
+- Fila 20 (`89209d8`). La CLI rechaza un directorio distinto del configurado, `roundtrip()` rechaza una ruta dentro del checkout antes de instanciar el portal y la clave temporal se abre con modo 0600, comprobado mientras existe con umask 022. Mueren `no_mismatch_check`, `no_roundtrip_validate` y `key_mode_644` en Ubuntu/WSL. Solo la prueba de modo se omite en Windows con `skipUnless(os.name == 'posix', ...)`.
+- Fila 21 (`88b73e1`). Los casos de Windows aíslan las variables `OneDrive*` y las de perfil, y simulan la plataforma, la ruta resuelta e `icacls`. Cubren rutas identificadas por nombre y por configuración, permiso concedido a Everyone, entradas DENY y solo de herencia, permiso exclusivo de sincronización, y propagación del permiso abierto al leer el descriptor tras validar la instalación. Mueren `warn_no_named`, `warn_only_commercial`, `warn_no_everyone`, `warn_no_deny_filter`, `warn_no_file_access` y `doctor_no_rethrow`. Los mutantes de detección por nombre y de `OneDrive` se adaptaron a las funciones de sincronización actuales. Las cinco pruebas dirigidas pasaron también con Node 22 en Ubuntu/WSL. Los dobles permiten ejecutarlas en ambos sistemas sin omisiones.
+
+El cliente pasó 121 pruebas con fail 0 en la repetición aislada. El primer intento falló en el límite de un segundo de un hook preexistente. Scripts `python -m unittest discover -s scripts/tests`, 246 pruebas, OK con una omisión de plataforma. Suite aislada del servidor ejecutada una vez en primer plano (906,4 s, exit 0).
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1929}
+```
+
+Mínimo 1925 → 1929 en los cuatro sitios (`d52aa3c`). La guarda de CI pasó las 48 pruebas de `test_ci_workflow`. `ledger-lint` dio 0 incoherencias y `scope-check --base main` terminó con exit 0. Ledger de 252854 → 253278 bytes. Reloj de fix1b 35 min 48 s (0.60 h), sumado a T-42, a fase 7 y al total.

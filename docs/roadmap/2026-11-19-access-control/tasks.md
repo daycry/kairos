@@ -61,7 +61,7 @@ test-plan: test-plan.md
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 7 | 8 | 87.5% | 0 / 44.4h | 5.74h / 12.3h | 0 / 3.1h | 0 / 3082 k |
+| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 7 | 8 | 87.5% | 0 / 44.4h | 6.34h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **41** | **106** | **38.7%** | **0 / 616.2h** | **31.06 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **41** | **106** | **38.7%** | **0 / 616.2h** | **31.66 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1178,7 +1178,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 ## Fase 7 — Mediciones del hito B y superficie de secretos (C-06)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 5.74h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 6.34h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
 
 ### T-35 — Medición previa del perfil real de peticiones del cliente (CA-16)
 
@@ -1389,7 +1389,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Changelog**: Interno: revisión adversarial de la fase.
 - **Estado**: en-progreso
 - **Tiempo humano**: est. 9h · real —
-- **Tiempo IA (ejec.)**: est. 0.92h · real 0.98h
+- **Tiempo IA (ejec.)**: est. 0.92h · real 1.58h
 - **Supervisión**: est. 0.23h · real —
 - **Previsión IA**: 255 k in / 22 k out tok · ⚠️ verificar €
 - **Dependencias**: T-41
@@ -1409,6 +1409,8 @@ Mínimo 1915 tras la reapertura de T-37.
 **Notas**: Suma un intento de revisión completo por cada fix en `deploy-memory.py` (evaluación).
 
 **Notas**: fix1 (2026-12-09) · Commits `d50baf8`, `154d474`, `67f716a`, `a8ecd69`, `7e69fc9`, `9db7108`, `8b490dc`, `69a1789`, `2dac402`, `e0cc1a1`, `7f8d732`, `d0e0729`. RED: JWT/coste, JSON a ocho niveles, permiso tardío, rutas, red, cubo, IPC y limpieza. Mutantes muertos: DSN, PEM, CANDIDATE, salto de host, JWT, prefijo, comillas, CRLF/129, OneDrive/iCloud/ruta léxica y tres de red. Servidor 1925/0/0/0, cliente 119/0, scripts 246 OK. [Evidencia](execution-history.md#fix1-de-la-revisión-de-la-fase-7).
+
+**Notas**: fix1b (2026-12-09) · `8d135c6`, `89209d8`, `88b73e1`, `d52aa3c` · mueren 16/16 `js_no_matchstart_quote js_end_without_cr js_len_plus4_129 js_dsn_no_skip_host js_dsn_regex_revert js_pem_regex_revert js_candidate_revert no_mismatch_check no_roundtrip_validate key_mode_644 warn_no_named warn_only_commercial warn_no_everyone warn_no_deny_filter warn_no_file_access doctor_no_rethrow`.
 
 ---
 
@@ -3112,9 +3114,9 @@ Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `08fa8b6..0a4c6ec` (37 ficheros; 
 | 16 | Minor | La cota de 4,25 s es por llamada y en este host. Expresarla por petición, con los topes reales, y limitar por CPU o bytes en T-54 | T-37 | corregido (fix1, 2dac402) | `improvement-plan.md:225` (D) |
 | 17 | Minor | Sin prueba: CRLF en `_ASSIGNMENT_END` (2.429 salidas distintas), la frontera de 129 caracteres, una ruta del repositorio enlazada hacia fuera, la espera de admisión (2,5 s frente a 4,5 s) y la tipificación con `KairosError` | T-35, T-37, T-38 | corregido (fix1, d50baf8) | mutantes vivos `end_without_cr`, `names_len_plus4_129`, `no_lexical_repo` (B) |
 | 18 | Minor | Ledger y changelog: faltan en T-37 las horas de su segunda pasada, y T-35 y T-37 dicen «Interno» en cambios visibles | T-35, T-37 | corregido (fix1, d0e0729) | `tasks.md` T-37 y Resumen (A) |
-| 19 | Important | Cliente sin las pruebas de semántica y coste del servidor: pasan `capture.test.mjs` `js_no_matchstart_quote` (532 dif.), `js_end_without_cr` (~2.400), `js_len_plus4_129`, `js_dsn_no_skip_host` (~3.150) y los revert de DSN, PEM y `_CANDIDATE` | T-37 | pendiente (fix1b) | `privacy.mjs:46-50`; `capture.test.mjs:96-121` (B, informe final) |
-| 20 | Minor | Despliegue sin prueba: rechazo de `--secret-dir` distinto de la configuración, validación en `roundtrip()` y modo 0600 de la clave temporal (mutantes `no_mismatch_check`, `no_roundtrip_validate`, `key_mode_644`) | T-38, T-39 | pendiente (fix1b) | `deploy-memory.py:643,1833,1845` (B) |
-| 21 | Minor | `doctor` en Windows: sobreviven `warn_no_named`, `warn_only_commercial`, `warn_no_everyone`, `warn_no_deny_filter`, `warn_no_file_access` y `doctor_no_rethrow`; la prueba depende de la variable `OneDrive` del equipo y la CI del cliente solo corre en Ubuntu | T-40 | pendiente (fix1b) | `files.mjs:82-109`; `mcp.test.mjs:147-174`; `ci.yml:79` (B) |
+| 19 | Important | Cliente sin las pruebas de semántica y coste del servidor: pasan `capture.test.mjs` `js_no_matchstart_quote` (532 dif.), `js_end_without_cr` (~2.400), `js_len_plus4_129`, `js_dsn_no_skip_host` (~3.150) y los revert de DSN, PEM y `_CANDIDATE` | T-37 | corregido (fix1b, 8d135c6) | `privacy.mjs:46-50`; `capture.test.mjs:96-121` (B, informe final) |
+| 20 | Minor | Despliegue sin prueba: rechazo de `--secret-dir` distinto de la configuración, validación en `roundtrip()` y modo 0600 de la clave temporal (mutantes `no_mismatch_check`, `no_roundtrip_validate`, `key_mode_644`) | T-38, T-39 | corregido (fix1b, 89209d8) | `deploy-memory.py:643,1833,1845` (B) |
+| 21 | Minor | `doctor` en Windows: sobreviven `warn_no_named`, `warn_only_commercial`, `warn_no_everyone`, `warn_no_deny_filter`, `warn_no_file_access` y `doctor_no_rethrow`; la prueba depende de la variable `OneDrive` del equipo y la CI del cliente solo corre en Ubuntu | T-40 | corregido (fix1b, 88b73e1) | `files.mjs:82-109`; `mcp.test.mjs:147-174`; `ci.yml:79` (B) |
 
 Decisiones del orquestador: los topes de flujos (4/50) siguen. Las filas 1-14, 16-18 van a un fix1 de Codex; la 15, a la fase 8. Lente B, pendiente para el intento 1 (se retoma con su contexto): mutantes del cliente (`mutjs.py`: `key_file_too_open`, `doctor`, `icacls`, plazos, tipificación, coste), los 19 mutantes de despliegue que faltan (`banud6w06.output`), `subst`/macOS, la fragilidad de la prueba de coste en Ubuntu, y `measure-request-profile.py`. Material: `scratchpad\lensB_t42a1\`.
 
