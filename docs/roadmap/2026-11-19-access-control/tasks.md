@@ -61,7 +61,7 @@ test-plan: test-plan.md
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 7 | 8 | 87.5% | 0 / 44.4h | 2.86h / 12.3h | 0 / 3.1h | 0 / 3082 k |
+| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 7 | 8 | 87.5% | 0 / 44.4h | 4.11h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **41** | **106** | **38.7%** | **0 / 616.2h** | **28.18 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **41** | **106** | **38.7%** | **0 / 616.2h** | **29.43 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1245,12 +1245,12 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 - **Estado**: completado
 - **Cerrada**: 2026-12-09
 - **Tiempo humano**: est. 2h · real —
-- **Tiempo IA (ejec.)**: est. 1.50h · real 0.05h
+- **Tiempo IA (ejec.)**: est. 1.50h · real 1.30h
 - **Supervisión**: est. 0.38h · real —
 - **Previsión IA**: 414 k in / 36 k out tok · ⚠️ verificar €
 - **Dependencias**: T-36
 - **Tipo**: test
-- **Archivos**: `server/memory_platform/tests/measure_redaction.py`, `client/tests/measure-redaction.mjs`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md` (tabla «Valores medidos»)
+- **Archivos**: `server/memory_platform/tests/measure_redaction.py`, `client/tests/measure-redaction.mjs`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md` (tabla «Valores medidos»), `server/memory_platform/privacy.py`, `server/memory_platform/tests/test_privacy_cost.py`, `client/lib/privacy.mjs`, `client/tests/capture.test.mjs`, `docs/roadmap/2026-11-19-access-control/execution-history.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
 - **Cubre (tests)**: —
 - **Verificación**:
   - `PYTHONPATH=server python -m memory_platform.tests.measure_redaction --mode cost` → JSON con `seconds` por patrón y tamaño
@@ -1265,6 +1265,8 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 - [x] Medir en los dos módulos y proponer la cota
 
 **Notas**: 262.144 B: peor caso 703,183 ms servidor y 59,005 ms cliente (asignaciones actuales). Cotas 2,2 s y 200 ms. Candidatos sin señal superlineal en los cuatro tamaños. Para T-44, sustituir copias del sufijo en asignaciones por escaneo por índice (Python `match(text, pos)`, JS regex sticky y cursor). TDD n/a: benchmark.
+
+**Reapertura (2026-12-09)** · Retroceso en DSN, PEM, tags y escapes, y cortes de sufijo. `ad7e33f`, `dff8b4f`, `75d5fd9`, `455c8a8`, `7526bc4`. RED asignaciones: 177.216/179.904 caracteres frente a 10.752. DSN Python 1,96→0,87, Node 2,02→1,07 (series distintas). Cotas 2,0 s y 500 ms a 262.144 B. 74 min 56 s de reloj. Cobertura por familias. La suite única dio 8,07× en proveedor; ajuste verde en Windows y Ubuntu. JSON en historial.
 
 ### T-38 — `secrets_dir_unsafe`: el despliegue rechaza un directorio de secretos inseguro (CA-31)
 
@@ -1377,6 +1379,8 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 - [x] Suites, mínimo y archivo de las notas de la fase
 
 **Notas**: Primera suite: 75 fallos y 4 errores por las fixtures y el mensaje de Compose; corregidos en `1806c40` y `9656ab6`. Repetición: `MEMORY_TEST_RESULT` 1912, 0 fallos/errores/omitidas. Mínimo 1912 en cuatro sitios. Scripts 240 OK con el caso POSIX comprobado aparte. Cliente 108, `fail 0`.
+
+Mínimo 1915 tras la reapertura de T-37.
 
 ### T-42 — Revisión adversarial de la fase (dos lentes)
 
