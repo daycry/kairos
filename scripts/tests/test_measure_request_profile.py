@@ -73,14 +73,28 @@ class RequestProfileTests(unittest.TestCase):
         self.assertEqual(profile.simulate_bucket([0, 0.5, 100, 100], per_minute=60, burst=1),
                          {'rate_limited': 2, 'minimum_tokens': 0.0})
 
-    def test_scenario_clock_is_calibrated_with_one_container_call(self):
+    def test_scenario_clock_uses_fastest_round_trip_and_keeps_boundary_requests(self):
         profile = self.profile_module()
         runner = profile.Profile(SimpleNamespace(project_name=profile.PROJECT, embed_stub=True))
-        runner.compose_run = Mock(return_value='1767225600.125')
-        runner.clock = Mock(side_effect=[10.0, 10.25, 13.25])
-        self.assertEqual(runner.server_time(), 1767225600.25)
-        self.assertEqual(runner.server_time(), 1767225603.25)
-        runner.compose_run.assert_called_once_with('exec', '-T', 'memory-api', 'python', '-c', 'import time; print(time.time())')
+        runner.compose_run = Mock(side_effect=['1767225600.250', '1767225601.060', '1767225602.650'])
+        runner.clock = Mock(side_effect=[10, 10.5, 11, 11.1, 12, 12.5, 13, 14])
+        records = [
+            {'event': 'http_request', 'ts': '2026-01-01T00:00:02.950Z', 'route': '/v1/search', 'method': 'POST', 'status': 200},
+            {'event': 'http_request', 'ts': '2026-01-01T00:00:02.990Z', 'route': '/v1/search', 'method': 'POST', 'status': 200},
+            {'event': 'http_request', 'ts': '2026-01-01T00:00:04.040Z', 'route': '/v1/search', 'method': 'POST', 'status': 200},
+            {'event': 'http_request', 'ts': '2026-01-01T00:00:04.090Z', 'route': '/v1/search', 'method': 'POST', 'status': 200},
+        ]
+        reader = Mock(return_value='\n'.join(map(json.dumps, records)))
+        runner.read_log = reader
+        result = profile.measure(lambda: None, reader, 60, now=runner.server_time,
+                                 clock_uncertainty=lambda: runner._server_clock_uncertainty)
+        self.assertEqual(runner.compose_run.call_count, 3)
+        self.assertAlmostEqual(reader.call_args.args[0], 1767225602.96, places=5)
+        self.assertAlmostEqual(runner._server_clock_uncertainty, 0.05)
+        for args in runner.compose_run.call_args_list:
+            self.assertEqual(args.args, ('exec', '-T', 'memory-api', 'python', '-c', 'import time; print(time.time())'))
+        self.assertEqual(result['requests'], 2)
+        self.assertEqual(result['timestamps'], [1767225602.99, 1767225604.04])
 
     def test_rehearsal_uses_calibrated_clock_and_repeats_publication(self):
         profile = self.profile_module()

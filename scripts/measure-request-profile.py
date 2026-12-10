@@ -62,12 +62,13 @@ def simulate_bucket(timestamps, *, per_minute, burst):
     return {'rate_limited': limited, 'minimum_tokens': round(minimum, 3)}
 
 
-def measure(action, read_log, period, *, now, repeats=1):
+def measure(action, read_log, period, *, now, repeats=1, clock_uncertainty=lambda: 0):
     started = now()
+    tolerance = clock_uncertainty()
     evidence = action() or {}
     ended = now()
     rows = []
-    for line in read_log(started).splitlines():
+    for line in read_log(started - tolerance).splitlines():
         _, separator, payload = line.partition('{')
         if not separator:
             continue
@@ -78,7 +79,7 @@ def measure(action, read_log, period, *, now, repeats=1):
         if row.get('event') != 'http_request' or not row['route'].startswith('/v1/'):
             continue
         timestamp = datetime.fromisoformat(row['ts']).timestamp()
-        if started - 0.001 <= timestamp <= ended:
+        if started - tolerance <= timestamp <= ended + tolerance:
             rows.append((timestamp, row))
     if not rows:
         raise RehearsalError('The scenario produced no API access records')
@@ -121,6 +122,7 @@ class Profile(access.AccessRehearsal):
         self.report = {'project': PROJECT, 'steps': self.steps, 'scenarios': {}}
         self.sleep, self.clock = time.sleep, time.monotonic
         self._server_clock_offset = None
+        self._server_clock_uncertainty = 0
 
     def cleanup(self):
         problems = []
@@ -182,7 +184,9 @@ class Profile(access.AccessRehearsal):
                 self.step(name)
                 try:
                     self.report['scenarios'][name] = measure(
-                        scenario, self.read_log, period, now=self.server_time, repeats=3 if name == 'publication' else 1)
+                        scenario, self.read_log, period, now=self.server_time,
+                        clock_uncertainty=lambda: self._server_clock_uncertainty,
+                        repeats=3 if name == 'publication' else 1)
                 except Exception as error:
                     failures[name] = str(error) if isinstance(error, RehearsalError) else type(error).__name__
         finally:
@@ -199,14 +203,16 @@ class Profile(access.AccessRehearsal):
         return self.report
 
     def server_time(self):
-        local = self.clock()
         if self._server_clock_offset is None:
-            output = self.compose_run('exec', '-T', 'memory-api', 'python', '-c', 'import time; print(time.time())')
-            received = self.clock()
-            # Approximate where the remote sample falls within the round trip.
-            self._server_clock_offset = float(output.strip()) - (local + received) / 2
-            local = received
-        return local + self._server_clock_offset
+            samples = []
+            for _ in range(3):
+                sent = self.clock()
+                output = self.compose_run('exec', '-T', 'memory-api', 'python', '-c', 'import time; print(time.time())')
+                received = self.clock()
+                half_rtt = (received - sent) / 2
+                samples.append((half_rtt, float(output.strip()) - (sent + half_rtt)))
+            self._server_clock_uncertainty, self._server_clock_offset = min(samples, key=lambda sample: sample[0])
+        return self.clock() + self._server_clock_offset
 
     def read_log(self, started):
         since = datetime.fromtimestamp(started - 1, timezone.utc).isoformat()
