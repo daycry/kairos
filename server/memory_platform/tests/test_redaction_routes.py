@@ -1,5 +1,9 @@
 """Privacy policy at the HTTP and persistence boundaries (CA-25 and CA-26)."""
+import hashlib
+import json
+import logging
 from secrets import token_hex
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -11,8 +15,9 @@ from psycopg import sql
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
 from memory_platform.config import Settings
-from memory_platform.privacy import REDACTED
-from memory_platform.store import Store
+from memory_platform.observability import JsonFormatter
+from memory_platform.privacy import REDACTED, has_sensitive, sanitize_payload
+from memory_platform.store import Store, digest
 from memory_platform.tests.test_store import create_core, event
 
 
@@ -215,3 +220,57 @@ class RedactionRouteTests(unittest.TestCase):
         ):
             with self.subTest(route=route):
                 self.assert_rejected(route, payload, 'invalid_request')
+
+
+    def test_structured_rejects_tokens_used_as_property_names(self):
+        for key in ('sk_' + 'live_' + 'F' * 24, 'eyJa_b-cdef.a_bc-def.a-bc_def', self.secret):
+            with self.subTest(family=key[:3]):
+                payload = {'title': 'Fixture', 'content': 'Fixture', 'structured': {'nested': [{key: 1}]}}
+                self.assertEqual(sanitize_payload(payload), (payload, False))
+                value = event(self.project, generate=False, payload=payload)
+                # The closed observation schema already rejects arbitrary keys
+                # at HTTP ingress. The privacy predicate also protects callers
+                # of the scanner that do not pass through that schema.
+                self.assert_rejected('/v1/events', value, 'invalid_observation')
+                self.assert_secret_absent(key)
+                self.assertTrue(has_sensitive(payload))
+        self.assertFalse(has_sensitive({'structured': {'public': {'name': 'password'}, 'password': None}}))
+
+    def test_s01_client_outbox_database_and_log(self):
+        repo = Path(__file__).resolve().parents[3]
+        contract = json.loads((repo / 'docs/contracts/redaction-cases.json').read_text(encoding='utf-8'))
+        cases = {case['id']: case for case in contract['cases']}
+        sent = json.loads(subprocess.check_output(
+            ['node', str(repo / 'client/tests/redaction-capture-fixture.mjs'), self.project],
+            cwd=repo, encoding='utf-8', timeout=30,
+        ))
+        self.assertEqual(len(sent), 7)
+        for row in sent:
+            with self.subTest(case=row['id']):
+                fixture, clean = cases[row['id']], row['event']
+                content = json.dumps({'summary': fixture['input']}, separators=(',', ':'))
+                payload = {**clean['payload'], 'content': content,
+                           'source': {**clean['payload']['source'], 'sha256': hashlib.sha256(content.encode()).hexdigest()}}
+                fingerprint = digest({'project': self.project, 'runtime': clean['agent_id'],
+                                      'session': clean['session_id'], 'event': clean['capture']['hook_event'],
+                                      'payload': payload})
+                raw = {**clean, 'event_id': str(uuid4()), 'item_id': str(uuid4()), 'payload': payload,
+                       'capture': {**clean['capture'], 'fingerprint': fingerprint}}
+                record = logging.LogRecord('capture.fixture', logging.WARNING, '', 0, raw['payload']['content'], (), None)
+                line = JsonFormatter().format(record)
+                self.assertIn(REDACTED, line)
+                for value in (clean, raw):
+                    response = self.client.post('/v1/events', json=value)
+                    self.assertEqual(response.status_code, 202, response.text)
+                    self.assertEqual(response.json()['capture_hash'], value['capture']['fingerprint'])
+                    if value is raw:
+                        self.assertTrue(response.json()['redacted'])
+                    with self.store.transaction() as connection:
+                        stored = connection.execute(
+                            'SELECT body FROM memory.events WHERE id=%s', (value['event_id'],),
+                        ).fetchone()['body']
+                    summary = json.loads(stored['payload']['content'])['summary']
+                    self.assertEqual(summary.replace(REDACTED, '[REDACTED]'), fixture['expect'])
+                for secret in fixture['must_remove']:
+                    self.assertNotIn(secret, line)
+                    self.assert_secret_absent(secret)

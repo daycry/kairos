@@ -43,6 +43,23 @@ def fake_app(**settings):
 
 
 class FormatTests(LogCase):
+    def test_tokens_in_json_and_repr_property_names_are_redacted(self):
+        tokens = ('sk_' + 'live_' + 'F' * 24, 'gh' + 'p_' + 'F' * 24,
+                  'eyJa_b-cdef.a_bc-def.a-bc_def', 'mp_' + 'F' * 43)
+        for index, token in enumerate(tokens):
+            message = {'public': 'fixture-visible', token: index, 'password': 'synthetic-value'}
+            # The sensitive value forces the JSON branch to serialize the
+            # object, the path that previously bypassed tokens in names.
+            escaped = json.dumps(message).replace(token, r'\u%04x' % ord(token[0]) + token[1:])
+            for name, value in (('json', json.dumps(message)), ('repr', repr(message)), ('escaped', escaped)):
+                with self.subTest(family=index, format=name):
+                    record = logging.LogRecord('capture.fixture', logging.WARNING, '', 0, value, (), None)
+                    line = json.loads(observability.JsonFormatter().format(record))['msg']
+                    self.assertNotIn(token[1:], line)
+                    self.assertNotIn('synthetic-value', line)
+                    self.assertIn('fixture-visible', line)
+                    self.assertIn('[REDACTADO]', line)
+
     def test_a_log_line_is_one_json_document_with_ts_level_event(self):
         stream = self.capture()
         observability.log_event('probe', 'warning', layer='episodic', duration_ms=12)

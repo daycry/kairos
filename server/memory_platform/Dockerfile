@@ -36,6 +36,7 @@ FROM postgres:17-bookworm@sha256:839fbb5a4942a7758dd93e18b42ea5649807491a0545b5e
 ARG PGVECTOR_VERSION=0.8.7-1.pgdg12+1
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-17-pgvector=${PGVECTOR_VERSION}     && rm -rf /var/lib/apt/lists/*
 
+FROM node:22-bookworm-slim@sha256:3ed98443660ff48413b5af19ecefce3b9d50845a901a43420d47cc63a9fddbe9 AS lifecycle-node
 FROM postgres-pgvector AS test
 USER root
 # `age` and `age-keygen` for the encrypted-copy tests (the test generates its own key pair in a temporary directory); bookworm's build, pinned.
@@ -78,6 +79,10 @@ COPY --chown=postgres:postgres web/Dockerfile /app/web/Dockerfile
 # Versions of the three components and the changelogs, read as text by test_versions.
 COPY --chown=postgres:postgres server/VERSION /app/server/VERSION
 COPY --chown=postgres:postgres client/package.json /app/client/package.json
+# Privacy integration sends the actual capture produced by the client and replayed from its outbox.
+COPY --from=lifecycle-node /usr/local/bin/node /usr/local/bin/node
+COPY --chown=postgres:postgres client/lib /app/client/lib
+COPY --chown=postgres:postgres client/tests/redaction-capture-fixture.mjs /app/client/tests/redaction-capture-fixture.mjs
 COPY --chown=postgres:postgres CHANGELOG.md CHANGELOG.es.md /app/
 COPY --chown=postgres:postgres ollama-proxy /app/ollama-proxy
 USER postgres
@@ -97,9 +102,7 @@ FROM test AS retrieval-eval
 ENV MEMORY_RETRIEVAL_EVAL=1
 RUN python -m memory_platform.tests.run_postgres
 
-FROM node:22-bookworm-slim@sha256:3ed98443660ff48413b5af19ecefce3b9d50845a901a43420d47cc63a9fddbe9 AS lifecycle-node
 FROM test AS lifecycle-test
-COPY --from=lifecycle-node /usr/local/bin/node /usr/local/bin/node
 COPY --chown=postgres:postgres client /app/client
 ENV MEMORY_CLIENT_PROBE=1
 RUN python -m memory_platform.tests.run_postgres

@@ -4579,6 +4579,14 @@ RED: el manual carecía de las doce filas. Ambos trabajos devolvían 200 para ca
 
 Se midió el tiempo de reloj. El medidor del plugin no abrió la ventana de T-49 al inicio de esta sesión.
 
+### T-50 · Captura y logs
+
+La prueba ejecuta `normalizeHook`, `Dispatcher` y `Outbox` reales con las siete entradas del contrato v2. Lee el fichero fuente y el diario. Envía al HTTP in-process las capturas del transporte y las correspondientes capturas crudas con huella válida. Lee todas las tablas de memoria y contrasta el cuerpo en `memory.events` con el oráculo compartido. El recibo de una captura cruda trae `redacted: true`, y el diario conserva la indicación local cuando el cliente ya redactó. Cada línea pasa por `JsonFormatter`. El target Docker de pruebas comparte el Node 22 fijado para el ensayo de ciclo de vida.
+
+La sonda de T-48 se encontró en `scratchpad/c3/keyleak.py`. Conservaba tokens en una propiedad JSON cuando el diccionario tenía también un valor redactado y devolvía False para claves de metadata. El oráculo cubre JSON literal, JSON con un escape Unicode y el repr del diccionario. La redacción de nombres se activa solo en logs. `has_sensitive` aplica los patrones de tokens a nombres de clave preservando la identidad de las claves al sanear. Las rutas que aplican un esquema de observación cerrado ya rechazan la propiedad desconocida con `invalid_observation`; el escáner también la detecta al recibir el objeto directamente.
+
+RED y mutantes reproducidos con PostgreSQL efímero. Quitar el escaneo de claves dejó tres familias en rojo. Desactivar la redacción de nombres en logs dejó ocho subcasos JSON en rojo; el repr ya se redactaba con el recorrido de texto. La prueba de captura, retención de claves y control de presupuesto de JSON pasaron en host. Duración del medidor, 8 min de reloj y 0,14 h IA, con 30.490 tokens de entrada y 10.864 de salida.
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.

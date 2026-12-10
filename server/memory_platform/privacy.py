@@ -737,6 +737,25 @@ def _jwt_spans(text):
             yield prefix.start(), position
 
 
+_TOKEN_PATTERNS = ((_OPENAI, _SK_WORD), (_AWS, _AWS_WORD), (_BEARER, _WORD), (_PROVIDER, _UNICODE_WORD))
+
+
+def _redact_tokens(text):
+    text = _redact_spans(text, _prefix_spans(text))
+    for pattern, word in _TOKEN_PATTERNS:
+        text = _redact_spans(text, _pattern_spans(text, pattern, word))
+    return _redact_spans(text, _jwt_spans(text))
+
+
+def _key_has_token(name):
+    # The shortest supported token is AKIA followed by 16 characters.
+    return len(name) >= 20 and (
+        next(_prefix_spans(name), None) is not None
+        or any(next(_pattern_spans(name, pattern, word), None) is not None for pattern, word in _TOKEN_PATTERNS)
+        or next(_jwt_spans(name), None) is not None
+    )
+
+
 def _redact_spans(text, spans):
     parts = []
     position = 0
@@ -787,7 +806,7 @@ class _ScanBudget:
             raise MemoryError('invalid_capture_text', 'Serialized privacy input exceeds its scan budget', 422)
 
 
-def _json_clean(value, nesting, budget, budget_only):
+def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
     nodes=0; changed=False
     def visit(item,depth=0,secret_after=None):
         nonlocal nodes,changed
@@ -799,7 +818,9 @@ def _json_clean(value, nesting, budget, budget_only):
                 _sanitize_text(item, nesting, budget, budget_only=True)
                 changed = True
                 return _sanitize_text(item[:secret_after] + REDACTED)[0]
-            clean,redacted=_sanitize_text(item,nesting,budget,budget_only=budget_only); changed|=redacted; return clean
+            clean, redacted = _sanitize_text(item, nesting, budget, budget_only=budget_only, redact_keys=redact_keys)
+            changed |= redacted
+            return clean
         if isinstance(item,list):
             start = None if budget_only else _curl_argument_start(item)
             if start is not None:
@@ -810,10 +831,12 @@ def _json_clean(value, nesting, budget, budget_only):
             output={}
             for key,child in item.items():
                 _sanitize_text(key, nesting, budget, budget_only=True)
+                public_key = _redact_tokens(key) if redact_keys else key
+                changed |= public_key != key
                 if (_secret_member(key, child)
                         or (not budget_only and _entropy_member(key, child))):
-                    output[key]=REDACTED; changed=True
-                else: output[key]=visit(child,depth+1)
+                    output[public_key]=REDACTED; changed=True
+                else: output[public_key]=visit(child,depth+1)
             return output
         return item
     return visit(value),changed
@@ -821,11 +844,11 @@ def _json_clean(value, nesting, budget, budget_only):
 _JOINED_QUOTE = re.compile(r"""\[(?:REDACTADO|REDACTED|PRIVADO)\]["'`]+(?=[^ \t\r\n\f\v,;&|}\]])""")
 
 
-def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False):
-    return _scan_text(text, nesting, budget, budget_only, stabilize=True)
+def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False, redact_keys=False):
+    return _scan_text(text, nesting, budget, budget_only, stabilize=True, redact_keys=redact_keys)
 
 
-def _scan_text(text, nesting, budget, budget_only, *, stabilize=False):
+def _scan_text(text, nesting, budget, budget_only, *, stabilize=False, redact_keys=False):
     if nesting>8:
         raise MemoryError('invalid_capture_text','Serialized privacy input is too deeply nested',422)
     if nesting and budget is not None:
@@ -842,7 +865,7 @@ def _scan_text(text, nesting, budget, budget_only, *, stabilize=False):
         except (ValueError,RecursionError): pass
         else:
             allowance = budget if budget is not None else _ScanBudget(len(original))
-            clean,redacted=_json_clean(decoded,nesting+1,allowance,budget_only)
+            clean,redacted=_json_clean(decoded, nesting + 1, allowance, budget_only, redact_keys=redact_keys)
             if redacted and not budget_only:
                 return json.dumps(clean, ensure_ascii=False, separators=(',', ':')), True
             if budget_only or any(marker in text for marker in (REDACTED, PRIVATE, '[REDACTED]', '[PRIVATE]')):
@@ -858,14 +881,7 @@ def _scan_text(text, nesting, budget, budget_only, *, stabilize=False):
     updated = _redact_spans(text, _curl_password_spans(text))
     changed = changed or updated != text
     text = updated
-    updated = _redact_spans(text, _prefix_spans(text))
-    changed = changed or updated != text
-    text = updated
-    for pattern, word in ((_OPENAI, _SK_WORD), (_AWS, _AWS_WORD), (_BEARER, _WORD), (_PROVIDER, _UNICODE_WORD)):
-        updated = _redact_spans(text, _pattern_spans(text, pattern, word))
-        changed = changed or updated != text
-        text = updated
-    updated = _redact_spans(text, _jwt_spans(text))
+    updated = _redact_tokens(text)
     changed = changed or updated != text
     text = updated
     updated = _redact_spans(text, _dsn_spans(text))
@@ -964,7 +980,7 @@ def _truncate_log(text, limit):
 def redact_log(text):
     """Apply the capture rules to a bounded log line. Hide text that cannot be parsed."""
     try:
-        scanned = _sanitize_text(_truncate_log(str(text), 4096))[0]
+        scanned = _sanitize_text(_truncate_log(str(text), 4096), redact_keys=True)[0]
         return _truncate_log(scanned, 2000)
     except (MemoryError, RecursionError):
         return REDACTED
@@ -990,6 +1006,7 @@ def has_sensitive(value, *, scanned=None):
             for key,item in current.items():
                 name = str(key)
                 _sanitize_text(name, budget_only=True)
+                sensitive |= _key_has_token(name)
                 if (_secret_member(name, item)
                         or _entropy_member(name, item)):
                     sensitive = True

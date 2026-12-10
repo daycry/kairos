@@ -63,7 +63,7 @@ test-plan: test-plan.md
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 8 | 8 | 100% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 6 | 6 | 100% | 0 / 42.0h | 4.11 / 4.3h | 0 / 1.1h | 0 / 1078 k |
-| Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 1 | 5 | 20% | 0 / 34.8h | 0.19 / 3.6h | 0 / 0.9h | 0 / 893 k |
+| Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 2 | 5 | 40% | 0 / 34.8h | 0.33 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **49** | **106** | **46.2%** | **0 / 616.2h** | **37.71 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **50** | **106** | **47.2%** | **0 / 616.2h** | **37.85 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1595,7 +1595,7 @@ Mínimo 1915 tras la reapertura de T-37.
 
 ## Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 34.8h (29h base, de ellas 14.5h de revisión adversarial) · **Real**: 0.19h IA (reloj) · **Coste est.**: 1.740 € · **Tokens est.**: 893 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 34.8h (29h base, de ellas 14.5h de revisión adversarial) · **Real**: 0.33h IA (reloj) · **Coste est.**: 1.740 € · **Tokens est.**: 893 k
 
 ### T-49 — Tabla ruta → comportamiento y un test por ruta que guarda texto (CA-25)
 
@@ -1629,28 +1629,30 @@ Mínimo 1915 tras la reapertura de T-37.
 ### T-50 — Las siete cadenas de S-01 de extremo a extremo: cola del cliente, base y logs (CA-23)
 
 - **Descripción**: Para cada cadena de S-01 dentro de una captura, el secreto no aparece en la salida del cliente ni en el fichero de su cola, ni en la base tras recibirla el servidor, ni en una línea de log. Fuente: CA-23.
-- **Changelog**: Interno: prueba de extremo a extremo de la redacción.
-- **Estado**: borrador
+- **Changelog**: Los logs ocultan tokens en nombres de propiedad y la ingesta rechaza metadatos con un token como clave.
+- **Estado**: completado
+- **Cerrada**: 2026-12-10
 - **Tiempo humano**: est. 4h · real —
-- **Tiempo IA (ejec.)**: est. 0.41h · real —
+- **Tiempo IA (ejec.)**: est. 0.41h · real 0.14h
 - **Supervisión**: est. 0.10h · real —
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: T-49
 - **Tipo**: test
-- **Archivos**: `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_observability.py`, `client/tests/capture.test.mjs`, `client/tests/dispatcher.test.mjs`
+- **Archivos**: `server/memory_platform/privacy.py`, `server/memory_platform/Dockerfile`, `client/tests/redaction-capture-fixture.mjs`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_observability.py`, `client/tests/capture.test.mjs`, `client/tests/dispatcher.test.mjs`
 - **Cubre (tests)**: —
-- **Verificación**:
-  - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_redaction_routes|test_observability|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
-  - `cd client && npm test` → `fail 0`
+- **Verificación**: RED: `has_sensitive` devolvía False para tres familias de claves y el log JSON conservaba cuatro familias en dos variantes. Verde dirigido: escaneo de claves, nombres JSON/repr y S-01 en los cuatro sitios. Los dos mutantes dieron 3 y 8 fallos respectivamente (2026-12-10).
 
 **Criterios de aceptación**
-- [ ] Siete cadenas × cuatro sitios (salida del cliente, cola en disco, base y log) sin rastro del secreto
-- [ ] El recibo indica la redacción, como hoy
-- [ ] **Ampliación (T-42)**: un secreto como nombre de propiedad JSON no llega sin redactar a los logs (`redact_log`), y `has_sensitive` revisa las claves de `structured`. Evidencia: `keyleak.py` dejó la clave sintética visible y devolvió `False` para `structured`.
+- [x] Siete cadenas × cuatro sitios (salida del cliente, cola en disco, base y log) sin rastro del secreto
+- [x] El recibo indica la redacción, como hoy
+- [x] **Ampliación (T-42)**: un secreto como nombre de propiedad JSON no llega sin redactar a los logs (`redact_log`), y `has_sensitive` revisa las claves de `structured`. Evidencia: `keyleak.py` dejó la clave sintética visible y devolvió `False` para `structured`.
 
 **Subtareas**
-- [ ] Casos del cliente
-- [ ] Casos del servidor y de log
+- [x] Casos del cliente
+- [x] Casos del servidor y de log
+
+**Notas**: [Fase 9 en execution-history.md](execution-history.md#fase-9--ejecución).
+
 
 ### T-51 — Rechazos con los códigos actuales, contrato MCP intacto y nota a la Iniciativa 7 (CA-26)
 
