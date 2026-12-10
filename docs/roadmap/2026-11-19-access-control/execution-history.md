@@ -5297,3 +5297,48 @@ Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10)
   - Si el margen baja de 2×, se aplica la memoización por clave dentro de `_json_clean`.
   - Oráculos que maten M8/CM8 y M9.
   - M2 con tamaños mayores para evitar la cuantización.
+
+## Archivado 2026-12-11 — Revisión de dos lentes — intento 4: fase 9 (fix3, ciclo 2, T-53) — 5 Important: JSON válido que Python no decodifica, bloque privado entre cadenas sin declarar, coste de duplicados sin oráculo, recorrido de duplicados y defensas del analizador del cliente sin prueba (bytes sin cambios)
+
+SHA-256 del bloque: `a83f9b9631735e8db965b2331070f1b0381d531ee0b694255861eb342e8b8e45`.
+
+## Revisión de dos lentes — intento 4: fase 9 (fix3, ciclo 2, T-53) — 5 Important: JSON válido que Python no decodifica, bloque privado entre cadenas sin declarar, coste de duplicados sin oráculo, recorrido de duplicados y defensas del analizador del cliente sin prueba
+
+Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `f253cbf..8d850ef` (17 ficheros; Codex gpt-6.2-sol), con `4417ef8..8d850ef` como contexto. Ciclo 2 con la delegación del usuario («toma las mejores decisiones», `/goal`). Sin Critical.
+
+- **Filas del intento 3:** las 10 tienen un cambio real detrás.
+- **CA-22 a CA-25 y CA-27:** se cumplen.
+- **Fugas:**
+  - 0 fugas de duplicados en 1.830 casos (21 familias) y en 68 sondas dirigidas;
+  - 0 divergencias en 22.000 entradas en procesos nuevos.
+- **`parseObjectText` frente a `JSON.parse`:** 0 diferencias en 300.000 entradas.
+- **Contrato:** 490 casos con 0 fallos en el servidor.
+- **Mutantes:** mueren los 30 declarados del fix3.
+- **Coste:** sin superlinealidad. El margen real es de 2,2× a 4,7× en reloj, igual que la base.
+- **Material:** `scratchpad\lensA53\a4\`, `lensB_t53a4\`, `lensC_t53a4\` y `lensD_t53a4\`.
+
+| # | Grado | Gap | Tarea | Corrección | Evidencia |
+|---|---|---|---|---|---|
+| 1 | Important | El servidor aplica solo las reglas de texto a un JSON válido que Python no decodifica: enteros de más de 4.300 dígitos (`ValueError`) o anidamiento profundo (`RecursionError`). Así guarda un token escapado entero (`mp_…`), y `has_sensitive` da False. El cliente da error. Viene de `66677ae`. CWE-200/436 | T-50 | corregido (fix4, c303480, 3493282) | `privacy.py:921-922`; `lensC_t53a4\t\` (`bigint_*`, `deep_*`) (C, B) |
+| 2 | Important | Un bloque `<private>` que abre en una cadena JSON y cierra en otra ahora da 422 `invalid_private_block`; antes se redactaba. No está declarado (incumple CA-26) y ninguna prueba ni caso de contrato lo fija | T-50, T-51 | declarado (fix4, 1a2feb4, c28edff) | `privacy.py:934`; `CHANGELOG*.md:14-15`; `priv_probe.py` (A, C) |
+| 3 | Important | El coste de la detección de duplicados no tiene oráculo. CP1 (`Object.keys(result).includes`) tarda 13,6 s de CPU con 9.000 claves en el cliente, y SP1 (lista) 4,4 s con 20.000 en el servidor; los dos pasan todas las pruebas. CWE-407 | T-50 | corregido (fix4, c28edff) | `privacy.mjs:715`; `privacy.py:834-836`; `lensD_t53a4\mutCP1`, `mutSP1` (D) |
+| 4 | Important | No hay prueba para la regla de nombre aplicada a un miembro tapado (`{"password":"…","password":"[REDACTED]"}`) ni para los miembros con 3 o más apariciones. Sobreviven `dup-shadow-nomember`, `cj-shadow-nomember`, `dup-only-first` y `cj-shadow-firstonly`, y con cada uno se fuga un secreto. CWE-312/532 | T-50 | corregido (fix4, c28edff) | `privacy.py:829,875-877`; `privacy.mjs:715,913-915`; `lensB_t53a4\tools\probe4.*` (B) |
+| 5 | Important | Dos defensas del analizador nuevo del cliente no tienen prueba: la basura al final (`cj-trailing-off`) y la profundidad mayor que 32 (`cj-toodeep-notjson`). Sin ellas se devuelve texto sin escanear. CWE-312 | T-50 | corregido (fix4, c28edff) | `privacy.mjs:704,749`; `probe4.mjs`, `deep.mjs` (B) |
+| 6 | Minor | Regresión de idempotencia (2 de 21.994 casos, igual en los dos lados). Si solo cambia un miembro tapado, la reserialización sin marcador hace que el segundo paso aplique reglas de texto crudo y deje un JSON interno inválido | T-50 | corregido (fix4, c303480, 05bf8f1) | `privacy.py:927`; `privacy.mjs:808`; `idem3.*` (B) |
+| 7 | Minor | El control de tamaño de `privacy.py:918` no tiene prueba (`notstr-check-off`). Los oráculos del sufijo cuentan operaciones sobre `set` y no detectan `M8-output`. Falta el caso invertido de marcadores mezclados (`cj-identity-raw`) | T-50 | corregido (fix4, c28edff) | `test_privacy_cost.py:313`; `redaction-cases.test.mjs:76`; `privacy.mjs:926` (B) |
+| 8 | Minor | Los duplicados cuentan para el tope de 10.000 nodos y para el presupuesto 4× (`nested_str7.1` ahora da 422). Es un cambio visible sin declarar | T-50, T-51 | declarado (fix4, 1a2feb4) | `privacy.py:851-852,875`; `privacy.mjs:913`; `dupsrv2.py` (A, D) |
+| 9 | Minor | La receta de la migración 14 afirma que `--prune` no retira `kairos-before-*`, y sí la retira (también `backup-cycle`). La fila de `MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS` en la tabla no nombra `backup-cycle --prune-tables` | T-49 | corregido (fix4, 1a2feb4) | `operations.md:465`; `backup.py:45`; `offsite.py:459`; `configuration.md:100` (A) |
+| 10 | Minor | Hay datos inexactos. Las atribuciones de las filas 6 y 9 del intento 3 no son las correctas. El margen de 4,73× es la mejor muestra: el rango real va de 2,2× a 4,7× en reloj | T-53 | corregido (fix4, e2d3f06) | `execution-history.md:4734`; `improvement-plan.md:226` (A, D) |
+
+Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10). Todo va a un fix4 de Codex, seguido del intento 5:
+
+- **Fila 1.** Si el servidor no puede decodificar un texto que empieza como JSON por `ValueError` o `RecursionError`, lo rechaza de forma segura, igual que el cliente (422 con el código existente). No cae a las reglas de texto. Debe haber prueba con un entero grande y con anidamiento profundo en `content` y en `structured`, y caso de contrato si es posible.
+- **Fila 2.** Se mantiene el rechazo, porque es paridad con el cliente. Se declara en los CHANGELOG ES/EN, en la «Coordinación» y en el Changelog de T-50, con caso de contrato y prueba que lo fije. Debe morir `strip-before-json`.
+- **Fila 3.** Oráculos de escalado de la detección de duplicados en el servidor y en el cliente: deben morir SP1 y CP1.
+- **Fila 4.** Casos de contrato con la regla de nombre en un miembro tapado (`password`, `api_key`, entropía) y con 3 o más apariciones. Deben morir los 4 mutantes.
+- **Fila 5.** Pruebas para la basura al final y para la profundidad mayor que 32. Deben morir `cj-trailing-off` y `cj-toodeep-notjson`.
+- **Fila 6.** Se restaura la idempotencia. Al reserializar por un miembro tapado, el resultado debe ser estable en un segundo paso, en los dos lados. El fuzz de idempotencia debe dar 0.
+- **Fila 7.** Prueba de `notstr-check-off`. Los oráculos del sufijo miden también el recorrido de `output` (deben morir `M8-output` y su variante en el cliente). Se añade el caso invertido de `cj-identity-raw`.
+- **Fila 8.** Se declara en los CHANGELOG y en `configuration.md`.
+- **Fila 9.** Se corrige la receta: cómo conservar la copia previa durante la ventana (mover o renombrar antes de la poda) y cómo retirarla después. Se corrige también la fila de la tabla.
+- **Fila 10.** Se corrigen las atribuciones y el margen se declara como un rango con la mediana.
