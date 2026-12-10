@@ -3824,9 +3824,61 @@ MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (Pos
 
 Mínimo 1925 → 1929 en los cuatro sitios (`d52aa3c`). La guarda de CI pasó las 48 pruebas de `test_ci_workflow`. `ledger-lint` dio 0 incoherencias y `scope-check --base main` terminó con exit 0. Ledger de 252854 → 253278 bytes. Reloj de fix1b 35 min 48 s (0.60 h), sumado a T-42, a fase 7 y al total.
 
+### Fix1b de la revisión de la fase 7
+
+**Notas**: fix1b (2026-12-09) · `8d135c6`, `89209d8`, `88b73e1`, `d52aa3c` · mueren 16/16 `js_no_matchstart_quote js_end_without_cr js_len_plus4_129 js_dsn_no_skip_host js_dsn_regex_revert js_pem_regex_revert js_candidate_revert no_mismatch_check no_roundtrip_validate key_mode_644 warn_no_named warn_only_commercial warn_no_everyone warn_no_deny_filter warn_no_file_access doctor_no_rethrow`.
+
 ### Fix2 de la revisión de la fase 7
 
+El trabajo se hizo en `feat/access-control` desde `c6256ae`. Los oráculos y mutantes se ejecutaron con datos sintéticos. El caso del corpus usa PostgreSQL aislado de la suite y `corpus_answer_enabled=True`, equivalente a `MEMORY_CORPUS_ANSWER=on`. El fixture instala un elemento legado de seis envoltorios JSON y comprueba que la selección del corpus lo excluye. Las pruebas de salida del generador comprobaron por separado la respuesta y la cita.
+
+| Fila | Rojo observado y comprobación |
+|---|---|
+| 1 | `test_answer_budget_failure_uses_existing_provider_error` y `test_quote_budget_failure_uses_existing_citation_error` propagaban `MemoryError`. Ahora responden por los códigos de proveedor existentes. El corpus excluye la entrada legada. |
+| 2 | Una captura en la frontera se aceptaba por árbol y fallaba por texto. El dispatcher enviaba cinco veces un rechazo permanente y MCP devolvía `mcp_http_error`. La prueba de texto exacto mata `no_wire_check` y la de despacho mata `retry_permanent`. |
+| 3 | Con ocho plazas falló el oráculo de 12 entregas paralelas. El mutante sin tope de bytes no arroja `ipc_busy` al superar 8 MiB. También se ensayó la ruta de hooks ignorados. La política se consulta una vez por lote y los descartes asoman en ambos comandos. |
+| 4 | El relleno ajeno permitía a `sanitize_payload` y `has_sensitive` aceptar cadenas que fallaban solas. La tabla compartida fija cuatro envoltorios simples aceptados, cinco rechazados y la forma de cada envoltorio. Mutantes servidor ×3, ×5, ×7, cobro desde >1 y >2, y `has_sensitive_no_budget`. Mutantes cliente ×3, ×5, ×7, `spend_always`, cobro desde >1 y `keys_not_charged`. El metadato preservado también falló primero por falta de presupuesto. |
+| 5 | Sin cambios de patrón. Mutantes JWT muertos en ambos lados: sin scanner, primer segmento de 7/9, cola de 7/9, un segmento de cola, sin límite de palabra y exclusión de `_` o `-` en racha o cola. En servidor también `re.I`, `re.ASCII` y `[\w-]`. Todos los controles usan JWT sin `Bearer`. |
+| 6 | La prueba anterior fallaba con la carga del equipo. El reemplazo comprueba el ACK y el disco con consentimiento retenido. El reloj virtual del transporte mata `capture_ipc_4500` al comprobar 999 ms sin destrucción y 1000 ms con destrucción. |
+| 7 | Se probaron `close_no_await_admissions`, `idle_ignores_admissions`, `admissions_never_decrement` y `admissions_parallel`. El cierre termina la espera en 5 s; el test usa 30 ms y comprueba que una admisión liberada después no escribe. |
+| 8 | Una admisión correcta dejaba persistir `invalid_capture_policy` bajo `admission_error_code`. El mutante `stale_admission_error` falla; se preserva el número de descartes. |
+| 9 | Con credencial sin permiso, `publish_document` devolvía el error de privacidad antes del 403. El doble de autorización devolvió 403 y verificó que el escáner no se llamó. |
+| 10 | TDD n/a, documentación. Los manuales recogen el presupuesto, los descartes y las rutas de sincronización. |
+| 11 | La aserción de red anterior aceptaba `memory-api` y `memory-web` en `egress`. Se fijó `egress={ollama}` y la lista cerrada de modos se prueba con `bridge` y `container:x`. La desviación se registró en T-39 y se difiere a la Iniciativa 5. |
+| 12 | TDD n/a, revisión de medidas. 160/min, ráfaga 60 y margen 2,04× con la peor muestra. ≤ 3 publicaciones seguidas al ritmo medido. La cota es 10 s servidor y 400 ms cliente por petición, con 100.000 caracteres en `content` y hasta 262.144 B de cuerpo. T-54 exige límite de CPU y bytes, y repetir el perfil antes de T-55. |
+| 13 | La nueva prueba observó la segunda lectura de reloj en vez de reutilizar el desfase. Mutantes muertos: `no_replay`, `no_replay_offset`, `publication_once`, `no_cap`, `limit_le0`, `identity_uses_main_bucket`, `local_clock` y `cleanup_raises_first`. Sin redespliegue de medición. |
+| 14 | Servidor: `dsn_pairs` con cuatro niveles, campo de 100.000 caracteres y cuerpo de al menos 250.000 B. Cliente: la primera suite dio 734 ms con el doble escaneo. La validación del presupuesto sobre el texto en tránsito comparte el recorrido JSON y omite la segunda pasada de patrones. El oráculo del cliente usa `normalizeHook` con entrada y resultado, cerca de 100.000 caracteres. |
+| 15 | El fixture de `[::1]` daba el rechazo genérico. Se exige el motivo exacto. Los 23 mutantes ensayados incluyen ambas formas IPv6, otras letras de unidad, casefold, conversión UNC y larga, las dos grafías del checkout y del directorio sincronizado, prefijo hermano, identificación del ancestro y resolución. Los dobles impiden el acceso real a SMB. |
+| 16 | El mutante sin realpath del directorio configurado falla; también `doctor_ipc_20000`, `no_setimmediate`, `warn_no_consumer` y `warn_drop_prefix_googledrive`. Se acota el diagnóstico contra el servidor colgado y los mocks se restauran antes de las aserciones de rutas cortas. |
+| 17 | TDD n/a, medición. Diez procesos nuevos de Node 23.8.0 hasta la primera línea del hook Codex `SessionEnd`, con dispatcher de fixture activo. Véase la serie más abajo. |
+| 18 | TDD n/a, ledger. Se completó `Archivos` y se verificó por bytes que el bloque archivado conserva su contenido. |
+
 La fila 7 del intento 1 (archivada) debía citar `154d474`.
+
+**Comparación con `08fa8b6`.** `t37_probe.py`: 0 diferencias de 40.000. `t37_probe.mjs` mide tiempo; la comparación semántica del cliente usó las 30.000 entradas de la lente B y dio 0 diferencias, igual que el servidor. La matriz aparte de 324 entradas anidadas cambió aceptación/rechazo por presupuesto en 72 casos del servidor y 62 del cliente, sin diferencias de redacción ni otras transiciones. Sonda cruzada `PostToolUse`: 29 aceptadas por ambos, 25 rechazos locales `invalid_capture_text`, cero rechazos del servidor después de aceptar en el cliente.
+
+**Arranque en frío (ms).** 4203,3 · 2264,2 · 2120,1 · 1911,2 · 1855,8 · 1881,2 · 2038,6 · 1878,4 · 1780,8 · 1692,4. Mediana 1896,2 ms, peor 4203,3 ms. Una muestra supera el límite de 3000 ms. El ensayo complementario con inicio simultáneo del dispatcher no produjo una serie válida. Se retiraron los procesos temporales del fixture.
+
+**Mutantes ejecutados.** 87 variantes distintas dieron rojo. Se repitieron de forma aislada las del plazo, el cierre y la inactividad. El escáner histórico de DSN de 08fa8b6 no terminó la prueba por petición en 16 s.
+
+- Privacidad del cliente · `jwt_removed`, `jwt_first_min7`, `jwt_first_min9`, `jwt_tail_min7`, `jwt_tail_two_segments`, `jwt_no_boundary`, `jwt_run_no_underscore`, `jwt_run_no_dash`, `jwt_tail_no_dash`, `jwt_tail_min9`, `jwt_tail_no_underscore`, `budget_x3`, `budget_x5`, `budget_x7`, `spend_always`, `nesting_gt1`, `keys_not_charged`, `no_wire_check`.
+- Secretos · `no_ordinary_unc`, `no_ordinary_long`, `no_admin_share`, `admin_share_only_c`, `admin_share_upper_only`, `admin_host_case`, `no_ancestor`, `ancestor_self_only`, `ancestor_stop_on_missing`, `no_lexical_absolute`, `no_lexical_checkout`, `no_lexical_sync`, `no_resolved_sync`, `sync_root_no_resolve`, `sync_root_only_resolved`, `inside_root_casesensitive`, `inside_root_prefix`, `sync_only_lexical`, `sync_only_resolved`, `admin_drop_::1`, `admin_drop_[::1]`, `admin_drop_hostname`, `admin_drop_computername`.
+- Perfil · `no_cap`, `limit_le0`, `no_replay_offset`, `no_replay`, `publication_once`, `identity_uses_main_bucket`, `local_clock`, `cleanup_raises_first`.
+- Privacidad del servidor · `jwt_removed`, `jwt_first_min7`, `jwt_first_min9`, `jwt_tail_min7`, `jwt_tail_min9`, `jwt_tail_two_segments`, `jwt_no_boundary`, `jwt_ascii_boundary`, `jwt_prefix_nocase`, `jwt_run_no_underscore`, `jwt_run_no_dash`, `jwt_run_unicode`, `jwt_tail_no_dash`, `jwt_tail_no_underscore`, `budget_x3`, `budget_x5`, `budget_x7`, `nesting_gt1`, `nesting_gt2`, `has_sensitive_no_budget`.
+- Admisión y entrega · `no_byte_cap`, `admissions_never_decrement`, `no_setimmediate`, `stale_admission_error`, `retry_permanent`, `enqueue_ignored_not_returned`, `admissions_parallel`, `enqueue_no_capture_off`.
+- Diagnóstico · `warn_no_resolved_sync_root`, `warn_no_consumer`, `warn_drop_prefix_googledrive`, `doctor_ipc_20000`.
+- Ciclo de vida IPC · `capture_ipc_4500`, `close_no_await_admissions`, `idle_ignores_admissions`, `old_admission_cap`.
+- Compose · `host_service_blocklist`, `no_exact_egress`.
+
+En la suite del cliente, la prueba de la captura completa duró 315,8 y 282,4 ms. Después del cambio en la pasada de presupuesto las dos suites terminaron en verde.
+
+**Verificación final.** Dos ejecuciones consecutivas de npm test, 138/138 cada una. Scripts, 252 ejecutadas, OK y una omitida. La comprobación de CI con el mínimo actualizado ejecutó 48. En el host corrieron 45 de privacidad, ingesta, transporte del corpus y despliegue, con una omitida por permisos POSIX. El reensayo del escáner final ejecutó 17 sin fallos.
+
+La primera ejecución encontró un conflicto de fixture al reconstruir el corpus. Se corrigió con rebuild_corpus y una consulta que coincide con el título legado.
+
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1940}
+
+Mínimo de CI actualizado de 1929 a 1940. Ledger de 255857 bytes (+1992 B). Tiempo de trabajo aproximado hasta la comprobación del servidor: 66 min.
 
 ## Archivado 2026-12-10 — Revisión de dos lentes — intento 1: fase 7 (T-42) — 1 Critical y 10 Important: regla JWT cuadrática, pruebas de coste sin familias de estrés, carpetas sincronizadas y salida de red (bytes sin cambios)
 
