@@ -8,6 +8,7 @@
 |---|---|
 | Entender la herramienta y utilizar el panel | [Manual completo](manual.md) |
 | Instalar el servidor desde una carpeta nueva | [Servidor desde cero](server-install.md) |
+| Instalar el servidor en un VPS con HestiaCP (y Portainer) | [Servidor con HestiaCP](server-install-hestia.md) |
 | Entender los archivos y todas las opciones de configuración | [Referencia de configuración](configuration.md) |
 | Conectar Claude Code, Codex u OpenCode | [Instalación de clientes](install.md) |
 | Integrar custom-agents con una única conexión MCP | [Contrato de integración](integration.md) |

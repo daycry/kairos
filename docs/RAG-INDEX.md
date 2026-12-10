@@ -5,6 +5,7 @@
 | Tema / preguntas | Documento dueño | Fuentes de implementación |
 |---|---|---|
 | Servidor desde cero, primer acceso y despliegue remoto | [server-install.md](server-install.md) | [despliegue](../scripts/deploy-memory.py), [Compose](../docker-compose.yml) |
+| VPS con HestiaCP: plantillas nginx, puerto local, Portainer | [server-install-hestia.md](server-install-hestia.md) | [plantillas](../server/memory_platform/hestia/kairos.stpl), [despliegue](../scripts/deploy-memory.py) |
 | Archivos de entorno, modelos, plazos y parámetros avanzados | [configuration.md](configuration.md) | [configuración](../server/memory_platform/config.py), [Compose](../docker-compose.yml) |
 | Panel, categorías, contadores, colores y fichas | [manual.md](manual.md) | [portal](../web/src/memory-portal.ts), [mapa](../web/src/memory-map.ts) |
 | Permisos, políticas, modelos de datos | [architecture.md](architecture.md) | [modelos](../server/memory_platform/models.py), [almacenamiento](../server/memory_platform/store.py) |
