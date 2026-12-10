@@ -462,7 +462,7 @@ En una instalación existente, reserva una ventana sin tráfico de login desde a
 python scripts/deploy-memory.py --apply --verify-backup --stop-services-before-migrate
 ```
 
-El despliegue verifica la copia antes de migrar y detiene los servicios antiguos antes de convertir los nombres. Para recuperar el estado de datos anterior, restaura esa copia. El informe de despliegue identifica el archivo exacto en `backup.path`. El dump `kairos-before-*.dump` conserva los nombres en claro y `backup --prune` no retira esa copia. Al cerrar la ventana de retroceso o vencer la retención aplicable, elimina ese dump concreto y su manifiesto `.dump.json` del almacenamiento que monta `/backups` en `memory-admin`, junto con sus réplicas. Si debes conservarlo, guárdalo cifrado con acceso restringido.
+El despliegue verifica la copia antes de migrar y detiene los servicios antiguos antes de convertir los nombres. Para recuperar el estado de datos anterior, restaura esa copia. El informe de despliegue identifica el archivo exacto en `backup.path`. El dump `kairos-before-*.dump` conserva los nombres en claro. La poda local (`backup --prune` y cada ciclo de `backup-cycle`) lo retira cuando queda fuera de las copias que conserva la retención. Durante la ventana de retroceso, copia el dump y su manifiesto a almacenamiento cifrado y con acceso restringido fuera de `/backups`, o pausa el servicio (`docker compose --profile backup stop memory-backup`) y aplaza las podas manuales. Al cerrar la ventana o vencer la retención aplicable, elimina el dump concreto, su manifiesto y sus réplicas donde sigan almacenados. Si pausaste el servicio, reanúdalo con `docker compose --profile backup up -d memory-backup`.
 
 ## Redacción en rutas de escritura
 
@@ -483,6 +483,8 @@ La tabla cubre las rutas de `/v1` que persisten texto de la petición o un resul
 | `POST` | `/v1/keys` | `name` | Rechaza (422 `invalid_request`). |
 | `POST` | `/v1/users` | `username` | Rechaza (422 `invalid_request`). |
 | `POST` | `/v1/auth/login` | `username` | Guarda el resumen SHA-256 `h1:` del nombre en los intentos fallidos. |
+
+Las tres rutas de ingesta devuelven 422 si un texto JSON supera el límite de conversión de enteros (`invalid_capture_text`) o el límite de recursión del analizador (`capture_tree_too_large`). Un bloque `<private>` repartido entre cadenas del mismo JSON devuelve 422 `invalid_private_block`.
 
 La migración 14 convierte en su sitio los nombres de los intentos anteriores y conserva sus horas, las IP y los contadores de cambios de contraseña. El recuento por nombre usa el resumen y el bloqueo de login sigue siendo por IP. Sigue la [receta de migración 14](#compatibilidad-de-la-migración-14) para una instalación existente.
 
