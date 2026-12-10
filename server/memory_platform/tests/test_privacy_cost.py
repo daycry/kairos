@@ -323,6 +323,60 @@ class PrivacyCostTests(unittest.TestCase):
         self.assertLessEqual(large, 5 * small)
         self.assertLessEqual(large, 4 * 512)
 
+    def test_json_key_suffix_search_does_not_walk_output(self):
+        def scan(values):
+            return privacy._json_clean(values, 1, privacy._ScanBudget(len(values)), False, redact_keys=True)
+
+        def elapsed(values):
+            started = time.thread_time()
+            count = 0
+            while time.thread_time() - started < .06:
+                scan(values)
+                count += 1
+            return (time.thread_time() - started) / count
+
+        small, large = ({f'field{index}': index for index in range(size)} for size in (512, 4096))
+        # Isolate suffix work so credential scanning cannot hide a quadratic output walk.
+        with patch.object(privacy, '_sanitize_key', lambda *_: (privacy.REDACTED, True)):
+            ratios = [elapsed(large) / elapsed(small) for _ in range(5)]
+        self.assertLessEqual(median(ratios), 15, ratios)
+
+    def test_json_duplicate_detection_scales_with_object_members(self):
+        def probes(count):
+            operations = 0
+
+            class Key(str):
+                def __hash__(self):
+                    nonlocal operations
+                    operations += 1
+                    return super().__hash__()
+
+                def __eq__(self, other):
+                    nonlocal operations
+                    operations += 1
+                    return super().__eq__(other)
+
+            pairs = [(Key(f'field{index}'), index) for index in range(count)]
+            pairs.append((Key('field0'), -1))
+            result = privacy._json_object(pairs)
+            self.assertEqual(len(result), count)
+            self.assertEqual(result['field0'], -1)
+            self.assertEqual(result.shadowed, [('field0', 0)])
+            return operations
+
+        small, large = probes(128), probes(512)
+        self.assertGreater(small, 0)
+        self.assertLessEqual(large, 5 * small, (small, large))
+        self.assertLessEqual(large, 6 * 512)
+
+    def test_text_scan_checks_type_and_length_before_parsing(self):
+        self.assertEqual(_sanitize_text(''), ('', False))
+        for value in (None, 'x' * (privacy.MAX_TEXT + 1)):
+            with self.subTest(kind=type(value)):
+                with self.assertRaises(MemoryError) as error:
+                    _sanitize_text(value)
+                self.assertEqual(error.exception.code, 'invalid_capture_text')
+
     def test_sanitizing_long_clear_keys_does_not_recheck_token_text(self):
         key = 'xeyJ' * 4096
         with patch.object(privacy, '_redact_tokens', wraps=privacy._redact_tokens) as tokens:

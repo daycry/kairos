@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from memory_platform import privacy
+from memory_platform.errors import MemoryError
 from memory_platform.observability import JsonFormatter, redact_log
 from memory_platform.privacy import REDACTED, _sanitize_text, has_sensitive, sanitize_payload
 
@@ -340,6 +341,31 @@ class RedactionCasesTests(unittest.TestCase):
         self.assertEqual(result, prefix + REDACTED + ' ')
         self.assertLessEqual(len(scan.call_args.args[0]), 4096)
 
+    def test_oversized_json_integer_cannot_fall_back_to_raw_capture(self):
+        escaped = r'\u006d' + 'p_' + 'F' * 43
+        text = f' {{"note":"{escaped}","number":' + '9' * 5000 + '}'
+        for field in ('content', 'structured'):
+            with self.subTest(field=field):
+                with self.assertRaises(MemoryError) as error:
+                    sanitize_payload({field: text if field == 'content' else {'note': text}})
+                self.assertEqual(error.exception.code, 'invalid_capture_text')
+
+    def test_deep_json_cannot_fall_back_to_raw_capture(self):
+        escaped = r'\u006d' + 'p_' + 'F' * 43
+        text = ' ' + '[' * 6000 + '"' + escaped + '"' + ']' * 6000
+        for field in ('content', 'structured'):
+            with self.subTest(field=field):
+                with self.assertRaises(MemoryError) as error:
+                    sanitize_payload({field: text if field == 'content' else {'note': text}})
+                self.assertEqual(error.exception.code, 'capture_tree_too_large')
+
+    def test_log_does_not_emit_an_unscanned_prefix_of_large_json(self):
+        escaped = r'\u006d' + 'p_' + 'F' * 43
+        for tail in ('9' * 5000, '[' * 6000 + '0' + ']' * 6000):
+            text = f' {{"note":"{escaped}", "number": ' + tail + '}'
+            with self.subTest(length=len(text)):
+                self.assertEqual(redact_log(text), REDACTED)
+
     def test_log_hides_text_when_privacy_rejects_it(self):
         self.assertEqual(redact_log('fixture <private>hidden'), REDACTED)
 
@@ -425,7 +451,8 @@ class RedactionCasesTests(unittest.TestCase):
         required = {'id', 'input', 'must_remove', 'must_keep'}
         for case in cases:
             self.assertIsInstance(case, dict)
-            self.assertIn(set(case), (required, required | {'expect'}, required | {'expect', 'expect_server'}))
+            self.assertIn(set(case), (required, required | {'expect'}, required | {'expect', 'expect_server'},
+                                      required | {'error'}))
             self.assertIsInstance(case['id'], str)
             self.assertTrue(case['id'] and case['id'] not in seen)
             seen.add(case['id'])
@@ -442,6 +469,13 @@ class RedactionCasesTests(unittest.TestCase):
             if 'expect_server' in case:
                 self.assertEqual(case['expect_server'].replace(REDACTED, '[REDACTED]'),
                                  case['expect'].replace(REDACTED, '[REDACTED]'), case['id'])
+            if 'error' in case:
+                with self.subTest(case=case['id']):
+                    with self.assertRaises(MemoryError) as error:
+                        _sanitize_text(case['input'])
+                    self.assertEqual(error.exception.code, case['error'])
+                    self.assertEqual(redact_log(case['input']), REDACTED)
+                continue
             if not case['must_remove']:
                 self.assertEqual(case.get('expect'), case['input'])
                 unchanged += 1
