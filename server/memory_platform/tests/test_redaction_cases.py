@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import logging
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -349,6 +350,17 @@ class RedactionCasesTests(unittest.TestCase):
                 with self.assertRaises(MemoryError) as error:
                     sanitize_payload({field: text if field == 'content' else {'note': text}})
                 self.assertEqual(error.exception.code, 'invalid_capture_text')
+
+    def test_json_integer_bound_does_not_depend_on_the_process_limit(self):
+        text = '{"number":' + '9' * 5000 + '}'
+        previous = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(0)
+        try:
+            with self.assertRaises(MemoryError) as error:
+                _sanitize_text(text)
+        finally:
+            sys.set_int_max_str_digits(previous)
+        self.assertEqual(error.exception.code, 'invalid_capture_text')
 
     def test_deep_json_cannot_fall_back_to_raw_capture(self):
         escaped = r'\u006d' + 'p_' + 'F' * 43
