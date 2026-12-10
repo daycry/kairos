@@ -125,6 +125,9 @@ class SecretDirectoryTests(unittest.TestCase):
             with self.subTest(host=host):
                 self.refuses(['--dry-run', '--secret-dir', fr'\\{host}\d$\checkout\secret'])
 
+        configured = chr(92) * 2 + 'virtual-machine' + chr(92) + 'e$' + chr(92) + 'fixture'
+        self.refuses(['--dry-run', '--secret-dir', configured], {'COMPUTERNAME': 'virtual-machine'})
+
     def test_configured_sync_path_spellings_and_resolution(self):
         folder = self.base / 'synced-fixture'
         actual = self.base / 'relocated-fixture'
