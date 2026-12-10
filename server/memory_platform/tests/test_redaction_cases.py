@@ -4,13 +4,21 @@ import logging
 import unittest
 
 from memory_platform.observability import JsonFormatter, redact_log
-from memory_platform.privacy import REDACTED, _sanitize_text, sanitize_payload
+from memory_platform.privacy import REDACTED, _sanitize_text, has_sensitive, sanitize_payload
 
 
 CONTRACT = Path(__file__).resolve().parents[3] / 'docs/contracts/redaction-cases.json'
 
 
 class RedactionCasesTests(unittest.TestCase):
+    def test_entropy_key_alongside_an_existing_json_secret(self):
+        token = 'Ab3dE6gH9jK2mN5pQ8sT1vW4'
+        value = {'key': token, 'token': 'synthetic fixture', 'reference': token}
+        self.assertTrue(has_sensitive({'key': token}))
+        output, changed = _sanitize_text(json.dumps(value))
+        self.assertTrue(changed)
+        self.assertEqual(json.loads(output), {'key': REDACTED, 'token': REDACTED, 'reference': token})
+
     def test_kairos_key_is_removed_from_capture_and_log(self):
         value = 'before mp_' + 'F' * 43 + ' after'
         expected = f'before {REDACTED} after'

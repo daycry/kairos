@@ -62,7 +62,7 @@ test-plan: test-plan.md
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 8 | 8 | 100% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
-| Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 3 | 6 | 50% | 0 / 42.0h | 0.26 / 4.3h | 0 / 1.1h | 0 / 1078 k |
+| Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 4 | 6 | 67% | 0 / 42.0h | 0.47 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **45** | **106** | **42.5%** | **0 / 616.2h** | **33.67 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **46** | **106** | **43.4%** | **0 / 616.2h** | **33.88 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1425,7 +1425,7 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 
 ## Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 42.0h (35h base, de ellas 17.5h de revisión adversarial) · **Real**: 0.26h IA · **Coste est.**: 2.100 € · **Tokens est.**: 1078 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 42.0h (35h base, de ellas 17.5h de revisión adversarial) · **Real**: 0.47h IA · **Coste est.**: 2.100 € · **Tokens est.**: 1078 k
 
 ### T-43 — Fichero de casos de redacción compartido y sus dos ejecutores (CA-22)
 
@@ -1513,29 +1513,29 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 ### T-46 — Detector de entropía conservador y cota de tiempo, en servidor y cliente (CA-24, CA-27)
 
 - **Descripción**: Implementar el detector con el umbral y la longitud mínima de T-36: redacta una cadena de alta entropía solo junto a un nombre o contexto de secreto; nunca hashes, UUID, SHA de commit ni rutas. Un test pasa a las reglas definitivas una entrada adversaria del tamaño máximo admitido y comprueba la cota de T-37 por petición, 10 s en servidor y 400 ms en cliente. Fuente: CA-24, CA-27; P-07; R-05; R-10.
-- **Changelog**: Un detector conservador redacta cadenas de alta entropía solo cuando van junto a un nombre o contexto de secreto.
-- **Estado**: borrador
+- **Changelog**: Redacción de valores de alta entropía con contexto explícito y exclusiones para hashes, identificadores y rutas.
+- **Estado**: completado
+- **Cerrada**: 2026-12-10
 - **Tiempo humano**: est. 4h · real —
-- **Tiempo IA (ejec.)**: est. 0.41h · real —
+- **Tiempo IA (ejec.)**: est. 0.41h · real 0.21h
 - **Supervisión**: est. 0.10h · real —
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: T-45
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/test_privacy.py`, `server/memory_platform/tests/measure_redaction.py`, `client/tests/capture.test.mjs`
+- **Archivos**: `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/test_privacy.py`, `server/memory_platform/tests/measure_redaction.py`, `client/tests/capture.test.mjs`, `server/memory_platform/tests/test_privacy_cost.py`, `server/memory_platform/tests/test_redaction_cases.py`, `client/tests/measure-redaction.mjs`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`, `docs/roadmap/2026-11-19-access-control/execution-history.md`
 - **Cubre (tests)**: —
-- **Verificación**:
-  - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_privacy|test_redaction_cases|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
-  - `cd client && npm test` → `fail 0`
-  - `PYTHONPATH=server python -m memory_platform.tests.measure_redaction --mode entropy --corpus docs --dataset server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl` → 0 redacciones con la implementación final
+- **Verificación**: RED: tres casos de entropía y dos comillas de curl fallaron en ambas suites (2026-12-10). 0/58.338 líneas; 20.489/20.992 tokens. Cota: 2,349 s y 93 ms de CPU. Mutante cuadrático: 21,639 s y 813 ms.
 
 **Criterios de aceptación**
-- [ ] Ningún caso «no redactar» de CA-22 se redacta con el umbral definitivo; la medición repetida da 0 redacciones en el corpus sin secretos
-- [ ] Entrada adversaria de tamaño máximo dentro de la cota, en servidor y cliente
-- [ ] Mutante: un patrón con retroceso cuadrático deja el test de cota en rojo
+- [x] Ningún caso «no redactar» de CA-22 se redacta con el umbral definitivo; la medición repetida da 0 redacciones en el corpus sin secretos
+- [x] Entrada adversaria de tamaño máximo dentro de la cota, en servidor y cliente
+- [x] Mutante: un patrón con retroceso cuadrático deja el test de cota en rojo
 
 **Subtareas**
-- [ ] Detector en los dos módulos y casos nuevos en el fichero compartido
-- [ ] Test de cota y mutante
+- [x] Detector en los dos módulos y casos nuevos en el fichero compartido
+- [x] Test de cota y mutante
+
+**Notas**: [Fase 8 en execution-history.md](execution-history.md#fase-8--ejecuci%C3%B3n).
 
 ### T-47 — Cierre de fase: suites y subida del mínimo
 

@@ -3917,6 +3917,53 @@ Cambios en `feat/access-control` desde `8d21fbb`. Se reutilizaron los dobles y l
 MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1945}
 
 
+## Fase 8 — ejecución
+
+Trabajo en feat/access-control desde 614db9b, con credenciales exclusivamente sintéticas. La imagen de test del servidor y el Dockerfile de pruebas del cliente copian el contrato desde su única fuente.
+
+### T-43 a T-45 · Contrato y patrones
+
+- T-43 (5060c46). El contrato v1 empezó con 72 casos y 35 controles de conservación exacta. Dieron rojo 21 casos en Python y 22 en Node. Un caso temporal sin implementar agregó un fallo a cada suite y se retiró. Ambos ejecutores validan tipos, esquema, IDs únicos y el mínimo de casos. Las salidas exactas usan la grafía del marcador del cliente y el ejecutor del servidor la traduce al marcador local.
+- T-44 (b592f86). El positivo directo de captura y log con mp_ también dio rojo. Después pasaron 24 pruebas dirigidas en el host, incluidos coste y request. Los casos con PRIMARY_KEY, SORT_KEY y KEY_ID fijan el tratamiento de los nombres de metadatos. Authorization conserva el nombre y el esquema Basic. El caso literal de JSON con valor entre comillas ya pasaba en la base. El valor numérico reprodujo la coma perdida y el caso de la asignación sin comillas reprodujo la pérdida de la barra invertida.
+- T-45 (0fd799c). Los ampliados dieron 26 fallos individuales antes del cambio. Pasaron 80 pruebas del contrato y 22 de captura, incluidos los límites de 31/32 y las fronteras Unicode. El oráculo del cliente conserva la alternativa absoluta de 5 ms de CPU a 64 KB.
+
+Mutantes de patrones ejecutados fuera del checkout. En cada lenguaje fallaron los casos de contrato correspondientes al sustituir por separado sk_live_, sk_test_, rk_live_, glpat-, hf_, npm_ y mp_, quitar cada uno de los seis sufijos KEY/PASS/PASSWD/PWD/SECRET/TOKEN, quitar las excepciones de metadatos, quitar la frontera de prefijo, retirar cada forma de -u/--user/--user=, desactivar Basic, volver a comerse el delimitador del escalar JSON o la barra de la comilla de cierre. Fueron 21 mutantes en Python y 22 en Node, incluido volver a 24 en sk-. Los mutantes de JSON y comillas se detectaron con embedded-json-number y trailing-escaped-quote.
+
+### T-46 · Entropía y coste
+
+RED en cada suite: entropy-key-24, entropy-key-inline-json y entropy-key-with-padding dejaban el valor visible. También dieron rojo dos casos de curl con la comilla entre el usuario y el secreto, corregidos en los dos módulos. El contrato final tiene 95 casos y 51 controles de conservación exacta.
+
+El detector usa el contexto explícito key, longitud mínima 24, dos de las tres clases y H / log2(n) ≥ 0,84. La forma que contiene una barra normal se conserva por su ambigüedad con rutas relativas. El alfabeto excluye prefijos de unidad y demás caracteres de rutas o identificadores con espacios de nombres. Los valores hexadecimales puros y la forma UUID tienen sus propios controles.
+
+Medición con measure_redaction --mode entropy --corpus docs --dataset server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl. El corpus benigno excluye el contrato porque contiene los positivos sintéticos que el detector debe retirar. A f=0,84 se retiraron 0 de CORPUS_LINES líneas de 207 ficheros. La semilla 20261210 produjo 512 tokens base64url por longitud entre 24 y 64, inclusive.
+
+| f | Detectados de 20.992 | Detección global | Menor detección por longitud |
+|---|---:|---:|---:|
+| 0,80 | 20.990 | 99,99 % | 99,80 % |
+| 0,82 | 20.942 | 99,76 % | 99,02 % |
+| 0,84 | 20.489 | 97,60 % | 90,23 % |
+| 0,86 | 18.350 | 87,41 % | 61,91 % |
+
+En el host, el tiempo de la prueba de privacidad completa de servidor fue 2,801 s para el caso DSN heredado y 2,349 s para la entrada de entropía de 262.144 B con content de 100.000 caracteres. Ambas pasan sanitize_payload y has_sensitive dentro de 10 s. En cliente, la captura completa de tamaño máximo dio 93 ms de CPU para entropía. El peor caso de la serie dirigida dio 126 ms de CPU dentro de 400 ms.
+
+Mutante de retroceso cuadrático en copia temporal. La aserción por petición falló con 21,639 s en Python y 813 ms de CPU en Node en la última muestra. La misma prueba con el escáner final pasó en ambos lados.
+
+### Compatibilidad frente a 614db9b
+
+Se extrajeron los dos módulos base con git show. Cada diferencia se atribuyó desactivando en copias temporales los grupos de reglas y verificando que, con todos desactivados, coincidían las dos versiones.
+
+| Corpus y ruta | Entradas | Patrones nuevos o sk- | Delimitadores y escapes | Diferencias sin clasificar |
+|---|---:|---:|---:|---:|
+| t37_probe.py, texto Python | 40.000 | 137 | 1 | 0 |
+| Generador t37_probe.py, texto Node | 40.000 | 136 | 1 | 0 |
+| Lente B de fase 7, texto Python | 30.000 | 0 | 13 | 0 |
+| Lente B de fase 7, payload Python | 30.000 | 0 | 13 | 0 |
+| Lente B de fase 7, texto Node | 30.000 | 11 | 13 | 0 |
+| Lente B de fase 7, árbol Node | 30.000 | 15 | 13 | 0 |
+
+La sonda cross2 con 3.000 capturas aceptó 1.573 en ambos lados, con 481 rechazos locales por tamaño y 946 por presupuesto. Hubo 0 rechazos del servidor después de aceptar en el cliente.
+
+
 ## Archivado 2026-12-10 — Revisión de dos lentes — intento 1: fase 7 (T-42) — 1 Critical y 10 Important: regla JWT cuadrática, pruebas de coste sin familias de estrés, carpetas sincronizadas y salida de red (bytes sin cambios)
 
 SHA-256 del bloque: `19feedbce943e19a5ed5b4f5ec49e6c05f4da397f31481ba32c4304e4257b824`.

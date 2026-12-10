@@ -775,6 +775,165 @@
         "\"\r\nnote"
       ],
       "expect": "prefix \"APP_KEY\"=\"[REDACTED]\"\r\nnote"
+    },
+    {
+      "id": "entropy-key-24",
+      "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4 after",
+      "must_remove": [
+        "Ab3dE6gH9jK2mN5pQ8sT1vW4"
+      ],
+      "must_keep": [
+        "key=",
+        " after"
+      ],
+      "expect": "key=[REDACTED] after"
+    },
+    {
+      "id": "entropy-key-inline-json",
+      "input": "prefix {\"key\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"x\":1} suffix",
+      "must_remove": [
+        "Ab3dE6gH9jK2mN5pQ8sT1vW4"
+      ],
+      "must_keep": [
+        "prefix {\"key\":\"",
+        "\",\"x\":1} suffix"
+      ],
+      "expect": "prefix {\"key\":\"[REDACTED]\",\"x\":1} suffix"
+    },
+    {
+      "id": "entropy-key-with-padding",
+      "input": "key=\"Ab3dE6gH9jK2mN5p+_Q8sT1vW4==\"",
+      "must_remove": [
+        "Ab3dE6gH9jK2mN5p+_Q8sT1vW4=="
+      ],
+      "must_keep": [
+        "key=\"",
+        "\""
+      ],
+      "expect": "key=\"[REDACTED]\""
+    },
+    {
+      "id": "entropy-key-23",
+      "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW",
+      "must_remove": [],
+      "must_keep": [
+        "key=Ab3dE6gH9jK2mN5pQ8sT1vW"
+      ],
+      "expect": "key=Ab3dE6gH9jK2mN5pQ8sT1vW"
+    },
+    {
+      "id": "entropy-key-repeated",
+      "input": "key=A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1",
+      "must_remove": [],
+      "must_keep": [
+        "key=A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1"
+      ],
+      "expect": "key=A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1"
+    },
+    {
+      "id": "entropy-key-one-class",
+      "input": "key=abcdefghijklmnopqrstuvwxyz",
+      "must_remove": [],
+      "must_keep": [
+        "key=abcdefghijklmnopqrstuvwxyz"
+      ],
+      "expect": "key=abcdefghijklmnopqrstuvwxyz"
+    },
+    {
+      "id": "entropy-no-context",
+      "input": "Ab3dE6gH9jK2mN5pQ8sT1vW4",
+      "must_remove": [],
+      "must_keep": [
+        "Ab3dE6gH9jK2mN5pQ8sT1vW4"
+      ],
+      "expect": "Ab3dE6gH9jK2mN5pQ8sT1vW4"
+    },
+    {
+      "id": "entropy-nonsecrecy-context",
+      "input": "reference=Ab3dE6gH9jK2mN5pQ8sT1vW4",
+      "must_remove": [],
+      "must_keep": [
+        "reference=Ab3dE6gH9jK2mN5pQ8sT1vW4"
+      ],
+      "expect": "reference=Ab3dE6gH9jK2mN5pQ8sT1vW4"
+    },
+    {
+      "id": "entropy-posix-path",
+      "input": "key=fixtures/public/Ab3dE6gH9jK2mN5pQ8sT1vW4",
+      "must_remove": [],
+      "must_keep": [
+        "key=fixtures/public/Ab3dE6gH9jK2mN5pQ8sT1vW4"
+      ],
+      "expect": "key=fixtures/public/Ab3dE6gH9jK2mN5pQ8sT1vW4"
+    },
+    {
+      "id": "entropy-windows-path",
+      "input": "key=C:\\fixtures\\public\\world.txt",
+      "must_remove": [],
+      "must_keep": [
+        "key=C:\\fixtures\\public\\world.txt"
+      ],
+      "expect": "key=C:\\fixtures\\public\\world.txt"
+    },
+    {
+      "id": "entropy-key-uuid",
+      "input": "key=6b2a1c87-5da9-4e15-ab18-e3d704987cc5",
+      "must_remove": [],
+      "must_keep": [
+        "key=6b2a1c87-5da9-4e15-ab18-e3d704987cc5"
+      ],
+      "expect": "key=6b2a1c87-5da9-4e15-ab18-e3d704987cc5"
+    },
+    {
+      "id": "entropy-key-hash",
+      "input": "key=ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7",
+      "must_remove": [],
+      "must_keep": [
+        "key=ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7"
+      ],
+      "expect": "key=ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7"
+    },
+    {
+      "id": "entropy-key-curator",
+      "input": "key=curator:operation:ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7",
+      "must_remove": [],
+      "must_keep": [
+        "key=curator:operation:ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7"
+      ],
+      "expect": "key=curator:operation:ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7"
+    },
+    {
+      "id": "entropy-key-custom-agents",
+      "input": "key=custom-agents:kairos/T-42#g3",
+      "must_remove": [],
+      "must_keep": [
+        "key=custom-agents:kairos/T-42#g3"
+      ],
+      "expect": "key=custom-agents:kairos/T-42#g3"
+    },
+    {
+      "id": "curl-user-split-double-quote",
+      "input": "curl -u fixture:\"synthetic fixture\" https://host.invalid",
+      "must_remove": [
+        "synthetic fixture"
+      ],
+      "must_keep": [
+        "curl -u fixture:\"",
+        "\" https://host.invalid"
+      ],
+      "expect": "curl -u fixture:\"[REDACTED]\" https://host.invalid"
+    },
+    {
+      "id": "curl-user-split-single-quote",
+      "input": "curl --user=fixture:'synthetic fixture' https://host.invalid",
+      "must_remove": [
+        "synthetic fixture"
+      ],
+      "must_keep": [
+        "curl --user=fixture:'",
+        "' https://host.invalid"
+      ],
+      "expect": "curl --user=fixture:'[REDACTED]' https://host.invalid"
     }
   ]
 }

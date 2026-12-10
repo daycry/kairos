@@ -4,8 +4,10 @@ Only explicit private blocks and recognizable credential formats are covered.
 Approved sources are reviewed, never silently rewritten by this module.
 """
 import copy
+from collections import Counter
 import re
 import json
+from math import log2
 
 from .errors import MemoryError
 
@@ -58,6 +60,15 @@ _ASSIGNMENT_PLACEHOLDER = re.compile(
 _ASSIGNMENT_QUOTE = re.compile(r'''(\\*)(["'])''')
 _ASSIGNMENT_END = re.compile(r'''[\r\n&}\]"']''')
 _JSON_SCALAR = re.compile(r'(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null)(?=[ \t\r\n]*[,}])')
+ENTROPY_FRACTION = 0.84
+ENTROPY_MIN_LENGTH = 24
+_ENTROPY_ASSIGNMENT = re.compile(
+    r'''(?<![\w./\\-])(?:"key"|'key'|key)[ \t]*[:=][ \t]*(?P<quote>["']?)(?P<value>[^ \t\r\n"'\x60,;<>}\]&]+)''',
+    re.IGNORECASE | re.ASCII,
+)
+_ENTROPY_ALPHABET = re.compile(r'[A-Za-z0-9+/_=-]+')
+_ENTROPY_PROTECTED = re.compile(r'[0-9a-f]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', re.IGNORECASE)
+_ENTROPY_CLASSES = tuple(map(re.compile, ('[A-Z]', '[a-z]', '[0-9]')))
 
 
 def secret_name(key):
@@ -208,10 +219,51 @@ def _curl_password_spans(text):
         user = _CURL_USER.match(text, position)
         if not user:
             continue
-        value = _CURL_VALUE[user['quote']].match(text, user.end())
+        begin = user.end()
+        quote = user['quote']
+        if not quote and text[begin:begin + 1] in _NAME_QUOTES:
+            quote = text[begin]
+            begin += 1
+        value = _CURL_VALUE[quote].match(text, begin)
         position = value.end()
         if value[0] and not _SAFE_VALUE.fullmatch(value[0]):
             yield value.span()
+
+
+def _entropy_score(value):
+    # A slash may identify a relative path, so ambiguous values stay visible.
+    # Drive paths and namespaced IDs fail the alphabet check.
+    if (len(value) < ENTROPY_MIN_LENGTH or '/' in value or not _ENTROPY_ALPHABET.fullmatch(value)
+            or _ENTROPY_PROTECTED.fullmatch(value)
+            or sum(bool(pattern.search(value)) for pattern in _ENTROPY_CLASSES) < 2):
+        return None
+    log_length = log2(len(value))
+    repeated = sum(count * log2(count) for count in Counter(value).values())
+    return 1 - repeated / (len(value) * log_length)
+
+
+def _entropy_candidates(text):
+    # Consume the entire candidate even on rejection. Searching again inside a
+    # run like key=key=key=... would repeatedly scan the same suffix.
+    for match in _ENTROPY_ASSIGNMENT.finditer(text):
+        if match['quote'] and text[match.end():match.end() + 1] != match['quote']:
+            continue
+        score = _entropy_score(match['value'])
+        if score is not None:
+            yield *match.span('value'), score
+
+
+def _entropy_spans(text):
+    for start, end, score in _entropy_candidates(text):
+        if score >= ENTROPY_FRACTION:
+            yield start, end
+
+
+def _entropy_member(key, value):
+    if len(key) == 3 and key.lower() == 'key' and isinstance(value, str):
+        score = _entropy_score(value)
+        return score is not None and score >= ENTROPY_FRACTION
+    return False
 
 
 def _pem_spans(text):
@@ -325,7 +377,8 @@ def _json_clean(value, nesting, budget, budget_only):
             output={}
             for key,child in item.items():
                 _sanitize_text(key, nesting, budget, budget_only=True)
-                if secret_name(key) and child is not None and child!='' and not (isinstance(child,str) and _SAFE_VALUE.fullmatch(child)):
+                if ((secret_name(key) and child is not None and child!='' and not (isinstance(child,str) and _SAFE_VALUE.fullmatch(child)))
+                        or (not budget_only and _entropy_member(key, child))):
                     output[key]=REDACTED; changed=True
                 else: output[key]=visit(child,depth+1)
             return output
@@ -374,8 +427,9 @@ def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False):
     text = updated
     if _PEM_BEGIN.search(text):
         raise MemoryError('invalid_private_key_block','Private key blocks must be complete before redaction',422)
-    updated,assigned=_assignments(text)
-    return updated,changed or assigned
+    assigned_text, assigned = _assignments(text)
+    updated = _redact_spans(assigned_text, _entropy_spans(assigned_text))
+    return updated, changed or assigned or updated != assigned_text
 
 
 def sanitize_payload(payload):
@@ -452,7 +506,8 @@ def has_sensitive(value):
             for key,item in current.items():
                 name = str(key)
                 _sanitize_text(name, budget_only=True)
-                if secret_name(name) and item is not None and item!='' and not (isinstance(item,str) and _SAFE_VALUE.fullmatch(item)):
+                if ((secret_name(name) and item is not None and item!='' and not (isinstance(item,str) and _SAFE_VALUE.fullmatch(item)))
+                        or _entropy_member(name, item)):
                     sensitive = True
                 else:
                     pending.append((item,depth+1))

@@ -1,9 +1,10 @@
-"""Measure conservative redaction candidates without changing the product rules."""
+"""Measure the shipped redaction rules with public text and synthetic fixtures."""
 import argparse
 from collections import Counter
 import json
 import math
 from pathlib import Path
+import random
 import re
 import statistics
 import subprocess
@@ -12,12 +13,14 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[3]
+if not __package__:
+    sys.path.insert(0, str(ROOT / 'server'))
+
+from memory_platform import privacy
+
 DATASET = Path(__file__).with_name('retrieval_eval') / 'dataset-v1.jsonl'
-THRESHOLDS = (3.8, 4.0, 4.2, 4.4, 4.6, 4.7)
-MINIMUM_LENGTHS = (16, 24, 28, 32)
-CONTEXT = re.compile(r'''(?<![\w.-])(?P<name>[A-Za-z][A-Za-z0-9_]{0,63})["']?[ \t]{0,16}[:=][ \t]{0,16}["']?(?P<value>[^ \t\r\n"'\x60,;<>]+)''')
-SECRET_CONTEXT = re.compile(r'(?:^|_)(?:password|passwd|passphrase|secret|token|key|credential)$', re.I)
-OPAQUE = re.compile(r'[A-Za-z0-9_-]+={0,2}')
+SECRET_FIXTURE = ROOT / 'docs/contracts/redaction-cases.json'
+FRACTIONS = (0.80, 0.82, 0.84, 0.86, 0.88, 0.90)
 PROTECTED = {
     'sha256': re.compile(r'\b[0-9a-f]{64}\b', re.I),
     'uuid': re.compile(r'\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', re.I),
@@ -31,23 +34,6 @@ REQUIRED = {
     'path': 'server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl',
 }
 POSITIVE = 'rG7k9Mo4Wq2Xh6Ts8Zb3Jf5Ln1Pv'
-DEFAULT_THRESHOLD = 4.7
-DEFAULT_LENGTH = 24
-
-
-def entropy(value):
-    length = len(value)
-    return math.log2(length) - sum(count * math.log2(count) for count in Counter(value).values()) / length
-
-
-def candidates(line):
-    for match in CONTEXT.finditer(line):
-        if not SECRET_CONTEXT.search(match['name']):
-            continue
-        value = match['value']
-        if not OPAQUE.fullmatch(value) or any(pattern.fullmatch(value) for pattern in PROTECTED.values()):
-            continue
-        yield match['name'], match.start('value'), value, entropy(value)
 
 
 def text_files(corpus):
@@ -58,11 +44,30 @@ def text_files(corpus):
     return sorted(path for path in corpus.rglob('*') if path.is_file() and not path.is_symlink())
 
 
+def recall_samples():
+    rng = random.Random(20261210)
+    alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+    by_length = {}
+    shipped = {}
+    for length in range(24, 65):
+        scores = []
+        redacted = 0
+        for _ in range(512):
+            token = ''.join(rng.choices(alphabet, k=length))
+            score = privacy._entropy_score(token)
+            scores.append(score if score is not None else -1)
+            redacted += privacy._sanitize_text(f'key="{token}"')[1]
+        by_length[length] = scores
+        shipped[length] = redacted
+    return by_length, shipped
+
+
 def measure_entropy(corpus, dataset):
     context_samples = []
     protected = Counter({kind: 0 for kind in PROTECTED})
     file_count = line_count = corpus_bytes = 0
-    for filename in [*text_files(corpus), dataset]:
+    public_files = [filename for filename in text_files(corpus) if filename != SECRET_FIXTURE]
+    for filename in [*public_files, dataset]:
         raw = filename.read_bytes()
         if b'\0' in raw:
             continue
@@ -76,24 +81,33 @@ def measure_entropy(corpus, dataset):
         for line_number, line in enumerate(content.splitlines(), 1):
             line_count += 1
             protected.update({kind: sum(1 for _ in pattern.finditer(line)) for kind, pattern in PROTECTED.items()})
-            for _, offset, token, score in candidates(line):
+            for start, end, score in privacy._entropy_candidates(line):
                 # Include source coordinates, never the candidate text.
-                context_samples.append((display, line_number, offset, len(token), score))
-    checks = {kind: not list(candidates('api_token="' + value + '"')) for kind, value in REQUIRED.items()}
-    checks['bare_high_entropy'] = not list(candidates(POSITIVE))
-    checks['named_high_entropy'] = any(score >= max(THRESHOLDS) for _, _, _, score in candidates('api_token=' + POSITIVE))
+                context_samples.append((display, line_number, start, end - start, score))
+    checks = {kind: not privacy._sanitize_text(f'key="{value}"')[1] for kind, value in REQUIRED.items()}
+    checks['bare_high_entropy'] = not privacy._sanitize_text(POSITIVE)[1]
+    checks['named_high_entropy'] = privacy._sanitize_text('key=' + POSITIVE)[1]
     if not all(checks.values()) or not all(protected.values()):
         raise RuntimeError('The corpus and the controls must exercise the entropy detector and every exemption')
+    samples, shipped = recall_samples()
+    token_count = sum(map(len, samples.values()))
     rows = []
-    for threshold in THRESHOLDS:
-        for length in MINIMUM_LENGTHS:
-            affected = [{'file': source, 'line': line, 'column': offset + 1, 'length': size,
-                         'entropy': round(score, 4), 'fragment': '[REDACTED]'}
-                        for source, line, offset, size, score in context_samples if size >= length and score >= threshold]
-            rows.append({'threshold': threshold, 'minimum_length': length, 'redacted': len(affected),
-                         'redactions_per_thousand_lines': round(1000 * len(affected) / line_count, 6), 'affected': affected})
+    for fraction in sorted({*FRACTIONS, privacy.ENTROPY_FRACTION}):
+        affected = [{'file': source, 'line': line, 'column': offset + 1, 'length': size,
+                     'normalized_entropy': round(score, 6), 'fragment': '[REDACTED]'}
+                    for source, line, offset, size, score in context_samples if score >= fraction]
+        detected = {length: sum(score >= fraction for score in scores) for length, scores in samples.items()}
+        if fraction == privacy.ENTROPY_FRACTION and detected != shipped:
+            raise RuntimeError('The predicted recall differs from the shipped text scanner')
+        recall = {length: count / len(samples[length]) for length, count in detected.items()}
+        rows.append({'fraction': fraction, 'minimum_length': privacy.ENTROPY_MIN_LENGTH,
+                     'redacted': len(affected), 'affected': affected, 'detected_tokens': sum(detected.values()),
+                     'recall': sum(detected.values()) / token_count, 'worst_length_recall': min(recall.values()),
+                     'recall_by_length': recall})
     return {'mode': 'entropy', 'corpus': {'files': file_count, 'lines': line_count, 'bytes': corpus_bytes},
-            'protected_occurrences': dict(protected), 'controls': checks, 'rows': rows}
+            'protected_occurrences': dict(protected), 'controls': checks,
+            'excluded_secret_fixture': SECRET_FIXTURE.relative_to(ROOT).as_posix(),
+            'shipped_fraction': privacy.ENTROPY_FRACTION, 'synthetic_tokens': token_count, 'rows': rows}
 
 
 COST_SIZES = (16384, 32768, 65536, 262144)
@@ -227,6 +241,9 @@ PHASE_8_PATTERN_STRESS = {
     'basic_header': filled('Authorization: Basic ', 'F', '%%%'),
     'embedded_json_scalar': filled('prefix {"token":', '7', ',"x":1}'),
     'trailing_escaped_assignment': filled('token=', 'F', '\\"'),
+    'entropy_long_candidate': filled('key=', 'aB2_'),
+    'entropy_dense_candidates': 'key=' + POSITIVE + '\n',
+    'entropy_repeated_context': filled('', 'key='),
 }
 
 SECRET_NAMES = ('password passwd pwd passphrase secret token credential credentials apiKey api_key '
@@ -243,24 +260,8 @@ def cost_input(sample, size):
 
 
 def cost_cases():
-    # Direct execution and "python -m" exercise the same implementation.
-    if not __package__:
-        sys.path.insert(0, str(ROOT / 'server'))
-    from memory_platform import privacy
-
-    opaque = POSITIVE
-    candidates_to_time = {
-        'assignment_names': (re.compile(r'(?<![\w.-])[A-Za-z][A-Za-z0-9_]{0,63}[ \t]{0,16}[:=][ \t]{0,16}["\x27]?[A-Za-z0-9_-]+'),
-                             f'FIXTURE_KEY={opaque}\nFIXTURE_PASS={opaque}\n'),
-        'provider_prefixes': (re.compile(r'\b(?:sk_live_|sk_test_|rk_live_|glpat-|hf_|npm_|mp_)[A-Za-z0-9_-]{16,}'),
-                              ' '.join(prefix + opaque for prefix in ('sk_live_', 'sk_test_', 'rk_live_', 'glpat-', 'hf_', 'npm_', 'mp_')) + ' '),
-        'curl_user': (re.compile(r'\bcurl(?=[ \t])[^\r\n]{0,256}?[ \t](?:-u|--user)(?:[ \t]{1,16}|=)["\x27]?[^\s"\'<>]+'),
-                      'curl --silent --user fixture:synthetic https://service.invalid\n'),
-        'basic_auth': (re.compile(r'\bAuthorization[ \t]{0,16}:[ \t]{0,16}Basic[ \t]{1,16}[A-Za-z0-9+/]+={0,2}', re.I),
-                       'Authorization: Basic Zml4dHVyZTpzeW50aGV0aWM=\n'),
-    }
     cases = {('current', name): (privacy._sanitize_text, sample)
-             for name, sample in CURRENT_COST_SAMPLES.items()}
+             for name, sample in {**CURRENT_COST_SAMPLES, **PHASE_8_PATTERN_STRESS}.items()}
     def text_rule(expected_code):
         if expected_code is None:
             return privacy._sanitize_text
@@ -297,16 +298,6 @@ def cost_cases():
         lambda text: privacy.has_sensitive(json.loads(text)),
         json_array('{"nested":[{"apiKey":"REDACTED","label":"' + 'ordinary content ' * 6 + '"}]}'),
     )
-    for name, (pattern, sample) in candidates_to_time.items():
-        assert pattern.search(sample), name
-        cases['candidate', name] = (lambda text, regex=pattern: sum(1 for _ in regex.finditer(text)), sample)
-
-    def detect(text):
-        return sum(len(value) >= DEFAULT_LENGTH and score >= DEFAULT_THRESHOLD
-                   for _, _, value, score in candidates(text))
-
-    assert detect('API_TOKEN=' + opaque) == 1
-    cases['candidate', 'entropy'] = (detect, f'path=/srv/fixture/reference API_TOKEN={opaque}\n')
     return cases
 
 
