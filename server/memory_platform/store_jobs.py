@@ -182,8 +182,9 @@ class JobsMixin:
             if not row:
                 return False
             if row['destination']=='extract':
-                receipt = _prepare_extract(receipt)
-                derived_id=self._materialize_extract(c,row,receipt)
+                scanned, scanned_keys = set(), {}
+                receipt = _prepare_extract(receipt, scanned=scanned, scanned_keys=scanned_keys)
+                derived_id = self._materialize_extract(c, row, receipt, scanned=scanned, scanned_keys=scanned_keys)
                 if not derived_id:
                     c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded',lease_until=NULL WHERE id=%s",(job_id,))
                     return False

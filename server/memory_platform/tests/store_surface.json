@@ -71,7 +71,7 @@
     "_materialize_extract": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, c, row, receipt)"
+      "signature": "(self, c, row, receipt, *, scanned=None, scanned_keys=None)"
     },
     "_native_fact": {
       "contextmanager": false,

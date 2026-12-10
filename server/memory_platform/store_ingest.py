@@ -10,8 +10,11 @@ from .privacy import has_sensitive, sanitize_payload
 from .store_common import as_dict, canonical, digest, new_id, clean
 
 
-def _prepare_extract(receipt):
-    scanned, scanned_keys = set(), {}
+def _prepare_extract(receipt, *, scanned=None, scanned_keys=None):
+    if scanned is None:
+        scanned = set()
+    if scanned_keys is None:
+        scanned_keys = {}
     payload, _ = sanitize_payload(dict(receipt.get('payload', {})), scanned=scanned, scanned_keys=scanned_keys)
     payload['validation_status'] = 'unverified'
     payload.pop('validated_by', None)
@@ -71,8 +74,8 @@ class IngestMixin:
             if len(dates)==2 and dates[1]<dates[0]:
                 raise MemoryError('invalid_validity','Fact validity interval is reversed',422)
 
-    def _materialize_extract(self,c,row,receipt):
-        payload = dict(receipt['payload'])
+    def _materialize_extract(self,c,row,receipt, *, scanned=None, scanned_keys=None):
+        payload = _prepare_extract(receipt, scanned=scanned, scanned_keys=scanned_keys)['payload']
         parent=c.execute('SELECT * FROM memory.memory_items WHERE project_id=%s AND id=%s FOR SHARE',(row['project_id'],row['item_id'])).fetchone()
         if not parent or parent['deleted'] or parent['superseded_by']:
             return None
@@ -134,16 +137,16 @@ class IngestMixin:
         event['occurred_at'] = occurred.astimezone(timezone.utc).isoformat()
         self.require_permission(actor, event['project_id'], 'write')
         payload = event['payload'] = dict(event['payload'])
-        scanned = set()
+        scanned, scanned_keys = set(), {}
         try:
-            payload,redacted=sanitize_payload(payload, scanned=scanned)
+            payload,redacted=sanitize_payload(payload, scanned=scanned, scanned_keys=scanned_keys)
         except MemoryError as exc:
             if payload.get('validation_status')=='validated' and exc.code in {'invalid_private_block','invalid_private_key_block'}:
                 raise MemoryError('sensitive_source_requires_review','Validated sources require privacy review before capture',422) from None
             raise
         if redacted and payload.get('validation_status')=='validated':
             raise MemoryError('sensitive_source_requires_review','Validated sources require privacy review before capture',422)
-        if has_sensitive(payload, scanned=scanned):
+        if has_sensitive(payload, scanned=scanned, scanned_keys=scanned_keys):
             raise MemoryError('sensitive_source_requires_review','Sensitive capture metadata requires privacy review',422)
         event['payload']=payload
         if has_sensitive({'session_id':event.get('session_id'),'agent_id':event.get('agent_id')}):

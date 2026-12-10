@@ -737,6 +737,7 @@ def _jwt_spans(text):
             yield prefix.start(), position
 
 
+_MIN_TOKEN_LENGTH = 20  # AKIA plus 16 characters is the shortest supported token.
 _TOKEN_PATTERNS = ((_OPENAI, _SK_WORD), (_AWS, _AWS_WORD), (_BEARER, _WORD), (_PROVIDER, _UNICODE_WORD))
 
 
@@ -748,8 +749,7 @@ def _redact_tokens(text):
 
 
 def _key_has_token(name):
-    # The shortest supported token is AKIA followed by 16 characters.
-    return len(name) >= 20 and (
+    return len(name) >= _MIN_TOKEN_LENGTH and (
         next(_prefix_spans(name), None) is not None
         or any(next(_pattern_spans(name, pattern, word), None) is not None for pattern, word in _TOKEN_PATTERNS)
         or next(_jwt_spans(name), None) is not None
@@ -806,6 +806,15 @@ class _ScanBudget:
             raise MemoryError('invalid_capture_text', 'Serialized privacy input exceeds its scan budget', 422)
 
 
+def _sanitize_key(key, nesting=0, budget=None):
+    if _key_has_token(key):
+        # Token-bearing property names lose the entire name. Still check the
+        # decoded scan budget, including any serialized descendants of the key.
+        _sanitize_text(key, nesting, budget, budget_only=True)
+        return REDACTED, True
+    return _sanitize_text(key, nesting, budget, tokens_checked=True)
+
+
 def _json_index(key):
     # JSON.stringify emits array-index property names first, in numeric order.
     return (0 < len(key) <= 10 and key[0] in '0123456789' and key.isascii()
@@ -838,12 +847,13 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
             indexes = []
             suffix = 1
             for key, child in item.items():
-                _sanitize_text(key, nesting, budget, budget_only=True)
-                public_key = _redact_tokens(key) if redact_keys and not budget_only and len(key) >= 20 else key
-                if public_key != key:
+                if redact_keys and not budget_only:
+                    public_key, redacted = _sanitize_key(key, nesting, budget)
+                else:
+                    public_key, redacted = _sanitize_text(key, nesting, budget, budget_only=True)
+                if redacted:
                     changed = True
-                    public_key = REDACTED
-                    alternate = '[REDACTED]'
+                    alternate = public_key.replace(REDACTED, '[REDACTED]')
                     while public_key in item or public_key in output or alternate in item:
                         suffix += 1
                         public_key = f'{REDACTED}#{suffix}'
@@ -867,11 +877,12 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
 _JOINED_QUOTE = re.compile(r"""\[(?:REDACTADO|REDACTED|PRIVADO)\]["'`]+(?=[^ \t\r\n\f\v,;&|}\]])""")
 
 
-def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False, redact_keys=True):
-    return _scan_text(text, nesting, budget, budget_only, stabilize=True, redact_keys=redact_keys)
+def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False, redact_keys=True, tokens_checked=False):
+    return _scan_text(text, nesting, budget, budget_only, stabilize=True, redact_keys=redact_keys,
+                      tokens_checked=tokens_checked)
 
 
-def _scan_text(text, nesting, budget, budget_only, *, stabilize=False, redact_keys=False):
+def _scan_text(text, nesting, budget, budget_only, *, stabilize=False, redact_keys=False, tokens_checked=False):
     if nesting>8:
         raise MemoryError('invalid_capture_text','Serialized privacy input is too deeply nested',422)
     if nesting and budget is not None:
@@ -904,7 +915,9 @@ def _scan_text(text, nesting, budget, budget_only, *, stabilize=False, redact_ke
     updated = _redact_spans(text, _curl_password_spans(text))
     changed = changed or updated != text
     text = updated
-    updated = _redact_tokens(text)
+    # The key scanner already checked the original text. Earlier replacements
+    # can expose a token boundary, so scan again if they changed the text.
+    updated = _redact_tokens(text) if not tokens_checked or text != original else text
     changed = changed or updated != text
     text = updated
     updated = _redact_spans(text, _dsn_spans(text))
@@ -938,16 +951,23 @@ def _stabilize_text(text, nesting, redact_keys):
 
 
 def sanitize_payload(payload, *, scanned=None, scanned_keys=None):
-    """Optionally retain clear strings for a subsequent has_sensitive traversal."""
+    """Reuse and retain clear strings within the same request."""
     result=copy.deepcopy(payload)
     changed=False
+
+    def scan(value):
+        if scanned is not None and value in scanned:
+            return value, False
+        updated, redacted = _sanitize_text(value)
+        if scanned is not None and not redacted:
+            scanned.add(value)
+        return updated, redacted
+
     def sanitize(value):
         nonlocal changed
         if isinstance(value,str):
-            updated,redacted=_sanitize_text(value)
-            changed=changed or redacted
-            if scanned is not None and not redacted:
-                scanned.add(value)
+            updated, redacted = scan(value)
+            changed = changed or redacted
             return updated
         return value
     text_fields = ('title', 'content', 'problem', 'correction')
@@ -964,10 +984,8 @@ def sanitize_payload(payload, *, scanned=None, scanned_keys=None):
         if isinstance(fact,dict):
             for key in ('subject','predicate','object','evidence_quote'):
                 if isinstance(fact.get(key),str):
-                    cleaned,redacted=_sanitize_text(fact[key])
-                    drop=drop or redacted
-                    if scanned is not None and not redacted:
-                        scanned.add(fact[key])
+                    cleaned, redacted = scan(fact[key])
+                    drop = drop or redacted
                     fact[key]=cleaned
         if drop:
             changed=True
@@ -1029,13 +1047,12 @@ def has_sensitive(value, *, scanned=None, scanned_keys=None):
             for key,item in current.items():
                 name = str(key)
                 if scanned_keys is not None and name in scanned_keys:
-                    token_key = scanned_keys[name]
+                    sensitive_key = scanned_keys[name]
                 else:
-                    _sanitize_text(name, budget_only=True)
-                    token_key = _key_has_token(name)
+                    _, sensitive_key = _sanitize_key(name)
                     if scanned_keys is not None:
-                        scanned_keys[name] = token_key
-                sensitive |= token_key
+                        scanned_keys[name] = sensitive_key
+                sensitive |= sensitive_key
                 if (_secret_member(name, item)
                         or _entropy_member(name, item)):
                     sensitive = True

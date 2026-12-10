@@ -9,7 +9,7 @@ import json
 import math
 
 from .errors import Conflict, Forbidden, MemoryError, NotFound
-from .privacy import _entropy_member, _secret_member, has_sensitive
+from .privacy import REDACTED, _entropy_member, _secret_member, has_sensitive
 from .store import canonical, clean, digest, new_id
 from .store_common import fts_match, fts_rank
 
@@ -82,6 +82,7 @@ def revision(value):
 def fields(value):
     if not isinstance(value, dict) or not value or len(value) > 32:
         invalid('fields requires between 1 and 32 scalar entries')
+    sanitized = dict(value)
     for key, item in value.items():
         text(key, 'field name', 100)
         if not (item is None or isinstance(item, (str, int, float, bool))):
@@ -92,13 +93,15 @@ def fields(value):
                 invalid('field value requires privacy review')
         if isinstance(item, (int, float)) and (abs(item) > 1e100 or not math.isfinite(item)):
             invalid('Work numbers must be finite and bounded')
-    if len(canonical(value).encode('utf-8')) > 16_384:
+        if isinstance(item, (int, float)) and _secret_member(key, item):
+            sanitized[key] = REDACTED
+    if len(canonical(sanitized).encode('utf-8')) > 16_384:
         invalid('Work entry exceeds 16 KiB')
     if 'task' in value:
         text(value['task'], 'task', 300)
     if value.get('status') is not None and value['status'] not in {'todo', 'doing', 'done', 'dropped'}:
         invalid('Unknown work status')
-    return json.loads(canonical(value))
+    return json.loads(canonical(sanitized))
 
 
 def apply_fields(state, change):

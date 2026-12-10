@@ -1,6 +1,7 @@
 import json
 import time
 import unittest
+from statistics import median
 from unittest.mock import patch
 
 from memory_platform.errors import MemoryError
@@ -253,7 +254,8 @@ class PrivacyCostTests(unittest.TestCase):
                         break
                 self.assertLessEqual(elapsed, 10)
 
-    def _assert_scaling(self, name, sample, *, scan=_sanitize_text, sizes=(16384, 65536)):
+    def _assert_scaling(self, name, sample, *, scan=_sanitize_text, sizes=(16384, 65536),
+                        summarize=min, repetitions=3, limit=8):
 
         def elapsed(value, repeats):
             # Batch fast calls so Windows' CPU accounting ticks cannot round to zero.
@@ -275,16 +277,41 @@ class PrivacyCostTests(unittest.TestCase):
         small, large = (cost_input(sample, size) for size in sizes)
         self.assertEqual((len(small), len(large)), sizes)
         ratios = []
-        for _ in range(3):
+        for _ in range(repetitions):
             small_time = elapsed(small, 4)
             ratios.append(elapsed(large, 1) / small_time)
-        self.assertLessEqual(min(ratios), 8, ratios)
+        self.assertLessEqual(summarize(ratios), limit, ratios)
 
     def test_token_property_detection_scales_on_long_near_misses(self):
         def scan(key):
             self.assertFalse(privacy._key_has_token(key))
 
-        self._assert_scaling('property key', 'xeyJ', scan=scan, sizes=(4096, 16384))
+        self._assert_scaling('property key', 'xeyJ', scan=scan, sizes=(4096, 16384),
+                             summarize=median, repetitions=5, limit=7.5)
+
+    def test_json_key_suffix_search_scales_with_collisions(self):
+        class CountedProperties(dict):
+            probes = 0
+
+            def __contains__(self, key):
+                self.probes += 1
+                return super().__contains__(key)
+
+        def probes(count):
+            values = CountedProperties(('mp_' + str(index).zfill(43), index) for index in range(count))
+            values[privacy.REDACTED] = -1
+            clean, changed = privacy._json_clean(values, 1, privacy._ScanBudget(count * 50), False,
+                                                 redact_keys=True)
+            self.assertTrue(changed)
+            self.assertEqual(len(clean), len(values))
+            self.assertEqual(clean[f'{privacy.REDACTED}#{count + 1}'], count - 1)
+            return values.probes
+
+        small, large = probes(128), probes(512)
+        self.assertGreater(small, 0)
+        self.assertLessEqual(large, 5 * small)
+        self.assertLessEqual(large, 4 * 512)
+
 
     def test_log_property_redaction_scales_on_long_near_misses(self):
         def scan(key):

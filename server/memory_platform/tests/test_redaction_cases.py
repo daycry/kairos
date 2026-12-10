@@ -95,8 +95,8 @@ class RedactionCasesTests(unittest.TestCase):
     def test_work_fields_preserve_non_text_controls(self):
         from memory_platform.agent_store import fields
 
-        values = {'max_token': 4000, 'api_key': True, 'secret': 12.5}
-        self.assertEqual(fields(values), values)
+        values = {'max_token': 4000, 'api_key': True, 'secret': 12.5, 'first_pass': False, 'count': 2}
+        self.assertEqual(fields(values), dict(values, max_token=REDACTED, api_key=REDACTED, secret=REDACTED))
         token = 'mp_' + 'F' * 43
         escaped = json.dumps({token: 1}).replace('m', r'\u006d', 1)
         for item in ({'token': 'done'}, {'note': escaped}):
@@ -104,6 +104,41 @@ class RedactionCasesTests(unittest.TestCase):
                 with self.assertRaises(privacy.MemoryError) as caught:
                     fields(item)
                 self.assertEqual(caught.exception.code, 'invalid_agent_input')
+
+    def test_non_token_json_keys_are_sensitive_in_every_privacy_path(self):
+        from memory_platform.agent_store import fields
+
+        for key in ('password=synthetic-assignment', 'postgres://u:synthetic-dsn@fixture.invalid/db',
+                    'curl -u fixture:synthetic-curl', 'key=Ab3dE6gH9jK2mN5pQ8sT1vW4'):
+            with self.subTest(key=key):
+                text = json.dumps({key: 1, 'token': 'synthetic-member'})
+                self.assertTrue(has_sensitive({'structured': {key: 1}}))
+                self.assertNotIn(key, sanitize_payload({'content': text})[0]['content'])
+                self.assertNotIn(key, redact_log(text))
+                with self.assertRaises(privacy.MemoryError) as caught:
+                    fields({'note': json.dumps({key: 1})})
+                self.assertEqual((caught.exception.code, caught.exception.status), ('invalid_agent_input', 422))
+
+    def test_aws_key_length_boundary_in_json_text_and_structured(self):
+        for size in (19, 20, 21):
+            key = 'AKIA' + 'F' * (size - 4)
+            wire = json.dumps({key: 1, 'token': 'synthetic-member'})
+            with self.subTest(size=size):
+                self.assertEqual(has_sensitive({'structured': {key: 1}}), size == 20)
+                for output in (_sanitize_text(wire)[0], redact_log(wire)):
+                    self.assertEqual(key in json.loads(output), size != 20)
+
+    def test_explicit_token_prefixes_as_property_names_on_host(self):
+        for prefix, body, length in (
+            ('sk_' + 'live_', 'F', 24), ('sk_' + 'test_', 'F', 24),
+            ('rk_' + 'live_', 'F', 24), ('glpat' + '-', 'F', 20),
+            ('hf' + '_', 'F', 30), ('npm' + '_', 'F', 36), ('mp_', 'F', 43),
+        ):
+            with self.subTest(prefix=prefix):
+                key = prefix + body * length
+                self.assertTrue(privacy._key_has_token(key))
+                self.assertTrue(has_sensitive({'structured': {key: 1}}))
+                self.assertFalse(has_sensitive({'structured': {key[:-1]: 1}}))
 
     def test_log_assignment_in_message_and_dict_repr(self):
         message = 'public\npassword=example-value'
@@ -155,6 +190,21 @@ class RedactionCasesTests(unittest.TestCase):
         self.assertEqual(_sanitize_text(clean), (clean, False))
         self.assertFalse(has_sensitive(clean))
 
+    def test_ingest_scans_each_metadata_property_name_once(self):
+        from memory_platform.store import Store
+        from memory_platform.tests.test_store import event
+
+        store = Store('unused')
+        item = event('fixture', generate=False, payload={
+            'title': 'public title', 'content': 'public content', 'source': {'uri': 'fixture://public'},
+        })
+        with patch.object(store, 'require_permission'), \
+                patch.object(store, 'transaction', side_effect=RuntimeError('persistence reached')), \
+                patch.object(privacy, '_sanitize_key', wraps=privacy._sanitize_key) as scan:
+            with self.assertRaisesRegex(RuntimeError, 'persistence reached'):
+                store.ingest_event({}, item)
+        self.assertEqual(sum(call.args == ('uri',) for call in scan.call_args_list), 1)
+
     def test_complete_extract_scans_each_property_name_once(self):
         from unittest.mock import Mock
         from memory_platform.store import Store
@@ -172,6 +222,42 @@ class RedactionCasesTests(unittest.TestCase):
                 self.assertFalse(store.complete_job('job', 1, receipt))
         self.assertEqual(sum(call.args == (name,) for call in scan.call_args_list), 1)
 
+    def test_complete_extract_reuses_the_positive_key_scan(self):
+        from unittest.mock import Mock
+        from memory_platform.store import Store
+
+        store = Store('unused')
+        name = 'password=synthetic-fixture'
+        receipt = {'payload': {'title': 'public title', 'content': 'public content',
+                               'structured': {name: 1}}}
+        row = {'destination': 'extract', 'project_id': 'p', 'item_id': 'i'}
+        with patch.object(store, 'transaction'), patch.object(store, '_current_job', return_value=row), \
+                patch.object(store, '_materialize_extract', return_value=None) as materialize, \
+                patch.object(privacy, '_sanitize_key', wraps=privacy._sanitize_key) as scan:
+            with self.assertRaises(privacy.MemoryError) as caught:
+                store.complete_job('job', 1, receipt)
+        self.assertEqual((caught.exception.code, caught.exception.status), ('sensitive_source_requires_review', 422))
+        self.assertEqual(sum(call.args == (name,) for call in scan.call_args_list), 1)
+        materialize.assert_not_called()
+
+    def test_materialize_extract_sanitizes_direct_input_before_persistence(self):
+        from datetime import datetime, timezone
+        from unittest.mock import Mock
+        from memory_platform.store import Store
+
+        store = Store('unused')
+        connection = Mock()
+        parent = {'deleted': False, 'superseded_by': None, 'payload': {'content': 'public'},
+                  'session_id': 's', 'agent_id': 'a', 'occurred_at': datetime.now(timezone.utc)}
+        connection.execute.return_value.fetchone.side_effect = [parent, None]
+        row = {'project_id': 'p', 'item_id': 'i', 'version': 1, 'canonical_hash': 'hash'}
+        receipt = {'payload': {'title': 'public title', 'content': 'password=synthetic-fixture'}}
+        with patch.object(store, '_jobs', return_value=[]):
+            store._materialize_extract(connection, row, receipt)
+        item = next(call.args[1] for call in connection.execute.call_args_list
+                    if call.args[0].startswith('INSERT INTO memory.memory_items'))
+        self.assertEqual(json.loads(item[4])['content'], 'password=' + REDACTED)
+
     def test_extract_only_rescans_changed_text(self):
         from unittest.mock import Mock
         from memory_platform.store_ingest import IngestMixin, _prepare_extract
@@ -182,8 +268,10 @@ class RedactionCasesTests(unittest.TestCase):
         connection.execute.return_value.fetchone.return_value = None
         with patch.object(privacy, '_sanitize_text', wraps=_sanitize_text) as scan:
             ingest = IngestMixin()
-            prepared = _prepare_extract(receipt)
-            ingest._materialize_extract(connection, {'project_id': 'p', 'item_id': 'i'}, prepared)
+            scanned, scanned_keys = set(), {}
+            prepared = _prepare_extract(receipt, scanned=scanned, scanned_keys=scanned_keys)
+            ingest._materialize_extract(connection, {'project_id': 'p', 'item_id': 'i'}, prepared,
+                                        scanned=scanned, scanned_keys=scanned_keys)
         calls = [call.args[0] for call in scan.call_args_list if not call.kwargs.get('budget_only')]
         for once in ('public title', 'public evidence', 'memory://fixture', 'password=example-value',
                      'password=' + REDACTED):
@@ -303,7 +391,7 @@ class RedactionCasesTests(unittest.TestCase):
         required = {'id', 'input', 'must_remove', 'must_keep'}
         for case in cases:
             self.assertIsInstance(case, dict)
-            self.assertIn(set(case), (required, required | {'expect'}))
+            self.assertIn(set(case), (required, required | {'expect'}, required | {'expect', 'expect_server'}))
             self.assertIsInstance(case['id'], str)
             self.assertTrue(case['id'] and case['id'] not in seen)
             seen.add(case['id'])
@@ -330,6 +418,6 @@ class RedactionCasesTests(unittest.TestCase):
                 if 'expect' in case:
                     # The contract spells replacement markers as the client does.
                     expected = case['expect'] if not changed else case['expect'].replace('[REDACTED]', REDACTED)
-                    self.assertEqual(output, expected)
+                    self.assertEqual(output, case.get('expect_server', expected))
                 self.assertEqual(_sanitize_text(output), (output, False))
         self.assertGreaterEqual(unchanged, 15)
