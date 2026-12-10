@@ -1731,7 +1731,7 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [ ] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: fix1 (2026-12-10). Límite: un token pegado a un carácter decodificado de `\uXXXX` puede quedar fuera de la regla de frontera. [Evidencia](execution-history.md#fix1-de-la-revisión-de-la-fase-9).
+**Notas**: fix1 (2026-12-10); intento 2 con 3 Important → fix2. Límite: un token pegado a un carácter decodificado de `\uXXXX` puede quedar fuera de la regla de frontera. [Evidencia](execution-history.md#fix1-de-la-revisión-de-la-fase-9).
 
 ---
 
@@ -3095,6 +3095,45 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
+
+## Revisión de dos lentes — intento 2: fase 9 (fix1, T-53) — 3 Important: secretos no-token como clave de texto JSON en el servidor, umbral de longitud de claves sin prueba y reutilización del escaneo de claves sin prueba
+
+Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `15cdb22..acccdcf` (28 ficheros; Codex gpt-6.2-sol), con `4417ef8..acccdcf` como contexto. Sin Critical. A y D: 0 Important.
+
+- **Supervivientes del intento 1:** los 13 controles que tocan a la lente B tienen prueba en el anfitrión que mata su mutante. La excepción es `kt-prefix-off`, que solo cubre una prueba con PostgreSQL.
+- **Fuzz entre lenguajes:** 0 divergencias en 50.000 entradas (`genkeys` y `genkeys2`, con claves marcador literales e índices límite).
+- **Idempotencia:** estable en 50.000 entradas. `has_sensitive(stored)` da 0 positivos.
+- **Frente a `a5490fa`:** 0 fugas reales nuevas. Toda diferencia queda atribuida.
+- **Fragilidad:** `npm test` (638/638) y `test_privacy_cost` pasan dos veces cada uno.
+- **Margen del servidor:** 4,98×.
+- **Sin terminar:** los 14 mutantes del cliente de la lente B se pararon sin resultado tras 2 h sin salida.
+- **Material:** `scratchpad\lensA53\`, `lensB_t53a2\`, `lensC_t53a2\` y `lensD_t53a2\`.
+
+| # | Grado | Gap | Tarea | Corrección | Evidencia |
+|---|---|---|---|---|---|
+| 1 | Important | Cuando otro miembro obliga a reserializar, el servidor deja en claro un secreto que no es token usado como nombre de propiedad dentro de texto JSON: asignaciones `password=…`, DSN con contraseña, credenciales de curl y claves de entropía. Afecta a `content` guardado, a `redact_log` y a las claves de `structured`, porque `has_sensitive` da False. El cliente pasa la clave por `scanText` y sí las redacta. En 3.000 entradas, el servidor deja el secreto visible en 2.130 y el cliente en 0. Es anterior al fix1. CWE-312/532 | T-49, T-50 | — | `privacy.py:842,892-893,1030-1037`; `client/lib/privacy.mjs:808-809`; `ga*.json`, `k1.py`/`.mjs` (B, C) |
+| 2 | Important | El umbral `len(key) >= 20` de la redacción de claves en texto JSON está duplicado y no tiene prueba. Sobrevive `jc-len21`, que deja visible una AKIA de 20 caracteres en `content` y en los logs (1.053 de 30.000 salidas cambian) | T-50 | — | `privacy.py:842`; `fzmut.py` (B, C) |
+| 3 | Important | La reutilización de `scanned_keys` en el worker no tiene prueba con un nombre sensible. Sobreviven `scanned_keys_stale` y `worker-cache-poison` | T-50 | — | `privacy.py:1031-1037`; `store_jobs.py` (B, C) |
+| 4 | Minor | La paridad del sufijo `#N` y del orden de índices solo se prueba en el cliente. Sobreviven `sfx-no-alternate`, `sfx-alt-same`, `idx-leading-zero`, `idx-bound` e `idx-sort-str` en el servidor. Faltan casos de contrato con la clave literal `[REDACTED]` junto a un token, con índices `7`/`65`/`08`/`4294967295`, con claves duplicadas o marcador y con JSON no estándar | T-50 | — | `privacy.py:809-812,849-861` (B, C) |
+| 5 | Minor | La desambiguación `#N` no tiene oráculo de coste lineal: sobreviven M4, CM4 y CM3, y el cliente no tiene oráculo de escalado por claves. Además, el oráculo M2 es frágil (ratio entre 9,3 y 10,7 frente a una cota de 8) | T-50 | — | `test_privacy_cost.py`; `client/tests/capture.test.mjs`; `cli_CM*.txt`, `hl_*.txt` (D) |
+| 6 | Minor | `FAMILY_TESTS` solo comprueba que la prueba exista, no que ejercite su ruta (`walk-family-wrongtest`). La familia de prefijos de `_key_has_token` solo tiene prueba con PostgreSQL (`kt-prefix-off`). El valor del resumen `h1:` y su reparto entre el login y el cambio de contraseña solo se prueban con PostgreSQL (9 mutantes `ld-*` y 5 `m14-*` sin verificar en el anfitrión) | T-49 | — | `test_redaction_routes.py:57-72,115-116`; `auth.py:56-58,120-132`; `schema.sql:289-302` (B) |
+| 7 | Minor | `fields()` acepta números con nombre de secreto, mientras que el cliente los redacta. `_materialize_extract` ya no sanea por sí mismo y depende de quien lo llama | T-49 | — | `privacy.py`; `store_jobs.py` (C) |
+| 8 | Minor | `h1:` es SHA-256 sin pimienta. Una contraseña escrita por error en el campo de usuario se puede romper por diccionario mientras dure la retención (30 días) | T-49 | — | `auth.py:56-58` (C) |
+| 9 | Minor | El límite declarado (token pegado a un carácter decodificado de `\uXXXX`) ahora alcanza más casos en `content` (256 de 20.000) porque el fix1 reserializa más a menudo | T-50 | — | `configuration.md:307`; `attr6.py` (B) |
+| 10 | Minor | La migración 14 no tiene nota de compatibilidad (retroceso, ventana de despliegue y copia previa). El texto del criterio de T-49 no coincide con lo hecho, y la atribución de commits es incompleta | T-49 | — | `docs/operations.md`; `tasks.md`; `git log` (A) |
+
+Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10). Todo va a un fix2 de Codex:
+
+- **Fila 1.** Una clave de texto JSON y una clave de `structured` pasan por las mismas reglas que el texto (`_sanitize_text` o escaneo equivalente), igual que en el cliente. Si la clave cambia, se desambigua con `#N` como ya se hace con las claves token. `has_sensitive` detecta esos secretos en las claves de `structured`, que se rechazan con 422. Habrá un caso de contrato y fuzz entre lenguajes con estas familias.
+- **Fila 2.** Un solo umbral, en una constante compartida, con prueba en el límite (19, 20 y 21 caracteres) para el texto JSON y para `structured`. Si la fila 1 lo vuelve innecesario, se retira y la prueba fija el comportamiento.
+- **Fila 3.** Prueba de reutilización con un nombre sensible y con un acierto de caché envenenado.
+- **Fila 4.** Casos de contrato compartidos para el sufijo y los índices, para que los dos lados los ejecuten.
+- **Fila 5.** Un oráculo de escalado lineal para `#N` en el servidor y otro de escalado por claves en el cliente. M2 pasa a medir con mediana de repeticiones y una cota con margen.
+- **Fila 6.** `FAMILY_TESTS` comprueba que la prueba ejercite su ruta. Pruebas en el anfitrión para la familia de prefijos y para el valor de `login_name_digest` y su uso común. Los mutantes `ld-*` y `m14-*` se verifican en un contenedor con PostgreSQL al verificar el fix2.
+- **Fila 7.** Los números con nombre de secreto en `fields()` se redactan igual que en el cliente. `_materialize_extract` vuelve a sanear como defensa en profundidad.
+- **Fila 8.** Se acepta y se declara como límite. La tabla solo es accesible con privilegios de base de datos, la retención es de 30 días y una pimienta añadiría una gestión de secretos que su beneficio no justifica.
+- **Fila 9.** Se amplía la declaración del límite en `configuration.md` a `content` reserializado.
+- **Fila 10.** Nota de compatibilidad de la migración 14 en `docs/operations.md` y texto del criterio corregido.
 
 ## Historial archivado
 
