@@ -4191,6 +4191,51 @@ MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (Pos
 
 Reloj desde la primera lectura horaria registrada hasta el cierre de pruebas y documentación, 48 min 06 s.
 
+## Fix1b de la revisión de la fase 8
+
+T-48, intento 1, filas 3 y 6. Decisión delegada del usuario en `/goal` el 2026-12-10. El commit `4cbf17c` fija `f = 0,84` en cliente y servidor. Se aplica `H ≥ f × log₂(min(n, 64))` con longitud mínima de 24 y dos clases de caracteres. Quedan fuera del detector el hex de cualquier longitud, el UUID y el ULID de exactamente 26 caracteres Crockford base32, sin distinguir mayúsculas.
+
+Los SHA en base64 y base64url y los KSUID puntúan como cualquier clave en `key`, `auth`, `sig`, `signature`, `hmac`, `pat` o `credential`. Si alcanzan el umbral, se redactan. Fuera de esos contextos se conservan. El contrato comprueba el mismo SHA-256 en base64 solo y tras `key=`.
+
+Al ejecutar el contrato a 0,84 apareció un falso positivo en la ruta relativa sin extensión del caso `entropy-posix-path`. La exclusión de rutas se amplió a dos directorios iniciales que empiezan en minúscula y tienen al menos tres caracteres de `[a-z0-9_-]`. Se mantuvieron `f` y el tratamiento de `+` y `/` del fix1. El caso del contrato deja en rojo la retirada de la nueva rama de rutas en ambos lenguajes.
+
+### Calibración
+
+`python -m memory_platform.tests.measure_redaction --mode entropy` midió 207 ficheros, 58.615 líneas y 4.833.058 B de los docs públicos versionados y del dataset de recuperación. El contrato con los positivos sintéticos se midió por separado. El medidor reconoce ahora correctamente los bytes NUL y los saltos de línea para ubicar cualquier positivo por archivo, línea y columna. La curva separa las redacciones del corpus y el comportamiento en contexto de los 44 casos difíciles del fix1.
+
+Las 24 exclusiones del conjunto difícil son cuatro ULID, cuatro ObjectId hexadecimales, cuatro hex de 24 caracteres, cuatro hex de 40 caracteres, cuatro UUID compactos hexadecimales y cuatro nombres de fichero. Los otros 20 puntúan en contexto. Cada grupo de SHA y el de KSUID tienen cuatro muestras.
+
+| f | Corpus | KSUID | SHA-1 b64 | SHA-1 b64url | SHA-256 b64 | SHA-256 b64url | Tokens b64url | Tokens b64 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0,50 | 0 | 4 | 4 | 4 | 4 | 4 | 40.440 | 39.182 |
+| 0,80 | 0 | 4 | 4 | 4 | 4 | 4 | 40.440 | 39.180 |
+| **0,84** | **0** | **4** | **4** | **4** | **4** | **4** | **39.970** | **38.760** |
+| 0,88 | 0 | 4 | 3 | 2 | 2 | 2 | 31.306 | 30.218 |
+| 0,92 | 0 | 3 | 1 | 1 | 0 | 0 | 11.010 | 10.613 |
+| 0,95 | 0 | 1 | 0 | 0 | 0 | 0 | 830 | 794 |
+| 0,969 | 0 | 0 | 0 | 0 | 0 | 0 | 95 | 95 |
+| 1,00 | 0 | 0 | 0 | 0 | 0 | 0 | 9 | 2 |
+
+Por cada codificación se generaron 512 muestras por longitud representable de 24 a 128 caracteres, 40.448 en total, con la semilla 20261210 y los rellenos legales. Con `f = 0,84`, la detección agregada fue del 98,82 % en base64url y del 95,83 % en base64 estándar. El mínimo por longitud fue a 63 caracteres, con 92,38 % y 90,04 %, respectivamente. El JSON del medidor detalla todas las longitudes.
+
+### Fronteras y mutación
+
+Los casos compartidos quedaron a 0,8340166 y 0,8477370 de puntuación normalizada. Python y Node prueban la comparación inclusiva a igualdad exacta. Pasaron 34 pruebas en el host, de privacidad unitaria, coste y contrato. La prueba contractual de longitud usa 192 caracteres para distinguir el tope de 64 con `f = 0,84`.
+
+Murieron 51 de 51 mutantes en copias temporales, 26 de Python y 25 de Node. Cubren `f` de 0,50, 0,80, 0,88, 0,95, 0,969 y 0,99, igualdad y comparación estricta, hex, UUID, ULID, mayúsculas del contexto y de las exclusiones, alfabeto, clases, lookbehind, cierre de comilla, ruta relativa y tope de 64.
+
+### Suites y comprobaciones
+
+- Las dos ejecuciones consecutivas de `npm test` pasaron con 441 pruebas, `fail 0` y `skipped 0`. Duraron 213,472 s y 209,350 s.
+- `python -m unittest discover -s scripts/tests` completó 252 pruebas en 197,789 s con `OK (skipped=1)`.
+- El build `kairos-test:i4p8-fix1b` ejecutó la suite completa una vez y en primer plano. El build terminó en 773,003 s con exit 0. La suite tardó 733,995 s y el mínimo sigue en 1957 en los cuatro sitios.
+- La repetición de `--mode entropy` con 207 ficheros y 58.650 líneas confirmó las tasas y las cero redacciones de entropía del corpus.
+- `ledger-lint` dio 0 incoherencias con un aviso por tamaño. `tasks.md` ocupa 259.039 B, 166 más que en `ee9e6d2`. `scope-check --base main` dio exit 0. Los fines de línea, los bloques archivados y los ficheros vetados se verificaron contra `ee9e6d2`.
+
+~~~text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1957}
+~~~
+
 ## Archivado 2026-12-10 — Revisión de dos lentes — intento 1: fase 7 (T-42) — 1 Critical y 10 Important: regla JWT cuadrática, pruebas de coste sin familias de estrés, carpetas sincronizadas y salida de red (bytes sin cambios)
 
 SHA-256 del bloque: `19feedbce943e19a5ed5b4f5ec49e6c05f4da397f31481ba32c4304e4257b824`.
