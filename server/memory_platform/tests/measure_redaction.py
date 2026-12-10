@@ -1,5 +1,7 @@
 """Measure the shipped redaction rules with public text and synthetic fixtures."""
 import argparse
+import base64
+from bisect import bisect_right
 from collections import Counter
 import json
 import math
@@ -20,7 +22,7 @@ from memory_platform import privacy
 
 DATASET = Path(__file__).with_name('retrieval_eval') / 'dataset-v1.jsonl'
 SECRET_FIXTURE = ROOT / 'docs/contracts/redaction-cases.json'
-FRACTIONS = (0.80, 0.82, 0.84, 0.86, 0.88, 0.90)
+FRACTIONS = (0.50, 0.80, 0.84, 0.88, 0.90, 0.95, 0.96, 0.968, 0.970, 0.98, 0.99, 1.0)
 PROTECTED = {
     'sha256': re.compile(r'\b[0-9a-f]{64}\b', re.I),
     'uuid': re.compile(r'\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', re.I),
@@ -44,22 +46,40 @@ def text_files(corpus):
     return sorted(path for path in corpus.rglob('*') if path.is_file() and not path.is_symlink())
 
 
+def benign_calibration():
+    # Keep the scored fixture set shared with the two redaction runners.
+    cases = json.loads(SECRET_FIXTURE.read_text(encoding='utf-8'))['cases']
+    return {case['id'].removeprefix('entropy-benign-'): case['input']
+            for case in cases if case['id'].startswith('entropy-benign-')}
+
+
 def recall_samples():
     rng = random.Random(20261210)
-    alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
-    by_length = {}
-    shipped = {}
-    for length in range(24, 65):
-        scores = []
-        redacted = 0
-        for _ in range(512):
-            token = ''.join(rng.choices(alphabet, k=length))
-            score = privacy._entropy_score(token)
-            scores.append(score if score is not None else -1)
-            redacted += privacy._sanitize_text(f'key="{token}"')[1]
-        by_length[length] = scores
-        shipped[length] = redacted
-    return by_length, shipped
+    samples = {}
+    for kind, encode in (('base64url', base64.urlsafe_b64encode), ('base64', base64.b64encode)):
+        by_length = {}
+        for length in range(24, 129):
+            block, remainder = divmod(length, 4)
+            if remainder == 1:  # no encoded byte sequence has this unpadded length
+                continue
+            scores = []
+            shipped = 0
+            for index in range(512):
+                if remainder:
+                    token = encode(rng.randbytes(3 * block + remainder - 1)).decode('ascii').rstrip('=')
+                else:
+                    # Cover no padding, and both legal padding widths.
+                    token = encode(rng.randbytes(3 * block - index % 3)).decode('ascii')
+                assert len(token) == length
+                score = privacy._entropy_score(token)
+                scores.append(score if score is not None else -1)
+                # Measure the entropy rule independently of the provider patterns.
+                shipped += any(privacy._entropy_spans(f'key="{token}"'))
+            if shipped != sum(score >= privacy.ENTROPY_FRACTION for score in scores):
+                raise RuntimeError(f'Predicted recall differs from text scanner for {kind}, length {length}')
+            by_length[length] = scores
+        samples[kind] = by_length
+    return samples
 
 
 def measure_entropy(corpus, dataset):
@@ -69,7 +89,7 @@ def measure_entropy(corpus, dataset):
     public_files = [filename for filename in text_files(corpus) if filename != SECRET_FIXTURE]
     for filename in [*public_files, dataset]:
         raw = filename.read_bytes()
-        if b'\0' in raw:
+        if b'\\0' in raw:
             continue
         try:
             content = raw.decode('utf-8-sig')
@@ -77,37 +97,47 @@ def measure_entropy(corpus, dataset):
             continue
         file_count += 1
         corpus_bytes += len(raw)
+        line_count += len(content.splitlines())
         display = filename.relative_to(ROOT).as_posix() if filename.is_relative_to(ROOT) else filename.name
-        for line_number, line in enumerate(content.splitlines(), 1):
-            line_count += 1
-            protected.update({kind: sum(1 for _ in pattern.finditer(line)) for kind, pattern in PROTECTED.items()})
-            for start, end, score in privacy._entropy_candidates(line):
-                # Include source coordinates, never the candidate text.
-                context_samples.append((display, line_number, start, end - start, score))
-    checks = {kind: not privacy._sanitize_text(f'key="{value}"')[1] for kind, value in REQUIRED.items()}
-    checks['bare_high_entropy'] = not privacy._sanitize_text(POSITIVE)[1]
-    checks['named_high_entropy'] = privacy._sanitize_text('key=' + POSITIVE)[1]
-    if not all(checks.values()) or not all(protected.values()):
+        protected.update({kind: sum(1 for _ in pattern.finditer(content)) for kind, pattern in PROTECTED.items()})
+        starts = [0, *(match.end() for match in re.finditer(r'\\n', content))]
+        for start, end, score in privacy._entropy_candidates(content):
+            # Include source coordinates, never the candidate text.
+            line = bisect_right(starts, start)
+            context_samples.append((display, line, start - starts[line - 1], end - start, score))
+    controls = {kind: not privacy._sanitize_text(f'key="{value}"')[1] for kind, value in REQUIRED.items()}
+    controls['bare_high_entropy'] = not privacy._sanitize_text(POSITIVE)[1]
+    controls['named_high_entropy'] = privacy._sanitize_text('key=' + POSITIVE)[1]
+    if not all(controls.values()) or not all(protected.values()):
         raise RuntimeError('The corpus and the controls must exercise the entropy detector and every exemption')
-    samples, shipped = recall_samples()
-    token_count = sum(map(len, samples.values()))
+    benign = {name: score for name, fixture in benign_calibration().items()
+              for _, _, score in privacy._entropy_candidates(fixture)}
+    if not benign:
+        raise RuntimeError('No difficult negatives reached the scoring stage')
+    max_benign = max(max(benign.values()), max((row[-1] for row in context_samples), default=0))
+    # Inclusive threshold: the first thousandth strictly above every benign score.
+    calibrated = (math.floor(max_benign * 1000) + 1) / 1000
+    samples = recall_samples()
     rows = []
-    for fraction in sorted({*FRACTIONS, privacy.ENTROPY_FRACTION}):
+    for fraction in sorted({*FRACTIONS, calibrated - 0.001, calibrated, privacy.ENTROPY_FRACTION}):
+        fraction = round(fraction, 3)
         affected = [{'file': source, 'line': line, 'column': offset + 1, 'length': size,
                      'normalized_entropy': round(score, 6), 'fragment': '[REDACTED]'}
                     for source, line, offset, size, score in context_samples if score >= fraction]
-        detected = {length: sum(score >= fraction for score in scores) for length, scores in samples.items()}
-        if fraction == privacy.ENTROPY_FRACTION and detected != shipped:
-            raise RuntimeError('The predicted recall differs from the shipped text scanner')
-        recall = {length: count / len(samples[length]) for length, count in detected.items()}
-        rows.append({'fraction': fraction, 'minimum_length': privacy.ENTROPY_MIN_LENGTH,
-                     'redacted': len(affected), 'affected': affected, 'detected_tokens': sum(detected.values()),
-                     'recall': sum(detected.values()) / token_count, 'worst_length_recall': min(recall.values()),
-                     'recall_by_length': recall})
+        recall = {}
+        for kind, by_length in samples.items():
+            detected = {length: sum(score >= fraction for score in scores) for length, scores in by_length.items()}
+            rates = {length: count / len(by_length[length]) for length, count in detected.items()}
+            total = sum(map(len, by_length.values()))
+            recall[kind] = {'detected': sum(detected.values()), 'total': total, 'recall': sum(detected.values()) / total,
+                            'minimum_length_recall': min(rates.values()), 'recall_by_length': rates}
+        rows.append({'fraction': fraction, 'redacted': len(affected), 'affected': affected,
+                     'benign_redacted': sum(score >= fraction for score in benign.values()), 'recall': recall})
     return {'mode': 'entropy', 'corpus': {'files': file_count, 'lines': line_count, 'bytes': corpus_bytes},
-            'protected_occurrences': dict(protected), 'controls': checks,
+            'protected_occurrences': dict(protected), 'controls': controls, 'benign_count': len(benign_calibration()),
+            'max_benign_score': max_benign, 'calibrated_fraction': calibrated,
             'excluded_secret_fixture': SECRET_FIXTURE.relative_to(ROOT).as_posix(),
-            'shipped_fraction': privacy.ENTROPY_FRACTION, 'synthetic_tokens': token_count, 'rows': rows}
+            'shipped_fraction': privacy.ENTROPY_FRACTION, 'rows': rows}
 
 
 COST_SIZES = (16384, 32768, 65536, 262144)

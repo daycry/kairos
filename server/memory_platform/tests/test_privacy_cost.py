@@ -6,7 +6,7 @@ import unittest
 from memory_platform.errors import MemoryError
 from memory_platform.privacy import _assignments, _sanitize_text, has_sensitive, sanitize_payload
 from memory_platform.tests.measure_redaction import (
-    CURRENT_COST_SAMPLES, PHASE_8_PATTERN_STRESS, POSITIVE, TEXT_ERRORS, TEXT_STRESS, cost_input,
+    CURRENT_COST_SAMPLES, PHASE_8_PATTERN_STRESS, TEXT_ERRORS, TEXT_STRESS, cost_input,
 )
 
 
@@ -116,7 +116,7 @@ class PrivacyCostTests(unittest.TestCase):
                 break
         self.assertLessEqual(elapsed, 10)
 
-    def test_entropy_at_the_request_size_limit(self):
+    def test_negative_redaction_families_at_the_request_size_limit(self):
         def encoded(value):
             return json.dumps(value, separators=(',', ':'))
 
@@ -125,33 +125,38 @@ class PrivacyCostTests(unittest.TestCase):
                 value = encoded(value)
             return value
 
-        sample = PHASE_8_PATTERN_STRESS['entropy_repeated_context']
-        marker = f'key={POSITIVE}\n'
-        content = nested(marker + cost_input(sample, 100000 - len(nested(marker))))
-        evidence = nested(cost_input(sample, 4000 - len(nested(''))))
-        payload = {'title': 'Fixture', 'content': content, 'evidence': [evidence] * 20, 'problem': '',
-                   'facts': [{'subject': 'fixture', 'predicate': 'records', 'object': 'fixture',
-                              'evidence_quote': evidence} for _ in range(19)]}
-        event = {'event_id': '6b2a1c87-5da9-4e15-ab18-e3d704987cc5',
-                 'item_id': '6b2a1c87-5da9-4e15-ab18-e3d704987cc6', 'event_type': 'note',
-                 'project_id': 'fixture', 'session_id': 'fixture', 'agent_id': 'fixture', 'version': 1,
-                 'occurred_at': '2026-12-10T00:00:00Z', 'payload': payload}
-        padding = 262144 - len(encoded(event).encode())
-        self.assertTrue(0 <= padding <= 10000)
-        payload['problem'] = ' ' * padding
-        self.assertEqual(len(encoded(event).encode()), 262144)
-        self.assertEqual(len(content), 100000)
-        for _ in range(3):
-            start = time.perf_counter()
-            clean, changed = sanitize_payload(payload)
-            sensitive = has_sensitive(clean)
-            elapsed = time.perf_counter() - start
-            self.assertTrue(changed)
-            self.assertNotIn(POSITIVE, clean['content'])
-            self.assertFalse(sensitive)
-            if elapsed <= 10:
-                break
-        self.assertLessEqual(elapsed, 10)
+        samples = {
+            'short_names': 'abc=',
+            'entropy_repeated_context': PHASE_8_PATTERN_STRESS['entropy_repeated_context'],
+            'dsn_pairs': TEXT_STRESS['dsn_pairs'],
+        }
+        for name, sample in samples.items():
+            with self.subTest(family=name):
+                content = nested(cost_input(sample, 100000 - len(nested(''))))
+                evidence = nested(cost_input(sample, 4000 - len(nested(''))))
+                payload = {'title': 'Fixture', 'content': content, 'evidence': [evidence] * 20, 'problem': '',
+                           'facts': [{'subject': 'fixture', 'predicate': 'records', 'object': 'fixture',
+                                      'evidence_quote': evidence} for _ in range(19)]}
+                event = {'event_id': '6b2a1c87-5da9-4e15-ab18-e3d704987cc5',
+                         'item_id': '6b2a1c87-5da9-4e15-ab18-e3d704987cc6', 'event_type': 'note',
+                         'project_id': 'fixture', 'session_id': 'fixture', 'agent_id': 'fixture', 'version': 1,
+                         'occurred_at': '2026-12-10T00:00:00Z', 'payload': payload}
+                padding = 262144 - len(encoded(event).encode())
+                self.assertTrue(0 <= padding <= 10000)
+                payload['problem'] = ' ' * padding
+                self.assertEqual(len(encoded(event).encode()), 262144)
+                self.assertEqual(len(content), 100000)
+                for _ in range(3):
+                    start = time.perf_counter()
+                    clean, changed = sanitize_payload(payload)
+                    sensitive = has_sensitive(clean)
+                    elapsed = time.perf_counter() - start
+                    self.assertFalse(changed, 'every nesting level must run without an early positive')
+                    self.assertEqual(clean, payload)
+                    self.assertFalse(sensitive)
+                    if elapsed <= 10:
+                        break
+                self.assertLessEqual(elapsed, 10)
 
     def _assert_scaling(self, name, sample):
         # Windows accounts CPU in coarse ticks.

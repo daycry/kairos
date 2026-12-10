@@ -127,6 +127,10 @@ def _assignment_names(text):
         end = separator.start() + 1
         if end and text[end - 1] in _NAME_QUOTES:
             end = _backslash_start(text, end - 1)
+        # Even an escaped secret name needs three raw characters. Its last
+        # three cannot contain a backslash because a Unicode escape ends in hex.
+        if end < 3 or text[end - 2] not in _NAME_CHARS or text[end - 3] not in _NAME_CHARS:
+            continue
 
         start = end
         name_start = None

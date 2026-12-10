@@ -19,7 +19,7 @@ class RedactionCasesTests(unittest.TestCase):
         for fmt, args in (
             ('value=%r', (message,)),
             ('entry=%s', ({'note': message},)),
-            ('entry=%s', (json.dumps({'note': message}) + '\n' + json.dumps({'note': 'next'}),)),
+            ('%s', (json.dumps({'note': message}) + '\n' + json.dumps({'note': 'next'}),)),
         ):
             with self.subTest(fmt=fmt):
                 record = logging.LogRecord('fixture', logging.INFO, '', 0, fmt, args, None)
