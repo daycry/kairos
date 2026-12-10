@@ -57,7 +57,8 @@ class RedactionCasesTests(unittest.TestCase):
             self.assertTrue(has_sensitive({'key': token}))
 
     def test_entropy_protected_forms_are_excluded_before_scoring(self):
-        for value in ('0123456789ABCDEFabcdef01', '6b2a1c87-5da9-4e15-ab18-e3d704987cc5'):
+        for value in ('0123456789ABCDEFabcdef01', '6b2a1c87-5da9-4e15-ab18-e3d704987cc5',
+                      '01k742sg00p7v9nbqx4fwe9j2f'):
             with self.subTest(value=value):
                 self.assertIsNone(privacy._entropy_score(value))
 

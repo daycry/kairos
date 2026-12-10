@@ -4,7 +4,6 @@ import base64
 from bisect import bisect_right
 from collections import Counter
 import json
-import math
 from pathlib import Path
 import random
 import re
@@ -22,7 +21,7 @@ from memory_platform import privacy
 
 DATASET = Path(__file__).with_name('retrieval_eval') / 'dataset-v1.jsonl'
 SECRET_FIXTURE = ROOT / 'docs/contracts/redaction-cases.json'
-FRACTIONS = (0.50, 0.80, 0.84, 0.88, 0.90, 0.95, 0.96, 0.968, 0.970, 0.98, 0.99, 1.0)
+FRACTIONS = (0.50, 0.80, 0.84, 0.88, 0.92, 0.95, 0.969, 1.0)
 PROTECTED = {
     'sha256': re.compile(r'\b[0-9a-f]{64}\b', re.I),
     'uuid': re.compile(r'\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', re.I),
@@ -32,6 +31,7 @@ PROTECTED = {
 REQUIRED = {
     'sha256': 'ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7',
     'uuid': '6b2a1c87-5da9-4e15-ab18-e3d704987cc5',
+    'ulid': '01k742sg00p7v9nbqx4fwe9j2f',
     'commit_sha': '2cb058034901dd9aa0edd3da9c82ecb95534deaa',
     'path': 'server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl',
 }
@@ -46,11 +46,21 @@ def text_files(corpus):
     return sorted(path for path in corpus.rglob('*') if path.is_file() and not path.is_symlink())
 
 
-def benign_calibration():
-    # Keep the scored fixture set shared with the two redaction runners.
+def difficult_samples():
+    # Keep the identifiers shared with the two redaction runners.
     cases = json.loads(SECRET_FIXTURE.read_text(encoding='utf-8'))['cases']
-    return {case['id'].removeprefix('entropy-benign-'): case['input']
-            for case in cases if case['id'].startswith('entropy-benign-')}
+    excluded = Counter()
+    scored = {}
+    for case in cases:
+        if not case['id'].startswith(('entropy-benign-', 'entropy-ambiguous-')):
+            continue
+        kind = case['id'].split('-', 2)[2].rsplit('-', 1)[0]
+        candidates = list(privacy._entropy_candidates(case['input']))
+        if candidates:
+            scored.setdefault(kind, []).append(candidates[0][2])
+        else:
+            excluded[kind] += 1
+    return excluded, scored
 
 
 def recall_samples():
@@ -89,7 +99,7 @@ def measure_entropy(corpus, dataset):
     public_files = [filename for filename in text_files(corpus) if filename != SECRET_FIXTURE]
     for filename in [*public_files, dataset]:
         raw = filename.read_bytes()
-        if b'\\0' in raw:
+        if b'\0' in raw:
             continue
         try:
             content = raw.decode('utf-8-sig')
@@ -100,7 +110,7 @@ def measure_entropy(corpus, dataset):
         line_count += len(content.splitlines())
         display = filename.relative_to(ROOT).as_posix() if filename.is_relative_to(ROOT) else filename.name
         protected.update({kind: sum(1 for _ in pattern.finditer(content)) for kind, pattern in PROTECTED.items()})
-        starts = [0, *(match.end() for match in re.finditer(r'\\n', content))]
+        starts = [0, *(match.end() for match in re.finditer('\n', content))]
         for start, end, score in privacy._entropy_candidates(content):
             # Include source coordinates, never the candidate text.
             line = bisect_right(starts, start)
@@ -110,17 +120,12 @@ def measure_entropy(corpus, dataset):
     controls['named_high_entropy'] = privacy._sanitize_text('key=' + POSITIVE)[1]
     if not all(controls.values()) or not all(protected.values()):
         raise RuntimeError('The corpus and the controls must exercise the entropy detector and every exemption')
-    benign = {name: score for name, fixture in benign_calibration().items()
-              for _, _, score in privacy._entropy_candidates(fixture)}
-    if not benign:
-        raise RuntimeError('No difficult negatives reached the scoring stage')
-    max_benign = max(max(benign.values()), max((row[-1] for row in context_samples), default=0))
-    # Inclusive threshold: the first thousandth strictly above every benign score.
-    calibrated = (math.floor(max_benign * 1000) + 1) / 1000
+    excluded, difficult_scores = difficult_samples()
+    if not excluded or not difficult_scores:
+        raise RuntimeError('The difficult set must exercise exclusions and contextual scoring')
     samples = recall_samples()
     rows = []
-    for fraction in sorted({*FRACTIONS, calibrated - 0.001, calibrated, privacy.ENTROPY_FRACTION}):
-        fraction = round(fraction, 3)
+    for fraction in sorted({*FRACTIONS, privacy.ENTROPY_FRACTION}):
         affected = [{'file': source, 'line': line, 'column': offset + 1, 'length': size,
                      'normalized_entropy': round(score, 6), 'fragment': '[REDACTED]'}
                     for source, line, offset, size, score in context_samples if score >= fraction]
@@ -131,11 +136,13 @@ def measure_entropy(corpus, dataset):
             total = sum(map(len, by_length.values()))
             recall[kind] = {'detected': sum(detected.values()), 'total': total, 'recall': sum(detected.values()) / total,
                             'minimum_length_recall': min(rates.values()), 'recall_by_length': rates}
+        difficult_redacted = {kind: sum(score >= fraction for score in scores)
+                              for kind, scores in difficult_scores.items()}
         rows.append({'fraction': fraction, 'redacted': len(affected), 'affected': affected,
-                     'benign_redacted': sum(score >= fraction for score in benign.values()), 'recall': recall})
+                     'difficult_redacted_in_context': difficult_redacted, 'recall': recall})
     return {'mode': 'entropy', 'corpus': {'files': file_count, 'lines': line_count, 'bytes': corpus_bytes},
-            'protected_occurrences': dict(protected), 'controls': controls, 'benign_count': len(benign_calibration()),
-            'max_benign_score': max_benign, 'calibrated_fraction': calibrated,
+            'protected_occurrences': dict(protected), 'controls': controls, 'difficult_excluded': dict(excluded),
+            'difficult_scored': {kind: len(scores) for kind, scores in difficult_scores.items()},
             'excluded_secret_fixture': SECRET_FIXTURE.relative_to(ROOT).as_posix(),
             'shipped_fraction': privacy.ENTROPY_FRACTION, 'rows': rows}
 

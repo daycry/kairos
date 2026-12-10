@@ -70,7 +70,7 @@ _ASSIGNMENT_PLACEHOLDER = re.compile(
 _ASSIGNMENT_QUOTE = re.compile(r'''(\\*)(["'])''')
 _ASSIGNMENT_END = re.compile(r'''[\r\n&}\]"']''')
 _JSON_SCALAR = re.compile(r'(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null)(?=[ \t\r\n]*[,}])')
-ENTROPY_FRACTION = 0.969
+ENTROPY_FRACTION = 0.84
 ENTROPY_MIN_LENGTH = 24
 _ENTROPY_CONTEXT = r'key|auth|sig|signature|hmac|pat|credential'
 _ENTROPY_NAME = re.compile(_ENTROPY_CONTEXT, re.IGNORECASE | re.ASCII)
@@ -81,8 +81,10 @@ _ENTROPY_ASSIGNMENT = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 _ENTROPY_ALPHABET = re.compile(r'[A-Za-z0-9+/_=-]+')
-_ENTROPY_PATH = re.compile(r'^(?:/|\./|~/)|//|/\.|(?:^|/)[^/]+\.[A-Za-z0-9]+(?:/|$)')
-_ENTROPY_PROTECTED = re.compile(r'[0-9a-f]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', re.IGNORECASE | re.ASCII)
+_ENTROPY_PATH = re.compile(r'^(?:/|\./|~/|(?:[a-z][a-z0-9_-]{2,}/){2})|//|/\.|(?:^|/)[^/]+\.[A-Za-z0-9]+(?:/|$)')
+_ENTROPY_PROTECTED = re.compile(
+    r'[0-9a-f]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9A-HJKMNP-TV-Z]{26}', re.IGNORECASE | re.ASCII,
+)
 _ENTROPY_CLASSES = tuple(map(re.compile, ('[A-Z]', '[a-z]', '[0-9]')))
 
 
