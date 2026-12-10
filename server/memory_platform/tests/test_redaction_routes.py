@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from io import StringIO
 from secrets import token_hex
 import subprocess
@@ -14,6 +15,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from psycopg import sql
 
+from memory_platform import agent_store, auth, corpus_answers, store_auth, store_documents, store_ingest
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
 from memory_platform.config import Settings
@@ -278,7 +280,15 @@ class RedactionRouteTests(unittest.TestCase):
         settings = Settings(self.store.dsn, mount_mcp=False, corpus_answer_enabled=True,
                             allowed_origins=(self.origin,))
         self.visited_routes = set()
+        self.request_scope = ContextVar('privacy_test_request', default=None)
         self.addCleanup(self.assert_family_routes_exercised)
+        for module, name in (
+            (store_ingest, 'sanitize_payload'), (store_ingest, 'has_sensitive'),
+            (store_documents, 'has_sensitive'), (agent_store, 'has_sensitive'),
+            (corpus_answers, 'has_sensitive'), (store_auth, 'has_sensitive'),
+            (auth, 'login_name_digest'),
+        ):
+            self.enterContext(patch.object(module, name, self.record_privacy(getattr(module, name))))
         app = self.tracked_app(settings)
         key = self.store.create_key(self.actor, {
             'name': 'route test', 'project_ids': [self.project],
@@ -293,13 +303,23 @@ class RedactionRouteTests(unittest.TestCase):
         app = create_app(settings, store=self.store)
 
         @app.middleware('http')
-        async def record_route(request, call_next):
-            response = await call_next(request)
-            if route := request.scope.get('route'):
-                self.visited_routes.add((request.method, route.path))
-            return response
+        async def track_request(request, call_next):
+            token = self.request_scope.set(request.scope)
+            try:
+                return await call_next(request)
+            finally:
+                self.request_scope.reset(token)
 
         return app
+
+    def record_privacy(self, check):
+        def recorded(*args, **kwargs):
+            scope = self.request_scope.get()
+            if scope is not None and (route := scope.get('route')):
+                self.visited_routes.add((scope['method'], route.path))
+            return check(*args, **kwargs)
+
+        return recorded
 
     def assert_family_routes_exercised(self):
         expected = {route for route, test_name in FAMILY_TESTS.items() if test_name == self._testMethodName}
@@ -351,6 +371,15 @@ class RedactionRouteTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(row['n'], 1)
 
+    def test_family_tracking_excludes_requests_rejected_before_privacy(self):
+        route = ('POST', '/v1/events')
+        response = self.client.post(route[1], json={}, headers={'Authorization': 'Bearer invalid'})
+        self.assertEqual(response.status_code, 401, response.text)
+        self.assertNotIn(route, self.visited_routes)
+        response = self.client.post(route[1], json={})
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertNotIn(route, self.visited_routes)
+
     def test_events_redact_capture(self):
         self.assert_capture_redacted('/v1/events')
 
@@ -381,6 +410,24 @@ class RedactionRouteTests(unittest.TestCase):
 
     def test_team_work_rejects_sensitive_fields(self):
         self.assert_work_fields_rejected('/team-work')
+
+    def test_work_routes_persist_redacted_numbers_and_booleans(self):
+        values = {'max_token': 4000, 'api_key': True, 'secret': 12.5, 'first_pass': False, 'count': 2}
+        expected = dict(values, max_token=REDACTED, api_key=REDACTED, secret=REDACTED)
+        for route, table in (('/work-state', 'agent_work_entries'), ('/team-work', 'team_work_entries')):
+            with self.subTest(route=route):
+                request_id = str(uuid4())
+                response = self.client.post(self.project_path + route, json={
+                    'list': 'Fixture', 'request_id': request_id, 'fields': values,
+                })
+                self.assertEqual(response.status_code, 200, response.text)
+                with self.store.transaction() as connection:
+                    row = connection.execute(
+                        sql.SQL('SELECT fields FROM memory.{} WHERE project_id=%s AND request_id=%s')
+                        .format(sql.Identifier(table)), (self.project, request_id),
+                    ).fetchone()
+                self.assertIsNotNone(row)
+                self.assertEqual(row['fields'], expected)
 
     def test_corpus_build_rejects_sensitive_filters(self):
         self.assert_rejected(self.project_path + '/corpora', {
@@ -474,6 +521,17 @@ class RedactionRouteTests(unittest.TestCase):
         with self.store.transaction() as connection:
             stored = connection.execute('SELECT body FROM memory.events WHERE id=%s', (value['event_id'],)).fetchone()
         self.assertEqual(json.loads(stored['body']['payload']['content']), {REDACTED: 1, 'note': REDACTED})
+        self.assert_secret_absent(self.secret[1:])
+
+    def test_shadowed_capture_secret_does_not_reach_persistence(self):
+        content = '{"a":"\\u006d' + self.secret[1:] + '","a":"[REDACTED]"}'
+        value = event(self.project, generate=False, payload={'title': 'Fixture', 'content': content})
+        response = self.client.post('/v1/events', json=value)
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertTrue(response.json()['redacted'])
+        with self.store.transaction() as connection:
+            stored = connection.execute('SELECT body FROM memory.events WHERE id=%s', (value['event_id'],)).fetchone()
+        self.assertEqual(stored['body']['payload']['content'], '{"a":"[REDACTED]"}')
         self.assert_secret_absent(self.secret[1:])
 
     def test_structured_rejects_sensitive_property_names(self):
