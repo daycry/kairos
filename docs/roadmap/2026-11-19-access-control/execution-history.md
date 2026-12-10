@@ -4602,3 +4602,207 @@ Revisión con las lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `506c992..a3bb8
   - Un caso nuevo con `==`, en lugar de cambiar el existente.
   - La fila 15 de la fase 7, cerrada en T-46.
   - La línea de diferidos de `review.md` la cierra el orquestador.
+
+## Archivado 2026-12-10 — T-26 · Verificación (bytes sin cambios)
+
+SHA-256 del bloque: `dbb4749ffa418b46cabd92fc96d23776bcaacb4d1986448d6cb4521e5c44c646`.
+
+- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_login_limits|test_auth|test_auth_race|test_observability|test_prune_tables|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos. Evidencia (dirigidas en `kairos-test:i4p4-fix2`, árbol montado, PostgreSQL efímero, sin red): `test_login_limits`, `test_access_password`, `test_auth`, `test_passwords`, `test_auth_cache`, `test_contract_additive`, `test_observability`, `test_prune_tables`, `test_auth_race`, `test_metrics`, `test_access_sessions`, `test_access_users` → `SEL_RESULT tests=320 failures=1 errors=0 skipped=0`; la roja, `test_metrics…test_the_providers_own_timeout_is_counted_once` (`1.0 != 2.0`), falla igual sobre el código de 5963463 en esta forma de ejecución; tras renombrar `fail_login`: `test_login_limits`, `test_contract_additive`, `test_auth`, `test_observability` → `SEL_RESULT tests=62 failures=0 errors=0 skipped=0`. La suite completa la cierra T-29
+
+## Archivado 2026-12-10 — T-27 · Verificación (bytes sin cambios)
+
+SHA-256 del bloque: `9aa8cea0c158d7d12c68ba659ddfebfca71911112530827a83d0bc57f22a45ab`.
+
+- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_client_ip|test_nginx_routes|test_compose_limits|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos. Evidencia (dirigidas en `kairos-test:i4p4-fix2`, árbol montado, sin red): `test_client_ip`, `test_login_limits`, `test_passwords`, `test_contract_additive`, `test_api`, `test_compose_limits`, `test_nginx_routes`, `test_nginx_portal`, `test_access_sessions`, `test_access_users`, `test_access_password` → `SEL_RESULT tests=232 failures=0 errors=0 skipped=0`. La suite completa la cierra T-29
+
+## Archivado 2026-12-10 — T-28 · Verificación (bytes sin cambios)
+
+SHA-256 del bloque: `5b5efc2fdd800fa86ad7d7778066fc92ae7e7c598f6706fb506a371f3aeb9b63`.
+
+- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_login_proxy|test_nginx_portal|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos. Evidencia: `test_login_proxy` + `test_nginx_portal` (dirigidas, `kairos-test:i4p4-fix2`, sin red) → `SEL_RESULT tests=12 failures=0 errors=0 skipped=0` (tras la corrección de cabeceras: `test_login_proxy` → 6 OK); `KAIROS_PORTAL_PROBE_API_IMAGE=kairos-test:i4p4-fix2 python -u server/memory_platform/tests/nginx_portal_probe.py` → `PORTAL_PROBE_RESULT {"cases": 17, "failures": []}` y `PORTAL_LOGIN_PROBE_RESULT {"checks": 8, "failures": []}` (A `192.168.48.3` falla diez veces, B `192.168.48.4` entra; `login_attempts` = [A], `web_sessions` = [B]; el undécimo de A, 429 `retry_after=883`). La suite completa la cierra T-29
+
+## Archivado 2026-12-10 — T-33 · Verificación (bytes sin cambios)
+
+SHA-256 del bloque: `332bc8482e02dbee57b637171ed652cb0be49f028bb1a4181635cd876ddc8b52`.
+
+- **Verificación**:
+  - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep MEMORY_TEST_RESULT` → 0 fallos, errores y omitidos; `tests` ≥ mínimo vigente
+  - `PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive` → `OK`
+  - `python scripts/export-contracts.py && git diff --ignore-cr-at-eol --exit-code -- docs/contracts/kairos-mcp.json mcp/contract/kairos-mcp.json` → sin diferencias
+  - `docker build -f mcp/Dockerfile -t kairos-mcp:acc mcp/ && docker run --rm kairos-mcp:acc python -m unittest discover -s tests` → `OK`
+  - `cd client && npm test` → `fail 0`
+  - lectura: los dos CHANGELOG listan lo mismo y cada ítem del hito en «Coordinación» tiene su entrada
+
+## Archivado 2026-12-10 — T-52 · Verificación (bytes sin cambios)
+
+SHA-256 del bloque: `bd29206ce9f5cdcdf2a0226a9ec79d35a378284374753bee33764b6a2cdc09a1`.
+
+- **Verificación**:
+  - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep MEMORY_TEST_RESULT` → 0 fallos, errores y omitidos; `tests` ≥ mínimo vigente
+  - `python -m unittest discover -s scripts/tests -p test_ci_workflow.py` → `OK`
+  - `cd client && npm test` → `fail 0`
+  - `docker build -f mcp/Dockerfile -t kairos-mcp:acc mcp/ && docker run --rm kairos-mcp:acc python -m unittest discover -s tests` → `OK`
+  - `PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive` → `OK`
+
+## Archivado 2026-12-10 — T-102 · Verificación (bytes sin cambios)
+
+SHA-256 del bloque: `fb97fcd29e71e05394533e776603c06d321d882e7898783585c753efac840cd1`.
+
+- **Verificación**:
+  - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep MEMORY_TEST_RESULT` → 0 fallos, errores y omitidos; `tests` ≥ mínimo vigente
+  - `python -m unittest discover -s scripts/tests -p test_ci_workflow.py` → `OK`
+  - `cd client && npm test` → `fail 0`
+  - `docker build -f mcp/Dockerfile -t kairos-mcp:acc mcp/ && docker run --rm kairos-mcp:acc python -m unittest discover -s tests` → `OK`
+  - `PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive` → `OK`
+  - `cd web && npm run typecheck && npm test` → `fail 0`
+  - `docker build -f web/Dockerfile.test .` → exit 0 (equivalente local de la CI del portal)
+
+## Archivado 2026-12-10 — T-105 · Verificación (bytes sin cambios)
+
+SHA-256 del bloque: `73367716009cbbd9f9e16eb014bca43f09c8992cbbe0d7f049cc4edd72f4260f`.
+
+- **Verificación**:
+  - `python3 "$SHAREDKIT/ledger-lint.py" docs/roadmap/2026-11-19-access-control/tasks.md` → exit 0
+  - `python3 "$SHAREDKIT/scope-check.py" docs/roadmap/2026-11-19-access-control` → exit 0
+  - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep MEMORY_TEST_RESULT` → 0 fallos, errores y omitidos; `tests` ≥ mínimo vigente
+  - `PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive` → `OK`
+  - `python scripts/export-contracts.py && git diff --ignore-cr-at-eol --exit-code -- docs/contracts/kairos-mcp.json mcp/contract/kairos-mcp.json` → sin diferencias
+  - `docker build -f mcp/Dockerfile -t kairos-mcp:acc mcp/ && docker run --rm kairos-mcp:acc python -m unittest discover -s tests` → `OK`
+  - `cd client && npm test` → `fail 0`
+  - `cd web && npm run typecheck && npm test` → `fail 0`
+
+## Archivado 2026-12-10 — T-28 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `95bd747922ad67ee1aa779b1dd1184eafac38a3cac08d33ea6c6e0eac9f98b72`.
+
+**Notas**: fix2 (revisión de la fase 5, intento 2): `cf3ecba`. nginx real y PostgreSQL efímero: 17 rutas y 8 comprobaciones de login, 0 fallos. B entró, A recibió 429 con `Retry-After`. Recursos `kairos-probe-fix2-*` retirados. TDD n/a: repetición de la sonda.
+
+## Archivado 2026-12-10 — T-31 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `42354a3db61fce7224a0f78c305659798021a3602b63906d94ca33cac777b6d8`.
+
+**Notas**: Ampliado por el fix1 de T-32 (`0102eb8`): la etapa `a` comprueba también el cierre de un flujo de actividad abierto, la caducidad y la desactivación (marcas `stream_closed_on_revoke`, `expired_everywhere`, `disabled_everywhere`); evidencia en las notas de T-32.
+
+## Archivado 2026-12-10 — T-32 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `0bbbfbe8f15ec8d08c689dd4d8cfeec19ebd81ff0a5f000135ae0d51103bd8b1`.
+
+**Notas**: Fix1 en `2851d5e`, `0102eb8`, `b359a4c`, `7607386`, `030df30`, `16d3349`, `811d244`, `aa9f0e2`, `55ad3ec`, `e3cb6b0` y el mínimo en `47f1243`. Los dobles de scripts preexistentes se ajustaron al import de modelos y a la comprobación de IP.
+Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` ausente (exit 2). `RollbackCredentialTests` detectó el aborto con la CLI 0.4.1, el error genérico, la lista ausente y el reintento sin la imagen nueva. Implementación en `0954a86` y `b15b0f6`.
+
+## Archivado 2026-12-10 — T-32 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `6e99f99972a1db882f7fb405a171b175edcbf5fb50ff9c67f59848c807ee76b4`.
+
+**Notas**: RED funcional · login de otra cuenta recibió 503 con cuatro IP; inventario 403 al retirar todos los permisos; emisión sin cota 200, rotación con vida extendida y auditoría sin credencial; rollback sin reposición y con cambio de tags; ensayo sin marca SSE y `SystemExit` propagado. TDD n/a · prosa y variables Compose.
+
+## Archivado 2026-12-10 — T-32 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `5f0274d09253a9f34d426f88aa817bc1c8e2c0b471dbcadc61ebcf439b4a969d`.
+
+**Notas**: RED servidor · S28 → `key_loses_admin` (200); S29 → `key_inventory_of_projects` (p2 en REST y MCP); S23 → `password_reset_with_revoke_keys` (200/401); S44 → `password_reset_closes_a_session` (sesión válida); S33 → `unknown_credential_type` (admitida); S60 → `rotated_key_starts_without_last_use` (fecha heredada).
+
+## Archivado 2026-12-10 — T-32 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `ee06a3e2064fcb328b968072eee5a1bd2858c53a4540d1803018768692627bf4`.
+
+**Notas**: RED ensayo · R02 → `live_key_must_return_200`; R05 → `successful_live_key_response_has_to_include`; R06 → `portal_must_accept_the_session`; R14 → `ten_failures_must_be_recorded`; R15 → `only_the_current_session_counts`. Quitar la terminación del grupo deja tres casos rojos.
+
+## Archivado 2026-12-10 — T-32 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `8a3b9c55faeb528b20ead1e44c76d0dee449eacb69273c64390cdf153cabf5ed`.
+
+**Notas**: Suite Docker 1879, 0 fallos/errores/omitidos en el segundo build (primero: doble de IP, actores sin nombre y superficie de Store); mínimo 1879 en cuatro sitios, scripts 217 OK. Residuo · conocer un nombre permite ocupar el hueco de esa cuenta con fallos desde muchas IP, frente a la saturación global anterior. La retirada no borra lo emitido. `schema.sql` tiene 28 líneas de T-06 frente a `main`, diff vacío desde `eb486d4`.
+
+## Archivado 2026-12-10 — T-32 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `014538a05f518ac0cda44d00e58ba677f5ce23866704b89b9c5fecdde74fe752`.
+
+**Notas**: Orquestador · la suite y el mínimo del fix1 (1879) y del fix1b (1881, repetida por el orquestador) quedan sustituidos por los del fix2 (1894). El JSON del ensayo de arriba es un extracto: el informe completo lleva, por ruta, el antes y el después de `revocation`, `expiry` y `disablement` y el `activity.error` del flujo.
+
+## Archivado 2026-12-10 — T-34 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `87e2cf00ab9907c0a7f7a2e3f37cb59797a07b3a53140d2b6fe30f84f762d891`.
+
+**Notas**: OK expreso del usuario el 2026-12-08 («Si» a abrir el PR sin merge). PR [daycry/kairos#7](https://github.com/daycry/kairos/pull/7) abierto desde `feat/access-control` hacia `main`, sin merge. El cuerpo enlaza este ledger y `review.md` y cita los criterios 2 y 3 con el ensayo real de la etapa `a` tras el fix3 (T-32). CI en verde en `822ac73`; suite 1903.
+
+## Archivado 2026-12-10 — T-35 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `967dbb6a2f275e4e0253ade25f3aba9df50c18849b6d364cc600705019167c01`.
+
+**Notas**: `de11d2b`. RED: falta de medición y de `PUT` de captura, después 2 OK. Tres escenarios medidos: pico 52/min y 6/s; identidad 3; sonda 571 escrituras/día. Hooks sin recibos completos tras 3 intentos; límites provisionales. Limpieza comprobada en los cuatro inventarios.
+
+## Archivado 2026-12-10 — T-35 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `1df659daab352d5723bb4fcd8212f15bdea676ae416c637b078e5d2eabd5e8d5`.
+
+**Notas**: `40dd809`. IPC de 2,2 s cortaba dos llamadas MCP y ocultaba el error de estado. RED en `lifecycle.test.mjs`: admisión sin respuesta y status sin código. Hooks 52/min, 5/s, identity 2/2, 10 escrituras. Límites 160/min y ráfaga 60 (proyección de ≤ 3 publicaciones seguidas al ritmo medido), identity 12/12, 9.000/día, lote 32. Orquestador `/goal` 2026-12-09: portal 1 flujo/pestaña, 4/50. 2–3 pestañas: 1,3–2× por credencial. 2–6 personas con 3 pestañas: hasta 18, 2,8× global.
+
+## Archivado 2026-12-10 — T-36 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `c184277137f940c5afb5fde0f03100ad735d445644ae7d7a8adfa5ebcb95d73b`.
+
+**Notas**: 4,7 bits/carácter y 24 caracteres: 0/55.366 líneas en 207 ficheros. Control positivo 4,807; máximo benigno 4,625. SHA-256, UUID, SHA de commit y rutas conservados. TDD n/a: prototipo de medición con controles.
+Umbral vigente: normalizado en T-46, en «Valores medidos».
+
+## Archivado 2026-12-10 — T-37 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `c1660b1a01b4681240198ca6d6b830ebbedc45d72dc66464a5fdd9a12c954ab2`.
+
+**Notas**: 262.144 B: peor caso 703,183 ms servidor y 59,005 ms cliente (asignaciones actuales). Cotas 2,2 s y 200 ms. Candidatos sin señal superlineal en los cuatro tamaños. Para T-44, sustituir copias del sufijo en asignaciones por escaneo por índice (Python `match(text, pos)`, JS regex sticky y cursor). TDD n/a: benchmark.
+
+## Archivado 2026-12-10 — T-38 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `14de2aec6fbcc26e13081f894db771d567edd4ed71743b6aaec47fddb73a3952`.
+
+**Notas**: RED: la ruta del repo aceptada en plan, apply y rollback. Verde: 6 pruebas; el mutante sin validación vuelve a fallar el oráculo. Ensayos con dobles: 78, una POSIX omitida en Windows. `.env` con ruta externa: plan válido. La primera suite detectó argumentos ficticios de directorio local en pruebas de bloqueo y rollback; retirados.
+
+## Archivado 2026-12-10 — T-39 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `fdae1385781132542a48a498845646dd2fd8719cb99a13902682925b1b278f42`.
+
+**Notas**: RED: Compose sin variable devolvía 0 y la clave temporal quedaba bajo `.private/`. Verde: 3 pruebas de Compose, 4 mutantes de red/puerto y 8 de despliegue con centinelas. 22 pruebas del ensayo CLI OK. Manuales y CRLF de operaciones comprobados.
+
+## Archivado 2026-12-10 — T-40 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `0d5cff34e9d2a30efa6f7215811296e125e3271d8d5f92ed19cc623edd8db8a0`.
+
+**Notas**: RED: el transporte admitía 0644 y `doctor` omitía `icacls`. Verde: tres pruebas con dobles en Windows, 0644/0640 sin peticiones, 0600 aceptado y avisos sin bloqueo, incluso si falla `icacls`. Sin valores de clave en diagnósticos.
+
+## Archivado 2026-12-10 — T-41 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `734b70a894e58058d50eb2ce5746f6763e286d5239eaf31219777fc17ee72c64`.
+
+**Notas**: Primera suite: 75 fallos y 4 errores por las fixtures y el mensaje de Compose; corregidos en `1806c40` y `9656ab6`. Repetición: `MEMORY_TEST_RESULT` 1912, 0 fallos/errores/omitidas. Mínimo 1912 en cuatro sitios. Scripts 240 OK con el caso POSIX comprobado aparte. Cliente 108, `fail 0`.
+
+## Archivado 2026-12-10 — T-42 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `5b770872b875bb73c012a2b3cd83b31b57f152715e371f32e8b3ef0ceba00d11`.
+
+**Notas**: fix1 (2026-12-09) · Commits `d50baf8`, `154d474`, `67f716a`, `a8ecd69`, `7e69fc9`, `9db7108`, `8b490dc`, `69a1789`, `2dac402`, `e0cc1a1`, `7f8d732`, `d0e0729`. RED: JWT/coste, JSON a ocho niveles, permiso tardío, rutas, red, cubo, IPC y limpieza. Mutantes muertos: DSN, PEM, CANDIDATE, salto de host, JWT, prefijo, comillas, CRLF/129, OneDrive/iCloud/ruta léxica y tres de red. Servidor 1925/0/0/0, cliente 119/0, scripts 246 OK. [Evidencia](execution-history.md#fix1-de-la-revisión-de-la-fase-7).
+
+## Archivado 2026-12-10 — T-42 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `88412a425610a566d41185189e25bbaf5d8a57852d88a58e058929aa19b0e9d0`.
+
+**Notas**: fix2 (2026-12-10) · `ed603c6` `d860374` `16c3dee` `a91067d` `735cfb3` `a097971` `7491ca6` `d549dac` `07846f2` `e194f8b` `6506afd` `0615c37` `e0b1ff0` · RED: presupuesto, corpus, IPC, 403, red, reloj. 87 mutantes muertos. Servidor 1940/0, cliente 138/0 ×2, scripts 252 OK.
+
+## Archivado 2026-12-10 — T-42 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `666d85ee05782f9bc3d5b3dc9e6e06d854e14eefed76673f9d32855bd0c3e13d`.
+
+**Notas**: fix3 (2026-12-10) · `1816c22` `1ae9080` `a0937f7` `f8a12a0` `b61f92d`. [RED, muestras y mutantes](execution-history.md#fix3-de-la-revisión-de-la-fase-7). IPC: 64 activas, `maxConnections` 128→65, hasta 22.500.864 B en cuerpos en tránsito.
+Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c6`; `d549dac` y `6506afd` ajustan el presupuesto (filas 1-4).
+
+## Archivado 2026-12-10 — T-42 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `0a8edee63e4c62467491fbd3e4c6e86984098be2b4c12316f2da82cad79b684f`.
+
+**Notas**: Cierre (2026-12-10) · Tres intentos A+B+C+D; fix3 fuera del bucle con comprobación dirigida del orquestador: 10/10 mutantes de la lente B en rojo (`characterCount`, 8 MiB, política en caché, 503, `MAX_ACTIVE_IPC = 8`, anidación 9, limpieza en ignoradas, mensaje MCP, ×5, sin comprobación en tránsito), sonda cliente → servidor 0/1.573, suite 1945/0. [review.md](review.md#fase-7--mediciones-del-hito-b-y-superficie-de-secretos-t-35-a-t-42).
+
+## Archivado 2026-12-10 — T-46 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `06836e3fbc31606500434753c3eb16f641fa3d9640bd17612139bcdd29dfa560`.
+
+**Notas**: [Fase 8 en execution-history.md](execution-history.md#fase-8--ejecuci%C3%B3n).
+SHA en base64/base64url y KSUID en contexto de secreto se redactan; f = 0,84; la fila 15 de la revisión de la fase 7 queda cerrada aquí.
