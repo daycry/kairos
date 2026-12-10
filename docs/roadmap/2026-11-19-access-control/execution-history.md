@@ -3923,9 +3923,9 @@ Trabajo en feat/access-control desde 614db9b, con credenciales exclusivamente si
 
 ### T-43 a T-45 · Contrato y patrones
 
-- T-43 (5060c46). El contrato v1 empezó con 72 casos y 35 controles de conservación exacta. Dieron rojo 21 casos en Python y 22 en Node. Un caso temporal sin implementar agregó un fallo a cada suite y se retiró. Ambos ejecutores validan tipos, esquema, IDs únicos y el mínimo de casos. Las salidas exactas usan la grafía del marcador del cliente y el ejecutor del servidor la traduce al marcador local.
-- T-44 (b592f86). El positivo directo de captura y log con mp_ también dio rojo. Después pasaron 24 pruebas dirigidas en el host, incluidos coste y request. Los casos con PRIMARY_KEY, SORT_KEY y KEY_ID fijan el tratamiento de los nombres de metadatos. Authorization conserva el nombre y el esquema Basic. El caso literal de JSON con valor entre comillas ya pasaba en la base. El valor numérico reprodujo la coma perdida y el caso de la asignación sin comillas reprodujo la pérdida de la barra invertida.
-- T-45 (0fd799c). Los ampliados dieron 26 fallos individuales antes del cambio. Pasaron 80 pruebas del contrato y 22 de captura, incluidos los límites de 31/32 y las fronteras Unicode. El oráculo del cliente conserva la alternativa absoluta de 5 ms de CPU a 64 KB.
+- T-43 (a6bbb15). El contrato v1 empezó con 72 casos y 35 controles de conservación exacta. Dieron rojo 21 casos en Python y 22 en Node. Un caso temporal sin implementar agregó un fallo a cada suite y se retiró. Ambos ejecutores validan tipos, esquema, IDs únicos y el mínimo de casos. Las salidas exactas usan la grafía del marcador del cliente y el ejecutor del servidor la traduce al marcador local.
+- T-44 (50be7aa). El positivo directo de captura y log con mp_ también dio rojo. Después pasaron 24 pruebas dirigidas en el host, incluidos coste y request. Los casos con PRIMARY_KEY, SORT_KEY y KEY_ID fijan el tratamiento de los nombres de metadatos. Authorization conserva el nombre y el esquema Basic. El caso literal de JSON con valor entre comillas ya pasaba en la base. El valor numérico reprodujo la coma perdida y el caso de la asignación sin comillas reprodujo la pérdida de la barra invertida.
+- T-45 (d30cb86). Los ampliados dieron 26 fallos individuales antes del cambio. Pasaron 80 pruebas del contrato y 22 de captura, incluidos los límites de 31/32 y las fronteras Unicode. El oráculo del cliente conserva la alternativa absoluta de 5 ms de CPU a 64 KB.
 
 Mutantes de patrones ejecutados fuera del checkout. En cada lenguaje fallaron los casos de contrato correspondientes al sustituir por separado sk_live_, sk_test_, rk_live_, glpat-, hf_, npm_ y mp_, quitar cada uno de los seis sufijos KEY/PASS/PASSWD/PWD/SECRET/TOKEN, quitar las excepciones de metadatos, quitar la frontera de prefijo, retirar cada forma de -u/--user/--user=, desactivar Basic, volver a comerse el delimitador del escalar JSON o la barra de la comilla de cierre. Fueron 21 mutantes en Python y 22 en Node, incluido volver a 24 en sk-. Los mutantes de JSON y comillas se detectaron con embedded-json-number y trailing-escaped-quote.
 
@@ -3995,7 +3995,7 @@ Mínimo 1945 → 1949 en los cuatro sitios. Las notas de esta fase quedan en est
 
 ## Fix1 de la revisión de la fase 8
 
-T-48, intento 1, 2026-12-10. Cambios locales en `feat/access-control` desde `15f70c0`. El ledger conserva el estado en progreso para la siguiente revisión.
+T-48, intento 1, 2026-12-10. Cambios locales en `feat/access-control` desde `506c992`. El ledger conserva el estado en progreso para la siguiente revisión.
 
 ### Rojo y mutación por fila
 
@@ -4169,21 +4169,21 @@ En cliente, la sonda de la lente D sobre capturas completas de 100.000 B midió 
 
 ### Fuzz y sonda cruzada
 
-| Corpus y ruta | Entradas | Diferencias frente a d9b91f5 | Atribución |
+| Corpus y ruta | Entradas | Diferencias frente a bc36c5b | Atribución |
 |---|---:|---:|---|
 | t37, texto y payload Python | 40.000 | 147 en cada entrada pública | Fila 13, mínimo de Bearer |
 | t37, texto y árbol Node | 40.000 | 0 | — |
 | Fase 7 con semilla 4242, texto y payload Python | 30.000 | 47 en cada entrada pública | Fila 13, mínimo de Bearer |
 | Fase 7 con semilla 4242, texto y árbol Node | 30.000 | 0 | — |
 
-Se extrajeron los módulos de `d9b91f5` con `git show` a un temporal. Restituir solo el patrón Bearer base reproduce las 194 salidas distintas en Python. Los generadores `gen8` y `gen8b`, semilla 481, dieron 0 divergencias en 40.000 entradas por generador. La sonda cruzada `cross2` dio 0 fallos del servidor sobre 3.000 capturas. De ellas, 1.573 se admitieron en ambos lados, 481 se rechazaron localmente por tamaño y 946 por presupuesto.
+Se extrajeron los módulos de `bc36c5b` con `git show` a un temporal. Restituir solo el patrón Bearer base reproduce las 194 salidas distintas en Python. Los generadores `gen8` y `gen8b`, semilla 481, dieron 0 divergencias en 40.000 entradas por generador. La sonda cruzada `cross2` dio 0 fallos del servidor sobre 3.000 capturas. De ellas, 1.573 se admitieron en ambos lados, 481 se rechazaron localmente por tamaño y 946 por presupuesto.
 
 ### Suites y comprobaciones
 
 - `npm test` en dos ejecuciones con los 439 casos finales, `fail 0` y `skipped 0`, 367,7 y 264,6 s.
 - `python -m unittest discover -s scripts/tests` completó 252 pruebas en 376,320 s con `OK (skipped=1)`.
 - Suite del servidor aislada, en primer plano, exit 0, 946,9 s. El mínimo subió de 1949 a 1957 en los cuatro sitios.
-- `ledger-lint.py` dio 0 incoherencias y el ledger ocupa 258873 B. `scope-check.py --base main` devolvió exit 0. Los diffs por commit coinciden al ignorar CR al final de línea. El contrato MCP, el esquema y Compose tienen diff vacío desde `15f70c0`.
+- `ledger-lint.py` dio 0 incoherencias y el ledger ocupa 258873 B. `scope-check.py --base main` devolvió exit 0. Los diffs por commit coinciden al ignorar CR al final de línea. El contrato MCP, el esquema y Compose tienen diff vacío desde `506c992`.
 
 ~~~text
 MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1957}
@@ -4193,7 +4193,7 @@ Reloj desde la primera lectura horaria registrada hasta el cierre de pruebas y d
 
 ## Fix1b de la revisión de la fase 8
 
-T-48, intento 1, filas 3 y 6. Decisión delegada del usuario en `/goal` el 2026-12-10. El commit `4cbf17c` fija `f = 0,84` en cliente y servidor. Se aplica `H ≥ f × log₂(min(n, 64))` con longitud mínima de 24 y dos clases de caracteres. Quedan fuera del detector el hex de cualquier longitud, el UUID y el ULID de exactamente 26 caracteres Crockford base32, sin distinguir mayúsculas.
+T-48, intento 1, filas 3 y 6. Decisión delegada del usuario en `/goal` el 2026-12-10. El commit `977a1b0` fija `f = 0,84` en cliente y servidor. Se aplica `H ≥ f × log₂(min(n, 64))` con longitud mínima de 24 y dos clases de caracteres. Quedan fuera del detector el hex de cualquier longitud, el UUID y el ULID de exactamente 26 caracteres Crockford base32, sin distinguir mayúsculas.
 
 Los SHA en base64 y base64url y los KSUID puntúan como cualquier clave en `key`, `auth`, `sig`, `signature`, `hmac`, `pat` o `credential`. Si alcanzan el umbral, se redactan. Fuera de esos contextos se conservan. El contrato comprueba el mismo SHA-256 en base64 solo y tras `key=`.
 
@@ -4230,7 +4230,7 @@ Murieron 51 de 51 mutantes en copias temporales, 26 de Python y 25 de Node. Cubr
 - `python -m unittest discover -s scripts/tests` completó 252 pruebas en 197,789 s con `OK (skipped=1)`.
 - El build `kairos-test:i4p8-fix1b` ejecutó la suite completa una vez y en primer plano. El build terminó en 773,003 s con exit 0. La suite tardó 733,995 s y el mínimo sigue en 1957 en los cuatro sitios.
 - La repetición de `--mode entropy` con 207 ficheros y 58.650 líneas confirmó las tasas y las cero redacciones de entropía del corpus.
-- `ledger-lint` dio 0 incoherencias con un aviso por tamaño. `tasks.md` ocupa 259.039 B, 166 más que en `ee9e6d2`. `scope-check --base main` dio exit 0. Los fines de línea, los bloques archivados y los ficheros vetados se verificaron contra `ee9e6d2`.
+- `ledger-lint` dio 0 incoherencias con un aviso por tamaño. `tasks.md` ocupa 259.039 B, 166 más que en `e57bc5c`. `scope-check --base main` dio exit 0. Los fines de línea, los bloques archivados y los ficheros vetados se verificaron contra `e57bc5c`.
 
 ~~~text
 MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1957}
@@ -4258,9 +4258,9 @@ T-48, intento 2, 2026-12-10. Rama local feat/access-control. Imputación de T-48
 | 12 | El medidor recupera math y añade familias para curl combinado y pegado, fronteras, Basic, triples, bloques YAML, flechas y contextos. La ejecución de la rama de ajuste del medidor dio NameError: name 'math' is not defined. Los oráculos instrumentados miden las copias de texto, además de la cota de escalado. | R1_entropy_restart, R2_boundary_copy, R3_basic_copy, R4_triple_copy, R9_pass_copy y R10_curl_copy. |
 | 13 | La trazabilidad y la imputación quedan en el ledger. El caso nuevo con dos signos de relleno usa base64 válido, junto al caso existente de un signo. TDD no aplica a la trazabilidad. | row13-double-padding deja rojo el caso nuevo. |
 
-Rojo inicial contra a0a54ee antes de editar los escáneres. El ejecutor Python registró 150 subcasos fallidos del primer lote. Node reprodujo los fallos de contrato y frontera. El coste duplicado se aisló con test_extract_only_rescans_changed_text antes del cambio en la ingesta. El caso del medidor se ejecutó en ambos estados con dos tamaños y una familia para aislar la llamada a math.
+Rojo inicial contra 2d6abdb antes de editar los escáneres. El ejecutor Python registró 150 subcasos fallidos del primer lote. Node reprodujo los fallos de contrato y frontera. El coste duplicado se aisló con test_extract_only_rescans_changed_text antes del cambio en la ingesta. El caso del medidor se ejecutó en ambos estados con dos tamaños y una familia para aislar la llamada a math.
 
-La atribución del intento 1 se conserva en la nota de T-48. En la fila 6, 15b4e2b implementó la escala y el alfabeto, dd9b066 midió/calibró y 4cbf17c restauró f = 0,84. La fila 7 quedó documentada por dd9b066. En la fila 13, 15b4e2b alineó Bearer y eb2f744 fijó el plazo de doctor con reloj controlado. La fila 15 de la revisión de la fase 7 queda cerrada en la nota de T-46.
+La atribución del intento 1 se conserva en la nota de T-48. En la fila 6, ba1a4fc implementó la escala y el alfabeto, 7e1918e midió/calibró y 977a1b0 restauró f = 0,84. La fila 7 quedó documentada por 7e1918e. En la fila 13, ba1a4fc alineó Bearer y 1d1c4f0 fijó el plazo de doctor con reloj controlado. La fila 15 de la revisión de la fase 7 queda cerrada en la nota de T-46.
 
 ### Mutantes ejecutados
 
@@ -4295,9 +4295,9 @@ Servidor, tres peticiones de 262.144 B por familia, cuatro niveles de serializac
 
 ### Fuzz y sonda cruzada
 
-Se extrajeron los dos módulos de 95ada40 con git show. Cada entrada distinta se reprodujo al retirar los grupos de reglas en una copia, hasta obtener la salida base. Las cantidades por fila pueden sumar más del total cuando coinciden varios cambios en la misma entrada. Los ficheros gen8-class.json, gen9-class.json y t37-class.json de %TEMP%/kairos-t48-fix2 guardan la atribución por índice.
+Se extrajeron los dos módulos de a3bb820 con git show. Cada entrada distinta se reprodujo al retirar los grupos de reglas en una copia, hasta obtener la salida base. Las cantidades por fila pueden sumar más del total cuando coinciden varios cambios en la misma entrada. Los ficheros gen8-class.json, gen9-class.json y t37-class.json de %TEMP%/kairos-t48-fix2 guardan la atribución por índice.
 
-| Corpus | Entradas | Diferencias frente a 95ada40 por lenguaje | Atribución por fila | Sin atribuir | Divergencias entre lenguajes |
+| Corpus | Entradas | Diferencias frente a a3bb820 por lenguaje | Atribución por fila | Sin atribuir | Divergencias entre lenguajes |
 |---|---:|---:|---|---:|---:|
 | gen8 (481) | 40.000 | 280 | 6: 4, 7: 275, 9: 1 | 0 | 0 |
 | gen9 (491) | 90.000 | 14.276 | 1: 8.726, 2: 3.738, 6: 14, 7: 895, 8: 2.031, 9: 1, 11: 1 | 0 | 0 |
@@ -4310,7 +4310,7 @@ Las comparaciones usaron las grafías equivalentes de los marcadores privados y 
 - Cliente final, dos ejecuciones consecutivas de npm test. 554 pruebas en cada ejecución, fail 0 y skipped 0. Duraciones de Node de 177,476 y 168,689 s.
 - Scripts, 252 pruebas. OK (skipped=1).
 - Docker ejecutó la suite final en primer plano y dio exit 0. El primer build se interrumpió tras observar el rojo de un prefijo de proveedor pegado a una letra Unicode. Se añadió el caso dirigido, se alinearon las dos fronteras y se repitió la validación del cliente y el build. El mínimo subió de 1957 a 1964 en los cuatro sitios.
-- Se comprobó el alcance con scope-check --base main, el ledger con ledger-lint, los fines de línea por commit y los ficheros vetados frente a a0a54ee.
+- Se comprobó el alcance con scope-check --base main, el ledger con ledger-lint, los fines de línea por commit y los ficheros vetados frente a 2d6abdb.
 
 ~~~text
 MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1964}
@@ -4484,3 +4484,36 @@ Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10)
 - **Fila 9, falsos positivos.** Lista de nombres que no son secreto (`public`, `cache`, `partition`, `foreign`, `idempotency`, `primary`, `sort`, `hash`, `range`, `row` y `cluster` + `_key`). `_pass` con valor booleano no es secreto. `--user` numérico `uid:gid` no lo es. Se quita la excepción muerta.
 - **Filas 10 y 11.** Pruebas que maten los mutantes. Valor multilínea en Basic y prefijos. Comillas triples. `redact_log` redacta antes de recortar y no deja medio token.
 - **Fila 13.** `Bearer` unificado en 16 y la prueba de `doctor` determinista.
+
+## Reescritura del historial de la fase 8 (2026-12-10)
+
+GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `_` y `-`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.
+
+| Antiguo | Nuevo | Commit |
+|---|---|---|
+| `5060c46` | `a6bbb15` | T-43: Share versioned redaction cases across both suites |
+| `b592f86` | `50be7aa` | T-44: Redact credential formats and preserve text delimiters on the server |
+| `0fd799c` | `d30cb86` | T-45: Match client redaction to the shared credential contract |
+| `f61df90` | `10e4429` | T-46: Add contextual entropy detection and request cost checks |
+| `a0af484` | `ebe2138` | T-46: Record the entropy calibration and phase timings |
+| `d9b91f5` | `bc36c5b` | T-47: Record the isolated suite and raise the backend test floor |
+| `15f70c0` | `506c992` | T-48: Record phase 8 review attempt 1 (5 Important) |
+| `15b4e2b` | `ba1a4fc` | T-48 fix1: Align server and client redaction |
+| `eb2f744` | `1d1c4f0` | T-48 fix1: Make the doctor deadline test deterministic |
+| `dd9b066` | `7e1918e` | T-48 fix1: Calibrate entropy and stress full privacy requests |
+| `e6cde8d` | `15bd9d4` | T-48 fix1: Raise the isolated backend test floor |
+| `ee9e6d2` | `e57bc5c` | T-48 fix1: Record phase eight review corrections |
+| `4cbf17c` | `977a1b0` | T-48 fix1b: Restore contextual entropy detection |
+| `b1f9140` | `a2f5c94` | T-48 fix1b: Record entropy calibration and verification |
+| `95ada40` | `a3bb820` | T-48: Archive phase 8 review attempt 1 |
+| `a0a54ee` | `2d6abdb` | T-48: Record phase 8 review attempt 2 (4 Important) |
+| `300d753` | `ebc31f7` | T-48 fix2: Close shared redaction and ingest gaps |
+| `ac1b7ce` | `d8c3751` | T-48 fix2: Stress distinct names and redaction boundaries |
+| `841ca46` | `f507331` | T-48 fix2: Raise the isolated backend test floor |
+| `01d55eb` | `8d3bf54` | T-48 fix2: Keep key whitespace trimming linear |
+| `32aec71` | `58fb62d` | T-48 fix2: Use a valid double-padded base64 fixture |
+| `c132f67` | `98a0bbe` | T-48 fix2: Preserve Unicode word boundaries for provider tokens |
+| `1cf4201` | `14e0d7f` | T-48 fix2: Record calibrated recall and request headroom |
+| `d605c7a` | `34fd3cd` | T-48 fix2: Record review evidence and time |
+| `e2f92ec` | `864a2e5` | T-48 fix2: Link all thirteen review corrections |
+| `e7bd652` | `c957da9` | Roadmap: Update access-control status (phases 1-7 closed, phase 8 in review) |
