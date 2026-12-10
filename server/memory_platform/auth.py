@@ -53,6 +53,11 @@ def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def login_name_digest(username):
+    """Use one account key for persisted attempts and all password gate callers."""
+    return 'h1:' + token_hash(username[:LOGIN_USERNAME_MAX_LENGTH])
+
+
 class Auth:
     def __init__(self, store, allowed_origins=(), session_ttl=43200, clock=None, record_use=True):
         self.store = store
@@ -112,7 +117,7 @@ class Auth:
         and publishes `login_user_failures` (the count of the name in the window and, for a user that exists, its id; never the name typed nor the password: it blocks nothing). For internal errors, undo the reservation in a separate transaction when the database is reachable."""
         bucket = limits.ip_bucket(client_ip)
         # HTTP already enforces this length. Keep direct callers out of the reserved password-change namespace too.
-        login_name = 'h1:' + token_hash(username[:LOGIN_USERNAME_MAX_LENGTH])
+        login_name = login_name_digest(username)
         with self.store.transaction() as c:
             limits.check_ip(c, bucket)
         # Match the exact username used by the database comparison, even when the account does not exist.

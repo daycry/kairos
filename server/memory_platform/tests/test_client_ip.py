@@ -4,6 +4,7 @@ The API takes the rightmost address of `X-Forwarded-For` that is not a trusted p
 header is ignored and the peer is the client, as before. The proxy is simulated at the ASGI boundary (the peer of the connection is set; the HTTP proxies are in
 `test_login_proxy.py`).
 """
+import hashlib
 import unittest
 from contextlib import contextmanager
 from unittest.mock import patch
@@ -271,9 +272,11 @@ class HttpTests(pw.Fixture):
             self.assertEqual(changed.status_code, 200, changed.text)
             created = root.post('/v1/users', json={'username': 'bea', 'password': 'another-password-123', 'project_ids': ['p1'], 'scopes': ['read']}, headers=root_headers)
             self.assertEqual(created.status_code, 200, created.text)
+        login_digest = 'h1:' + hashlib.sha256(b'ana').hexdigest()
+        root_digest = 'h1:' + hashlib.sha256(b'root-user').hexdigest()
         self.assertEqual(spy.reservations, [
-            ('203.0.113.20', (('actor', login.json()['actor']['id']), ('username', 'ana'))),
-            ('203.0.113.21', (('actor', root_login.json()['actor']['id']), ('username', 'root-user'))),
+            ('203.0.113.20', (('actor', login.json()['actor']['id']), ('username', login_digest))),
+            ('203.0.113.21', (('actor', root_login.json()['actor']['id']), ('username', root_digest))),
         ])
 
         root_headers['X-Forwarded-For'] = '2001:db8:0:1::42'

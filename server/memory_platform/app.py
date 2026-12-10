@@ -13,7 +13,7 @@ from psycopg import errors as pg_errors
 from . import models as m
 from . import observability
 from . import schemas
-from .auth import Auth
+from .auth import Auth, login_name_digest
 from . import limits, passwords
 from .config import Settings, trusted_proxies
 from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure
@@ -166,7 +166,7 @@ def public_actor(actor):
 def _password_slot(actor, ip):
     accounts = [('actor', actor['id'])]
     if (username := actor.get('username')) is not None:
-        accounts.append(('username', username))  # aliases the same account's login reservation
+        accounts.append(('username', login_name_digest(username)))  # aliases the login reservation
     return passwords.GATE.hold(limits.ip_bucket(ip), *accounts)
 
 

@@ -141,11 +141,14 @@ class PrivacyUnitTests(unittest.TestCase):
         ):
             with self.subTest(text=original):
                 self.assertEqual(sanitize_payload({'content': original})[0]['content'], expected)
-        # When a structured value is redacted, preserve JSON property names
-        # as in the original sanitizer while applying the budget to those names.
-        structured = json.dumps({token: 'public', 'password': 'synthetic-value'})
-        cleaned, _ = sanitize_payload({'content': structured})
-        self.assertEqual(json.loads(cleaned['content']), {token: 'public', 'password': '[REDACTADO]'})
+        # A JSON string redacts token-shaped property names. Structured metadata
+        # keeps its key identity and goes through the rejection predicate instead.
+        content = json.dumps({token: 'public', 'password': 'synthetic-value'})
+        cleaned, _ = sanitize_payload({'content': content})
+        self.assertEqual(json.loads(cleaned['content']), {'[REDACTADO]': 'public', 'password': '[REDACTADO]'})
+        metadata = {'structured': {token: 'public'}}
+        self.assertEqual(sanitize_payload(metadata), (metadata, False))
+        self.assertTrue(has_sensitive(metadata))
 
     def test_write_permission_precedes_privacy_work(self):
         store = Mock()
@@ -254,8 +257,8 @@ class PrivacyPostgresTests(unittest.TestCase):
         title = receipt['payload']['title']
         completed, count = self.scan_count(lambda: store.complete_job(job, 1, receipt), title)
         self.assertTrue(completed)
-        # One scan at completion and one at validation of the materialized copy.
-        self.assertEqual(count, 2)
+        # The validated payload is carried through materialization.
+        self.assertEqual(count, 1)
 
     def test_redacted_strings_are_never_reused_as_clear_metadata(self):
         store, actor, project = create_core(extraction=True)

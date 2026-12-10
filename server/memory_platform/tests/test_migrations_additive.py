@@ -266,7 +266,12 @@ class VersionRegistrationTests(unittest.TestCase):
             held = section_table_locks(self.psycopg, self.dsn, tag)
             self.assertEqual({table: modes & STRONG for table, modes in held.items() if modes & STRONG}, {}, tag)
             unguarded = section_table_locks(self.psycopg, self.dsn, tag, guarded=False)
-            self.assertTrue(any(modes & STRONG for modes in unguarded.values()), (tag, 'the measure must see the lock of the section without its guard', unguarded))
+            if tag == 'loginattemptdigests':
+                # The data-only migration takes the ordinary UPDATE lock when it runs.
+                self.assertNotIn('login_attempts', held)
+                self.assertIn('RowExclusiveLock', unguarded.get('login_attempts', set()), unguarded)
+            else:
+                self.assertTrue(any(modes & STRONG for modes in unguarded.values()), (tag, 'the measure must see the lock of the section without its guard', unguarded))
         for tag, table in (('pgvector', 'embeddings'), ('fts', 'documents'), ('fts', 'memory_items'), ('chunks', 'jobs')):
             self.assertIn('AccessExclusiveLock', section_table_locks(self.psycopg, self.dsn, tag, guarded=False).get(table, set()), (tag, table))
         for tag in ('jobqueue', 'failedjobs', 'queueindexes'):  # a CREATE INDEX of a table that exists blocks its writers (SHARE), `IF NOT EXISTS` or not
