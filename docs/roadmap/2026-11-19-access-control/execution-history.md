@@ -4593,6 +4593,35 @@ Se comprobaron los códigos de privacidad que ya verifican las peticiones HTTP d
 
 Los dos CHANGELOG anuncian el efecto para la Iniciativa 7. El plan añade la nota al final de «Coordinación». El manual de configuración recoge los alfabetos y mínimos, fronteras, asignaciones, YAML, opciones de curl, Basic, límites del log, entropía contextual y límites declarados. Medidor: 2 min de reloj, 0,02 h IA, 3.927 tokens de entrada y 3.566 de salida.
 
+### T-52 · Suites y mínimo
+
+Cliente, dos ejecuciones consecutivas de `npm test`: 635/635 y `fail 0` en ambas, sin omisiones. `python -m unittest discover -s scripts/tests`: 252 pruebas, OK (1 omitida, igual que en la fase 8). Suite de `kairos-mcp`: 141 OK en WSL. El primer proceso de esa suite se interrumpió al quedar detenido en Windows. API y MCP exportados en temporal coinciden byte a byte con los archivos versionados. Las 21 pruebas de compatibilidad de contratos pasaron.
+
+La primera comprobación encontró el ensayo del orquestador activo y las pruebas dirigidas se hicieron con un PostgreSQL efímero en WSL, con un socket privado. Inmediatamente antes de la suite completa, `docker ps --filter label=com.docker.compose.project=kairos-acc-a -q` salió vacío. Se ejecutó el único build de la suite en primer plano como `kairos-test:i4p9`; el registro está en `%TEMP%/kairos-i4p9-suite.txt`.
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1989}
+```
+
+Mínimo: 1989 en el workflow, la prueba del workflow, operaciones y README. Las notas nuevas están en esta sección y los bloques previos se conservaron byte a byte.
+
+#### Semántica y coste
+
+| Sonda | Resultado |
+| --- | --- |
+| `t37_probe.py` frente a `git show 4417ef8` | 0 diferencias de saneamiento en 40.000 entradas |
+| `gen9.py` (semilla 901) y `gen10.py` (semilla 1001) | 0 cambios frente a la base, 0 divergencias Python/JavaScript y 0 diferencias de log en 120.000 entradas |
+| Casos dirigidos de claves | Cambios intencionados en el log JSON literal/escapado y en el predicado de claves estructuradas. El repr ya redactaba. El saneamiento conserva las claves de los objetos |
+| `fix2check/cross2.mjs` → `cross2.py` | 1.573 aceptadas por el cliente, 0 rechazos nuevos en servidor. El cliente rechazó 481 por tamaño y 946 por presupuesto |
+
+Se midieron las familias de `fams3.py` a cuatro niveles. Se ajustó el tamaño de las familias con escapes para que la petición serializada cupiera en 262.144 B. Hubo 149 familias con tiempos, cinco rechazadas por asignación inválida durante el barrido y dos formas adicionales con 4.300 claves. El máximo observado de la versión nueva fue 3,177 s (`akey_colon`; 3,275 s la base en esa muestra), con margen de 3,15× sobre 10 s. En las seis familias que se repitieron del primer barrido, el máximo nuevo fue 1,917 s (`arrow_distinct`). Las muestras de claves largas pasaron de 70 a 182 ms, y las claves con casi coincidencias de JWT pasaron de 133 a 266 ms. Pasaron los oráculos de coste de la fase 8 en servidor y cliente.
+
+#### Medición del cierre
+
+```json
+{"artefacto": "access-control/T-52", "inicio": "2026-12-10T12:00:37.297Z", "fin": "2026-12-10T12:31:11.974Z", "fuente": "medido", "tokens_reales": {"entrada": 44960, "salida": 26156, "cache_creacion": 0, "cache_lectura": 20453632, "respuestas": 86}, "eur": null, "horas_ia": 0.24, "duracion": "14m", "duracion_reloj": "31m", "ratio_usado": 300000, "ratio_origen": "default no calibrado (300000)", "tokens_procedencia": "transcript", "tokens_cobertura": "completa", "tokens_atribucion": "sesion", "transcripts_leidos": 1, "transcripts_subagente": 0, "transcripts_con_error": 0, "coste_procedencia": "sin_coste", "coste_cobertura": "sin_coste", "coste_sin_precio": [], "tarifa_verificada_el": null, "medicion_persistida": true, "fuente_id": "src-d2abaa7e0e11400dcf88b76d09c0ccf298790b07c237cd1a2c2021454f19a4a5", "ventana_id": "win-f31db75590014ee1ad2ece55c776d50a", "revision_medicion": 1, "avisos": ["CALIBRATION: fila marcada (estimado); fuera de la mediana", "CALIBRATION: fila marcada (estimado); fuera de la mediana", "CALIBRATION: fila marcada (estimado); fuera de la mediana", "precioTokens no fiable (0/ausente/viejo) → eur=null; ejecuta la skill rates-verify"]}
+```
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.
