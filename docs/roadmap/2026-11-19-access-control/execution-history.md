@@ -3882,6 +3882,41 @@ Mínimo de CI actualizado de 1929 a 1940. Ledger de 255857 bytes (+1992 B). Tiem
 
 **Comprobación del orquestador (2026-12-10).** Una sonda cliente → servidor con 3.000 árboles aleatorios (semilla 4243, hasta 8 envoltorios, rellenos `x`, `é`, comillas, `\`) hizo el recorrido real del cliente (`sanitizeTree` → `canonical` → `validateSerializedCapture`). Resultado: 1.573 aceptados por el cliente, todos aceptados por `sanitize_payload` y `has_sensitive`; 946 rechazados con `invalid_capture_text` y 481 con `capture_body_too_large` en el cliente. **0 aceptados por el cliente y rechazados por el servidor.** La prueba «sanitizer scales with document size» fallaba de forma intermitente al ejecutar `npm test` completo, también en `c612af0`: `provider_long` dio 11, 12 y 18, y `openai_long` 10,8, 21 y 22, con llamadas de menos de 2 ms. Ahora la prueba también acepta una familia cuya llamada a 64 KB cuesta como mucho 25 ms de CPU (1/16 de los 400 ms): aunque creciera de forma cuadrática, a 256 KB seguiría dentro de la cota. A 64 KB, las familias cuadráticas de `08fa8b6` tardan entre 1,5 y 9 s, y las lineales actuales 26 ms como máximo. El mutante de la regex JWT antigua sigue en rojo: ratios de 17 a 19 y 3,6 s. La prueba nueva de `doctor` con el dispatcher colgado agotó su límite de 10 s bajo carga, porque su preparación ya tarda de 5 a 10 s, como otras del mismo fichero. El límite pasa a 60 s; la aserción de los 900 ms no cambia. Después, `npm test` dio 138/138 dos veces seguidas (`1ae9080`).
 
+### Fix3 de la revisión de la fase 7
+
+Cambios en `feat/access-control` desde `8d21fbb`. Se reutilizaron los dobles y las sondas de los revisores con datos sintéticos. Los mutantes se ejecutaron en una copia temporal.
+
+| Fila | Rojo observado y comprobación |
+|---|---|
+| 2 | Oráculo con admisión ya pendiente y tick virtual. RED `idle_ignores_admissions` (`cx_idle_ignores_admissions`), 0 ticks frente a 1. Inactividad 10/10 con `npm test` activo. Los controles `own_clear_on_ignored` y `own_no_post_status_cancel` pasan la prueba de inactividad. |
+| 3 | Presupuesto con emoji fuera del BMP. RED `own_charcount_utf16` admite el caso que debe rechazar. La ruta de captura de `u16b.mjs` aceptó 1 de 4 variantes con emoji. El servidor aceptó esa captura. Los dos ficheros de casos son idénticos. |
+| 4 | Tres tandas de 16 admisiones (≈3,66 MiB cada una). RED `own_bytes_not_released` devuelve `ipc_busy` en la tercera tanda. |
+| 5 | Se comprueba de nuevo el consentimiento entre lotes y tras el plazo dentro del lote. RED `own_policy_cached_forever` hace una sola consulta. Con el código base y `own_no_policy_refresh` se persistían 2 cuerpos después de vencer los 5 s; el oráculo exige 0. |
+| 6 | 64 manejadores de contexto retenidos y una captura rechazada con 503. RED `own_busy503_not_counted` deja el contador a 0 y el mutante `MAX_ACTIVE_IPC = 8` rechaza el grupo válido. |
+| 7 | Ocho niveles pasan y nueve fallan. RED `own_nesting_9` acepta el noveno y `own_nesting_code_revert` devuelve un código distinto de `invalid_capture_text`. |
+| 8 | RED en `work_write`, `build_corpus` y `query_corpus` devolvía 422 del escáner simulado ante una credencial sin permiso. Publicación escaneaba con la transacción abierta. `own_publish_scan_between` deja de devolver 403 cuando la credencial carece de `validate`. La comprobación previa libera la conexión antes de escanear y se mantienen las autorizaciones transaccionales. |
+| 9 | RED `own_clear_on_ignored` devuelve `null` en vez del error anterior. Una admisión correcta lo limpia. El código base y `own_doctor_unfiltered_discard` dejan pasar un diagnóstico inválido en `capture_discard_error_code`. |
+| 10 | Cada mensaje de rechazo MCP tiene su prueba, además del HTTP 422. RED `own_mcp_drop_privacy_bound_msg` da `mcp_tool_rejected`. RED `own_budget_only_no_maxtext` acepta una clave de 17 caracteres con `MAX_TEXT=16`. |
+| 11 | RED en `tick` y con `own_no_consent_discard` (retirada o reducción): 0 retiradas, el cuerpo sigue en la cola. El cuerpo se borra, el descarte se cuenta y se conserva el código de consentimiento. La ventana de 5 s queda en el manual. |
+| 12 | RED el guardia anterior omite las siete grafías nuevas. Dobles para comprobar todos los alias locales sin tocar SMB. `[::1]` es sintaxis de URL y se excluye como host UNC. |
+| 13 | Ancla a T-50. `keyleak.py` dejó visible la clave de propiedad sintética en `redact_log` y obtuvo `False` al probar esa clave en `structured`. |
+| 14 | TDD n/a, medición. `req3.py`: `dsn_pairs` 2,254 s a tres niveles y 2,464 s a cuatro. `dsn_repeated` 1,912 s y 3,167 s. Márgenes 3,16–4,06× a cuatro niveles. CPU cliente: 124 ms en la peor captura completa admitida (`dsn_repeated`, 99.138 caracteres). En `heavy1.mjs` con contador de CPU, 171 ms en el peor caso admitido (`quotes`) y 204 ms al rechazar `checklist` por tamaño. |
+| 15 | El límite alternativo baja de 25 a 5 ms de CPU a 64 KB para admitir cinco pasadas dentro de 400 ms. Las familias cuyo coste absoluto supera 5 ms deben pasar por escalado. |
+| 16 | RED con la muestra original y `own_profile_fixed_millisecond`: faltan las peticiones del borde. Se elige el menor RTT de 3 y se acepta ±RTT/2. El doble conserva dos peticiones dentro del margen y excluye dos externas. |
+| 17 | TDD n/a, documentación. Arranque en frío 1,9 s de mediana, 4,2 s en el peor caso. Codex cancela `SessionEnd` al pasar 3 s. T-62 exige el camino ligero en < 3 s. |
+| 18 | TDD n/a, ledger. Se suman 66 min del fix2 y 39 min 07 s del fix3 a T-42, la fase 7 y el total. La nota cita `1816c22`, `1ae9080`, `a0937f7`, `f8a12a0` y `b61f92d`. |
+| 19 | TDD n/a, changelog. T-42 recoge el comportamiento visible y ambos changelogs incluyen la nota de CA-26 para la Iniciativa 7. |
+| 20 | TDD n/a, atribución. Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c6`; `d549dac` y `6506afd` ajustan el presupuesto (filas 1-4). |
+| 21 | TDD n/a, criterio con casilla. T-54 exige el límite de CPU/bytes y repetir el perfil de T-35 antes de T-55. |
+| 22 | RED `maxConnections` era 128 frente a 65. Con 64 manejadores activos queda una conexión para responder 503. Se admiten hasta 351.576 B de cuerpo en tránsito por manejador (22.500.864 B, 21,46 MiB agregados). El manual explica los descartes contados al agotar los 5 s de cierre. `own_no_post_status_cancel` falla en la prueba aislada de cierre durante un `event_status` retenido. |
+
+**Fuzz frente a `a0937f7`.** `t37_probe.py`, 0 diferencias de 40.000. Lente B, 30.000 entradas por implementación, 0 diferencias en texto y árbol del cliente y en texto y payload del servidor. La sonda `corpus_read.py` omitió la entrada legada y conservó el resultado válido.
+
+**Verificación.** Cliente 153 pruebas, fail 0 en dos ejecuciones consecutivas. Scripts 252 pruebas, OK con una omitida. Validador CI tras actualizar el mínimo, OK. Host: 43 pruebas, OK y una omitida por permisos POSIX. Se ejecutaron 17 mutantes con resultado rojo y dos controles de ausencia de falsos positivos con resultado verde.
+
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1945}
+
+
 ## Archivado 2026-12-10 — Revisión de dos lentes — intento 1: fase 7 (T-42) — 1 Critical y 10 Important: regla JWT cuadrática, pruebas de coste sin familias de estrés, carpetas sincronizadas y salida de red (bytes sin cambios)
 
 SHA-256 del bloque: `19feedbce943e19a5ed5b4f5ec49e6c05f4da397f31481ba32c4304e4257b824`.

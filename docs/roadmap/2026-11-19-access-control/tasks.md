@@ -61,7 +61,7 @@ test-plan: test-plan.md
 | Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (C-01) | 7 | 7 | 100% | 0 / 48.0h | 3.11 / 4.9h | 0 / 1.2h | 0 / 1232 k |
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 7 | 8 | 87.5% | 0 / 44.4h | 6.34h / 12.3h | 0 / 3.1h | 0 / 3082 k |
+| Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 7 | 8 | 87.5% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **41** | **106** | **38.7%** | **0 / 616.2h** | **31.66 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **41** | **106** | **38.7%** | **0 / 616.2h** | **33.41 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1178,7 +1178,7 @@ Fix1b (2026-12-07) — RED: `LegacyPasswordTests` falló por `--legacy-cost` aus
 
 ## Fase 7 — Mediciones del hito B y superficie de secretos (C-06)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 6.34h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 44.4h (37h base, de ellas 9h de revisión adversarial) · **Real**: 8.09h IA (reloj) · **Coste est.**: 2.220 € · **Tokens est.**: 3082 k
 
 ### T-35 — Medición previa del perfil real de peticiones del cliente (CA-16)
 
@@ -1388,15 +1388,15 @@ Mínimo 1915 tras la reapertura de T-37.
 ### T-42 — Revisión adversarial de la fase (dos lentes)
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 0,5 × la implementación. Superficie: evasión de la validación del directorio (enlaces, mayúsculas, rutas UNC, unidades), fugas de la clave en mensajes y regresiones del despliegue.
-- **Changelog**: Interno: revisión adversarial de la fase.
+- **Changelog**: Rechazo local por presupuesto, 422 retirado sin reintento, descartes en `status`/`doctor`, tope de 64 capturas y 8 MiB en admisión. La retirada de consentimiento borra cuerpos de la cola. Las escrituras devuelven 403 antes de 422 y las respuestas de corpus excluyen elementos legados. Nota a Iniciativa 7 en `CHANGELOG*.md`.
 - **Estado**: en-progreso
 - **Tiempo humano**: est. 9h · real —
-- **Tiempo IA (ejec.)**: est. 0.92h · real 1.58h
+- **Tiempo IA (ejec.)**: est. 0.92h · real 3.33h
 - **Supervisión**: est. 0.23h · real —
 - **Previsión IA**: 255 k in / 22 k out tok · ⚠️ verificar €
 - **Dependencias**: T-41
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `client/lib/capture.mjs`, `scripts/memory-admin.py` (fix1, filas 11–12), `client/lib/dispatcher.mjs`, `server/memory_platform/store_ingest.py`, `server/memory_platform/tests/test_privacy.py`, `scripts/rehearse-reliable-operations.py`, `client/lib/lifecycle.mjs`, `client/lib/mcp.mjs`, `client/lib/privacy.mjs`, `client/tests/capture.test.mjs`, `client/tests/dispatcher.test.mjs`, `client/tests/lifecycle.test.mjs`, `client/tests/mcp.test.mjs`, `client/tests/privacy-budget-cases.json`, `client/README.md`, `server/memory_platform/privacy.py`, `server/memory_platform/corpus_answers.py`, `server/memory_platform/store_documents.py`, `server/memory_platform/tests/test_corpus_answers.py`, `server/memory_platform/tests/test_deploy_secret_dir.py`, `server/memory_platform/tests/test_privacy_cost.py`, `server/memory_platform/tests/privacy-budget-cases.json`, `scripts/deploy-memory.py`, `scripts/measure-request-profile.py`, `scripts/tests/test_compose_security.py`, `scripts/tests/test_measure_request_profile.py`, `scripts/tests/test_privacy_budget_cases.py`, `docs/configuration.md`, `docs/server-install.md`, `docs/operations.md`, `README.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/roadmap/2026-11-19-access-control/tasks.md`, `docs/roadmap/2026-11-19-access-control/execution-history.md`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `client/lib/capture.mjs`, `scripts/memory-admin.py` (fix1, filas 11–12), `client/lib/dispatcher.mjs`, `server/memory_platform/store_ingest.py`, `server/memory_platform/tests/test_privacy.py`, `scripts/rehearse-reliable-operations.py`, `client/lib/lifecycle.mjs`, `client/lib/mcp.mjs`, `client/lib/privacy.mjs`, `client/tests/capture.test.mjs`, `client/tests/dispatcher.test.mjs`, `client/tests/lifecycle.test.mjs`, `client/tests/mcp.test.mjs`, `client/tests/privacy-budget-cases.json`, `client/README.md`, `server/memory_platform/privacy.py`, `server/memory_platform/corpus_answers.py`, `server/memory_platform/store_documents.py`, `server/memory_platform/agent_store.py`, `CHANGELOG.md`, `CHANGELOG.es.md`, `server/memory_platform/tests/test_corpus_answers.py`, `server/memory_platform/tests/test_deploy_secret_dir.py`, `server/memory_platform/tests/test_privacy_cost.py`, `server/memory_platform/tests/privacy-budget-cases.json`, `scripts/deploy-memory.py`, `scripts/measure-request-profile.py`, `scripts/tests/test_compose_security.py`, `scripts/tests/test_measure_request_profile.py`, `scripts/tests/test_privacy_budget_cases.py`, `docs/configuration.md`, `docs/server-install.md`, `docs/operations.md`, `README.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/roadmap/2026-11-19-access-control/tasks.md`, `docs/roadmap/2026-11-19-access-control/execution-history.md`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`
 - **Cubre (tests)**: —
 - **Verificación**:
   - lectura: `review.md` de la fase sin Critical ni Important abiertos y con una fila por intento
@@ -1415,6 +1415,9 @@ Mínimo 1915 tras la reapertura de T-37.
 **Notas**: fix1b (2026-12-09) · 16/16 mutantes en rojo. [Evidencia](execution-history.md#fix1b-de-la-revisión-de-la-fase-7).
 
 **Notas**: fix2 (2026-12-10) · `ed603c6` `d860374` `16c3dee` `a91067d` `735cfb3` `a097971` `7491ca6` `d549dac` `07846f2` `e194f8b` `6506afd` `0615c37` `e0b1ff0` · RED: presupuesto, corpus, IPC, 403, red, reloj. 87 mutantes muertos. Servidor 1940/0, cliente 138/0 ×2, scripts 252 OK.
+
+**Notas**: fix3 (2026-12-10) · `1816c22` `1ae9080` `a0937f7` `f8a12a0` `b61f92d`. [RED, muestras y mutantes](execution-history.md#fix3-de-la-revisión-de-la-fase-7). IPC: 64 activas, `maxConnections` 128→65, hasta 22.500.864 B en cuerpos en tránsito.
+Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c6`; `d549dac` y `6506afd` ajustan el presupuesto (filas 1-4).
 
 ---
 
@@ -1624,6 +1627,7 @@ Mínimo 1915 tras la reapertura de T-37.
 **Criterios de aceptación**
 - [ ] Siete cadenas × cuatro sitios (salida del cliente, cola en disco, base y log) sin rastro del secreto
 - [ ] El recibo indica la redacción, como hoy
+- [ ] **Ampliación (T-42)**: un secreto como nombre de propiedad JSON no llega sin redactar a los logs (`redact_log`), y `has_sensitive` revisa las claves de `structured`. Evidencia: `keyleak.py` dejó la clave sintética visible y devolvió `False` para `structured`.
 
 **Subtareas**
 - [ ] Casos del cliente
@@ -1730,11 +1734,10 @@ Mínimo 1915 tras la reapertura de T-37.
 **Criterios de aceptación**
 - [ ] Toda operación de `/v1` y toda herramienta del MCP interno tiene clase; una ruta nueva sin clase deja el test en rojo
 - [ ] `GET /v1/auth/me` es `identity`; `/health/*`, `/metrics`, login y logout son `exempt`
+- [ ] **Ampliación (T-42)**: límite de CPU/bytes por petición y repetir el perfil de T-35 antes de T-55.
 
 **Subtareas**
 - [ ] Tabla y recorrido (patrón `RouteTableTests`)
-
-**Ampliación (T-42)**: fijar el límite de CPU y bytes por petición y repetir la medición del perfil antes de T-55.
 
 ### T-55 — Cubo de fichas por credencial: 429 `rate_limited` con `Retry-After` (CA-17)
 
@@ -1939,6 +1942,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - [ ] Una captura limitada más de cinco veces seguidas no pasa a `failed` con `capture_retry_limit` y se entrega cuando el límite se levanta (reloj controlado)
 - [ ] Durante el plazo no sale ningún envío; `status()` muestra el código y `capture_queue_stale` sigue avisando de la cola parada
 - [ ] Un error que no es de límite consume intentos como hoy
+- [ ] **Ampliación (T-42)**: el `SessionEnd` de Codex responde en < 3 s en frío (camino ligero).
 
 **Subtareas**
 - [ ] Pruebas en rojo
