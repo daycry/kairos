@@ -456,7 +456,13 @@ El bootstrap crea el acceso inicial; no es un comando documentado de restablecim
 
 La migración convierte los nombres de usuario históricos de hasta 128 caracteres en `memory.login_attempts` a resúmenes SHA-256 con prefijo `h1:`. Conserva las filas, los datos de IP y hora y las claves reservadas del cambio de contraseña. El resumen es irreversible. El retroceso de imágenes conserva los resúmenes, y una API anterior vuelve a registrar nombres en claro y a consultar sus contadores por el nombre original.
 
-En una instalación existente, ejecuta `python scripts/deploy-memory.py --apply` y verifica la copia de la fase `backup` antes de `migrate`. Reserva una ventana sin tráfico de inicio de sesión desde la copia hasta que `start` active la API nueva, para evitar que la API antigua vuelva a escribir nombres en claro tras la conversión. Para volver al estado de datos anterior se necesita restaurar la copia previa.
+En una instalación existente, reserva una ventana sin tráfico de login desde antes de la copia hasta que arranque la API nueva. Ejecuta desde la raíz de la instalación:
+
+```bash
+python scripts/deploy-memory.py --apply --verify-backup --stop-services-before-migrate
+```
+
+El despliegue verifica la copia antes de migrar y detiene los servicios antiguos antes de convertir los nombres. Para recuperar el estado de datos anterior, restaura esa copia. El informe de despliegue identifica el archivo exacto en `backup.path`. El dump `kairos-before-*.dump` conserva los nombres en claro y `backup --prune` no retira esa copia. Al cerrar la ventana de retroceso o vencer la retención aplicable, elimina ese dump concreto y su manifiesto `.dump.json` del almacenamiento que monta `/backups` en `memory-admin`, junto con sus réplicas. Si debes conservarlo, guárdalo cifrado con acceso restringido.
 
 ## Redacción en rutas de escritura
 
@@ -478,7 +484,7 @@ La tabla cubre las rutas de `/v1` que persisten texto de la petición o un resul
 | `POST` | `/v1/users` | `username` | Rechaza (422 `invalid_request`). |
 | `POST` | `/v1/auth/login` | `username` | Guarda el resumen SHA-256 `h1:` del nombre en los intentos fallidos. |
 
-La migración 14 convierte en su sitio los nombres de los intentos anteriores y conserva sus horas, las IP y los contadores de cambios de contraseña. El recuento por nombre usa el resumen y el bloqueo de login sigue siendo por IP. Ejecuta `memory-admin migrate` en la ventana sin tráfico habitual.
+La migración 14 convierte en su sitio los nombres de los intentos anteriores y conserva sus horas, las IP y los contadores de cambios de contraseña. El recuento por nombre usa el resumen y el bloqueo de login sigue siendo por IP. Sigue la [receta de migración 14](#compatibilidad-de-la-migración-14) para una instalación existente.
 
 ## Monitorización y rendimiento
 
@@ -554,7 +560,7 @@ El workflow `.github/workflows/ci.yml` se ejecuta en cada pull request, en cada 
 
 | Trabajo | Qué comprueba | Comando local equivalente | Tiempo en CI | Tiempo local |
 |---|---|---|---|---|
-| `server` | Suite completa del backend (2012 pruebas) contra PostgreSQL aislado | `docker build --target test -f server/memory_platform/Dockerfile -t kairos-test:ci .` | 2 min 7 s (medido con 1203 pruebas) | 8 min 41 s (primera construcción) |
+| `server` | Suite completa del backend (2019 pruebas) contra PostgreSQL aislado | `docker build --target test -f server/memory_platform/Dockerfile -t kairos-test:ci .` | 2 min 7 s (medido con 1203 pruebas) | 8 min 41 s (primera construcción) |
 | `retrieval-eval` | Puerta de calidad con embeddings simulados: recall@5 ≥ 0,80, MRR ≥ 0,60 y las metas de abstención | `docker build --target retrieval-eval -f server/memory_platform/Dockerfile -t kairos-eval:ci .` | 2 min 42 s | 1 min 58 s |
 | `client` | Pruebas y comprobación de publicación del instalador (sin publicar) | en `client`: `npm test` y `npm run release:check` | 30 s | 2 min 12 s (solo `npm test`) |
 | `web` | `typecheck`, pruebas y build del portal, y la etapa `test` de la imagen web | en `web`: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`; y `docker build --target test -f web/Dockerfile -t kairos-web-test:ci .` | 43 s | no medido |

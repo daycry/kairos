@@ -1629,7 +1629,7 @@ Mínimo 1915 tras la reapertura de T-37.
 ### T-50 — Las siete cadenas de S-01 de extremo a extremo: cola del cliente, base y logs (CA-23)
 
 - **Descripción**: Para cada cadena de S-01 dentro de una captura, el secreto no aparece en la salida del cliente ni en el fichero de su cola, ni en la base tras recibirla el servidor, ni en una línea de log. Fuente: CA-23.
-- **Changelog**: Los logs ocultan tokens en nombres de propiedad y la ingesta rechaza metadatos con un token como clave.
+- **Changelog**: Iniciativa 7: `work-state` y `team-work` guardan números y booleanos con nombre de secreto como `"[REDACTADO]"`. Claves de `structured` con secretos, incluidos los que no son tokens, dan 422 `sensitive_source_requires_review`. Las claves de texto JSON pasan todas las reglas de texto y se escanean los duplicados. Los logs ocultan tokens en claves.
 - **Estado**: completado
 - **Cerrada**: 2026-12-10
 - **Tiempo humano**: est. 4h · real —
