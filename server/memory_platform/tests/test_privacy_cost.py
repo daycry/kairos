@@ -5,7 +5,9 @@ import unittest
 
 from memory_platform.errors import MemoryError
 from memory_platform.privacy import _assignments, _sanitize_text, has_sensitive, sanitize_payload
-from memory_platform.tests.measure_redaction import CURRENT_COST_SAMPLES, TEXT_ERRORS, TEXT_STRESS, cost_input
+from memory_platform.tests.measure_redaction import (
+    CURRENT_COST_SAMPLES, PHASE_8_PATTERN_STRESS, TEXT_ERRORS, TEXT_STRESS, cost_input,
+)
 
 
 class PrivacyCostTests(unittest.TestCase):
@@ -145,7 +147,8 @@ class PrivacyCostTests(unittest.TestCase):
             'private_candidate_near_miss', 'dotted_names',
             'bearer_jwt_fallback', 'provider_long', 'openai_long',
         )
-        samples = {**CURRENT_COST_SAMPLES, **{name: TEXT_STRESS[name] for name in stress_families}}
+        samples = {**CURRENT_COST_SAMPLES, **PHASE_8_PATTERN_STRESS,
+                   **{name: TEXT_STRESS[name] for name in stress_families}}
         for name, sample in samples.items():
             with self.subTest(family=name):
                 self._assert_scaling(name, sample)

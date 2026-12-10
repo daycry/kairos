@@ -62,7 +62,7 @@ test-plan: test-plan.md
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 8 | 8 | 100% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
-| Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 1 | 6 | 17% | 0 / 42.0h | 0.04 / 4.3h | 0 / 1.1h | 0 / 1078 k |
+| Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 2 | 6 | 33% | 0 / 42.0h | 0.21 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **43** | **106** | **40.6%** | **0 / 616.2h** | **33.45 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **44** | **106** | **41.5%** | **0 / 616.2h** | **33.62 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1425,7 +1425,7 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 
 ## Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 42.0h (35h base, de ellas 17.5h de revisión adversarial) · **Real**: 0.04h IA · **Coste est.**: 2.100 € · **Tokens est.**: 1078 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 42.0h (35h base, de ellas 17.5h de revisión adversarial) · **Real**: 0.21h IA · **Coste est.**: 2.100 € · **Tokens est.**: 1078 k
 
 ### T-43 — Fichero de casos de redacción compartido y sus dos ejecutores (CA-22)
 
@@ -1458,26 +1458,29 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 ### T-44 — Patrones nuevos en el servidor (`privacy.py`) (CA-23)
 
 - **Descripción**: Añadir a `privacy.py` los patrones de S-01: nombres `*_KEY`, `*_PASS` y afines; prefijos `sk_live_`, `sk_test_`, `rk_live_`, `glpat-`, `hf_`, `npm_` y la clave propia `mp_`; `curl -u`/`--user`; `Authorization: Basic`. Trabajo acotado desde el primer intento, sin retroceso costoso y dentro de la cota de T-37. `redact_log` usa las mismas reglas. Fuente: CA-23; S-01; R-05.
-- **Changelog**: El servidor redacta más formatos de secreto: `*_KEY`, `*_PASS`, `sk_live_`, `glpat-`, `hf_`, `npm_`, `mp_`, `curl -u` y `Authorization: Basic`.
-- **Estado**: borrador
+- **Changelog**: El servidor redacta nuevas asignaciones, prefijos, contraseñas de curl y cabeceras Basic. Conserva delimitadores de JSON y comillas escapadas.
+- **Estado**: completado
+- **Cerrada**: 2026-12-10
 - **Tiempo humano**: est. 3.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.36h · real —
+- **Tiempo IA (ejec.)**: est. 0.36h · real 0.17h
 - **Supervisión**: est. 0.09h · real —
 - **Previsión IA**: 99 k in / 9 k out tok · ⚠️ verificar €
 - **Dependencias**: T-43
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/privacy.py`, `server/memory_platform/observability.py`, `server/memory_platform/tests/test_privacy.py`, `server/memory_platform/tests/test_redaction_cases.py`
+- **Archivos**: `server/memory_platform/privacy.py`, `server/memory_platform/observability.py`, `server/memory_platform/tests/test_privacy.py`, `server/memory_platform/tests/test_redaction_cases.py`, `server/memory_platform/tests/test_privacy_cost.py`, `server/memory_platform/tests/measure_redaction.py`
 - **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_privacy|test_redaction_cases|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Verificación**: RED: 21 casos del contrato y test_kairos_key_is_removed_from_capture_and_log, que conservaba la clave (2026-12-10). Host: 24 pruebas OK, incluido escalado y cota. 21 mutantes dejaron casos en rojo.
 
 **Criterios de aceptación**
-- [ ] Los casos de S-01 pasan en el servidor y ningún caso «no redactar» se redacta
-- [ ] Una clave `mp_…` no sobrevive a `redact` ni a `redact_log`
-- [ ] Cada patrón tiene su mutante: quitarlo deja un caso en rojo
+- [x] Los casos de S-01 pasan en el servidor y ningún caso «no redactar» se redacta
+- [x] Una clave `mp_…` no sobrevive a `redact` ni a `redact_log`
+- [x] Cada patrón tiene su mutante: quitarlo deja un caso en rojo
 
 **Subtareas**
-- [ ] Patrones con trabajo acotado
-- [ ] Mutantes
+- [x] Patrones con trabajo acotado
+- [x] Mutantes
+
+**Notas**: [Fase 8 en execution-history.md](execution-history.md#fase-8--ejecuci%C3%B3n).
 
 ### T-45 — Patrones nuevos en el cliente (`privacy.mjs`) y fin de la divergencia de `sk-` (CA-23)
 

@@ -215,6 +215,20 @@ TEXT_ERRORS = {
     'assignment_quote_run': 'invalid_secret_assignment',
 }
 
+PHASE_8_PATTERN_STRESS = {
+    **{f'prefix_{prefix.rstrip("_-")}': filled(prefix, 'F', '_fixture')
+       for prefix in ('sk_live_', 'sk_test_', 'rk_live_', 'glpat-', 'hf_', 'npm_', 'mp_')},
+    **{f'name_{suffix.lower()}': f'FIXTURE_{suffix}="example-placeholder-value"\n'
+       for suffix in ('KEY', 'PASS', 'PASSWD', 'PWD', 'SECRET', 'TOKEN')},
+    'curl_short': filled('curl -u fixture:', 'F'),
+    'curl_long': filled('curl --user fixture:', 'F'),
+    'curl_equals': filled('curl --user=fixture:', 'F'),
+    'curl_many_flags': filled('curl ', '--user=fixture '),
+    'basic_header': filled('Authorization: Basic ', 'F', '%%%'),
+    'embedded_json_scalar': filled('prefix {"token":', '7', ',"x":1}'),
+    'trailing_escaped_assignment': filled('token=', 'F', '\\"'),
+}
+
 SECRET_NAMES = ('password passwd pwd passphrase secret token credential credentials apiKey api_key '
                 'accessKey accessKeyId access_key_id secret-access-key access.token clientSecret private_key '
                 'connection_string authorization cookie dsn pgpassword')

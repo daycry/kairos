@@ -24,6 +24,21 @@ _OPENAI=re.compile(r'(?<![A-Za-z0-9_-])sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}(
 _AWS=re.compile(r'(?<![A-Z0-9])AKIA[A-Z0-9]{16}(?![A-Z0-9])')
 _BEARER=re.compile(r'\bBearer[ \t]+(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|[A-Za-z0-9._~+/=-]{24,})',re.IGNORECASE)
 _PROVIDER=re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[A-Za-z0-9_-]{30,})')
+_TOKEN_PREFIX = re.compile(
+    r'(?:sk_live_[A-Za-z0-9]{24,}|sk_test_[A-Za-z0-9]{24,}|rk_live_[A-Za-z0-9]{24,}'
+    r'|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|mp_[A-Za-z0-9_-]{43,})'
+)
+_CURL_MARKER = re.compile(
+    r'(?<![\w.-])curl(?=[ \t\\])|(?<!\S)(?P<option>-u[ \t]+|--user(?:[ \t]+|=))|\\\r?\n|[\r\n;&|]'
+)
+_CURL_USER = re.compile(r'''(?P<quote>["']?)[^\s:'"\\;&|<>]+:''')
+_CURL_VALUE = {
+    '': re.compile(r'''(?:[^\s"'\\;&|<>]|\\[^\r\n])*'''),
+    '"': re.compile(r'(?:[^"\\\r\n]|\\[^\r\n])*'),
+    "'": re.compile(r"[^'\r\n]*"),
+}
+_BASIC_SCHEME = re.compile(r'Basic[ \t]+', re.IGNORECASE | re.ASCII)
+_BASIC_VALUE = re.compile(r'''[A-Za-z0-9+/]+={0,2}(?=$|[\s,;&}\]"'])''')
 _JWT_PREFIX = re.compile(r'\beyJ')
 _JWT_RUN = re.compile(r'[A-Za-z0-9_-]*')
 _JWT_TAIL = re.compile(r'\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}')
@@ -32,19 +47,25 @@ _NAME_INITIAL = frozenset(_SCHEME_LETTERS + '_')
 _NAME_CHARS = _NAME_INITIAL | frozenset('0123456789.-')
 _NAME_QUOTES = frozenset(('"', "'"))
 _HEX_CHARS = frozenset('0123456789abcdefABCDEF')
-_ASSIGNMENT_SEPARATOR = re.compile(r'''[A-Za-z0-9_.'"-]\s*[:=]\s*''')
+_ASSIGNMENT_SEPARATOR = re.compile(r'''[A-Za-z0-9_.'"-]\s*([:=])\s*''')
+_NAMED_SECRET_SUFFIX = re.compile(r'_(?:key|pass)$', re.IGNORECASE)
+_NON_SECRET_KEYS = frozenset(('primary_key', 'sort_key', 'key_id'))
 _SAFE_VALUE=re.compile(r'^(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$',re.IGNORECASE)
 _ASSIGNMENT_PLACEHOLDER = re.compile(
-    r'''(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[\s,;&}\]"'])''',
+    r'''(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[\s,;&}\]"']|\\+["'](?=$|[\s,;&}\]]))''',
     re.IGNORECASE,
 )
 _ASSIGNMENT_QUOTE = re.compile(r'''(\\*)(["'])''')
 _ASSIGNMENT_END = re.compile(r'''[\r\n&}\]"']''')
+_JSON_SCALAR = re.compile(r'(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null)(?=[ \t\r\n]*[,}])')
 
 
 def secret_name(key):
     key=re.sub(r'(?<!\\)\\+u([0-9a-fA-F]{4})',lambda m:chr(int(m[1],16)),key)
-    return bool(_SECRET_NAME.search(re.sub(r'([a-z0-9])([A-Z])',r'\1_\2',key).replace('.','_').replace('-','_')))
+    key = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', key).replace('.', '_').replace('-', '_')
+    return bool(_SECRET_NAME.search(key) or (
+        _NAMED_SECRET_SUFFIX.search(key) and key.lower() not in _NON_SECRET_KEYS
+    ))
 
 def _backslash_start(text, end):
     while end and text[end - 1] == '\\':
@@ -90,18 +111,42 @@ def _assignment_names(text):
             match_start = _backslash_start(text, name_start - 1)
             if match_start and text[match_start - 1] in _NAME_CHARS:
                 match_start += 1
-        yield match_start, name_start, end, separator.end()
+        yield match_start, name_start, end, separator.end(), separator[1]
+
+
+def _is_json_member(text, match_start, name_start, name_end, separator):
+    if (separator != ':' or name_start != match_start + 1
+            or text[match_start] != '"' or text[name_end:name_end + 1] != '"'):
+        return False
+    index = match_start - 1
+    while index >= 0 and text[index] in ' \t\r\n':
+        index -= 1
+    return index >= 0 and text[index] in '{,'
 
 
 def _assignments(text):
     position=0; parts=[]; changed=False
-    for match_start, name_start, name_end, begin in _assignment_names(text):
+    for match_start, name_start, name_end, begin, separator in _assignment_names(text):
         # Even the shortest secret names (pwd and dsn) need three raw characters.
-        if match_start < position or name_end - name_start < 3 or not secret_name(text[name_start:name_end]):
+        if match_start < position or name_end - name_start < 3:
+            continue
+        name = text[name_start:name_end]
+        if not secret_name(name):
             continue
         end = begin
+        replacement = REDACTED
         if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
             continue
+        if match_start == name_start and separator == ':' and name.lower() == 'authorization':
+            scheme = _BASIC_SCHEME.match(text, begin)
+            if scheme and _ASSIGNMENT_PLACEHOLDER.match(text, scheme.end()):
+                continue
+            credentials = _BASIC_VALUE.match(text, scheme.end()) if scheme else None
+            if credentials:
+                parts.extend([text[position:credentials.start()], REDACTED])
+                position = credentials.end()
+                changed = True
+                continue
         quote = _ASSIGNMENT_QUOTE.match(text, begin)
         if quote:
             begin+=len(quote[0]); end=begin
@@ -116,12 +161,57 @@ def _assignments(text):
                 raise MemoryError('invalid_secret_assignment','Secret assignments must have balanced quotes',422)
             end-=len(quote[1])
         else:
-            stop = _ASSIGNMENT_END.search(text, begin)
-            end = stop.start() if stop else len(text)
+            scalar = None
+            if _is_json_member(text, match_start, name_start, name_end, separator):
+                scalar = _JSON_SCALAR.match(text, begin)
+            if scalar:
+                if scalar[0] == 'null':
+                    continue
+                end = scalar.end()
+                replacement = '"' + REDACTED + '"'
+            else:
+                stop = _ASSIGNMENT_END.search(text, begin)
+                end = stop.start() if stop else len(text)
+                if stop and stop[0] in _NAME_QUOTES and (
+                    end + 1 == len(text) or text[end + 1].isspace() or text[end + 1] in ',;&}]'
+                ):
+                    end = max(begin, _backslash_start(text, end))
         if end <= begin or _SAFE_VALUE.fullmatch(text[begin:end]):
             continue
-        parts.extend([text[position:begin],REDACTED]); position=end; changed=True
+        parts.extend([text[position:begin],replacement]); position=end; changed=True
     return ''.join(parts)+text[position:],changed
+
+
+def _prefix_spans(text):
+    for match in _TOKEN_PREFIX.finditer(text):
+        start, end = match.span()
+        before = text[start - 1] if start else ''
+        after = text[end] if end < len(text) else ''
+        if not (before.isalnum() or before in ('_', '-') or after.isalnum() or after in ('_', '-')):
+            yield start, end
+
+
+def _curl_password_spans(text):
+    if '-u' not in text:
+        return
+    curl = False
+    position = 0
+    while marker := _CURL_MARKER.search(text, position):
+        position = marker.end()
+        option = marker['option']
+        if not option:
+            if not marker[0].startswith('\\'):
+                curl = marker[0] == 'curl'
+            continue
+        if not curl and not option.startswith('--'):
+            continue
+        user = _CURL_USER.match(text, position)
+        if not user:
+            continue
+        value = _CURL_VALUE[user['quote']].match(text, user.end())
+        position = value.end()
+        if value[0] and not _SAFE_VALUE.fullmatch(value[0]):
+            yield value.span()
 
 
 def _pem_spans(text):
@@ -264,6 +354,12 @@ def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False):
     if budget_only:
         return text, False
     updated = _redact_spans(text, _pem_spans(text))
+    changed = changed or updated != text
+    text = updated
+    updated = _redact_spans(text, _curl_password_spans(text))
+    changed = changed or updated != text
+    text = updated
+    updated = _redact_spans(text, _prefix_spans(text))
     changed = changed or updated != text
     text = updated
     for pattern in (_OPENAI, _AWS, _BEARER, _PROVIDER):

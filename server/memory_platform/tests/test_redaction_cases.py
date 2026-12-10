@@ -1,14 +1,25 @@
 import json
 from pathlib import Path
+import logging
 import unittest
 
-from memory_platform.privacy import REDACTED, _sanitize_text
+from memory_platform.observability import JsonFormatter, redact_log
+from memory_platform.privacy import REDACTED, _sanitize_text, sanitize_payload
 
 
 CONTRACT = Path(__file__).resolve().parents[3] / 'docs/contracts/redaction-cases.json'
 
 
 class RedactionCasesTests(unittest.TestCase):
+    def test_kairos_key_is_removed_from_capture_and_log(self):
+        value = 'before mp_' + 'F' * 43 + ' after'
+        expected = f'before {REDACTED} after'
+        clean, changed = sanitize_payload({'content': value})
+        self.assertEqual((clean['content'], changed), (expected, True))
+        self.assertEqual(redact_log(value), expected)
+        record = logging.LogRecord('fixture', logging.INFO, '', 0, '%s', (value,), None)
+        self.assertEqual(json.loads(JsonFormatter().format(record))['msg'], expected)
+
     def test_shared_redaction_cases(self):
         contract = json.loads(CONTRACT.read_text(encoding='utf-8'))
         self.assertEqual(set(contract), {'schema', 'cases'})
