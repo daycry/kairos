@@ -901,6 +901,35 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
         return item
     return visit(value),changed
 
+_JSON_TEXT_START = re.compile(r'^[ \t\r\n\f\v]*[{[\"]')
+_JSON_ESCAPED_QUOTE = re.compile(r'\\(?:\\|")')
+_JSON_MARKERS = (REDACTED, PRIVATE, '[REDACTED]', '[PRIVATE]')
+
+
+def _json_integer(value):
+    # Reject consistently even when the process disables its int digit limit.
+    if len(value) - value.startswith('-') > 4300:
+        raise ValueError('JSON integer exceeds the supported digit count')
+    return int(value)
+
+
+def _stable_json_text(text, original_length):
+    # Shadowed members can change the tree without leaving a marker. Raw
+    # assignment rules can then mistake escaped JSON punctuation for syntax.
+    if any(marker in text for marker in _JSON_MARKERS):
+        return text
+    escaped = _JSON_ESCAPED_QUOTE.sub(lambda match: r'\u0022' if match[0] == r'\"' else match[0], text)
+    for candidate in dict.fromkeys((text, escaped)):
+        if len(candidate) > original_length:
+            continue
+        try:
+            if not _scan_plain_text(candidate)[1]:
+                return candidate
+        except MemoryError:
+            continue
+    return json.dumps(REDACTED)
+
+
 _JOINED_QUOTE = re.compile(r"""\[(?:REDACTADO|REDACTED|PRIVADO)\]["'`]+(?=[^ \t\r\n\f\v,;&|}\]])""")
 
 
@@ -912,25 +941,39 @@ def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False, redact_ke
 def _scan_text(text, nesting, budget, budget_only, *, stabilize=False, redact_keys=False, tokens_checked=False):
     if nesting>8:
         raise MemoryError('invalid_capture_text','Serialized privacy input is too deeply nested',422)
-    if nesting and budget is not None:
-        budget.spend(len(text))
-    original = text
     if not isinstance(text, str) or len(text) > MAX_TEXT:
         raise MemoryError('invalid_capture_text', 'Capture text exceeds its supported bound', 422)
-    if re.match(r'^[ \t\r\n\f\v]*[{[\"]',text):
-        try: decoded=json.loads(text, object_pairs_hook=_json_object)
-        except (ValueError,RecursionError): pass
+    if nesting and budget is not None:
+        budget.spend(len(text))
+    if _JSON_TEXT_START.match(text):
+        try:
+            decoded = json.loads(text, object_pairs_hook=_json_object, parse_int=_json_integer)
+        except json.JSONDecodeError:
+            pass
+        except RecursionError:
+            raise MemoryError('capture_tree_too_large', 'Serialized privacy input is too deeply nested', 422) from None
+        except ValueError:
+            raise MemoryError('invalid_capture_text', 'Serialized privacy input exceeds its supported bound', 422) from None
         else:
-            allowance = budget if budget is not None else _ScanBudget(len(original))
+            allowance = budget if budget is not None else _ScanBudget(len(text))
             clean,redacted=_json_clean(decoded, nesting + 1, allowance, budget_only, redact_keys=redact_keys)
             if redacted and not budget_only:
-                return json.dumps(clean, ensure_ascii=False, separators=(',', ':')), True
+                encoded = json.dumps(clean, ensure_ascii=False, separators=(',', ':'))
+                return _stable_json_text(encoded, len(text)), True
             # The decoded walk has also checked shadowed members. Reapplying
             # raw assignment rules to validated markers can reinterpret them.
-            if budget_only or any(marker in text for marker in (REDACTED, PRIVATE, '[REDACTED]', '[PRIVATE]')):
+            if budget_only or any(marker in text for marker in _JSON_MARKERS):
                 return text, False
     if budget_only:
         return text, False
+    updated, redacted = _scan_plain_text(text, tokens_checked=tokens_checked)
+    if stabilize and redacted and (_JOINED_QUOTE.search(updated) or '\n' in updated or '\r' in updated):
+        updated = _stabilize_text(updated, nesting, redact_keys)
+    return updated, redacted
+
+
+def _scan_plain_text(text, *, tokens_checked=False):
+    original = text
     text, changed = strip_private(text)
     updated = _redact_spans(text, _pem_spans(text))
     changed = changed or updated != text
@@ -953,10 +996,7 @@ def _scan_text(text, nesting, budget, budget_only, *, stabilize=False, redact_ke
         raise MemoryError('invalid_private_key_block','Private key blocks must be complete before redaction',422)
     assigned_text, assigned = _assignments(text)
     updated = _redact_spans(assigned_text, _entropy_spans(assigned_text))
-    redacted = changed or assigned or updated != assigned_text
-    if stabilize and redacted and (_JOINED_QUOTE.search(updated) or '\n' in updated or '\r' in updated):
-        updated = _stabilize_text(updated, nesting, redact_keys)
-    return updated, redacted
+    return updated, changed or assigned or updated != assigned_text
 
 
 def _stabilize_text(text, nesting, redact_keys):
@@ -1047,9 +1087,14 @@ def _truncate_log(text, limit):
 def redact_log(text):
     """Apply the capture rules to a bounded log line. Hide text that cannot be parsed."""
     try:
-        scanned = _sanitize_text(_truncate_log(str(text), 4096), redact_keys=True)[0]
+        line = str(text)
+        prefix = _truncate_log(line, 4096)
+        # Truncation can break JSON before the decoder sees escaped credentials.
+        if len(prefix) < len(line) and '\\' in prefix and _JSON_TEXT_START.match(prefix):
+            return REDACTED
+        scanned = _sanitize_text(prefix, redact_keys=True)[0]
         return _truncate_log(scanned, 2000)
-    except (MemoryError, RecursionError):
+    except (MemoryError, RecursionError, ValueError):
         return REDACTED
 
 
