@@ -174,7 +174,7 @@ class RedactionCasesTests(unittest.TestCase):
 
     def test_extract_only_rescans_changed_text(self):
         from unittest.mock import Mock
-        from memory_platform.store_ingest import IngestMixin
+        from memory_platform.store_ingest import IngestMixin, _prepare_extract
 
         receipt = {'payload': {'title': 'public title', 'content': 'password=example-value',
                                'evidence': ['public evidence'], 'source': {'uri': 'memory://fixture'}}}
@@ -182,7 +182,7 @@ class RedactionCasesTests(unittest.TestCase):
         connection.execute.return_value.fetchone.return_value = None
         with patch.object(privacy, '_sanitize_text', wraps=_sanitize_text) as scan:
             ingest = IngestMixin()
-            prepared = ingest._prepare_extract(receipt)
+            prepared = _prepare_extract(receipt)
             ingest._materialize_extract(connection, {'project_id': 'p', 'item_id': 'i'}, prepared)
         calls = [call.args[0] for call in scan.call_args_list if not call.kwargs.get('budget_only')]
         for once in ('public title', 'public evidence', 'memory://fixture', 'password=example-value',

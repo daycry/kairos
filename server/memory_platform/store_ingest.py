@@ -10,6 +10,19 @@ from .privacy import has_sensitive, sanitize_payload
 from .store_common import as_dict, canonical, digest, new_id, clean
 
 
+def _prepare_extract(receipt):
+    scanned, scanned_keys = set(), {}
+    payload, _ = sanitize_payload(dict(receipt.get('payload', {})), scanned=scanned, scanned_keys=scanned_keys)
+    payload['validation_status'] = 'unverified'
+    payload.pop('validated_by', None)
+    payload.pop('supersedes', None)
+    if has_sensitive(payload, scanned=scanned, scanned_keys=scanned_keys):
+        raise MemoryError('sensitive_source_requires_review', 'Generated capture metadata requires privacy review', 422)
+    if not isinstance(payload.get('title'),str) or not isinstance(payload.get('content'),str) or len(payload['title'])>500 or len(payload['content'])>100000:
+        raise MemoryError('invalid_extraction','Extraction must contain a bounded title and content',422)
+    return dict(receipt, payload=payload)
+
+
 class IngestMixin:
     def _jobs(self, c, project_id, item_id, version, content_hash, resource_type, destinations, operation, *, embed=True):
         destinations=set(destinations).intersection({'extract','embed'})-({'embed'} if operation=='delete' else set())
@@ -57,18 +70,6 @@ class IngestMixin:
                     dates.append(parsed)
             if len(dates)==2 and dates[1]<dates[0]:
                 raise MemoryError('invalid_validity','Fact validity interval is reversed',422)
-
-    def _prepare_extract(self, receipt):
-        scanned, scanned_keys = set(), {}
-        payload, _ = sanitize_payload(dict(receipt.get('payload', {})), scanned=scanned, scanned_keys=scanned_keys)
-        payload['validation_status'] = 'unverified'
-        payload.pop('validated_by', None)
-        payload.pop('supersedes', None)
-        if has_sensitive(payload, scanned=scanned, scanned_keys=scanned_keys):
-            raise MemoryError('sensitive_source_requires_review', 'Generated capture metadata requires privacy review', 422)
-        if not isinstance(payload.get('title'),str) or not isinstance(payload.get('content'),str) or len(payload['title'])>500 or len(payload['content'])>100000:
-            raise MemoryError('invalid_extraction','Extraction must contain a bounded title and content',422)
-        return dict(receipt, payload=payload)
 
     def _materialize_extract(self,c,row,receipt):
         payload = dict(receipt['payload'])
