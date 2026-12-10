@@ -23,6 +23,9 @@ class RedactionCasesTests(unittest.TestCase):
                     self.assertEqual(_sanitize_text(value), ('line' + separator + prefix + REDACTED, True))
             value = 'insideWordX' + prefix + token
             self.assertEqual(_sanitize_text(value), (value, False))
+            if parts[0] == 'ghp_':
+                value = '\u00e9' + token
+                self.assertEqual(_sanitize_text(value), (value, False))
             if parts[0] == 'AKIA':
                 self.assertEqual(_sanitize_text('x' + token), ('x' + REDACTED, True))
 

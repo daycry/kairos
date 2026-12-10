@@ -680,7 +680,7 @@ def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False):
     updated = _redact_spans(text, _prefix_spans(text))
     changed = changed or updated != text
     text = updated
-    for pattern, word in ((_OPENAI, _SK_WORD), (_AWS, _AWS_WORD), (_BEARER, _WORD), (_PROVIDER, _WORD)):
+    for pattern, word in ((_OPENAI, _SK_WORD), (_AWS, _AWS_WORD), (_BEARER, _WORD), (_PROVIDER, _UNICODE_WORD)):
         updated = _redact_spans(text, _pattern_spans(text, pattern, word))
         changed = changed or updated != text
         text = updated
