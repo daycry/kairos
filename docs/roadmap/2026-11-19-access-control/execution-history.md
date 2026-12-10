@@ -4587,6 +4587,12 @@ La sonda de T-48 se encontró en `scratchpad/c3/keyleak.py`. Conservaba tokens e
 
 RED y mutantes reproducidos con PostgreSQL efímero. Quitar el escaneo de claves dejó tres familias en rojo. Desactivar la redacción de nombres en logs dejó ocho subcasos JSON en rojo; el repr ya se redactaba con el recorrido de texto. La prueba de captura, retención de claves y control de presupuesto de JSON pasaron en host. Duración del medidor, 8 min de reloj y 0,14 h IA, con 30.490 tokens de entrada y 10.864 de salida.
 
+### T-51 · Contrato y documentación
+
+Se comprobaron los códigos de privacidad que ya verifican las peticiones HTTP de T-49 y T-50. Se ejecutó `python scripts/export-contracts.py` en un directorio temporal con el servidor de este checkout en `PYTHONPATH`, para conservar los ficheros vetados. El contrato MCP exportado coincide byte a byte con la copia versionada. `git diff --ignore-cr-at-eol --exit-code -- docs/contracts/kairos-mcp.json mcp/contract/kairos-mcp.json` salió 0. `test_contract_additive` pasó 21 pruebas.
+
+Los dos CHANGELOG anuncian el efecto para la Iniciativa 7. El plan añade la nota al final de «Coordinación». El manual de configuración recoge los alfabetos y mínimos, fronteras, asignaciones, YAML, opciones de curl, Basic, límites del log, entropía contextual y límites declarados. Medidor: 2 min de reloj, 0,02 h IA, 3.927 tokens de entrada y 3.566 de salida.
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.

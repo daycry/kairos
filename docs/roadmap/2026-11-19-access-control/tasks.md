@@ -63,7 +63,7 @@ test-plan: test-plan.md
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 8 | 8 | 100% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 6 | 6 | 100% | 0 / 42.0h | 4.11 / 4.3h | 0 / 1.1h | 0 / 1078 k |
-| Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 2 | 5 | 40% | 0 / 34.8h | 0.33 / 3.6h | 0 / 0.9h | 0 / 893 k |
+| Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 3 | 5 | 60% | 0 / 34.8h | 0.35 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **50** | **106** | **47.2%** | **0 / 616.2h** | **37.85 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **51** | **106** | **48.1%** | **0 / 616.2h** | **37.87 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1595,7 +1595,7 @@ Mínimo 1915 tras la reapertura de T-37.
 
 ## Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 34.8h (29h base, de ellas 14.5h de revisión adversarial) · **Real**: 0.33h IA (reloj) · **Coste est.**: 1.740 € · **Tokens est.**: 893 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 34.8h (29h base, de ellas 14.5h de revisión adversarial) · **Real**: 0.35h IA (reloj) · **Coste est.**: 1.740 € · **Tokens est.**: 893 k
 
 ### T-49 — Tabla ruta → comportamiento y un test por ruta que guarda texto (CA-25)
 
@@ -1658,29 +1658,30 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Comprobar que los rechazos nuevos de documentos y estado de trabajo usan los códigos actuales (`sensitive_source_requires_review` u homólogo) y que `kairos-mcp.json` no cambia. Declarar el cambio de comportamiento en `CHANGELOG*.md` con nota para la Iniciativa 7 (más rechazos para quien publica) y documentar los patrones en `docs/configuration.md`. Fuente: CA-26; R-12.
 - **Changelog**: Aviso para integraciones: con los patrones nuevos, más documentos y estados de trabajo con secretos se rechazan, con los códigos de error actuales.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-10
 - **Tiempo humano**: est. 4h · real —
-- **Tiempo IA (ejec.)**: est. 0.41h · real —
+- **Tiempo IA (ejec.)**: est. 0.41h · real 0.02h
 - **Supervisión**: est. 0.10h · real —
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: T-50
 - **Tipo**: backend
 - **Archivos**: `server/memory_platform/tests/test_redaction_routes.py`, `mcp/tests/tool_cases.py`, `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/configuration.md`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`
 - **Cubre (tests)**: —
-- **Verificación**:
-  - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_redaction_routes|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
-  - `python scripts/export-contracts.py && git diff --ignore-cr-at-eol --exit-code -- docs/contracts/kairos-mcp.json mcp/contract/kairos-mcp.json` → sin diferencias
-  - `PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive` → `OK`
+- **Verificación**: TDD n/a: documentación y verificación de códigos ya cubiertos en T-49/T-50. Exportación MCP idéntica byte a byte; diff MCP exit 0; `test_contract_additive`: 21 OK.
 
 **Criterios de aceptación**
-- [ ] Ningún código de error nuevo en `/v1` ni en el contrato MCP por la redacción
-- [ ] Ambos CHANGELOG declaran el cambio con la nota para la Iniciativa 7, y la frase «Coordinación» del plan lo recoge
-- [ ] `docs/configuration.md` lista los patrones y el criterio del detector de entropía
+- [x] Ningún código de error nuevo en `/v1` ni en el contrato MCP por la redacción
+- [x] Ambos CHANGELOG declaran el cambio con la nota para la Iniciativa 7, y la frase «Coordinación» del plan lo recoge
+- [x] `docs/configuration.md` lista los patrones y el criterio del detector de entropía
 
 **Subtareas**
-- [ ] Tests de códigos
-- [ ] CHANGELOG y nota
-- [ ] Manual
+- [x] Tests de códigos
+- [x] CHANGELOG y nota
+- [x] Manual
+
+**Notas**: [Fase 9 en execution-history.md](execution-history.md#fase-9--ejecución).
+
 
 ### T-52 — Cierre de fase: suites y subida del mínimo
 

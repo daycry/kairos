@@ -11,6 +11,9 @@ Kairos has no tagged releases yet. Everything below sits in the 0.4.1 section, p
 - The client checks the serialized capture budget locally, retires privacy 422 responses and captures affected by withdrawn consent, and deletes their queued bodies. `status` and `doctor` report discards. Pending admissions are limited to 64 captures and 8 MiB.
 - **Initiative 7.** Publication and work-state calls check permissions before privacy validation. An unauthorized caller receives 403 before a privacy 422. Corpus answers exclude legacy items that exceed the scan budget.
 
+- Capture and logging recognize more provider tokens and credential formats, including Kairos keys, contextual high-entropy values, command-line flags, Basic credentials and YAML. Reapplying capture redaction preserves its output. Logs also mask recognizable tokens used as JSON property names.
+- **Note for Initiative 7 (custom-agents).** More documents, private work-state entries and team-work entries containing secrets are rejected. Clients continue to receive `sensitive_source_requires_review` for documents and `invalid_agent_input` for work entries. Project and credential metadata use the existing `invalid_request` code.
+
 ### Changed — `access-control` initiative, milestone A (2026-11-20 to 2026-12-07)
 
 Kairos adds ways to recover accounts, withdraw access and manage sessions and API keys. [Ledger](docs/roadmap/2026-11-19-access-control/tasks.md)

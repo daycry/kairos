@@ -265,6 +265,45 @@ La API responde 422 `invalid_capture_text` cuando el JSON incrustado supera el p
 
 Consulta [instalación](install.md) para los archivos de Claude Code, Codex y OpenCode, actualización con `--replace`, consentimiento, outbox y recuperación. [Integración](integration.md) define las herramientas, identidades, recibos e idempotencia que debe respetar custom-agents.
 
+## Redacción de secretos
+
+El cliente redacta antes de guardar una captura en la cola. El servidor redacta la ingesta y comprueba los metadatos. Los documentos aprobados y los campos de trabajo con datos sensibles requieren revisión. Volver a redactar una captura conserva el resultado. Consulta los campos y códigos por ruta en [Operaciones](operations.md#redacción-en-rutas-de-escritura).
+
+### Tokens y formatos reconocidos
+
+| Prefijo o formato | Longitud mínima y alfabeto del cuerpo |
+| --- | --- |
+| `sk-`, `sk-proj-`, `sk-svcacct-` | 32 caracteres ASCII alfanuméricos, guion o guion bajo |
+| `sk_live_`, `sk_test_`, `rk_live_` | 24 caracteres ASCII alfanuméricos |
+| `glpat-` | 20 caracteres ASCII alfanuméricos, guion o guion bajo |
+| `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` | 20 caracteres ASCII alfanuméricos |
+| `github_pat_` | 20 caracteres ASCII alfanuméricos o guion bajo |
+| `hf_` | 30 caracteres ASCII alfanuméricos |
+| `npm_` | 36 caracteres ASCII alfanuméricos |
+| `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-`, `xoxs-` | 16 caracteres ASCII alfanuméricos o guion |
+| `AKIA` | 16 mayúsculas ASCII o dígitos |
+| `AIza` | 30 caracteres ASCII alfanuméricos, guion o guion bajo |
+| `mp_` | 43 caracteres ASCII alfanuméricos, guion o guion bajo |
+| `Bearer` seguido de espacio o tabulador | 16 caracteres de token, o un JWT del formato siguiente |
+| JWT con primer segmento `eyJ` | 8 caracteres base64url después de `eyJ` y 8 en cada uno de los dos segmentos restantes |
+
+El token debe empezar al principio del texto o tras una frontera reconocida. Las fronteras se comprueban según el alfabeto de la familia e incluyen espacios ASCII, delimitadores y secuencias reconocidas como `\n`, `\xNN`, `\uNNNN`, `%NN`, `%25NN` y CSI de terminal. Una letra adyacente puede impedir que empiece un token. Las categorías de caracteres Unicode dependen de la versión de Python y de Node y pueden producir resultados distintos en esa frontera.
+
+- **Asignaciones y miembros JSON.** Reconocen nombres como `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `credential`, `api_key`, `access_key`, `client_secret`, `private_key`, `authorization`, `cookie`, `connection_string`, `dsn`, `PGPASSWORD` y terminaciones `*_key` y `*_pass`. Se normalizan mayúsculas, camelCase, puntos y guiones. Los valores admiten comillas sencillas, dobles y triples, además de formas YAML escalares e indentadas con `|` o `>`, indicadores de sangría, anclas y etiquetas. Los nombres de metadatos `public_key`, `cache_key`, `partition_key`, `foreign_key`, `idempotency_key`, `primary_key`, `sort_key`, `hash_key`, `range_key`, `row_key` y `cluster_key` pueden guardar valores públicos. Los valores exactos `true` y `false` pueden acompañar a `*_pass`.
+- **Línea de órdenes.** Reconoce `--nombre=valor`, `--nombre valor`, variantes de un guion, propiedades como `-Dspring.datasource.password=valor` y asignaciones por defecto como `${X:-token=valor}`. Aplica las mismas reglas de nombre de secreto.
+- **curl.** Protege la contraseña de `usuario:contraseña` con `-u`, `-U`, flags cortos agrupados, `--user` y `--proxy-user` con espacio o `=`. Admite `curl.exe`, comillas, continuaciones de línea y listas argv, también con `sudo` o `env`. Fuera de curl conserva identificadores numéricos `uid:gid` en la opción larga.
+- **Cabeceras y otros formatos.** `Authorization: Basic` admite continuación base64 con grupos completos e indentación o relleno. También se protegen bloques `<private>`, claves privadas PEM y DSN con credenciales.
+
+### Entropía contextual
+
+Se aplica junto a `key`, `auth`, `sig`, `signature`, `hmac`, `pat` o `credential` en miembros JSON o asignaciones con `=`, `=>`, `%3D` o `:`. Admite valores entre comillas, valores plegados y bloques YAML. Se decodifican los escapes porcentuales del valor antes de puntuar. Con `n ≥ 24` caracteres de un alfabeto tipo base64 o base64url y al menos dos clases entre mayúsculas, minúsculas y dígitos, se redacta si la entropía de Shannon es al menos `0,84 × log2(min(n,64))` bits por carácter.
+
+Se excluyen cadenas hexadecimales, UUID, ULID canónicos en mayúsculas Crockford que empiezan por 0–7, formas de ruta y valores cuyas palabras reconocibles cubren al menos el 60 % de sus caracteres. Un SHA en base64 o base64url y un KSUID pueden redactarse cuando aparecen en contexto y alcanzan el umbral. En la calibración quedaron sin detectar entre el 1 y el 4 % de los tokens aleatorios según el alfabeto, con una detección de al menos el 90 % por longitud.
+
+### Logs
+
+`redact_log` analiza hasta 4.096 caracteres y devuelve hasta 2.000, descartando el fragmento final si el límite corta un token. También oculta tokens reconocibles en nombres de propiedad JSON y en representaciones textuales de diccionarios. Al sanear una captura se conserva la identidad de las claves. El servidor detecta tokens en las claves de metadatos estructurados y aplica el rechazo de la ruta.
+
 ## Aplicar y verificar cambios
 
 1. Guarda una copia privada de la configuración y revisa qué procesos consumen cada opción.

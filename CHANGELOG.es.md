@@ -11,6 +11,9 @@ Kairos aún no tiene versiones etiquetadas. Todo lo que sigue está en la secci�
 - El cliente comprueba el presupuesto de la captura serializada, retira las capturas con un 422 de privacidad o afectadas por la retirada de consentimiento y borra sus cuerpos de la cola. `status` y `doctor` informan de los descartes. Las admisiones pendientes tienen un tope de 64 capturas y 8 MiB.
 - **Iniciativa 7.** Las llamadas de publicación y de estado de trabajo comprueban permisos antes de validar la privacidad. Una credencial sin permiso recibe 403 antes de un 422 de privacidad. Las respuestas de corpus excluyen los elementos legados que superan el presupuesto de escaneo.
 
+- La captura y los logs reconocen más tokens de proveedor y formatos de credenciales, incluidas las claves de Kairos, los valores de alta entropía en contexto, los flags de línea de órdenes, las credenciales Basic y YAML. Volver a redactar una captura conserva el resultado. Los logs también ocultan tokens reconocibles usados como nombres de propiedades JSON.
+- **Nota para la Iniciativa 7 (custom-agents).** Se rechazan más documentos, entradas de estado de trabajo y entradas de trabajo de equipo con secretos. Los clientes siguen recibiendo `sensitive_source_requires_review` para documentos e `invalid_agent_input` para entradas de trabajo. Los metadatos de proyectos y credenciales usan el código existente `invalid_request`.
+
 ### Cambiado — iniciativa `access-control`, hito A (del 2026-11-20 al 2026-12-07)
 
 Kairos incorpora formas de recuperar cuentas, retirar accesos y gestionar sesiones y claves de API. [Ledger](docs/roadmap/2026-11-19-access-control/tasks.md)
