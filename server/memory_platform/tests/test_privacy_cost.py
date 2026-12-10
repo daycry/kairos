@@ -4,9 +4,11 @@ import time
 import unittest
 
 from memory_platform.errors import MemoryError
-from memory_platform.privacy import _assignments, _sanitize_text, has_sensitive, sanitize_payload
+from memory_platform.privacy import (
+    _assignments, _curl_password_spans, _prefix_spans, _sanitize_text, has_sensitive, sanitize_payload,
+)
 from memory_platform.tests.measure_redaction import (
-    CURRENT_COST_SAMPLES, PHASE_8_PATTERN_STRESS, TEXT_ERRORS, TEXT_STRESS, cost_input,
+    CURRENT_COST_SAMPLES, PHASE_8_PATTERN_STRESS, TEXT_ERRORS, TEXT_STRESS, cost_input, distinct_names,
 )
 
 
@@ -24,6 +26,26 @@ class PrivacyCostTests(unittest.TestCase):
         text = TrackedText('FIXTURE_TOKEN="example-placeholder-value"\n' * 64)
         self.assertEqual(_assignments(text), (text, False))
         self.assertLessEqual(text.copied, 4 * len(text))
+
+    def test_boundary_and_curl_do_not_copy_growing_prefixes(self):
+        class TrackedText(str):
+            copied = 0
+
+            def __getitem__(self, index):
+                value = super().__getitem__(index)
+                if isinstance(index, slice):
+                    self.copied += len(value)
+                return value
+
+        examples = (
+            (_prefix_spans, r'entry\n' + 'mp_' + 'F' * 43 + '\n'),
+            (_curl_password_spans, 'curl -JLOuuser:fixture\n'),
+        )
+        for scan, sample in examples:
+            with self.subTest(scan=scan.__name__):
+                text = TrackedText(sample * 512)
+                self.assertEqual(len(list(scan(text))), 512)
+                self.assertLessEqual(text.copied, 4 * len(text))
 
     def test_redaction_preserves_match_boundaries(self):
         cases = (
@@ -127,6 +149,8 @@ class PrivacyCostTests(unittest.TestCase):
 
         samples = {
             'short_names': 'abc=',
+            'distinct_names': distinct_names(False),
+            'distinct_empty_names': distinct_names(True),
             'entropy_repeated_context': PHASE_8_PATTERN_STRESS['entropy_repeated_context'],
             'dsn_pairs': TEXT_STRESS['dsn_pairs'],
         }
@@ -148,8 +172,9 @@ class PrivacyCostTests(unittest.TestCase):
                 self.assertEqual(len(content), 100000)
                 for _ in range(3):
                     start = time.perf_counter()
-                    clean, changed = sanitize_payload(payload)
-                    sensitive = has_sensitive(clean)
+                    scanned = set()
+                    clean, changed = sanitize_payload(payload, scanned=scanned)
+                    sensitive = has_sensitive(clean, scanned=scanned)
                     elapsed = time.perf_counter() - start
                     self.assertFalse(changed, 'every nesting level must run without an early positive')
                     self.assertEqual(clean, payload)

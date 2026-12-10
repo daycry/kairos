@@ -4,6 +4,7 @@ import base64
 from bisect import bisect_right
 from collections import Counter
 import json
+import math
 from pathlib import Path
 import random
 import re
@@ -31,7 +32,7 @@ PROTECTED = {
 REQUIRED = {
     'sha256': 'ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7',
     'uuid': '6b2a1c87-5da9-4e15-ab18-e3d704987cc5',
-    'ulid': '01k742sg00p7v9nbqx4fwe9j2f',
+    'ulid': '01K742SG00P7V9NBQX4FWE9J2F',
     'commit_sha': '2cb058034901dd9aa0edd3da9c82ecb95534deaa',
     'path': 'server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl',
 }
@@ -274,6 +275,14 @@ PHASE_8_PATTERN_STRESS = {
     'curl_short': filled('curl -u fixture:', 'F'),
     'curl_long': filled('curl --user fixture:', 'F'),
     'curl_equals': filled('curl --user=fixture:', 'F'),
+    'curl_combined': 'curl -JLOu fixture:example-value --verbose\n',
+    'curl_attached': 'curl -4juuser:example-value --verbose\n',
+    'encoded_token_boundaries': r'entry\n' + 'mp_' + 'F' * 43 + '\n',
+    'basic_multiline': 'Authorization: Basic Wm9yNG9u\n  YnByM2Q=\n',
+    'triple_quoted_secret': 'password="""fixture\nexample-value"""\n',
+    'yaml_block_secret': 'password: |-\n  fixture\n  example-value\nnext: public\n',
+    'arrow_assignment': "'password' => 'example-value'\n",
+    'entropy_contexts': ''.join(f'{name}="{POSITIVE}"\n' for name in ('key', 'auth', 'sig', 'hmac', 'pat')),
     'curl_many_flags': filled('curl ', '--user=fixture '),
     'basic_header': filled('Authorization: Basic ', 'F', '%%%'),
     'embedded_json_scalar': filled('prefix {"token":', '7', ',"x":1}'),
@@ -287,6 +296,20 @@ SECRET_NAMES = ('password passwd pwd passphrase secret token credential credenti
                 'accessKey accessKeyId access_key_id secret-access-key access.token clientSecret private_key '
                 'connection_string authorization cookie dsn pgpassword')
 
+
+
+def distinct_names(separated):
+    def build(size):
+        names = []
+        remaining = size
+        for index in range(size):
+            name = f'n{index}=' + ('&' if separated else '')
+            if len(name) > remaining:
+                break
+            names.append(name)
+            remaining -= len(name)
+        return ''.join(names) + ' ' * remaining
+    return build
 
 
 def cost_input(sample, size):
