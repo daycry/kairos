@@ -420,6 +420,33 @@ class AccessSchemaTests(unittest.TestCase):
             c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes) VALUES('k1','u1','old',%s,'mp_old',%s::jsonb,%s::jsonb)", (token_hash('mp_old-key'), '["p1"]', '["read"]'))
             c.execute("INSERT INTO memory.web_sessions(id,actor_id,token_hash,csrf_hash,expires_at) VALUES('s1','u1',%s,%s,clock_timestamp()+interval '1 hour')", (token_hash('old-session'), token_hash('csrf')))
 
+    def test_login_digest_migration_preserves_rows_and_password_change_buckets(self):
+        import hashlib
+        from memory_platform.limits import password_change_key
+
+        self.seed_release_041()
+        username = 'mp_' + 'F' * 43
+        # The old name can already resemble a digest. It must still be hashed once.
+        digest_like_name = 'h1:' + 'f' * 64
+        reserved = password_change_key('u1')
+        with self.psycopg.connect(self.dsn) as c:
+            for name in (username, digest_like_name, reserved):
+                c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (name, '192.0.2.9'))
+            before = c.execute(
+                'SELECT id, username, client_ip, happened_at FROM memory.login_attempts ORDER BY id',
+            ).fetchall()
+        store = Store(self.dsn)
+        for _ in range(2):
+            store.migrate()
+            with self.psycopg.connect(self.dsn) as c:
+                after = c.execute(
+                    'SELECT id, username, client_ip, happened_at FROM memory.login_attempts ORDER BY id',
+                ).fetchall()
+            self.assertEqual(after, [
+                (row_id, name if name == reserved else 'h1:' + hashlib.sha256(name.encode()).hexdigest(), ip, time)
+                for row_id, name, ip, time in before
+            ])
+
     def test_upgrade_from_release_041_keeps_users_sessions_and_keys_valid(self):
         from memory_platform.auth import Auth
         self.seed_release_041()
@@ -475,7 +502,7 @@ class AccessSchemaTests(unittest.TestCase):
         for key, definition in self.INDEX_DEFINITIONS.items():
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
-        expected['versions'] = before['versions'] | {13}
+        expected['versions'] = before['versions'] | {13, 14}  # version 14 only updates data
         for kind in expected:
             self.assertEqual(after[kind], expected[kind], kind)  # one assertion per kind so the failure names what is extra or missing
         self.assertEqual(len(after['columns']) - len(before['columns']), 7)

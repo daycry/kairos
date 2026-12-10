@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from memory_platform import limits, passwords
 from memory_platform.app import create_app
-from memory_platform.auth import Auth
+from memory_platform.auth import Auth, token_hash
 from memory_platform.config import LOGIN_USERNAME_MAX_LENGTH, Settings
 from memory_platform.errors import MemoryError, Unauthorized
 from memory_platform.store_access import password_changes_left
@@ -262,7 +262,10 @@ class PasswordRouteTests(pw.Fixture):
             for _ in range(10):
                 failed = anonymous.post('/v1/auth/login', json={'username': 'ana', 'password': 'wrong'}, headers={'Origin': ORIGIN})
                 self.assertEqual(failed.status_code, 401, failed.text)
-        self.assertEqual(self.count("SELECT count(*) FROM memory.login_attempts WHERE username='ana'"), 10)
+        self.assertEqual(self.count(
+            'SELECT count(*) FROM memory.login_attempts WHERE username=%s',
+            'h1:' + token_hash('ana'),
+        ), 10)
         result = self.change(client, headers)
         self.assertEqual(result.status_code, 200, result.text)
 

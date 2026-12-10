@@ -112,16 +112,16 @@ class Auth:
         and publishes `login_user_failures` (the count of the name in the window and, for a user that exists, its id; never the name typed nor the password: it blocks nothing). For internal errors, undo the reservation in a separate transaction when the database is reachable."""
         bucket = limits.ip_bucket(client_ip)
         # HTTP already enforces this length. Keep direct callers out of the reserved password-change namespace too.
-        login_name = username[:LOGIN_USERNAME_MAX_LENGTH]
+        login_name = 'h1:' + token_hash(username[:LOGIN_USERNAME_MAX_LENGTH])
         with self.store.transaction() as c:
             limits.check_ip(c, bucket)
         # Match the exact username used by the database comparison, even when the account does not exist.
-        with passwords.GATE.hold(bucket, ('username', username)):
+        with passwords.GATE.hold(bucket, ('username', login_name)):
             attempt = None
             try:
                 # A separate committed transaction keeps the attempt even when authentication raises.
                 with self.store.transaction() as c:
-                    lock_attempts(c, username, bucket)
+                    lock_attempts(c, login_name, bucket)
                     limits.check_ip(c, bucket)
                     attempt = c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s) RETURNING id', (login_name, bucket)).fetchone()['id']
                     failures = limits.user_failures(c, login_name)  # read on every attempt, a user that exists or not: the same statements whatever the name

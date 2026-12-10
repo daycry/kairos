@@ -285,3 +285,18 @@ BEGIN
     INSERT INTO memory.schema_versions(version) VALUES (13) ON CONFLICT (version) DO NOTHING;
 END
 $accessschema$;
+
+-- Login attempt digests (version 14). Legacy login names had at most 128
+-- characters. Longer keys belong to the separate password-change buckets.
+SET LOCAL lock_timeout = '5s';
+DO $loginattemptdigests$
+BEGIN
+    IF EXISTS (SELECT 1 FROM memory.schema_versions WHERE version = 14) THEN
+        RETURN;
+    END IF;
+    UPDATE memory.login_attempts
+       SET username = 'h1:' || encode(sha256(convert_to(username, 'UTF8')), 'hex')
+     WHERE char_length(username) <= 128;
+    INSERT INTO memory.schema_versions(version) VALUES (14) ON CONFLICT (version) DO NOTHING;
+END
+$loginattemptdigests$;
