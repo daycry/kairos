@@ -3116,6 +3116,53 @@ SHA en base64/base64url y KSUID en contexto de secreto se redactan; f = 0,84; la
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
 
+## Revisión de dos lentes — intento 3: fase 8 (fix2, T-48) — 7 Important: recorrido de nombres casi cuadrático, reutilización y recorte sin prueba, flags `--password=` y valor sin comillas que se traga la asignación siguiente
+
+Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `2d6abdb..5979eec` (19 ficheros), con `614db9b..5979eec` como contexto. Es el último intento del bucle.
+
+**Lo que confirman las lentes**
+- **Sin regresiones:** no hay Critical. Las 13 filas del intento 2 están corregidas en lo que se decidió.
+- **Fuzz entre servidor y cliente:** 0 divergencias en 120.000 entradas (B) y en 36.000 (C).
+- **Reutilización de escaneos:** correcta. 0 cambios de decisión en 6.000 payloads (C).
+- **Mutantes:** no queda ningún superviviente no equivalente del intento 2 (B).
+- **Reescritura del historial:** verificada (A).
+
+**Material:** `scratchpad\lensA48a3\`, `lensB_t48a3\`, `lensC_t48a3\` y `lensD\t48a3\`.
+
+| # | Grado | Gap | Tarea | Corrección | Evidencia |
+|---|---|---|---|---|---|
+| 1 | Important | Con `\`, `%`, ESC o CSI en el texto, el recorrido de nombres del fix2 llama a la frontera por cada letra y normaliza un trozo que crece hasta 128. En el cliente, `u20_names` gasta 203–266 ms de CPU en reposo y hasta 500 ms con carga (~13× `2d6abdb`): rompe los 400 ms. En el servidor, `pct_names_long@4` deja el margen en ~1,3×, no en 2,81×. «Valores medidos» declara una peor familia que no es la peor. CWE-400/407 | T-46, T-48 | — | `privacy.py:155,194-200`; `privacy.mjs:51,77-84`; los mutantes que desactivan la rama bajan de 219 a 15 ms y de 2,02 a 0,64 s (D) |
+| 2 | Important | La reutilización de escaneos en `ingest_event` y `complete_job`, y sus guardas «solo si no redactó», no tienen prueba. Sin ellas, la petición pasa de 10 s; si la guarda falla, los metadatos con secreto se guardan | T-46 | — | `store_ingest.py:132-141`; `store_jobs.py:185-190`; `privacy.py:709-710,729-730,784-785`; sobreviven `ingest_noreuse`, `jobs_noreuse`, `nocache` y `n-reuse-*-addall` (B, D) |
+| 3 | Important | El recorte de la racha cortada en `redact_log` no lo ejercita ninguna prueba: la actual usa `'\\n'` literal. Además, si el corte cae en la `@` de un DSN o URL, o en la comilla de un argv, la contraseña sale entera. CWE-532 | T-44, T-48 | — | `test_redaction_cases.py:39-40`; `privacy.py:756-767`; `observability.py:47,65`; `rl5-7.py` (B, C) |
+| 4 | Important | Controles del fix2 sin prueba, con fuga si fallan: la frontera con `\a`, `\b`, CSI de 8 bits, intermedios y finales; `éBearer`; ULID sin distinguir mayúsculas o empezando por 8–9; `%xx` en minúscula; recorte en los miembros de entropía; `keyWhitespace` (JS); argv de texto (`CURL`, `curl.exe`, espacios, escapes); `` curl` ``/`curl^`; `--data-raw` multilínea; YAML con línea en blanco, comentario o `\|2`; `n-jwt-lb-ascii` (JS) | T-44, T-45, T-46 | — | `res_new_*.json` (B) |
+| 5 | Important | Ya existía. Un valor sin comillas se traga el nombre de la asignación siguiente y deja visible su valor entre comillas: `export TOKEN=abc PASSWORD="…"`, `api_key=x; password="…"`. Las reglas del fix2 lo amplían. CWE-532 | T-44, T-45 | — | `privacy.py:84,228,290-295`; `seq.json` (B) |
+| 6 | Important | Ya existía (`614db9b`). Los flags y propiedades con nombre de secreto no se redactan: `--password=`, `--api-key=`, `--token=`, `--client-secret=`, `-password=`, `-Dspring.datasource.password=` y `${X:-password=…}`. El contrato no tiene ningún caso. CWE-312/532 | T-44, T-45 | — | `privacy.py:65-66,186-201`; `privacy.mjs:41,72-84`; `dash.json`, `c2.py`, `c3.py` (B, C) |
+| 7 | Important | No es idempotente: redactar dos veces `"\"password=x n0=n1=\""` produce `[REDACTED]]` y `changed=True`. `has_sensitive` del payload ya limpio da `True` y la captura acaba en 422. Ya ocurría en `2d6abdb` | T-44 | — | fuera de lente (D) |
+| 8 | Minor | `first_pass: true, next` vuelve a redactarse (se invirtió el caso `pass-boolean-before-comma`), y en `source` da 422. `db_pass=true&x` es un falso positivo | T-44 | — | `redaction-cases.json:1123`; `pb.py` (A, C) |
+| 9 | Minor | Formas de frontera fuera de la lista: CSI escapado (`\u001b[`, `\x1b[`, `\e[`, `\033[`) en texto que no es JSON (ya deja ver `sk_live_`); `%25XX`, `%uXXXX`, `\UXXXXXXXX`; `%3D` como separador de contexto. Si se cuenta como «CSI», la primera forma sube a Important | T-44, T-45 | — | `b1.py`, `b2.py` (C) |
+| 10 | Minor | `curl` en argv con ruta o `sudo` (`["/usr/bin/curl",…]`, `["sudo","curl",…]`) y `-u "alice":"X"`. YAML con ancla (`password: &pw X`), con etiqueta (`!!binary \|`) o en escalar plano multilínea. Bloque YAML tras un contexto de entropía (`sig: \|`) | T-44, T-46 | — | `c1.py`, `y1.py`, `y2.py`, `probe1.py` (B, C) |
+| 11 | Minor | `=>` en una función flecha con un parámetro `token`, `secret` o `password` y una comilla sin cerrar en el resto lanza `invalid_secret_assignment`: la captura se pierde | T-44, T-45 | — | `fp1.py`, `fp2.py` (C) |
+| 12 | Minor | Sin prueba: los parámetros de la exclusión de palabras (60 %, vocal, `>=`, segmentación, longitud); negativos y robustez (hex sin validar en `%X`/`\x`/`\u`; argv con `--user=`, contraseña vacía o `${PW}`; un `["curl","-u",5]` da `TypeError` y un 500; el placeholder YAML pasaría a redactarse). Los oráculos de R3, R4, R9 y O1 solo existen en el arnés de Codex | T-46, T-48 | — | `res_new_*.json`, `res_oth_py_*.json` (B) |
+| 13 | Minor | En Windows, la prueba de escalado usa `perf_counter` y con carga falla (11,8, 8,8 y 9,4); con `thread_time` es lineal | T-48 | — | `test_privacy_cost.py` `_assert_scaling` (D) |
+| 14 | Minor | El contrato añade `token_boundaries` y sigue en `schema: …/v1`, aunque el validador de forma v1 lo rechazaría. La nota de reescritura no muestra los escapes. La cabecera de la fase 8 sigue en 0,64 h. La nota de T-46 no dice de qué intento es la «fila 15». El ledger está en 252 KB, por encima del límite práctico de 245.000 B | T-43, T-46, T-48 | — | `test_redaction_cases.py:144-145`; `execution-history.md:4490`; `tasks.md:1429,1540` (A) |
+| 15 | Minor | `fields()` de los trabajos acepta `{"password":"<secreto>"}` y `{"key":"<alta entropía>"}` porque no aplica las reglas de miembro al par. Divergencia por versión de Unicode: 52 puntos de código de Unicode 16 delante de prefijos | CA-25, T-45 | — | `agent_store.py:80-89`; `cp.py` (C) |
+
+Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10). Las filas 1 a 14 van a un fix3 de Codex **fuera del bucle**, que el orquestador verifica con los mutantes de B y D, las familias de coste y los fuzz. No hay intento 4. La fila 15 va a T-49 (rutas), salvo la divergencia por versión de Unicode, que queda como límite declarado. Decisiones por fila:
+
+- **1. Recorrido de nombres.** Recorrido lineal: la frontera y la normalización se calculan una vez por posición. Familias `u20_names`, `pct_names_long` y `esc_names_long` en las pruebas de cota. Objetivo: cliente ≤ 200 ms y servidor con margen ≥ 2×.
+- **2 a 4. Pruebas.** Pruebas con base de datos para la reutilización en ingesta y trabajos y para sus guardas. Prueba de cada superviviente.
+- **3. Recorte de `redact_log`.** En los dos cortes se quita toda la racha final sin espacios.
+- **5 y 8. Valores sin comillas.** Un valor sin comillas acaba en espacio, `;`, `,`, `)`, `}` o `]`. Un booleano exacto antes de esos delimitadores no es secreto.
+- **6. Flags.** `--nombre=v`, `--nombre v`, `-nombre=v`, `-D…nombre=v` y `${X:-nombre=v}` se reconocen cuando el nombre es de secreto.
+- **7. Idempotencia.** Propiedad `sanitize(sanitize(x)) == sanitize(x)` con `changed=False` sobre el contrato y el fuzz, y la corrección del caso.
+- **9. Frontera.** Se añaden el CSI escapado y la doble codificación.
+- **10. `curl` y YAML.** `curl` por nombre base del ejecutable y tras `sudo` o `env`. YAML con ancla y etiqueta. Bloque tras un contexto de entropía.
+- **11. `=>`.** Con comilla sin cerrar, el valor va sin comillas: no hay 422.
+- **12. Robustez.** Pruebas de los parámetros. Robustez sin 500. Los oráculos de copia pasan al repo, o se corrigen las notas.
+- **13. Medida.** Tiempo de CPU del proceso también en Windows.
+- **14. Contrato v2.** El contrato pasa a `kairos/redaction-cases/v2`, antes de que custom-agents lo vendorice. También: notas, horas y compactación del ledger.
+
+
 ## Historial archivado
 
 - 2026-11-20 · «Revisión de dos lentes — intento 1: Fase 1 (T-01, T-02, T-03, T-04) — 3 Important en la guarda del resolvedor» → [execution-history.md](execution-history.md) · SHA-256 `a37dcddb59e0706358e4e4c6b171b2272f20ca701253d5c5469f475d42b90d34`
