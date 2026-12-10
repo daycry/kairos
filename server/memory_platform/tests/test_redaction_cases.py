@@ -2,7 +2,9 @@ import json
 from pathlib import Path
 import logging
 import unittest
+from unittest.mock import patch
 
+from memory_platform import privacy
 from memory_platform.observability import JsonFormatter, redact_log
 from memory_platform.privacy import REDACTED, _sanitize_text, has_sensitive, sanitize_payload
 
@@ -11,6 +13,59 @@ CONTRACT = Path(__file__).resolve().parents[3] / 'docs/contracts/redaction-cases
 
 
 class RedactionCasesTests(unittest.TestCase):
+    def test_log_formats_with_escaped_newlines(self):
+        token = 'mp_' + 'F' * 43
+        message = 'first line\n' + token
+        for fmt, args in (
+            ('value=%r', (message,)),
+            ('entry=%s', ({'note': message},)),
+            ('entry=%s', (json.dumps({'note': message}) + '\n' + json.dumps({'note': 'next'}),)),
+        ):
+            with self.subTest(fmt=fmt):
+                record = logging.LogRecord('fixture', logging.INFO, '', 0, fmt, args, None)
+                self.assertEqual(redact_log(record.getMessage()), record.getMessage().replace(token, REDACTED))
+                self.assertEqual(json.loads(JsonFormatter().format(record))['msg'], redact_log(record.getMessage()))
+
+    def test_log_redacts_before_truncating_and_bounds_the_scan(self):
+        token = 'mp_' + 'F' * 43
+        prefix = 'x' * 1960 + ' '
+        text = prefix + token + ' ' + 'y' * 100000
+        with patch.object(privacy, '_sanitize_text', wraps=_sanitize_text) as scan:
+            result = redact_log(text)
+        self.assertEqual(result, (prefix + REDACTED + ' ' + 'y' * 100)[:2000])
+        self.assertLessEqual(len(scan.call_args.args[0]), 8192)
+
+    def test_log_hides_text_when_privacy_rejects_it(self):
+        self.assertEqual(redact_log('fixture <private>hidden'), REDACTED)
+
+    def test_source_accepts_idempotency_metadata(self):
+        source = {'idempotency_key': 'curator:operation:' + 'ab' * 32, 'first_pass': False}
+        self.assertEqual(sanitize_payload({'source': source}), ({'source': source}, False))
+
+    def test_provider_prefix_boundaries_and_newline(self):
+        token = 'hf_' + 'F' * 30
+        for suffix in ('-', '𐐀'):
+            value = token + suffix
+            self.assertEqual(_sanitize_text(value), (value, False))
+        token = 'sk_' + 'live_' + 'F' * 24
+        self.assertEqual(_sanitize_text(token + '\npublic'), (REDACTED + '\npublic', True))
+
+    def test_entropy_threshold_includes_equality(self):
+        token = 'Ab3dE6gH9jK2mN5pQ8sT1vW4'
+        with patch.object(privacy, 'ENTROPY_FRACTION', 1):
+            self.assertEqual(_sanitize_text(f'key={token}'), (f'key={REDACTED}', True))
+            self.assertTrue(has_sensitive({'key': token}))
+
+    def test_entropy_protected_forms_are_excluded_before_scoring(self):
+        for value in ('0123456789ABCDEFabcdef01', '6b2a1c87-5da9-4e15-ab18-e3d704987cc5'):
+            with self.subTest(value=value):
+                self.assertIsNone(privacy._entropy_score(value))
+
+    def test_budget_only_still_visits_entropy_values(self):
+        with self.assertRaises(privacy.MemoryError) as caught:
+            privacy._json_clean({'key': 'Ab3dE6gH9jK2mN5pQ8sT1vW4'}, 1, privacy._ScanBudget(1), True)
+        self.assertEqual(caught.exception.code, 'invalid_capture_text')
+
     def test_entropy_key_alongside_an_existing_json_secret(self):
         token = 'Ab3dE6gH9jK2mN5pQ8sT1vW4'
         value = {'key': token, 'token': 'synthetic fixture', 'reference': token}

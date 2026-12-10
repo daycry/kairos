@@ -14,69 +14,105 @@ from .errors import MemoryError
 MAX_TEXT=1_048_576
 PRIVATE='[PRIVADO]'
 REDACTED='[REDACTADO]'
-_CANDIDATE=re.compile(r'<\s*(?:/\s*)?private\b',re.IGNORECASE)
-_TAG=re.compile(r'<\s*(?:(/)\s*)?private\s*>',re.IGNORECASE)
+_CANDIDATE=re.compile(r'<[ \t\r\n\f\v]*(?:/[ \t\r\n\f\v]*)?private\b',re.IGNORECASE | re.ASCII)
+_TAG=re.compile(r'<[ \t\r\n\f\v]*(?:(/)[ \t\r\n\f\v]*)?private[ \t\r\n\f\v]*>',re.IGNORECASE | re.ASCII)
 _PEM_BEGIN=re.compile(r'-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----')
 _PEM_END=re.compile(r'-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----')
 _SCHEME_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 _SCHEME_CHARS = frozenset(_SCHEME_LETTERS + '0123456789+.-')
-_DSN_USERINFO = re.compile(r'''[^\s/@"'<>]*''')
-_DSN_HOST = re.compile(r'''[^\s"'<>]+''')
+_DSN_USERINFO = re.compile(r'''[^ \t\r\n\f\v/@"'<>]*''')
+_DSN_HOST = re.compile(r'''[^ \t\r\n\f\v"'<>]+''')
 _OPENAI=re.compile(r'(?<![A-Za-z0-9_-])sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])')
 _AWS=re.compile(r'(?<![A-Z0-9])AKIA[A-Z0-9]{16}(?![A-Z0-9])')
-_BEARER=re.compile(r'\bBearer[ \t]+(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|[A-Za-z0-9._~+/=-]{24,})',re.IGNORECASE)
+_BEARER=re.compile(r'\bBearer[ \t]+(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|[A-Za-z0-9._~+/=-]{16,})',re.IGNORECASE | re.ASCII)
 _PROVIDER=re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[A-Za-z0-9_-]{30,})')
 _TOKEN_PREFIX = re.compile(
     r'(?:sk_live_[A-Za-z0-9]{24,}|sk_test_[A-Za-z0-9]{24,}|rk_live_[A-Za-z0-9]{24,}'
     r'|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|mp_[A-Za-z0-9_-]{43,})'
 )
 _CURL_MARKER = re.compile(
-    r'(?<![\w.-])curl(?=[ \t\\])|(?<!\S)(?P<option>-u[ \t]+|--user(?:[ \t]+|=))|\\\r?\n|[\r\n;&|]'
+    r'(?P<command>(?i:curl(?:\.exe)?))(?=[ \t\f\v\\])|(?:^|(?<=[ \t\r\n\f\v]))(?P<option>--user(?:[ \t]+|=)|-[sSvqfkiILgGNnROWZ#]*u[ \t]*)|\\\r?\n|[\r\n;&|]',
+    re.ASCII,
 )
-_CURL_USER = re.compile(r'''(?P<quote>["']?)[^\s:'"\\;&|<>]+:''')
+_CURL_USER = re.compile(r'''(?P<quote>["']?)[^ \t\r\n\f\v:'"\\;&|<>]+:''')
 _CURL_VALUE = {
-    '': re.compile(r'''(?:[^\s"'\\;&|<>]|\\[^\r\n])*'''),
+    '': re.compile(r'''(?:[^ \t\r\n\f\v"'\\;&|<>]|\\[^\r\n])*'''),
     '"': re.compile(r'(?:[^"\\\r\n]|\\[^\r\n])*'),
     "'": re.compile(r"[^'\r\n]*"),
 }
+_NUMERIC_USER = re.compile(r'[0-9]+:[0-9]+\Z')
 _BASIC_SCHEME = re.compile(r'Basic[ \t]+', re.IGNORECASE | re.ASCII)
-_BASIC_VALUE = re.compile(r'''[A-Za-z0-9+/]+={0,2}(?=$|[\s,;&}\]"'])''')
+_BASIC_VALUE = re.compile(r'''[A-Za-z0-9+/]+={0,2}(?=$|[ \t\r\n\f\v,;&}\]"'])''')
+# A continuation has a full base64 quantum and an indentation or padding signal.
+_BASIC_CONTINUATION = re.compile(r'(?:\r\n|[\r\n])([ \t]*)([A-Za-z0-9+/]{8,}={0,2})(?=[ \t]*(?:[\r\n]|$))')
 _JWT_PREFIX = re.compile(r'\beyJ')
 _JWT_RUN = re.compile(r'[A-Za-z0-9_-]*')
 _JWT_TAIL = re.compile(r'\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}')
-_SECRET_NAME=re.compile(r'(?:^|_)(?:password|passwd|pwd|passphrase|secret|token|credentials?|api_?key|access_?key(?:_id)?|secret_access_key|access_token|client_secret|private_key|connection_string|authorization|cookie|dsn)$|^pgpassword$',re.IGNORECASE)
+_SECRET_NAME=re.compile(r'(?:^|_)(?:password|passwd|pwd|passphrase|secret|token|credentials?|api_?key|access_?key(?:_id)?|secret_access_key|access_token|client_secret|private_key|connection_string|authorization|cookie|dsn)$|^pgpassword$',re.IGNORECASE | re.ASCII)
 _NAME_INITIAL = frozenset(_SCHEME_LETTERS + '_')
 _NAME_CHARS = _NAME_INITIAL | frozenset('0123456789.-')
 _NAME_QUOTES = frozenset(('"', "'"))
 _HEX_CHARS = frozenset('0123456789abcdefABCDEF')
-_ASSIGNMENT_SEPARATOR = re.compile(r'''[A-Za-z0-9_.'"-]\s*([:=])\s*''')
-_NAMED_SECRET_SUFFIX = re.compile(r'_(?:key|pass)$', re.IGNORECASE)
-_NON_SECRET_KEYS = frozenset(('primary_key', 'sort_key', 'key_id'))
-_SAFE_VALUE=re.compile(r'^(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$',re.IGNORECASE)
+_ASSIGNMENT_SEPARATOR = re.compile(r'''[A-Za-z0-9_.'"-][ \t\r\n\f\v]*([:=])[ \t\r\n\f\v]*''')
+_NAMED_SECRET_SUFFIX = re.compile(r'_(?:key|pass)\Z', re.IGNORECASE | re.ASCII)
+_NON_SECRET_KEYS = frozenset(name + '_key' for name in (
+    'public', 'cache', 'partition', 'foreign', 'idempotency', 'primary',
+    'sort', 'hash', 'range', 'row', 'cluster',
+))
+_ASCII_SPACE = ' \t\r\n\f\v'
+_PASS_SUFFIX = re.compile(r'_pass\Z', re.IGNORECASE | re.ASCII)
+_PASS_BOOLEAN = re.compile(r'(?:true|false)(?=[ \t\f\v]*(?:\Z|[\r\n,;&}\]]))', re.IGNORECASE | re.ASCII)
+_SAFE_VALUE=re.compile(r'^(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$',re.IGNORECASE | re.ASCII)
 _ASSIGNMENT_PLACEHOLDER = re.compile(
-    r'''(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[\s,;&}\]"']|\\+["'](?=$|[\s,;&}\]]))''',
-    re.IGNORECASE,
+    r'''(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[ \t\r\n\f\v,;&}\]"']|\\+["'](?=$|[ \t\r\n\f\v,;&}\]]))''',
+    re.IGNORECASE | re.ASCII,
 )
 _ASSIGNMENT_QUOTE = re.compile(r'''(\\*)(["'])''')
 _ASSIGNMENT_END = re.compile(r'''[\r\n&}\]"']''')
 _JSON_SCALAR = re.compile(r'(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null)(?=[ \t\r\n]*[,}])')
-ENTROPY_FRACTION = 0.84
+ENTROPY_FRACTION = 0.969
 ENTROPY_MIN_LENGTH = 24
+_ENTROPY_CONTEXT = r'key|auth|sig|signature|hmac|pat|credential'
+_ENTROPY_NAME = re.compile(_ENTROPY_CONTEXT, re.IGNORECASE | re.ASCII)
 _ENTROPY_ASSIGNMENT = re.compile(
-    r'''(?<![\w./\\-])(?:"key"|'key'|key)[ \t]*[:=][ \t]*(?P<quote>["']?)(?P<value>[^ \t\r\n"'\x60,;<>}\]&]+)''',
+    r'''(?<![A-Za-z0-9_./\\-])(?P<namequote>\\["']|["'\x60]|)(?:'''
+    + _ENTROPY_CONTEXT + r''')(?P=namequote)[ \t\f\v]*(?:=>?[ \t\f\v]*|:[ \t\f\v]*(?P<fold>\r?\n[ \t]+)?)'''
+    r'''(?P<quote>\\["']|["'\x60]|)(?P<value>[^ \t\r\n\f\v"'\x60,;<>}\]&]+)''',
     re.IGNORECASE | re.ASCII,
 )
 _ENTROPY_ALPHABET = re.compile(r'[A-Za-z0-9+/_=-]+')
-_ENTROPY_PROTECTED = re.compile(r'[0-9a-f]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', re.IGNORECASE)
+_ENTROPY_PATH = re.compile(r'^(?:/|\./|~/)|//|/\.|(?:^|/)[^/]+\.[A-Za-z0-9]+(?:/|$)')
+_ENTROPY_PROTECTED = re.compile(r'[0-9a-f]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', re.IGNORECASE | re.ASCII)
 _ENTROPY_CLASSES = tuple(map(re.compile, ('[A-Z]', '[a-z]', '[0-9]')))
 
 
-def secret_name(key):
-    key=re.sub(r'(?<!\\)\\+u([0-9a-fA-F]{4})',lambda m:chr(int(m[1],16)),key)
-    key = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', key).replace('.', '_').replace('-', '_')
-    return bool(_SECRET_NAME.search(key) or (
-        _NAMED_SECRET_SUFFIX.search(key) and key.lower() not in _NON_SECRET_KEYS
+def _normalize_name(key):
+    key = re.sub(r'(?<!\\)\\+u([0-9a-fA-F]{4})', lambda m: chr(int(m[1], 16)), key)
+    return re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', key).replace('.', '_').replace('-', '_')
+
+
+def _secret_name(name):
+    return bool(_SECRET_NAME.search(name) or (
+        _NAMED_SECRET_SUFFIX.search(name) and name.lower() not in _NON_SECRET_KEYS
     ))
+
+
+def secret_name(key):
+    return _secret_name(_normalize_name(key))
+
+
+def _secret_member(key, value):
+    if value is None or value == '':
+        return False
+    name = _normalize_name(key)
+    if not _secret_name(name):
+        return False
+    if isinstance(value, str) and _SAFE_VALUE.fullmatch(value):
+        return False
+    return not (_PASS_SUFFIX.search(name) and (
+        isinstance(value, bool) or (isinstance(value, str) and value.lower() in ('true', 'false'))
+    ))
+
 
 def _backslash_start(text, end):
     while end and text[end - 1] == '\\':
@@ -130,20 +166,31 @@ def _is_json_member(text, match_start, name_start, name_end, separator):
             or text[match_start] != '"' or text[name_end:name_end + 1] != '"'):
         return False
     index = match_start - 1
-    while index >= 0 and text[index] in ' \t\r\n':
+    while index >= 0 and text[index] in _ASCII_SPACE:
         index -= 1
     return index >= 0 and text[index] in '{,'
 
 
 def _assignments(text):
     position=0; parts=[]; changed=False
+    public_names = set()
     for match_start, name_start, name_end, begin, separator in _assignment_names(text):
         # Even the shortest secret names (pwd and dsn) need three raw characters.
         if match_start < position or name_end - name_start < 3:
             continue
         name = text[name_start:name_end]
-        if not secret_name(name):
+        if name in public_names:
             continue
+        normalized = _normalize_name(name)
+        if not _secret_name(normalized):
+            if len(public_names) < 128:
+                public_names.add(name)
+            continue
+        if separator == '=' and normalized.lower() == 'credential' and text[begin:begin + 1] == '>':
+            begin += 1
+            while begin < len(text) and text[begin] in ' \t\f\v':
+                begin += 1
+        pass_name = _PASS_SUFFIX.search(normalized)
         end = begin
         replacement = REDACTED
         if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
@@ -155,11 +202,17 @@ def _assignments(text):
             credentials = _BASIC_VALUE.match(text, scheme.end()) if scheme else None
             if credentials:
                 parts.extend([text[position:credentials.start()], REDACTED])
-                position = credentials.end()
+                position = _basic_end(text, credentials)
                 changed = True
                 continue
         quote = _ASSIGNMENT_QUOTE.match(text, begin)
-        if quote:
+        if quote and not quote[1] and text.startswith(quote[2] * 3, begin):
+            delimiter = quote[2] * 3
+            begin += 3
+            end = text.find(delimiter, begin)
+            if end < 0:
+                raise MemoryError('invalid_secret_assignment','Secret assignments must have balanced quotes',422)
+        elif quote:
             begin+=len(quote[0]); end=begin
             while end<len(text):
                 if text[end]==quote[2]:
@@ -172,6 +225,8 @@ def _assignments(text):
                 raise MemoryError('invalid_secret_assignment','Secret assignments must have balanced quotes',422)
             end-=len(quote[1])
         else:
+            if pass_name and _PASS_BOOLEAN.match(text, begin):
+                continue
             scalar = None
             if _is_json_member(text, match_start, name_start, name_end, separator):
                 scalar = _JSON_SCALAR.match(text, begin)
@@ -184,35 +239,63 @@ def _assignments(text):
                 stop = _ASSIGNMENT_END.search(text, begin)
                 end = stop.start() if stop else len(text)
                 if stop and stop[0] in _NAME_QUOTES and (
-                    end + 1 == len(text) or text[end + 1].isspace() or text[end + 1] in ',;&}]'
+                    end + 1 == len(text) or text[end + 1] in _ASCII_SPACE or text[end + 1] in ',;&}]'
                 ):
                     end = max(begin, _backslash_start(text, end))
         if end <= begin or _SAFE_VALUE.fullmatch(text[begin:end]):
+            continue
+        if pass_name and text[begin:end].lower() in ('true', 'false'):
             continue
         parts.extend([text[position:begin],replacement]); position=end; changed=True
     return ''.join(parts)+text[position:],changed
 
 
+def _basic_end(text, credentials):
+    end = credentials.end()
+    while text[end - 1] != '=' and (match := _BASIC_CONTINUATION.match(text, end)):
+        body = match[2]
+        if len(body) % 4 or (not match[1] and not body.endswith('=')):
+            break
+        end = match.end()
+    return end
+
+
+def _left_boundary(text, start, extra=''):
+    if not start:
+        return True
+    previous = text[start - 1]
+    if not (previous.isalnum() or previous in '_-' + extra):
+        return True
+    return (
+        (start >= 2 and text[start - 2] == '\\' and previous in 'ntr"\\')
+        or text[max(0, start - 3):start] in ('%22', '%27')
+        or (start >= 2 and text[start - 2:start] == ':-')
+    )
+
+
 def _prefix_spans(text):
     for match in _TOKEN_PREFIX.finditer(text):
         start, end = match.span()
-        before = text[start - 1] if start else ''
         after = text[end] if end < len(text) else ''
-        if not (before.isalnum() or before in ('_', '-') or after.isalnum() or after in ('_', '-')):
+        if _left_boundary(text, start) and not (after.isalnum() or after in ('_', '-')):
             yield start, end
 
 
 def _curl_password_spans(text):
-    if '-u' not in text:
+    if '-' not in text:
         return
     curl = False
     position = 0
     while marker := _CURL_MARKER.search(text, position):
         position = marker.end()
+        if marker['command']:
+            if _left_boundary(text, marker.start(), extra='.'):
+                curl = True
+            continue
         option = marker['option']
         if not option:
             if not marker[0].startswith('\\'):
-                curl = marker[0] == 'curl'
+                curl = False
             continue
         if not curl and not option.startswith('--'):
             continue
@@ -226,31 +309,43 @@ def _curl_password_spans(text):
             begin += 1
         value = _CURL_VALUE[quote].match(text, begin)
         position = value.end()
+        if not curl and _NUMERIC_USER.fullmatch(user[0][len(user['quote']):] + value[0]):
+            continue
         if value[0] and not _SAFE_VALUE.fullmatch(value[0]):
             yield value.span()
 
 
 def _entropy_score(value):
-    # A slash may identify a relative path, so ambiguous values stay visible.
-    # Drive paths and namespaced IDs fail the alphabet check.
-    if (len(value) < ENTROPY_MIN_LENGTH or '/' in value or not _ENTROPY_ALPHABET.fullmatch(value)
-            or _ENTROPY_PROTECTED.fullmatch(value)
+    length = len(value)
+    if (length < ENTROPY_MIN_LENGTH or not _ENTROPY_ALPHABET.fullmatch(value)
+            or _ENTROPY_PATH.search(value) or _ENTROPY_PROTECTED.fullmatch(value)
             or sum(bool(pattern.search(value)) for pattern in _ENTROPY_CLASSES) < 2):
         return None
-    log_length = log2(len(value))
     repeated = sum(count * log2(count) for count in Counter(value).values())
-    return 1 - repeated / (len(value) * log_length)
+    return (log2(length) - repeated / length) / log2(min(length, 64))
 
 
 def _entropy_candidates(text):
-    # Consume the entire candidate even on rejection. Searching again inside a
-    # run like key=key=key=... would repeatedly scan the same suffix.
+    # Consume rejected candidates as well, so key=key=... is scanned once.
     for match in _ENTROPY_ASSIGNMENT.finditer(text):
-        if match['quote'] and text[match.end():match.end() + 1] != match['quote']:
+        start, end = match.span('value')
+        quote = match['quote']
+        if quote:
+            if quote.startswith('\\'):
+                end -= 1
+            if end <= start or not text.startswith(quote, end):
+                continue
+        else:
+            while end > start and (text[end - 1] == ')' or (
+                text[end - 1] == '.' and (end < start + 2 or text[end - 2] != '/')
+            )):
+                end -= 1
+        candidate = text[start:end]
+        if match['fold'] and '=' in candidate.rstrip('='):
             continue
-        score = _entropy_score(match['value'])
+        score = _entropy_score(candidate)
         if score is not None:
-            yield *match.span('value'), score
+            yield start, end, score
 
 
 def _entropy_spans(text):
@@ -260,7 +355,7 @@ def _entropy_spans(text):
 
 
 def _entropy_member(key, value):
-    if len(key) == 3 and key.lower() == 'key' and isinstance(value, str):
+    if isinstance(value, str) and _ENTROPY_NAME.fullmatch(key):
         score = _entropy_score(value)
         return score is not None and score >= ENTROPY_FRACTION
     return False
@@ -377,7 +472,7 @@ def _json_clean(value, nesting, budget, budget_only):
             output={}
             for key,child in item.items():
                 _sanitize_text(key, nesting, budget, budget_only=True)
-                if ((secret_name(key) and child is not None and child!='' and not (isinstance(child,str) and _SAFE_VALUE.fullmatch(child)))
+                if (_secret_member(key, child)
                         or (not budget_only and _entropy_member(key, child))):
                     output[key]=REDACTED; changed=True
                 else: output[key]=visit(child,depth+1)
@@ -397,7 +492,7 @@ def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False):
         changed = False
     else:
         text,changed=strip_private(text)
-    if re.match(r'^\s*[{[\"]',text):
+    if re.match(r'^[ \t\r\n\f\v]*[{[\"]',text):
         try: decoded=json.loads(text)
         except (ValueError,RecursionError): pass
         else:
@@ -486,7 +581,7 @@ def sanitize_payload(payload):
 def redact_log(text):
     """One string for a log line, with the capture rules applied. Never raises: text the rules cannot parse is hidden whole."""
     try:
-        return _sanitize_text(str(text)[:2000])[0]
+        return _sanitize_text(str(text)[:8192])[0][:2000]
     except (MemoryError,RecursionError):
         return REDACTED
 
@@ -506,7 +601,7 @@ def has_sensitive(value):
             for key,item in current.items():
                 name = str(key)
                 _sanitize_text(name, budget_only=True)
-                if ((secret_name(name) and item is not None and item!='' and not (isinstance(item,str) and _SAFE_VALUE.fullmatch(item)))
+                if (_secret_member(name, item)
                         or _entropy_member(name, item)):
                     sensitive = True
                 else:
