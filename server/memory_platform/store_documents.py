@@ -75,18 +75,20 @@ def fill_up(found,fallback,limit):
 
 class DocumentsMixin:
     def publish_document(self, actor, project_id, document):
+        self.require_permission(actor, project_id, 'publish')
+        self.require_permission(actor, project_id, 'validate')
+        data = json.loads(canonical(as_dict(document)))
+        try:
+            sensitive=has_sensitive(data)
+        except MemoryError as exc:
+            if exc.code in {'invalid_private_block','invalid_private_key_block'}:
+                raise MemoryError('sensitive_source_requires_review','Approved sources require privacy review before publication',422) from None
+            raise
+        if sensitive:
+            raise MemoryError('sensitive_source_requires_review','Approved sources require privacy review before publication',422)
         with self.transaction() as c:
             self._require(c,actor,project_id,'publish')
             self._require(c,actor,project_id,'validate')
-            data = json.loads(canonical(as_dict(document)))
-            try:
-                sensitive=has_sensitive(data)
-            except MemoryError as exc:
-                if exc.code in {'invalid_private_block','invalid_private_key_block'}:
-                    raise MemoryError('sensitive_source_requires_review','Approved sources require privacy review before publication',422) from None
-                raise
-            if sensitive:
-                raise MemoryError('sensitive_source_requires_review','Approved sources require privacy review before publication',422)
             try:
                 source_hash=hashlib.sha256(data['content'].encode('utf-8')).hexdigest()
             except (KeyError,AttributeError,UnicodeError):

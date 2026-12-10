@@ -3,12 +3,15 @@ import hashlib
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
+from memory_platform import privacy
+from memory_platform.agent_store import AgentStore
 from memory_platform.auth import Auth
 from memory_platform.errors import Forbidden,MemoryError,NotFound
 from memory_platform.store_ingest import IngestMixin
 from memory_platform.store_documents import DocumentsMixin
+from memory_platform.store_auth import AuthMixin
 from memory_platform.privacy import has_sensitive,sanitize_payload,strip_private
 from memory_platform.tests.test_store import create_core,event,extraction_receipt
 
@@ -18,6 +21,9 @@ def budget_text(case):
     for layer in case['layers']:
         if layer in {'object', 'ascii-object'}:
             value = {'body': value, 'status': 200}
+        elif layer == 'padded-object':
+            fill, count = case['padding']
+            value = {'body': value, 'pad': fill * count}
         elif layer == 'key':
             value = {value: None}
         elif layer == 'capture':
@@ -27,15 +33,70 @@ def budget_text(case):
 
 
 class PrivacyUnitTests(unittest.TestCase):
-    def test_publication_permission_precedes_privacy_work(self):
+    def _permission_store(self, *permissions):
         store = Mock()
-        store.transaction.return_value = context = unittest.mock.MagicMock()
-        store._require.side_effect = Forbidden()
-        with patch('memory_platform.store_documents.has_sensitive', return_value=True) as scan:
+        store.transaction.return_value = unittest.mock.MagicMock()
+        store.require_permission = lambda *args: AuthMixin.require_permission(store, *args)
+        store._require.side_effect = permissions
+        return store
+
+    def test_publication_permission_precedes_privacy_work(self):
+        for permissions in ((Forbidden(),), (None, Forbidden())):
+            with self.subTest(denied_check=len(permissions)):
+                store = self._permission_store(*permissions)
+                with patch('memory_platform.store_documents.has_sensitive', return_value=True) as scan:
+                    with self.assertRaises(Forbidden):
+                        DocumentsMixin.publish_document(store, {'id': 'reader'}, 'fixture', {'content': 'fixture'})
+                scan.assert_not_called()
+
+    def test_publication_scans_outside_transaction_and_rechecks_afterward(self):
+        store = self._permission_store(None, None, Forbidden())
+        context = store.transaction.return_value
+        checkpoints = Mock()
+        checkpoints.attach_mock(context.__enter__, 'enter')
+        checkpoints.attach_mock(context.__exit__, 'leave')
+        actor = {'id': 'publisher'}
+        document = {
+            'document_id': str(uuid.UUID(int=1)),
+            'content': 'fixture',
+            'source': {'sha256': hashlib.sha256(b'fixture').hexdigest()},
+            'validation': {'evidence': ['fixture']},
+        }
+        with patch('memory_platform.store_documents.has_sensitive', return_value=False) as scan:
+            checkpoints.attach_mock(scan, 'scan')
             with self.assertRaises(Forbidden):
-                DocumentsMixin.publish_document(store, {'id': 'reader'}, 'fixture', {'content': 'fixture'})
-        store._require.assert_called_once_with(context.__enter__.return_value, {'id': 'reader'}, 'fixture', 'publish')
-        scan.assert_not_called()
+                DocumentsMixin.publish_document(store, actor, 'fixture', document)
+        self.assertEqual(checkpoints.mock_calls, [
+            call.enter(), call.leave(None, None, None),
+            call.enter(), call.leave(None, None, None),
+            call.scan(document), call.enter(), call.leave(Forbidden, unittest.mock.ANY, unittest.mock.ANY),
+        ])
+
+    def test_denied_work_write_does_not_scan(self):
+        self._assert_denied_agent_call('work_write', 'fixture', {'body': 'synthetic'}, 'request')
+
+    def test_denied_build_corpus_does_not_scan(self):
+        self._assert_denied_agent_call('build_corpus', 'fixture', 'synthetic')
+
+    def test_denied_query_corpus_does_not_scan(self):
+        self._assert_denied_agent_call('query_corpus', 'fixture', 'synthetic')
+
+    def _assert_denied_agent_call(self, method, *args):
+        for permissions in ((Forbidden(),), (None, Forbidden())):
+            with self.subTest(denied_check=len(permissions)):
+                store = self._permission_store(*permissions)
+                with patch('memory_platform.agent_store.has_sensitive', return_value=True) as scan:
+                    with self.assertRaises(Forbidden) as caught:
+                        getattr(AgentStore(store), method)({'id': 'reader'}, 'fixture', *args)
+                self.assertEqual(caught.exception.status, 403)
+                scan.assert_not_called()
+
+    def test_budget_only_limits_preserved_keys(self):
+        with patch.object(privacy, 'MAX_TEXT', 16):
+            self.assertFalse(has_sensitive({'structured': {'x' * 16: 1}}))
+            with self.assertRaises(MemoryError) as caught:
+                has_sensitive({'structured': {'x' * 17: 1}})
+        self.assertEqual((caught.exception.status, caught.exception.code), (422, 'invalid_capture_text'))
 
     def test_shared_budget_cases_agree_for_ingest_and_detection(self):
         cases = json.loads(Path(__file__).with_name('privacy-budget-cases.json').read_text(encoding='utf-8'))

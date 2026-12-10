@@ -161,6 +161,8 @@ class AgentStore:
         c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('agent:'+project+':'+actor['id'],))
 
     def work_write(self, actor, project, name, values, request_id, expected_version=None):
+        self.store.require_permission(actor, project, 'write')
+        self.store.require_permission(actor, project, 'read')
         name, values = text(name, 'list'), fields(values)
         request_id = text(request_id, 'request_id', 200)
         expected_version = revision(expected_version)
@@ -219,8 +221,9 @@ class AgentStore:
           AND (%s::timestamptz IS NULL OR occurred_at<=%s::timestamptz)
           ORDER BY occurred_at DESC,id LIMIT %s""", (project, filters['query'], *3*(filters['query'],), filters['types'], filters['types'], filters['types'], filters['concepts'], filters['concepts'], filters['files'], filters['files'], filters['date_start'], filters['date_start'], filters['date_end'], filters['date_end'], filters['limit']+1)).fetchall()
 
-    def _corpus(self, c, actor, project, name):
-        text(name, 'name')
+    def _corpus(self, c, actor, project, name, *, validated_name=False):
+        if not validated_name:
+            text(name, 'name')
         self.store._require(c, actor, project, 'read')
         row = c.execute('SELECT * FROM memory.agent_corpora WHERE project_id=%s AND actor_id=%s AND name=%s FOR UPDATE', (project, actor['id'], name)).fetchone()
         if not row:
@@ -255,6 +258,8 @@ class AgentStore:
             return self._receipt(c, row)
 
     def build_corpus(self, actor, project, name, description='', **filters):
+        self.store.require_permission(actor, project, 'write')
+        self.store.require_permission(actor, project, 'read')
         text(name, 'name')
         text(description, 'description', 2000, True)
         filters = corpus_filters(**filters)
@@ -326,11 +331,14 @@ class AgentStore:
             return self._receipt(c, row)
 
     def query_corpus(self, actor, project, name, question, limit=10):
+        self.store.require_permission(actor, project, 'write')
+        self.store.require_permission(actor, project, 'read')
         text(question, 'question', 4000)
         integer(limit, 'limit', 1, 50)
+        text(name, 'name')
         with self.store.transaction() as c:
             self.store._require(c, actor, project, 'write')
-            row = self._corpus(c, actor, project, name)
+            row = self._corpus(c, actor, project, name, validated_name=True)
             if row['primed_version'] != row['version'] or row['primed_hash'] != row['canonical_hash']:
                 raise Conflict('Prime this corpus before querying; reprime after a rebuild')
             self._verify_entries(c, row)
