@@ -121,9 +121,24 @@ class SecretDirectoryTests(unittest.TestCase):
                     self.refuses(['--apply', '--secret-dir', str(location / 'secret')], {variable: str(profile)})
 
     def test_local_administrative_unc_paths(self):
-        for host in ('LOCALHOST', '127.0.0.1', '::1', '[::1]', deploy.socket.gethostname()):
-            with self.subTest(host=host):
-                self.refuses(['--dry-run', '--secret-dir', fr'\\{host}\d$\checkout\secret'])
+        local_hosts = (
+            'LOCALHOST', 'localhost.', '127.0.0.1', '127.0.0.2', '127.1', '0x7f000001',
+            '::1', '0:0:0:0:0:0:0:1', '0--1.ipv6-literal.net', 'fixture-host', 'fixture-host.example.org',
+        )
+        with patch.object(deploy.socket, 'gethostname', return_value='fixture-host'), \
+             patch.object(deploy.socket, 'getfqdn', return_value='fixture-host.example.org') as fqdn:
+            for host in local_hosts:
+                with self.subTest(host=host):
+                    value = fr'\\{host}\d$\checkout\secret'
+                    self.assertTrue(deploy.local_admin_share(value))
+                    self.refuses(['--dry-run', '--secret-dir', value])
+            fqdn.reset_mock()
+            self.assertTrue(deploy.local_admin_share(r'\\127.0.0.2\C$\fixture'))
+            self.assertTrue(deploy.local_admin_share(r'\\fixture-host\C$\fixture'))
+            self.assertFalse(deploy.local_admin_share(r'\\remote\public\fixture'))
+            fqdn.assert_not_called()
+            self.assertFalse(deploy.local_admin_share(r'\\192.0.2.1\C$\fixture'))
+            self.assertFalse(deploy.local_admin_share(r'\\[::1]\C$\fixture'))
 
         configured = chr(92) * 2 + 'virtual-machine' + chr(92) + 'e$' + chr(92) + 'fixture'
         self.refuses(['--dry-run', '--secret-dir', configured], {'COMPUTERNAME': 'virtual-machine'})

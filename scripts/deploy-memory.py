@@ -12,6 +12,7 @@ import errno
 import hashlib
 import http.cookiejar
 from ipaddress import IPv4Address, IPv4Network, ip_network
+import ipaddress
 import json
 import ntpath
 import os
@@ -647,9 +648,23 @@ def local_admin_share(value):
     if not drive.startswith('\\\\'):
         return False
     host, _, share = drive[2:].partition('\\')
-    local = {'localhost', '127.0.0.1', '::1', '[::1]', socket.gethostname().casefold(),
-             os.environ.get('COMPUTERNAME', '').casefold()}
-    return host.casefold() in local and re.fullmatch(r'[A-Za-z]\$', share) is not None
+    if not re.fullmatch(r'[A-Za-z]\$', share):
+        return False
+    host = host.casefold().removesuffix('.')
+    # Brackets are URI syntax. Windows UNC uses ipv6-literal.net for IPv6.
+    if host.startswith('['):
+        return False
+    if host.endswith('.ipv6-literal.net'):
+        host = host.removesuffix('.ipv6-literal.net').replace('-', ':').replace('s', '%')
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        try:
+            return ipaddress.IPv4Address(socket.inet_aton(host)).is_loopback
+        except OSError:
+            pass
+    local = {'localhost', socket.gethostname().casefold(), os.environ.get('COMPUTERNAME', '').casefold()}
+    return host in local or host == socket.getfqdn().casefold().removesuffix('.')
 
 
 def inside_sync_root(path, folder):
