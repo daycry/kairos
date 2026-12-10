@@ -2,11 +2,13 @@
 import hashlib
 import json
 import logging
+from contextlib import contextmanager
+from io import StringIO
 from secrets import token_hex
 import subprocess
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -15,6 +17,7 @@ from psycopg import sql
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
 from memory_platform.config import Settings
+from memory_platform.corpus_answers import CorpusAnswers
 from memory_platform.observability import JsonFormatter
 from memory_platform.privacy import REDACTED, has_sensitive, sanitize_payload
 from memory_platform.store import Store, digest
@@ -48,11 +51,26 @@ TEXT_WRITES = {
     ('POST', '/v1/projects'): ('`id`, `title`', ADMIN_POLICY),
     ('POST', '/v1/keys'): ('`name`', ADMIN_POLICY),
     ('POST', '/v1/users'): ('`username`', ADMIN_POLICY),
+    ('POST', '/v1/auth/login'): (
+        '`username`', 'Guarda el resumen SHA-256 `h1:` del nombre en los intentos fallidos.'),
 }
-# These routes persist no caller-provided free text. Policies, credentials,
-# references to existing rows and job transitions have their own contracts.
+FAMILY_TESTS = {
+    ('POST', '/v1/events'): 'test_events_redact_capture',
+    ('POST', '/v1/observations'): 'test_both_note_routes_redact_capture',
+    ('POST', '/v1/observations/events'): 'test_both_note_routes_redact_capture',
+    ('POST', PROJECT + '/documents'): 'test_documents_reject_sensitive_sources',
+    ('POST', PROJECT + '/work-state'): 'test_work_state_rejects_sensitive_fields',
+    ('POST', PROJECT + '/team-work'): 'test_team_work_rejects_sensitive_fields',
+    ('POST', PROJECT + '/corpora'): 'test_corpus_build_rejects_sensitive_filters',
+    ('POST', CORPUS + '/query'): 'test_corpus_query_rejects_sensitive_questions',
+    ('POST', CORPUS + '/answers'): 'test_corpus_answers_reject_sensitive_questions_and_generated_answers',
+    ('POST', '/v1/projects'): 'test_admin_writes_reject_secrets_in_names',
+    ('POST', '/v1/keys'): 'test_admin_writes_reject_secrets_in_names',
+    ('POST', '/v1/users'): 'test_admin_writes_reject_secrets_in_names',
+    ('POST', '/v1/auth/login'): 'test_failed_login_persists_only_the_username_digest',
+}
+# The remaining operations persist no caller-provided free text.
 NO_TEXT_WRITES = {
-    ('POST', '/v1/auth/login'),
     ('POST', '/v1/auth/logout'),
     ('POST', '/v1/auth/password'),
     ('POST', '/v1/auth/sessions/revoke-others'),
@@ -70,16 +88,67 @@ NO_TEXT_WRITES = {
     ('POST', '/v1/graph'),
     ('POST', '/v1/timeline'),
     ('POST', '/v1/jobs/{job_id}/retry'),
+    ('DELETE', '/v1/keys/{key_id}'),
+    ('DELETE', PROJECT + '/documents/{document_id}'),
 }
+# Expected free strings in otherwise non-persisting request bodies.
+# Exact field lists force a decision when any of these models grows.
+NO_TEXT_BODY_EXCEPTIONS = {
+    ('POST', '/v1/auth/password'): (
+        {'current_password', 'new_password'}, 'Credentials are verified or hashed.'),
+    ('POST', PROJECT + '/observations/get'): ({'ids[]'}, 'Existing observation references.'),
+    ('PUT', '/v1/users/{user_id}/grants'): ({'grants[].project_id'}, 'Existing project references.'),
+    ('POST', '/v1/search'): ({'q', 'exclude_categories[]', 'categories[]', 'tags[]', 'project_ids[]'}, 'Read-only search.'),
+    ('POST', '/v1/context'): ({'q', 'exclude_categories[]', 'categories[]', 'tags[]', 'project_ids[]'}, 'Read-only search.'),
+    ('POST', '/v1/graph'): ({'q', 'exclude_categories[]', 'categories[]', 'tags[]', 'project_ids[]'}, 'Read-only search.'),
+    ('POST', '/v1/details'): ({'refs[]'}, 'Read-only lookup by existing references.'),
+    ('POST', '/v1/timeline'): ({'project_ids[]', 'anchor_ref'}, 'Read-only lookup by existing references.'),
+}
+
+
+def free_body_strings(schema, models, path=''):
+    if '$ref' in schema:
+        yield from free_body_strings(models[schema['$ref'].rsplit('/', 1)[-1]], models, path)
+    for combination in ('anyOf', 'allOf', 'oneOf'):
+        for branch in schema.get(combination, ()):
+            yield from free_body_strings(branch, models, path)
+    if schema.get('type') == 'object' and schema.get('additionalProperties', True) is not False:
+        yield path + '{}'  # Open maps also accept caller-controlled string keys.
+    for name, field in schema.get('properties', {}).items():
+        yield from free_body_strings(field, models, f'{path}.{name}' if path else name)
+    if 'items' in schema:
+        yield from free_body_strings(schema['items'], models, path + '[]')
+    if schema.get('type') == 'string' and not {'enum', 'const', 'format'} & schema.keys():
+        yield path
 
 
 class RedactionRouteInventoryTests(unittest.TestCase):
     def test_all_mutating_routes_have_a_classification(self):
         app = create_app(Settings('unused', mount_mcp=False), store=Store('unused'))
         actual = {(method, route.path) for route in app.routes
-                  for method in set(getattr(route, 'methods', ())) & {'POST', 'PUT', 'PATCH'}}
+                  for method in set(getattr(route, 'methods', ())) - {'GET', 'HEAD', 'OPTIONS', 'TRACE'}}
         self.assertFalse(TEXT_WRITES.keys() & NO_TEXT_WRITES)
         self.assertSetEqual(actual, TEXT_WRITES.keys() | NO_TEXT_WRITES)
+        self.assertEqual(TEXT_WRITES.keys(), FAMILY_TESTS.keys())
+        tests = set(unittest.defaultTestLoader.getTestCaseNames(RedactionRouteTests))
+        self.assertLessEqual(set(FAMILY_TESTS.values()), tests)
+
+    def test_no_text_routes_use_closed_bodies_or_have_a_field_level_exception(self):
+        app = create_app(Settings('unused', mount_mcp=False), store=Store('unused'))
+        api = app.openapi()
+        models = api['components']['schemas']
+        exceptions = set()
+        for method, route in sorted(NO_TEXT_WRITES):
+            with self.subTest(method=method, route=route):
+                operation = api['paths'][route.replace('{name:path}', '{name}')][method.lower()]
+                body = operation.get('requestBody', {}).get('content', {}).get('application/json', {})
+                fields = set(free_body_strings(body.get('schema', {}), models))
+                expected, reason = NO_TEXT_BODY_EXCEPTIONS.get((method, route), (set(), ''))
+                self.assertEqual(fields, expected)
+                if fields:
+                    self.assertTrue(reason)
+                    exceptions.add((method, route))
+        self.assertEqual(exceptions, NO_TEXT_BODY_EXCEPTIONS.keys())
 
     def test_operations_table_matches_classified_text_writes(self):
         operations = Path(__file__).resolve().parents[3] / 'docs' / 'operations.md'
@@ -92,10 +161,66 @@ class RedactionRouteInventoryTests(unittest.TestCase):
                                 for (method, route), (fields, policy) in TEXT_WRITES.items()])
 
 
+S01_IDS = ('secret-key', 'db-pass', 'sk-live', 'glpat', 'hf', 'curl-short-user', 'mp')
+
+
+def redaction_fixtures():
+    repo = Path(__file__).resolve().parents[3]
+    contract = json.loads((repo / 'docs/contracts/redaction-cases.json').read_text(encoding='utf-8'))
+    cases = {case['id']: case for case in contract['cases']}
+    return repo, {case: cases[case] for case in S01_IDS}
+
+
+@contextmanager
+def capture_server_logs():
+    stream = StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter())
+    root = logging.getLogger()
+    server = logging.getLogger('kairos')
+    level = server.level
+    server.setLevel(logging.INFO)
+    root.addHandler(handler)
+    try:
+        yield stream
+    finally:
+        root.removeHandler(handler)
+        server.setLevel(level)
+        handler.close()
+
+
+def assert_request_log(test, stream, response, fixture):
+    lines = stream.getvalue()
+    records = [json.loads(line) for line in lines.splitlines()]
+    requests = [record for record in records
+                if record['event'] == 'http_request' and record.get('request_id') == response.headers['x-request-id']]
+    test.assertEqual([(r['method'], r['route'], r['status']) for r in requests], [('POST', '/v1/events', 202)])
+    for secret in fixture['must_remove']:
+        test.assertNotIn(secret, lines)
+
+
+class RedactionRequestLogTests(unittest.TestCase):
+    def test_host_records_real_capture_requests_without_s01_secrets(self):
+        store, auth = Mock(), Mock()
+        auth.authenticate_bearer.return_value = {'id': 'actor', 'credential_type': 'bearer'}
+        store.ingest_event.return_value = {'status': 'accepted'}
+        app = create_app(Settings('unused', mount_mcp=False), store=store, auth=auth)
+        with TestClient(app, headers={'Authorization': 'Bearer synthetic'}) as client:
+            for name, fixture in redaction_fixtures()[1].items():
+                with self.subTest(case=name), capture_server_logs() as stream:
+                    response = client.post('/v1/events', json=event('fixture', generate=False, payload={
+                        'title': 'Fixture', 'content': json.dumps({'summary': fixture['input']}),
+                    }))
+                    self.assertEqual(response.status_code, 202, response.text)
+                    assert_request_log(self, stream, response, fixture)
+
+
 class RedactionRouteTests(unittest.TestCase):
     def setUp(self):
         self.store, self.actor, self.project = create_core()
-        settings = Settings(self.store.dsn, mount_mcp=False, corpus_answer_enabled=True)
+        self.origin = 'http://127.0.0.1:5173'
+        settings = Settings(self.store.dsn, mount_mcp=False, corpus_answer_enabled=True,
+                            allowed_origins=(self.origin,))
         app = create_app(settings, store=self.store)
         key = self.store.create_key(self.actor, {
             'name': 'route test', 'project_ids': [self.project],
@@ -138,6 +263,19 @@ class RedactionRouteTests(unittest.TestCase):
         self.assertEqual(stored['body']['payload']['content'], REDACTED)
         value['payload']['validation_status'] = 'validated'
         self.assert_rejected(route, value, 'sensitive_source_requires_review')
+
+    def test_failed_login_persists_only_the_username_digest(self):
+        value = {'username': self.secret, 'password': 'fixture-password-123'}
+        expected = 'h1:' + hashlib.sha256(self.secret.encode()).hexdigest()
+        with patch('memory_platform.auth.check_login', return_value=(False, None)):
+            response = self.client.post('/v1/auth/login', json=value, headers={'Origin': self.origin})
+        self.assertEqual(response.status_code, 401, response.text)
+        self.assert_secret_absent()
+        with self.store.transaction() as connection:
+            row = connection.execute(
+                'SELECT count(*) AS n FROM memory.login_attempts WHERE username=%s', (expected,),
+            ).fetchone()
+        self.assertEqual(row['n'], 1)
 
     def test_events_redact_capture(self):
         self.assert_capture_redacted('/v1/events')
@@ -190,12 +328,43 @@ class RedactionRouteTests(unittest.TestCase):
                    'expected_session_id': corpus['session_id'], 'expected_generation': corpus['version']}
         self.assert_rejected(root, payload, 'invalid_agent_input')
         payload['question'] = 'fencing'
-        with patch('memory_platform.corpus_answers.NativeCorpusProvider.answer',
-                   return_value={'answer': self.secret, 'citations': []}) as provider:
+        async def answer(messages, sources, limits):
+            return {'answer': self.secret, 'citations': [{'ref': sources[0]['ref'], 'quote': 'fencing'}]}
+
+        with patch('memory_platform.corpus_answers.NativeCorpusProvider.answer', side_effect=answer) as provider:
             response = self.client.post(root, json=payload)
         provider.assert_awaited_once()
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()['error_code'], 'corpus_answer_invalid')
+        self.assert_secret_absent()
+
+    def test_corpus_answers_reject_sensitive_generated_citations(self):
+        root = self.project_path + '/corpora/fixture/answers'
+        service = AgentStore(self.store)
+        self.store.ingest_event(self.actor, event(self.project, generate=False))
+        service.build_corpus(self.actor, self.project, 'fixture')
+        corpus = service.prime_corpus(self.actor, self.project, 'fixture')
+        payload = {'question': 'fencing', 'request_id': 'citation-test',
+                   'expected_session_id': corpus['session_id'], 'expected_generation': corpus['version']}
+        reserve = CorpusAnswers._reserve
+
+        def reserve_with_sensitive_excerpt(service, *args):
+            receipt, (messages, sources) = reserve(service, *args)
+            # Exercise the output guard with a literal quote even if evidence filtering missed it.
+            sources[0]['content'] += ' ' + self.secret
+            return receipt, (messages, sources)
+
+        async def answer(messages, sources, limits):
+            return {'answer': 'Public answer', 'citations': [{'ref': sources[0]['ref'], 'quote': self.secret}]}
+
+        with patch.object(CorpusAnswers, '_reserve', reserve_with_sensitive_excerpt), patch(
+            'memory_platform.corpus_answers.NativeCorpusProvider.answer', side_effect=answer,
+        ) as provider:
+            response = self.client.post(root, json=payload)
+        provider.assert_awaited_once()
+        self.assertNotIn(self.secret, response.text)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['error_code'], 'corpus_answer_citation_invalid')
         self.assert_secret_absent()
 
     def test_admin_writes_reject_secrets_in_names(self):
@@ -222,6 +391,17 @@ class RedactionRouteTests(unittest.TestCase):
                 self.assert_rejected(route, payload, 'invalid_request')
 
 
+    def test_embedded_token_keys_are_redacted_before_persistence(self):
+        content = json.dumps({self.secret: 1, 'note': REDACTED}).replace('m', r'\u006d', 1)
+        value = event(self.project, generate=False, payload={'title': 'Fixture', 'content': content})
+        response = self.client.post('/v1/events', json=value)
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertTrue(response.json()['redacted'])
+        with self.store.transaction() as connection:
+            stored = connection.execute('SELECT body FROM memory.events WHERE id=%s', (value['event_id'],)).fetchone()
+        self.assertEqual(json.loads(stored['body']['payload']['content']), {REDACTED: 1, 'note': REDACTED})
+        self.assert_secret_absent(self.secret[1:])
+
     def test_structured_rejects_tokens_used_as_property_names(self):
         for key in ('sk_' + 'live_' + 'F' * 24, 'eyJa_b-cdef.a_bc-def.a-bc_def', self.secret):
             with self.subTest(family=key[:3]):
@@ -237,9 +417,7 @@ class RedactionRouteTests(unittest.TestCase):
         self.assertFalse(has_sensitive({'structured': {'public': {'name': 'password'}, 'password': None}}))
 
     def test_s01_client_outbox_database_and_log(self):
-        repo = Path(__file__).resolve().parents[3]
-        contract = json.loads((repo / 'docs/contracts/redaction-cases.json').read_text(encoding='utf-8'))
-        cases = {case['id']: case for case in contract['cases']}
+        repo, cases = redaction_fixtures()
         sent = json.loads(subprocess.check_output(
             ['node', str(repo / 'client/tests/redaction-capture-fixture.mjs'), self.project],
             cwd=repo, encoding='utf-8', timeout=30,
@@ -256,12 +434,11 @@ class RedactionRouteTests(unittest.TestCase):
                                       'payload': payload})
                 raw = {**clean, 'event_id': str(uuid4()), 'item_id': str(uuid4()), 'payload': payload,
                        'capture': {**clean['capture'], 'fingerprint': fingerprint}}
-                record = logging.LogRecord('capture.fixture', logging.WARNING, '', 0, raw['payload']['content'], (), None)
-                line = JsonFormatter().format(record)
-                self.assertIn(REDACTED, line)
                 for value in (clean, raw):
-                    response = self.client.post('/v1/events', json=value)
+                    with capture_server_logs() as stream:
+                        response = self.client.post('/v1/events', json=value)
                     self.assertEqual(response.status_code, 202, response.text)
+                    assert_request_log(self, stream, response, fixture)
                     self.assertEqual(response.json()['capture_hash'], value['capture']['fingerprint'])
                     if value is raw:
                         self.assertTrue(response.json()['redacted'])
@@ -272,5 +449,4 @@ class RedactionRouteTests(unittest.TestCase):
                     summary = json.loads(stored['payload']['content'])['summary']
                     self.assertEqual(summary.replace(REDACTED, '[REDACTED]'), fixture['expect'])
                 for secret in fixture['must_remove']:
-                    self.assertNotIn(secret, line)
                     self.assert_secret_absent(secret)
