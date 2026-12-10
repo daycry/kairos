@@ -4318,6 +4318,90 @@ MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (Pos
 
 El detalle de los comandos y las salidas se comprobó en el host. La primera llamada al lanzador de pruebas del cliente completó npm y falló al imprimir el símbolo de Node en cp1252. Se reinició la recogida con Python en UTF-8. Las dos ejecuciones finales corresponden al código y contrato fijados.
 
+## Fix3 de la revisión de la fase 8
+
+T-48, intento 3, 2026-12-10. Base `d116450`. Duración del fix3, 64 min de reloj. Se implementaron las decisiones del orquestador para las filas 1 a 14. T-48 sigue en progreso y la comprobación de la fase corresponde al orquestador.
+
+| Fila | Rojo observado | Arreglo y control |
+|---|---|---|
+| 1 | La sonda de nombres largos observó una llamada de frontera por letra. D midió hasta 266 ms de CPU en reposo para `u20_names` y un margen de ~1,3× en servidor. | Se calculan las fronteras una vez, se normalizan fragmentos disjuntos y se reutiliza la forma del nombre elegido. Las tres familias nuevas recorren las rutas completas de prueba. |
+| 2 | En PostgreSQL los mutantes duplicaron el escaneo de campos limpios o permitieron que una llamada devolviera un resultado sin el 422 esperado para los metadatos. | Las pruebas cuentan los escaneos en ingesta y finalización de trabajos. Ejercen los tres casos de reutilización de una cadena redactada y consultan los registros que podían haberse guardado. Mueren `ingest_noreuse`, `jobs_noreuse`, `nocache` y `n-reuse-{sp,fact,hs}-addall`. También murió `n-reuse-meta-none`. |
+| 3 | Con una nueva línea real, el oráculo del corte de entrada vio el fragmento sintético todavía presente y el de salida conservó la racha final. | Ambos cortes eliminan la racha de caracteres sin espacios. Se prueban 4095–4097 y 2000–2001 con DSN, argv, comillas y puntuación. Mueren los mutantes de límite, recorte y clasificación de esos caracteres. |
+| 4 | Los oráculos nuevos dejaron en rojo los mutantes de fronteras, ULID, porcentaje en minúscula, espacios en la clave, curl y sangría YAML. | Los casos v2 y las pruebas de entropía fijan las salidas exactas. El listado de mutantes al pie incluye adaptaciones a la estructura actual. |
+| 5 | `TOKEN=abc PASSWORD="example-value"` dejaba visible el valor de la segunda asignación en los dos ejecutores. | El valor sin comillas termina en espacio, punto y coma, coma, paréntesis, llave o corchete de cierre. Se conserva cada delimitador y la asignación siguiente se escanea. `&` conserva su papel como separador de parámetros. |
+| 6 | Los casos de flags con valor por argumento, guion simple, propiedad Java y expansión por defecto conservaban el valor en ambos ejecutores. | Las cinco formas pasan por el clasificador de nombres. El contrato conserva `--key-file`, `--token-endpoint` y una propiedad Java pública. |
+| 7 | El segundo escaneo del caso con comillas escapadas devolvía `[REDACTADO]]` y marcaba cambio. El fuzz descubrió otras asignaciones adyacentes que quedaban expuestas solo al aplicar la regla una segunda vez. | Se preservan las fronteras de comillas y se comprueba la estabilidad del texto redactado que tiene comillas adyacentes o varias líneas. La comprobación tiene dos pasadas auxiliares como máximo. Si el texto transformado queda con una asignación sin cierre o sigue cambiando al agotar esas pasadas, se emite el marcador canónico. Esto se aplica a texto que ya cambió y requiere revisar esa interacción sintáctica. El contrato completo y las salidas exitosas del fuzz pasan la segunda aplicación. |
+| 8 | `first_pass: true, next` se marcaba como cambiado. | Los booleanos exactos de nombres `*_pass` se conservan antes de los separadores. Una comilla sin separador y un prefijo de booleano ejercen el caso contrario. Muere `n-bool-quote`. |
+| 9 | Fallaron las nuevas fronteras CSI escapadas, las formas porcentuales y el separador de contexto `%3D`. | Se prueban CSI de siete y ocho bits, parámetros, finales e intermedios, escapes hexadecimales válidos e inválidos y el separador porcentual para entropía. |
+| 10 | En el contrato rojo, curl con ruta, tras un envoltorio o con usuario y contraseña entrecomillados por separado dejaba el valor intacto. También fallaron los escalares YAML con ancla, etiqueta y continuación, y el bloque de entropía. | argv admite el nombre base de curl tras `sudo` o `env`. YAML conserva propiedades, sangría y el texto público posterior. Redacta continuaciones más sangradas y bloques de entropía con una línea positiva. Los casos con espacios, escapes y opciones de argv distinguen los mutantes. |
+| 11 | La comilla sin cerrar después de `=>` producía `invalid_secret_assignment` en los dos ejecutores. | El valor pasa a tratarse como sin comillas. Las asignaciones ordinarias conservan su validación de cierre. El caso nuevo comprueba la salida y su estabilidad. |
+| 12 | El arnés detectó oráculos ausentes para el filtro de palabras, argv y las copias de texto. Retirar la guarda de tipo hace fallar el argv numérico. | Las pruebas aíslan el 60 %, la igualdad, vocales, longitud de segmento y consonantes. Se cubren el placeholder de YAML, el usuario vacío, el argumento siguiente y las contraseñas vacías o interpoladas. Las pruebas del repositorio matan R3, R4, R9 y O1. |
+| 13 | La variante con reloj de pared en Windows dispara la aserción del test cuando el reloj de pared está sustituido por una función que falla. | `_assert_scaling` usa CPU del hilo y acumula suficiente CPU para evitar el redondeo a cero. |
+| 14 | Los dos validadores v2 rechazaron el contrato v1 antes de migrarlo. | v2 valida el esquema de `token_boundaries` y rechaza v1 con esos campos. El JSON indica cómo leer los separadores escapados. La cabecera de fase recoge los tiempos reales. |
+| 15 | TDD no aplica al ancla. | T-49 incluye el criterio de `fields()` y T-48 declara la diferencia de versiones de Unicode entre Python y Node. |
+
+### Coste por petición
+
+El servidor usa peticiones sintéticas de 262.144 B con cuatro niveles de JSON interno, saneamiento y verificación con reutilización. El cliente mide CPU de `normalizeHook` sobre capturas completas de hasta 100.000 B, con tres niveles internos y la serialización de la captura. Se calentó el cliente y se registraron siete muestras. En servidor se registraron tres muestras por familia.
+
+| Familia | Servidor, máximo de reloj | Cliente, máximo de CPU |
+|---|---:|---:|
+| `u20_names` | 0,28 s | 47 ms |
+| `pct_names_long` | 1,07 s | 109 ms |
+| `esc_names_long` | 0,91 s | 78 ms |
+| `distinct_names` | **2,23 s** | — |
+| `arrow_distinct` | 1,00 s | **156 ms** |
+
+Las mediciones se hicieron en Windows con Python 3.13 y Node 23.8. El margen observado es 4,48× sobre 10 s y 2,56× sobre 400 ms. El máximo del cliente queda 44 ms por debajo del objetivo de 200 ms. También se midieron DSN, nombres cortos, contextos repetidos y casos con redacción. Los positivos con nombres largos y nombres distintos no superaron el máximo del servidor. Se usaron `inter4.py`, `fit.py`, `fams3.py` y `cinter.mjs` de la lente D con los límites de la petición completa.
+
+### Entropía
+
+`measure_redaction.py --mode entropy` recorrió 207 ficheros, 59.080 líneas y 4.886.257 B. Cada columna de detección tiene denominador 40.448, con semilla 20261210 y longitudes representables entre 24 y 128 caracteres. Se mantiene `f = 0,84`, mínimo 24 y el mismo filtro conservador.
+
+| f | Redacciones en corpus | Base64url | Base64 |
+|---:|---:|---:|---:|
+| 0,50 | 0 | 40.430 | 39.173 |
+| 0,80 | 0 | 40.430 | 39.171 |
+| **0,84** | **0** | **39.960 (98,79 %)** | **38.752 (95,81 %)** |
+| 0,88 | 0 | 31.300 | 30.209 |
+| 0,92 | 0 | 11.012 | 10.610 |
+| 0,95 | 0 | 832 | 794 |
+| 0,969 | 0 | 95 | 94 |
+| 1,00 | 0 | 9 | 2 |
+
+### Fuzz y sonda cruzada
+
+Se cargaron los módulos base con `git show 5979eec:<ruta>` en un temporal y se ejecutaron `gen9`, `gen10` y `t37_probe.py`, 40.000 entradas por conjunto. Se desactivaron por grupos las reglas del fix3 sobre una copia para atribuir cada diferencia. Una diferencia puede contar en varias filas de la tabla.
+
+| Conjunto | Diferencias con la base | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| gen9 | 8.940 | 6.448 | 48 | 2.954 | 416 | 0 | 385 | 0 | 0 |
+| gen10 | 6.424 | 4.673 | 165 | 964 | 221 | 0 | 381 | 536 | 0 |
+| t37 | 558 | 551 | 3 | 0 | 0 | 0 | 4 | 0 | 0 |
+
+Quedaron 0 diferencias sin atribución y 0 divergencias entre Python y Node en las 120.000 entradas, tras normalizar los marcadores propios de cada runtime. Las 83.595 salidas exitosas de cada runtime fueron idénticas en la segunda aplicación, con la indicación de cambio desactivada. `fix2check/cross2.*` dio 0 incompatibilidades, con 1.573 capturas aceptadas por el cliente y procesadas en el servidor.
+
+### Mutantes ejecutados
+
+- **Python** (60) · `O1-uncompile`, `R3_basic_copy`, `R4_triple_copy`, `R9_pass_copy`, `n-argv-ci`, `n-argv-cmd`, `n-argv-empty`, `n-argv-esc`, `n-argv-exe`, `n-argv-long-look`, `n-argv-next`, `n-argv-safe`, `n-argv-tree-all`, `n-argv-tree-budget`, `n-argv-ws`, `n-bool-quote`, `n-csi-9b`, `n-csi-interm`, `n-curl-cmd-bt`, `n-curl-cmd-caret`, `n-curl-data-long`, `n-curl-greedy`, `n-curl-nc-bs`, `n-curl-nc-colon`, `n-lb-esc-a`, `n-lb-esc-b`, `n-lb-pct-hex2`, `n-lb-x-hexall`, `n-log-chars-dash`, `n-log-chars-digit`, `n-log-chars-dot`, `n-log-chars-pct`, `n-log-in-cap`, `n-log-in-look`, `n-log-in-strip-off`, `n-log-out-look`, `n-log-re-dash`, `n-log-re-digit`, `n-name-gate-9b`, `n-name-uexcl`, `n-pct-re`, `n-trim-member`, `n-ulid-ci`, `n-ulid-first`, `n-word-50`, `n-word-70`, `n-word-bearer`, `n-word-gt`, `n-word-seg-cap`, `n-word-seg-look`, `n-word-vowel-off`, `n-word-vowel-y`, `n-yaml-blank`, `n-yaml-comment`, `n-yaml-explicit`, `n-yaml-lt`, `n-yaml-req`, `n-yaml-req-first`, `n-yaml-safe`, `nocache`.
+- **Node** (51) · `n-argv-ci`, `n-argv-cmd`, `n-argv-empty`, `n-argv-esc`, `n-argv-exe`, `n-argv-long-look`, `n-argv-next`, `n-argv-safe`, `n-argv-tree-all`, `n-argv-tree-budget`, `n-argv-ws`, `n-bool-quote`, `n-csi-9b`, `n-csi-interm`, `n-curl-cmd-bt`, `n-curl-cmd-caret`, `n-curl-data-long`, `n-curl-nc-bs`, `n-curl-nc-colon`, `n-jwt-lb-ascii`, `n-lb-esc-a`, `n-lb-esc-b`, `n-lb-pct-hex2`, `n-lb-u-hexall`, `n-lb-x-hexall`, `n-name-gate-9b`, `n-pct-re`, `n-trim-member`, `n-trim-ws-1c`, `n-trim-ws-3000`, `n-trim-ws-85`, `n-trim-ws-a0`, `n-trim-ws-feff`, `n-trim-ws-u2000`, `n-ulid-ci`, `n-ulid-first`, `n-word-50`, `n-word-70`, `n-word-bearer`, `n-word-cons5`, `n-word-gt`, `n-word-len2`, `n-word-seg-look`, `n-word-vowel-off`, `n-yaml-blank`, `n-yaml-comment`, `n-yaml-explicit`, `n-yaml-lt`, `n-yaml-req`, `n-yaml-req-first`, `n-yaml-safe`.
+- **PostgreSQL** (6) · `ingest_noreuse`, `jobs_noreuse`, `n-reuse-sp-addall`, `n-reuse-fact-addall`, `n-reuse-hs-addall` y `n-reuse-meta-none`. También se ejecutó el reloj de pared de Windows y el oráculo lo rechazó.
+- `n-csi-final` sobrevivió en ambos. Las diferencias entre los rangos de byte final están en caracteres que ya abren una frontera antes de comprobar CSI. La comparación pertinente para letras y guion bajo coincide.
+- **Controles equivalentes o reemplazados en Python** · `n-ent-lb-skip`, `n-name-dash`, `n-name-escgate`, `n-name-extra`. El recorrido usa posiciones de escape explícitas y el nombre más corto requiere tres caracteres. Un contexto de entropía rechazado no contiene otro inicio válido antes de terminar el separador. Se retiró la reanudación dentro de esa coincidencia.
+- **Controles equivalentes o reemplazados en Node** · `n-ent-lb-skip`, `n-name-dash`, `n-name-extra`, `n-name-gate`, `n-name-skip3`. El recorrido usa posiciones de escape explícitas y el nombre más corto requiere tres caracteres. Un contexto de entropía rechazado no contiene otro inicio válido antes de terminar el separador. Se retiró la reanudación dentro de esa coincidencia.
+
+### Suites
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1975}
+```
+
+Las suites de `npm test` dieron 634 pruebas y `fail 0` en dos ejecuciones consecutivas con Node 22.16.0, la versión mayor de CI. La suite `python -m unittest discover -s scripts/tests` dio OK con 252 pruebas y una omisión. Mínimo vigente 1.975 en la configuración de CI, su prueba, README y operaciones.
+
+La segunda ejecución preliminar con Node 23.8 quedó detenida en `code-analysis.test.mjs`. Se terminó ese proceso de pruebas y se repitió `npm test` con Node 22.16.0.
+
+Los temporales de mutación se ejecutaron fuera del checkout. Los casos de integración y su mutación usaron un PostgreSQL 16.2 descartable en WSL. Se detuvo al terminar. El mínimo y el resultado de la suite completa se verifican por separado en el destino de Docker.
+
 ## Archivado 2026-12-10 — Revisión de dos lentes — intento 1: fase 7 (T-42) — 1 Critical y 10 Important: regla JWT cuadrática, pruebas de coste sin familias de estrés, carpetas sincronizadas y salida de red (bytes sin cambios)
 
 SHA-256 del bloque: `19feedbce943e19a5ed5b4f5ec49e6c05f4da397f31481ba32c4304e4257b824`.
@@ -4487,7 +4571,7 @@ Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10)
 
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
-GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `_` y `-`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.
+GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.
 
 | Antiguo | Nuevo | Commit |
 |---|---|---|

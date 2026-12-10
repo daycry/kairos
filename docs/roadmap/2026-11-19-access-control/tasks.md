@@ -1417,7 +1417,7 @@ Mínimo 1915 tras la reapertura de T-37.
 
 ## Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 42.0h (35h base, de ellas 17.5h de revisión adversarial) · **Real**: 0.64h IA · **Coste est.**: 2.100 € · **Tokens est.**: 1078 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 42.0h (35h base, de ellas 17.5h de revisión adversarial) · **Real**: 4.11h IA (T-48 49+32+63+64 min) · **Coste est.**: 2.100 € · **Tokens est.**: 1078 k
 
 ### T-43 — Fichero de casos de redacción compartido y sus dos ejecutores (CA-22)
 
@@ -1527,7 +1527,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - [x] Detector en los dos módulos y casos nuevos en el fichero compartido
 - [x] Test de cota y mutante
 
-**Notas**: [Fase 8 en execution-history.md](execution-history.md#fase-8--ejecuci%C3%B3n). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `06836e3fbc31`.
+**Notas**: [Fase 8 en execution-history.md](execution-history.md#fase-8--ejecuci%C3%B3n). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `06836e3fbc31`. La referencia es a la fila 15 del intento 1 de la revisión de la fase 7.
 
 ### T-47 — Cierre de fase: suites y subida del mínimo
 
@@ -1559,7 +1559,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Changelog**: Amplía claves, Basic y curl (fix1). Recupera entropía (fix1b). Cubre escapes y YAML (fix2)
 - **Estado**: en-progreso
 - **Tiempo humano**: est. 17.5h · real —
-- **Tiempo IA (ejec.)**: est. 1.80h · real 2.40h
+- **Tiempo IA (ejec.)**: est. 1.80h · real 3.47h
 - **Supervisión**: est. 0.45h · real —
 - **Previsión IA**: 496 k in / 43 k out tok · ⚠️ verificar €
 - **Dependencias**: T-47
@@ -1584,6 +1584,9 @@ Mínimo 1915 tras la reapertura de T-37.
 
 **fix2 (2026-12-10)**. 49+32+63 min. [RED y mutantes](execution-history.md#fix2-de-la-revisión-de-la-fase-8). Intento 1, fila 6: ba1a4fc/7e1918e/977a1b0; 7: 7e1918e; 13: ba1a4fc/1d1c4f0.
 
+
+**fix3 (2026-12-10)**. [RED, mutantes, coste y suites](execution-history.md#fix3-de-la-revisión-de-la-fase-8). Límite declarado por diferencias entre las versiones de Unicode de Python y Node.
+
 ---
 
 ## Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04)
@@ -1606,6 +1609,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_redaction_routes|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
 
 **Criterios de aceptación**
+- [ ] **Ampliación (T-42)**. `fields()` de los trabajos aplica `_secret_member` y `_entropy_member` al par clave-valor.
 - [ ] Las seis familias de rutas redactan o rechazan según la tabla
 - [ ] Una clave `mp_…` no queda guardada por ninguna ruta (consulta directa a la base de pruebas)
 - [ ] Una ruta nueva que guarde texto sin fila en la tabla deja el recorrido en rojo
@@ -3090,21 +3094,21 @@ Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `2d6abdb..5979eec` (19 ficheros),
 
 | # | Grado | Gap | Tarea | Corrección | Evidencia |
 |---|---|---|---|---|---|
-| 1 | Important | Con `\`, `%`, ESC o CSI en el texto, el recorrido de nombres del fix2 llama a la frontera por cada letra y normaliza un trozo que crece hasta 128. En el cliente, `u20_names` gasta 203–266 ms de CPU en reposo y hasta 500 ms con carga (~13× `2d6abdb`): rompe los 400 ms. En el servidor, `pct_names_long@4` deja el margen en ~1,3×, no en 2,81×. «Valores medidos» declara una peor familia que no es la peor. CWE-400/407 | T-46, T-48 | — | `privacy.py:155,194-200`; `privacy.mjs:51,77-84`; los mutantes que desactivan la rama bajan de 219 a 15 ms y de 2,02 a 0,64 s (D) |
-| 2 | Important | La reutilización de escaneos en `ingest_event` y `complete_job`, y sus guardas «solo si no redactó», no tienen prueba. Sin ellas, la petición pasa de 10 s; si la guarda falla, los metadatos con secreto se guardan | T-46 | — | `store_ingest.py:132-141`; `store_jobs.py:185-190`; `privacy.py:709-710,729-730,784-785`; sobreviven `ingest_noreuse`, `jobs_noreuse`, `nocache` y `n-reuse-*-addall` (B, D) |
-| 3 | Important | El recorte de la racha cortada en `redact_log` no lo ejercita ninguna prueba: la actual usa `'\\n'` literal. Además, si el corte cae en la `@` de un DSN o URL, o en la comilla de un argv, la contraseña sale entera. CWE-532 | T-44, T-48 | — | `test_redaction_cases.py:39-40`; `privacy.py:756-767`; `observability.py:47,65`; `rl5-7.py` (B, C) |
-| 4 | Important | Controles del fix2 sin prueba, con fuga si fallan: la frontera con `\a`, `\b`, CSI de 8 bits, intermedios y finales; `éBearer`; ULID sin distinguir mayúsculas o empezando por 8–9; `%xx` en minúscula; recorte en los miembros de entropía; `keyWhitespace` (JS); argv de texto (`CURL`, `curl.exe`, espacios, escapes); `` curl` ``/`curl^`; `--data-raw` multilínea; YAML con línea en blanco, comentario o `\|2`; `n-jwt-lb-ascii` (JS) | T-44, T-45, T-46 | — | `res_new_*.json` (B) |
-| 5 | Important | Ya existía. Un valor sin comillas se traga el nombre de la asignación siguiente y deja visible su valor entre comillas: `export TOKEN=abc PASSWORD="…"`, `api_key=x; password="…"`. Las reglas del fix2 lo amplían. CWE-532 | T-44, T-45 | — | `privacy.py:84,228,290-295`; `seq.json` (B) |
-| 6 | Important | Ya existía (`614db9b`). Los flags y propiedades con nombre de secreto no se redactan: `--password=`, `--api-key=`, `--token=`, `--client-secret=`, `-password=`, `-Dspring.datasource.password=` y `${X:-password=…}`. El contrato no tiene ningún caso. CWE-312/532 | T-44, T-45 | — | `privacy.py:65-66,186-201`; `privacy.mjs:41,72-84`; `dash.json`, `c2.py`, `c3.py` (B, C) |
-| 7 | Important | No es idempotente: redactar dos veces `"\"password=x n0=n1=\""` produce `[REDACTED]]` y `changed=True`. `has_sensitive` del payload ya limpio da `True` y la captura acaba en 422. Ya ocurría en `2d6abdb` | T-44 | — | fuera de lente (D) |
-| 8 | Minor | `first_pass: true, next` vuelve a redactarse (se invirtió el caso `pass-boolean-before-comma`), y en `source` da 422. `db_pass=true&x` es un falso positivo | T-44 | — | `redaction-cases.json:1123`; `pb.py` (A, C) |
-| 9 | Minor | Formas de frontera fuera de la lista: CSI escapado (`\u001b[`, `\x1b[`, `\e[`, `\033[`) en texto que no es JSON (ya deja ver `sk_live_`); `%25XX`, `%uXXXX`, `\UXXXXXXXX`; `%3D` como separador de contexto. Si se cuenta como «CSI», la primera forma sube a Important | T-44, T-45 | — | `b1.py`, `b2.py` (C) |
-| 10 | Minor | `curl` en argv con ruta o `sudo` (`["/usr/bin/curl",…]`, `["sudo","curl",…]`) y `-u "alice":"X"`. YAML con ancla (`password: &pw X`), con etiqueta (`!!binary \|`) o en escalar plano multilínea. Bloque YAML tras un contexto de entropía (`sig: \|`) | T-44, T-46 | — | `c1.py`, `y1.py`, `y2.py`, `probe1.py` (B, C) |
-| 11 | Minor | `=>` en una función flecha con un parámetro `token`, `secret` o `password` y una comilla sin cerrar en el resto lanza `invalid_secret_assignment`: la captura se pierde | T-44, T-45 | — | `fp1.py`, `fp2.py` (C) |
-| 12 | Minor | Sin prueba: los parámetros de la exclusión de palabras (60 %, vocal, `>=`, segmentación, longitud); negativos y robustez (hex sin validar en `%X`/`\x`/`\u`; argv con `--user=`, contraseña vacía o `${PW}`; un `["curl","-u",5]` da `TypeError` y un 500; el placeholder YAML pasaría a redactarse). Los oráculos de R3, R4, R9 y O1 solo existen en el arnés de Codex | T-46, T-48 | — | `res_new_*.json`, `res_oth_py_*.json` (B) |
-| 13 | Minor | En Windows, la prueba de escalado usa `perf_counter` y con carga falla (11,8, 8,8 y 9,4); con `thread_time` es lineal | T-48 | — | `test_privacy_cost.py` `_assert_scaling` (D) |
-| 14 | Minor | El contrato añade `token_boundaries` y sigue en `schema: …/v1`, aunque el validador de forma v1 lo rechazaría. La nota de reescritura no muestra los escapes. La cabecera de la fase 8 sigue en 0,64 h. La nota de T-46 no dice de qué intento es la «fila 15». El ledger está en 252 KB, por encima del límite práctico de 245.000 B | T-43, T-46, T-48 | — | `test_redaction_cases.py:144-145`; `execution-history.md:4490`; `tasks.md:1429,1540` (A) |
-| 15 | Minor | `fields()` de los trabajos acepta `{"password":"<secreto>"}` y `{"key":"<alta entropía>"}` porque no aplica las reglas de miembro al par. Divergencia por versión de Unicode: 52 puntos de código de Unicode 16 delante de prefijos | CA-25, T-45 | — | `agent_store.py:80-89`; `cp.py` (C) |
+| 1 | Important | Con `\`, `%`, ESC o CSI en el texto, el recorrido de nombres del fix2 llama a la frontera por cada letra y normaliza un trozo que crece hasta 128. En el cliente, `u20_names` gasta 203–266 ms de CPU en reposo y hasta 500 ms con carga (~13× `2d6abdb`): rompe los 400 ms. En el servidor, `pct_names_long@4` deja el margen en ~1,3×, no en 2,81×. «Valores medidos» declara una peor familia que no es la peor. CWE-400/407 | T-46, T-48 | corregido (fix3, 7e8223a) | `privacy.py:155,194-200`; `privacy.mjs:51,77-84`; los mutantes que desactivan la rama bajan de 219 a 15 ms y de 2,02 a 0,64 s (D) |
+| 2 | Important | La reutilización de escaneos en `ingest_event` y `complete_job`, y sus guardas «solo si no redactó», no tienen prueba. Sin ellas, la petición pasa de 10 s; si la guarda falla, los metadatos con secreto se guardan | T-46 | corregido (fix3, bacd17f) | `store_ingest.py:132-141`; `store_jobs.py:185-190`; `privacy.py:709-710,729-730,784-785`; sobreviven `ingest_noreuse`, `jobs_noreuse`, `nocache` y `n-reuse-*-addall` (B, D) |
+| 3 | Important | El recorte de la racha cortada en `redact_log` no lo ejercita ninguna prueba: la actual usa `'\\n'` literal. Además, si el corte cae en la `@` de un DSN o URL, o en la comilla de un argv, la contraseña sale entera. CWE-532 | T-44, T-48 | corregido (fix3, bacd17f) | `test_redaction_cases.py:39-40`; `privacy.py:756-767`; `observability.py:47,65`; `rl5-7.py` (B, C) |
+| 4 | Important | Controles del fix2 sin prueba, con fuga si fallan: la frontera con `\a`, `\b`, CSI de 8 bits, intermedios y finales; `éBearer`; ULID sin distinguir mayúsculas o empezando por 8–9; `%xx` en minúscula; recorte en los miembros de entropía; `keyWhitespace` (JS); argv de texto (`CURL`, `curl.exe`, espacios, escapes); `` curl` ``/`curl^`; `--data-raw` multilínea; YAML con línea en blanco, comentario o `\|2`; `n-jwt-lb-ascii` (JS) | T-44, T-45, T-46 | corregido (fix3, bacd17f) | `res_new_*.json` (B) |
+| 5 | Important | Ya existía. Un valor sin comillas se traga el nombre de la asignación siguiente y deja visible su valor entre comillas: `export TOKEN=abc PASSWORD="…"`, `api_key=x; password="…"`. Las reglas del fix2 lo amplían. CWE-532 | T-44, T-45 | corregido (fix3, bacd17f) | `privacy.py:84,228,290-295`; `seq.json` (B) |
+| 6 | Important | Ya existía (`614db9b`). Los flags y propiedades con nombre de secreto no se redactan: `--password=`, `--api-key=`, `--token=`, `--client-secret=`, `-password=`, `-Dspring.datasource.password=` y `${X:-password=…}`. El contrato no tiene ningún caso. CWE-312/532 | T-44, T-45 | corregido (fix3, bacd17f) | `privacy.py:65-66,186-201`; `privacy.mjs:41,72-84`; `dash.json`, `c2.py`, `c3.py` (B, C) |
+| 7 | Important | No es idempotente: redactar dos veces `"\"password=x n0=n1=\""` produce `[REDACTED]]` y `changed=True`. `has_sensitive` del payload ya limpio da `True` y la captura acaba en 422. Ya ocurría en `2d6abdb` | T-44 | corregido (fix3, bacd17f) | fuera de lente (D) |
+| 8 | Minor | `first_pass: true, next` vuelve a redactarse (se invirtió el caso `pass-boolean-before-comma`), y en `source` da 422. `db_pass=true&x` es un falso positivo | T-44 | corregido (fix3, bacd17f) | `redaction-cases.json:1123`; `pb.py` (A, C) |
+| 9 | Minor | Formas de frontera fuera de la lista: CSI escapado (`\u001b[`, `\x1b[`, `\e[`, `\033[`) en texto que no es JSON (ya deja ver `sk_live_`); `%25XX`, `%uXXXX`, `\UXXXXXXXX`; `%3D` como separador de contexto. Si se cuenta como «CSI», la primera forma sube a Important | T-44, T-45 | corregido (fix3, bacd17f) | `b1.py`, `b2.py` (C) |
+| 10 | Minor | `curl` en argv con ruta o `sudo` (`["/usr/bin/curl",…]`, `["sudo","curl",…]`) y `-u "alice":"X"`. YAML con ancla (`password: &pw X`), con etiqueta (`!!binary \|`) o en escalar plano multilínea. Bloque YAML tras un contexto de entropía (`sig: \|`) | T-44, T-46 | corregido (fix3, bacd17f) | `c1.py`, `y1.py`, `y2.py`, `probe1.py` (B, C) |
+| 11 | Minor | `=>` en una función flecha con un parámetro `token`, `secret` o `password` y una comilla sin cerrar en el resto lanza `invalid_secret_assignment`: la captura se pierde | T-44, T-45 | corregido (fix3, bacd17f) | `fp1.py`, `fp2.py` (C) |
+| 12 | Minor | Sin prueba: los parámetros de la exclusión de palabras (60 %, vocal, `>=`, segmentación, longitud); negativos y robustez (hex sin validar en `%X`/`\x`/`\u`; argv con `--user=`, contraseña vacía o `${PW}`; un `["curl","-u",5]` da `TypeError` y un 500; el placeholder YAML pasaría a redactarse). Los oráculos de R3, R4, R9 y O1 solo existen en el arnés de Codex | T-46, T-48 | corregido (fix3, bacd17f) | `res_new_*.json`, `res_oth_py_*.json` (B) |
+| 13 | Minor | En Windows, la prueba de escalado usa `perf_counter` y con carga falla (11,8, 8,8 y 9,4); con `thread_time` es lineal | T-48 | corregido (fix3, 864ab96) | `test_privacy_cost.py` `_assert_scaling` (D) |
+| 14 | Minor | El contrato añade `token_boundaries` y sigue en `schema: …/v1`, aunque el validador de forma v1 lo rechazaría. La nota de reescritura no muestra los escapes. La cabecera de la fase 8 sigue en 0,64 h. La nota de T-46 no dice de qué intento es la «fila 15». El ledger está en 252 KB, por encima del límite práctico de 245.000 B | T-43, T-46, T-48 | corregido (fix3, bacd17f) | `test_redaction_cases.py:144-145`; `execution-history.md:4490`; `tasks.md:1429,1540` (A) |
+| 15 | Minor | `fields()` de los trabajos acepta `{"password":"<secreto>"}` y `{"key":"<alta entropía>"}` porque no aplica las reglas de miembro al par. Divergencia por versión de Unicode: 52 puntos de código de Unicode 16 delante de prefijos | CA-25, T-45 | T-49 / límite declarado | `agent_store.py:80-89`; `cp.py` (C) |
 
 Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10). Las filas 1 a 14 van a un fix3 de Codex **fuera del bucle**, que el orquestador verifica con los mutantes de B y D, las familias de coste y los fuzz. No hay intento 4. La fila 15 va a T-49 (rutas), salvo la divergencia por versión de Unicode, que queda como límite declarado. Decisiones por fila:
 
