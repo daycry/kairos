@@ -3976,6 +3976,23 @@ La sonda cross2 con 3.000 capturas aceptó 1.573 en ambos lados, con 481 rechazo
 ]
 ```
 
+
+### T-47 · Cierre de la implementación
+
+Dos ejecuciones consecutivas de npm test dieron 251 y 251 pruebas aprobadas, fail 0 y skipped 0 (220.2 y 159.7 s). Scripts en el host, Ran 252 tests in 177.494s, OK (skipped=1). Tras actualizar el mínimo, test_ci_workflow repitió Ran 48 tests in 83.586s, OK.
+
+Suite aislada del servidor en primer plano, exit 0, 776.3 s.
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1949}
+```
+
+Mínimo 1945 → 1949 en los cuatro sitios. Las notas de esta fase quedan en esta sección. Reloj desde el inicio medido de T-43 hasta el cierre de T-47, 53 min 02 s.
+
+```json
+{"artefacto": "access-control/T-47", "inicio": "2026-12-10T03:48:08.925Z", "fin": "2026-12-10T04:15:03.925Z", "fuente": "medido", "horas_ia": 0.17, "ventana_id": "win-bef70a02452c4b089ed871343b12d883", "tokens_reales": {"entrada": 25568, "salida": 24254, "cache_creacion": 0, "cache_lectura": 14004224, "respuestas": 64}}
+```
+
 ## Archivado 2026-12-10 — Revisión de dos lentes — intento 1: fase 7 (T-42) — 1 Critical y 10 Important: regla JWT cuadrática, pruebas de coste sin familias de estrés, carpetas sincronizadas y salida de red (bytes sin cambios)
 
 SHA-256 del bloque: `19feedbce943e19a5ed5b4f5ec49e6c05f4da397f31481ba32c4304e4257b824`.
