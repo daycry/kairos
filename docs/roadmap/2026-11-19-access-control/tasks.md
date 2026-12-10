@@ -62,7 +62,7 @@ test-plan: test-plan.md
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 8 | 8 | 100% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
-| Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 2 | 6 | 33% | 0 / 42.0h | 0.21 / 4.3h | 0 / 1.1h | 0 / 1078 k |
+| Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 3 | 6 | 50% | 0 / 42.0h | 0.26 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **44** | **106** | **41.5%** | **0 / 616.2h** | **33.62 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **45** | **106** | **42.5%** | **0 / 616.2h** | **33.67 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1425,7 +1425,7 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 
 ## Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 42.0h (35h base, de ellas 17.5h de revisión adversarial) · **Real**: 0.21h IA · **Coste est.**: 2.100 € · **Tokens est.**: 1078 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 42.0h (35h base, de ellas 17.5h de revisión adversarial) · **Real**: 0.26h IA · **Coste est.**: 2.100 € · **Tokens est.**: 1078 k
 
 ### T-43 — Fichero de casos de redacción compartido y sus dos ejecutores (CA-22)
 
@@ -1485,27 +1485,30 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 ### T-45 — Patrones nuevos en el cliente (`privacy.mjs`) y fin de la divergencia de `sk-` (CA-23)
 
 - **Descripción**: Los mismos patrones en `client/lib/privacy.mjs`, con `sk-` unificado (hoy exige 32 caracteres en el servidor y 24 en el cliente; el fichero de casos fija el criterio). Las diferencias entre `re` y `RegExp` se cubren con casos límite. Fuente: CA-23; S-01.
-- **Changelog**: El cliente redacta los mismos formatos de secreto que el servidor antes de escribir en disco o enviar.
-- **Estado**: borrador
+- **Changelog**: El cliente comparte los patrones del servidor. sk- exige 32 caracteres y conserva la frontera del token.
+- **Estado**: completado
+- **Cerrada**: 2026-12-10
 - **Tiempo humano**: est. 4.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.46h · real —
+- **Tiempo IA (ejec.)**: est. 0.46h · real 0.05h
 - **Supervisión**: est. 0.12h · real —
 - **Previsión IA**: 128 k in / 11 k out tok · ⚠️ verificar €
 - **Dependencias**: T-44
 - **Tipo**: client
-- **Archivos**: `client/lib/privacy.mjs`, `client/tests/redaction-cases.test.mjs`, `client/tests/capture.test.mjs`, `docs/contracts/redaction-cases.json`
+- **Archivos**: `client/lib/privacy.mjs`, `client/tests/redaction-cases.test.mjs`, `client/tests/capture.test.mjs`, `docs/contracts/redaction-cases.json`, `client/tests/measure-redaction.mjs`
 - **Cubre (tests)**: —
-- **Verificación**: `cd client && npm test` → `fail 0`
+- **Verificación**: RED: 26 casos individuales fallaron antes del cambio (2026-12-10), incluidos sk-31, frontera y escapes. Verde: 80 pruebas del contrato y 22 de captura, con oráculos de escalado y presupuesto. 22 mutantes en rojo.
 
 **Criterios de aceptación**
-- [ ] El fichero compartido pasa entero en el cliente
-- [ ] `sk-` se comporta igual en los dos módulos (caso límite de longitud en el fichero)
-- [ ] Casos límite de `re` frente a `RegExp` (multilínea, Unicode, comillas y escapes) con el mismo resultado
+- [x] El fichero compartido pasa entero en el cliente
+- [x] `sk-` se comporta igual en los dos módulos (caso límite de longitud en el fichero)
+- [x] Casos límite de `re` frente a `RegExp` (multilínea, Unicode, comillas y escapes) con el mismo resultado
 
 **Subtareas**
-- [ ] Patrones en JavaScript
-- [ ] Unificar `sk-`
-- [ ] Casos límite
+- [x] Patrones en JavaScript
+- [x] Unificar `sk-`
+- [x] Casos límite
+
+**Notas**: [Fase 8 en execution-history.md](execution-history.md#fase-8--ejecuci%C3%B3n).
 
 ### T-46 — Detector de entropía conservador y cota de tiempo, en servidor y cliente (CA-24, CA-27)
 

@@ -707,6 +707,74 @@
         "curl -u fixture https://service.invalid"
       ],
       "expect": "curl -u fixture https://service.invalid"
+    },
+    {
+      "id": "openai-word-boundary",
+      "input": "prefix-sk\u002dFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "prefix-sk\u002dFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "prefix-sk\u002dFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "provider-right-boundary",
+      "input": "hf\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF_suffix",
+      "must_remove": [],
+      "must_keep": [
+        "hf\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF_suffix"
+      ],
+      "expect": "hf\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF_suffix"
+    },
+    {
+      "id": "unicode-astral-word-boundary",
+      "input": "𐐀mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "𐐀mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "𐐀mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "curl-next-command",
+      "input": "curl --version; other -u fixture:example",
+      "must_remove": [],
+      "must_keep": [
+        "curl --version; other -u fixture:example"
+      ],
+      "expect": "curl --version; other -u fixture:example"
+    },
+    {
+      "id": "escaped-already-redacted",
+      "input": "token=[REDACTED]\\\"",
+      "must_remove": [],
+      "must_keep": [
+        "token=[REDACTED]\\\""
+      ],
+      "expect": "token=[REDACTED]\\\""
+    },
+    {
+      "id": "curl-user-flag-alone",
+      "input": "--user=fixture:synthetic-fixture",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "--user=fixture:"
+      ],
+      "expect": "--user=fixture:[REDACTED]"
+    },
+    {
+      "id": "quoted-env-key",
+      "input": "prefix \"APP_KEY\"=\"synthetic-fixture\"\r\nnote",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "prefix \"APP_KEY\"=\"",
+        "\"\r\nnote"
+      ],
+      "expect": "prefix \"APP_KEY\"=\"[REDACTED]\"\r\nnote"
     }
   ]
 }
