@@ -58,6 +58,7 @@ COPY --chown=postgres:postgres server/memory_platform /app/server/memory_platfor
 COPY --chown=postgres:postgres docs/contracts/*.schema.json /app/docs/contracts/
 COPY --chown=postgres:postgres docs/contracts/examples /app/docs/contracts/examples
 COPY --chown=postgres:postgres docs/contracts/kairos-mcp.json /app/docs/contracts/kairos-mcp.json
+COPY --chown=postgres:postgres docs/contracts/redaction-cases.json /app/docs/contracts/redaction-cases.json
 # kairos-mcp (C-03): its contract copy is compared with the exported one, and the in-process chain tests (chain_harness.py) import kairos_mcp from here.
 COPY --chown=postgres:postgres mcp /app/mcp
 COPY --chown=postgres:postgres scripts/memory-client.py /app/scripts/memory-client.py

@@ -1,0 +1,712 @@
+{
+  "schema": "kairos/redaction-cases/v1",
+  "cases": [
+    {
+      "id": "secret-key",
+      "input": "SECRET_KEY=synthetic-fixture",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "SECRET_KEY="
+      ],
+      "expect": "SECRET_KEY=[REDACTED]"
+    },
+    {
+      "id": "db-pass",
+      "input": "DB_PASS=synthetic-fixture",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "DB_PASS="
+      ],
+      "expect": "DB_PASS=[REDACTED]"
+    },
+    {
+      "id": "app-passwd",
+      "input": "APP_PASSWD=synthetic-fixture",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "APP_PASSWD="
+      ],
+      "expect": "APP_PASSWD=[REDACTED]"
+    },
+    {
+      "id": "app-pwd",
+      "input": "APP_PWD=synthetic-fixture",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "APP_PWD="
+      ],
+      "expect": "APP_PWD=[REDACTED]"
+    },
+    {
+      "id": "app-secret",
+      "input": "APP_SECRET=synthetic-fixture",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "APP_SECRET="
+      ],
+      "expect": "APP_SECRET=[REDACTED]"
+    },
+    {
+      "id": "app-token",
+      "input": "APP_TOKEN=synthetic-fixture",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "APP_TOKEN="
+      ],
+      "expect": "APP_TOKEN=[REDACTED]"
+    },
+    {
+      "id": "service-key",
+      "input": "SERVICE_KEY=synthetic-fixture",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "SERVICE_KEY="
+      ],
+      "expect": "SERVICE_KEY=[REDACTED]"
+    },
+    {
+      "id": "sk\u002dlive",
+      "input": "before sk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "sk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [
+        "before ",
+        " after"
+      ],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "sk\u002dlive-short",
+      "input": "sk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "sk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "sk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "sk\u002dlive-word-boundary",
+      "input": "prefix_sk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "prefix_sk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "prefix_sk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "sk\u002dtest",
+      "input": "before sk\u005ftest\u005fFFFFFFFFFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "sk\u005ftest\u005fFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [
+        "before ",
+        " after"
+      ],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "sk\u002dtest-short",
+      "input": "sk\u005ftest\u005fFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "sk\u005ftest\u005fFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "sk\u005ftest\u005fFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "sk\u002dtest-word-boundary",
+      "input": "prefix_sk\u005ftest\u005fFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "prefix_sk\u005ftest\u005fFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "prefix_sk\u005ftest\u005fFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "rk-live",
+      "input": "before rk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "rk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [
+        "before ",
+        " after"
+      ],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "rk-live-short",
+      "input": "rk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "rk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "rk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "rk-live-word-boundary",
+      "input": "prefix_rk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "prefix_rk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "prefix_rk\u005flive\u005fFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "glpat",
+      "input": "before glpat\u002dFFFFFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "glpat\u002dFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [
+        "before ",
+        " after"
+      ],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "glpat\u002dshort",
+      "input": "glpat\u002dFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "glpat\u002dFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "glpat\u002dFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "glpat\u002dword-boundary",
+      "input": "prefix_glpat\u002dFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "prefix_glpat\u002dFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "prefix_glpat\u002dFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "hf",
+      "input": "before hf\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "hf\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [
+        "before ",
+        " after"
+      ],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "hf-short",
+      "input": "hf\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "hf\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "hf\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "hf-word-boundary",
+      "input": "prefix_hf\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "prefix_hf\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "prefix_hf\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "npm",
+      "input": "before npm\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "npm\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [
+        "before ",
+        " after"
+      ],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "npm-short",
+      "input": "npm\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "npm\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "npm\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "npm-word-boundary",
+      "input": "prefix_npm\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "prefix_npm\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "prefix_npm\u005fFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "mp",
+      "input": "before mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [
+        "before ",
+        " after"
+      ],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "mp-short",
+      "input": "mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "mp-word-boundary",
+      "input": "prefix_mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "prefix_mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "prefix_mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "unicode-word-boundary",
+      "input": "ñmp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "ñmp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "ñmp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "mp-urlsafe",
+      "input": "mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF_-FF",
+      "must_remove": [
+        "mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF_-FF"
+      ],
+      "must_keep": [],
+      "expect": "[REDACTED]"
+    },
+    {
+      "id": "gitlab-urlsafe",
+      "input": "glpat\u002dFFFFFFFFFFFFFFFF_-FF",
+      "must_remove": [
+        "glpat\u002dFFFFFFFFFFFFFFFF_-FF"
+      ],
+      "must_keep": [],
+      "expect": "[REDACTED]"
+    },
+    {
+      "id": "curl-short-user",
+      "input": "curl -u fixture:synthetic-fixture https://host.invalid",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "fixture:"
+      ],
+      "expect": "curl -u fixture:[REDACTED] https://host.invalid"
+    },
+    {
+      "id": "curl-long-user",
+      "input": "curl --silent --user fixture:synthetic-fixture https://host.invalid",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "fixture:"
+      ],
+      "expect": "curl --silent --user fixture:[REDACTED] https://host.invalid"
+    },
+    {
+      "id": "curl-equals-user",
+      "input": "curl --user=fixture:synthetic-fixture https://host.invalid",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "fixture:"
+      ],
+      "expect": "curl --user=fixture:[REDACTED] https://host.invalid"
+    },
+    {
+      "id": "curl-quoted-user",
+      "input": "curl -u \"fixture:synthetic fixture\" https://host.invalid",
+      "must_remove": [
+        "synthetic fixture"
+      ],
+      "must_keep": [
+        "fixture:"
+      ],
+      "expect": "curl -u \"fixture:[REDACTED]\" https://host.invalid"
+    },
+    {
+      "id": "curl-multiline-user",
+      "input": "curl \\\r\n  -u fixture:synthetic-fixture https://host.invalid",
+      "must_remove": [
+        "synthetic-fixture"
+      ],
+      "must_keep": [
+        "fixture:"
+      ],
+      "expect": "curl \\\r\n  -u fixture:[REDACTED] https://host.invalid"
+    },
+    {
+      "id": "basic-authorization",
+      "input": "Authorization: Basic Zml4dHVyZTpzeW50aGV0aWM=",
+      "must_remove": [
+        "Zml4dHVyZTpzeW50aGV0aWM="
+      ],
+      "must_keep": [
+        "Authorization: "
+      ],
+      "expect": "Authorization: Basic [REDACTED]"
+    },
+    {
+      "id": "basic-authorization-line",
+      "input": "before\r\nauthorization:\tBasic Zml4dHVyZTpzeW50aGV0aWM=\r\nafter",
+      "must_remove": [
+        "Zml4dHVyZTpzeW50aGV0aWM="
+      ],
+      "must_keep": [
+        "\r\nafter"
+      ],
+      "expect": "before\r\nauthorization:\tBasic [REDACTED]\r\nafter"
+    },
+    {
+      "id": "openai-32",
+      "input": "before sk\u002dFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "sk\u002dFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "openai-31",
+      "input": "sk\u002dFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "must_remove": [],
+      "must_keep": [
+        "sk\u002dFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "expect": "sk\u002dFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+    },
+    {
+      "id": "aws",
+      "input": "before AKI\u0041FFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "AKI\u0041FFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "github",
+      "input": "before ghp\u005fFFFFFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "ghp\u005fFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "slack",
+      "input": "before xoxb\u002dFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "xoxb\u002dFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "google",
+      "input": "before AIz\u0061FFFFFFFFFFFFFFFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "AIz\u0061FFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "bearer",
+      "input": "before Bearer FFFFFFFFFFFFFFFFFFFFFFFF after",
+      "must_remove": [
+        "Bearer FFFFFFFFFFFFFFFFFFFFFFFF"
+      ],
+      "must_keep": [],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "jwt",
+      "input": "before eyJFFFFFFFF.fixtureA.fixtureB after",
+      "must_remove": [
+        "eyJFFFFFFFF.fixtureA.fixtureB"
+      ],
+      "must_keep": [],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "dsn",
+      "input": "before postgresql://fixture:synthetic@host.invalid/db after",
+      "must_remove": [
+        "postgresql://fixture:synthetic@host.invalid/db"
+      ],
+      "must_keep": [],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "pem",
+      "input": "before -----BEGIN PRIVATE KEY-----fixture-----END PRIVATE KEY----- after",
+      "must_remove": [
+        "-----BEGIN PRIVATE KEY-----fixture-----END PRIVATE KEY-----"
+      ],
+      "must_keep": [],
+      "expect": "before [REDACTED] after"
+    },
+    {
+      "id": "private-block",
+      "input": "before <private>hidden fixture</private> after",
+      "must_remove": [
+        "hidden fixture"
+      ],
+      "must_keep": [
+        "before ",
+        " after"
+      ]
+    },
+    {
+      "id": "embedded-json",
+      "input": "prefix {\"token\":\"abc\",\"x\":1} suffix",
+      "must_remove": [
+        "abc"
+      ],
+      "must_keep": [
+        ",\"x\":1}"
+      ],
+      "expect": "prefix {\"token\":\"[REDACTED]\",\"x\":1} suffix"
+    },
+    {
+      "id": "embedded-json-number",
+      "input": "prefix {\"token\":123,\"x\":1} suffix",
+      "must_remove": [
+        "123"
+      ],
+      "must_keep": [
+        ",\"x\":1}"
+      ],
+      "expect": "prefix {\"token\":\"[REDACTED]\",\"x\":1} suffix"
+    },
+    {
+      "id": "trailing-escaped-quote",
+      "input": "token=abc\\\"",
+      "must_remove": [
+        "abc"
+      ],
+      "must_keep": [
+        "\\\""
+      ],
+      "expect": "token=[REDACTED]\\\""
+    },
+    {
+      "id": "escaped-json",
+      "input": "prefix {\\\"APP_\\u0054OKEN\\\":\\\"fixture-value\\\",\\\"x\\\":1}",
+      "must_remove": [
+        "fixture-value"
+      ],
+      "must_keep": [
+        ",\\\"x\\\":1}"
+      ],
+      "expect": "prefix {\\\"APP_\\u0054OKEN\\\":\\\"[REDACTED]\\\",\\\"x\\\":1}"
+    },
+    {
+      "id": "sha256",
+      "input": "ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7",
+      "must_remove": [],
+      "must_keep": [
+        "ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7"
+      ],
+      "expect": "ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7"
+    },
+    {
+      "id": "uuid",
+      "input": "6b2a1c87-5da9-4e15-ab18-e3d704987cc5",
+      "must_remove": [],
+      "must_keep": [
+        "6b2a1c87-5da9-4e15-ab18-e3d704987cc5"
+      ],
+      "expect": "6b2a1c87-5da9-4e15-ab18-e3d704987cc5"
+    },
+    {
+      "id": "curator-operation",
+      "input": "curator:operation:ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7",
+      "must_remove": [],
+      "must_keep": [
+        "curator:operation:ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7"
+      ],
+      "expect": "curator:operation:ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7"
+    },
+    {
+      "id": "custom-agents-id",
+      "input": "custom-agents:kairos/T-42#g3",
+      "must_remove": [],
+      "must_keep": [
+        "custom-agents:kairos/T-42#g3"
+      ],
+      "expect": "custom-agents:kairos/T-42#g3"
+    },
+    {
+      "id": "commit-short",
+      "input": "614db9b",
+      "must_remove": [],
+      "must_keep": [
+        "614db9b"
+      ],
+      "expect": "614db9b"
+    },
+    {
+      "id": "commit-long",
+      "input": "2cb058034901dd9aa0edd3da9c82ecb95534deaa",
+      "must_remove": [],
+      "must_keep": [
+        "2cb058034901dd9aa0edd3da9c82ecb95534deaa"
+      ],
+      "expect": "2cb058034901dd9aa0edd3da9c82ecb95534deaa"
+    },
+    {
+      "id": "windows-path",
+      "input": "C:\\Users\\fixture\\docs\\information.md",
+      "must_remove": [],
+      "must_keep": [
+        "C:\\Users\\fixture\\docs\\information.md"
+      ],
+      "expect": "C:\\Users\\fixture\\docs\\information.md"
+    },
+    {
+      "id": "posix-path",
+      "input": "/srv/fixture/docs/information.md",
+      "must_remove": [],
+      "must_keep": [
+        "/srv/fixture/docs/information.md"
+      ],
+      "expect": "/srv/fixture/docs/information.md"
+    },
+    {
+      "id": "url",
+      "input": "https://service.invalid/fixture?mode=read",
+      "must_remove": [],
+      "must_keep": [
+        "https://service.invalid/fixture?mode=read"
+      ],
+      "expect": "https://service.invalid/fixture?mode=read"
+    },
+    {
+      "id": "version",
+      "input": "2.7.11-beta.1",
+      "must_remove": [],
+      "must_keep": [
+        "2.7.11-beta.1"
+      ],
+      "expect": "2.7.11-beta.1"
+    },
+    {
+      "id": "base64-without-context",
+      "input": "VGhpcyBpcyBhIHN5bnRoZXRpYyBmaXh0dXJlLg==",
+      "must_remove": [],
+      "must_keep": [
+        "VGhpcyBpcyBhIHN5bnRoZXRpYyBmaXh0dXJlLg=="
+      ],
+      "expect": "VGhpcyBpcyBhIHN5bnRoZXRpYyBmaXh0dXJlLg=="
+    },
+    {
+      "id": "variable-names",
+      "input": "SECRET_KEY DB_PASS APP_PASSWORD APP_TOKEN",
+      "must_remove": [],
+      "must_keep": [
+        "SECRET_KEY DB_PASS APP_PASSWORD APP_TOKEN"
+      ],
+      "expect": "SECRET_KEY DB_PASS APP_PASSWORD APP_TOKEN"
+    },
+    {
+      "id": "primary-key",
+      "input": "PRIMARY_KEY=fixture_id",
+      "must_remove": [],
+      "must_keep": [
+        "PRIMARY_KEY=fixture_id"
+      ],
+      "expect": "PRIMARY_KEY=fixture_id"
+    },
+    {
+      "id": "sort-key",
+      "input": "SORT_KEY=\"created_at\"",
+      "must_remove": [],
+      "must_keep": [
+        "SORT_KEY=\"created_at\""
+      ],
+      "expect": "SORT_KEY=\"created_at\""
+    },
+    {
+      "id": "key-id",
+      "input": "KEY_ID=fixture_identifier",
+      "must_remove": [],
+      "must_keep": [
+        "KEY_ID=fixture_identifier"
+      ],
+      "expect": "KEY_ID=fixture_identifier"
+    },
+    {
+      "id": "key-placeholder",
+      "input": "SERVICE_KEY=${FIXTURE_KEY}",
+      "must_remove": [],
+      "must_keep": [
+        "SERVICE_KEY=${FIXTURE_KEY}"
+      ],
+      "expect": "SERVICE_KEY=${FIXTURE_KEY}"
+    },
+    {
+      "id": "pass-placeholder",
+      "input": "DB_PASS=\"example-placeholder-value\"",
+      "must_remove": [],
+      "must_keep": [
+        "DB_PASS=\"example-placeholder-value\""
+      ],
+      "expect": "DB_PASS=\"example-placeholder-value\""
+    },
+    {
+      "id": "short-option-other-command",
+      "input": "other -u fixture:example",
+      "must_remove": [],
+      "must_keep": [
+        "other -u fixture:example"
+      ],
+      "expect": "other -u fixture:example"
+    },
+    {
+      "id": "curl-user-without-password",
+      "input": "curl -u fixture https://service.invalid",
+      "must_remove": [],
+      "must_keep": [
+        "curl -u fixture https://service.invalid"
+      ],
+      "expect": "curl -u fixture https://service.invalid"
+    }
+  ]
+}

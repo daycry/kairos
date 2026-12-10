@@ -62,7 +62,7 @@ test-plan: test-plan.md
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 8 | 8 | 100% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
-| Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 0 | 6 | 0% | 0 / 42.0h | 0 / 4.3h | 0 / 1.1h | 0 / 1078 k |
+| Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 1 | 6 | 17% | 0 / 42.0h | 0.04 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **42** | **106** | **39.6%** | **0 / 616.2h** | **33.41 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **43** | **106** | **40.6%** | **0 / 616.2h** | **33.45 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1425,34 +1425,35 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 
 ## Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04)
 
-**Estado**: borrador · **Hito**: B · **Estimado**: 42.0h (35h base, de ellas 17.5h de revisión adversarial) · **Real**: — · **Coste est.**: 2.100 € · **Tokens est.**: 1078 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 42.0h (35h base, de ellas 17.5h de revisión adversarial) · **Real**: 0.04h IA · **Coste est.**: 2.100 € · **Tokens est.**: 1078 k
 
 ### T-43 — Fichero de casos de redacción compartido y sus dos ejecutores (CA-22)
 
 - **Descripción**: Crear `docs/contracts/redaction-cases.json` (entrada, qué debe desaparecer y qué debe conservarse) con al menos 40 casos: las siete cadenas de S-01, los patrones actuales y al menos 15 que no deben redactarse (sha256, UUID, SHA de commit, rutas, identificadores). Lo ejecutan la suite del servidor y la del cliente. Nace en rojo en las dos. Fuente: CA-22; S-01.
-- **Changelog**: Interno: casos de redacción compartidos por servidor y cliente.
-- **Estado**: borrador
+- **Changelog**: Interno: 72 casos sintéticos versionados con ejecutores en las dos suites.
+- **Estado**: completado
+- **Cerrada**: 2026-12-10
 - **Tiempo humano**: est. 5h · real —
-- **Tiempo IA (ejec.)**: est. 0.51h · real —
+- **Tiempo IA (ejec.)**: est. 0.51h · real 0.04h
 - **Supervisión**: est. 0.13h · real —
 - **Previsión IA**: 142 k in / 12 k out tok · ⚠️ verificar €
 - **Dependencias**: T-37
 - **Tipo**: test
-- **Archivos**: `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/test_redaction_cases.py`, `server/memory_platform/Dockerfile`, `client/tests/redaction-cases.test.mjs`, `client/package.json`
+- **Archivos**: `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/test_redaction_cases.py`, `server/memory_platform/Dockerfile`, `client/tests/redaction-cases.test.mjs`, `client/package.json`, `client/Dockerfile.test`
 - **Cubre (tests)**: —
-- **Verificación**:
-  - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_redaction_cases|MEMORY_TEST_RESULT"` → rojo solo en los casos de S-01 (esperado hasta T-44)
-  - `cd client && npm test` → rojo solo en los casos de S-01 (esperado hasta T-45)
+- **Verificación**: RED: test_redaction_cases y redaction-cases.test.mjs fallaron en 21 y 22 casos, respectivamente, con el código base; el caso temporal produjo un fallo adicional en cada suite. 35 casos de conservación exacta. 2026-12-10.
 
 **Criterios de aceptación**
-- [ ] ≥ 40 casos, de ellos ≥ 15 de «no redactar»; las dos suites validan la forma del fichero
-- [ ] Un caso nuevo sin implementar deja en rojo las dos suites (comprobado añadiendo y retirando uno)
-- [ ] Todas las cadenas son sintéticas
+- [x] ≥ 40 casos, de ellos ≥ 15 de «no redactar»; las dos suites validan la forma del fichero
+- [x] Un caso nuevo sin implementar deja en rojo las dos suites (comprobado añadiendo y retirando uno)
+- [x] Todas las cadenas son sintéticas
 
 **Subtareas**
-- [ ] Escribir los casos (oráculo de A-04)
-- [ ] Ejecutor del servidor y `COPY` en la imagen de test
-- [ ] Ejecutor del cliente
+- [x] Escribir los casos (oráculo de A-04)
+- [x] Ejecutor del servidor y `COPY` en la imagen de test
+- [x] Ejecutor del cliente
+
+**Notas**: [Fase 8 en execution-history.md](execution-history.md#fase-8--ejecuci%C3%B3n).
 
 ### T-44 — Patrones nuevos en el servidor (`privacy.py`) (CA-23)
 
