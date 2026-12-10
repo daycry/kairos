@@ -3935,7 +3935,7 @@ RED en cada suite: entropy-key-24, entropy-key-inline-json y entropy-key-with-pa
 
 El detector usa el contexto explícito key, longitud mínima 24, dos de las tres clases y H / log2(n) ≥ 0,84. La forma que contiene una barra normal se conserva por su ambigüedad con rutas relativas. El alfabeto excluye prefijos de unidad y demás caracteres de rutas o identificadores con espacios de nombres. Los valores hexadecimales puros y la forma UUID tienen sus propios controles.
 
-Medición con measure_redaction --mode entropy --corpus docs --dataset server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl. El corpus benigno excluye el contrato porque contiene los positivos sintéticos que el detector debe retirar. A f=0,84 se retiraron 0 de CORPUS_LINES líneas de 207 ficheros. La semilla 20261210 produjo 512 tokens base64url por longitud entre 24 y 64, inclusive.
+Medición con measure_redaction --mode entropy --corpus docs --dataset server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl. El corpus benigno excluye el contrato porque contiene los positivos sintéticos que el detector debe retirar. A f=0,84 se retiraron 0 de 58.338 líneas de 207 ficheros. La semilla 20261210 produjo 512 tokens base64url por longitud entre 24 y 64, inclusive.
 
 | f | Detectados de 20.992 | Detección global | Menor detección por longitud |
 |---|---:|---:|---:|
@@ -3963,6 +3963,18 @@ Se extrajeron los dos módulos base con git show. Cada diferencia se atribuyó d
 
 La sonda cross2 con 3.000 capturas aceptó 1.573 en ambos lados, con 481 rechazos locales por tamaño y 946 por presupuesto. Hubo 0 rechazos del servidor después de aceptar en el cliente.
 
+
+
+### Medición por tarea
+
+```json
+[
+  {"artefacto": "access-control/T-43", "inicio": "2026-12-10T03:22:01.686Z", "fin": "2026-12-10T03:24:06.430Z", "fuente": "medido", "horas_ia": 0.04, "ventana_id": "win-cd5d7fa4466c437690402d65ed25d42b", "tokens_reales": {"entrada": 7196, "salida": 3726, "cache_creacion": 0, "cache_lectura": 347392, "respuestas": 4}},
+  {"artefacto": "access-control/T-44", "inicio": "2026-12-10T03:26:20.741Z", "fin": "2026-12-10T03:31:16.230Z", "fuente": "medido", "horas_ia": 0.17, "ventana_id": "win-4120c5ba53de47b887064df6e71c9003", "tokens_reales": {"entrada": 38521, "salida": 11276, "cache_creacion": 0, "cache_lectura": 2226816, "respuestas": 19}},
+  {"artefacto": "access-control/T-45", "inicio": "2026-12-10T03:31:21.782Z", "fin": "2026-12-10T03:34:48.337Z", "fuente": "medido", "horas_ia": 0.05, "ventana_id": "win-c9b92e349c4c4fc48b4f5299cfb46ed6", "tokens_reales": {"entrada": 7802, "salida": 7553, "cache_creacion": 0, "cache_lectura": 1464064, "respuestas": 10}},
+  {"artefacto": "access-control/T-46", "inicio": "2026-12-10T03:34:51.281Z", "fin": "2026-12-10T03:47:59.622Z", "fuente": "medido", "horas_ia": 0.21, "ventana_id": "win-2cf5041e808c42da800d34e19d434092", "tokens_reales": {"entrada": 34191, "salida": 29672, "cache_creacion": 0, "cache_lectura": 6317440, "respuestas": 35}}
+]
+```
 
 ## Archivado 2026-12-10 — Revisión de dos lentes — intento 1: fase 7 (T-42) — 1 Critical y 10 Important: regla JWT cuadrática, pruebas de coste sin familias de estrés, carpetas sincronizadas y salida de red (bytes sin cambios)
 
