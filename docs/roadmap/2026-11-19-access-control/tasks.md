@@ -1600,7 +1600,7 @@ Mínimo 1915 tras la reapertura de T-37.
 ### T-49 — Tabla ruta → comportamiento y un test por ruta que guarda texto (CA-25)
 
 - **Descripción**: Escribir en `docs/operations.md` la tabla de las rutas de `/v1` que guardan texto (eventos, notas, documentos, estado de trabajo, trabajo de equipo y respuestas de corpus) con su comportamiento, redactar o rechazar, y un test por ruta que lo comprueba con un secreto nuevo. Un recorrido falla si una ruta que guarda texto no está en la tabla. Fuente: CA-25; hecho 4 de la spec.
-- **Changelog**: La ingesta redacta las capturas. Documentos, trabajos, corpus y metadatos de alta rechazan secretos con los códigos actuales.
+- **Changelog**: La ingesta redacta las capturas. Documentos, trabajos, corpus y metadatos de alta rechazan secretos con los códigos actuales. Las altas de proyecto, clave y usuario con un secreto en el nombre o el título devuelven 422 `invalid_request`.
 - **Estado**: completado
 - **Cerrada**: 2026-12-10
 - **Tiempo humano**: est. 6h · real —
@@ -1633,7 +1633,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Estado**: completado
 - **Cerrada**: 2026-12-10
 - **Tiempo humano**: est. 4h · real —
-- **Tiempo IA (ejec.)**: est. 0.41h · real 0.14h
+- **Tiempo IA (ejec.)**: est. 0.41h · real 0.13h
 - **Supervisión**: est. 0.10h · real —
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: T-49
@@ -1661,7 +1661,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Estado**: completado
 - **Cerrada**: 2026-12-10
 - **Tiempo humano**: est. 4h · real —
-- **Tiempo IA (ejec.)**: est. 0.41h · real 0.02h
+- **Tiempo IA (ejec.)**: est. 0.41h · real 0.03h
 - **Supervisión**: est. 0.10h · real —
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: T-50
@@ -1705,7 +1705,7 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [x] Suites, mínimo y archivo de las notas de la fase
 
-**Notas**: [Fase 9 en execution-history.md](execution-history.md#fase-9--ejecución).
+**Notas**: [Fase 9 en execution-history.md](execution-history.md#fase-9--ejecución). Reloj T-50 a T-52: 8 min + 2 min + 30 min 35 s = 40 min 35 s (0,68 h).
 
 
 ### T-53 — Revisión adversarial de la fase (dos lentes)
@@ -1730,6 +1730,8 @@ Mínimo 1915 tras la reapertura de T-37.
 
 **Subtareas**
 - [ ] Lentes A y B; corregir y repetir hasta cero abiertos
+
+**Notas**: fix1 (2026-12-10). Límite: un token pegado a un carácter decodificado de `\uXXXX` puede quedar fuera de la regla de frontera. [Evidencia](execution-history.md#fix1-de-la-revisión-de-la-fase-9).
 
 ---
 
@@ -3107,19 +3109,19 @@ Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `4417ef8..a5490fa` (18 ficheros; 
 
 | # | Grado | Gap | Tarea | Corrección | Evidencia |
 |---|---|---|---|---|---|
-| 1 | Important | `POST /v1/auth/login` guarda el `username` escrito en `memory.login_attempts` cuando el login falla, y lo conserva 30 días. Una `mp_…` o una contraseña pegada en el campo de usuario queda en claro en la base y en las copias. Rompe CA-25. El recorrido de rutas la clasifica como «sin texto». CWE-312 | T-49 | — | `auth.py:115,122,126,156`; `schema.sql:8`; `test_redaction_routes.py:52-55`; `login_probe.py`, `p7.py` (A, C) |
-| 2 | Important | Si un `content` lleva texto JSON con un token como nombre de propiedad y otro miembro que sí se redacta, se guarda con el token visible. `has_sensitive` da False por el atajo del marcador. El cliente sí lo oculta, así que los dos lados divergen (5.244 de 20.000 en `genkeys`). Ya ocurría en `4417ef8`. CWE-312 | T-49, T-50 | — | `privacy.py:868-872`; `store_ingest.py:134-141`; `capkey.py`/`.mjs` (B) |
-| 3 | Important | `_key_has_token` (las claves en `has_sensitive`) no tiene prueba en el anfitrión, y la que necesita base de datos solo usa `sk_live_`, JWT y `mp_`. Sobreviven quitar `_TOKEN_PATTERNS` (AKIA, `sk-`, Bearer, `gh*_`, `xox*`, AIza) y subir el umbral a 21 | T-50 | — | `privacy.py:750-756,1009`; `probemut.py` (B, C) |
-| 4 | Important | Sobreviven tres mutantes de la redacción de claves en `redact_log`, con fuga concreta: `jc-changed-off` (una clave escapada sin otro cambio), `jc-nested-no-keys` (JSON anidado en una cadena) y `jc-secret-orig-key` (clave token unida a un nombre de secreto). La prueba siempre añade `password`. CWE-532 | T-50 | — | `privacy.py:821,835,838`; `test_observability.py:50` (B) |
-| 5 | Minor | Las altas de proyecto, clave y usuario ahora devuelven 422 `invalid_request` si el texto lleva un secreto. Es alcance nuevo, no estaba aprobado | T-49 | — | `store_auth.py:17-23,172,236,282` (A) |
-| 6 | Minor | Ninguna prueba ejercita el secreto en la respuesta generada (el proveedor da `citations: []`) ni en la cita | T-49 | — | `test_redaction_routes.py:193-199` (A) |
-| 7 | Minor | El recorrido de rutas exige clasificar cada ruta, pero no comprueba que la clasificación sea correcta (sobrevive `walk-misclassify`). Además, solo mira POST, PUT y PATCH: una ruta DELETE nueva no entra | T-49 | — | `test_redaction_routes.py:54-82` (A, B, C) |
-| 8 | Minor | Los trabajos rechazan valores booleanos o numéricos con nombre de secreto (`{'max_token':4000}`, `{'api_key':True}`), que antes se aceptaban | T-49 | — | `agent_store.py:91`; `p6.py` (C) |
-| 9 | Minor | `has_sensitive`, `sanitize_payload` y `fields()` no detectan una clave escapada con `\u` dentro de una cadena JSON. `redact_log` sí la detecta | T-50 | — | `privacy.py:834,983,1001-1003`; `p4.py` (C) |
-| 10 | Minor | En `redact_log`, varias claves token del mismo objeto acaban todas en `[REDACTADO]` y se pierden entradas del log. Además, un token pegado a un carácter decodificado de `\uXXXX` sale visible en más líneas que antes | T-50 | — | `privacy.py:834-839,868-870`; `pre.py` (B, C) |
-| 11 | Minor | En la prueba de extremo a extremo de T-50, «log» formatea un registro sintético en vez de capturar los logs reales del servidor, y «salida del cliente» comprueba `normalizeHook` en vez del evento entregado | T-50 | — | `test_redaction_routes.py:259-261`; `redaction-capture-fixture.mjs` (B) |
-| 12 | Minor | El escaneo de claves y los nombres en `redact_log` no tienen oráculo de escalado (sobreviven 3 mutantes cuadráticos). En el worker, las claves se escanean cuatro veces sin reutilizar el resultado | T-50 | — | `test_privacy_cost.py:256-297`; `store_jobs.py:186-190` (D) |
-| 13 | Minor | Los CHANGELOG y «Coordinación» no nombran las rutas de corpus. «Valores medidos» sigue con 2,23 s/4,48× en lugar de 3,18 s/3,15×. Las horas de T-50 a T-52 mezclan criterios | T-51, T-52 | — | `CHANGELOG*.md:15`; `improvement-plan.md:225,293`; `tasks.md` (A) |
+| 1 | Important | `POST /v1/auth/login` guarda el `username` escrito en `memory.login_attempts` cuando el login falla, y lo conserva 30 días. Una `mp_…` o una contraseña pegada en el campo de usuario queda en claro en la base y en las copias. Rompe CA-25. El recorrido de rutas la clasifica como «sin texto». CWE-312 | T-49 | corregido (fix1, 1f97f81) | `auth.py:115,122,126,156`; `schema.sql:8`; `test_redaction_routes.py:52-55`; `login_probe.py`, `p7.py` (A, C) |
+| 2 | Important | Si un `content` lleva texto JSON con un token como nombre de propiedad y otro miembro que sí se redacta, se guarda con el token visible. `has_sensitive` da False por el atajo del marcador. El cliente sí lo oculta, así que los dos lados divergen (5.244 de 20.000 en `genkeys`). Ya ocurría en `4417ef8`. CWE-312 | T-49, T-50 | corregido (fix1, 638cc90) | `privacy.py:868-872`; `store_ingest.py:134-141`; `capkey.py`/`.mjs` (B) |
+| 3 | Important | `_key_has_token` (las claves en `has_sensitive`) no tiene prueba en el anfitrión, y la que necesita base de datos solo usa `sk_live_`, JWT y `mp_`. Sobreviven quitar `_TOKEN_PATTERNS` (AKIA, `sk-`, Bearer, `gh*_`, `xox*`, AIza) y subir el umbral a 21 | T-50 | corregido (fix1, 638cc90) | `privacy.py:750-756,1009`; `probemut.py` (B, C) |
+| 4 | Important | Sobreviven tres mutantes de la redacción de claves en `redact_log`, con fuga concreta: `jc-changed-off` (una clave escapada sin otro cambio), `jc-nested-no-keys` (JSON anidado en una cadena) y `jc-secret-orig-key` (clave token unida a un nombre de secreto). La prueba siempre añade `password`. CWE-532 | T-50 | corregido (fix1, 638cc90) | `privacy.py:821,835,838`; `test_observability.py:50` (B) |
+| 5 | Minor | Las altas de proyecto, clave y usuario ahora devuelven 422 `invalid_request` si el texto lleva un secreto. Es alcance nuevo, no estaba aprobado | T-49 | corregido (fix1, f76323a) | `store_auth.py:17-23,172,236,282` (A) |
+| 6 | Minor | Ninguna prueba ejercita el secreto en la respuesta generada (el proveedor da `citations: []`) ni en la cita | T-49 | corregido (fix1, 44cd8cf) | `test_redaction_routes.py:193-199` (A) |
+| 7 | Minor | El recorrido de rutas exige clasificar cada ruta, pero no comprueba que la clasificación sea correcta (sobrevive `walk-misclassify`). Además, solo mira POST, PUT y PATCH: una ruta DELETE nueva no entra | T-49 | corregido (fix1, 44cd8cf) | `test_redaction_routes.py:54-82` (A, B, C) |
+| 8 | Minor | Los trabajos rechazan valores booleanos o numéricos con nombre de secreto (`{'max_token':4000}`, `{'api_key':True}`), que antes se aceptaban | T-49 | corregido (fix1, 638cc90) | `agent_store.py:91`; `p6.py` (C) |
+| 9 | Minor | `has_sensitive`, `sanitize_payload` y `fields()` no detectan una clave escapada con `\u` dentro de una cadena JSON. `redact_log` sí la detecta | T-50 | corregido (fix1, 638cc90) | `privacy.py:834,983,1001-1003`; `p4.py` (C) |
+| 10 | Minor | En `redact_log`, varias claves token del mismo objeto acaban todas en `[REDACTADO]` y se pierden entradas del log. Además, un token pegado a un carácter decodificado de `\uXXXX` sale visible en más líneas que antes | T-50 | corregido (fix1, 638cc90) | `privacy.py:834-839,868-870`; `pre.py` (B, C) |
+| 11 | Minor | En la prueba de extremo a extremo de T-50, «log» formatea un registro sintético en vez de capturar los logs reales del servidor, y «salida del cliente» comprueba `normalizeHook` en vez del evento entregado | T-50 | corregido (fix1, 44cd8cf) | `test_redaction_routes.py:259-261`; `redaction-capture-fixture.mjs` (B) |
+| 12 | Minor | El escaneo de claves y los nombres en `redact_log` no tienen oráculo de escalado (sobreviven 3 mutantes cuadráticos). En el worker, las claves se escanean cuatro veces sin reutilizar el resultado | T-50 | corregido (fix1, 638cc90) | `test_privacy_cost.py:256-297`; `store_jobs.py:186-190` (D) |
+| 13 | Minor | Los CHANGELOG y «Coordinación» no nombran las rutas de corpus. «Valores medidos» sigue con 2,23 s/4,48× en lugar de 3,18 s/3,15×. Las horas de T-50 a T-52 mezclan criterios | T-51, T-52 | corregido (fix1, f76323a) | `CHANGELOG*.md:15`; `improvement-plan.md:225,293`; `tasks.md` (A) |
 
 Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10). Todo va a un fix1 de Codex:
 
