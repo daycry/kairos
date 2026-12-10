@@ -4236,6 +4236,88 @@ Murieron 51 de 51 mutantes en copias temporales, 26 de Python y 25 de Node. Cubr
 MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1957}
 ~~~
 
+## Fix2 de la revisión de la fase 8
+
+T-48, intento 2, 2026-12-10. Rama local feat/access-control. Imputación de T-48 en el ledger. Fix1, 49 min. Fix1b, 32 min. Fix2, 63 min.
+
+### Rojo y mutación por fila
+
+| Fila | Corrección y rojo observado | Control ejecutado |
+|---|---|---|
+| 1 | La frontera compartida reconoce escapes de una letra, porcentajes, Unicode, hexadecimal y CSI. La matriz cruza 15 separadores y 9 familias. En el rojo quedaban visibles asignaciones, contextos y prefijos antiguos. Los logs con repr también dejaban visible la asignación. Un caso dirigido adicional detectó la redacción dentro de una palabra Unicode con prefijo de proveedor y quedó verde en ambos módulos. Se mantienen los negativos dentro de palabras. | row1-percent, row1-csi, row1-hex-escape, row1-unicode-escape, row1-provider-unicode y mutaciones lb-*. |
+| 2 | La flecha se consume completa antes de decidir si el valor lleva comillas. El caso del contrato dejaba visible el valor entre comillas y reemplazaba solo el comienzo de la flecha. | row2-arrow y ent-arrow. |
+| 3 | Casos para opciones y reinicios de curl, espacios ASCII, booleanos, contexto, alfabeto, familias excluidas, Basic y comillas triples. Los controles que ya existían se observaron en rojo al retirar el control en una copia. | Recuento, nombres y equivalencias debajo. |
+| 4 | Las rutas de ingesta y extracción conservan las cadenas ya comprobadas durante el saneamiento. La comprobación sigue recorriendo el árbol y valida los nombres, los campos que conserva el saneamiento y las cadenas que cambian. El rojo de extracción mostró dos llamadas sobre el título público. Se comprobaron los nombres distintos y el coste de normalización antes y después. | row4-rescan, O1-uncompile y prueba de petición al límite. |
+| 5 | La entrada del log se limita a 4.096 caracteres. Se corta la racha final incompleta tras redactar, tanto al alcanzar la cota de entrada como la de salida de 2.000 caracteres. Los oráculos anteriores vieron un escaneo de más de 4.096 y una racha parcial en la salida. | row5-scan-8192 y row5-output-suffix. |
+| 6 | Se preservan los cinco ejemplos de palabras y rutas en los contextos explícitos. El rojo conservaba las asignaciones pero reemplazaba valores benignos, como la réplica de base de datos. Se segmentan palabras por cambios de caja y separadores. Se comprueba vocal, longitud mínima de tres letras y cobertura del 60 %. Las rachas de cuatro consonantes se excluyen del recuento para conservar los controles alfabéticos de dos clases. | row6-no-word-filter. |
+| 7 | Un booleano textual sin comillas termina en espacio o al final. Los campos booleanos de JSON mantienen su valor. El caso con punto y coma dejaba visible la cola del valor. | row7-old-boolean-start, pass-bool-* y pass-suffix-*. |
+| 8 | curl reconoce opciones alfanuméricas combinadas, proxy, dominio, usuario vacío, continuaciones de PowerShell y cmd, argv y datos multilínea entre comillas. Las formas nuevas del contrato mostraban la credencial completa en el rojo. | row8-proxy-option, row8-no-argv y mutaciones curl-*. |
+| 9 | ULID conserva únicamente su forma canónica en contexto de entropía. El rojo conservaba identificadores sintéticos con minúsculas o dígito inicial inválido que alcanzan el umbral. | row9-loose-ulid, ent-prot-ulid-class y ent-prot-ulid-27. |
+| 10 | AWS comparte la frontera del servidor y los nombres JSON se recortan en los dos módulos. El cliente discrepaba ante el prefijo x y en una clave con salto escapado. La prueba de una clave pública con 16.000 espacios interiores pasó de 241 ms a menos de 1 ms al sustituir el recorte de JavaScript por un recorrido desde los extremos. | row10-aws-boundary y row10-name-trim. |
+| 11 | Se puntúa la firma decodificada y se oculta el bloque YAML hasta el descenso de sangría. El rojo mostraba la firma con los escapes y, en YAML, el valor de las líneas del bloque. | row11-percent-value y row11-yaml. |
+| 12 | El medidor recupera math y añade familias para curl combinado y pegado, fronteras, Basic, triples, bloques YAML, flechas y contextos. La ejecución de la rama de ajuste del medidor dio NameError: name 'math' is not defined. Los oráculos instrumentados miden las copias de texto, además de la cota de escalado. | R1_entropy_restart, R2_boundary_copy, R3_basic_copy, R4_triple_copy, R9_pass_copy y R10_curl_copy. |
+| 13 | La trazabilidad y la imputación quedan en el ledger. El caso nuevo con dos signos de relleno usa base64 válido, junto al caso existente de un signo. TDD no aplica a la trazabilidad. | row13-double-padding deja rojo el caso nuevo. |
+
+Rojo inicial contra a0a54ee antes de editar los escáneres. El ejecutor Python registró 150 subcasos fallidos del primer lote. Node reprodujo los fallos de contrato y frontera. El coste duplicado se aisló con test_extract_only_rescans_changed_text antes del cambio en la ingesta. El caso del medidor se ejecutó en ambos estados con dos tamaños y una familia para aislar la llamada a math.
+
+La atribución del intento 1 se conserva en la nota de T-48. En la fila 6, 15b4e2b implementó la escala y el alfabeto, dd9b066 midió/calibró y 4cbf17c restauró f = 0,84. La fila 7 quedó documentada por dd9b066. En la fila 13, 15b4e2b alineó Bearer y eb2f744 fijó el plazo de doctor con reloj controlado. La fila 15 de la revisión de la fase 7 queda cerrada en la nota de T-46.
+
+### Mutantes ejecutados
+
+Se adaptaron las sustituciones de las listas de la lente B al código que ahora comparte la frontera y separa el contexto de su valor. Se ejecutaron las pruebas contra copias temporales. En las listas siguientes, el resultado «muere» corresponde a un oráculo de salida, rechazo, presupuesto o coste. Se verificaron también los límites y los contadores de las familias de la lente D.
+
+- **Python, mueren (85)**. `ascii-bearer`, `ascii-entassign`, `ascii-entname`, `ascii-passbool`, `ascii-placeholder`, `ascii-safe`, `basic-cont-8`, `basic-cont-crlf`, `basic-cont-loop`, `basic-cont-pad`, `basic-cont-q`, `basic-cont-sig`, `curl-case-exe`, `curl-comb-L`, `curl-comb-f`, `curl-comb-hash`, `curl-comb-k`, `curl-comb-v`, `curl-comb-x`, `curl-look-bs`, `curl-look-fv`, `curl-look-tab`, `curl-numeric-alnum`, `curl-numeric-quote`, `curl-opt-lb-nl`, `curl-reset-cr`, `curl-user-ws`, `ent-arrow`, `ent-ctx-credential`, `ent-fold-crlf`, `ent-fold-indent`, `ent-fold-pad-all`, `ent-lb-bs`, `ent-lb-us`, `ent-member-match`, `ent-member-search`, `ent-min-128`, `ent-min-32`, `ent-min-48`, `ent-path-seglen`, `ent-path-segs1`, `ent-prot-ulid-27`, `ent-prot-ulid-class`, `ent-sep-sp`, `ent-trail-dotslash`, `ent-val-amp`, `ent-val-brace`, `ent-val-fv`, `ent-val-lt`, `lb-colondash-any`, `lb-command-noextra`, `lb-esc-bs`, `lb-extra`, `pass-bool-Z`, `pass-bool-ci`, `pass-bool-false`, `pass-bool-look`, `pass-bool-nl`, `pass-bool-sp`, `pass-member-lower`, `pass-name-any`, `pass-quoted-lower`, `pass-suffix-dollar`, `row1-csi`, `row1-hex-escape`, `row1-percent`, `row1-provider-unicode`, `row1-unicode-escape`, `row10-aws-boundary`, `row10-name-trim`, `row11-percent-value`, `row11-yaml`, `row13-double-padding`, `row2-arrow`, `row6-no-word-filter`, `row7-old-boolean-start`, `row8-no-argv`, `row8-proxy-option`, `row9-loose-ulid`, `triple-unbal`, `ws-cand`, `ws-dsn-host`, `ws-dsn-user`, `ws-jsonmember`, `ws-unq-end`.
+- **Python, equivalentes que se ejecutaron (12)**. `ascii-passsuffix`, `ascii-tag`, `curl-ascii`, `curl-look-nl`, `curl-numeric-gid`, `curl-numeric-uid`, `lb-esc-q`, `suffix-Z`, `triple-esc`, `ws-json-detect`, `ws-placeholder`, `ws-tag`.
+- **Python, formas sustituidas (5)**. `ent-path-dot`, `ent-path-ext`, `ent-path-ext-end`, `ent-path-home`, `ent-path-slashdot`.
+- **JavaScript, mueren (77)**. `basic-cont-8`, `basic-cont-crlf`, `basic-cont-look`, `basic-cont-loop`, `basic-cont-pad`, `basic-cont-q`, `basic-cont-sig`, `curl-case-exe`, `curl-comb-L`, `curl-comb-hash`, `curl-comb-k`, `curl-comb-x`, `curl-look-bs`, `curl-look-fv`, `curl-look-tab`, `curl-numeric-quote`, `curl-reset-cr`, `curl-user-ws`, `ent-arrow`, `ent-ctx-credential`, `ent-fold-crlf`, `ent-fold-indent`, `ent-fold-pad-all`, `ent-lb-bs`, `ent-min-128`, `ent-min-32`, `ent-min-48`, `ent-name-anchor`, `ent-name-auth`, `ent-name-hmac`, `ent-name-pat`, `ent-name-sig`, `ent-name-signature`, `ent-path-segs1`, `ent-prot-ulid-27`, `ent-prot-ulid-class`, `ent-sep-sp`, `ent-trail-dotslash`, `ent-val-amp`, `ent-val-brace`, `ent-val-fv`, `ent-val-lt`, `lb-command-noextra`, `lb-extra`, `pass-bool-ci`, `pass-bool-end`, `pass-bool-false`, `pass-bool-look`, `pass-bool-nl`, `pass-bool-sp`, `pass-member-ci`, `pass-name-any`, `pass-suffix-anchor`, `row1-csi`, `row1-hex-escape`, `row1-percent`, `row1-provider-unicode`, `row1-unicode-escape`, `row10-aws-boundary`, `row10-name-trim`, `row11-percent-value`, `row11-yaml`, `row13-double-padding`, `row2-arrow`, `row6-no-word-filter`, `row7-old-boolean-start`, `row8-no-argv`, `row8-proxy-option`, `row9-loose-ulid`, `triple-unbal`, `ws-credential`, `ws-dsn-host`, `ws-dsn-user`, `ws-jsonmember`, `ws-safeprefix`, `ws-tag`, `ws-unq-end`.
+- **JavaScript, equivalentes que se ejecutaron (3)**. `ent-name-credential`, `triple-esc`, `ws-json-detect`.
+- **JavaScript, formas sustituidas (7)**. `curl-numeric-gid`, `curl-numeric-uid`, `ent-path-dot`, `ent-path-ext`, `ent-path-ext-end`, `ent-path-home`, `ent-path-slashdot`.
+- **Controles de ingesta, logs y coste (10)**. `row4-rescan`, `O1-uncompile`, `row5-scan-8192`, `row5-output-suffix`, `R1_entropy_restart`, `R2_boundary_copy`, `R3_basic_copy`, `R4_triple_copy`, `R9_pass_copy`, `R10_curl_copy`.
+
+Equivalencias revisadas. Una comilla antes del token ya satisface la comprobación ordinaria, por lo que lb-esc-q no cambia el resultado. triple-esc compara el inicio de la comilla con el comienzo de una barra invertida cuando existe escape, y falla de las dos maneras. El parser JSON rechaza los espacios exóticos antes de interpretar el árbol, independientemente de ws-json-detect. El sufijo normalizado ya se recortó, por lo que suffix-Z es equivalente. El control de nombres excluye el sufijo con ese carácter antes de que pueda alcanzarse ascii-passsuffix, y el candidato de etiqueta impide que ascii-tag reconozca otra forma. Los cambios ws-tag y ws-placeholder de Python conservan re.ASCII, que hace coincidir las mismas clases. La opción con gid vacío carece de valor sensible y el uid vacío se resuelve en la guarda de curl. curl-look-nl reinicia el estado en el mismo salto. curl-ascii aplica insensibilidad de caja a literales sin equivalentes Unicode adicionales en esa expresión. ent-name-credential queda cubierto por el nombre explícito de secreto. Las alternativas de ruta que exigían caracteres ausentes del alfabeto se eliminaron. Los tres mutantes equivalentes del intento 1 siguen registrados en su bloque archivado.
+
+### Calibración y límites de coste
+
+El corpus medido contiene 207 ficheros, 58.748 líneas y 4.847.448 B. El barrido usa 40.448 muestras por codificación de 24 a 128 caracteres, con semilla 20261210. La paridad de la decisión de entropía entre runtimes dio 0 diferencias para las 80.896 muestras. A f = 0,84 se midió aisladamente el filtro de palabras. La detección pasó de 39.978 a 39.960 en base64url, y de 38.768 a 38.752 en base64 estándar. El ajuste conserva las cinco formas benignas pedidas, con 0 redacciones en el corpus en todos los puntos medidos.
+
+| f | Corpus | Base64url / 40.448 | Base64 estándar / 40.448 |
+|---:|---:|---:|---:|
+| 0,50 | 0 | 40.430 | 39.173 |
+| 0,80 | 0 | 40.430 | 39.171 |
+| **0,84** | **0** | **39.960 (98,79 %)** | **38.752 (95,81 %)** |
+| 0,88 | 0 | 31.300 | 30.209 |
+| 0,92 | 0 | 11.012 | 10.610 |
+| 0,95 | 0 | 832 | 794 |
+| 0,969 | 0 | 95 | 94 |
+| 1,00 | 0 | 9 | 2 |
+
+Servidor, tres peticiones de 262.144 B por familia, cuatro niveles de serialización y contenido de 100.000 caracteres. Máximos de reloj medidos en el host, nombres distintos 3,560 s, nombres distintos separados con & 2,159 s, abc= 3,218 s, key= 2,207 s, auth= 1,484 s y dsn_pairs 1,041 s. La peor familia tiene 2,81× de margen sobre 10 s. En cliente, cinco capturas de 100.000 B por familia. erc (key=) dio 219 ms de CPU, con margen de 1,83× sobre 400 ms. Otras familias admitidas incluyeron sig=x con 157 ms y nombres distintos separados con & con 156 ms.
+
+### Fuzz y sonda cruzada
+
+Se extrajeron los dos módulos de 95ada40 con git show. Cada entrada distinta se reprodujo al retirar los grupos de reglas en una copia, hasta obtener la salida base. Las cantidades por fila pueden sumar más del total cuando coinciden varios cambios en la misma entrada. Los ficheros gen8-class.json, gen9-class.json y t37-class.json de %TEMP%/kairos-t48-fix2 guardan la atribución por índice.
+
+| Corpus | Entradas | Diferencias frente a 95ada40 por lenguaje | Atribución por fila | Sin atribuir | Divergencias entre lenguajes |
+|---|---:|---:|---|---:|---:|
+| gen8 (481) | 40.000 | 280 | 6: 4, 7: 275, 9: 1 | 0 | 0 |
+| gen9 (491) | 90.000 | 14.276 | 1: 8.726, 2: 3.738, 6: 14, 7: 895, 8: 2.031, 9: 1, 11: 1 | 0 | 0 |
+| t37_probe (7) | 40.000 | 14 | 1: 1, 2: 13 | 0 | 0 |
+
+Las comparaciones usaron las grafías equivalentes de los marcadores privados y de redacción. Los identificadores de entrada coinciden entre los dos diffs. Las sondas fz, fz2 y fz3 de la lente C dieron 0 diferencias en otras 12.000 entradas. Se reprodujeron n1 a n10 y se compararon p1, p2 y p3 con la base. Hubo 251, 54 y 7 cambios, respectivamente, con 0 divergencias entre lenguajes en las 1.002 entradas conjuntas. La sonda cliente → servidor cross2 obtuvo 1.573 capturas aceptadas en ambos lados, 481 rechazos locales por tamaño, 946 por presupuesto y 0 fallos del servidor. La comprobación de ingesta sobre 10.000 payloads conservó las 3.687 aceptaciones, los 3.662 rechazos y los 2.651 errores con códigos idénticos.
+
+### Suites y comprobaciones
+
+- Cliente final, dos ejecuciones consecutivas de npm test. 554 pruebas en cada ejecución, fail 0 y skipped 0. Duraciones de Node de 177,476 y 168,689 s.
+- Scripts, 252 pruebas. OK (skipped=1).
+- Docker ejecutó la suite final en primer plano y dio exit 0. El primer build se interrumpió tras observar el rojo de un prefijo de proveedor pegado a una letra Unicode. Se añadió el caso dirigido, se alinearon las dos fronteras y se repitió la validación del cliente y el build. El mínimo subió de 1957 a 1964 en los cuatro sitios.
+- Se comprobó el alcance con scope-check --base main, el ledger con ledger-lint, los fines de línea por commit y los ficheros vetados frente a a0a54ee.
+
+~~~text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1964}
+~~~
+
+El detalle de los comandos y las salidas se comprobó en el host. La primera llamada al lanzador de pruebas del cliente completó npm y falló al imprimir el símbolo de Node en cp1252. Se reinició la recogida con Python en UTF-8. Las dos ejecuciones finales corresponden al código y contrato fijados.
+
 ## Archivado 2026-12-10 — Revisión de dos lentes — intento 1: fase 7 (T-42) — 1 Critical y 10 Important: regla JWT cuadrática, pruebas de coste sin familias de estrés, carpetas sincronizadas y salida de red (bytes sin cambios)
 
 SHA-256 del bloque: `19feedbce943e19a5ed5b4f5ec49e6c05f4da397f31481ba32c4304e4257b824`.

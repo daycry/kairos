@@ -62,7 +62,7 @@ test-plan: test-plan.md
 | Fase 5 — Login que no se bloquea entre clientes (C-02) | 5 | 5 | 100% | 0 / 43.2h | 6.28 / 4.4h | 0 / 1.1h | 0 / 1109 k |
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 8 | 8 | 100% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
-| Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 5 | 6 | 83% | 0 / 42.0h | 0.64 / 4.3h | 0 / 1.1h | 0 / 1078 k |
+| Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 5 | 6 | 83% | 0 / 42.0h | 3.04 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **47** | **106** | **44.3%** | **0 / 616.2h** | **34.05 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **47** | **106** | **44.3%** | **0 / 616.2h** | **36.45 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1525,7 +1525,7 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 - **Tipo**: backend
 - **Archivos**: `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/test_privacy.py`, `server/memory_platform/tests/measure_redaction.py`, `client/tests/capture.test.mjs`, `server/memory_platform/tests/test_privacy_cost.py`, `server/memory_platform/tests/test_redaction_cases.py`, `client/tests/measure-redaction.mjs`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`, `docs/roadmap/2026-11-19-access-control/execution-history.md`
 - **Cubre (tests)**: —
-- **Verificación**: RED: tres casos de entropía y dos comillas de curl fallaron en ambas suites (2026-12-10). 0/58.338 líneas; 20.489/20.992 tokens. Cota: 2,349 s y 93 ms de CPU. Mutante cuadrático: 21,639 s y 813 ms.
+- **Verificación**: RED: tres casos de entropía y dos comillas de curl fallaron en ambas suites (2026-12-10). 0/58.338 líneas; 20.489/20.992 tokens (sustituido por T-48). Cota: 2,349 s y 93 ms de CPU (sustituido por T-48). Mutante cuadrático: 21,639 s y 813 ms.
 
 **Criterios de aceptación**
 - [x] Ningún caso «no redactar» de CA-22 se redacta con el umbral definitivo; la medición repetida da 0 redacciones en el corpus sin secretos
@@ -1537,6 +1537,7 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 - [x] Test de cota y mutante
 
 **Notas**: [Fase 8 en execution-history.md](execution-history.md#fase-8--ejecuci%C3%B3n).
+SHA en base64/base64url y KSUID en contexto de secreto se redactan; f = 0,84; la fila 15 de la revisión de la fase 7 queda cerrada aquí.
 
 ### T-47 — Cierre de fase: suites y subida del mínimo
 
@@ -1565,15 +1566,15 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 ### T-48 — Revisión adversarial de la fase (dos lentes)
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 1,0 × la implementación. Superficie: denegación de servicio por expresiones regulares, divergencias entre `re` y `RegExp`, falsos positivos sobre hashes y rutas, y secretos que escapan por codificación, comillas o saltos de línea.
-- **Changelog**: Interno: revisión adversarial de la fase.
+- **Changelog**: Amplía claves, Basic y curl (fix1). Recupera entropía (fix1b). Cubre escapes y YAML (fix2)
 - **Estado**: en-progreso
 - **Tiempo humano**: est. 17.5h · real —
-- **Tiempo IA (ejec.)**: est. 1.80h · real —
+- **Tiempo IA (ejec.)**: est. 1.80h · real 2.40h
 - **Supervisión**: est. 0.45h · real —
 - **Previsión IA**: 496 k in / 43 k out tok · ⚠️ verificar €
 - **Dependencias**: T-47
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/{review,execution-history,improvement-plan,tasks}.md`, `server/memory_platform/{privacy,store_ingest,store_jobs}.py`, `server/memory_platform/tests/{measure_redaction,test_redaction_cases,test_privacy_cost,test_corpus_answers}.py`, `client/lib/privacy.mjs`, `client/tests/{measure-redaction,redaction-cases.test,mcp.test}.mjs`, `docs/contracts/redaction-cases.json`, `docs/operations.md`, `README.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`
 - **Cubre (tests)**: —
 - **Verificación**:
   - lectura: `review.md` de la fase sin Critical ni Important abiertos y con una fila por intento
@@ -1587,9 +1588,11 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 
 **Notas**: El primer fix de un hallazgo de CPU pide trabajo acotado, vía rápida y prueba de tamaño máximo (retro de la Iniciativa 2).
 
-**fix1 (2026-12-10)**. RED: fronteras, curl, entropía, ASCII, falso positivo en source, truncado y fixture de coste. Evidencia y mutantes en [Fix1 de la revisión de la fase 8](execution-history.md#fix1-de-la-revisión-de-la-fase-8).
+**fix1 (2026-12-10)**. [RED y mutantes](execution-history.md#fix1-de-la-revisión-de-la-fase-8).
 
-**fix1b (2026-12-10)**. f = 0,84 y exclusión ULID. [Calibración y pruebas](execution-history.md#fix1b-de-la-revisión-de-la-fase-8).
+**fix1b (2026-12-10)**. [f = 0,84](execution-history.md#fix1b-de-la-revisión-de-la-fase-8).
+
+**fix2 (2026-12-10)**. 49+32+63 min. [RED y mutantes](execution-history.md#fix2-de-la-revisión-de-la-fase-8). Intento 1, fila 6: 15b4e2b/dd9b066/4cbf17c; 7: dd9b066; 13: 15b4e2b/eb2f744.
 
 ---
 
