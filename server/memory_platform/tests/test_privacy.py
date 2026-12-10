@@ -172,7 +172,7 @@ class PrivacyUnitTests(unittest.TestCase):
                 self.assertTrue(changed)
                 self.assertNotIn(secret,clean['content'])
                 if 'alpha,beta' in text:
-                    self.assertNotIn('beta',clean['content']); self.assertNotIn('gamma',clean['content'])
+                    self.assertEqual(clean['content'], 'APP_PASSWORD=[REDACTADO],beta;gamma')
                 self.assertFalse(has_sensitive(clean))
                 self.assertEqual(sanitize_payload(clean),(clean,False))
         self.assertTrue(has_sensitive({'result':[{'DB_PASSWORD':secret,'dbPassword':secret}]}))
@@ -227,6 +227,73 @@ class PrivacyUnitTests(unittest.TestCase):
 
 
 class PrivacyPostgresTests(unittest.TestCase):
+    def scan_count(self, operation, fixture):
+        with patch.object(privacy, '_sanitize_text', wraps=privacy._sanitize_text) as scan:
+            result = operation()
+        count = sum(call.args[0] == fixture and not call.kwargs.get('budget_only')
+                    for call in scan.call_args_list)
+        return result, count
+
+    def test_ingest_reuses_the_scan_of_clear_payload_fields(self):
+        store, actor, project = create_core()
+        title = 'public scan fixture'
+        value = event(project, generate=False, payload={'title': title, 'content': 'Fixture content', 'category': title})
+        receipt, count = self.scan_count(lambda: store.ingest_event(actor, value), title)
+        self.assertEqual(receipt['status'], 'accepted')
+        self.assertEqual(count, 1)
+
+    def test_job_completion_reuses_the_scan_before_materialization(self):
+        store, actor, project = create_core(extraction=True)
+        job = store.ingest_event(actor, event(project))['jobs'][0]
+        with store.transaction() as connection:
+            connection.execute(
+                "UPDATE memory.jobs SET state='running', fence=1, "
+                "lease_until=clock_timestamp()+interval '1 minute' WHERE id=%s", (job,),
+            )
+        receipt = extraction_receipt()
+        title = receipt['payload']['title']
+        completed, count = self.scan_count(lambda: store.complete_job(job, 1, receipt), title)
+        self.assertTrue(completed)
+        # One scan at completion and one at validation of the materialized copy.
+        self.assertEqual(count, 2)
+
+    def test_redacted_strings_are_never_reused_as_clear_metadata(self):
+        store, actor, project = create_core(extraction=True)
+        secret = 'password=synthetic-fixture-value'
+        for different_field in (
+            {'content': secret},
+            {'facts': [{'subject': secret, 'predicate': 'records', 'object': 'fixture'}]},
+            {},
+        ):
+            with self.subTest(field=tuple(different_field)):
+                payload = {'title': 'Fixture', 'content': 'Public', 'category': secret, **different_field}
+                value = event(project, payload=payload, generate=False)
+                with self.assertRaises(MemoryError) as rejected:
+                    store.ingest_event(actor, value)
+                self.assertEqual((rejected.exception.code, rejected.exception.status),
+                                 ('sensitive_source_requires_review', 422))
+                with store.transaction() as connection:
+                    self.assertIsNone(connection.execute(
+                        'SELECT id FROM memory.events WHERE id=%s', (value['event_id'],),
+                    ).fetchone())
+
+        job = store.ingest_event(actor, event(project))['jobs'][0]
+        with store.transaction() as connection:
+            connection.execute(
+                "UPDATE memory.jobs SET state='running', fence=1, "
+                "lease_until=clock_timestamp()+interval '1 minute' WHERE id=%s", (job,),
+            )
+        extraction = extraction_receipt()
+        extraction['payload'].update(category=secret, content=secret)
+        with self.assertRaises(MemoryError) as rejected:
+            store.complete_job(job, 1, extraction)
+        self.assertEqual((rejected.exception.code, rejected.exception.status),
+                         ('sensitive_source_requires_review', 422))
+        with store.transaction() as connection:
+            self.assertIsNone(connection.execute(
+                'SELECT receipt FROM memory.projection_receipts WHERE job_id=%s', (job,),
+            ).fetchone())
+
     def test_sensitive_fact_fields_drop_and_sensitive_identifiers_or_source_never_persist(self):
         store,actor,pid=create_core()
         token='sk-'+'A'*40

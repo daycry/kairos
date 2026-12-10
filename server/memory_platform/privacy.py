@@ -5,6 +5,7 @@ Approved sources are reviewed, never silently rewritten by this module.
 """
 import copy
 from collections import Counter
+from heapq import merge
 import re
 import json
 from math import log2
@@ -31,6 +32,7 @@ _TOKEN_PREFIX = re.compile(
     r'|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|mp_[A-Za-z0-9_-]{43,})'
 )
 _CURL_COMMAND = re.compile(r'curl(?:\.exe)?', re.IGNORECASE | re.ASCII)
+_CURL_WRAPPERS = frozenset(('sudo', 'env'))
 _CURL_LONG = r'--(?:proxy-)?user'
 _CURL_SHORT = r'-[A-Za-z0-9#]*?[uU]'
 _CURL_MARKER = re.compile(
@@ -40,7 +42,12 @@ _CURL_MARKER = re.compile(
     r'''|(?P<continued>[\\\x60^]\r?\n)|[\r\n;&|]''', re.ASCII,
 )
 _CURL_USER = re.compile(r'''(?P<quote>["']?)[^ \t\r\n\f\v:'";&|<>]*:''')
-_CURL_ARGV = re.compile(r'''\[[ \t\r\n]*(?P<quote>["'])(?i:curl(?:\.exe)?)(?P=quote)(?=[ \t\r\n]*,)''', re.ASCII)
+_CURL_ARGV = re.compile(
+    r"""\[[ \t\r\n]*(?:(?P<wrapper>["'])(?i:sudo|env)(?P=wrapper)[ \t\r\n]*,[ \t\r\n]*)*"""
+    r"""(?P<quote>["'])(?i:(?:[^"'\r\n]*[/\\])?curl(?:\.exe)?)(?P=quote)(?=[ \t\r\n]*,)""",
+    re.ASCII,
+)
+_CURL_SPLIT_USER = re.compile(r"""(?P<quote>["'])[^ \t\r\n\f\v'";&|<>]*(?P=quote):""")
 _CURL_ARG = re.compile(r'''[ \t\r\n]*,[ \t\r\n]*(?P<quote>["'])(?P<arg>(?:\\[\s\S]|(?!(?P=quote))[^\\])*)(?P=quote)''')
 _CURL_ARG_OPTION = re.compile(r'(?:' + _CURL_LONG + r'(?==|\Z)=?|' + _CURL_SHORT + r')', re.ASCII)
 _CURL_ARG_USER = re.compile(r'[^:]*:')
@@ -53,6 +60,9 @@ _CURL_VALUE = {
     '"': re.compile(r'(?:[^"\\\r\n]|\\[^\r\n])*'),
     "'": re.compile(r"[^'\r\n]*"),
 }
+_CURL_CLEAN_PASSWORD = re.compile(
+    r'''\[(?:REDACTED|REDACTADO)\](?=\\|$|[ \t\r\n\f\v"';&|<>])''', re.IGNORECASE | re.ASCII,
+)
 _NUMERIC_USER = re.compile(r'[0-9]+:[0-9]+\Z')
 _BASIC_SCHEME = re.compile(r'Basic[ \t]+', re.IGNORECASE | re.ASCII)
 _BASIC_VALUE = re.compile(r'''[A-Za-z0-9+/]+={0,2}(?=$|[ \t\r\n\f\v,;&}\]"'])''')
@@ -64,6 +74,11 @@ _JWT_TAIL = re.compile(r'\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}')
 _SECRET_NAME=re.compile(r'(?:^|_)(?:password|passwd|pwd|passphrase|secret|token|credentials?|api_?key|access_?key(?:_id)?|secret_access_key|access_token|client_secret|private_key|connection_string|authorization|cookie|dsn)$|^pgpassword$',re.IGNORECASE | re.ASCII)
 _NAME_INITIAL = frozenset(_SCHEME_LETTERS + '_')
 _NAME_CHARS = _NAME_INITIAL | frozenset('0123456789.-')
+_FLAG_ASSIGNMENT = re.compile(
+    r'(?<![^ \t\r\n\f\v"\';({])(?P<dash>--?)(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})'
+    r'(?:(?P<equals>=)|[ \t]+(?=[^=\s]))', re.ASCII,
+)
+_DEFAULT_ASSIGNMENT = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*:-(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})=')
 _NAME_QUOTES = frozenset(('"', "'"))
 _HEX_CHARS = frozenset('0123456789abcdefABCDEF')
 _ASSIGNMENT_SEPARATOR = re.compile(r'''[A-Za-z0-9_.'"-][ \t\r\n\f\v]*(=>|[=:])[ \t\r\n\f\v]*''')
@@ -74,14 +89,17 @@ _NON_SECRET_KEYS = frozenset(name + '_key' for name in (
 ))
 _ASCII_SPACE = ' \t\r\n\f\v'
 _PASS_SUFFIX = re.compile(r'_pass\Z', re.IGNORECASE | re.ASCII)
-_PASS_BOOLEAN = re.compile(r'(?:true|false)(?=\Z|[ \t\r\n\f\v])', re.IGNORECASE | re.ASCII)
+_PASS_BOOLEAN = re.compile(r'(?:true|false)(?=\Z|[ \t\r\n\f\v;,)}\]&])', re.IGNORECASE | re.ASCII)
 _SAFE_VALUE=re.compile(r'^(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$',re.IGNORECASE | re.ASCII)
 _ASSIGNMENT_PLACEHOLDER = re.compile(
-    r'''(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[ \t\r\n\f\v,;&}\]"']|\\+["'](?=$|[ \t\r\n\f\v,;&}\]]))''',
+    r"""\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\}(?=$|[ \t\r\n\f\v,;)&}\]"']|\\+["'])""",
     re.IGNORECASE | re.ASCII,
 )
-_ASSIGNMENT_QUOTE = re.compile(r'''(\\*)(["'])''')
-_ASSIGNMENT_END = re.compile(r'''[\r\n&}\]"']''')
+_ASSIGNMENT_QUOTE = re.compile(r"""(\\*)(["'])""")
+_ASSIGNMENT_END = re.compile(r"""[ \t\r\n\f\v;,)&}\]"']""")
+_QUOTED_NAME_AHEAD = re.compile(
+    r'''["'](?:[A-Za-z0-9_.-]|\\+u[0-9a-fA-F]{4}){3,128}\\*["'][ \t\r\n\f\v]*(?:=>|[=:])'''
+)
 _JSON_SCALAR = re.compile(r'(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null)(?=[ \t\r\n]*[,}])')
 ENTROPY_FRACTION = 0.84
 ENTROPY_MIN_LENGTH = 24
@@ -89,7 +107,7 @@ _ENTROPY_CONTEXT = r'key|auth|sig|signature|hmac|pat|credential'
 _ENTROPY_NAME = re.compile(_ENTROPY_CONTEXT, re.IGNORECASE | re.ASCII)
 _ENTROPY_ASSIGNMENT = re.compile(
     r'''(?P<namequote>\\["']|["'\x60]|)(?:'''
-    + _ENTROPY_CONTEXT + r''')(?P=namequote)[ \t\f\v]*(?:=>?[ \t\f\v]*|:[ \t\f\v]*(?P<fold>\r?\n[ \t]+)?)''',
+    + _ENTROPY_CONTEXT + r''')(?P=namequote)[ \t\f\v]*(?:(?:=>?|%3d)[ \t\f\v]*|(?P<colon>:)[ \t\f\v]*(?P<fold>\r?\n[ \t]+)?)''',
     re.IGNORECASE | re.ASCII,
 )
 _ENTROPY_VALUE = re.compile(r'''(?P<quote>\\["']|["'\x60]|)(?P<value>[^ \t\r\n\f\v"'\x60,;<>}\]&]+)''')
@@ -113,10 +131,16 @@ _UNICODE_WORD = re.compile(r'\w')
 _AWS_WORD = re.compile(r'[A-Z0-9]')
 _SK_WORD = re.compile(r'[A-Za-z0-9_-]')
 _YAML_INDENT = re.compile(r'[ ]*')
+_YAML_PROPERTY = re.compile(r'(?:[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]+)+')
 _YAML_BLOCK = re.compile(r'[|>](?:([1-9])[+-]?|[+-]([1-9])?)?[ \t]*(?:#[^\r\n]*)?\r?\n')
 _LINE_END = re.compile(r'\r?\n')
-_LOG_TOKEN_CHARACTERS = _SCHEME_LETTERS + '0123456789._~+/%=-'
-_LOG_TOKEN_CHARACTER = re.compile(r'[A-Za-z0-9._~+/%=-]')
+_CSI_ESCAPES = r'\x1b|\\(?:u001[bB]|x1[bB]|e|033)'
+_ESCAPED_CSI = re.compile(r'(?:(?:' + _CSI_ESCAPES + r')\[|\x9b)[ -?]*[@-~]')
+_ENCODED_BOUNDARIES = re.compile(
+    r'[%](?:25(?=[0-9a-fA-F]{2})|[0-9a-fA-F]{2}|[uU][0-9a-fA-F]{4})'
+    r'|\\(?:[abfnrtv"]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})'
+)
+
 
 
 def _normalize_name(key):
@@ -154,8 +178,60 @@ def _backslash_start(text, end):
     return end
 
 
+def _escaped_name(text, starts, end):
+    """Classify suffixes of one decoded name without normalizing growing substrings."""
+    tail = ''
+    following = end
+    for start in reversed(starts):
+        # Candidates start outside Unicode escapes, so each chunk decodes on its own.
+        part = _NAME_ESCAPES.sub(lambda m: chr(int(m[1], 16)), text[start:following])
+        following = start
+        camel = tail and 'A' <= tail[0] <= 'Z' and (
+            'a' <= part[-1] <= 'z' or '0' <= part[-1] <= '9'
+        )
+        normalized = _CAMEL_CASE.sub(r'\1_\2', part).replace('.', '_').replace('-', '_')
+        tail = (normalized + ('_' if camel else '') + tail).rstrip()
+        # Every secret name ends in one of these ASCII letters.
+        if not tail or tail[-1].lower() not in 'delgnsty':
+            break
+        if _secret_name(tail):
+            return start
+        # The longest secret name and non-secret exception are shorter than this tail.
+        if len(tail) >= 32:
+            break
+    return None
+
+
+def _flag_names(text, pattern):
+    if '-' not in text:
+        return
+    for match in pattern.finditer(text):
+        equals = pattern is _DEFAULT_ASSIGNMENT or match['equals']
+        if not equals and match['dash'] != '--':
+            continue
+        name_start, end = match.span('name')
+        name = text[name_start:end]
+        if pattern is _FLAG_ASSIGNMENT and match['dash'] == '-' and name.startswith('D') and '.' in name:
+            name_start += 1
+        yield match.start(), name_start, end, match.end(), '='
+
+
+def _name_boundaries(text):
+    if not any(c in text for c in ('\\', '%', '\x1b', '\x9b')):
+        return set()
+    ends = set()
+    for match in _ENCODED_BOUNDARIES.finditer(text):
+        ends.add(match.end())
+        if match[0] == '%25':
+            digits = text[match.end():match.end() + 2]
+            if len(digits) == 2 and all(character in _HEX_CHARS for character in digits):
+                ends.add(match.end() + 2)
+    ends.update(match.end() for match in _ESCAPED_CSI.finditer(text))
+    return ends
+
+
 def _assignment_names(text):
-    escaped_boundaries = any(c in text for c in ('\\', '%', '\x1b', '\x9b'))
+    boundaries = _name_boundaries(text)
     # A name cannot cross a separator. Walk back from each separator once,
     # counting a Unicode escape as one name character without decoding it.
     for separator in _ASSIGNMENT_SEPARATOR.finditer(text):
@@ -169,6 +245,7 @@ def _assignment_names(text):
 
         start = end
         name_start = None
+        escaped_starts = []
         for length in range(1, 129):
             if (start >= 6 and text.startswith('\\u', start - 6)
                     and all(text[index] in _HEX_CHARS for index in range(start - 4, start))):
@@ -191,15 +268,17 @@ def _assignment_names(text):
                     continue
                 if not start or text[start - 1] not in _NAME_CHARS:
                     name_start = start
-                elif (escaped_boundaries and text[start - 1] != '-'
-                      and _left_boundary(text, start, extra='.') and not (
+                elif (start in boundaries and not (
                     start >= 6 and text.startswith('\\u', start - 6)
                     and all(character in _HEX_CHARS for character in text[start - 4:start])
                     and chr(int(text[start - 4:start], 16)) in _NAME_CHARS
-                ) and _secret_name(_normalize_name(text[start:end]))):
-                    name_start = start
-                    break
+                )):
+                    escaped_starts.append(start)
 
+        if escaped_starts:
+            escaped_start = _escaped_name(text, escaped_starts[::-1], end)
+            if escaped_start is not None:
+                name_start = escaped_start
         if name_start is None:
             continue
         match_start = name_start
@@ -217,13 +296,17 @@ def _is_json_member(text, match_start, name_start, name_end, separator):
     index = match_start - 1
     while index >= 0 and text[index] in _ASCII_SPACE:
         index -= 1
-    return index >= 0 and text[index] in '{,'
+    return index >= 0 and (text[index] in '{,' or text.endswith((REDACTED, '[REDACTED]'), 0, index + 1))
 
 
 def _assignments(text):
     position=0; parts=[]; changed=False
     public_names = set()
-    for match_start, name_start, name_end, begin, separator in _assignment_names(text):
+    unclosed = set()
+    names = _assignment_names(text)
+    if '-' in text:
+        names = merge(names, _flag_names(text, _FLAG_ASSIGNMENT), _flag_names(text, _DEFAULT_ASSIGNMENT))
+    for match_start, name_start, name_end, begin, separator in names:
         # Even the shortest secret names (pwd and dsn) need three raw characters.
         if match_start < position or name_end - name_start < 3:
             continue
@@ -240,17 +323,26 @@ def _assignments(text):
         replacement = REDACTED
         if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
             continue
-        if match_start == name_start and separator == ':' and name.lower() == 'authorization':
+        basic_password = None
+        if separator in ':=' and name.lower() == 'authorization':
             scheme = _BASIC_SCHEME.match(text, begin)
             if scheme and _ASSIGNMENT_PLACEHOLDER.match(text, scheme.end()):
                 continue
-            credentials = _BASIC_VALUE.match(text, scheme.end()) if scheme else None
+            credentials = _BASIC_VALUE.match(text, scheme.end()) if scheme and separator == ':' else None
             if credentials:
                 parts.extend([text[position:credentials.start()], REDACTED])
                 position = _basic_end(text, credentials)
                 changed = True
                 continue
-        block = _yaml_secret_block(text, match_start, begin) if separator == ':' else None
+            if scheme:
+                # The scheme and its credential are a single value even with an invalid Basic boundary.
+                basic_password = scheme.end()
+        yaml = separator == ':'
+        if yaml and (property_prefix := _YAML_PROPERTY.match(text, begin)):
+            begin = property_prefix.end()
+            if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
+                continue
+        block = _yaml_secret_block(text, match_start, begin) if yaml else None
         if block:
             body, end = block
             if not _SAFE_VALUE.fullmatch(text[body:end]):
@@ -259,25 +351,18 @@ def _assignments(text):
                 changed = True
             continue
         quote = _ASSIGNMENT_QUOTE.match(text, begin)
-        if quote and not quote[1] and text.startswith(quote[2] * 3, begin):
-            delimiter = quote[2] * 3
-            begin += 3
-            end = text.find(delimiter, begin)
+        if quote:
+            end = _assignment_quote_end(text, quote, unclosed)
             if end < 0:
-                raise MemoryError('invalid_secret_assignment','Secret assignments must have balanced quotes',422)
-        elif quote:
-            begin+=len(quote[0]); end=begin
-            while end<len(text):
-                if text[end]==quote[2]:
-                    slashes=0; at=end-1
-                    while at>=begin and text[at]=='\\': slashes+=1; at-=1
-                    if slashes>=len(quote[1]) and (slashes-len(quote[1]))%(2*(len(quote[1])+1))==0:
-                        break
-                end+=1
-            if end==len(text):
-                raise MemoryError('invalid_secret_assignment','Secret assignments must have balanced quotes',422)
-            end-=len(quote[1])
-        else:
+                if separator != '=>':
+                    raise MemoryError('invalid_secret_assignment','Secret assignments must have balanced quotes',422)
+                begin = quote.end()
+                quote = None
+                if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
+                    continue
+            else:
+                begin = quote.end() + (2 if not quote[1] and text.startswith(quote[2] * 2, quote.end()) else 0)
+        if not quote:
             if pass_name and _PASS_BOOLEAN.match(text, begin):
                 continue
             scalar = None
@@ -289,18 +374,54 @@ def _assignments(text):
                 end = scalar.end()
                 replacement = '"' + REDACTED + '"'
             else:
-                stop = _ASSIGNMENT_END.search(text, begin)
+                stop = _ASSIGNMENT_END.search(text, basic_password if basic_password is not None else begin)
                 end = stop.start() if stop else len(text)
-                if stop and stop[0] in _NAME_QUOTES and (
-                    end + 1 == len(text) or text[end + 1] in _ASCII_SPACE or text[end + 1] in ',;&}]'
-                ):
-                    end = max(begin, _backslash_start(text, end))
+                if stop and stop[0] in _NAME_QUOTES:
+                    if _QUOTED_NAME_AHEAD.match(text, end):
+                        key_start = _backslash_start(text, end)
+                        if key_start > begin and text[key_start - 1] in '{[':
+                            key_start -= 1
+                        end = max(begin, key_start)
+                    elif end + 1 == len(text) or text[end + 1] in _ASCII_SPACE or text[end + 1] in ',;&}]':
+                        end = max(begin, _backslash_start(text, end))
         if end <= begin or _SAFE_VALUE.fullmatch(text[begin:end]):
             continue
         if quote and pass_name and text[begin:end].lower() in ('true', 'false'):
             continue
         parts.extend([text[position:begin],replacement]); position=end; changed=True
+        if yaml and not quote and not scalar:
+            continuation = _yaml_plain_continuation(text, match_start, end)
+            if continuation:
+                body, position = continuation
+                if _SAFE_VALUE.fullmatch(text[body:position]):
+                    position = end
+                else:
+                    parts.extend([text[end:body], REDACTED])
     return ''.join(parts)+text[position:],changed
+
+
+def _assignment_quote_end(text, opener, unclosed):
+    slashes, quote = opener.groups()
+    start = opener.end()
+    triple = not slashes and text.startswith(quote * 2, start)
+    delimiter = quote * (3 if triple else 1)
+    key = slashes, delimiter
+    if key not in unclosed:
+        for closing in _quote_positions(text, delimiter, start + (2 if triple else 0)):
+            if triple:
+                return closing
+            count = closing - max(start, _backslash_start(text, closing))
+            width = len(slashes)
+            if count >= width and (count - width) % (2 * (width + 1)) == 0:
+                return closing - width
+        unclosed.add(key)
+    return -1
+
+
+def _quote_positions(text, delimiter, start):
+    while (position := text.find(delimiter, start)) >= 0:
+        yield position
+        start = position + 1
 
 
 def _basic_end(text, credentials):
@@ -327,7 +448,9 @@ def _left_boundary(text, start, extra='', word=None):
     if previous in _HEX_CHARS:
         if start >= 3 and text[start - 3] == '%' and text[start - 2] in _HEX_CHARS:
             return True
-        for width, escape in ((2, '\\x'), (4, '\\u')):
+        if start >= 5 and text[start - 5:start - 2] == '%25' and text[start - 2] in _HEX_CHARS:
+            return True
+        for width, escape in ((2, '\\x'), (4, '\\u'), (4, '%u'), (4, '%U'), (8, '\\U')):
             if (start >= width + 2 and text.startswith(escape, start - width - 2)
                     and all(c in _HEX_CHARS for c in text[start - width:start])):
                 return True
@@ -336,7 +459,10 @@ def _left_boundary(text, start, extra='', word=None):
         at = start - 2
         while at >= 0 and ' ' <= text[at] <= '?':
             at -= 1
-        return text[at:at + 1] == '\x9b' or (at > 0 and text[at - 1:at + 1] == '\x1b[')
+        if at >= 0 and text[at] == '\x9b':
+            return True
+        if at >= 0 and text[at] == '[':
+            return text.endswith(('\x1b', r'\u001b', r'\u001B', r'\x1b', r'\x1B', r'\e', r'\033'), 0, at)
     return False
 
 
@@ -354,7 +480,10 @@ def _yaml_secret_block(text, name, start):
     parent_indent = _YAML_INDENT.match(text, line).end() - line
     explicit = block[1] or block[2]
     required = parent_indent + int(explicit) if explicit else None
-    position = block.end()
+    return _yaml_indented_lines(text, block.end(), parent_indent, required)
+
+
+def _yaml_indented_lines(text, position, parent_indent, required):
     body = end = None
     while position < len(text):
         content = _YAML_INDENT.match(text, position).end()
@@ -372,6 +501,30 @@ def _yaml_secret_block(text, name, start):
     return (body, end) if body is not None else None
 
 
+def _yaml_plain_continuation(text, name, end):
+    line = name
+    while line and text[line - 1] == ' ':
+        line -= 1
+    if line and text[line - 1] != '\n':
+        return None
+    newline = _LINE_END.search(text, end)
+    if not newline or text[newline.end():newline.end() + 1] != ' ':
+        return None
+    return _yaml_indented_lines(text, newline.end(), name - line, None)
+
+
+def _curl_argument_start(arguments):
+    for index, value in enumerate(arguments):
+        if not isinstance(value, str):
+            break
+        basename = re.split(r'[/\\]', value)[-1]
+        if _CURL_COMMAND.fullmatch(basename):
+            return index + 1
+        if basename.lower() not in _CURL_WRAPPERS:
+            break
+    return None
+
+
 def _prefix_spans(text):
     for match in _TOKEN_PREFIX.finditer(text):
         start, end = match.span()
@@ -383,6 +536,9 @@ def _prefix_spans(text):
 def _curl_arg_passwords(arguments):
     consumes_next = False
     for index, arg in arguments:
+        if not isinstance(arg, str):
+            consumes_next = False
+            continue
         if consumes_next:
             consumes_next = False
             begin = 0
@@ -438,13 +594,18 @@ def _curl_password_spans(text):
         if not curl and not option.startswith('--'):
             continue
         user = _CURL_USER.match(text, position)
+        split_user = _CURL_SPLIT_USER.match(text, position) if curl and not user else None
+        user = user or split_user
         if not user:
             continue
         begin = user.end()
-        quote = user['quote']
+        quote = '' if split_user else user['quote']
         if not quote and text[begin:begin + 1] in _NAME_QUOTES:
             quote = text[begin]
             begin += 1
+        if clean := _CURL_CLEAN_PASSWORD.match(text, begin):
+            position = clean.end()
+            continue
         value = _CURL_VALUE[quote].match(text, begin)
         position = value.end()
         if not curl:
@@ -476,9 +637,19 @@ def _entropy_candidates(text):
     position = 0
     while match := _ENTROPY_ASSIGNMENT.search(text, position):
         if not _left_boundary(text, match.start(), extra='./\\', word=_SK_WORD):
-            position = match.start() + 1
+            position = match.end()
             continue
         position = match.end()
+        if match['colon'] and not match['fold']:
+            block = _yaml_secret_block(text, match.start(), position)
+            if block:
+                start, end = block
+                scores = (_entropy_score(line.strip(' \t')) for line in _LINE_END.split(text[start:end]))
+                score = max((value for value in scores if value is not None), default=None)
+                if score is not None:
+                    yield start, end, score
+                position = end
+                continue
         value = _ENTROPY_VALUE.match(text, position)
         if not value:
             continue
@@ -630,9 +801,9 @@ def _json_clean(value, nesting, budget, budget_only):
                 return _sanitize_text(item[:secret_after] + REDACTED)[0]
             clean,redacted=_sanitize_text(item,nesting,budget,budget_only=budget_only); changed|=redacted; return clean
         if isinstance(item,list):
-            if (not budget_only and item and isinstance(item[0], str)
-                    and _CURL_COMMAND.fullmatch(item[0]) and all(isinstance(arg, str) for arg in item)):
-                secrets = {index: begin for index, begin, _ in _curl_arg_passwords(enumerate(item[1:], 1))}
+            start = None if budget_only else _curl_argument_start(item)
+            if start is not None:
+                secrets = {index: begin for index, begin, _ in _curl_arg_passwords(enumerate(item[start:], start))}
                 return [visit(child, depth + 1, secrets.get(index)) for index, child in enumerate(item)]
             return [visit(child,depth+1) for child in item]
         if isinstance(item,dict):
@@ -647,7 +818,14 @@ def _json_clean(value, nesting, budget, budget_only):
         return item
     return visit(value),changed
 
+_JOINED_QUOTE = re.compile(r"""\[(?:REDACTADO|REDACTED|PRIVADO)\]["'`]+(?=[^ \t\r\n\f\v,;&|}\]])""")
+
+
 def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False):
+    return _scan_text(text, nesting, budget, budget_only, stabilize=True)
+
+
+def _scan_text(text, nesting, budget, budget_only, *, stabilize=False):
     if nesting>8:
         raise MemoryError('invalid_capture_text','Serialized privacy input is too deeply nested',422)
     if nesting and budget is not None:
@@ -665,7 +843,10 @@ def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False):
         else:
             allowance = budget if budget is not None else _ScanBudget(len(original))
             clean,redacted=_json_clean(decoded,nesting+1,allowance,budget_only)
-            if redacted and not budget_only: return json.dumps(clean,ensure_ascii=False,separators=(',',':')),True
+            if redacted and not budget_only:
+                return json.dumps(clean, ensure_ascii=False, separators=(',', ':')), True
+            if budget_only or any(marker in text for marker in (REDACTED, PRIVATE, '[REDACTED]', '[PRIVATE]')):
+                return text, changed
     if budget_only:
         return text, False
     updated = _redact_spans(text, _pem_spans(text))
@@ -694,7 +875,27 @@ def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False):
         raise MemoryError('invalid_private_key_block','Private key blocks must be complete before redaction',422)
     assigned_text, assigned = _assignments(text)
     updated = _redact_spans(assigned_text, _entropy_spans(assigned_text))
-    return updated, changed or assigned or updated != assigned_text
+    redacted = changed or assigned or updated != assigned_text
+    if stabilize and redacted and (_JOINED_QUOTE.search(updated) or '\n' in updated or '\r' in updated):
+        updated = _stabilize_text(updated, nesting)
+    return updated, redacted
+
+
+def _stabilize_text(text, nesting):
+    # A redacted quoted or multiline fragment can expose an adjacent assignment.
+    # This bounded pass applies only to changed raw text; decoded JSON validates its own strings.
+    for _ in range(2):
+        try:
+            text, changed = _scan_text(text, nesting, None, False)
+        except MemoryError as error:
+            if error.code != 'invalid_secret_assignment':
+                raise
+            return REDACTED
+        if not changed:
+            return text
+    # Keep a canonical marker if the altered fragments still lack a stable parse.
+    return REDACTED
+
 
 
 def sanitize_payload(payload, *, scanned=None):
@@ -753,17 +954,19 @@ def sanitize_payload(payload, *, scanned=None):
     return result,changed
 
 
+def _truncate_log(text, limit):
+    if len(text) > limit:
+        while limit and not text[limit - 1].isspace():
+            limit -= 1
+    return text[:limit]
+
+
 def redact_log(text):
-    """One string for a log line, with the capture rules applied. Never raises: text the rules cannot parse is hidden whole."""
+    """Apply the capture rules to a bounded log line. Hide text that cannot be parsed."""
     try:
-        original = str(text)
-        scanned = _sanitize_text(original[:4096])[0]
-        if _LOG_TOKEN_CHARACTER.match(original, 4096):
-            scanned = scanned.rstrip(_LOG_TOKEN_CHARACTERS)
-        if _LOG_TOKEN_CHARACTER.match(scanned, 2000):
-            return scanned[:2000].rstrip(_LOG_TOKEN_CHARACTERS)
-        return scanned[:2000]
-    except (MemoryError,RecursionError):
+        scanned = _sanitize_text(_truncate_log(str(text), 4096))[0]
+        return _truncate_log(scanned, 2000)
+    except (MemoryError, RecursionError):
         return REDACTED
 
 

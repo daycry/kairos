@@ -12,9 +12,28 @@ from memory_platform.privacy import REDACTED, _sanitize_text, has_sensitive, san
 CONTRACT = Path(__file__).resolve().parents[3] / 'docs/contracts/redaction-cases.json'
 
 
+def validate_contract_metadata(contract):
+    if (set(contract) != {'schema', 'cases', 'token_boundaries', 'notes'}
+            or contract['schema'] != 'kairos/redaction-cases/v2'
+            or not isinstance(contract['notes'], str) or not contract['notes']):
+        raise ValueError('Expected the redaction-cases v2 schema')
+    boundaries = contract['token_boundaries']
+    if (not isinstance(boundaries, dict) or set(boundaries) != {'separators', 'tokens'}
+            or not isinstance(boundaries['separators'], list) or not boundaries['separators']
+            or not all(isinstance(item, str) and item for item in boundaries['separators'])
+            or not isinstance(boundaries['tokens'], list) or not boundaries['tokens']):
+        raise ValueError('Expected token boundaries with separators and token families')
+    for family in boundaries['tokens']:
+        if (not isinstance(family, list) or len(family) != 2 or not isinstance(family[0], str)
+                or not isinstance(family[1], list) or not family[1]
+                or not all(isinstance(part, str) and part for part in family[1])):
+            raise ValueError('Expected each token family to contain a prefix and nonempty parts')
+    return boundaries
+
+
 class RedactionCasesTests(unittest.TestCase):
     def test_shared_token_boundaries(self):
-        boundary = json.loads(CONTRACT.read_text(encoding='utf-8'))['token_boundaries']
+        boundary = validate_contract_metadata(json.loads(CONTRACT.read_text(encoding='utf-8')))
         for prefix, parts in boundary['tokens']:
             token = ''.join(parts)
             for separator in boundary['separators']:
@@ -35,16 +54,49 @@ class RedactionCasesTests(unittest.TestCase):
             self.assertEqual(redact_log(shown), shown.replace('example-value', REDACTED))
 
     def test_log_drops_partial_token_after_scan_cap(self):
-        token = 'mp_' + 'F' * 43
-        for cap in (4096, 4096):
-            prefix = 'password=' + 'x' * (cap - 60) + '\\n' + 'y' * 30 + ' '
+        for limit in (4095, 4096, 4097):
+            complete = 'ordinary' + ' ' * (limit - 11) + '\n a'
             with patch.object(privacy, '_sanitize_text', wraps=_sanitize_text) as scan:
-                self.assertNotIn('mp_', redact_log(prefix + token + ' closed'))
-                self.assertLessEqual(len(scan.call_args.args[0]), 4096)
+                redact_log(complete)
+            expected = complete if limit <= 4096 else complete[:4096]
+            self.assertEqual(scan.call_args.args[0], expected)
+        prefix = 'fixture\n'
+        one_past = prefix + 'x' * (4097 - len(prefix))
+        with patch.object(privacy, '_sanitize_text', wraps=_sanitize_text) as scan:
+            redact_log(one_past)
+        self.assertEqual(scan.call_args.args[0], prefix)
+        for offset in (4095, 4096, 4097):
+            for tail in ('-tail', '.tail', '%20', '123', '@db.invalid/app', '"', '!*'):
+                fragment = 'postgres://app:synthetic!*pass'
+                if tail == '"':
+                    fragment = '["curl", "-u", "alice:synthetic!*pass'
+                filler = 'api_key=' + 'z' * 3000 + '\n'
+                value = filler + ' ' * (offset - len(filler) - len(fragment)) + fragment + tail + ' end'
+                with self.subTest(offset=offset, tail=tail):
+                    self.assertLessEqual(len(redact_log(value)), 2000)
+                    # Ensure input truncation does not leave even the beginning of a cut token.
+                    with patch.object(privacy, '_sanitize_text', wraps=_sanitize_text) as scan:
+                        redact_log(value)
+                    self.assertLessEqual(len(scan.call_args.args[0]), 4096)
+                    self.assertNotIn('synthetic', scan.call_args.args[0])
 
     def test_log_drops_token_run_at_final_output_cap(self):
-        text = 'fixture ' + 'x' * 1980 + ' publicwordthatiscut'
-        self.assertEqual(redact_log(text), text[:1989])
+        full = 'safe\n' + 'x' * 1995
+        self.assertEqual(redact_log(full), full)
+        self.assertEqual(redact_log(full + '!'), 'safe\n')
+        for offset in (2000, 2001):
+            for punctuation in '-.%123@"!*':
+                prefix = 'fixture\n' + 'x' * 1900 + ' '
+                text = prefix + 'y' * (offset - len(prefix) - 1) + '!' + punctuation + 'tail'
+                with self.subTest(offset=offset, punctuation=punctuation):
+                    self.assertEqual(redact_log(text), prefix)
+
+    def test_escaped_assignment_is_idempotent(self):
+        raw = json.dumps('"password=x n0=n1="')
+        clean, changed = _sanitize_text(raw)
+        self.assertTrue(changed)
+        self.assertEqual(_sanitize_text(clean), (clean, False))
+        self.assertFalse(has_sensitive(clean))
 
     def test_extract_only_rescans_changed_text(self):
         from unittest.mock import Mock
@@ -117,10 +169,33 @@ class RedactionCasesTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsNone(privacy._entropy_score(value))
 
+    def test_entropy_word_segments_and_ulid_exclusions(self):
+        # A nonzero score at f=0 isolates the exclusions from the entropy threshold.
+        cases = (
+            ('AbcDefGhiJakMno1X2Z3Q4V5B6W7D8', True),
+            ('AbcDefGhiJakMnoPaq1X2Z3Q4V5B6W', False),
+            ('AbcDefGhiJakMnoPaqRtu1X2Z3Q4V', False),
+            ('AbEcIdOfUgAyEzIxOvUy1X2Z3Q4V5B', True),
+            ('BydFyhJylMypQysTyv1X2Z3Q4V5B6W', True),
+            ('AQRSTuHmacGenDefBCDE1X2Z3Q', False),
+            ('AeioBCDEJklBYdXMLBCDEBCDE1X2Z3Q', True),
+            ('RADARAeioOpqrsEdghjDefEdghjBASeBCDEDef123456789', True),
+            ('TvyUtuvwAyxyzBYdAbcBCDE1234', False),
+            ('01k742sg00p7v9nbqx4fwe9j2f', True),
+            ('91K742SG00P7V9NBQX4FWE9J2F', True),
+        )
+        for value, scored in cases:
+            with self.subTest(value=value):
+                self.assertEqual(privacy._entropy_score(value) is not None, scored)
+
     def test_budget_only_still_visits_entropy_values(self):
         with self.assertRaises(privacy.MemoryError) as caught:
             privacy._json_clean({'key': 'Ab3dE6gH9jK2mN5pQ8sT1vW4'}, 1, privacy._ScanBudget(1), True)
         self.assertEqual(caught.exception.code, 'invalid_capture_text')
+
+    def test_budget_only_validates_argv_without_redacting_its_password(self):
+        wire = json.dumps(['curl', '-u', 'password=":fixture'])
+        self.assertEqual(_sanitize_text(wire, budget_only=True), (wire, False))
 
     def test_entropy_key_alongside_an_existing_json_secret(self):
         token = 'Ab3dE6gH9jK2mN5pQ8sT1vW4'
@@ -141,8 +216,9 @@ class RedactionCasesTests(unittest.TestCase):
 
     def test_shared_redaction_cases(self):
         contract = json.loads(CONTRACT.read_text(encoding='utf-8'))
-        self.assertEqual(set(contract), {'schema', 'cases', 'token_boundaries'})
-        self.assertEqual(contract['schema'], 'kairos/redaction-cases/v1')
+        validate_contract_metadata(contract)
+        with self.assertRaises(ValueError):
+            validate_contract_metadata({**contract, 'schema': 'kairos/redaction-cases/v1'})
         cases = contract['cases']
         self.assertIsInstance(cases, list)
         self.assertGreaterEqual(len(cases), 40)
@@ -179,4 +255,5 @@ class RedactionCasesTests(unittest.TestCase):
                     # The contract spells replacement markers as the client does.
                     expected = case['expect'] if not changed else case['expect'].replace('[REDACTED]', REDACTED)
                     self.assertEqual(output, expected)
+                self.assertEqual(_sanitize_text(output), (output, False))
         self.assertGreaterEqual(unchanged, 15)
