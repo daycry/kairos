@@ -452,6 +452,25 @@ En Linux, conserva Docker Engine 28 o posterior, Compose 2.33.1 o posterior y el
 
 El bootstrap crea el acceso inicial; no es un comando documentado de restablecimiento universal. Lee su contraseña de `--password-file` (o de `MEMORY_BOOTSTRAP_PASSWORD_FILE`) con la misma función que `set-password`: se quita **un** solo salto de línea final (LF o CRLF) y nada más, de modo que el mismo fichero da la misma contraseña con los dos comandos (hasta la versión 0.4.1 el bootstrap hacía además `strip()` y recortaba los espacios y saltos de línea de los extremos: una contraseña que empezara o acabara en espacio se creó recortada y hoy se escribiría con ellos). Un fichero que no es texto UTF-8 se rechaza con `password_file_invalid` sin mostrar ningún byte de su contenido; también uno que empieza por la marca de orden de bytes de UTF-8 (BOM, `EF BB BF`, la que escriben `Set-Content` y `Out-File -Encoding UTF8` de PowerShell 5.1): en lugar de entrar en la contraseña como un carácter invisible, da `password_file_invalid: the file starts with a byte order mark; save it as UTF-8 without BOM` (en PowerShell 5.1, guárdalo con `[IO.File]::WriteAllText(<ruta>, <texto>)`, que escribe UTF-8 sin BOM; en PowerShell 7, `-Encoding utf8NoBOM`). Un `U+FEFF` en otra posición es un carácter más de la contraseña. Los scripts del host que entran en el portal con `secrets/bootstrap_password` (`deploy-memory.py` en la ida y vuelta y en la verificación, `accept-native-clients.py` y `rehearse-reliable-operations.py`) leen el fichero con la misma regla. No lo presentes como cambio de contraseña garantizado para un usuario existente. Las contraseñas y DSN se manejan por archivos privados, nunca pegadas en documentación o incidencias.
 
+## Redacción en rutas de escritura
+
+La tabla cubre las rutas de `/v1` que persisten texto de la petición o un resultado derivado. Los nombres de ruta corresponden a FastAPI. `{name:path}` admite nombres de corpus con barras. Los identificadores que solo referencian registros ya existentes, las políticas con valores cerrados y las credenciales guardadas como hash siguen sus contratos de acceso.
+
+| Método | Ruta | Campos de texto persistidos | Comportamiento ante secretos |
+| --- | --- | --- | --- |
+| `POST` | `/v1/events` | `session_id`, `agent_id`; `payload.title`, `content`, `problem`, `correction`, `evidence`, `tags`, `facts`, `category`, `source`, `structured` | Redacta contenido libre, etiquetas y evidencias, y retira hechos sensibles (202, `redacted`). Rechaza metadatos o fuentes validadas sensibles (422 `sensitive_source_requires_review`). |
+| `POST` | `/v1/observations` | `session_id`, `agent_id`; `payload.title`, `content`, `problem`, `correction`, `evidence`, `tags`, `facts`, `category`, `source`, `structured` | Redacta contenido libre, etiquetas y evidencias, y retira hechos sensibles (202, `redacted`). Rechaza metadatos o fuentes validadas sensibles (422 `sensitive_source_requires_review`). |
+| `POST` | `/v1/observations/events` | `session_id`, `agent_id`; `payload.title`, `content`, `problem`, `correction`, `evidence`, `tags`, `facts`, `category`, `source`, `structured` | Redacta contenido libre, etiquetas y evidencias, y retira hechos sensibles (202, `redacted`). Rechaza metadatos o fuentes validadas sensibles (422 `sensitive_source_requires_review`). |
+| `POST` | `/v1/projects/{project_id}/documents` | `title`, `content`, `category`, `tags`, `source`, `validation.evidence`, `validation.validated_by` | Rechaza (422 `sensitive_source_requires_review`). |
+| `POST` | `/v1/projects/{project_id}/work-state` | `list`, `request_id`, nombres y valores de `fields` | Rechaza (422 `invalid_agent_input`). |
+| `POST` | `/v1/projects/{project_id}/team-work` | `list`, `request_id`, nombres y valores de `fields` | Rechaza (422 `invalid_agent_input`). |
+| `POST` | `/v1/projects/{project_id}/corpora` | `name`, `description`, filtro `query`, `types`, `concepts`, `files`, `date_start`, `date_end` | Rechaza (422 `invalid_agent_input`). |
+| `POST` | `/v1/projects/{project_id}/corpora/{name:path}/query` | `question` y resultado léxico derivado | Rechaza (422 `invalid_agent_input`). |
+| `POST` | `/v1/projects/{project_id}/corpora/{name:path}/answers` | `question`, `request_id`, respuesta y citas generadas | Rechaza entrada (422 `invalid_agent_input`), respuesta (`corpus_answer_invalid`) o cita (`corpus_answer_citation_invalid`). |
+| `POST` | `/v1/projects` | `id`, `title` | Rechaza (422 `invalid_request`). |
+| `POST` | `/v1/keys` | `name` | Rechaza (422 `invalid_request`). |
+| `POST` | `/v1/users` | `username` | Rechaza (422 `invalid_request`). |
+
 ## Monitorización y rendimiento
 
 CA-27 mide el coste de privacidad de una petición con el cuerpo máximo de 262.144 B y el campo `content` de hasta 100.000 caracteres. T-54 definirá el límite operativo de CPU o bytes.

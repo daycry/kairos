@@ -8,9 +8,19 @@ from psycopg import errors as pg_errors
 from .config import migration_maintenance_work_mem
 from .auth import KEY_EXPIRY_MAX, SCOPES, token_hash
 from .passwords import check_length, hash_password
+from .privacy import has_sensitive
 from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
 from .auth_scope import _cached, _identity, invalidate_auth
 from .store_common import as_dict, canonical, new_id, clean
+
+
+def _require_public_metadata(*values):
+    try:
+        sensitive = has_sensitive(values)
+    except MemoryError:
+        sensitive = True
+    if sensitive:
+        raise MemoryError('invalid_request', 'Request does not match the API contract', 422)
 
 
 def _load_active(c, actor):
@@ -159,6 +169,7 @@ class AuthMixin:
             self._global_admin(c, actor)
             if c.execute('SELECT 1 FROM memory.projects WHERE id=%s', (p['id'],)).fetchone():
                 raise Conflict('Project already exists')
+            _require_public_metadata(p['id'], p['title'])
             policy = {'capture_mode': 'off', 'temporal_projection': False}
             c.execute('INSERT INTO memory.projects(id,title,policy,mapping) VALUES(%s,%s,%s::jsonb,%s::jsonb)', (p['id'], p['title'], canonical(policy), '{}'))
             invalidate_auth(c)
@@ -222,6 +233,7 @@ class AuthMixin:
                 raise Conflict('Username already exists')
         with self.transaction() as c:
             may_create(c)
+        _require_public_metadata(data['username'])
         check_length(data['password'])
         with (slot or nullcontext)():
             password = hash_password(data['password'])
@@ -267,6 +279,7 @@ class AuthMixin:
                 c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
                 invalidate_auth(c)
             self._delegate(c, actor, data['project_ids'], data['scopes'])
+            _require_public_metadata(data['name'])
             # An expiry is optional (P-03: without it the key never expires), must be in the future by the clock of the database and not later than KEY_EXPIRY_MAX (fix1 of the review of
             # phase 4, gap 5: it is judged before the value is loaded); it is judged AFTER the caller is authorized (403 first).
             judged = c.execute('SELECT %s::timestamptz<=clock_timestamp() AS past, %s::timestamptz>%s::timestamptz AS late', (data.get('expires_at'), data.get('expires_at'), KEY_EXPIRY_MAX)).fetchone()

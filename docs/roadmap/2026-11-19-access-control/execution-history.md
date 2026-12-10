@@ -4569,6 +4569,16 @@ Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10)
 - **Filas 10 y 11.** Pruebas que maten los mutantes. Valor multilínea en Basic y prefijos. Comillas triples. `redact_log` redacta antes de recortar y no deja medio token.
 - **Fila 13.** `Bearer` unificado en 16 y la prueba de `doctor` determinista.
 
+## Fase 9 — ejecución
+
+### T-49 · Rutas de escritura
+
+Inventario de 30 operaciones POST/PUT/PATCH de FastAPI. Doce persisten texto y 18 solo manejan valores de control, credenciales con hash o referencias existentes. Se incluyen altas de proyectos, claves y usuarios porque escriben identificadores o etiquetas elegidos por el usuario. Rechazan con el 422 `invalid_request` existente después de la autorización. Las otras familias mantienen los códigos vigentes. La consulta SQL busca el token sintético directamente en las tablas de `memory` de PostgreSQL efímero.
+
+RED: el manual carecía de las doce filas. Ambos trabajos devolvían 200 para cada uno de los pares sensibles y el alta de proyecto devolvía su título secreto. Verde: 11 pruebas dirigidas, sin fallos ni omisiones. Quitar una fila dio dos fallos, quitar el control del nombre dio un fallo en `password`, y quitar el de entropía dio un fallo en `key`.
+
+Se midió el tiempo de reloj. El medidor del plugin no abrió la ventana de T-49 al inicio de esta sesión.
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.

@@ -63,7 +63,7 @@ test-plan: test-plan.md
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 8 | 8 | 100% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 6 | 6 | 100% | 0 / 42.0h | 4.11 / 4.3h | 0 / 1.1h | 0 / 1078 k |
-| Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 0 | 5 | 0% | 0 / 34.8h | 0 / 3.6h | 0 / 0.9h | 0 / 893 k |
+| Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 1 | 5 | 20% | 0 / 34.8h | 0.19 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **48** | **106** | **45.3%** | **0 / 616.2h** | **37.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **49** | **106** | **46.2%** | **0 / 616.2h** | **37.71 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1595,32 +1595,36 @@ Mínimo 1915 tras la reapertura de T-37.
 
 ## Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04)
 
-**Estado**: borrador · **Hito**: B · **Estimado**: 34.8h (29h base, de ellas 14.5h de revisión adversarial) · **Real**: — · **Coste est.**: 1.740 € · **Tokens est.**: 893 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 34.8h (29h base, de ellas 14.5h de revisión adversarial) · **Real**: 0.19h IA (reloj) · **Coste est.**: 1.740 € · **Tokens est.**: 893 k
 
 ### T-49 — Tabla ruta → comportamiento y un test por ruta que guarda texto (CA-25)
 
 - **Descripción**: Escribir en `docs/operations.md` la tabla de las rutas de `/v1` que guardan texto (eventos, notas, documentos, estado de trabajo, trabajo de equipo y respuestas de corpus) con su comportamiento, redactar o rechazar, y un test por ruta que lo comprueba con un secreto nuevo. Un recorrido falla si una ruta que guarda texto no está en la tabla. Fuente: CA-25; hecho 4 de la spec.
-- **Changelog**: Los patrones nuevos se aplican en todas las rutas que guardan texto: las capturas se redactan; los documentos y el estado de trabajo con un secreto se rechazan.
-- **Estado**: borrador
+- **Changelog**: La ingesta redacta las capturas. Documentos, trabajos, corpus y metadatos de alta rechazan secretos con los códigos actuales.
+- **Estado**: completado
+- **Cerrada**: 2026-12-10
 - **Tiempo humano**: est. 6h · real —
-- **Tiempo IA (ejec.)**: est. 0.62h · real —
+- **Tiempo IA (ejec.)**: est. 0.62h · real 0.19h
 - **Supervisión**: est. 0.15h · real —
 - **Previsión IA**: 170 k in / 15 k out tok · ⚠️ verificar €
 - **Dependencias**: T-48
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/store_ingest.py`, `server/memory_platform/store_documents.py`, `server/memory_platform/agent_store.py`, `server/memory_platform/extended_store.py`, `server/memory_platform/corpus_answers.py`, `server/memory_platform/tests/test_redaction_routes.py`, `docs/operations.md`
+- **Archivos**: `server/memory_platform/store_ingest.py`, `server/memory_platform/store_documents.py`, `server/memory_platform/agent_store.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/extended_store.py`, `server/memory_platform/corpus_answers.py`, `server/memory_platform/tests/test_redaction_routes.py`, `docs/operations.md`
 - **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_redaction_routes|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Verificación**: RED: faltaban las filas del manual y HTTP aceptaba nombres administrativos sensibles y campos `password` y `key` en ambos trabajos. Verde dirigido: 11 pruebas. Mutantes de la fila, `_secret_member` y `_entropy_member` en rojo (2026-12-10).
 
 **Criterios de aceptación**
-- [ ] **Ampliación (T-42)**. `fields()` de los trabajos aplica `_secret_member` y `_entropy_member` al par clave-valor.
-- [ ] Las seis familias de rutas redactan o rechazan según la tabla
-- [ ] Una clave `mp_…` no queda guardada por ninguna ruta (consulta directa a la base de pruebas)
-- [ ] Una ruta nueva que guarde texto sin fila en la tabla deja el recorrido en rojo
+- [x] **Ampliación (T-42)**. `fields()` de los trabajos aplica `_secret_member` y `_entropy_member` al par clave-valor.
+- [x] Las seis familias de rutas redactan o rechazan según la tabla
+- [x] Una clave `mp_…` no queda guardada por ninguna ruta (consulta directa a la base de pruebas)
+- [x] Una ruta nueva que guarde texto sin fila en la tabla deja el recorrido en rojo
 
 **Subtareas**
-- [ ] Tabla y recorrido
-- [ ] Un test por familia de rutas
+- [x] Tabla y recorrido
+- [x] Un test por familia de rutas
+
+**Notas**: [Fase 9 en execution-history.md](execution-history.md#fase-9--ejecución).
+
 
 ### T-50 — Las siete cadenas de S-01 de extremo a extremo: cola del cliente, base y logs (CA-23)
 
