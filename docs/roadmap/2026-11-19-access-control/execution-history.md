@@ -4708,6 +4708,45 @@ Mínimo de 2.012 pruebas en el workflow, la prueba del workflow, operaciones y R
 
 Tiempo desde la primera marca de reloj registrada durante la lectura, 58 min 30 s.
 
+## Fix3 de la revisión de la fase 9
+
+T-53, intento 3, 2026-12-10. Base de comparación `1df4ea6` y punto de partida `f253cbf`. La revisión de T-53 sigue en progreso.
+
+| Fila | Corrección y evidencia |
+| --- | --- |
+| 1 | `RED` del contrato en ambos lenguajes. El token con marcador y el valor escapado salían sin cambios. La asignación sin marcador se redactaba mediante reglas de texto y dejaba los dos miembros. El servidor conserva los valores anteriores con `object_pairs_hook` y el cliente los conserva en un recorrido léxico. Ambos escanean todos los valores antes de conservar el texto o emitir los últimos valores. Cada nivel JSON válido aplica las reglas sobre las cadenas decodificadas, incluidos los bloques privados. `dup.py`, `e2e.mjs` y el caso de persistencia HTTP dan cero fugas. Con la base, la misma petición HTTP devolvió 202 sin el campo `redacted`. |
+| 2 | `key-tokens-checked-skip` dio `RED` anfitrión. Tras reemplazar el PEM quedó visible el token de la clave. En código sin mutar, `content` y `redact_log` devuelven dos marcadores y conservan el valor asociado. |
+| 3 | TDD no aplica a la edición de documentación. Los dos CHANGELOG, la Coordinación y T-50 registran los cambios visibles en trabajo, metadatos estructurados y JSON para la Iniciativa 7. |
+| 4 | TDD no aplica a la receta. Los dos flags aparecen en `deploy-memory.py --help`. El comando verifica la copia y para los servicios antes de migrar. El operador retira el dump previo, el manifiesto y las réplicas al cerrar la ventana de retroceso o vencer la retención. |
+| 5 | TDD no aplica a la documentación. Se declara el valor por defecto de 30 días y las dos órdenes que aplican la poda. |
+| 6 | `RED` en la prueba de cobertura porque un 401 contaba como visita. Un 401 o 422 anterior al control ya queda fuera del recuento. Los 13 caminos del inventario pasan. Consultas a PostgreSQL aislado comprueban los números y booleanos de `work-state` y `team-work`. `fields-no-number` falló en las dos rutas. `fields-size-orig` aceptó el caso de 16.385 B saneados. En verde se admiten exactamente 16.384 B y se rechaza el byte adicional. |
+| 7 | Corrección de atribuciones del intento 2. Fila 6, `4d8ed82` añadió la comprobación de rutas, las pruebas anfitrionas de login y la precisión del borde de migración. La prueba anfitriona de prefijos es de `92b73ad` y la implementación del resumen compartido venía de `1f97f81`. Fila 10, `4d8ed82` editó el manual y `1df4ea6` precisó el criterio de T-49 y registró la evidencia. TDD no aplica. |
+| 8 | `RED` del contrato con marcadores mezclados en ambos lenguajes. La identidad del sufijo considera equivalentes las dos grafías, incluso cuando aparecen mezcladas en un nombre. `mix.json` coincide en m1–m5 tras normalizar los marcadores. El contrato invertido mata `cj-alt-const` y ambos validadores comprueban la equivalencia de `expect_server`. `key-token-nobudget` dejó de agotar el presupuesto y falló. Se conserva el límite más estricto de 500 B del cliente por compatibilidad con las rutas del servidor. |
+| 9 | Se declaran las limitaciones de escapes en JSON no estándar y `NaN` en el cliente. `v8b.mjs` reprodujo en Node 23.8 que el segundo `JSON.parse` de un objeto con una clave escapada podía reutilizar la clave de un objeto analizado entre las dos llamadas. Se ejecutó el fuzz de paridad con orden aleatorio reproducible y un proceso nuevo por corpus y versión. |
+| 10 | `RED` de coste en M8, CM8 y M9. Los dos primeros superaron la cota al recorrer los nombres reservados y el último repitió 2.048 veces el escaneo de tokens de una clave larga. M2 con 16 y 64 KiB murió 5 de 5, medianas de 14,09× a 16,00× frente a 7,5×. El código sin mutar pasó 5 de 5, medianas de 4,00× a 5,00×. Las evidencias distintas impiden reutilizar su resultado a nivel de petición. |
+
+### Semántica y coste
+
+Frente a `1df4ea6`, `genkeys2` y `genkeys3` (30.000 casos cada uno) y `gen9` y `gen10` (20.000 cada uno) dan cero diferencias en texto, logs o predicado de claves en el servidor, cero diferencias de salida respecto a la base en el cliente y cero divergencias entre lenguajes. Las entradas aceptadas son idempotentes. `t37_probe.py` dio 0/40.000 diferencias frente a la base. `fp.py` dio 0/86. `cross2.*` dio 1.573 aceptadas por ambos y cero divergencias, con 481 rechazos del cliente por tamaño y 946 por presupuesto.
+
+El generador de la lente C produjo 1.830 casos en 21 familias porque algunas carecen de variante con separador escapado. En ambos lados cambiaron 122 miembros duplicados con marcador y 122 sin marcador. Los otros 18 cambios del servidor corresponden al tratamiento de bloques privados en texto JSON y su reserialización. Al normalizar las grafías de ambos marcadores, se redujeron las divergencias de 466 a 450. Las 450 corresponden a límites declarados, 378 por claves que exceden 500 B en el cliente y 72 por `NaN`. Cero divergencias fuera de esos límites. `ana3.py` dio cero secretos visibles en `dup_val_marker` y `dup_val_plain`. En JSON no estándar quedan 43 casos con escapes visibles en ambos lados para la coma final y 43 en el cliente para `NaN`. La segunda pasada dejó intactas las 1.829 salidas aceptadas por el servidor y las 1.450 del cliente.
+
+El oráculo de petición y `reqall` usaron 20 elementos de `evidence` y 19 citas de hechos distintos. En 490 peticiones de 262.144 B a cero o cuatro niveles, el máximo fue `distinct_pipe` a cuatro niveles con 2,116 s de reloj y 1,969 s de CPU. Medianas de 0,174 s de reloj y 0,172 s de CPU. Sobre la referencia de 10 s, el margen de reloj es 4,73× y el de CPU 5,08×. La estimación de 2,32× del fix2 reutilizaba evidencias y queda sustituida por esta medición. La memoización adicional no se activó. Pasaron 53 pruebas dirigidas de coste y contrato y 23 de rutas en PostgreSQL aislado.
+
+### Suites y comprobaciones
+
+Servidor, target `test` de Docker en primer plano. Registro en `%TEMP%\kairos-i4p9-fix3-suite.txt`.
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2019}
+```
+
+Mínimo de 2.019 en los cuatro sitios. Cliente, 658 pruebas y `fail 0` en dos ejecuciones consecutivas de `npm test` con Node 22.14.0 en Ubuntu (WSL). La ejecución previa sobre el montaje de Windows se bloqueó en `lifecycle.test.mjs`. Las dos ejecuciones completas usaron una copia temporal del árbol versionado en el sistema de archivos de WSL. Scripts, 252 pruebas y `OK (skipped=1)`.
+
+`ledger-lint` devolvió 0 incoherencias con aviso de tamaño. `scope-check --base main` salió 0. El diff de `kairos-mcp.json`, Compose y `schema.sql` frente a `1df4ea6` está vacío. Los archivos vetados y los bloques archivados conservan sus bytes. Los commits conservan los fines de línea de los archivos que modifican. El ledger quedó en 256.908 B (+466 B).
+
+Tiempo desde la primera evidencia temporal registrada hasta el cierre, 46 min 15 s.
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.
