@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from memory_platform.errors import MemoryError
+from memory_platform import privacy
 from memory_platform.privacy import (
     _assignments, _curl_password_spans, _prefix_spans, _sanitize_text, has_sensitive, sanitize_payload,
 )
@@ -252,8 +253,7 @@ class PrivacyCostTests(unittest.TestCase):
                         break
                 self.assertLessEqual(elapsed, 10)
 
-    def _assert_scaling(self, name, sample):
-        sizes = (16384, 65536)
+    def _assert_scaling(self, name, sample, *, scan=_sanitize_text, sizes=(16384, 65536)):
 
         def elapsed(value, repeats):
             # Batch fast calls so Windows' CPU accounting ticks cannot round to zero.
@@ -263,7 +263,7 @@ class PrivacyCostTests(unittest.TestCase):
                 started = time.thread_time()
                 for _ in range(repeats):
                     try:
-                        _sanitize_text(value)
+                        scan(value)
                     except MemoryError as error:
                         self.assertEqual(error.code, TEXT_ERRORS.get(name))
                     else:
@@ -279,6 +279,18 @@ class PrivacyCostTests(unittest.TestCase):
             small_time = elapsed(small, 4)
             ratios.append(elapsed(large, 1) / small_time)
         self.assertLessEqual(min(ratios), 8, ratios)
+
+    def test_token_property_detection_scales_on_long_near_misses(self):
+        def scan(key):
+            self.assertFalse(privacy._key_has_token(key))
+
+        self._assert_scaling('property key', 'xeyJ', scan=scan, sizes=(4096, 16384))
+
+    def test_log_property_redaction_scales_on_long_near_misses(self):
+        def scan(key):
+            self.assertNotIn(privacy.REDACTED, privacy.redact_log(json.dumps({key: 1})))
+
+        self._assert_scaling('log property', 'xeyJ', scan=scan, sizes=(800, 3200))
 
     def test_scaling_uses_cpu_time_when_windows_wall_time_is_noisy(self):
         with patch('sys.platform', 'win32'), patch.object(

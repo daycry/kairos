@@ -3,6 +3,25 @@
   "notes": "Provider prefix separators are escaped as Unicode code points in this file. Read the contract with a JSON parser before using its strings.",
   "token_boundaries": {"separators": ["\\a", "\\b", "\u009b31m", "\u001b[31!m", "\u001b[31~", "\u001b[31_", "\\u001b[1;32m", "\\x1b[32m", "\\e[31!m", "\\033[32m", "%2520", "%u000a", "\\U0000000A", "\\n", "\\t", "\\r", "\\f", "\\v", "%22", "%27", "%0A", "%20", "%5D", "\\u000a", "\\x0a", "\u001b[31m", "\u001b[38;5;202m", "\u001b[m"], "tokens": [["password=", ["example-value"]], ["token=", ["example-value"]], ["key=", ["Ab3dE6gH9jK2mN5pQ8sT1vW4"]], ["", ["sk\u002d", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"]], ["", ["ghp\u005f", "FFFFFFFFFFFFFFFFFFFF"]], ["", ["Bearer ", "FFFFFFFFFFFFFFFF"]], ["", ["eyJFFFFFFFF.GGGGGGGG.HHHHHHHH"]], ["", ["AKI\u0041", "FFFFFFFFFFFFFFFF"]], ["", ["mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"]]]},
   "cases": [
+    {
+      "id": "json-token-key-collisions",
+      "input": "{\"\\u006dp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\":1,\"mp_GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG\":3}",
+      "expect": "{\"[REDACTED]\":1,\"[REDACTED]#2\":3}",
+      "must_keep": [],
+      "must_remove": [
+        "p_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+        "mp_GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+      ]
+    },
+    {
+      "id": "json-token-key-nested-string",
+      "input": "{\"note\":\"{\\\"context mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\\\":7,\\\"8\\\":true}\"}",
+      "expect": "{\"note\":\"{\\\"8\\\":true,\\\"[REDACTED]\\\":7}\"}",
+      "must_keep": [],
+      "must_remove": [
+        "mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+      ]
+    },
     {"id": "curl-argv-uppercase-in-structured-capture", "input": "{\"argv\":[\"CURL.EXE\",\"-u\",\"alice:synthetic-argv-value\"],\"password\":\"synthetic-member-value\"}", "must_remove": ["synthetic-argv-value", "synthetic-member-value"], "must_keep": [], "expect": "{\"argv\":[\"CURL.EXE\",\"-u\",\"alice:[REDACTED]\"],\"password\":\"[REDACTED]\"}"},
     {"id": "yaml-plain-continuation-after-first-line-text", "input": "password: first public word\n  continuation-value\nnext: ok", "must_remove": ["first", "continuation-value"], "must_keep": [" public word", "next: ok"], "expect": "password: [REDACTED] public word\n  [REDACTED]\nnext: ok"},
     {"id": "entropy-yaml-multiple-lines", "input": "sig: |\n  Ab3dE6gH9jK2mN5pQ8sT1vW4\n  fixture-part\nnext: ok", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4", "fixture-part"], "must_keep": ["next: ok"], "expect": "sig: |\n  [REDACTED]\nnext: ok"},

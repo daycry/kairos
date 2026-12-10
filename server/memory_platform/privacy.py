@@ -806,6 +806,12 @@ class _ScanBudget:
             raise MemoryError('invalid_capture_text', 'Serialized privacy input exceeds its scan budget', 422)
 
 
+def _json_index(key):
+    # JSON.stringify emits array-index property names first, in numeric order.
+    return (0 < len(key) <= 10 and key[0] in '0123456789' and key.isascii()
+            and key.isdecimal() and (len(key) == 1 or key[0] != '0') and int(key) < 2**32 - 1)
+
+
 def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
     nodes=0; changed=False
     def visit(item,depth=0,secret_after=None):
@@ -828,15 +834,32 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
                 return [visit(child, depth + 1, secrets.get(index)) for index, child in enumerate(item)]
             return [visit(child,depth+1) for child in item]
         if isinstance(item,dict):
-            output={}
-            for key,child in item.items():
+            output = {}
+            indexes = []
+            suffix = 1
+            for key, child in item.items():
                 _sanitize_text(key, nesting, budget, budget_only=True)
-                public_key = _redact_tokens(key) if redact_keys else key
-                changed |= public_key != key
+                public_key = _redact_tokens(key) if redact_keys and not budget_only and len(key) >= 20 else key
+                if public_key != key:
+                    changed = True
+                    public_key = REDACTED
+                    alternate = '[REDACTED]'
+                    while public_key in item or public_key in output or alternate in item:
+                        suffix += 1
+                        public_key = f'{REDACTED}#{suffix}'
+                        alternate = f'[REDACTED]#{suffix}'
+                elif not budget_only and _json_index(key):
+                    indexes.append(key)
                 if (_secret_member(key, child)
                         or (not budget_only and _entropy_member(key, child))):
-                    output[public_key]=REDACTED; changed=True
-                else: output[public_key]=visit(child,depth+1)
+                    output[public_key] = REDACTED
+                    changed = True
+                else:
+                    output[public_key] = visit(child, depth + 1)
+            if indexes:
+                ordered = {key: output[key] for key in sorted(indexes, key=int)}
+                ordered.update(output)
+                return ordered
             return output
         return item
     return visit(value),changed
@@ -844,7 +867,7 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
 _JOINED_QUOTE = re.compile(r"""\[(?:REDACTADO|REDACTED|PRIVADO)\]["'`]+(?=[^ \t\r\n\f\v,;&|}\]])""")
 
 
-def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False, redact_keys=False):
+def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False, redact_keys=True):
     return _scan_text(text, nesting, budget, budget_only, stabilize=True, redact_keys=redact_keys)
 
 
@@ -893,16 +916,16 @@ def _scan_text(text, nesting, budget, budget_only, *, stabilize=False, redact_ke
     updated = _redact_spans(assigned_text, _entropy_spans(assigned_text))
     redacted = changed or assigned or updated != assigned_text
     if stabilize and redacted and (_JOINED_QUOTE.search(updated) or '\n' in updated or '\r' in updated):
-        updated = _stabilize_text(updated, nesting)
+        updated = _stabilize_text(updated, nesting, redact_keys)
     return updated, redacted
 
 
-def _stabilize_text(text, nesting):
+def _stabilize_text(text, nesting, redact_keys):
     # A redacted quoted or multiline fragment can expose an adjacent assignment.
     # This bounded pass applies only to changed raw text; decoded JSON validates its own strings.
     for _ in range(2):
         try:
-            text, changed = _scan_text(text, nesting, None, False)
+            text, changed = _scan_text(text, nesting, None, False, redact_keys=redact_keys)
         except MemoryError as error:
             if error.code != 'invalid_secret_assignment':
                 raise
@@ -914,7 +937,7 @@ def _stabilize_text(text, nesting):
 
 
 
-def sanitize_payload(payload, *, scanned=None):
+def sanitize_payload(payload, *, scanned=None, scanned_keys=None):
     """Optionally retain clear strings for a subsequent has_sensitive traversal."""
     result=copy.deepcopy(payload)
     changed=False
@@ -954,7 +977,7 @@ def sanitize_payload(payload, *, scanned=None):
         result['facts']=facts
     if result.get('source') is not None:
         try:
-            sensitive=has_sensitive(result['source'], scanned=scanned)
+            sensitive=has_sensitive(result['source'], scanned=scanned, scanned_keys=scanned_keys)
         except MemoryError as exc:
             if exc.code not in {'invalid_private_block','invalid_private_key_block'}:
                 raise
@@ -966,7 +989,7 @@ def sanitize_payload(payload, *, scanned=None):
     metadata = {key: value for key, value in result.items()
                 if key not in (*text_fields, *list_fields, 'facts', 'source')}
     if metadata:
-        has_sensitive(metadata, scanned=scanned)
+        has_sensitive(metadata, scanned=scanned, scanned_keys=scanned_keys)
     return result,changed
 
 
@@ -986,7 +1009,7 @@ def redact_log(text):
         return REDACTED
 
 
-def has_sensitive(value, *, scanned=None):
+def has_sensitive(value, *, scanned=None, scanned_keys=None):
     """Always validate the tree and named members. Reuse completed text scans."""
     pending=[(value,0)]
     visited=0
@@ -1005,8 +1028,14 @@ def has_sensitive(value, *, scanned=None):
         elif isinstance(current,dict):
             for key,item in current.items():
                 name = str(key)
-                _sanitize_text(name, budget_only=True)
-                sensitive |= _key_has_token(name)
+                if scanned_keys is not None and name in scanned_keys:
+                    token_key = scanned_keys[name]
+                else:
+                    _sanitize_text(name, budget_only=True)
+                    token_key = _key_has_token(name)
+                    if scanned_keys is not None:
+                        scanned_keys[name] = token_key
+                sensitive |= token_key
                 if (_secret_member(name, item)
                         or _entropy_member(name, item)):
                     sensitive = True

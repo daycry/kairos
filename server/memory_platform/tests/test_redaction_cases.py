@@ -48,6 +48,63 @@ class RedactionCasesTests(unittest.TestCase):
             if parts[0] == 'AKIA':
                 self.assertEqual(_sanitize_text('x' + token), ('x' + REDACTED, True))
 
+    def test_sensitive_property_token_families_on_host(self):
+        cases = {
+            'AKIA length 20': 'AKIA' + 'X' * 16,
+            'AKIA length 21': ' ' + 'AKIA' + 'X' * 16,
+            'sk': 'sk-' + 'F' * 32,
+            'sk-proj': 'sk-proj-' + 'F' * 32,
+            'Bearer': 'Bearer ' + 'F' * 16,
+            'GitHub': 'gh' + 'p_' + 'F' * 20,
+            'Slack': 'xox' + 'b-' + 'F' * 16,
+            'Google': 'AIza' + 'F' * 30,
+        }
+        for family, token in cases.items():
+            with self.subTest(family=family):
+                self.assertTrue(has_sensitive({token: 1}))
+        self.assertFalse(has_sensitive({'AKIA' + 'X' * 15: 1}))
+        self.assertFalse(has_sensitive({'AKIA' + 'X' * 17: 1}))
+
+    def test_embedded_token_keys_are_sensitive_even_with_a_marker(self):
+        token = 'mp_' + 'F' * 43
+        escaped = json.dumps({token: 1, 'note': REDACTED}).replace('m', r'\u006d', 1)
+        for text in (escaped, json.dumps({'nested': escaped})):
+            with self.subTest(nested=text != escaped):
+                self.assertTrue(has_sensitive(text))
+                cleaned, changed = sanitize_payload({'content': text})
+                self.assertTrue(changed)
+                self.assertNotIn(token[1:], cleaned['content'])
+                self.assertFalse(has_sensitive(cleaned))
+
+    def test_log_token_keys_without_an_unrelated_secret(self):
+        token = 'mp_' + 'F' * 43
+        escaped = json.dumps({token: 1}).replace('m', r'\u006d', 1)
+        joined = json.dumps({token + ' _token': 'synthetic-value'})
+        self.assertEqual(json.loads(redact_log(escaped)), {REDACTED: 1})
+        self.assertEqual(json.loads(json.loads(redact_log(json.dumps(escaped)))), {REDACTED: 1})
+        self.assertEqual(json.loads(redact_log(joined)), {REDACTED: REDACTED})
+
+    def test_log_key_collisions_preserve_every_member(self):
+        token = 'mp_' + 'F' * 43
+        second = 'mp_' + 'G' * 43
+        text = json.dumps({token: 1, REDACTED: 2, second: 3, REDACTED + '#2': 4})
+        self.assertEqual(json.loads(redact_log(text)), {
+            REDACTED + '#3': 1, REDACTED: 2, REDACTED + '#4': 3, REDACTED + '#2': 4,
+        })
+
+    def test_work_fields_preserve_non_text_controls(self):
+        from memory_platform.agent_store import fields
+
+        values = {'max_token': 4000, 'api_key': True, 'secret': 12.5}
+        self.assertEqual(fields(values), values)
+        token = 'mp_' + 'F' * 43
+        escaped = json.dumps({token: 1}).replace('m', r'\u006d', 1)
+        for item in ({'token': 'done'}, {'note': escaped}):
+            with self.subTest(field=next(iter(item))):
+                with self.assertRaises(privacy.MemoryError) as caught:
+                    fields(item)
+                self.assertEqual(caught.exception.code, 'invalid_agent_input')
+
     def test_log_assignment_in_message_and_dict_repr(self):
         message = 'public\npassword=example-value'
         for shown in ('%r' % message, repr({'note': message})):
@@ -98,6 +155,23 @@ class RedactionCasesTests(unittest.TestCase):
         self.assertEqual(_sanitize_text(clean), (clean, False))
         self.assertFalse(has_sensitive(clean))
 
+    def test_complete_extract_scans_each_property_name_once(self):
+        from unittest.mock import Mock
+        from memory_platform.store import Store
+
+        store = Store('unused')
+        connection = Mock()
+        connection.execute.return_value.fetchone.return_value = None
+        name = 'public reference'
+        receipt = {'payload': {'title': 'public title', 'content': 'public content',
+                               'structured': {name: 1}}}
+        row = {'destination': 'extract', 'project_id': 'p', 'item_id': 'i'}
+        with patch.object(store, 'transaction') as transaction, patch.object(store, '_current_job', return_value=row):
+            transaction.return_value.__enter__.return_value = connection
+            with patch.object(privacy, '_key_has_token', wraps=privacy._key_has_token) as scan:
+                self.assertFalse(store.complete_job('job', 1, receipt))
+        self.assertEqual(sum(call.args == (name,) for call in scan.call_args_list), 1)
+
     def test_extract_only_rescans_changed_text(self):
         from unittest.mock import Mock
         from memory_platform.store_ingest import IngestMixin
@@ -107,7 +181,9 @@ class RedactionCasesTests(unittest.TestCase):
         connection = Mock()
         connection.execute.return_value.fetchone.return_value = None
         with patch.object(privacy, '_sanitize_text', wraps=_sanitize_text) as scan:
-            IngestMixin()._materialize_extract(connection, {'project_id': 'p', 'item_id': 'i'}, receipt)
+            ingest = IngestMixin()
+            prepared = ingest._prepare_extract(receipt)
+            ingest._materialize_extract(connection, {'project_id': 'p', 'item_id': 'i'}, prepared)
         calls = [call.args[0] for call in scan.call_args_list if not call.kwargs.get('budget_only')]
         for once in ('public title', 'public evidence', 'memory://fixture', 'password=example-value',
                      'password=' + REDACTED):

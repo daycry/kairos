@@ -4,7 +4,6 @@ from .chunking import embedding_text
 from .auth_scope import invalidate_auth
 from .config import CHUNK_MAX_LIMIT
 from .errors import MemoryError, NotFound
-from .privacy import has_sensitive, sanitize_payload
 from .store_common import canonical, digest, clean
 
 CHUNK_INSERT_BATCH = 50  # fragments per `executemany` of `complete_job` (each one is its own wait, so its own client-side plazo)
@@ -182,14 +181,7 @@ class JobsMixin:
             if not row:
                 return False
             if row['destination']=='extract':
-                scanned = set()
-                sanitized,_=sanitize_payload(dict(receipt.get('payload',{})), scanned=scanned)
-                sanitized['validation_status']='unverified'
-                sanitized.pop('validated_by',None)
-                sanitized.pop('supersedes',None)
-                if has_sensitive(sanitized, scanned=scanned):
-                    raise MemoryError('sensitive_source_requires_review','Generated capture metadata requires privacy review',422)
-                receipt=dict(receipt,payload=sanitized)
+                receipt = self._prepare_extract(receipt)
                 derived_id=self._materialize_extract(c,row,receipt)
                 if not derived_id:
                     c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded',lease_until=NULL WHERE id=%s",(job_id,))

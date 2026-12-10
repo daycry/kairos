@@ -88,8 +88,8 @@ def fields(value):
             invalid('Work fields must be strings, finite numbers, booleans or null')
         if isinstance(item, str):
             text(item, 'field value', 8000, empty=True)
-        if _secret_member(key, item) or _entropy_member(key, item):
-            invalid('field value requires privacy review')
+            if _secret_member(key, item) or _entropy_member(key, item):
+                invalid('field value requires privacy review')
         if isinstance(item, (int, float)) and (abs(item) > 1e100 or not math.isfinite(item)):
             invalid('Work numbers must be finite and bounded')
     if len(canonical(value).encode('utf-8')) > 16_384:
