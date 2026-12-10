@@ -258,7 +258,63 @@ En el docstring de `ResolverBoundaryTests` y en la nota DC-1 de `design.md`:
 
 ### Diferido a otras tareas
 
-- **T-44, fase 8**: umbral de entropía (la longitud mínima 24 no tiene efecto con 4,7 bits).
+- **T-44, fase 8**: umbral de entropía (la longitud mínima 24 no tiene efecto con 4,7 bits). Cerrado en T-46/T-48: umbral normalizado `0,84 × log2(min(n, 64))` (véase «Fase 8»).
 - **T-50, fase 9**: secretos como nombre de propiedad JSON en `redact_log`, y claves de `structured` en `has_sensitive`.
 - **T-54**: límite de CPU/bytes por petición y repetir el perfil de T-35 antes de T-55.
 - **T-62, fase 11**: `SessionEnd` de Codex en menos de 3 s en frío.
+
+## Fase 8 — Redacción: casos compartidos, patrones y entropía (T-43 a T-48)
+
+- **Fecha**: 2026-12-10.
+- **Lentes**: A, B, C y D en Opus 5.5 en los tres intentos. Mutantes y sondas en el anfitrión. La comprobación dirigida del fix3 corrió en contenedores aislados de `kairos-test:i4p8-fix3` sin red (`--network none`), con PostgreSQL efímero. La suite completa usa las imágenes locales `kairos-test:i4p8`, `i4p8-fix1`, `i4p8-fix1b`, `i4p8-fix2` e `i4p8-fix3`.
+- **Rango**: `614db9b..HEAD` al cerrar T-48: T-43 a T-47 y los fix1, fix1b, fix2 y fix3 de T-48. Los commits se reescribieron antes del primer push porque la protección de secretos de GitHub tomó por claves reales los casos sintéticos de Stripe. Solo cambió `redaction-cases.json`, con los separadores escapados; la tabla de SHA está en `execution-history.md`.
+- **Veredicto**: cerrada. El intento 3 dejó 7 Important y 8 Minor. Los corrigió un fix3 de Codex fuera del bucle, verificado con una comprobación dirigida y la suite completa, sin intento 4, por decisión delegada del usuario (`/goal`, 2026-12-10).
+- **Evidencia**:
+  - **Suites:**
+    - servidor: 1975 pruebas, 0 fallos, errores y omitidas (`kairos-test:i4p8-fix3`), con el mínimo 1975 en los cuatro sitios;
+    - cliente: 634/634 dos veces;
+    - `scripts/tests`: 252 OK, 1 omitida;
+    - `scope-check.py --base main`: exit 0;
+    - `kairos-mcp.json` y `schema.sql` sin cambios.
+  - **Contrato compartido:** `kairos/redaction-cases/v2`, con 393 casos o más (170 o más de «no redactar»), y los separadores de prefijos de proveedor escapados (`_`, `-`).
+  - **Fuzz entre servidor y cliente:** 0 divergencias en 120.000 entradas.
+  - **Idempotencia:** 0 cambios al repetir sobre 83.595 salidas.
+  - **Sonda cliente → servidor:** 0 rechazos en 1.573 capturas aceptadas.
+  - **Entropía:** f = 0,84, con un 98,79 % de detección en base64url y un 95,81 % en base64 estándar, y 0 redacciones en 59.080 líneas sin secretos.
+  - **Coste por petición:**
+    - servidor: 2,23 s con margen de 4,48× (Codex); en la comprobación dirigida, la peor familia fue `distinct_names` a 4 niveles, con 1,4–1,6 s;
+    - cliente: 156 ms de CPU, margen de 2,56×; las familias con escapes quedan en 15–63 ms.
+  - **Comprobación dirigida del fix3:**
+    - 15 sondas de fuga con 0 fugas y salida idempotente: flags `--password=`, propiedades `-D…`, asignaciones seguidas, YAML con ancla y en bloque, argv con `sudo`, CSI escapado y flags que no son secretos;
+    - mueren los supervivientes no equivalentes del intento 3: 42 en JS y 38 en Python en el anfitrión, más 4 de reutilización de escaneos con PostgreSQL;
+    - quedan los equivalentes `n-csi-final` y `n-name-skip3`.
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `614db9b..d9b91f5` | 5 | Prefijos nuevos tras escapes (una `mp_` entera en la base y en los logs), formas de `curl -u`, detector de entropía sin pruebas, `\s` distinto en `re` y `RegExp`, y una cota medida con una entrada barata | Fix1 y fix1b, decisión delegada (`/goal`). El fix1 calibró f = 0,969 (detección del 0,2 %); el fix1b lo devolvió a 0,84 y excluyó ULID |
+| 2 | `15f70c0..95ada40` | 4 | Escapes antes de nombres de secreto y de familias antiguas, `=>` con comillas, controles nuevos sin prueba y la cota con más de 128 nombres distintos | Fix2, decisión delegada: frontera de inicio de token única y reutilización de escaneos |
+| 3 | `2d6abdb..5979eec` | 7 | Recorrido de nombres casi cuadrático (cliente por encima de 400 ms); reutilización y recorte de `redact_log` sin prueba; flags `--password=` y valores sin comillas que se tragan la asignación siguiente (los dos ya existían); redacción no idempotente | Fix3 fuera del bucle y comprobación dirigida, decisión delegada |
+
+### Decisiones delegadas del usuario (`/goal`, 2026-12-10)
+
+- **Contrato de casos.** Fichero versionado y compartido, ejecutado por las dos suites. Los identificadores de custom-agents se declaran como «no redactar»: SHA-256, UUID, `curator:operation:<sha256>` y `custom-agents:<p>/<id>#gN`.
+- **Prefijos de proveedor.** `sk-` exige un mínimo de 32 caracteres en los dos lados. `Bearer` exige 16. La clave propia sigue la forma `mp_[A-Za-z0-9_-]{43,}`.
+- **Frontera de inicio de token.** Es única para todas las reglas y admite como separador cualquier secuencia de escape, codificación porcentual o CSI. La clase de espacios es ASCII explícita en los dos lados.
+- **Nombres de secreto.** Se reconocen también los flags de línea de órdenes, las propiedades `-D` y `${X:-…}`. Un valor sin comillas termina en espacio o en `; , ) } ]`. Los nombres de metadatos `*_key` y los booleanos exactos de `*_pass` no se tratan como secretos.
+- **Entropía.** Umbral `0,84 × log2(min(n, 64))`, aplicado solo en contexto (`key`, `auth`, `sig`, `signature`, `hmac`, `pat`, `credential`). Se excluyen hex, UUID, ULID canónicos, rutas y valores formados por palabras.
+- **Idempotencia.** Redactar dos veces da la misma salida.
+- **Coste.** `has_sensitive` del camino de ingesta reutiliza las cadenas que no cambiaron. La cota por petición sigue en 10 s en el servidor y 400 ms de CPU en el cliente.
+- **Reescritura del historial.** Con el OK del usuario se reescribieron los commits locales para escapar los prefijos de proveedor del contrato.
+
+### Límites declarados
+
+- **SHA y KSUID en contexto de secreto.** Un SHA en base64 o base64url, o un KSUID, junto a un nombre de contexto se redacta: la entropía no los distingue de una clave.
+- **Tokens sin detectar.** Entre el 1 y el 4 % de los tokens aleatorios no se detectan, y como mínimo un 90 % por longitud.
+- **Unicode.** Una letra de Unicode 16 delante de un prefijo puede hacer que el servidor (Python 3.13) y el cliente (Node 23) decidan distinto. Depende de la versión de cada runtime.
+- **`redact_log`.** Analiza los primeros 4.096 caracteres y recorta la salida a 2.000, eliminando la racha final que se haya partido.
+
+### Diferido a otras tareas
+
+- **T-49:** `fields()` de los trabajos aplica las reglas de miembro (nombre de secreto y entropía) al par clave-valor.
+- **T-50:** secretos como nombre de propiedad JSON en `redact_log` y claves de `structured` en `has_sensitive`.
+- **T-51:** documentar en `docs/configuration.md` los patrones, el contexto de entropía y los límites declarados.
