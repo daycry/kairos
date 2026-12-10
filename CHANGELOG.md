@@ -13,6 +13,9 @@ Kairos has no tagged releases yet. Everything below sits in the 0.4.1 section, p
 
 - Capture and logging recognize more provider tokens and credential formats, including Kairos keys, contextual high-entropy values, command-line flags, Basic credentials and YAML. Reapplying capture redaction preserves its output. Logs also mask recognizable tokens used as JSON property names.
 - **Note for Initiative 7 (custom-agents).** More documents, private work-state entries and team-work entries containing secrets are rejected. Clients continue to receive `sensitive_source_requires_review` for documents and `invalid_agent_input` for work entries. Project and credential metadata use the existing `invalid_request` code.
+- Creating a project, key or user with a secret in the name or title returns 422 `invalid_request`.
+- Corpus creation (`POST /v1/projects/{project_id}/corpora`), query (`POST /v1/projects/{project_id}/corpora/{name:path}/query`) and generated answers (`POST /v1/projects/{project_id}/corpora/{name:path}/answers`) reject secret inputs with 422 `invalid_agent_input`. Generated answers and citations retain `corpus_answer_invalid` and `corpus_answer_citation_invalid`.
+- Failed logins store a digest of the submitted username. Migration 14 converts existing attempts in place. JSON text in captures and logs masks token-shaped property names and preserves colliding entries.
 
 ### Changed — `access-control` initiative, milestone A (2026-11-20 to 2026-12-07)
 

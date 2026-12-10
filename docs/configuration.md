@@ -302,7 +302,9 @@ Se excluyen cadenas hexadecimales, UUID, ULID canónicos en mayúsculas Crockfor
 
 ### Logs
 
-`redact_log` analiza hasta 4.096 caracteres y devuelve hasta 2.000, descartando el fragmento final si el límite corta un token. También oculta tokens reconocibles en nombres de propiedad JSON y en representaciones textuales de diccionarios. Al sanear una captura se conserva la identidad de las claves. El servidor detecta tokens en las claves de metadatos estructurados y aplica el rechazo de la ruta.
+`redact_log` analiza hasta 4.096 caracteres y devuelve hasta 2.000, descartando el fragmento final si el límite corta un token. También oculta tokens reconocibles en nombres de propiedad JSON y en representaciones textuales de diccionarios. Dentro de texto JSON, incluidas las cadenas JSON anidadas, una clave con un token se sustituye por `[REDACTADO]` (servidor) o `[REDACTED]` (cliente). Las colisiones reciben sufijos `#2`, `#3` y sucesivos. El servidor detecta claves sensibles en los metadatos estructurados y rechaza la petición conservando la identidad de las claves. Los valores de texto de `fields` están sujetos a validación de nombres y contenido. Los controles numéricos y booleanos conservan su valor.
+
+Al decodificar una clave o cadena JSON, un token pegado a un carácter procedente de `\uXXXX` puede quedar fuera de la regla si ese carácter forma parte de una palabra según el patrón.
 
 ## Aplicar y verificar cambios
 
