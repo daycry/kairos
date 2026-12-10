@@ -1731,7 +1731,7 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [ ] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2.
+**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2. Intento 4 (ciclo 2): 5 Important → fix4.
 
 ---
 
@@ -3096,55 +3096,46 @@ Mínimo 1915 tras la reapertura de T-37.
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
 
-## Revisión de dos lentes — intento 3: fase 9 (fix2, T-53) — 3 Important: miembro JSON duplicado con marcador que salta las reglas, reescaneo de tokens en claves sin prueba y cambios visibles sin declarar
+## Revisión de dos lentes — intento 4: fase 9 (fix3, ciclo 2, T-53) — 5 Important: JSON válido que Python no decodifica, bloque privado entre cadenas sin declarar, coste de duplicados sin oráculo, recorrido de duplicados y defensas del analizador del cliente sin prueba
 
-Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `a3cc382..1df4ea6` (19 ficheros; Codex gpt-6.2-sol), con `4417ef8..1df4ea6` como contexto. Sin Critical. D: 0 Important.
+Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `f253cbf..8d850ef` (17 ficheros; Codex gpt-6.2-sol), con `4417ef8..8d850ef` como contexto. Ciclo 2 con la delegación del usuario («toma las mejores decisiones», `/goal`). Sin Critical.
 
-- **Filas del intento 2:** las 10 tienen un cambio real detrás.
-- **Mutantes:** mueren los que Codex declaró matar. Las excepciones son `walk-family-wrongtest` y `m14-*`, que solo se pueden comprobar con PostgreSQL.
-- **Fuzz:**
-  - 0 divergencias en 24.000 entradas (`genkeys2`/`3`);
-  - 0 fugas en 1.830 casos de 21 familias × 6 variantes × 15 contextos, frente a `a3cc382`/`4417ef8`;
-  - 0 falsos positivos en claves inocuas.
-- **Idempotencia:** estable.
-- **Oráculo M2:** pasa 8 de 8 veces.
-- **Coste:** sin superlinealidad. La mejora declarada (2,32×) sale de evidencias idénticas que cachea `scan()`. Con evidencias distintas, el coste es igual al de `acccdcf`.
-- **Material:** `scratchpad\lensA53\a3\`, `lensB_t53a3\`, `lensC_t53a3\` y `lensD_t53a3\`.
+- **Filas del intento 3:** las 10 tienen un cambio real detrás.
+- **CA-22 a CA-25 y CA-27:** se cumplen.
+- **Fugas:**
+  - 0 fugas de duplicados en 1.830 casos (21 familias) y en 68 sondas dirigidas;
+  - 0 divergencias en 22.000 entradas en procesos nuevos.
+- **`parseObjectText` frente a `JSON.parse`:** 0 diferencias en 300.000 entradas.
+- **Contrato:** 490 casos con 0 fallos en el servidor.
+- **Mutantes:** mueren los 30 declarados del fix3.
+- **Coste:** sin superlinealidad. El margen real es de 2,2× a 4,7× en reloj, igual que la base.
+- **Material:** `scratchpad\lensA53\a4\`, `lensB_t53a4\`, `lensC_t53a4\` y `lensD_t53a4\`.
 
 | # | Grado | Gap | Tarea | Corrección | Evidencia |
 |---|---|---|---|---|---|
-| 1 | Important | Un miembro JSON duplicado cuyo último valor es un marcador literal se salta todas las reglas de texto: el árbol sale limpio, el texto contiene `[REDACTED]`/`[REDACTADO]`/`[PRIVATE]`, y se devuelve crudo. Ejemplo: `{"a":"mp_…","a":"[REDACTADO]"}`. Afecta a `content`, `title`, `tags`, los valores de `structured` y `fields`, y a `redact_log`. `has_sensitive` da False. De extremo a extremo, el cliente da `redacted:false` y el servidor guarda el `mp_` y lo escribe en el log. Incumple CA-23/CA-25. Viene de T-48 (`bacd17f`). CWE-312/532 | T-50 | corregido (fix3, 00f57fc) | `privacy.py:898,905`; `client/lib/privacy.mjs:713-714`; `lensC_t53a3\dup.py`, `e2e.mjs` (C) |
-| 2 | Important | Ninguna prueba cubre el reescaneo de tokens de `_scan_text` cuando una sustitución previa cambió la clave. Sobrevive `key-tokens-checked-skip`: un token tras un bloque PEM en una clave JSON queda en claro en `content` y en los logs | T-50 | corregido (fix3, 00f57fc) | `privacy.py:918-920`; `lensB_t53a3\tools\diffprobe.py` (B) |
-| 3 | Important | Los CHANGELOG, la «Coordinación» del plan y el campo Changelog de T-50 no declaran tres cambios visibles del fix2 (incumple CA-26): números y booleanos con nombre de secreto en `work-state`/`team-work` pasan a `"[REDACTADO]"`; las claves de `structured` con secretos que no son token dan 422; y las claves de texto JSON pasan por todas las reglas de texto | T-51, T-50 | corregido (fix3, f877a84) | `CHANGELOG.md:14,16,18`; `CHANGELOG.es.md:14,16,18`; `improvement-plan.md:294`; `agent_store.py:96-97` (A, C) |
-| 4 | Minor | La nota de la migración 14 no se puede seguir: le falta `--verify-backup` (desactivado por defecto) y `--stop-services-before-migrate`, y no dice que la copia previa `kairos-before-*.dump` conserva los nombres en claro y que `--prune` no la retira | T-49 | corregido (fix3, f877a84) | `operations.md:459`; `deploy-memory.py:1608,1613,2041-2045,2070` (A) |
-| 5 | Minor | El límite de `h1:` afirma «30 días de retención». Es solo el valor por defecto de `MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS` y solo se aplica si alguien ejecuta `prune-tables`; ningún servicio lo hace por defecto | T-49 | corregido (fix3, f877a84) | `configuration.md:100,311`; `docker-compose.yml:296` (A) |
-| 6 | Minor | La redacción numérica de `work-state`/`team-work` no tiene prueba HTTP ni consulta a la base. La comprobación de que cada prueba de familia ejercita su ruta da por visitada una ruta que respondió 401/422 antes de llegar al control de privacidad. El límite de 16 KiB de `fields()` no tiene prueba en el borde (`fields-size-orig`) | T-49 | corregido (fix3, 14b0109) | `test_redaction_routes.py:292-306,369-383`; `agent_store.py:98` (A, B) |
-| 7 | Minor | Las atribuciones de commits de las filas 6 y 10 del intento 2 son inexactas | T-53 | corregido (fix3, b0acdbc) | `execution-history.md:4666` (A) |
-| 8 | Minor | Huecos de paridad y de contrato. (a) Colisiones `#N` con marcadores mezclados divergen entre lados, sin fuga. (b) Sobrevive `cj-alt-const` en el cliente: falta el caso invertido. (c) `expect_server` no se comprueba igual a `expect` salvo la grafía del marcador. (d) El cliente rechaza claves de más de 500 caracteres y el servidor las redacta. (e) Sobrevive `key-token-nobudget` | T-50 | corregido (fix3, 00f57fc) | `privacy.py:813,856`; `privacy.mjs:808,814`; `redaction-cases.json:10,11,15`; tests de casos (B, C, D) |
-| 9 | Minor | Huecos de `\uXXXX` fuera del límite declarado: un miembro duplicado sin marcador, JSON no estándar que no se parsea, y `NaN` en el cliente. Además, el fallo de V8 en `JSON.parse` con claves escapadas hace que el fuzz de paridad dependa del orden de ejecución | T-50 | declarado (fix3, f877a84) | `configuration.md:309`; `lensC_t53a3\ana3.py`, `v8b.mjs` (C) |
-| 10 | Minor | Oráculos de coste. (a) Las evidencias idénticas que cachea `scan()` reducen la cobertura del oráculo del límite de petición en un 60 %, y la mejora 2,32× está mal medida. (b) Sobreviven M8/CM8 (colisión `#N` recorriendo `output`) y M9 (reescaneo en `_sanitize_key` con claves largas). (c) M2 muere por poco, por la cuantización de los ticks de CPU | T-50 | corregido (fix3, 00f57fc) | `test_privacy_cost.py:229,246-247,290,300-308`; `privacy.py:809-815,857,958-959`; `lensD_t53a3\` (D) |
+| 1 | Important | El servidor aplica solo las reglas de texto a un JSON válido que Python no decodifica: enteros de más de 4.300 dígitos (`ValueError`) o anidamiento profundo (`RecursionError`). Así guarda un token escapado entero (`mp_…`), y `has_sensitive` da False. El cliente da error. Viene de `66677ae`. CWE-200/436 | T-50 | — | `privacy.py:921-922`; `lensC_t53a4\t\` (`bigint_*`, `deep_*`) (C, B) |
+| 2 | Important | Un bloque `<private>` que abre en una cadena JSON y cierra en otra ahora da 422 `invalid_private_block`; antes se redactaba. No está declarado (incumple CA-26) y ninguna prueba ni caso de contrato lo fija | T-50, T-51 | — | `privacy.py:934`; `CHANGELOG*.md:14-15`; `priv_probe.py` (A, C) |
+| 3 | Important | El coste de la detección de duplicados no tiene oráculo. CP1 (`Object.keys(result).includes`) tarda 13,6 s de CPU con 9.000 claves en el cliente, y SP1 (lista) 4,4 s con 20.000 en el servidor; los dos pasan todas las pruebas. CWE-407 | T-50 | — | `privacy.mjs:715`; `privacy.py:834-836`; `lensD_t53a4\mutCP1`, `mutSP1` (D) |
+| 4 | Important | No hay prueba para la regla de nombre aplicada a un miembro tapado (`{"password":"…","password":"[REDACTED]"}`) ni para los miembros con 3 o más apariciones. Sobreviven `dup-shadow-nomember`, `cj-shadow-nomember`, `dup-only-first` y `cj-shadow-firstonly`, y con cada uno se fuga un secreto. CWE-312/532 | T-50 | — | `privacy.py:829,875-877`; `privacy.mjs:715,913-915`; `lensB_t53a4\tools\probe4.*` (B) |
+| 5 | Important | Dos defensas del analizador nuevo del cliente no tienen prueba: la basura al final (`cj-trailing-off`) y la profundidad mayor que 32 (`cj-toodeep-notjson`). Sin ellas se devuelve texto sin escanear. CWE-312 | T-50 | — | `privacy.mjs:704,749`; `probe4.mjs`, `deep.mjs` (B) |
+| 6 | Minor | Regresión de idempotencia (2 de 21.994 casos, igual en los dos lados). Si solo cambia un miembro tapado, la reserialización sin marcador hace que el segundo paso aplique reglas de texto crudo y deje un JSON interno inválido | T-50 | — | `privacy.py:927`; `privacy.mjs:808`; `idem3.*` (B) |
+| 7 | Minor | El control de tamaño de `privacy.py:918` no tiene prueba (`notstr-check-off`). Los oráculos del sufijo cuentan operaciones sobre `set` y no detectan `M8-output`. Falta el caso invertido de marcadores mezclados (`cj-identity-raw`) | T-50 | — | `test_privacy_cost.py:313`; `redaction-cases.test.mjs:76`; `privacy.mjs:926` (B) |
+| 8 | Minor | Los duplicados cuentan para el tope de 10.000 nodos y para el presupuesto 4× (`nested_str7.1` ahora da 422). Es un cambio visible sin declarar | T-50, T-51 | — | `privacy.py:851-852,875`; `privacy.mjs:913`; `dupsrv2.py` (A, D) |
+| 9 | Minor | La receta de la migración 14 afirma que `--prune` no retira `kairos-before-*`, y sí la retira (también `backup-cycle`). La fila de `MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS` en la tabla no nombra `backup-cycle --prune-tables` | T-49 | — | `operations.md:465`; `backup.py:45`; `offsite.py:459`; `configuration.md:100` (A) |
+| 10 | Minor | Hay datos inexactos. Las atribuciones de las filas 6 y 9 del intento 3 no son las correctas. El margen de 4,73× es la mejor muestra: el rango real va de 2,2× a 4,7× en reloj | T-53 | — | `execution-history.md:4734`; `improvement-plan.md:226` (A, D) |
 
-Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10). Todo va a un fix3 de Codex. Después vendrá un ciclo 2 (intento 4), con la misma delegación que en fases anteriores:
+Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10). Todo va a un fix4 de Codex, seguido del intento 5:
 
-- **Fila 1.** Ninguna ruta devuelve texto crudo sin escanearlo. Si el árbol decodificado sale limpio pero el texto original tiene miembros duplicados, o no se puede asegurar que el árbol represente todo el texto, se aplican las reglas de texto al texto original. En Python, los duplicados se detectan con `object_pairs_hook`; en el cliente, con un recorrido equivalente. Mismo resultado en los dos lados, con casos de contrato. Cubre también el apartado (a) de la fila 9.
-- **Fila 2.** Prueba en el anfitrión con PEM seguido de un token en una clave JSON, en `content` y en `redact_log`. Debe morir `key-tokens-checked-skip`.
-- **Fila 3.** Los CHANGELOG ES/EN, la «Coordinación» y el campo Changelog de T-50 declaran los tres cambios, con una nota para la Iniciativa 7.
-- **Fila 4.** La nota de la migración 14 pasa a ser una receta ejecutable: `--verify-backup`, `--stop-services-before-migrate`, y cómo retirar la copia previa con nombres en claro.
-- **Fila 5.** El texto de la retención queda exacto: el valor por defecto, que la poda solo ocurre al ejecutar `prune-tables`, y que sin poda los resúmenes permanecen.
-- **Fila 6.** Prueba HTTP con consulta a la base de la redacción numérica. La comprobación de familia solo cuenta una ruta como visitada si la petición llegó al control de privacidad. Prueba del borde de 16 KiB.
-- **Fila 7.** Corregir las atribuciones.
-- **Fila 8.**
-  - El `alternate` traduce los dos marcadores en los dos lados.
-  - Se añade el caso invertido.
-  - Una prueba en los dos lados exige `expect_server == expect` salvo la grafía del marcador.
-  - El servidor rechaza claves de texto JSON de más de 500 caracteres igual que el cliente, o se declara la diferencia si rechazarlas rompe la compatibilidad.
-  - Prueba de `key-token-nobudget`.
-- **Fila 9.** Lo que no cubra la fila 1 (JSON no estándar, `NaN` en el cliente) se declara como límite. El fuzz de paridad se ejecuta en procesos nuevos y en orden aleatorio, y se documenta el fallo de V8.
-- **Fila 10.**
-  - Evidencias distintas en el oráculo y en `reqall`, con el margen medido de nuevo y declarado con honestidad.
-  - Si el margen baja de 2×, se aplica la memoización por clave dentro de `_json_clean`.
-  - Oráculos que maten M8/CM8 y M9.
-  - M2 con tamaños mayores para evitar la cuantización.
+- **Fila 1.** Si el servidor no puede decodificar un texto que empieza como JSON por `ValueError` o `RecursionError`, lo rechaza de forma segura, igual que el cliente (422 con el código existente). No cae a las reglas de texto. Debe haber prueba con un entero grande y con anidamiento profundo en `content` y en `structured`, y caso de contrato si es posible.
+- **Fila 2.** Se mantiene el rechazo, porque es paridad con el cliente. Se declara en los CHANGELOG ES/EN, en la «Coordinación» y en el Changelog de T-50, con caso de contrato y prueba que lo fije. Debe morir `strip-before-json`.
+- **Fila 3.** Oráculos de escalado de la detección de duplicados en el servidor y en el cliente: deben morir SP1 y CP1.
+- **Fila 4.** Casos de contrato con la regla de nombre en un miembro tapado (`password`, `api_key`, entropía) y con 3 o más apariciones. Deben morir los 4 mutantes.
+- **Fila 5.** Pruebas para la basura al final y para la profundidad mayor que 32. Deben morir `cj-trailing-off` y `cj-toodeep-notjson`.
+- **Fila 6.** Se restaura la idempotencia. Al reserializar por un miembro tapado, el resultado debe ser estable en un segundo paso, en los dos lados. El fuzz de idempotencia debe dar 0.
+- **Fila 7.** Prueba de `notstr-check-off`. Los oráculos del sufijo miden también el recorrido de `output` (deben morir `M8-output` y su variante en el cliente). Se añade el caso invertido de `cj-identity-raw`.
+- **Fila 8.** Se declara en los CHANGELOG y en `configuration.md`.
+- **Fila 9.** Se corrige la receta: cómo conservar la copia previa durante la ventana (mover o renombrar antes de la poda) y cómo retirarla después. Se corrige también la fila de la tabla.
+- **Fila 10.** Se corrigen las atribuciones y el margen se declara como un rango con la mediana.
 
 ## Historial archivado
 
@@ -3181,3 +3172,4 @@ Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10)
 - 2026-12-10 · «Revisión de dos lentes — intento 3: fase 8 (fix2, T-48) — 7 Important: recorrido de nombres casi cuadrático, reutilización y recorte sin prueba, flags `--password=` y valor sin comillas que se traga la asignación siguiente» → [execution-history.md](execution-history.md) · SHA-256 `16e79b71c8cd1a6a1d71536ef50d71f8f4958b8ae5ce8dd7870fa5d7c231ceea`
 - 2026-12-10 · «Revisión de dos lentes — intento 1: fase 9 (T-53) — 5 Important: username del login fallido en claro, clave-token en JSON de `content`, detección de claves sin prueba y redacción de claves en logs sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `4a79cc6c876beb09c9ef07ae8088e586e0a242d1f7e418da4530fce4bc2a3a64`
 - 2026-12-10 · «Revisión de dos lentes — intento 2: fase 9 (fix1, T-53) — 3 Important: secretos no-token como clave de texto JSON en el servidor, umbral de longitud de claves sin prueba y reutilización del escaneo de claves sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `da1cee04d4d29fc1c790fd584da776036f93521940ed6d1d2741a1a429110d39`
+- 2026-12-10 · «Revisión de dos lentes — intento 3: fase 9 (fix2, T-53) — 3 Important: miembro JSON duplicado con marcador que salta las reglas, reescaneo de tokens en claves sin prueba y cambios visibles sin declarar» → [execution-history.md](execution-history.md) · SHA-256 `c89383b6bd6e17cb5fcac623f9ecd94f3fa00dfb4dc3961b2abeee475408ca30`
