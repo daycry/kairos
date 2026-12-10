@@ -1305,9 +1305,9 @@
     },
     {
       "id": "entropy-key-double-padding",
-      "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4==",
+      "input": "key=JraRZPmiQ5E5OlzZKKeBr7J4Sg==",
       "must_remove": [
-        "Ab3dE6gH9jK2mN5pQ8sT1vW4=="
+        "JraRZPmiQ5E5OlzZKKeBr7J4Sg=="
       ],
       "must_keep": [],
       "expect": "key=[REDACTED]"
@@ -1441,7 +1441,7 @@
     {"id": "entropy-context-arrow-only", "input": "hmac=> \"Ab3dE6gH9jK2mN5pQ8sT1vW4\"", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "hmac=> \"[REDACTED]\""},
     {"id": "entropy-context-spaced-arrow", "input": "hmac  => \"Ab3dE6gH9jK2mN5pQ8sT1vW4\"", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "hmac  => \"[REDACTED]\""},
     {"id": "entropy-fold-no-indent", "input": "key:\nAb3dE6gH9jK2mN5pQ8sT1vW4", "must_remove": [], "must_keep": [], "expect": "key:\nAb3dE6gH9jK2mN5pQ8sT1vW4"},
-    {"id": "entropy-fold-crlf-padded", "input": "sig:\r\n  Ab3dE6gH9jK2mN5pQ8sT1vW4==", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4=="], "must_keep": [], "expect": "sig:\r\n  [REDACTED]"},
+    {"id": "entropy-fold-crlf-padded", "input": "sig:\r\n  JraRZPmiQ5E5OlzZKKeBr7J4Sg==", "must_remove": ["JraRZPmiQ5E5OlzZKKeBr7J4Sg=="], "must_keep": [], "expect": "sig:\r\n  [REDACTED]"},
     {"id": "entropy-stops-at-brace", "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4}public", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "key=[REDACTED]}public"},
     {"id": "entropy-stops-at-amp", "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4&public", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "key=[REDACTED]&public"},
     {"id": "entropy-stops-at-lt", "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4<public", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "key=[REDACTED]<public"},
