@@ -435,7 +435,7 @@ class AccessSchemaTests(unittest.TestCase):
         digest_like_name = 'h1:' + 'f' * 64
         reserved = password_change_key('u1')
         with self.psycopg.connect(self.dsn) as c:
-            for name in (username, digest_like_name, reserved):
+            for name in (username, digest_like_name, 'x' * 128, reserved):
                 c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (name, '192.0.2.9'))
             before = c.execute(
                 'SELECT id, username, client_ip, happened_at FROM memory.login_attempts ORDER BY id',

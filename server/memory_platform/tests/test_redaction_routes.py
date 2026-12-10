@@ -2,7 +2,7 @@
 import hashlib
 import json
 import logging
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from io import StringIO
 from secrets import token_hex
 import subprocess
@@ -32,6 +32,8 @@ EVENT_POLICY = ('Redacta contenido libre, etiquetas y evidencias, y retira hecho
                 'Rechaza metadatos o fuentes validadas sensibles (422 `sensitive_source_requires_review`).')
 WORK_TEXT = '`list`, `request_id`, nombres y valores de `fields`'
 AGENT_POLICY = 'Rechaza (422 `invalid_agent_input`).'
+WORK_POLICY = ('Redacta valores numéricos y booleanos con nombre sensible. '
+               'Rechaza texto sensible (422 `invalid_agent_input`).')
 ADMIN_POLICY = 'Rechaza (422 `invalid_request`).'
 TEXT_WRITES = {
     ('POST', '/v1/events'): (EVENT_TEXT, EVENT_POLICY),
@@ -40,8 +42,8 @@ TEXT_WRITES = {
     ('POST', PROJECT + '/documents'): (
         '`title`, `content`, `category`, `tags`, `source`, `validation.evidence`, `validation.validated_by`',
         'Rechaza (422 `sensitive_source_requires_review`).'),
-    ('POST', PROJECT + '/work-state'): (WORK_TEXT, AGENT_POLICY),
-    ('POST', PROJECT + '/team-work'): (WORK_TEXT, AGENT_POLICY),
+    ('POST', PROJECT + '/work-state'): (WORK_TEXT, WORK_POLICY),
+    ('POST', PROJECT + '/team-work'): (WORK_TEXT, WORK_POLICY),
     ('POST', PROJECT + '/corpora'): (
         '`name`, `description`, filtro `query`, `types`, `concepts`, `files`, `date_start`, `date_end`', AGENT_POLICY),
     ('POST', CORPUS + '/query'): ('`question` y resultado léxico derivado', AGENT_POLICY),
@@ -215,13 +217,69 @@ class RedactionRequestLogTests(unittest.TestCase):
                     assert_request_log(self, stream, response, fixture)
 
 
+class LoginNameDigestTests(unittest.TestCase):
+    def test_digest_preserves_database_name_matching_and_truncates(self):
+        from memory_platform.auth import login_name_digest
+
+        names = (' MixedCase ', 'mixedcase', 'Jos\u00e9', 'Jose\u0301',
+                 'a' * 127 + '\u00e9' + 'last')
+        digests = {name: login_name_digest(name) for name in names}
+        for name, actual in digests.items():
+            with self.subTest(name=name):
+                self.assertEqual(actual, 'h1:' + hashlib.sha256(name[:128].encode('utf-8')).hexdigest())
+                self.assertRegex(actual, r'^h1:[0-9a-f]{64}$')
+        self.assertEqual(len(set(digests.values())), len(names))
+        self.assertEqual(login_name_digest(names[-1]), login_name_digest(names[-1][:128]))
+
+    def test_login_and_password_change_use_the_same_account_digest(self):
+        from memory_platform import auth, limits
+        from memory_platform.app import _password_slot
+        from memory_platform.errors import Unauthorized
+
+        name, ip = 'FixtureUser', '192.0.2.9'
+        expected = 'h1:' + hashlib.sha256(name.encode()).hexdigest()
+        bucket = limits.ip_bucket(ip)
+        store, connection = Mock(), Mock()
+        store.transaction.side_effect = lambda: nullcontext(connection)
+
+        def execute(query, params=None):
+            result = Mock()
+            if query.startswith('INSERT INTO memory.login_attempts'):
+                result.fetchone.return_value = {'id': 1}
+            elif query == limits.USER_FAILURES:
+                result.fetchone.return_value = {'n': 0}
+            else:
+                result.fetchone.return_value = None
+            return result
+
+        connection.execute.side_effect = execute
+        with patch.object(auth.passwords.GATE, 'hold') as hold, \
+                patch.object(auth.limits, 'check_ip'), \
+                patch.object(auth, 'check_login', return_value=(False, None)):
+            with self.assertRaises(Unauthorized):
+                auth.Auth(store).login(name, 'fixture-password', ip)
+            _password_slot({'id': 'actor', 'username': name}, ip)
+
+        self.assertEqual([call.args for call in hold.call_args_list],
+                         [(bucket, ('username', expected)),
+                          (bucket, ('actor', 'actor'), ('username', expected))])
+        statements = connection.execute.call_args_list
+        self.assertIn(('login-user:' + expected,),
+                      [call.args[1] for call in statements if 'pg_advisory_xact_lock' in call.args[0]])
+        self.assertEqual([call.args[1] for call in statements
+                          if call.args[0].startswith('INSERT INTO memory.login_attempts')], [(expected, bucket)])
+        self.assertEqual([call.args[1]['user'] for call in statements if call.args[0] == limits.USER_FAILURES], [expected])
+
+
 class RedactionRouteTests(unittest.TestCase):
     def setUp(self):
         self.store, self.actor, self.project = create_core()
         self.origin = 'http://127.0.0.1:5173'
         settings = Settings(self.store.dsn, mount_mcp=False, corpus_answer_enabled=True,
                             allowed_origins=(self.origin,))
-        app = create_app(settings, store=self.store)
+        self.visited_routes = set()
+        self.addCleanup(self.assert_family_routes_exercised)
+        app = self.tracked_app(settings)
         key = self.store.create_key(self.actor, {
             'name': 'route test', 'project_ids': [self.project],
             'scopes': ['read', 'write', 'publish', 'validate', 'admin'],
@@ -230,6 +288,22 @@ class RedactionRouteTests(unittest.TestCase):
         self.addCleanup(self.client.close)
         self.project_path = PROJECT.format(project_id=self.project)
         self.secret = 'mp_' + token_hex(24)
+
+    def tracked_app(self, settings):
+        app = create_app(settings, store=self.store)
+
+        @app.middleware('http')
+        async def record_route(request, call_next):
+            response = await call_next(request)
+            if route := request.scope.get('route'):
+                self.visited_routes.add((request.method, route.path))
+            return response
+
+        return app
+
+    def assert_family_routes_exercised(self):
+        expected = {route for route, test_name in FAMILY_TESTS.items() if test_name == self._testMethodName}
+        self.assertLessEqual(expected, self.visited_routes, f'Missing routes: {expected - self.visited_routes}')
 
     def assert_rejected(self, route, payload, code, client=None):
         response = (client or self.client).post(route, json=payload)
@@ -370,7 +444,7 @@ class RedactionRouteTests(unittest.TestCase):
     def test_admin_writes_reject_secrets_in_names(self):
         origin = 'http://127.0.0.1:5173'
         settings = Settings(self.store.dsn, mount_mcp=False, allowed_origins=(origin,))
-        with TestClient(create_app(settings, store=self.store), headers={'Origin': origin}) as admin:
+        with TestClient(self.tracked_app(settings), headers={'Origin': origin}) as admin:
             login = admin.post('/v1/auth/login', json={
                 'username': self.project, 'password': 'fixture-password-123',
             })
@@ -402,8 +476,10 @@ class RedactionRouteTests(unittest.TestCase):
         self.assertEqual(json.loads(stored['body']['payload']['content']), {REDACTED: 1, 'note': REDACTED})
         self.assert_secret_absent(self.secret[1:])
 
-    def test_structured_rejects_tokens_used_as_property_names(self):
-        for key in ('sk_' + 'live_' + 'F' * 24, 'eyJa_b-cdef.a_bc-def.a-bc_def', self.secret):
+    def test_structured_rejects_sensitive_property_names(self):
+        for key in ('sk_' + 'live_' + 'F' * 24, 'eyJa_b-cdef.a_bc-def.a-bc_def', self.secret,
+                    'password=synthetic-fixture', 'postgres://u:synthetic-dsn@fixture.invalid/db',
+                    'curl -u fixture:synthetic-curl', 'key=Ab3dE6gH9jK2mN5pQ8sT1vW4'):
             with self.subTest(family=key[:3]):
                 payload = {'title': 'Fixture', 'content': 'Fixture', 'structured': {'nested': [{key: 1}]}}
                 self.assertEqual(sanitize_payload(payload), (payload, False))

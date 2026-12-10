@@ -302,9 +302,13 @@ Se excluyen cadenas hexadecimales, UUID, ULID canónicos en mayúsculas Crockfor
 
 ### Logs
 
-`redact_log` analiza hasta 4.096 caracteres y devuelve hasta 2.000, descartando el fragmento final si el límite corta un token. También oculta tokens reconocibles en nombres de propiedad JSON y en representaciones textuales de diccionarios. Dentro de texto JSON, incluidas las cadenas JSON anidadas, una clave con un token se sustituye por `[REDACTADO]` (servidor) o `[REDACTED]` (cliente). Las colisiones reciben sufijos `#2`, `#3` y sucesivos. El servidor detecta claves sensibles en los metadatos estructurados y rechaza la petición conservando la identidad de las claves. Los valores de texto de `fields` están sujetos a validación de nombres y contenido. Los controles numéricos y booleanos conservan su valor.
+`redact_log` analiza hasta 4.096 caracteres y devuelve hasta 2.000, descartando el fragmento final si el límite corta un token. También oculta secretos reconocibles en nombres de propiedad JSON y en representaciones textuales de diccionarios. Dentro de texto JSON, incluidas las cadenas JSON anidadas, los nombres pasan por las mismas reglas de redacción que los valores de texto. Una clave con un token se sustituye por `[REDACTADO]` (servidor) o `[REDACTED]` (cliente). Las colisiones reciben sufijos `#2`, `#3` y sucesivos. El servidor rechaza las peticiones con claves sensibles en los metadatos estructurados. En `fields`, los valores de texto están sujetos a validación de nombres y contenido. Los valores numéricos y booleanos se sustituyen por el marcador cuando el nombre identifica un secreto. Los booleanos con sufijo `_pass` se conservan.
 
-Al decodificar una clave o cadena JSON, un token pegado a un carácter procedente de `\uXXXX` puede quedar fuera de la regla si ese carácter forma parte de una palabra según el patrón.
+Al decodificar una clave o cadena JSON, un token pegado a un carácter procedente de `\uXXXX` puede quedar fuera de la regla si ese carácter forma parte de una palabra según el patrón. El mismo límite se aplica a `content` cuando se vuelve a serializar su JSON después de redactar otro miembro.
+
+### Intentos de inicio de sesión
+
+En `memory.login_attempts`, el prefijo `h1:` identifica un resumen SHA-256 sin pimienta. La retención es de 30 días y el acceso a la tabla requiere privilegios en la base de datos. Una contraseña introducida en el campo de usuario puede recuperarse por diccionario si alguien con esos privilegios obtiene el resumen.
 
 ## Aplicar y verificar cambios
 
