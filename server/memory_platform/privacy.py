@@ -22,19 +22,32 @@ _SCHEME_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 _SCHEME_CHARS = frozenset(_SCHEME_LETTERS + '0123456789+.-')
 _DSN_USERINFO = re.compile(r'''[^ \t\r\n\f\v/@"'<>]*''')
 _DSN_HOST = re.compile(r'''[^ \t\r\n\f\v"'<>]+''')
-_OPENAI=re.compile(r'(?<![A-Za-z0-9_-])sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])')
-_AWS=re.compile(r'(?<![A-Z0-9])AKIA[A-Z0-9]{16}(?![A-Z0-9])')
-_BEARER=re.compile(r'\bBearer[ \t]+(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|[A-Za-z0-9._~+/=-]{16,})',re.IGNORECASE | re.ASCII)
-_PROVIDER=re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[A-Za-z0-9_-]{30,})')
+_OPENAI=re.compile(r'sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])')
+_AWS=re.compile(r'AKIA[A-Z0-9]{16}(?![A-Z0-9])')
+_BEARER=re.compile(r'Bearer[ \t]+(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|[A-Za-z0-9._~+/=-]{16,})',re.IGNORECASE | re.ASCII)
+_PROVIDER=re.compile(r'(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[A-Za-z0-9_-]{30,})')
 _TOKEN_PREFIX = re.compile(
     r'(?:sk_live_[A-Za-z0-9]{24,}|sk_test_[A-Za-z0-9]{24,}|rk_live_[A-Za-z0-9]{24,}'
     r'|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|mp_[A-Za-z0-9_-]{43,})'
 )
+_CURL_COMMAND = re.compile(r'curl(?:\.exe)?', re.IGNORECASE | re.ASCII)
+_CURL_LONG = r'--(?:proxy-)?user'
+_CURL_SHORT = r'-[A-Za-z0-9#]*?[uU]'
 _CURL_MARKER = re.compile(
-    r'(?P<command>(?i:curl(?:\.exe)?))(?=[ \t\f\v\\])|(?:^|(?<=[ \t\r\n\f\v]))(?P<option>--user(?:[ \t]+|=)|-[sSvqfkiILgGNnROWZ#]*u[ \t]*)|\\\r?\n|[\r\n;&|]',
-    re.ASCII,
+    r'(?P<command>(?i:curl(?:\.exe)?))(?=[ \t\f\v\\\x60^])'
+    r'|(?:^|(?<=[ \t\r\n\f\v]))(?P<option>' + _CURL_LONG + r'(?:[ \t]+|=)|' + _CURL_SHORT + r'[ \t]*)'
+    r'''|(?:^|(?<=[ \t\r\n\f\v]))(?:-d[ \t]*|--data(?:-[a-z]+)?(?:[ \t]+|=))(?P<data>["'])'''
+    r'''|(?P<continued>[\\\x60^]\r?\n)|[\r\n;&|]''', re.ASCII,
 )
-_CURL_USER = re.compile(r'''(?P<quote>["']?)[^ \t\r\n\f\v:'"\\;&|<>]+:''')
+_CURL_USER = re.compile(r'''(?P<quote>["']?)[^ \t\r\n\f\v:'";&|<>]*:''')
+_CURL_ARGV = re.compile(r'''\[[ \t\r\n]*(?P<quote>["'])(?i:curl(?:\.exe)?)(?P=quote)(?=[ \t\r\n]*,)''', re.ASCII)
+_CURL_ARG = re.compile(r'''[ \t\r\n]*,[ \t\r\n]*(?P<quote>["'])(?P<arg>(?:\\[\s\S]|(?!(?P=quote))[^\\])*)(?P=quote)''')
+_CURL_ARG_OPTION = re.compile(r'(?:' + _CURL_LONG + r'(?==|\Z)=?|' + _CURL_SHORT + r')', re.ASCII)
+_CURL_ARG_USER = re.compile(r'[^:]*:')
+_CURL_QUOTED_ARG = {
+    '"': re.compile(r'(?:[^"\\]|\\[\s\S])*"'),
+    "'": re.compile(r"[^']*'"),
+}
 _CURL_VALUE = {
     '': re.compile(r'''(?:[^ \t\r\n\f\v"'\\;&|<>]|\\[^\r\n])*'''),
     '"': re.compile(r'(?:[^"\\\r\n]|\\[^\r\n])*'),
@@ -45,7 +58,7 @@ _BASIC_SCHEME = re.compile(r'Basic[ \t]+', re.IGNORECASE | re.ASCII)
 _BASIC_VALUE = re.compile(r'''[A-Za-z0-9+/]+={0,2}(?=$|[ \t\r\n\f\v,;&}\]"'])''')
 # A continuation has a full base64 quantum and an indentation or padding signal.
 _BASIC_CONTINUATION = re.compile(r'(?:\r\n|[\r\n])([ \t]*)([A-Za-z0-9+/]{8,}={0,2})(?=[ \t]*(?:[\r\n]|$))')
-_JWT_PREFIX = re.compile(r'\beyJ')
+_JWT_PREFIX = re.compile('eyJ')
 _JWT_RUN = re.compile(r'[A-Za-z0-9_-]*')
 _JWT_TAIL = re.compile(r'\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}')
 _SECRET_NAME=re.compile(r'(?:^|_)(?:password|passwd|pwd|passphrase|secret|token|credentials?|api_?key|access_?key(?:_id)?|secret_access_key|access_token|client_secret|private_key|connection_string|authorization|cookie|dsn)$|^pgpassword$',re.IGNORECASE | re.ASCII)
@@ -53,7 +66,7 @@ _NAME_INITIAL = frozenset(_SCHEME_LETTERS + '_')
 _NAME_CHARS = _NAME_INITIAL | frozenset('0123456789.-')
 _NAME_QUOTES = frozenset(('"', "'"))
 _HEX_CHARS = frozenset('0123456789abcdefABCDEF')
-_ASSIGNMENT_SEPARATOR = re.compile(r'''[A-Za-z0-9_.'"-][ \t\r\n\f\v]*([:=])[ \t\r\n\f\v]*''')
+_ASSIGNMENT_SEPARATOR = re.compile(r'''[A-Za-z0-9_.'"-][ \t\r\n\f\v]*(=>|[=:])[ \t\r\n\f\v]*''')
 _NAMED_SECRET_SUFFIX = re.compile(r'_(?:key|pass)\Z', re.IGNORECASE | re.ASCII)
 _NON_SECRET_KEYS = frozenset(name + '_key' for name in (
     'public', 'cache', 'partition', 'foreign', 'idempotency', 'primary',
@@ -61,7 +74,7 @@ _NON_SECRET_KEYS = frozenset(name + '_key' for name in (
 ))
 _ASCII_SPACE = ' \t\r\n\f\v'
 _PASS_SUFFIX = re.compile(r'_pass\Z', re.IGNORECASE | re.ASCII)
-_PASS_BOOLEAN = re.compile(r'(?:true|false)(?=[ \t\f\v]*(?:\Z|[\r\n,;&}\]]))', re.IGNORECASE | re.ASCII)
+_PASS_BOOLEAN = re.compile(r'(?:true|false)(?=\Z|[ \t\r\n\f\v])', re.IGNORECASE | re.ASCII)
 _SAFE_VALUE=re.compile(r'^(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$',re.IGNORECASE | re.ASCII)
 _ASSIGNMENT_PLACEHOLDER = re.compile(
     r'''(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[ \t\r\n\f\v,;&}\]"']|\\+["'](?=$|[ \t\r\n\f\v,;&}\]]))''',
@@ -75,22 +88,41 @@ ENTROPY_MIN_LENGTH = 24
 _ENTROPY_CONTEXT = r'key|auth|sig|signature|hmac|pat|credential'
 _ENTROPY_NAME = re.compile(_ENTROPY_CONTEXT, re.IGNORECASE | re.ASCII)
 _ENTROPY_ASSIGNMENT = re.compile(
-    r'''(?<![A-Za-z0-9_./\\-])(?P<namequote>\\["']|["'\x60]|)(?:'''
-    + _ENTROPY_CONTEXT + r''')(?P=namequote)[ \t\f\v]*(?:=>?[ \t\f\v]*|:[ \t\f\v]*(?P<fold>\r?\n[ \t]+)?)'''
-    r'''(?P<quote>\\["']|["'\x60]|)(?P<value>[^ \t\r\n\f\v"'\x60,;<>}\]&]+)''',
+    r'''(?P<namequote>\\["']|["'\x60]|)(?:'''
+    + _ENTROPY_CONTEXT + r''')(?P=namequote)[ \t\f\v]*(?:=>?[ \t\f\v]*|:[ \t\f\v]*(?P<fold>\r?\n[ \t]+)?)''',
     re.IGNORECASE | re.ASCII,
 )
+_ENTROPY_VALUE = re.compile(r'''(?P<quote>\\["']|["'\x60]|)(?P<value>[^ \t\r\n\f\v"'\x60,;<>}\]&]+)''')
 _ENTROPY_ALPHABET = re.compile(r'[A-Za-z0-9+/_=-]+')
-_ENTROPY_PATH = re.compile(r'^(?:/|\./|~/|(?:[a-z][a-z0-9_-]{2,}/){2})|//|/\.|(?:^|/)[^/]+\.[A-Za-z0-9]+(?:/|$)')
+_ENTROPY_PATH = re.compile(r'^(?:/|(?:[a-z][a-z0-9_-]{2,}/){2})|//')
 _ENTROPY_PROTECTED = re.compile(
-    r'[0-9a-f]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9A-HJKMNP-TV-Z]{26}', re.IGNORECASE | re.ASCII,
+    r'[0-9a-f]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', re.IGNORECASE | re.ASCII,
 )
 _ENTROPY_CLASSES = tuple(map(re.compile, ('[A-Z]', '[a-z]', '[0-9]')))
 
 
+_NAME_ESCAPES = re.compile(r'(?<!\\)\\+u([0-9a-fA-F]{4})')
+_CAMEL_CASE = re.compile(r'([a-z0-9])([A-Z])')
+_ULID = re.compile(r'[0-7][0-9A-HJKMNP-TV-Z]{25}')
+_WORD_SEGMENT = re.compile(r'[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|[^A-Za-z]|\Z)')
+_WORD_VOWEL = re.compile('[AEIOUaeiou]')
+_WORD_CONSONANTS = re.compile('[^AEIOUYaeiouy]{4}')
+_PERCENT_ESCAPE = re.compile(r'%([0-9A-Fa-f]{2})')
+_WORD = re.compile(r'[A-Za-z0-9_]')
+_UNICODE_WORD = re.compile(r'\w')
+_AWS_WORD = re.compile(r'[A-Z0-9]')
+_SK_WORD = re.compile(r'[A-Za-z0-9_-]')
+_YAML_INDENT = re.compile(r'[ ]*')
+_YAML_BLOCK = re.compile(r'[|>](?:([1-9])[+-]?|[+-]([1-9])?)?[ \t]*(?:#[^\r\n]*)?\r?\n')
+_LINE_END = re.compile(r'\r?\n')
+_LOG_TOKEN_CHARACTERS = _SCHEME_LETTERS + '0123456789._~+/%=-'
+_LOG_TOKEN_CHARACTER = re.compile(r'[A-Za-z0-9._~+/%=-]')
+
+
 def _normalize_name(key):
-    key = re.sub(r'(?<!\\)\\+u([0-9a-fA-F]{4})', lambda m: chr(int(m[1], 16)), key)
-    return re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', key).replace('.', '_').replace('-', '_')
+    if '\\' in key:
+        key = _NAME_ESCAPES.sub(lambda m: chr(int(m[1], 16)), key)
+    return _CAMEL_CASE.sub(r'\1_\2', key.strip()).replace('.', '_').replace('-', '_')
 
 
 def _secret_name(name):
@@ -123,6 +155,7 @@ def _backslash_start(text, end):
 
 
 def _assignment_names(text):
+    escaped_boundaries = any(c in text for c in ('\\', '%', '\x1b', '\x9b'))
     # A name cannot cross a separator. Walk back from each separator once,
     # counting a Unicode escape as one name character without decoding it.
     for separator in _ASSIGNMENT_SEPARATOR.finditer(text):
@@ -154,8 +187,18 @@ def _assignment_names(text):
                 if not start or text[start - 1] not in _NAME_CHARS:
                     break
                 start -= 1
-                if text[start] in _NAME_INITIAL and (not start or text[start - 1] not in _NAME_CHARS):
+                if text[start] not in _NAME_INITIAL:
+                    continue
+                if not start or text[start - 1] not in _NAME_CHARS:
                     name_start = start
+                elif (escaped_boundaries and text[start - 1] != '-'
+                      and _left_boundary(text, start, extra='.') and not (
+                    start >= 6 and text.startswith('\\u', start - 6)
+                    and all(character in _HEX_CHARS for character in text[start - 4:start])
+                    and chr(int(text[start - 4:start], 16)) in _NAME_CHARS
+                ) and _secret_name(_normalize_name(text[start:end]))):
+                    name_start = start
+                    break
 
         if name_start is None:
             continue
@@ -192,10 +235,6 @@ def _assignments(text):
             if len(public_names) < 128:
                 public_names.add(name)
             continue
-        if separator == '=' and normalized.lower() == 'credential' and text[begin:begin + 1] == '>':
-            begin += 1
-            while begin < len(text) and text[begin] in ' \t\f\v':
-                begin += 1
         pass_name = _PASS_SUFFIX.search(normalized)
         end = begin
         replacement = REDACTED
@@ -211,6 +250,14 @@ def _assignments(text):
                 position = _basic_end(text, credentials)
                 changed = True
                 continue
+        block = _yaml_secret_block(text, match_start, begin) if separator == ':' else None
+        if block:
+            body, end = block
+            if not _SAFE_VALUE.fullmatch(text[body:end]):
+                parts.extend([text[position:body], REDACTED])
+                position = end
+                changed = True
+            continue
         quote = _ASSIGNMENT_QUOTE.match(text, begin)
         if quote and not quote[1] and text.startswith(quote[2] * 3, begin):
             delimiter = quote[2] * 3
@@ -237,7 +284,7 @@ def _assignments(text):
             if _is_json_member(text, match_start, name_start, name_end, separator):
                 scalar = _JSON_SCALAR.match(text, begin)
             if scalar:
-                if scalar[0] == 'null':
+                if scalar[0] == 'null' or (pass_name and scalar[0] in ('true', 'false')):
                     continue
                 end = scalar.end()
                 replacement = '"' + REDACTED + '"'
@@ -250,7 +297,7 @@ def _assignments(text):
                     end = max(begin, _backslash_start(text, end))
         if end <= begin or _SAFE_VALUE.fullmatch(text[begin:end]):
             continue
-        if pass_name and text[begin:end].lower() in ('true', 'false'):
+        if quote and pass_name and text[begin:end].lower() in ('true', 'false'):
             continue
         parts.extend([text[position:begin],replacement]); position=end; changed=True
     return ''.join(parts)+text[position:],changed
@@ -266,17 +313,63 @@ def _basic_end(text, credentials):
     return end
 
 
-def _left_boundary(text, start, extra=''):
+def _left_boundary(text, start, extra='', word=None):
     if not start:
         return True
     previous = text[start - 1]
-    if not (previous.isalnum() or previous in '_-' + extra):
+    if previous not in extra and not (word.fullmatch(previous) if word else
+                                      previous.isalnum() or previous in '_-'):
         return True
-    return (
-        (start >= 2 and text[start - 2] == '\\' and previous in 'ntr"\\')
-        or text[max(0, start - 3):start] in ('%22', '%27')
-        or (start >= 2 and text[start - 2:start] == ':-')
-    )
+    if start >= 2 and text[start - 2] == '\\' and previous in 'abfnrtv"\\':
+        return True
+    if previous == '-' and text[start - 2:start] == ':-':
+        return True
+    if previous in _HEX_CHARS:
+        if start >= 3 and text[start - 3] == '%' and text[start - 2] in _HEX_CHARS:
+            return True
+        for width, escape in ((2, '\\x'), (4, '\\u')):
+            if (start >= width + 2 and text.startswith(escape, start - width - 2)
+                    and all(c in _HEX_CHARS for c in text[start - width:start])):
+                return True
+    if '@' <= previous <= '~':
+        # The final byte of a CSI follows parameters/intermediates, never letters.
+        at = start - 2
+        while at >= 0 and ' ' <= text[at] <= '?':
+            at -= 1
+        return text[at:at + 1] == '\x9b' or (at > 0 and text[at - 1:at + 1] == '\x1b[')
+    return False
+
+
+def _pattern_spans(text, pattern, word):
+    for match in pattern.finditer(text):
+        if _left_boundary(text, match.start(), word=word):
+            yield match.span()
+
+
+def _yaml_secret_block(text, name, start):
+    block = _YAML_BLOCK.match(text, start)
+    if not block:
+        return None
+    line = text.rfind('\n', 0, name) + 1
+    parent_indent = _YAML_INDENT.match(text, line).end() - line
+    explicit = block[1] or block[2]
+    required = parent_indent + int(explicit) if explicit else None
+    position = block.end()
+    body = end = None
+    while position < len(text):
+        content = _YAML_INDENT.match(text, position).end()
+        newline = _LINE_END.search(text, content)
+        line_end = newline.start() if newline else len(text)
+        if content < line_end:
+            indent = content - position
+            if indent <= parent_indent or (required is not None and indent < required):
+                break
+            if body is None:
+                body = content
+                required = indent if required is None else required
+            end = line_end
+        position = newline.end() if newline else len(text)
+    return (body, end) if body is not None else None
 
 
 def _prefix_spans(text):
@@ -285,6 +378,40 @@ def _prefix_spans(text):
         after = text[end] if end < len(text) else ''
         if _left_boundary(text, start) and not (after.isalnum() or after in ('_', '-')):
             yield start, end
+
+
+def _curl_arg_passwords(arguments):
+    consumes_next = False
+    for index, arg in arguments:
+        if consumes_next:
+            consumes_next = False
+            begin = 0
+        else:
+            option = _CURL_ARG_OPTION.match(arg)
+            if not option:
+                continue
+            begin = option.end()
+            if begin == len(arg):
+                consumes_next = not arg.endswith('=')
+                continue
+        user = _CURL_ARG_USER.match(arg, begin)
+        if user and user.end() < len(arg) and not _SAFE_VALUE.fullmatch(arg[user.end():]):
+            yield index, user.end(), len(arg)
+
+
+def _curl_argv_spans(text):
+    position = 0
+    while command := _CURL_ARGV.search(text, position):
+        position = command.end()
+
+        def arguments():
+            nonlocal position
+            while argument := _CURL_ARG.match(text, position):
+                position = argument.end()
+                yield argument.start('arg'), argument['arg']
+
+        for index, begin, end in _curl_arg_passwords(arguments()):
+            yield index + begin, index + end
 
 
 def _curl_password_spans(text):
@@ -300,7 +427,12 @@ def _curl_password_spans(text):
             continue
         option = marker['option']
         if not option:
-            if not marker[0].startswith('\\'):
+            if marker['data']:
+                if curl:
+                    quoted = _CURL_QUOTED_ARG[marker['data']].match(text, position)
+                    if quoted:
+                        position = quoted.end()
+            elif not marker['continued']:
                 curl = False
             continue
         if not curl and not option.startswith('--'):
@@ -315,17 +447,25 @@ def _curl_password_spans(text):
             begin += 1
         value = _CURL_VALUE[quote].match(text, begin)
         position = value.end()
-        if not curl and _NUMERIC_USER.fullmatch(user[0][len(user['quote']):] + value[0]):
-            continue
+        if not curl:
+            username = user[0][len(user['quote']):]
+            if username == ':' or '\\' in username or _NUMERIC_USER.fullmatch(username + value[0]):
+                continue
         if value[0] and not _SAFE_VALUE.fullmatch(value[0]):
             yield value.span()
 
 
 def _entropy_score(value):
+    if '%' in value:
+        value = _PERCENT_ESCAPE.sub(lambda match: chr(int(match[1], 16)), value)
     length = len(value)
     if (length < ENTROPY_MIN_LENGTH or not _ENTROPY_ALPHABET.fullmatch(value)
-            or _ENTROPY_PATH.search(value) or _ENTROPY_PROTECTED.fullmatch(value)
+            or _ENTROPY_PATH.search(value) or _ENTROPY_PROTECTED.fullmatch(value) or _ULID.fullmatch(value)
             or sum(bool(pattern.search(value)) for pattern in _ENTROPY_CLASSES) < 2):
+        return None
+    word_letters = sum(len(segment[0]) for segment in _WORD_SEGMENT.finditer(value)
+                       if len(segment[0]) >= 3 and _WORD_VOWEL.search(segment[0]) and not _WORD_CONSONANTS.search(segment[0]))
+    if 5 * word_letters >= 3 * length:
         return None
     repeated = sum(count * log2(count) for count in Counter(value).values())
     return (log2(length) - repeated / length) / log2(min(length, 64))
@@ -333,9 +473,18 @@ def _entropy_score(value):
 
 def _entropy_candidates(text):
     # Consume rejected candidates as well, so key=key=... is scanned once.
-    for match in _ENTROPY_ASSIGNMENT.finditer(text):
-        start, end = match.span('value')
-        quote = match['quote']
+    position = 0
+    while match := _ENTROPY_ASSIGNMENT.search(text, position):
+        if not _left_boundary(text, match.start(), extra='./\\', word=_SK_WORD):
+            position = match.start() + 1
+            continue
+        position = match.end()
+        value = _ENTROPY_VALUE.match(text, position)
+        if not value:
+            continue
+        position = value.end()
+        start, end = value.span('value')
+        quote = value['quote']
         if quote:
             if quote.startswith('\\'):
                 end -= 1
@@ -361,7 +510,7 @@ def _entropy_spans(text):
 
 
 def _entropy_member(key, value):
-    if isinstance(value, str) and _ENTROPY_NAME.fullmatch(key):
+    if isinstance(value, str) and _ENTROPY_NAME.fullmatch(key.strip()):
         score = _entropy_score(value)
         return score is not None and score >= ENTROPY_FRACTION
     return False
@@ -406,6 +555,9 @@ def _dsn_spans(text):
 def _jwt_spans(text):
     position = 0
     while prefix := _JWT_PREFIX.search(text, position):
+        if not _left_boundary(text, prefix.start(), word=_UNICODE_WORD):
+            position = prefix.end()
+            continue
         # A later prefix in the same run has the same tail and fewer characters.
         # Searching for the first prefix also preserves Python's Unicode boundary.
         position = _JWT_RUN.match(text, prefix.end()).end()
@@ -466,14 +618,23 @@ class _ScanBudget:
 
 def _json_clean(value, nesting, budget, budget_only):
     nodes=0; changed=False
-    def visit(item,depth=0):
+    def visit(item,depth=0,secret_after=None):
         nonlocal nodes,changed
         nodes+=1
         if nodes>10000 or depth>16:
             raise MemoryError('invalid_capture_text','Privacy input exceeds its supported bound',422)
         if isinstance(item,str):
+            if secret_after is not None:
+                _sanitize_text(item, nesting, budget, budget_only=True)
+                changed = True
+                return _sanitize_text(item[:secret_after] + REDACTED)[0]
             clean,redacted=_sanitize_text(item,nesting,budget,budget_only=budget_only); changed|=redacted; return clean
-        if isinstance(item,list): return [visit(child,depth+1) for child in item]
+        if isinstance(item,list):
+            if (not budget_only and item and isinstance(item[0], str)
+                    and _CURL_COMMAND.fullmatch(item[0]) and all(isinstance(arg, str) for arg in item)):
+                secrets = {index: begin for index, begin, _ in _curl_arg_passwords(enumerate(item[1:], 1))}
+                return [visit(child, depth + 1, secrets.get(index)) for index, child in enumerate(item)]
+            return [visit(child,depth+1) for child in item]
         if isinstance(item,dict):
             output={}
             for key,child in item.items():
@@ -510,14 +671,17 @@ def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False):
     updated = _redact_spans(text, _pem_spans(text))
     changed = changed or updated != text
     text = updated
+    updated = _redact_spans(text, _curl_argv_spans(text)) if '-' in text else text
+    changed = changed or updated != text
+    text = updated
     updated = _redact_spans(text, _curl_password_spans(text))
     changed = changed or updated != text
     text = updated
     updated = _redact_spans(text, _prefix_spans(text))
     changed = changed or updated != text
     text = updated
-    for pattern in (_OPENAI, _AWS, _BEARER, _PROVIDER):
-        updated = pattern.sub(REDACTED, text)
+    for pattern, word in ((_OPENAI, _SK_WORD), (_AWS, _AWS_WORD), (_BEARER, _WORD), (_PROVIDER, _WORD)):
+        updated = _redact_spans(text, _pattern_spans(text, pattern, word))
         changed = changed or updated != text
         text = updated
     updated = _redact_spans(text, _jwt_spans(text))
@@ -533,7 +697,8 @@ def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False):
     return updated, changed or assigned or updated != assigned_text
 
 
-def sanitize_payload(payload):
+def sanitize_payload(payload, *, scanned=None):
+    """Optionally retain clear strings for a subsequent has_sensitive traversal."""
     result=copy.deepcopy(payload)
     changed=False
     def sanitize(value):
@@ -541,6 +706,8 @@ def sanitize_payload(payload):
         if isinstance(value,str):
             updated,redacted=_sanitize_text(value)
             changed=changed or redacted
+            if scanned is not None and not redacted:
+                scanned.add(value)
             return updated
         return value
     text_fields = ('title', 'content', 'problem', 'correction')
@@ -559,6 +726,8 @@ def sanitize_payload(payload):
                 if isinstance(fact.get(key),str):
                     cleaned,redacted=_sanitize_text(fact[key])
                     drop=drop or redacted
+                    if scanned is not None and not redacted:
+                        scanned.add(fact[key])
                     fact[key]=cleaned
         if drop:
             changed=True
@@ -568,7 +737,7 @@ def sanitize_payload(payload):
         result['facts']=facts
     if result.get('source') is not None:
         try:
-            sensitive=has_sensitive(result['source'])
+            sensitive=has_sensitive(result['source'], scanned=scanned)
         except MemoryError as exc:
             if exc.code not in {'invalid_private_block','invalid_private_key_block'}:
                 raise
@@ -580,19 +749,26 @@ def sanitize_payload(payload):
     metadata = {key: value for key, value in result.items()
                 if key not in (*text_fields, *list_fields, 'facts', 'source')}
     if metadata:
-        has_sensitive(metadata)
+        has_sensitive(metadata, scanned=scanned)
     return result,changed
 
 
 def redact_log(text):
     """One string for a log line, with the capture rules applied. Never raises: text the rules cannot parse is hidden whole."""
     try:
-        return _sanitize_text(str(text)[:8192])[0][:2000]
+        original = str(text)
+        scanned = _sanitize_text(original[:4096])[0]
+        if _LOG_TOKEN_CHARACTER.match(original, 4096):
+            scanned = scanned.rstrip(_LOG_TOKEN_CHARACTERS)
+        if _LOG_TOKEN_CHARACTER.match(scanned, 2000):
+            return scanned[:2000].rstrip(_LOG_TOKEN_CHARACTERS)
+        return scanned[:2000]
     except (MemoryError,RecursionError):
         return REDACTED
 
 
-def has_sensitive(value):
+def has_sensitive(value, *, scanned=None):
+    """Always validate the tree and named members. Reuse completed text scans."""
     pending=[(value,0)]
     visited=0
     sensitive=False
@@ -602,7 +778,11 @@ def has_sensitive(value):
         if visited>10000 or depth>16:
             raise MemoryError('invalid_capture_text','Privacy input exceeds its supported bound',422)
         if isinstance(current,str):
-            sensitive |= _sanitize_text(current)[1]
+            if scanned is None or current not in scanned:
+                redacted = _sanitize_text(current)[1]
+                sensitive |= redacted
+                if scanned is not None and not redacted:
+                    scanned.add(current)
         elif isinstance(current,dict):
             for key,item in current.items():
                 name = str(key)

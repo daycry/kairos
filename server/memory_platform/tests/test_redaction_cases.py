@@ -13,6 +13,58 @@ CONTRACT = Path(__file__).resolve().parents[3] / 'docs/contracts/redaction-cases
 
 
 class RedactionCasesTests(unittest.TestCase):
+    def test_shared_token_boundaries(self):
+        boundary = json.loads(CONTRACT.read_text(encoding='utf-8'))['token_boundaries']
+        for prefix, parts in boundary['tokens']:
+            token = ''.join(parts)
+            for separator in boundary['separators']:
+                with self.subTest(prefix=prefix, family=parts[0][:6], separator=separator):
+                    value = 'line' + separator + prefix + token
+                    self.assertEqual(_sanitize_text(value), ('line' + separator + prefix + REDACTED, True))
+            value = 'insideWordX' + prefix + token
+            self.assertEqual(_sanitize_text(value), (value, False))
+            if parts[0] == 'AKIA':
+                self.assertEqual(_sanitize_text('x' + token), ('x' + REDACTED, True))
+
+    def test_log_assignment_in_message_and_dict_repr(self):
+        message = 'public\npassword=example-value'
+        for shown in ('%r' % message, repr({'note': message})):
+            self.assertEqual(redact_log(shown), shown.replace('example-value', REDACTED))
+
+    def test_log_drops_partial_token_after_scan_cap(self):
+        token = 'mp_' + 'F' * 43
+        for cap in (4096, 4096):
+            prefix = 'password=' + 'x' * (cap - 60) + '\\n' + 'y' * 30 + ' '
+            with patch.object(privacy, '_sanitize_text', wraps=_sanitize_text) as scan:
+                self.assertNotIn('mp_', redact_log(prefix + token + ' closed'))
+                self.assertLessEqual(len(scan.call_args.args[0]), 4096)
+
+    def test_log_drops_token_run_at_final_output_cap(self):
+        text = 'fixture ' + 'x' * 1980 + ' publicwordthatiscut'
+        self.assertEqual(redact_log(text), text[:1989])
+
+    def test_extract_only_rescans_changed_text(self):
+        from unittest.mock import Mock
+        from memory_platform.store_ingest import IngestMixin
+
+        receipt = {'payload': {'title': 'public title', 'content': 'password=example-value',
+                               'evidence': ['public evidence'], 'source': {'uri': 'memory://fixture'}}}
+        connection = Mock()
+        connection.execute.return_value.fetchone.return_value = None
+        with patch.object(privacy, '_sanitize_text', wraps=_sanitize_text) as scan:
+            IngestMixin()._materialize_extract(connection, {'project_id': 'p', 'item_id': 'i'}, receipt)
+        calls = [call.args[0] for call in scan.call_args_list if not call.kwargs.get('budget_only')]
+        for once in ('public title', 'public evidence', 'memory://fixture', 'password=example-value',
+                     'password=' + REDACTED):
+            self.assertEqual(calls.count(once), 1, once)
+
+    def test_rejects_unclosed_triple_and_escaped_assignments(self):
+        for value in ('password="""example-value', r'password=\"""', '<private\u00a0>hidden</private>'):
+            with self.subTest(value=value), self.assertRaises(privacy.MemoryError) as caught:
+                _sanitize_text(value)
+            self.assertEqual(caught.exception.code,
+                             'invalid_private_block' if value.startswith('<') else 'invalid_secret_assignment')
+
     def test_log_formats_with_escaped_newlines(self):
         token = 'mp_' + 'F' * 43
         message = 'first line\n' + token
@@ -32,8 +84,8 @@ class RedactionCasesTests(unittest.TestCase):
         text = prefix + token + ' ' + 'y' * 100000
         with patch.object(privacy, '_sanitize_text', wraps=_sanitize_text) as scan:
             result = redact_log(text)
-        self.assertEqual(result, (prefix + REDACTED + ' ' + 'y' * 100)[:2000])
-        self.assertLessEqual(len(scan.call_args.args[0]), 8192)
+        self.assertEqual(result, prefix + REDACTED + ' ')
+        self.assertLessEqual(len(scan.call_args.args[0]), 4096)
 
     def test_log_hides_text_when_privacy_rejects_it(self):
         self.assertEqual(redact_log('fixture <private>hidden'), REDACTED)
@@ -58,7 +110,7 @@ class RedactionCasesTests(unittest.TestCase):
 
     def test_entropy_protected_forms_are_excluded_before_scoring(self):
         for value in ('0123456789ABCDEFabcdef01', '6b2a1c87-5da9-4e15-ab18-e3d704987cc5',
-                      '01k742sg00p7v9nbqx4fwe9j2f'):
+                      '01K742SG00P7V9NBQX4FWE9J2F'):
             with self.subTest(value=value):
                 self.assertIsNone(privacy._entropy_score(value))
 
@@ -86,7 +138,7 @@ class RedactionCasesTests(unittest.TestCase):
 
     def test_shared_redaction_cases(self):
         contract = json.loads(CONTRACT.read_text(encoding='utf-8'))
-        self.assertEqual(set(contract), {'schema', 'cases'})
+        self.assertEqual(set(contract), {'schema', 'cases', 'token_boundaries'})
         self.assertEqual(contract['schema'], 'kairos/redaction-cases/v1')
         cases = contract['cases']
         self.assertIsInstance(cases, list)

@@ -1,5 +1,6 @@
 {
   "schema": "kairos/redaction-cases/v1",
+  "token_boundaries": {"separators": ["\\n", "\\t", "\\r", "\\f", "\\v", "%22", "%27", "%0A", "%20", "%5D", "\\u000a", "\\x0a", "\u001b[31m", "\u001b[38;5;202m", "\u001b[m"], "tokens": [["password=", ["example-value"]], ["token=", ["example-value"]], ["key=", ["Ab3dE6gH9jK2mN5pQ8sT1vW4"]], ["", ["sk\u002d", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"]], ["", ["ghp\u005f", "FFFFFFFFFFFFFFFFFFFF"]], ["", ["Bearer ", "FFFFFFFFFFFFFFFF"]], ["", ["eyJFFFFFFFF.GGGGGGGG.HHHHHHHH"]], ["", ["AKI\u0041", "FFFFFFFFFFFFFFFF"]], ["", ["mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"]]]},
   "cases": [
     {
       "id": "secret-key",
@@ -1114,13 +1115,352 @@
     {"id": "entropy-benign-filename-3", "input": "key=\"uNk0tRybNmWKRqg16vNKBkGeBqDZFiCK.jsonl\"", "must_remove": [], "must_keep": ["key=\"uNk0tRybNmWKRqg16vNKBkGeBqDZFiCK.jsonl\""], "expect": "key=\"uNk0tRybNmWKRqg16vNKBkGeBqDZFiCK.jsonl\""},
     {"id": "entropy-boundary-below", "input": "key=9AbggeXfcVWda9h9gZaacLZj", "must_remove": [], "must_keep": ["key=9AbggeXfcVWda9h9gZaacLZj"], "expect": "key=9AbggeXfcVWda9h9gZaacLZj"},
     {"id": "entropy-boundary-above", "input": "key=99fjVZeikZciadJbbgWWdXXX", "must_remove": ["99fjVZeikZciadJbbgWWdXXX"], "must_keep": [], "expect": "key=[REDACTED]"},
-    {"id": "entropy-key-ulid", "input": "key=01k742sg00p7v9nbqx4fwe9j2f", "must_remove": [], "must_keep": ["key=01k742sg00p7v9nbqx4fwe9j2f"], "expect": "key=01k742sg00p7v9nbqx4fwe9j2f"},
+    {"id": "entropy-key-ulid", "input": "key=01K742SG00P7V9NBQX4FWE9J2F", "must_remove": [], "must_keep": ["key=01K742SG00P7V9NBQX4FWE9J2F"], "expect": "key=01K742SG00P7V9NBQX4FWE9J2F"},
     {"id": "entropy-no-context-sha256-base64", "input": "sfaarv0j+OTITyz+45Hpu10qx9Aq0vtSEk96/D+pPD4=", "must_remove": [], "must_keep": ["sfaarv0j+OTITyz+45Hpu10qx9Aq0vtSEk96/D+pPD4="], "expect": "sfaarv0j+OTITyz+45Hpu10qx9Aq0vtSEk96/D+pPD4="},
     {"id": "scalar-number-after-comma", "input": "prefix {\"other\": 1, \"token\": 332} suffix", "must_remove": ["332"], "must_keep": ["\"other\": 1, \"token\": "], "expect": "prefix {\"other\": 1, \"token\": \"[REDACTED]\"} suffix"},
     {"id": "non-ascii-secret-suffix-json", "input": "{\"fixture_pa\u017f\u017f\":\"public\"}", "must_remove": [], "must_keep": ["{\"fixture_pa\u017f\u017f\":\"public\"}"], "expect": "{\"fixture_pa\u017f\u017f\":\"public\"}"},
     {"id": "non-ascii-known-secret-json", "input": "{\"fixture_\u017fecret\":\"public\"}", "must_remove": [], "must_keep": ["{\"fixture_\u017fecret\":\"public\"}"], "expect": "{\"fixture_\u017fecret\":\"public\"}"},
-    {"id": "pass-boolean-before-comma", "input": "first_pass: true, next", "must_remove": [], "must_keep": ["first_pass: true, next"], "expect": "first_pass: true, next"},
+    {"id": "pass-boolean-before-comma", "input": "first_pass: true, next", "must_remove": ["true, next"], "must_keep": ["first_pass: "], "expect": "first_pass: [REDACTED]"},
     {"id": "prefix-cut-before-base64like-line", "input": "mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\nWq2Xh6Ts8Zb3Jf5Ln1Pv", "must_remove": [], "must_keep": ["mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\nWq2Xh6Ts8Zb3Jf5Ln1Pv"], "expect": "mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\nWq2Xh6Ts8Zb3Jf5Ln1Pv"},
-    {"id": "curl-password-plain-placeholder", "input": "curl -u fixture:changeme https://host.invalid", "must_remove": [], "must_keep": ["curl -u fixture:changeme https://host.invalid"], "expect": "curl -u fixture:changeme https://host.invalid"}
+    {"id": "curl-password-plain-placeholder", "input": "curl -u fixture:changeme https://host.invalid", "must_remove": [], "must_keep": ["curl -u fixture:changeme https://host.invalid"], "expect": "curl -u fixture:changeme https://host.invalid"},
+    {
+      "id": "arrow-password",
+      "input": "'password' => 'example-value'",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "'password' => '[REDACTED]'"
+    },
+    {
+      "id": "arrow-equals-priority",
+      "input": "token=> \"example-value\"",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "token=> \"[REDACTED]\""
+    },
+    {
+      "id": "pass-boolean-semicolon",
+      "input": "db_pass=true;example-value",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "db_pass=[REDACTED]"
+    },
+    {
+      "id": "curl-combined-jlo",
+      "input": "curl -JLOu user:example-value --verbose",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "curl -JLOu user:[REDACTED] --verbose"
+    },
+    {
+      "id": "curl-combined-digit",
+      "input": "curl -4juuser:example-value https://example.invalid",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "curl -4juuser:[REDACTED] https://example.invalid"
+    },
+    {
+      "id": "curl-proxy-long",
+      "input": "curl --proxy-user=proxy:example-value",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "curl --proxy-user=proxy:[REDACTED]"
+    },
+    {
+      "id": "curl-proxy-short",
+      "input": "curl -U proxy:example-value",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "curl -U proxy:[REDACTED]"
+    },
+    {
+      "id": "curl-domain-user",
+      "input": "curl -u DOM\\user:example-value",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "curl -u DOM\\user:[REDACTED]"
+    },
+    {
+      "id": "curl-empty-user",
+      "input": "curl -u :example-value",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "curl -u :[REDACTED]"
+    },
+    {
+      "id": "curl-powershell-continuation",
+      "input": "curl.exe `\n -u user:example-value",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "curl.exe `\n -u user:[REDACTED]"
+    },
+    {
+      "id": "curl-cmd-continuation",
+      "input": "curl ^\r\n -u user:example-value",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "curl ^\r\n -u user:[REDACTED]"
+    },
+    {
+      "id": "curl-argv-json",
+      "input": "[\"curl\",\"-u\",\"user:example-value\",\"https://example.invalid\"]",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "[\"curl\",\"-u\",\"user:[REDACTED]\",\"https://example.invalid\"]"
+    },
+    {
+      "id": "curl-argv-python",
+      "input": "argv=['curl', '-u', 'user:example-value']",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "argv=['curl', '-u', 'user:[REDACTED]']"
+    },
+    {
+      "id": "curl-multiline-data",
+      "input": "curl -d 'a\nb' -u user:example-value",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "curl -d 'a\nb' -u user:[REDACTED]"
+    },
+    {
+      "id": "canonical-ulid-only",
+      "input": "key: 91k742sg00p7v9nbqx4fwe9j2f",
+      "must_remove": [
+        "91k742sg00p7v9nbqx4fwe9j2f"
+      ],
+      "must_keep": [],
+      "expect": "key: [REDACTED]"
+    },
+    {
+      "id": "json-key-trailing-space",
+      "input": "{\"password\\n\":\"example-value\"}",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "{\"password\\n\":\"[REDACTED]\"}"
+    },
+    {
+      "id": "json-key-both-sides",
+      "input": "{\"\\tpassword \":\"example-value\"}",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "{\"\\tpassword \":\"[REDACTED]\"}"
+    },
+    {
+      "id": "percent-encoded-signature",
+      "input": "sig=Ab3dE6gH9jK2mN5pQ8sT1vW4%2B%3D%3D&done=1",
+      "must_remove": [
+        "Ab3dE6gH9jK2mN5pQ8sT1vW4%2B%3D%3D"
+      ],
+      "must_keep": [],
+      "expect": "sig=[REDACTED]&done=1"
+    },
+    {
+      "id": "yaml-literal-secret",
+      "input": "password: |-\n  example-value\n  other-value\nnext: safe",
+      "must_remove": [
+        "example-value\n  other-value"
+      ],
+      "must_keep": [],
+      "expect": "password: |-\n  [REDACTED]\nnext: safe"
+    },
+    {
+      "id": "yaml-folded-secret",
+      "input": "  token: >+\r\n    example-value\r\n  next: safe",
+      "must_remove": [
+        "example-value"
+      ],
+      "must_keep": [],
+      "expect": "  token: >+\r\n    [REDACTED]\r\n  next: safe"
+    },
+    {
+      "id": "entropy-key-double-padding",
+      "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4==",
+      "must_remove": [
+        "Ab3dE6gH9jK2mN5pQ8sT1vW4=="
+      ],
+      "must_keep": [],
+      "expect": "key=[REDACTED]"
+    },
+    {
+      "id": "word-algorithm",
+      "input": "key: HmacSHA256WithRSAEncryption",
+      "must_remove": [],
+      "must_keep": [],
+      "expect": "key: HmacSHA256WithRSAEncryption"
+    },
+    {
+      "id": "word-database",
+      "input": "key: ProductionDatabaseReplica01",
+      "must_remove": [],
+      "must_keep": [],
+      "expect": "key: ProductionDatabaseReplica01"
+    },
+    {
+      "id": "word-aws-algorithm",
+      "input": "auth=AWS4-HMAC-SHA256-Credential",
+      "must_remove": [],
+      "must_keep": [],
+      "expect": "auth=AWS4-HMAC-SHA256-Credential"
+    },
+    {
+      "id": "word-branch",
+      "input": "key: feature/JIRA-1234-add-login",
+      "must_remove": [],
+      "must_keep": [],
+      "expect": "key: feature/JIRA-1234-add-login"
+    },
+    {
+      "id": "word-repo",
+      "input": "key: Daycry/knowledge-graphs-main",
+      "must_remove": [],
+      "must_keep": [],
+      "expect": "key: Daycry/knowledge-graphs-main"
+    },
+    {
+      "id": "canonical-ulid",
+      "input": "key: 01K742SG00P7V9NBQX4FWE9J2F",
+      "must_remove": [],
+      "must_keep": [],
+      "expect": "key: 01K742SG00P7V9NBQX4FWE9J2F"
+    },
+    {
+      "id": "boolean-standalone-unquoted",
+      "input": "db_pass=TRUE public description",
+      "must_remove": [],
+      "must_keep": [],
+      "expect": "db_pass=TRUE public description"
+    },
+    {
+      "id": "curl-ordinary-quoted-argument",
+      "input": "curl -d 'ignore -u user:public-value'",
+      "must_remove": [],
+      "must_keep": [],
+      "expect": "curl -d 'ignore -u user:public-value'"
+    },
+    {
+      "id": "curl-command-word",
+      "input": "scurl -u user:public-value",
+      "must_remove": [],
+      "must_keep": [],
+      "expect": "scurl -u user:public-value"
+    },
+    {
+      "id": "path-names-not-assignments",
+      "input": "hostname/key=Ab3dE6gH9jK2mN5pQ8sT1vW4",
+      "must_remove": [],
+      "must_keep": [],
+      "expect": "hostname/key=Ab3dE6gH9jK2mN5pQ8sT1vW4"
+    },
+    {"id": "curl-short-flag-ku", "input": "Curl.EXE -ku u:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "Curl.EXE -ku u:[REDACTED]"},
+    {"id": "curl-short-flag-Lu", "input": "Curl.EXE -Lu u:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "Curl.EXE -Lu u:[REDACTED]"},
+    {"id": "curl-short-flag-hashu", "input": "Curl.EXE -#u u:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "Curl.EXE -#u u:[REDACTED]"},
+    {"id": "curl-short-flag-vu", "input": "Curl.EXE -vu u:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "Curl.EXE -vu u:[REDACTED]"},
+    {"id": "curl-short-flag-fu", "input": "Curl.EXE -fu u:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "Curl.EXE -fu u:[REDACTED]"},
+    {"id": "curl-short-flag-xu", "input": "Curl.EXE -xu u:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "Curl.EXE -xu u:[REDACTED]"},
+    {"id": "curl-command-tab", "input": "curl\t-u u:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "curl\t-u u:[REDACTED]"},
+    {"id": "curl-command-formfeed", "input": "curl\f-u u:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "curl\f-u u:[REDACTED]"},
+    {"id": "curl-command-vertical-tab", "input": "curl\u000b-u u:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "curl\u000b-u u:[REDACTED]"},
+    {"id": "curl-command-backslash", "input": "curl\\\n-u u:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "curl\\\n-u u:[REDACTED]"},
+    {"id": "curl-command-backslash-crlf", "input": "curl\\\r\n-u u:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "curl\\\r\n-u u:[REDACTED]"},
+    {"id": "curl-reset-at-cr", "input": "curl -u u:first-value\r-u u:public-value", "must_remove": ["first-value"], "must_keep": [], "expect": "curl -u u:[REDACTED]\r-u u:public-value"},
+    {"id": "curl-reset-at-newline", "input": "curl -u u:first-value\n-u u:public-value", "must_remove": ["first-value"], "must_keep": [], "expect": "curl -u u:[REDACTED]\n-u u:public-value"},
+    {"id": "curl-reset-at-pipe", "input": "curl -u u:first-value | -u u:public-value", "must_remove": ["first-value"], "must_keep": [], "expect": "curl -u u:[REDACTED] | -u u:public-value"},
+    {"id": "curl-reset-at-amp", "input": "curl -u u:first-value & -u u:public-value", "must_remove": ["first-value"], "must_keep": [], "expect": "curl -u u:[REDACTED] & -u u:public-value"},
+    {"id": "curl-reset-at-semicolon", "input": "curl -u u:first-value; -u u:public-value", "must_remove": ["first-value"], "must_keep": [], "expect": "curl -u u:[REDACTED]; -u u:public-value"},
+    {"id": "curl-user-non-ascii-space", "input": "curl -u u\u00a0id:example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "curl -u u\u00a0id:[REDACTED]"},
+    {"id": "curl-long-numeric-looking-user", "input": "docker --user 12x:1234", "must_remove": ["1234"], "must_keep": [], "expect": "docker --user 12x:[REDACTED]"},
+    {"id": "curl-numeric-quoted-user", "input": "docker --user \"1000:1000\"", "must_remove": [], "must_keep": [], "expect": "docker --user \"1000:1000\""},
+    {"id": "curl-dotted-command", "input": "program.curl -u u:public-value", "must_remove": [], "must_keep": [], "expect": "program.curl -u u:public-value"},
+    {"id": "prefix-inside-hyphenated-word", "input": "a-mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", "must_remove": [], "must_keep": [], "expect": "a-mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"},
+    {"id": "prefix-default-expansion", "input": "${FIXTURE:-mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF}", "must_remove": ["mp_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"], "must_keep": [], "expect": "${FIXTURE:-[REDACTED]}"},
+    {"id": "literal-backslash-token-member", "input": "\\token=example-value", "must_remove": ["example-value"], "must_keep": [], "expect": "\\token=[REDACTED]"},
+    {"id": "pass-uppercase-member", "input": "{\"db_pass\":\"TRUE\"}", "must_remove": [], "must_keep": [], "expect": "{\"db_pass\":\"TRUE\"}"},
+    {"id": "pass-quoted-uppercase-text", "input": "first_pass='FALSE'", "must_remove": [], "must_keep": [], "expect": "first_pass='FALSE'"},
+    {"id": "pass-boolean-at-end", "input": "db_pass=false", "must_remove": [], "must_keep": [], "expect": "db_pass=false"},
+    {"id": "pass-boolean-at-whitespace", "input": "db_pass=FALSE\taudit", "must_remove": [], "must_keep": [], "expect": "db_pass=FALSE\taudit"},
+    {"id": "pass-boolean-at-newline", "input": "db_pass=true\naudit", "must_remove": [], "must_keep": [], "expect": "db_pass=true\naudit"},
+    {"id": "pass-any-name-is-not-boolean", "input": "password=false", "must_remove": ["false"], "must_keep": [], "expect": "password=[REDACTED]"},
+    {"id": "pass-suffix-must-end-name", "input": "db_pass_token=false", "must_remove": ["false"], "must_keep": [], "expect": "db_pass_token=[REDACTED]"},
+    {"id": "pass-bool-ascii", "input": "db_pass=fal\u017fe", "must_remove": ["fal\u017fe"], "must_keep": [], "expect": "db_pass=[REDACTED]"},
+    {"id": "placeholder-name-ascii", "input": "password=${\u017fAFE}", "must_remove": ["${\u017fAFE"], "must_keep": [], "expect": "password=[REDACTED]}"},
+    {"id": "bearer-alphabet-ascii", "input": "Bearer \u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130", "must_remove": [], "must_keep": [], "expect": "Bearer \u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130"},
+    {"id": "tag-opener-whitespace-ascii", "input": "<\u00a0private>text", "must_remove": [], "must_keep": [], "expect": "<\u00a0private>text"},
+    {"id": "embedded-json-member-whitespace-ascii", "input": "prefix {\u00a0\"token\": 332,\"x\":1}", "must_remove": ["332"], "must_keep": [], "expect": "prefix {\u00a0\"token\": [REDACTED]\"x\":1}"},
+    {"id": "unquoted-escaped-quote-ascii-space", "input": "password=x:\\\"\u00a0next", "must_remove": ["x:\\"], "must_keep": [], "expect": "password=[REDACTED]\"\u00a0next"},
+    {"id": "dsn-userinfo-ascii-space", "input": "x://user\u00a0id:example-value@service.invalid/app", "must_remove": ["x://user\u00a0id:example-value@service.invalid/app"], "must_keep": [], "expect": "[REDACTED]"},
+    {"id": "dsn-host-ascii-space", "input": "x://user:example-value@service\u00a0name.invalid/app", "must_remove": ["x://user:example-value@service\u00a0name.invalid/app"], "must_keep": [], "expect": "[REDACTED]"},
+    {"id": "entropy-ceiling-negative", "input": "key=Y34W/83t5EA4YYxhpA82UK54CfS3r160Q44YbzUUKGlUSlW11vx/6CAO4fr/f+hM", "must_remove": [], "must_keep": [], "expect": "key=Y34W/83t5EA4YYxhpA82UK54CfS3r160Q44YbzUUKGlUSlW11vx/6CAO4fr/f+hM"},
+    {"id": "entropy-ceiling-positive", "input": "key=KS/K18M5hAMKv9rU4WKrlfh9EbKj9z8h4Mb/91Yb8xb2fMjj5SUWn7jn+InhU9pICGnO8z35E/xQYv76AEMWjrMpGhx0I8d9Gb19zvQxYWO6h7vYKGbt9Qb7l+412zr5", "must_remove": ["KS/K18M5hAMKv9rU4WKrlfh9EbKj9z8h4Mb/91Yb8xb2fMjj5SUWn7jn+InhU9pICGnO8z35E/xQYv76AEMWjrMpGhx0I8d9Gb19zvQxYWO6h7vYKGbt9Qb7l+412zr5"], "must_keep": [], "expect": "key=[REDACTED]"},
+    {"id": "entropy-one-path-segment-not-excluded", "input": "key=abc/Ab3dE6gH9jK2mN5pQ8sT1vW4", "must_remove": ["abc/Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "key=[REDACTED]"},
+    {"id": "entropy-short-first-segment-not-excluded", "input": "key=ab/cde/Ab3dE6gH9jK2mN5pQ8sT1vW4", "must_remove": ["ab/cde/Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "key=[REDACTED]"},
+    {"id": "entropy-ulid-other-letters", "input": "key=0I2L4O6U8A9B7CDEFGHJKMNPQR", "must_remove": ["0I2L4O6U8A9B7CDEFGHJKMNPQR"], "must_keep": [], "expect": "key=[REDACTED]"},
+    {"id": "entropy-ulid-27-characters", "input": "key=01J2K4M6N8P9Q7RS3TVWXYZCDEF", "must_remove": ["01J2K4M6N8P9Q7RS3TVWXYZCDEF"], "must_keep": [], "expect": "key=[REDACTED]"},
+    {"id": "entropy-member-key", "input": "{\"key\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"token\":\"other-secret\"}", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "{\"key\":\"[REDACTED]\",\"token\":\"[REDACTED]\"}"},
+    {"id": "entropy-member-auth", "input": "{\"auth\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"token\":\"other-secret\"}", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "{\"auth\":\"[REDACTED]\",\"token\":\"[REDACTED]\"}"},
+    {"id": "entropy-member-sig", "input": "{\"sig\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"token\":\"other-secret\"}", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "{\"sig\":\"[REDACTED]\",\"token\":\"[REDACTED]\"}"},
+    {"id": "entropy-member-signature", "input": "{\"signature\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"token\":\"other-secret\"}", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "{\"signature\":\"[REDACTED]\",\"token\":\"[REDACTED]\"}"},
+    {"id": "entropy-member-hmac", "input": "{\"hmac\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"token\":\"other-secret\"}", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "{\"hmac\":\"[REDACTED]\",\"token\":\"[REDACTED]\"}"},
+    {"id": "entropy-member-pat", "input": "{\"pat\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"token\":\"other-secret\"}", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "{\"pat\":\"[REDACTED]\",\"token\":\"[REDACTED]\"}"},
+    {"id": "entropy-member-credential", "input": "{\"credential\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"token\":\"other-secret\"}", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "{\"credential\":\"[REDACTED]\",\"token\":\"[REDACTED]\"}"},
+    {"id": "entropy-member-ascii", "input": "{\"\u017fig\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\"}", "must_remove": [], "must_keep": [], "expect": "{\"\u017fig\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\"}"},
+    {"id": "entropy-member-name-anchor", "input": "{\"mySig\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"token\":\"other-secret\"}", "must_remove": ["other-secret"], "must_keep": [], "expect": "{\"mySig\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"token\":\"[REDACTED]\"}"},
+    {"id": "entropy-context-ascii", "input": "\u017fig=Ab3dE6gH9jK2mN5pQ8sT1vW4", "must_remove": [], "must_keep": [], "expect": "\u017fig=Ab3dE6gH9jK2mN5pQ8sT1vW4"},
+    {"id": "entropy-context-backslash", "input": "\\sig=Ab3dE6gH9jK2mN5pQ8sT1vW4", "must_remove": [], "must_keep": [], "expect": "\\sig=Ab3dE6gH9jK2mN5pQ8sT1vW4"},
+    {"id": "entropy-context-dot-slash", "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4/.", "must_remove": [], "must_keep": [], "expect": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4/."},
+    {"id": "entropy-context-arrow-only", "input": "hmac=> \"Ab3dE6gH9jK2mN5pQ8sT1vW4\"", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "hmac=> \"[REDACTED]\""},
+    {"id": "entropy-context-spaced-arrow", "input": "hmac  => \"Ab3dE6gH9jK2mN5pQ8sT1vW4\"", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "hmac  => \"[REDACTED]\""},
+    {"id": "entropy-fold-no-indent", "input": "key:\nAb3dE6gH9jK2mN5pQ8sT1vW4", "must_remove": [], "must_keep": [], "expect": "key:\nAb3dE6gH9jK2mN5pQ8sT1vW4"},
+    {"id": "entropy-fold-crlf-padded", "input": "sig:\r\n  Ab3dE6gH9jK2mN5pQ8sT1vW4==", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4=="], "must_keep": [], "expect": "sig:\r\n  [REDACTED]"},
+    {"id": "entropy-stops-at-brace", "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4}public", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "key=[REDACTED]}public"},
+    {"id": "entropy-stops-at-amp", "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4&public", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "key=[REDACTED]&public"},
+    {"id": "entropy-stops-at-lt", "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4<public", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "key=[REDACTED]<public"},
+    {"id": "entropy-stops-at-formfeed", "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4\fpublic", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "key=[REDACTED]\fpublic"},
+    {"id": "entropy-stops-at-vertical-tab", "input": "key=Ab3dE6gH9jK2mN5pQ8sT1vW4\u000bpublic", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "key=[REDACTED]\u000bpublic"},
+    {"id": "basic-stops-already-padded", "input": "Authorization: Basic QQ==\n  Wm9yNG9u\n", "must_remove": ["QQ=="], "must_keep": [], "expect": "Authorization: Basic [REDACTED]\n  Wm9yNG9u\n"},
+    {"id": "basic-stops-not-a-quantum", "input": "Authorization: Basic Wm9yNG9u\n  YnByM2QkZ\n", "must_remove": ["Wm9yNG9u"], "must_keep": [], "expect": "Authorization: Basic [REDACTED]\n  YnByM2QkZ\n"},
+    {"id": "basic-stops-under-minimum", "input": "Authorization: Basic Wm9yNG9u\n  YmFy\n", "must_remove": ["Wm9yNG9u"], "must_keep": [], "expect": "Authorization: Basic [REDACTED]\n  YmFy\n"},
+    {"id": "basic-stops-unindented", "input": "Authorization: Basic Wm9yNG9u\nYnByM2Qk\n", "must_remove": ["Wm9yNG9u"], "must_keep": [], "expect": "Authorization: Basic [REDACTED]\nYnByM2Qk\n"},
+    {"id": "basic-stops-not-only-base64", "input": "Authorization: Basic Wm9yNG9u\n  YnByM2Qk other\n", "must_remove": ["Wm9yNG9u"], "must_keep": [], "expect": "Authorization: Basic [REDACTED]\n  YnByM2Qk other\n"},
+    {"id": "basic-padded-unindented", "input": "Authorization: Basic Wm9yNG9u\nYnByM2QkZg==\n", "must_remove": ["Wm9yNG9u\nYnByM2QkZg=="], "must_keep": [], "expect": "Authorization: Basic [REDACTED]\n"},
+    {"id": "basic-multiple-crlf-lines", "input": "Authorization: Basic Wm9yNG9u\r\n  YnByM2Qk\r\n  QWJjMTIz\r\nend.", "must_remove": ["Wm9yNG9u\r\n  YnByM2Qk\r\n  QWJjMTIz"], "must_keep": [], "expect": "Authorization: Basic [REDACTED]\r\nend."},
+    {"id": "basic-keeps-embedded-whitespace-after-value", "input": "Authorization: Basic Wm9yNG9u\u00a0tail", "must_remove": ["Basic Wm9yNG9u\u00a0tail"], "must_keep": [], "expect": "Authorization: [REDACTED]"},
+    {"id": "entropy-credential-backticks", "input": "`credential`=>`Ab3dE6gH9jK2mN5pQ8sT1vW4`", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "`credential`=>`[REDACTED]`"},
+    {"id": "entropy-context-after-double-backslash", "input": "\\\\sig=Ab3dE6gH9jK2mN5pQ8sT1vW4", "must_remove": ["Ab3dE6gH9jK2mN5pQ8sT1vW4"], "must_keep": [], "expect": "\\\\sig=[REDACTED]"},
+    {"id": "entropy-context-underscore", "input": "_sig=Ab3dE6gH9jK2mN5pQ8sT1vW4", "must_remove": [], "must_keep": [], "expect": "_sig=Ab3dE6gH9jK2mN5pQ8sT1vW4"},
+    {"id": "entropy-member-name-prefix-is-insufficient", "input": "{\"sigSuffix\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"token\":\"other-secret\"}", "must_remove": ["other-secret"], "must_keep": [], "expect": "{\"sigSuffix\":\"Ab3dE6gH9jK2mN5pQ8sT1vW4\",\"token\":\"[REDACTED]\"}"},
+    {"id": "whole-quoted-placeholder-name-ascii", "input": "password=\"${\u017fAFE}\"", "must_remove": ["${\u017fAFE}"], "must_keep": [], "expect": "password=\"[REDACTED]\""},
+    {"id": "placeholder-requires-ascii-delimiter", "input": "password=${SAFE}\u00a0note", "must_remove": ["${SAFE"], "must_keep": [], "expect": "password=[REDACTED]}\u00a0note"},
+    {"id": "curl-argv-in-already-redacted-json", "input": "{\"argv\":[\"curl\",\"-u\",\"user:example-value\"],\"token\":\"other-secret\"}", "must_remove": ["example-value"], "must_keep": [], "expect": "{\"argv\":[\"curl\",\"-u\",\"user:[REDACTED]\"],\"token\":\"[REDACTED]\"}"}
   ]
 }

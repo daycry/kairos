@@ -182,11 +182,12 @@ class JobsMixin:
             if not row:
                 return False
             if row['destination']=='extract':
-                sanitized,_=sanitize_payload(dict(receipt.get('payload',{})))
+                scanned = set()
+                sanitized,_=sanitize_payload(dict(receipt.get('payload',{})), scanned=scanned)
                 sanitized['validation_status']='unverified'
                 sanitized.pop('validated_by',None)
                 sanitized.pop('supersedes',None)
-                if has_sensitive(sanitized):
+                if has_sensitive(sanitized, scanned=scanned):
                     raise MemoryError('sensitive_source_requires_review','Generated capture metadata requires privacy review',422)
                 receipt=dict(receipt,payload=sanitized)
                 derived_id=self._materialize_extract(c,row,receipt)

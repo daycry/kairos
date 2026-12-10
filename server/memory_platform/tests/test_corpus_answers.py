@@ -138,7 +138,7 @@ class CorpusAnswerDatabaseTests(unittest.TestCase):
         legacy = event(self.project, generate=False, payload={
             'title': 'Legacy fixturebudgetonly', 'content': nested_public_text('fixturebudgetonly ' * 70),
         })
-        with patch('memory_platform.store_ingest.sanitize_payload', side_effect=lambda payload: (payload, False)), \
+        with patch('memory_platform.store_ingest.sanitize_payload', side_effect=lambda payload, **_: (payload, False)), \
              patch('memory_platform.store_ingest.has_sensitive', return_value=False):
             self.store.ingest_event(self.actor, legacy)
         rebuilt = self.agent.rebuild_corpus(self.actor, self.project, 'review',

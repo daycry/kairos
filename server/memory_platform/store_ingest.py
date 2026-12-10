@@ -59,8 +59,9 @@ class IngestMixin:
                 raise MemoryError('invalid_validity','Fact validity interval is reversed',422)
 
     def _materialize_extract(self,c,row,receipt):
-        payload,_=sanitize_payload(dict(receipt.get('payload',{})))
-        if has_sensitive(payload):
+        scanned = set()
+        payload,_=sanitize_payload(dict(receipt.get('payload',{})), scanned=scanned)
+        if has_sensitive(payload, scanned=scanned):
             raise MemoryError('sensitive_source_requires_review','Generated capture metadata requires privacy review',422)
         if not isinstance(payload.get('title'),str) or not isinstance(payload.get('content'),str) or len(payload['title'])>500 or len(payload['content'])>100000:
             raise MemoryError('invalid_extraction','Extraction must contain a bounded title and content',422)
@@ -128,15 +129,16 @@ class IngestMixin:
         event['occurred_at'] = occurred.astimezone(timezone.utc).isoformat()
         self.require_permission(actor, event['project_id'], 'write')
         payload = event['payload'] = dict(event['payload'])
+        scanned = set()
         try:
-            payload,redacted=sanitize_payload(payload)
+            payload,redacted=sanitize_payload(payload, scanned=scanned)
         except MemoryError as exc:
             if payload.get('validation_status')=='validated' and exc.code in {'invalid_private_block','invalid_private_key_block'}:
                 raise MemoryError('sensitive_source_requires_review','Validated sources require privacy review before capture',422) from None
             raise
         if redacted and payload.get('validation_status')=='validated':
             raise MemoryError('sensitive_source_requires_review','Validated sources require privacy review before capture',422)
-        if has_sensitive(payload):
+        if has_sensitive(payload, scanned=scanned):
             raise MemoryError('sensitive_source_requires_review','Sensitive capture metadata requires privacy review',422)
         event['payload']=payload
         if has_sensitive({'session_id':event.get('session_id'),'agent_id':event.get('agent_id')}):
