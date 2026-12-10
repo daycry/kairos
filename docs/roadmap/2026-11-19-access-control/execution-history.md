@@ -3985,3 +3985,51 @@ Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10)
 - Fila 3: tope de admisión 64 más un tope de bytes; las descartadas se cuentan en `status` y `doctor`; la política se pide una vez por lote.
 - Filas 5 a 7: pruebas de semántica JWT en los dos lados. La prueba del hook pasa a ser determinista, con el plazo de 1 s comprobado aparte. El cierre y la inactividad esperan a las admisiones.
 - Filas 8 a 18: según cada fila. La fila 7 del intento 1 se corrige aquí, sin tocar el bloque archivado.
+
+## Archivado 2026-12-10 — Revisión de dos lentes — intento 3: fase 7 (fix2, T-42) — 6 Important: coste del texto con forma de JSON en el cliente, prueba de inactividad frágil y cuatro controles de admisión sin prueba (bytes sin cambios)
+
+SHA-256 del bloque: `7f7c2b4f928f16fc69a284c3bf75ff43e66a3e52b049614dab6517ce19aa00df`.
+
+## Revisión de dos lentes — intento 3: fase 7 (fix2, T-42) — 6 Important: coste del texto con forma de JSON en el cliente, prueba de inactividad frágil y cuatro controles de admisión sin prueba
+
+Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `c6256ae..a0937f7` (33 ficheros), con `08fa8b6..a0937f7` como contexto. Es el último intento del bucle.
+
+- Las 18 filas del intento 2 están corregidas. El bloque archivado tiene SHA `c10eed1f0a4c`.
+- Sin Critical. Las lentes A y C no encuentran ningún Important.
+- **Fuzz:**
+  - Lente B, 30.000 entradas: 0 diferencias entre `c6256ae` y `a0937f7`.
+  - Lente B, ruta real de captura: de 90.000 árboles, el cliente acepta 87.025 y el servidor no rechaza ninguno.
+  - Sonda del orquestador: 3.000 árboles y 0 rechazos del servidor.
+- **Mutantes de la lente B:** mueren 17 de 21 del servidor y 27 de 45 del cliente. Se confirman 18 de la lista de Codex.
+- **Material:** `scratchpad\lensB_t42a3\`, `c3\`, `lensD\a3\`.
+
+| # | Grado | Gap | Tarea | Corrección | Evidencia |
+|---|---|---|---|---|---|
+| 1 | Important | `validateSerializedCapture` vuelve a recorrer el árbol y, en cada cadena que empieza por `[`, `{` o `"` sin ser JSON, lanza y captura un `SyntaxError`. Con miles de líneas `[INFO] …`, la petición tarda de 0,3 a 2,3 s y el dispatcher se bloquea: los hooks concurrentes pierden el ACK de 1 s y el ping de 200 ms | T-37 | corregido (fix3, f8a12a0) | `privacy.mjs:168,178`; `capture.mjs:94`; `heavy1.mjs` (D) |
+| 2 | Important | La prueba «idle ticks do not close a dispatcher with pending admissions» exige que la captura llegue menos de 80 ms después de arrancar: con carga falla 9 de 11 veces y mata mutantes en falso | T-42 | corregido (fix3, 3eb98c2) | `lifecycle.test.mjs:271-276`; `lifecycle.mjs:64,69` (B) |
+| 3 | Important | `characterCount` (caracteres Unicode, como `len` en Python) no tiene prueba. El mutante `value.length` pasa todas las pruebas, y con él el cliente acepta 13 de 90 casos con emoji que el servidor rechaza | T-35, T-37 | corregido (fix3, a2329aa) | `privacy.mjs:150-159`; `tools/u16b.mjs` (B) |
+| 4 | Important | La liberación del tope de 8 MiB no tiene prueba. Sin `admissionBytes -= bytes`, tras unos 8 MiB todas las capturas reciben `ipc_busy` hasta reiniciar el dispatcher | T-42 | corregido (fix3, 3eb98c2) | `dispatcher.mjs:123`; `own_bytes_not_released`; `tools/leak.mjs` (B) |
+| 5 | Important | No hay prueba de que cada lote vuelva a pedir la política. El mutante que guarda la del primer lote para siempre escribe en disco tras retirarse el consentimiento | T-42 | corregido (fix3, 3eb98c2) | `dispatcher.mjs:107`; `tools/consent.mjs` (B) |
+| 6 | Important | Los rechazos 503 del transporte no tienen prueba. Sobreviven `own_busy503_not_counted` y `MAX_ACTIVE_IPC = 8`: en las 12 peticiones paralelas los manejadores no llegan a coincidir | T-42 | corregido (fix3, 3eb98c2) | `lifecycle.mjs:17,73-75` (B) |
+| 7 | Minor | Sin prueba de frontera de `nesting > 8` en el cliente. Con `> 9`, el cliente acepta un caso de 6 niveles que el servidor rechaza. Volver a `capture_tree_too_large` también sobrevive | T-35 | corregido (fix3, a2329aa) | `privacy.mjs:190` (B) |
+| 8 | Minor | Escanear antes de autorizar. La prueba de `publish_document` solo hace fallar el primer `_require`. Además, `publish_document` escanea dentro de la transacción y ocupa una conexión del pool, y `agent_store` (`work_write`, `build_corpus`, `query_corpus`) escanea antes de `_require` (esto ya estaba en `08fa8b6`). CWE-696 | T-37 | corregido (fix3, a2329aa) | `store_documents.py:78-99`; `agent_store.py:164-169,258-262,329-332` (B, C, D) |
+| 9 | Minor | Una admisión ignorada también borra `admissionError`, y ninguna prueba lo detecta. `doctor` copia `capture_discard_error_code` sin la expresión regular que sí aplica a `admission_error_code` | T-42 | corregido (fix3, 3eb98c2) | `dispatcher.mjs:118`; `mcp.mjs:149-155` (A, B, C) |
+| 10 | Minor | Uno de los cuatro mensajes de `CAPTURE_TEXT_REFUSALS` no tiene prueba: la captura se reintentaría en vez de retirarse. Hipótesis: el tope `MAX_TEXT` de la rama `budget_only` tampoco tiene prueba | T-37, T-42 | corregido (fix3, a2329aa) | `mcp.mjs:33-38`; `privacy.py:252-253` (B) |
+| 11 | Minor | Consentimiento por lote. Si se retira a mitad de lote, el resto de las entradas del lote se escribe en disco con el modo antiguo. `tick` no las envía, pero el contenido se queda en disco y se reintenta cada 60 s. No está documentado. CWE-367 | T-42 | corregido (fix3, 3eb98c2) | `dispatcher.mjs:104-117`; `batch_consent.mjs` (C, D) |
+| 12 | Minor | Hipótesis: la lista de alias locales de `local_admin_share` es cerrada. No detecta `127.0.0.2`, `127.1`, `0x7f000001`, `localhost.`, `0--1.ipv6-literal.net`, `0:0:0:0:0:0:0:1` ni el FQDN, y `[::1]` no es un host UNC válido | T-38 | corregido (fix3, ae60c6c) | `deploy-memory.py:645-651,682-690`; `share_guard.py` (C) |
+| 13 | Minor | Ya estaba en `08fa8b6`. `redact_log` conserva un secreto que sea nombre de propiedad JSON cuando un valor hermano provoca la redacción, y `has_sensitive` no busca patrones en las claves de `structured`. CWE-532 | T-37 | fase 9 (T-50) | `privacy.py:236-240,263,339`; `observability.py:47,65`; `keyleak.py` (C) |
+| 14 | Minor | «Valores medidos» está desactualizado. `has_sensitive` ya no se detiene en el primer positivo: `dsn_repeated` a 4 niveles pasa de 1,47 a 3,01 s, y la peor familia por petición queda en 3,3–5,2 s (margen de 1,9 a 3×). Del cliente no se anota el peor caso de la captura completa: entre 232 y 316 ms, margen de 1,3 a 1,7× | T-37 | corregido (fix3, 23a9afc) | `improvement-plan.md:225`; `req3.py` (A, D) |
+| 15 | Minor | Hipótesis: la salida de 25 ms del oráculo de escalado admitiría una regresión cuadrática de hasta 25 ms a 64 KB. A 256 KB, con hasta cinco pasadas por petición, eso se come los 400 ms | T-37 | corregido (fix3, a2329aa) | `capture.test.mjs:185` (D) |
+| 16 | Minor | Hipótesis: el desfase de reloj de la medición se estima una sola vez, con un error de ±RTT/2, y el filtro solo tolera 1 ms: las primeras peticiones de cada escenario pueden quedar fuera | T-35 | corregido (fix3, 92d6dce) | `measure-request-profile.py:81,207` (D) |
+| 17 | Minor | La fila 17 del intento 2 está a medias. El README no dice que el arranque en frío supera los 3 s ni qué pasa entonces, y aligerarlo en la fase 11 no tiene ancla en ninguna tarea | T-35, T-42 | corregido (fix3, 6fe17ab) | `client/README.md:138` (A) |
+| 18 | Minor | Faltan las horas del fix2 en T-42, la fase 7 y el TOTAL. La nota del fix2 no cita `1816c22`, `1ae9080` ni `a0937f7` | T-42 | corregido (fix3, 6fe17ab) | `tasks.md` T-42 y Resumen (A) |
+| 19 | Minor | CA-26: el fix2 cambia comportamiento visible y ningún campo `Changelog` lo recoge (rechazo local por presupuesto, 422 retirado, campos de `status`/`doctor`, topes 64/8 MiB, 403 antes que 422, corpus que excluye elementos legados) | T-42 | corregido (fix3, 6fe17ab) | `tasks.md` T-35, T-37, T-42 (A) |
+| 20 | Minor | La columna «Corrección» del intento 2 (archivado) atribuye mal algunos commits. La fila 2 debía citar `ed603c6`/`07846f2` y la 14, `ed603c6`. `d549dac` y `6506afd` no figuran en ninguna fila | T-42 | corregido (fix3, 6fe17ab) | `git show --stat` (A) |
+| 21 | Minor | La «Ampliación (T-42)» de T-54 es prosa suelta, sin casilla, así que T-54 podría cerrarse sin el límite de CPU y bytes ni la nueva medición | T-54 | corregido (fix3, 6fe17ab) | `tasks.md` T-54 (A) |
+| 22 | Minor | Sin documentar: un SIGTERM durante una ráfaga descarta unas 20 capturas (contadas) por el plazo de 5 s del cierre. Tampoco se declaró el cambio del listener IPC (de 8 a 64 activas y `maxConnections` de 16 a 128, unos 22 MB en tránsito) | T-42 | corregido (fix3, 6fe17ab) | `lifecycle.mjs`; `7491ca6` (A, D) |
+
+Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10):
+- La fila 1 la corrigió el orquestador (`f8a12a0`). La prueba del presupuesto pasa a medir tiempo de CPU (`b61f92d`). Resultado: 30–180 ms, y 0 diferencias en 230.000 entradas de fuzz frente a `a0937f7`.
+- Las filas 2 a 12 y 14 a 22 van a un fix3 de Codex, fuera del bucle porque este era el último intento. Lo verifica el orquestador con los mutantes de la lente B, la suite y el fuzz, sin intento 4.
+- Fila 11: lo que `tick` descarte por `capture_not_authorized` o `capture_policy_downgraded` se retira y se borra su cuerpo; el lote vuelve a pedir la política si dura más de 5 s.
+- Fila 13: va a la fase 9 (redacción en todas las rutas), con su ancla.

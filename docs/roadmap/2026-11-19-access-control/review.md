@@ -198,3 +198,67 @@ En el docstring de `ResolverBoundaryTests` y en la nota DC-1 de `design.md`:
 - Decisión delegada del usuario (`/goal`, 2026-12-07). `prune_tables` conserva un único evento `retention_prune` por ejecución con los recuentos por tabla. Un evento por fila borrada multiplicaría la auditoría que la retención intenta acotar.
 - Decisión delegada del usuario (`/goal`, 2026-12-07). Comprobar la cadena Caddy → `portal-edge` → nginx → API en el VPS durante el primer despliegue tras el merge. La comprobación está en [server-install.md, línea 77](../../server-install.md#L77).
 - Decisión delegada del usuario (`/goal`, 2026-12-07). `curl --max-time` incorporado en T-33 a todos los `curl` de `nginx_portal_probe.py`.
+
+## Fase 7 — Mediciones del hito B y superficie de secretos (T-35 a T-42)
+
+- **Fecha**: 2026-12-10.
+- **Lentes**: A, B, C y D en Opus 5.5 en los tres intentos. Mutantes y sondas solo en el anfitrión, sin Docker; la suite, en imágenes locales de prueba (`kairos-test:i4p7-fix1b`, `i4p7-fix2`, `i4p7-fix3`) con PostgreSQL efímero.
+- **Rango**: `08fa8b6..HEAD` al cerrar T-42: T-35 a T-41 y los fix1, fix1b, fix2 y fix3 de T-42.
+- **Veredicto**: cerrada.
+  - El intento 3 dejó 6 Important y 16 Minor.
+  - El orquestador corrigió el Important de coste del cliente (`f8a12a0`, `b61f92d`).
+  - El fix3 de Codex corrigió el resto, salvo la fila 13, que va a T-50.
+  - El fix3 se verificó con una comprobación dirigida y la suite completa, sin intento 4, por decisión delegada del usuario (`/goal`, 2026-12-10).
+- **Evidencia**:
+  - **Suites**:
+    - servidor: 1945 pruebas, 0 fallos, errores y omitidas (`kairos-test:i4p7-fix3`), y mínimo 1945 en los cuatro sitios;
+    - cliente: 153/153 dos veces seguidas;
+    - `scripts/tests`: 252 OK, 1 omitida;
+    - `scope-check.py --base main`: exit 0;
+    - `kairos-mcp.json` y `schema.sql` sin cambios.
+  - **Redacción**: 0 diferencias frente a `08fa8b6`, con 40.000 entradas en el servidor y 30.000 por implementación (lente B).
+  - **Coherencia cliente → servidor**:
+    - en la ruta real de captura, el servidor no rechazó ninguno de los 87.025 árboles que aceptó el cliente (lente B);
+    - sonda del orquestador: 0 de 1.573.
+  - **Comprobación dirigida del fix3**: 10 de 10 mutantes de la lente B en rojo contra el código final. Son `characterCount` en UTF-16, los 8 MiB sin liberar, la política guardada para siempre, el 503 sin contar, `MAX_ACTIVE_IPC = 8`, la anidación 9, la limpieza del error en las admisiones ignoradas, el mensaje MCP retirado, ×5 y sin comprobación en tránsito. Codex anota otros 17.
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `08fa8b6..0a4c6ec` | 10 + 1 Critical | Regla JWT cuadrática (unos 64 s a 256 KB, antes de autorizar); pruebas de coste sin familias de estrés; carpetas sincronizadas y rutas `\\?\`/UNC sin rechazar; CA-33 por pertenencia y no por propiedad; margen de la ráfaga mal calculado; admisión de 4,5 s fuera del presupuesto de los hooks | Fix1 y fix1b, decisión delegada (`/goal`) |
+| 2 | `1ab7400..c612af0` | 7 | Presupuesto 4× distinto en cliente, ingesta y lectura (capturas perdidas y corpus en 422); tope de 8 admisiones que perdía capturas; JWT, frontera del presupuesto y carreras de admisión sin prueba; prueba de 1 s frágil | Fix2, decisión delegada: presupuesto por cadena con invariantes compartidos |
+| 3 | `c6256ae..a0937f7` | 6 | Texto con forma de JSON: de 0,3 a 2,3 s en el cliente; prueba de inactividad frágil; recuento de caracteres Unicode, liberación de 8 MiB, política por lote y 503 sin prueba | Fix3 fuera del bucle y comprobación dirigida, decisión delegada |
+
+### Decisiones delegadas del usuario (`/goal`, 2026-12-09 y 2026-12-10)
+
+- **Tasa**: 160/min con ráfaga 60; aguanta «≤ 3 publicaciones seguidas al ritmo medido», con un margen de 2,04× en la peor muestra. La cuota es de 9.000 al día.
+- **Flujos**: 4 por credencial y 50 en total. El cliente no abre flujos de actividad.
+- **Redacción**:
+  - escáneres lineales, con la misma semántica que `08fa8b6`;
+  - presupuesto de re-escaneo de JSON incrustado de 4× por cadena, igual en cliente, ingesta, `has_sensitive` y lectura;
+  - por encima del presupuesto, 422 `invalid_capture_text` permanente;
+  - la lectura excluye en vez de fallar.
+- **Autorizar antes de escanear**: en ingesta, publicación y `agent_store`, y fuera de la transacción.
+- **Admisión de hooks**:
+  - en memoria y con plazo ≤ 1 s;
+  - tope de 64 entradas y 8 MiB, con los descartes contados en `status` y `doctor`;
+  - política pedida por lote y renovada a los 5 s;
+  - consentimiento retirado: la cola se borra;
+  - el cierre espera 5 s.
+- **Directorio de secretos**: carpetas sincronizadas detectadas por componentes y el repositorio comparado por identidad de fichero. Los alias locales de recursos administrativos se rechazan.
+- **CA-33**: comprobado por propiedad; solo `ollama` sale a `egress`.
+- **CA-27**: cota por petición de 10 s en el servidor y 400 ms de CPU en el cliente, como guarda de regresión. El límite de CPU/bytes queda para T-54.
+
+### Límites declarados
+
+- **Salida a la red**: `memory-api` sale por `webui` y `memory-web` por `portal-edge`. Es una desviación de «solo el proxy tiene salida» que corresponde a la Iniciativa 5.
+- **Lote ya admitido**: si se retira el consentimiento, un lote admitido con la política anterior puede escribirse en disco durante 5 s como mucho; el siguiente `tick` lo borra.
+- **Apagado durante una ráfaga**: un SIGTERM descarta, contadas, las admisiones que no terminan en 5 s.
+- **`SessionEnd` de Codex**: el arranque en frío da 1,9 s de mediana y 4,2 s en el peor caso, y el tope es de 3 s. Si se pasa, esa captura se pierde.
+- **Margen del servidor**: la peor familia por petición deja un margen de 3,2 a 4,1× sobre 10 s en este equipo. El margen del cliente es de 1,3 a 1,7× (CPU).
+
+### Diferido a otras tareas
+
+- **T-44, fase 8**: umbral de entropía (la longitud mínima 24 no tiene efecto con 4,7 bits).
+- **T-50, fase 9**: secretos como nombre de propiedad JSON en `redact_log`, y claves de `structured` en `has_sensitive`.
+- **T-54**: límite de CPU/bytes por petición y repetir el perfil de T-35 antes de T-55.
+- **T-62, fase 11**: `SessionEnd` de Codex en menos de 3 s en frío.
