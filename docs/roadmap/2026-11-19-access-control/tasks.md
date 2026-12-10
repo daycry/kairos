@@ -3113,6 +3113,88 @@ Intento 2 (archivado): la fila 2 debía citar `ed603c6`/`07846f2`, la 14 `ed603c
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
 
+## Revisión de dos lentes — intento 2: fase 8 (fix1 y fix1b, T-48) — 4 Important: escapes antes de nombres y familias antiguas, `=>` con comillas, controles nuevos sin prueba y cota con nombres distintos
+
+Revisión con las lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `15f70c0..95ada40` (15 ficheros), con `614db9b..95ada40` como contexto. Todo sigue en local, porque el push depende de una decisión del usuario.
+
+**Estado de lo corregido**
+- Las filas del intento 1 están corregidas en lo que se decidió. El bloque archivado lleva el SHA `ec78f28d4140`.
+- No hay ningún Critical.
+- Las lentes A y C no encuentran Important.
+
+**Comprobaciones de las lentes**
+- **Fuzz diferencial entre servidor y cliente:**
+  - lente B: 0 divergencias en 90.000 entradas, con el generador nuevo `gen9`;
+  - lente C: 0 en 36.000.
+- **Entropía:** la lente A reproduce el 98,82 % y el 95,83 %, sin ninguna redacción en el corpus.
+- **Mutantes:**
+  - lente B: mueren 124 de 210 en Python y 110 de 181 en JS;
+  - de la muestra de Codex, mueren los 18;
+  - quedan 3 mutantes del intento 1, los tres equivalentes.
+- **Lente D:** todas las reglas nuevas son lineales (65 familias, hasta 1 MB), y el cliente tiene un margen de al menos 2,1×.
+
+**Material:** `scratchpad\lensA48\`, `lensB_t48a2\`, `lensC_t48a2\` y `lensD\t48a2\`.
+
+| # | Grado | Gap | Tarea | Corrección | Evidencia |
+|---|---|---|---|---|---|
+| 1 | Important | Un escape (`\n`, `\t`, `\r`, `%22`, `%0A`, `%20`, `\u000a`, ANSI) delante de un nombre de secreto (`password=`, `token=`, contexto de entropía) o de una familia antigua (`sk-`, `ghp_`, `Bearer`, JWT, AWS) deja ver el secreto en los dos lados y en `redact_log('%r')`. El escaneo de nombres toma la letra del escape como parte del nombre (`npassword`). `_left_boundary` solo se aplicó a los 7 prefijos de T-44 y a `curl`. Ya existía antes de la fase. CWE-532/312 | T-44, T-45 | — | `privacy.py:25-28,77-78,128-158,269-280`; `privacy.mjs:40-64,177-184,249,406-411`; `p2.json`, `n1.py` (B, C) |
+| 2 | Important | Con `=>` y valor entre comillas (`'password' => 'x'`), el valor sale entero: solo se redacta `> `. Ya pasaba en `614db9b`. CWE-312/532 | T-44, T-46 | — | `privacy.py:195-198`; `privacy.mjs:105-108`; `p3.json` (B) |
+| 3 | Important | Controles nuevos del fix1 y del fix1b sin una prueba que falle sin ellos: formas y reinicios de `curl`; cada `\s`/`re.ASCII` sustituido (`ws-*`, `ascii-*`); lectura anticipada, mayúsculas y anclaje de `*_pass`; tope `min(n,64)`, `=>`, YAML, clases del valor, ULID y nombres del contexto en entropía; Basic multilínea; comillas triples sin cerrar o tras barra invertida | T-44, T-45, T-46 | — | `res_py_*.json`, `res_js_0.json` (B) |
+| 4 | Important | Con más de 128 nombres distintos (`n0=n1=…`, `n0=&n1=&…`) se salta la caché y la petición del servidor tarda entre 8,3 y 9,7 s con carga; proyectado, de 10,4 a 15,9 s, por encima de 10. La prueba y «Valores medidos» solo miden `abc=`, `key=` y `dsn_pairs`. `has_sensitive` repite el 49–53 % del trabajo en cadenas que no cambiaron | T-46 (CA-27) | — | `privacy.py:91,182-193`; `test_privacy_cost.py:128-132`; `store_ingest.py:132-139`; `inter.py`, `req2.py`, `split.py` (D) |
+| 5 | Minor | `redact_log` deja medio token, 16–31 caracteres de una `mp_`, cuando la redacción previa acorta el texto y la clave cruza el corte de 8.192. Además, analizar 8.192 caracteres cuesta de 4 a 5 veces más que 2.000. CWE-532 | T-44, T-48 | — | `privacy.py:590`; `n5.py`; `rl2.py` (A, B, C, D) |
+| 6 | Minor | Falsos positivos de entropía, con pérdida de datos: slugs y rutas con mayúscula (`Daycry/knowledge-graphs-main`, `feature/JIRA-1234-add-login`) y valores de palabras (`HmacSHA256WithRSAEncryption`, `ProductionDatabaseReplica01`), con 422 en `source`. Las alternativas de ruta con `.` o `~` son código muerto | T-46 | — | `privacy.py:83-84,325-328`; `n7.py` (B, C) |
+| 7 | Minor | `*_pass` con valor booleano: `db_pass=true;<resto>` deja ver el resto. CWE-532 | T-44 | — | `privacy.py:64,234-235`; `privacy.mjs:91,153-154`; `n9.py` (C) |
+| 8 | Minor | `curl` sigue sin redactar: opciones combinadas con letras fuera de la clase (`-JLOu`, `-ju`, `-4u`…), `-U`/`--proxy-user`, `-u DOM\user:pw`, `-u :tok`, continuaciones con `` ` `` (PowerShell) y `^` (cmd), `argv` como lista, y un salto real dentro de `-d` | T-44, T-45 | — | `privacy.py:33-35`; `privacy.mjs:197`; `p1.json`, `n2.py` (B, C) |
+| 9 | Minor | La exclusión ULID no distingue mayúsculas: el 3 % de los secretos de 26 caracteres en base62 queda sin puntuar | T-46 | — | `privacy.py:85-87`; `privacy.mjs:236` (B, C) |
+| 10 | Minor | Hay divergencias entre servidor y cliente que el fuzz no cubre: AWS tras `\n` o `x` (`\b` frente a lookbehind), y la clave JSON `password\n` solo se redacta en el servidor | T-45 | — | `privacy.py:26,51`; `privacy.mjs:4,408` (B, C) |
+| 11 | Minor | Una firma SAS con `sig=` codificada en URL (`%2B`, `%3D`) no se redacta, porque falla el alfabeto. En un escalar de bloque YAML (`password: \|`), solo se redacta el `\|`. CWE-532 | T-44, T-46 | — | `n1.py`, `n3.py` (C) |
+| 12 | Minor | Las reglas nuevas no tienen familia de estrés propia en el escalado: dos mutantes de copia de prefijo de `curl` y de la frontera sobreviven. `measure_redaction --mode cost` falla con `NameError` (falta `import math`) | T-46, T-48 | — | `measure_redaction.py:269-284,370`; `runscale.py` (D) |
+| 13 | Minor | Trazabilidad incompleta: la descripción y la Verificación de T-46 siguen con valores sustituidos; el límite declarado (SHA en base64 y KSUID) no está en T-46 ni en T-48; la fila 15 de la fase 7 no aparece cerrada; faltan las horas del fix1 y del fix1b; `Changelog` y `Archivos` de T-48; el caso `entropy-key-with-padding` cambió de `==` a `=`; atribución de commits de las filas 6, 7 y 13 | T-36, T-46, T-48 | — | `tasks.md` T-46, T-48; `review.md:261` (A) |
+
+**Decisiones del orquestador** (delegadas por el usuario, `/goal`, 2026-12-10). Todas las filas van a un fix2 de Codex:
+
+- **Fila 1.** Hay **una única** frontera de inicio de token para todas las reglas: prefijos nuevos y antiguos, `sk-`, `Bearer`, JWT, AWS, nombres de secreto y contexto de entropía. Acepta:
+  - inicio o carácter que no es de palabra;
+  - la letra de un escape con barra invertida;
+  - `%XX`;
+  - `\uXXXX` y `\xXX`;
+  - una secuencia ANSI CSI.
+
+  El escaneo de nombres salta el escape (`\npassword` → `password`).
+- **Fila 2.** `=>` es operador de asignación para cualquier nombre de secreto, en los dos lados.
+- **Fila 3.** Cada superviviente no equivalente de las listas de la lente B muere con una prueba. Los equivalentes se anotan.
+- **Fila 4.**
+  - `has_sensitive` del camino de ingesta no vuelve a escanear las cadenas que `sanitize_payload` dejó igual.
+  - Los patrones de normalización de nombres se precompilan.
+  - La prueba de cota añade la familia de nombres distintos, y se mide otra vez.
+- **Fila 5.** `redact_log` analiza 4.096 caracteres. Tras redactar y tras recortar a 2.000, elimina la racha de token cortada al final.
+- **Filas 6 y 9.**
+  - Se excluyen de la entropía los valores formados sobre todo por palabras: segmentos de 3 letras o más con vocal que cubren el 60 % o más. Debe mantenerse una detección ≥ 95 %.
+  - ULID canónico: solo en mayúsculas y empezando por 0–7.
+  - Se quitan las alternativas de ruta muertas.
+- **Fila 7.** Un valor sin comillas solo es booleano si es exactamente `true` o `false` hasta un espacio o el final.
+- **Fila 8.**
+  - Cualquier racha de letras o dígitos que termine en `u`.
+  - `-U`/`--proxy-user`.
+  - Usuario con `\`.
+  - Usuario vacío.
+  - Continuaciones `` ` `` y `^`.
+  - `argv` como lista JSON o Python.
+- **Fila 10.** Para AWS se usa el lookbehind del servidor en los dos lados. Los nombres de clave se recortan de espacios en blanco en los dos lados.
+- **Fila 11.**
+  - El valor de entropía se decodifica de `%XX` antes de puntuarlo.
+  - El bloque YAML tras un nombre de secreto se redacta hasta que baja la sangría, con trabajo acotado.
+- **Fila 12.** Se añaden familias de estrés para `curl` combinado o pegado, Basic multilínea, comillas triples, YAML, `=>` y los contextos. Se recupera `import math`.
+- **Fila 13.**
+  - Notas de T-46 (con el límite declarado) y de T-48.
+  - Horas.
+  - `Changelog` visible.
+  - `Archivos`.
+  - Un caso nuevo con `==`, en lugar de cambiar el existente.
+  - La fila 15 de la fase 7, cerrada en T-46.
+  - La línea de diferidos de `review.md` la cierra el orquestador.
+
+
 ## Historial archivado
 
 - 2026-11-20 · «Revisión de dos lentes — intento 1: Fase 1 (T-01, T-02, T-03, T-04) — 3 Important en la guarda del resolvedor» → [execution-history.md](execution-history.md) · SHA-256 `a37dcddb59e0706358e4e4c6b171b2272f20ca701253d5c5469f475d42b90d34`
