@@ -6,6 +6,11 @@ Kairos aún no tiene versiones etiquetadas. Todo lo que sigue está en la secci�
 
 ## [Sin publicar]
 
+### Cambiado — Captura y publicación
+
+- El cliente comprueba el presupuesto de la captura serializada, retira las capturas con un 422 de privacidad o afectadas por la retirada de consentimiento y borra sus cuerpos de la cola. `status` y `doctor` informan de los descartes. Las admisiones pendientes tienen un tope de 64 capturas y 8 MiB.
+- **Iniciativa 7.** Las llamadas de publicación y de estado de trabajo comprueban permisos antes de validar la privacidad. Una credencial sin permiso recibe 403 antes de un 422 de privacidad. Las respuestas de corpus excluyen los elementos legados que superan el presupuesto de escaneo.
+
 ### Cambiado — iniciativa `access-control`, hito A (del 2026-11-20 al 2026-12-07)
 
 Kairos incorpora formas de recuperar cuentas, retirar accesos y gestionar sesiones y claves de API. [Ledger](docs/roadmap/2026-11-19-access-control/tasks.md)

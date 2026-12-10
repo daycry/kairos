@@ -6,6 +6,11 @@ Kairos has no tagged releases yet. Everything below sits in the 0.4.1 section, p
 
 ## [Unreleased]
 
+### Changed — Capture and publication
+
+- The client checks the serialized capture budget locally, retires privacy 422 responses and captures affected by withdrawn consent, and deletes their queued bodies. `status` and `doctor` report discards. Pending admissions are limited to 64 captures and 8 MiB.
+- **Initiative 7.** Publication and work-state calls check permissions before privacy validation. An unauthorized caller receives 403 before a privacy 422. Corpus answers exclude legacy items that exceed the scan budget.
+
 ### Changed — `access-control` initiative, milestone A (2026-11-20 to 2026-12-07)
 
 Kairos adds ways to recover accounts, withdraw access and manage sessions and API keys. [Ledger](docs/roadmap/2026-11-19-access-control/tasks.md)
