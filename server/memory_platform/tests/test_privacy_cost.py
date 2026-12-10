@@ -1,14 +1,15 @@
 import json
-import sys
 import time
 import unittest
+from unittest.mock import patch
 
 from memory_platform.errors import MemoryError
 from memory_platform.privacy import (
     _assignments, _curl_password_spans, _prefix_spans, _sanitize_text, has_sensitive, sanitize_payload,
 )
 from memory_platform.tests.measure_redaction import (
-    CURRENT_COST_SAMPLES, PHASE_8_PATTERN_STRESS, TEXT_ERRORS, TEXT_STRESS, cost_input, distinct_names,
+    CURRENT_COST_SAMPLES, ESCAPED_NAME_STRESS, PHASE_8_PATTERN_STRESS, TEXT_ERRORS, TEXT_STRESS,
+    cost_input, distinct_names,
 )
 
 
@@ -26,6 +27,53 @@ class PrivacyCostTests(unittest.TestCase):
         text = TrackedText('FIXTURE_TOKEN="example-placeholder-value"\n' * 64)
         self.assertEqual(_assignments(text), (text, False))
         self.assertLessEqual(text.copied, 4 * len(text))
+
+    def test_escape_boundary_checks_do_not_walk_plain_names(self):
+        from memory_platform import privacy
+
+        for value in ('%' + ('a' * 126 + 'b=') * 24,
+                      '%20' + ('a' * 120 + '=') * 24):
+            with patch.object(privacy, '_left_boundary', wraps=privacy._left_boundary) as boundary:
+                self.assertEqual(_assignments(value), (value, False))
+            self.assertLessEqual(boundary.call_count, 24)
+
+    def test_repeated_public_names_reuse_normalization(self):
+        from memory_platform import privacy
+
+        fixture = 'public_fixture=value ' * 128
+        with patch.object(privacy, '_normalize_name', wraps=privacy._normalize_name) as normalize:
+            self.assertEqual(_assignments(fixture), (fixture, False))
+        self.assertEqual(normalize.call_count, 1)
+
+    def test_basic_triple_quotes_and_pass_do_not_copy_growing_ranges(self):
+        class TrackedText(str):
+            copied = 0
+
+            def __getitem__(self, index):
+                value = super().__getitem__(index)
+                if isinstance(index, slice):
+                    self.copied += len(value)
+                return value
+
+        examples = (
+            ('Authorization: Basic Wm9yNG9u\n  YnByM2Q=\n', 'Wm9yNG9u'),
+            ('password="""first\nsecond"""\n', 'second'),
+            ('first_pass: true\npassword=example-value\n', 'example-value'),
+        )
+        for sample, removed in examples:
+            with self.subTest(sample=sample):
+                text = TrackedText(sample * 256)
+                clean, changed = _assignments(text)
+                self.assertTrue(changed)
+                self.assertNotIn(removed, clean)
+                self.assertLessEqual(text.copied, 4 * len(text))
+
+    def test_normalization_uses_compiled_camel_case(self):
+        from memory_platform import privacy
+
+        with patch.object(privacy.re, 'sub', wraps=privacy.re.sub) as substitute:
+            self.assertTrue(privacy.secret_name('fixtureAccessKey'))
+        substitute.assert_not_called()
 
     def test_boundary_and_curl_do_not_copy_growing_prefixes(self):
         class TrackedText(str):
@@ -68,7 +116,7 @@ class PrivacyCostTests(unittest.TestCase):
         name128 = r'9\u0041' + 'a' * 117 + '_TOKEN'
         name129 = r'9\u0041' + 'a' * 118 + '_TOKEN'
         cases = (
-            (r'password=x:\"token="fixture"', 'password=[REDACTADO]"token="fixture"'),
+            (r'password=x:\"token="fixture"', 'password=[REDACTADO]"token="[REDACTADO]"'),
             ('password=fixture\r\nordinary', 'password=[REDACTADO]\r\nordinary'),
             ('token=${FIXTURE}\r\nordinary', 'token=${FIXTURE}\r\nordinary'),
             ('prefix ' + name128 + '=fixture', 'prefix ' + name128 + '=[REDACTADO]'),
@@ -147,29 +195,50 @@ class PrivacyCostTests(unittest.TestCase):
                 value = encoded(value)
             return value
 
+        def fitted(sample, maximum):
+            low, high = 0, maximum
+            while low < high:
+                middle = (low + high + 1) // 2
+                if len(nested(cost_input(sample, middle))) <= maximum:
+                    low = middle
+                else:
+                    high = middle - 1
+            return nested(cost_input(sample, low))
+
+        def event_with_payload(payload):
+            return {'event_id': '6b2a1c87-5da9-4e15-ab18-e3d704987cc5',
+                    'item_id': '6b2a1c87-5da9-4e15-ab18-e3d704987cc6', 'event_type': 'note',
+                    'project_id': 'fixture', 'session_id': 'fixture', 'agent_id': 'fixture', 'version': 1,
+                    'occurred_at': '2026-12-10T00:00:00Z', 'payload': payload}
+
         samples = {
             'short_names': 'abc=',
             'distinct_names': distinct_names(False),
             'distinct_empty_names': distinct_names(True),
             'entropy_repeated_context': PHASE_8_PATTERN_STRESS['entropy_repeated_context'],
             'dsn_pairs': TEXT_STRESS['dsn_pairs'],
+            **ESCAPED_NAME_STRESS,
         }
         for name, sample in samples.items():
             with self.subTest(family=name):
-                content = nested(cost_input(sample, 100000 - len(nested(''))))
-                evidence = nested(cost_input(sample, 4000 - len(nested(''))))
-                payload = {'title': 'Fixture', 'content': content, 'evidence': [evidence] * 20, 'problem': '',
-                           'facts': [{'subject': 'fixture', 'predicate': 'records', 'object': 'fixture',
-                                      'evidence_quote': evidence} for _ in range(19)]}
-                event = {'event_id': '6b2a1c87-5da9-4e15-ab18-e3d704987cc5',
-                         'item_id': '6b2a1c87-5da9-4e15-ab18-e3d704987cc6', 'event_type': 'note',
-                         'project_id': 'fixture', 'session_id': 'fixture', 'agent_id': 'fixture', 'version': 1,
-                         'occurred_at': '2026-12-10T00:00:00Z', 'payload': payload}
-                padding = 262144 - len(encoded(event).encode())
-                self.assertTrue(0 <= padding <= 10000)
+                content_cap, evidence_cap = 100000, 4000
+                while True:
+                    content, evidence = fitted(sample, content_cap), fitted(sample, evidence_cap)
+                    payload = {'title': 'Fixture', 'content': content, 'evidence': [evidence] * 20,
+                               'problem': '', 'facts': [
+                                   {'subject': 'fixture', 'predicate': 'records', 'object': 'fixture',
+                                    'evidence_quote': evidence} for _ in range(19)
+                               ]}
+                    event = event_with_payload(payload)
+                    size = len(encoded(event).encode())
+                    if size <= 262144:
+                        break
+                    ratio = 262144 / size * .995
+                    content_cap, evidence_cap = int(content_cap * ratio), int(evidence_cap * ratio)
+                padding = 262144 - size
+                self.assertLessEqual(padding, 10000)
                 payload['problem'] = ' ' * padding
                 self.assertEqual(len(encoded(event).encode()), 262144)
-                self.assertEqual(len(content), 100000)
                 for _ in range(3):
                     start = time.perf_counter()
                     scanned = set()
@@ -184,20 +253,24 @@ class PrivacyCostTests(unittest.TestCase):
                 self.assertLessEqual(elapsed, 10)
 
     def _assert_scaling(self, name, sample):
-        # Windows accounts CPU in coarse ticks.
-        clock = time.perf_counter if sys.platform == 'win32' else time.thread_time
         sizes = (16384, 65536)
 
         def elapsed(value, repeats):
-            started = clock()
-            for _ in range(repeats):
-                try:
-                    _sanitize_text(value)
-                except MemoryError as error:
-                    self.assertEqual(error.code, TEXT_ERRORS.get(name))
-                else:
-                    self.assertNotIn(name, TEXT_ERRORS)
-            return (clock() - started) / repeats
+            # Batch fast calls so Windows' CPU accounting ticks cannot round to zero.
+            total = 0.0
+            attempts = 0
+            while total < .045:
+                started = time.thread_time()
+                for _ in range(repeats):
+                    try:
+                        _sanitize_text(value)
+                    except MemoryError as error:
+                        self.assertEqual(error.code, TEXT_ERRORS.get(name))
+                    else:
+                        self.assertNotIn(name, TEXT_ERRORS)
+                total += time.thread_time() - started
+                attempts += repeats
+            return total / attempts
 
         small, large = (cost_input(sample, size) for size in sizes)
         self.assertEqual((len(small), len(large)), sizes)
@@ -207,6 +280,12 @@ class PrivacyCostTests(unittest.TestCase):
             ratios.append(elapsed(large, 1) / small_time)
         self.assertLessEqual(min(ratios), 8, ratios)
 
+    def test_scaling_uses_cpu_time_when_windows_wall_time_is_noisy(self):
+        with patch('sys.platform', 'win32'), patch.object(
+            time, 'perf_counter', side_effect=AssertionError('scaling must use CPU time'),
+        ):
+            self._assert_scaling('ordinary', 'public search fixture ')
+
     def test_sanitizer_scales_with_document_size(self):
         stress_families = (
             'jwt_dash', 'dsn_colons', 'dsn_pairs', 'pem_nested_openers',
@@ -214,7 +293,7 @@ class PrivacyCostTests(unittest.TestCase):
             'private_candidate_near_miss', 'dotted_names',
             'bearer_jwt_fallback', 'provider_long', 'openai_long',
         )
-        samples = {**CURRENT_COST_SAMPLES, **PHASE_8_PATTERN_STRESS,
+        samples = {**CURRENT_COST_SAMPLES, **PHASE_8_PATTERN_STRESS, **ESCAPED_NAME_STRESS,
                    **{name: TEXT_STRESS[name] for name in stress_families}}
         for name, sample in samples.items():
             with self.subTest(family=name):

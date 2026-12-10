@@ -292,6 +292,12 @@ PHASE_8_PATTERN_STRESS = {
     'entropy_repeated_context': filled('', 'key='),
 }
 
+ESCAPED_NAME_STRESS = {
+    'u20_names': filled('', r'\u0020a' * 64 + '='),
+    'pct_names_long': filled('', '%20' + 'a' * 120 + '='),
+    'esc_names_long': filled('%', 'a' * 126 + 'b='),
+}
+
 SECRET_NAMES = ('password passwd pwd passphrase secret token credential credentials apiKey api_key '
                 'accessKey accessKeyId access_key_id secret-access-key access.token clientSecret private_key '
                 'connection_string authorization cookie dsn pgpassword')
