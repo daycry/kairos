@@ -4661,6 +4661,53 @@ Mínimo de servidor 2.003 pruebas en los cuatro sitios. Cliente, 638 pruebas y `
 
 Tiempo de reloj del fix1 desde el primer artefacto local con marca de tiempo, 47 min 33 s. No se incluye la lectura inicial.
 
+## Fix2 de la revisión de la fase 9
+
+Fix2 del segundo intento de T-53, 2026-12-10, sobre `a3cc382`. Las diez correcciones quedan enlazadas al commit que las implementa en `tasks.md`. T-53 sigue en progreso para revisión.
+
+| Fila | Corrección y evidencia del rojo observado |
+| --- | --- |
+| 1 | `RED` en cuatro casos compartidos y en el predicado de `structured`. El servidor conservaba asignaciones, DSN, credenciales curl y valores de entropía contextual como claves cuando otro miembro forzaba la serialización. El cliente sí los redactaba. El caso de colisión detectó además que el cliente sobrescribía un miembro. El verde cubre `content`, `fields`, claves estructuradas, JSON anidado y `redact_log`. |
+| 2 | Una sola constante de 20 caracteres en el detector de claves del servidor. `RED` bajo `jc-len21` adaptado a la constante compartida. Las pruebas de 19, 20 y 21 caracteres ejercitan texto JSON, log y `structured`. |
+| 3 | El worker escanea una vez una asignación sensible usada como nombre en `structured`, rechaza con 422 y la prueba comprueba que la materialización no se invoca. `scanned_keys_stale` dio dos escaneos y `worker-cache-poison` dejó de rechazar. |
+| 4 | Ambos runtimes ejecutan el contrato de marcadores literales, colisiones, claves repetidas, índices 7, 65, 08, 4294967294 y 4294967295 y JSON con coma final. `RED` bajo `sfx-no-alternate`, `sfx-alt-same`, `idx-leading-zero`, `idx-bound` e `idx-sort-str`. |
+| 5 | `RED` del oráculo de sufijos bajo M4 (132.352 búsquedas con 512 claves) y CM4. CM3 copió 5.784.720 caracteres con 48 claves y excedió la cota. M2 dio mediana 9,33× frente a la cota 7,5×, con cinco repeticiones por medida y una entrada cuatro veces mayor. El oráculo M2 pasó tres veces seguidas sin mutación. |
+| 6 | `FAMILY_TESTS` exige que FastAPI haya resuelto cada operación durante su prueba de familia. `walk-family-wrongtest` dejó `POST /v1/keys` sin visita. La prueba anfitriona de prefijos dejó en rojo `kt-prefix-off`. El resumen se contrasta con SHA-256 de los primeros 128 caracteres UTF-8 y conserva mayúsculas, espacios y la forma Unicode que compara la base. El login y el cambio de contraseña comparten la clave del gate. Los nueve mutantes `ld-no-hash`, `ld-no-trunc`, `ld-prefix`, `ld-casefold`, `ld-gate-raw`, `ld-lock-raw`, `ld-insert-raw`, `ld-failures-raw` y `ld-app-raw` fallaron en el anfitrión. `m14-no-guard`, `m14-lt128`, `m14-all-rows`, `m14-prefix` y `m14-noop` fallaron con el PostgreSQL aislado de WSL y copias temporales del esquema. |
+| 7 | `RED` de `fields()` porque guardaba números y booleanos con nombre sensible. Se redactan como en el cliente y se conservan los booleanos con sufijo `_pass`. La prueba directa encontró una asignación visible en el INSERT de materialización. El método volvió a sanear y reutiliza los escaneos de la preparación. El oráculo de ingesta encontró dos escaneos de la clave de la fuente y quedó verde con uno. |
+| 8 | TDD no aplica a la documentación. `configuration.md` declara SHA-256 sin pimienta, retención de 30 días y acceso con privilegios de base de datos. |
+| 9 | TDD no aplica a la documentación. El límite de frontera tras `\uXXXX` incluye el JSON reserializado en `content`. |
+| 10 | TDD no aplica a la edición de los manuales y criterios. `operations.md` explica la migración irreversible, el retroceso de imágenes, la ventana sin login y la copia previa con `deploy-memory.py`. T-49 mantiene el criterio aprobado y añade la precisión sobre las 13 operaciones y el resumen del login. |
+
+Las mutaciones se ejecutaron en copias temporales con valores sintéticos. Las 21 pruebas dirigidas de rutas, login y migración pasaron en PostgreSQL aislado. La prueba de `m14-lt128` usa una fila de 128 caracteres. El inventario del anfitrión comprobó las 13 rutas con texto y las 19 operaciones restantes. [Tabla de operaciones](../../operations.md#redacción-en-rutas-de-escritura).
+
+### Semántica y coste
+
+| Sonda frente a `acccdcf` | Salida del saneamiento y log | Predicado de claves en `structured` |
+| --- | --- | --- |
+| `genkeys2` (30.000) | 0 diferencias | 1.307 nuevos positivos y 3 asignaciones inválidas detectadas |
+| `gen9` (20.000) | 0 diferencias | 10.434 nuevos positivos y 3.135 asignaciones inválidas detectadas, 3 de ellas eran positivos |
+| `gen10` (20.000) | 0 diferencias | 8.280 nuevos positivos y 1.744 asignaciones inválidas detectadas, 3 de ellas eran positivos |
+| `ga` (3.000) | 2.130 secretos dejan de verse y 870 salidas se reserializan con contenido equivalente | 3.000 nuevos positivos |
+| `t37_probe.py` (40.000) | 0 diferencias de saneamiento | — |
+
+Con un marcador común, los 73.000 resultados coinciden entre lenguajes, incluidos los códigos de error de las 6.070 entradas que ambos rechazaron. Las 66.930 entradas aceptadas mantuvieron idempotencia. El servidor tampoco obtuvo positivos en los payloads ya saneados ni cambios en el segundo paso de log. `k1` y `ga` dejaron cero secretos sintéticos visibles en ambos lados. Los 3.000 casos `ga` incluyen asignaciones, curl y DSN. El contrato compartido añade la clave de entropía contextual. `fix2check/cross2.*` dio 1.573 aceptadas por ambos lados y 0 divergencias, con 481 rechazos del cliente por tamaño y 946 por presupuesto.
+
+El mismo oráculo `reqall.py` recorrió 307 combinaciones en el anfitrión. El peor caso pasó de 5,32 s (`akey_colon`) a 4,31 s (`distinct_pipe`) y la mediana de 0,34 a 0,18 s. Las medidas son de reloj bajo carga compartida. El margen mínimo sobre 10 s fue 2,32×. La sonda `ingestkeys.py` con 3.642 claves y 254.982 B midió 770 ms sin caché en la base y 431 ms con caché en fix2. Pasaron los 17 oráculos del servidor y los de coste del cliente.
+
+### Suites y comprobaciones
+
+Servidor, un build en primer plano del target `test` con el tag `kairos-test:i4p9-fix2`. El registro es `%TEMP%\kairos-i4p9-fix2-suite.txt`.
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2012}
+```
+
+Mínimo de 2.012 pruebas en el workflow, la prueba del workflow, operaciones y README. Cliente, 650 pruebas y `fail 0` en dos ejecuciones consecutivas de `npm test` con Node 22.14.0 en Ubuntu (WSL). La ejecución inicial con Node 23 en Windows se detuvo porque `mcp.test.mjs` quedó bloqueado. Scripts, 252 pruebas y `OK` con la omisión previa.
+
+`ledger-lint` devolvió 0 incoherencias con el aviso de tamaño. `scope-check --base main` salió 0. El diff de `kairos-mcp.json`, Compose y `schema.sql` frente a `acccdcf` está vacío. Los archivos vetados y los bloques archivados conservan sus bytes. Cada commit conserva los fines de línea de los archivos que modifica. El ledger quedó en 255.197 B (+212 B).
+
+Tiempo desde la primera marca de reloj registrada durante la lectura, 58 min 30 s.
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.

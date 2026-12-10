@@ -1615,8 +1615,8 @@ Mínimo 1915 tras la reapertura de T-37.
 
 **Criterios de aceptación**
 - [x] **Ampliación (T-42)**. `fields()` de los trabajos aplica `_secret_member` y `_entropy_member` al par clave-valor.
-- [x] Las seis familias de rutas redactan o rechazan según la tabla
-- [x] Una clave `mp_…` no queda guardada por ninguna ruta (consulta directa a la base de pruebas)
+- [x] Las seis familias de rutas redactan o rechazan según la tabla (fix2: se comprueban 13 operaciones; el login guarda `h1:` para los fallos)
+- [x] Una clave `mp_…` no queda guardada por ninguna ruta (consulta directa a la base de pruebas); en el login fallido se guarda su resumen
 - [x] Una ruta nueva que guarde texto sin fila en la tabla deja el recorrido en rojo
 
 **Subtareas**
@@ -1731,7 +1731,7 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [ ] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: fix1 (2026-12-10); intento 2 con 3 Important → fix2. Límite: un token pegado a un carácter decodificado de `\uXXXX` puede quedar fuera de la regla de frontera. [Evidencia](execution-history.md#fix1-de-la-revisión-de-la-fase-9).
+**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9).
 
 ---
 
@@ -3111,16 +3111,16 @@ Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `15cdb22..acccdcf` (28 ficheros; 
 
 | # | Grado | Gap | Tarea | Corrección | Evidencia |
 |---|---|---|---|---|---|
-| 1 | Important | Cuando otro miembro obliga a reserializar, el servidor deja en claro un secreto que no es token usado como nombre de propiedad dentro de texto JSON: asignaciones `password=…`, DSN con contraseña, credenciales de curl y claves de entropía. Afecta a `content` guardado, a `redact_log` y a las claves de `structured`, porque `has_sensitive` da False. El cliente pasa la clave por `scanText` y sí las redacta. En 3.000 entradas, el servidor deja el secreto visible en 2.130 y el cliente en 0. Es anterior al fix1. CWE-312/532 | T-49, T-50 | — | `privacy.py:842,892-893,1030-1037`; `client/lib/privacy.mjs:808-809`; `ga*.json`, `k1.py`/`.mjs` (B, C) |
-| 2 | Important | El umbral `len(key) >= 20` de la redacción de claves en texto JSON está duplicado y no tiene prueba. Sobrevive `jc-len21`, que deja visible una AKIA de 20 caracteres en `content` y en los logs (1.053 de 30.000 salidas cambian) | T-50 | — | `privacy.py:842`; `fzmut.py` (B, C) |
-| 3 | Important | La reutilización de `scanned_keys` en el worker no tiene prueba con un nombre sensible. Sobreviven `scanned_keys_stale` y `worker-cache-poison` | T-50 | — | `privacy.py:1031-1037`; `store_jobs.py` (B, C) |
-| 4 | Minor | La paridad del sufijo `#N` y del orden de índices solo se prueba en el cliente. Sobreviven `sfx-no-alternate`, `sfx-alt-same`, `idx-leading-zero`, `idx-bound` e `idx-sort-str` en el servidor. Faltan casos de contrato con la clave literal `[REDACTED]` junto a un token, con índices `7`/`65`/`08`/`4294967295`, con claves duplicadas o marcador y con JSON no estándar | T-50 | — | `privacy.py:809-812,849-861` (B, C) |
-| 5 | Minor | La desambiguación `#N` no tiene oráculo de coste lineal: sobreviven M4, CM4 y CM3, y el cliente no tiene oráculo de escalado por claves. Además, el oráculo M2 es frágil (ratio entre 9,3 y 10,7 frente a una cota de 8) | T-50 | — | `test_privacy_cost.py`; `client/tests/capture.test.mjs`; `cli_CM*.txt`, `hl_*.txt` (D) |
-| 6 | Minor | `FAMILY_TESTS` solo comprueba que la prueba exista, no que ejercite su ruta (`walk-family-wrongtest`). La familia de prefijos de `_key_has_token` solo tiene prueba con PostgreSQL (`kt-prefix-off`). El valor del resumen `h1:` y su reparto entre el login y el cambio de contraseña solo se prueban con PostgreSQL (9 mutantes `ld-*` y 5 `m14-*` sin verificar en el anfitrión) | T-49 | — | `test_redaction_routes.py:57-72,115-116`; `auth.py:56-58,120-132`; `schema.sql:289-302` (B) |
-| 7 | Minor | `fields()` acepta números con nombre de secreto, mientras que el cliente los redacta. `_materialize_extract` ya no sanea por sí mismo y depende de quien lo llama | T-49 | — | `privacy.py`; `store_jobs.py` (C) |
-| 8 | Minor | `h1:` es SHA-256 sin pimienta. Una contraseña escrita por error en el campo de usuario se puede romper por diccionario mientras dure la retención (30 días) | T-49 | — | `auth.py:56-58` (C) |
-| 9 | Minor | El límite declarado (token pegado a un carácter decodificado de `\uXXXX`) ahora alcanza más casos en `content` (256 de 20.000) porque el fix1 reserializa más a menudo | T-50 | — | `configuration.md:307`; `attr6.py` (B) |
-| 10 | Minor | La migración 14 no tiene nota de compatibilidad (retroceso, ventana de despliegue y copia previa). El texto del criterio de T-49 no coincide con lo hecho, y la atribución de commits es incompleta | T-49 | — | `docs/operations.md`; `tasks.md`; `git log` (A) |
+| 1 | Important | Cuando otro miembro obliga a reserializar, el servidor deja en claro un secreto que no es token usado como nombre de propiedad dentro de texto JSON: asignaciones `password=…`, DSN con contraseña, credenciales de curl y claves de entropía. Afecta a `content` guardado, a `redact_log` y a las claves de `structured`, porque `has_sensitive` da False. El cliente pasa la clave por `scanText` y sí las redacta. En 3.000 entradas, el servidor deja el secreto visible en 2.130 y el cliente en 0. Es anterior al fix1. CWE-312/532 | T-49, T-50 | corregido (fix2, 92b73ad) | `privacy.py:842,892-893,1030-1037`; `client/lib/privacy.mjs:808-809`; `ga*.json`, `k1.py`/`.mjs` (B, C) |
+| 2 | Important | El umbral `len(key) >= 20` de la redacción de claves en texto JSON está duplicado y no tiene prueba. Sobrevive `jc-len21`, que deja visible una AKIA de 20 caracteres en `content` y en los logs (1.053 de 30.000 salidas cambian) | T-50 | corregido (fix2, 92b73ad) | `privacy.py:842`; `fzmut.py` (B, C) |
+| 3 | Important | La reutilización de `scanned_keys` en el worker no tiene prueba con un nombre sensible. Sobreviven `scanned_keys_stale` y `worker-cache-poison` | T-50 | corregido (fix2, 92b73ad) | `privacy.py:1031-1037`; `store_jobs.py` (B, C) |
+| 4 | Minor | La paridad del sufijo `#N` y del orden de índices solo se prueba en el cliente. Sobreviven `sfx-no-alternate`, `sfx-alt-same`, `idx-leading-zero`, `idx-bound` e `idx-sort-str` en el servidor. Faltan casos de contrato con la clave literal `[REDACTED]` junto a un token, con índices `7`/`65`/`08`/`4294967295`, con claves duplicadas o marcador y con JSON no estándar | T-50 | corregido (fix2, 92b73ad) | `privacy.py:809-812,849-861` (B, C) |
+| 5 | Minor | La desambiguación `#N` no tiene oráculo de coste lineal: sobreviven M4, CM4 y CM3, y el cliente no tiene oráculo de escalado por claves. Además, el oráculo M2 es frágil (ratio entre 9,3 y 10,7 frente a una cota de 8) | T-50 | corregido (fix2, 92b73ad) | `test_privacy_cost.py`; `client/tests/capture.test.mjs`; `cli_CM*.txt`, `hl_*.txt` (D) |
+| 6 | Minor | `FAMILY_TESTS` solo comprueba que la prueba exista, no que ejercite su ruta (`walk-family-wrongtest`). La familia de prefijos de `_key_has_token` solo tiene prueba con PostgreSQL (`kt-prefix-off`). El valor del resumen `h1:` y su reparto entre el login y el cambio de contraseña solo se prueban con PostgreSQL (9 mutantes `ld-*` y 5 `m14-*` sin verificar en el anfitrión) | T-49 | corregido (fix2, 4d8ed82) | `test_redaction_routes.py:57-72,115-116`; `auth.py:56-58,120-132`; `schema.sql:289-302` (B) |
+| 7 | Minor | `fields()` acepta números con nombre de secreto, mientras que el cliente los redacta. `_materialize_extract` ya no sanea por sí mismo y depende de quien lo llama | T-49 | corregido (fix2, 92b73ad) | `privacy.py`; `store_jobs.py` (C) |
+| 8 | Minor | `h1:` es SHA-256 sin pimienta. Una contraseña escrita por error en el campo de usuario se puede romper por diccionario mientras dure la retención (30 días) | T-49 | declarado (fix2, 4d8ed82) | `auth.py:56-58` (C) |
+| 9 | Minor | El límite declarado (token pegado a un carácter decodificado de `\uXXXX`) ahora alcanza más casos en `content` (256 de 20.000) porque el fix1 reserializa más a menudo | T-50 | declarado (fix2, 4d8ed82) | `configuration.md:307`; `attr6.py` (B) |
+| 10 | Minor | La migración 14 no tiene nota de compatibilidad (retroceso, ventana de despliegue y copia previa). El texto del criterio de T-49 no coincide con lo hecho, y la atribución de commits es incompleta | T-49 | corregido (fix2, 4d8ed82) | `docs/operations.md`; `tasks.md`; `git log` (A) |
 
 Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10). Todo va a un fix2 de Codex:
 
