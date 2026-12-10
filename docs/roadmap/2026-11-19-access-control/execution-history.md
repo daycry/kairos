@@ -3993,6 +3993,204 @@ Mínimo 1945 → 1949 en los cuatro sitios. Las notas de esta fase quedan en est
 {"artefacto": "access-control/T-47", "inicio": "2026-12-10T03:48:08.925Z", "fin": "2026-12-10T04:15:03.925Z", "fuente": "medido", "horas_ia": 0.17, "ventana_id": "win-bef70a02452c4b089ed871343b12d883", "tokens_reales": {"entrada": 25568, "salida": 24254, "cache_creacion": 0, "cache_lectura": 14004224, "respuestas": 64}}
 ```
 
+## Fix1 de la revisión de la fase 8
+
+T-48, intento 1, 2026-12-10. Cambios locales en `feat/access-control` desde `15f70c0`. El ledger conserva el estado en progreso para la siguiente revisión.
+
+### Rojo y mutación por fila
+
+| Fila | Corrección y rojo observado | Control al retirar el arreglo |
+|---|---|---|
+| 1 | La frontera de los prefijos de S-01 y de curl reconoce escapes, %22/%27 y la expansión con valor por defecto. Los separadores y los límites de palabra tienen casos propios. El contrato anterior dejaba visibles los valores tras el escape, y los registros con %r, repr de dict y JSONL reproducían la fuga. | Retirar escapes, porcentajes o expansión vuelve a dejar visible el valor. Los oráculos también rechazan la eliminación de las fronteras de guion o Unicode. |
+| 2 | curl admite ejecutable con extensión, mayúsculas, opciones combinadas, credencial pegada y comillas. Los casos con `-su`, `-sSu` y `-uusuario:pw` conservaban antes la contraseña. | Restaurar el comando literal o la opción corta separada deja rojos los casos dirigidos. El oráculo exige el usuario, sus comillas y el texto que lo sigue. |
+| 3 | Casos en ambos lados del umbral, a −0,006383 y +0,000197 bits. Los negativos del conjunto difícil fallaban con el umbral anterior. | Mueren las cinco sustituciones de f, las dos de comparación, hex, UUID, alfabeto, clases, lookbehind, mayúsculas y comilla de cierre. |
+| 4 | Una clase explícita ASCII de espacios en los dos lenguajes y comparación de sufijos y nombres con semántica ASCII. Los casos base divergían con separadores Unicode y dejaban visible la cola de curl en Python. | Retirar ASCII del sufijo en una clave JSON con s larga vuelve a redactar un nombre benigno. El contrato comprueba también U+001C a U+001F, U+0085, U+FEFF y U+00A0. |
+| 5 | La petición de 262.144 B pasa por cuatro niveles de serialización con familias sin positivos. El oráculo nuevo dio rojo al ejecutarse contra el fixture antiguo con un positivo y demostró que aquel fixture permitía devolver antes. | El positivo reintroducido produce `changed=True` y rompe el oráculo aun cuando el tiempo quede por debajo de la cota. |
+| 6 | El umbral usa `log2(min(n, 64))`. El alfabeto admite + y / fuera de las formas de ruta. En la base, el caso largo y el caso de base64 estándar no se redactaban. | Retirar el tope de 64 o el clasificador de rutas rompe los casos de contrato. El medidor barre identificadores difíciles y codifica bytes sintéticos en ambas variantes. |
+| 7 | La nota de T-36 remite al umbral normalizado de T-46 en «Valores medidos». | TDD no aplica a la referencia documental. |
+| 8 | Contextos de palabra completa, puntuación, acentos graves, JSON escapado, flecha y un salto YAML con sangría. Las formas de puntuación y los contextos distintos de key quedaban visibles. | Volver al contexto literal key o retirar YAML, lookbehind, mayúsculas o comilla de cierre rompe los casos. Un salto extra y una asignación de la línea siguiente tienen oráculos negativos. |
+| 9 | Nombres de metadatos, booleanos de *_pass y uid:gid de `--user` fuera de curl conservados. La base redactaba esos valores y rechazaba el `source` idempotente. | Restaurar la detección de metadatos, quitar la guarda de booleanos o quitar la guarda numérica vuelve a redactarlos. Se elimina la excepción sin efecto de key_id. |
+| 10 | Idempotencia de Basic, fronteras a derecha e izquierda, reinicio de curl, marcador seguro y escalar JSON exacto. Los controles que ya pasaban dieron rojo al activar sus mutantes, incluidos Basic con `=`, el límite de Basic, `null` y la coma. | El contrato y los tests dirigidos matan los mutantes de formato y redacción excesiva detallados abajo. El test de un bloque privado sin cierre mata el mutante de `MemoryError`. |
+| 11 | Comillas triples, corte de prefijo al salto, continuación Basic reconocible y redacción de log antes de truncar. El rojo mostró cuerpo visible entre comillas triples, la segunda línea de Basic visible y un fragmento de mp_ cuando el valor cruzaba 2.000 caracteres. | Quitar el soporte triple o multilínea de Basic, o restaurar el corte anterior a la redacción, vuelve a provocar el fallo. Se escanean como mucho 8.192 caracteres del mensaje. |
+| 12 | El plan conserva las cotas y registra el coste de peticiones completas. Antes de optimizar, la familia repetida superó la cota bajo carga. | La medición usa el oráculo negativo de la fila 5. El cliente conserva 400 ms de CPU y el límite CPU/bytes corresponde a T-54. |
+| 13 | Mínimo común de 16 para Bearer, con casos 15/16, y reloj simulado para doctor. La base Python dejaba visible el test de 16 y la prueba original de doctor competía contra 900 ms de reloj real. | Restituir 24 falla en el contrato. El mutante de 20.000 ms falla al avanzar 999 ms en el reloj simulado de una conexión que no responde. |
+
+Los prefijos se evalúan hasta el salto, con el mínimo de longitud aplicado a ese tramo. Basic acepta una segunda línea de al menos ocho caracteres base64, en grupos de cuatro, cuando hay sangría o relleno. Una línea desnuda sin esas señales se conserva. Ambas decisiones tienen casos explícitos. Las variantes de formato de S-01 que requieren un cuerpo completo en el contrato usan mp_.
+
+Rojo en el checkout inicial de T-48, antes de tocar los módulos. El ejecutor Python y el oráculo de petición emitieron `FAILED (failures=101, errors=1)`. El error fue el rechazo `sensitive_source_requires_review` del source benigno. En Node fallaron contratos de prefijo, curl, contexto, ASCII, metadatos y comillas. Los oráculos que protegían comportamiento preexistente se ejecutaron con la mutación correspondiente.
+
+### Mutantes ejecutados
+
+Se ejecutaron 109 mutantes en copias temporales. Murieron 106 y sobrevivieron tres equivalentes. Las dos excepciones muertas figuran como retiradas.
+
+~~~text
+py-basic-final-boundary KILLED
+py-basic-folding-off KILLED
+py-basic-placeholder-off KILLED
+py-basic-scheme-case KILLED
+py-basic-sep-any KILLED
+py-bearer-24 KILLED
+py-bound-left-dash KILLED
+py-bound-right-ascii KILLED
+py-bound-right-dash KILLED
+py-curl-curl-word-boundary KILLED
+py-curl-lookbehind-u-off KILLED
+py-curl-old-command KILLED
+py-curl-old-short-option KILLED
+py-curl-placeholder-off KILLED
+py-curl-reset-amp KILLED
+py-curl-reset-newline KILLED
+py-curl-reset-pipe KILLED
+py-ent-alpha-colon KILLED
+py-ent-alpha-dot KILLED
+py-ent-alpha-no-dash KILLED
+py-ent-classes-3 KILLED
+py-ent-context-case KILLED
+py-ent-context-old KILLED
+py-ent-equality KILLED
+py-ent-f-050 KILLED
+py-ent-f-080 KILLED
+py-ent-f-088 KILLED
+py-ent-f-095 KILLED
+py-ent-f-099 KILLED
+py-ent-ge-gt KILLED
+py-ent-hex-case KILLED
+py-ent-hex-off KILLED
+py-ent-lookbehind-no-dot KILLED
+py-ent-lookbehind-off KILLED
+py-ent-member-budget KILLED
+py-ent-no-path KILLED
+py-ent-no-yaml KILLED
+py-ent-protected-off KILLED
+py-ent-quote-check-off KILLED
+py-ent-uncap KILLED
+py-ent-uuid-off KILLED
+py-left-escapes-off KILLED
+py-left-expansion-off KILLED
+py-left-percent-off KILLED
+py-names-metadata-off KILLED
+py-names-unicode KILLED
+py-numeric-user-off KILLED
+py-pass-boolean-off KILLED
+py-qbs-no-max SURVIVED
+py-redactlog-except KILLED
+py-redactlog-pre-cut KILLED
+py-scalar-lookahead-off KILLED
+py-scalar-null-redacted KILLED
+py-scalar-object-only KILLED
+py-triple-quote-off KILLED
+py-names-exc-keyid REMOVED
+js-basic-final-boundary KILLED
+js-basic-folding-off KILLED
+js-basic-placeholder-off KILLED
+js-basic-scheme-case KILLED
+js-basic-sep-any KILLED
+js-bearer-24 KILLED
+js-bound-left-dash KILLED
+js-bound-right-ascii KILLED
+js-bound-right-dash KILLED
+js-curl-curl-word-boundary KILLED
+js-curl-lookbehind-u-off KILLED
+js-curl-old-command KILLED
+js-curl-old-short-option KILLED
+js-curl-placeholder-off KILLED
+js-curl-reset-amp KILLED
+js-curl-reset-newline KILLED
+js-curl-reset-pipe KILLED
+js-ent-alpha-colon KILLED
+js-ent-alpha-dot KILLED
+js-ent-alpha-no-dash KILLED
+js-ent-classes-3 KILLED
+js-ent-context-case KILLED
+js-ent-context-old KILLED
+js-ent-equality KILLED
+js-ent-f-050 KILLED
+js-ent-f-080 KILLED
+js-ent-f-088 KILLED
+js-ent-f-095 KILLED
+js-ent-f-099 KILLED
+js-ent-ge-gt KILLED
+js-ent-hex-case KILLED
+js-ent-hex-off KILLED
+js-ent-lookbehind-no-dot KILLED
+js-ent-lookbehind-off KILLED
+js-ent-member-budget KILLED
+js-ent-no-path KILLED
+js-ent-no-yaml KILLED
+js-ent-protected-off KILLED
+js-ent-quote-check-off KILLED
+js-ent-uncap KILLED
+js-ent-uuid-off KILLED
+js-left-escapes-off KILLED
+js-left-expansion-off KILLED
+js-left-percent-off KILLED
+js-names-metadata-off KILLED
+js-numeric-user-off KILLED
+js-pass-boolean-off KILLED
+js-qbs-no-max SURVIVED
+js-scalar-lookahead-off KILLED
+js-scalar-null-redacted KILLED
+js-scalar-object-only KILLED
+js-sk-lookahead-off SURVIVED
+js-triple-quote-off KILLED
+js-names-exc-keyid REMOVED
+js-doctor-20000 KILLED
+~~~
+
+Las tres variantes equivalentes fueron `py-qbs-no-max`, `js-qbs-no-max` y `js-sk-lookahead-off`. En la rama sin comillas, una cola formada solo por barras seguida de comilla habría entrado ya en la rama de valor entre comillas. Por ello, retroceder sobre las barras de cierre nunca atraviesa el comienzo del valor. El cuantificador voraz de `sk-` ya consume todos los caracteres de la misma clase que comprueba el lookahead. La excepción `key_id` se retiró en los dos módulos porque ese nombre nunca acaba en `_key` ni en `_pass`.
+
+### Calibración y límites de coste
+
+El máximo sin secreto fue 0,9688429751322738, un KSUID. La aceptación es inclusiva. En la malla de milésimas, 0,969 fue el primer umbral con cero positivos benignos. La instantánea del corpus usó 206 ficheros y 54.303 líneas, más 44 negativos difíciles del contrato. Incluyen cuatro de cada forma de ULID, KSUID, SHA-1 y SHA-256 en las dos codificaciones, ObjectId, hex de 24 y 40 caracteres, UUID compacto y nombre de fichero.
+
+Se generaron 512 muestras de bytes por longitud representable entre 24 y 128 caracteres, con semilla 20261210. Para cada múltiplo de cuatro se probaron las tres longitudes de relleno. Hay 40.448 muestras por codificación. El recuento corresponde al detector de entropía. El medidor devuelve también el detalle de todas las longitudes.
+
+| f | Corpus | Negativos difíciles redactados | Detectados base64url | Detectados base64 |
+|---:|---:|---:|---:|---:|
+| 0,500 | 0 | 24 | 40448 | 39190 |
+| 0,800 | 0 | 24 | 40448 | 39188 |
+| 0,840 | 0 | 23 | 39978 | 38768 |
+| 0,880 | 0 | 13 | 31313 | 30224 |
+| 0,900 | 0 | 6 | 21750 | 21061 |
+| 0,950 | 0 | 1 | 833 | 796 |
+| 0,960 | 0 | 1 | 289 | 274 |
+| 0,968 | 0 | 1 | 122 | 122 |
+| 0,969 | 0 | 0 | 95 | 95 |
+| 0,970 | 0 | 0 | 94 | 95 |
+| 0,980 | 0 | 0 | 58 | 41 |
+| 0,990 | 0 | 0 | 9 | 2 |
+| 1,000 | 0 | 0 | 9 | 2 |
+
+El umbral elegido conserva los negativos del corpus medido y deja una sensibilidad de 0,235 % para cada codificación cuando solo se dispone de contexto y entropía. Los positivos sintéticos que dependen de reglas de prefijo, cabecera o asignación se verificaron por separado.
+
+En servidor se midieron tres peticiones por familia con 262.144 B de cuerpo, `content` de 100.000 caracteres y cuatro niveles. Se cronometró `sanitize_payload` seguido de `has_sensitive` y se exigió salida idéntica. Los máximos fueron 6,570 s para `abc=`, 6,733 s para `key=` y 4,538 s para `dsn_pairs`. El peor margen final fue de 1,49× sobre 10 s. Hubo muestras previas de hasta 24,811 s bajo carga durante la primera reproducción y una muestra posterior de `dsn_pairs` de 12,739 s antes del descarte anticipado de nombres de uno y dos caracteres. Se mantuvo la cota. Una caché local de hasta 128 nombres benignos por texto elimina normalizaciones repetidas y el escáner omite los nombres demasiado cortos antes de caminar hacia atrás.
+
+En cliente, la sonda de la lente D sobre capturas completas de 100.000 B midió cinco veces cada familia. `erc`, la cadena `key=`, fue la peor con 218 ms de CPU, margen de 1,83× sobre 400 ms. Los máximos de `abc_eq`, `dsn_pairs` y `dsn_repeated` fueron 188, 141 y 172 ms.
+
+### Fuzz y sonda cruzada
+
+| Corpus y ruta | Entradas | Diferencias frente a d9b91f5 | Atribución |
+|---|---:|---:|---|
+| t37, texto y payload Python | 40.000 | 147 en cada entrada pública | Fila 13, mínimo de Bearer |
+| t37, texto y árbol Node | 40.000 | 0 | — |
+| Fase 7 con semilla 4242, texto y payload Python | 30.000 | 47 en cada entrada pública | Fila 13, mínimo de Bearer |
+| Fase 7 con semilla 4242, texto y árbol Node | 30.000 | 0 | — |
+
+Se extrajeron los módulos de `d9b91f5` con `git show` a un temporal. Restituir solo el patrón Bearer base reproduce las 194 salidas distintas en Python. Los generadores `gen8` y `gen8b`, semilla 481, dieron 0 divergencias en 40.000 entradas por generador. La sonda cruzada `cross2` dio 0 fallos del servidor sobre 3.000 capturas. De ellas, 1.573 se admitieron en ambos lados, 481 se rechazaron localmente por tamaño y 946 por presupuesto.
+
+### Suites y comprobaciones
+
+- `npm test` en dos ejecuciones con los 439 casos finales, `fail 0` y `skipped 0`, 367,7 y 264,6 s.
+- `python -m unittest discover -s scripts/tests` completó 252 pruebas en 376,320 s con `OK (skipped=1)`.
+- Suite del servidor aislada, en primer plano, exit 0, 946,9 s. El mínimo subió de 1949 a 1957 en los cuatro sitios.
+- `ledger-lint.py` dio 0 incoherencias y el ledger ocupa 258873 B. `scope-check.py --base main` devolvió exit 0. Los diffs por commit coinciden al ignorar CR al final de línea. El contrato MCP, el esquema y Compose tienen diff vacío desde `15f70c0`.
+
+~~~text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 1957}
+~~~
+
+Reloj desde la primera lectura horaria registrada hasta el cierre de pruebas y documentación, 48 min 06 s.
+
 ## Archivado 2026-12-10 — Revisión de dos lentes — intento 1: fase 7 (T-42) — 1 Critical y 10 Important: regla JWT cuadrática, pruebas de coste sin familias de estrés, carpetas sincronizadas y salida de red (bytes sin cambios)
 
 SHA-256 del bloque: `19feedbce943e19a5ed5b4f5ec49e6c05f4da397f31481ba32c4304e4257b824`.
