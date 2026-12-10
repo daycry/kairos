@@ -136,12 +136,14 @@ class CorpusAnswerDatabaseTests(unittest.TestCase):
     def test_saved_legacy_json_is_excluded_when_answers_are_enabled(self):
         # Simulate a row accepted before the per-string budget in this isolated store.
         legacy = event(self.project, generate=False, payload={
-            'title': 'Legacy fixture', 'content': nested_public_text('fixturebudgetonly ' * 70),
+            'title': 'Legacy fixturebudgetonly', 'content': nested_public_text('fixturebudgetonly ' * 70),
         })
         with patch('memory_platform.store_ingest.sanitize_payload', side_effect=lambda payload: (payload, False)), \
              patch('memory_platform.store_ingest.has_sensitive', return_value=False):
             self.store.ingest_event(self.actor, legacy)
-        self.agent.build_corpus(self.actor, self.project, 'review')
+        rebuilt = self.agent.rebuild_corpus(self.actor, self.project, 'review',
+                                            expected_version=self.corpus['version'])
+        self.assertEqual(rebuilt['count'], 2)
         self.corpus = self.agent.prime_corpus(self.actor, self.project, 'review')
         receipt = asyncio.run(self.service.answer(*self.args(question='fixturebudgetonly')))
         self.assertEqual(receipt['status'], 'no_evidence')
