@@ -5032,3 +5032,46 @@ Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10)
 - **12. Robustez.** Pruebas de los parámetros. Robustez sin 500. Los oráculos de copia pasan al repo, o se corrigen las notas.
 - **13. Medida.** Tiempo de CPU del proceso también en Windows.
 - **14. Contrato v2.** El contrato pasa a `kairos/redaction-cases/v2`, antes de que custom-agents lo vendorice. También: notas, horas y compactación del ledger.
+
+## Archivado 2026-12-10 — Revisión de dos lentes — intento 1: fase 9 (T-53) — 5 Important: username del login fallido en claro, clave-token en JSON de `content`, detección de claves sin prueba y redacción de claves en logs sin prueba (bytes sin cambios)
+
+SHA-256 del bloque: `4a79cc6c876beb09c9ef07ae8088e586e0a242d1f7e418da4530fce4bc2a3a64`.
+
+## Revisión de dos lentes — intento 1: fase 9 (T-53) — 5 Important: username del login fallido en claro, clave-token en JSON de `content`, detección de claves sin prueba y redacción de claves en logs sin prueba
+
+Lentes A+B+C+D (Opus 5.5, esfuerzo alto) sobre `4417ef8..a5490fa` (18 ficheros; Codex gpt-6.2-sol). Sin Critical.
+
+- **Inventario de rutas:** 30 rutas mutantes, 12 con texto. La tabla del manual coincide con la de máquina.
+- **Fuzz:**
+  - `_sanitize_text`: 0 diferencias frente a `4417ef8` en 100.000 entradas.
+  - Entre lenguajes: 0 en 40.000 (gen9+gen10).
+- **Coste:** sin regresión por HTTP. Ingesta, documentos y trabajos quedan entre 0,7 y 1,4 s.
+- **Material:** `scratchpad\lensA53\`, `lensB_t53a1\`, `lensC_t53a1\` y `lensD_t53a1\`.
+
+| # | Grado | Gap | Tarea | Corrección | Evidencia |
+|---|---|---|---|---|---|
+| 1 | Important | `POST /v1/auth/login` guarda el `username` escrito en `memory.login_attempts` cuando el login falla, y lo conserva 30 días. Una `mp_…` o una contraseña pegada en el campo de usuario queda en claro en la base y en las copias. Rompe CA-25. El recorrido de rutas la clasifica como «sin texto». CWE-312 | T-49 | corregido (fix1, 1f97f81) | `auth.py:115,122,126,156`; `schema.sql:8`; `test_redaction_routes.py:52-55`; `login_probe.py`, `p7.py` (A, C) |
+| 2 | Important | Si un `content` lleva texto JSON con un token como nombre de propiedad y otro miembro que sí se redacta, se guarda con el token visible. `has_sensitive` da False por el atajo del marcador. El cliente sí lo oculta, así que los dos lados divergen (5.244 de 20.000 en `genkeys`). Ya ocurría en `4417ef8`. CWE-312 | T-49, T-50 | corregido (fix1, 638cc90) | `privacy.py:868-872`; `store_ingest.py:134-141`; `capkey.py`/`.mjs` (B) |
+| 3 | Important | `_key_has_token` (las claves en `has_sensitive`) no tiene prueba en el anfitrión, y la que necesita base de datos solo usa `sk_live_`, JWT y `mp_`. Sobreviven quitar `_TOKEN_PATTERNS` (AKIA, `sk-`, Bearer, `gh*_`, `xox*`, AIza) y subir el umbral a 21 | T-50 | corregido (fix1, 638cc90) | `privacy.py:750-756,1009`; `probemut.py` (B, C) |
+| 4 | Important | Sobreviven tres mutantes de la redacción de claves en `redact_log`, con fuga concreta: `jc-changed-off` (una clave escapada sin otro cambio), `jc-nested-no-keys` (JSON anidado en una cadena) y `jc-secret-orig-key` (clave token unida a un nombre de secreto). La prueba siempre añade `password`. CWE-532 | T-50 | corregido (fix1, 638cc90) | `privacy.py:821,835,838`; `test_observability.py:50` (B) |
+| 5 | Minor | Las altas de proyecto, clave y usuario ahora devuelven 422 `invalid_request` si el texto lleva un secreto. Es alcance nuevo, no estaba aprobado | T-49 | corregido (fix1, f76323a) | `store_auth.py:17-23,172,236,282` (A) |
+| 6 | Minor | Ninguna prueba ejercita el secreto en la respuesta generada (el proveedor da `citations: []`) ni en la cita | T-49 | corregido (fix1, 44cd8cf) | `test_redaction_routes.py:193-199` (A) |
+| 7 | Minor | El recorrido de rutas exige clasificar cada ruta, pero no comprueba que la clasificación sea correcta (sobrevive `walk-misclassify`). Además, solo mira POST, PUT y PATCH: una ruta DELETE nueva no entra | T-49 | corregido (fix1, 44cd8cf) | `test_redaction_routes.py:54-82` (A, B, C) |
+| 8 | Minor | Los trabajos rechazan valores booleanos o numéricos con nombre de secreto (`{'max_token':4000}`, `{'api_key':True}`), que antes se aceptaban | T-49 | corregido (fix1, 638cc90) | `agent_store.py:91`; `p6.py` (C) |
+| 9 | Minor | `has_sensitive`, `sanitize_payload` y `fields()` no detectan una clave escapada con `\u` dentro de una cadena JSON. `redact_log` sí la detecta | T-50 | corregido (fix1, 638cc90) | `privacy.py:834,983,1001-1003`; `p4.py` (C) |
+| 10 | Minor | En `redact_log`, varias claves token del mismo objeto acaban todas en `[REDACTADO]` y se pierden entradas del log. Además, un token pegado a un carácter decodificado de `\uXXXX` sale visible en más líneas que antes | T-50 | corregido (fix1, 638cc90) | `privacy.py:834-839,868-870`; `pre.py` (B, C) |
+| 11 | Minor | En la prueba de extremo a extremo de T-50, «log» formatea un registro sintético en vez de capturar los logs reales del servidor, y «salida del cliente» comprueba `normalizeHook` en vez del evento entregado | T-50 | corregido (fix1, 44cd8cf) | `test_redaction_routes.py:259-261`; `redaction-capture-fixture.mjs` (B) |
+| 12 | Minor | El escaneo de claves y los nombres en `redact_log` no tienen oráculo de escalado (sobreviven 3 mutantes cuadráticos). En el worker, las claves se escanean cuatro veces sin reutilizar el resultado | T-50 | corregido (fix1, 638cc90) | `test_privacy_cost.py:256-297`; `store_jobs.py:186-190` (D) |
+| 13 | Minor | Los CHANGELOG y «Coordinación» no nombran las rutas de corpus. «Valores medidos» sigue con 2,23 s/4,48× en lugar de 3,18 s/3,15×. Las horas de T-50 a T-52 mezclan criterios | T-51, T-52 | corregido (fix1, f76323a) | `CHANGELOG*.md:15`; `improvement-plan.md:225,293`; `tasks.md` (A) |
+
+Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10). Todo va a un fix1 de Codex:
+
+- **Fila 1.** `login_attempts` guarda un resumen (`sha256` con pimienta del servidor si existe) del nombre normalizado, no el nombre. La migración es aditiva y convierte las filas existentes. El bloqueo por nombre sigue funcionando sobre el resumen. El recorrido clasifica el login como ruta con texto.
+- **Filas 2 y 9.** Se reabre en parte «no renombrar claves», solo para las claves dentro de **texto** JSON (`content`, valores de `fields`): una clave token se redacta, y si choca con otra se desambigua con un sufijo (`[REDACTED]#2`). Mismo resultado en servidor y cliente. `has_sensitive` detecta las claves escapadas. Las claves de `structured` (dict) siguen rechazándose con 422.
+- **Filas 3, 4 y 7.** Una prueba en el anfitrión por cada familia de `_TOKEN_PATTERNS` y por el umbral. Pruebas de `redact_log` sin `password`, con claves escapadas y anidadas. El recorrido comprueba que cada ruta clasificada con texto tenga su prueba, e incluye DELETE.
+- **Fila 5.** Se ratifica: rechazar con el código existente es lo correcto. Queda en el CHANGELOG.
+- **Filas 6 y 11.** La respuesta generada lleva citas con un secreto en la respuesta y en la cita. La prueba de extremo a extremo captura los logs reales del servidor y el evento que llega al transporte.
+- **Fila 8.** Solo se aplica la regla de nombre a valores de texto.
+- **Fila 10.** En `redact_log`, se desambigua con sufijo y el token pegado a un carácter decodificado se declara como límite.
+- **Fila 12.** Oráculos de escalado para las claves y la reutilización del resultado en el worker.
+- **Fila 13.** Textos, «Valores medidos» y horas.
