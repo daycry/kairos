@@ -195,7 +195,7 @@ def _escaped_name(text, starts, end):
         if not tail or tail[-1].lower() not in 'delgnsty':
             break
         if _secret_name(tail):
-            return start
+            return start, tail
         # The longest secret name and non-secret exception are shorter than this tail.
         if len(tail) >= 32:
             break
@@ -213,7 +213,7 @@ def _flag_names(text, pattern):
         name = text[name_start:end]
         if pattern is _FLAG_ASSIGNMENT and match['dash'] == '-' and name.startswith('D') and '.' in name:
             name_start += 1
-        yield match.start(), name_start, end, match.end(), '='
+        yield match.start(), name_start, end, match.end(), '=', None
 
 
 def _name_boundaries(text):
@@ -275,10 +275,9 @@ def _assignment_names(text):
                 )):
                     escaped_starts.append(start)
 
-        if escaped_starts:
-            escaped_start = _escaped_name(text, escaped_starts[::-1], end)
-            if escaped_start is not None:
-                name_start = escaped_start
+        normalized = None
+        if escaped_starts and (escaped := _escaped_name(text, escaped_starts[::-1], end)):
+            name_start, normalized = escaped
         if name_start is None:
             continue
         match_start = name_start
@@ -286,7 +285,7 @@ def _assignment_names(text):
             match_start = _backslash_start(text, name_start - 1)
             if match_start and text[match_start - 1] in _NAME_CHARS:
                 match_start += 1
-        yield match_start, name_start, end, separator.end(), separator[1]
+        yield match_start, name_start, end, separator.end(), separator[1], normalized
 
 
 def _is_json_member(text, match_start, name_start, name_end, separator):
@@ -306,14 +305,15 @@ def _assignments(text):
     names = _assignment_names(text)
     if '-' in text:
         names = merge(names, _flag_names(text, _FLAG_ASSIGNMENT), _flag_names(text, _DEFAULT_ASSIGNMENT))
-    for match_start, name_start, name_end, begin, separator in names:
+    for match_start, name_start, name_end, begin, separator, normalized in names:
         # Even the shortest secret names (pwd and dsn) need three raw characters.
         if match_start < position or name_end - name_start < 3:
             continue
         name = text[name_start:name_end]
         if name in public_names:
             continue
-        normalized = _normalize_name(name)
+        if normalized is None:
+            normalized = _normalize_name(name)
         if not _secret_name(normalized):
             if len(public_names) < 128:
                 public_names.add(name)
