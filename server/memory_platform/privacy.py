@@ -821,8 +821,31 @@ def _json_index(key):
             and key.isdecimal() and (len(key) == 1 or key[0] != '0') and int(key) < 2**32 - 1)
 
 
+class _JsonObject(dict):
+    def __init__(self, pairs):
+        super().__init__()
+        self.shadowed = []
+        for key, value in pairs:
+            if key in self:
+                self.shadowed.append((key, self[key]))
+            self[key] = value
+
+
+def _json_object(pairs):
+    value = dict(pairs)
+    return value if len(value) == len(pairs) else _JsonObject(pairs)
+
+
 def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
     nodes=0; changed=False
+
+    def visit_member(key, child, depth):
+        nonlocal changed
+        if _secret_member(key, child) or (not budget_only and _entropy_member(key, child)):
+            changed = True
+            return REDACTED
+        return visit(child, depth + 1)
+
     def visit(item,depth=0,secret_after=None):
         nonlocal nodes,changed
         nodes+=1
@@ -846,6 +869,12 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
             output = {}
             indexes = []
             suffix = 1
+            reserved = None
+            if isinstance(item, _JsonObject):
+                # If any value changes, the emitted object uses its last values.
+                for key, child in item.shadowed:
+                    _sanitize_text(key, nesting, budget, budget_only=True)
+                    visit_member(key, child, depth)
             for key, child in item.items():
                 if redact_keys and not budget_only:
                     public_key, redacted = _sanitize_key(key, nesting, budget)
@@ -853,19 +882,17 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
                     public_key, redacted = _sanitize_text(key, nesting, budget, budget_only=True)
                 if redacted:
                     changed = True
-                    alternate = public_key.replace(REDACTED, '[REDACTED]')
-                    while public_key in item or public_key in output or alternate in item:
+                    if reserved is None:
+                        reserved = set(name.replace(REDACTED, '[REDACTED]') for name in item)
+                    identity = public_key.replace(REDACTED, '[REDACTED]')
+                    while identity in reserved:
                         suffix += 1
                         public_key = f'{REDACTED}#{suffix}'
-                        alternate = f'[REDACTED]#{suffix}'
+                        identity = f'[REDACTED]#{suffix}'
+                    reserved.add(identity)
                 elif not budget_only and _json_index(key):
                     indexes.append(key)
-                if (_secret_member(key, child)
-                        or (not budget_only and _entropy_member(key, child))):
-                    output[public_key] = REDACTED
-                    changed = True
-                else:
-                    output[public_key] = visit(child, depth + 1)
+                output[public_key] = visit_member(key, child, depth)
             if indexes:
                 ordered = {key: output[key] for key in sorted(indexes, key=int)}
                 ordered.update(output)
@@ -888,24 +915,23 @@ def _scan_text(text, nesting, budget, budget_only, *, stabilize=False, redact_ke
     if nesting and budget is not None:
         budget.spend(len(text))
     original = text
-    if budget_only:
-        if len(text) > MAX_TEXT:
-            raise MemoryError('invalid_capture_text', 'Capture text exceeds its supported bound', 422)
-        changed = False
-    else:
-        text,changed=strip_private(text)
+    if not isinstance(text, str) or len(text) > MAX_TEXT:
+        raise MemoryError('invalid_capture_text', 'Capture text exceeds its supported bound', 422)
     if re.match(r'^[ \t\r\n\f\v]*[{[\"]',text):
-        try: decoded=json.loads(text)
+        try: decoded=json.loads(text, object_pairs_hook=_json_object)
         except (ValueError,RecursionError): pass
         else:
             allowance = budget if budget is not None else _ScanBudget(len(original))
             clean,redacted=_json_clean(decoded, nesting + 1, allowance, budget_only, redact_keys=redact_keys)
             if redacted and not budget_only:
                 return json.dumps(clean, ensure_ascii=False, separators=(',', ':')), True
+            # The decoded walk has also checked shadowed members. Reapplying
+            # raw assignment rules to validated markers can reinterpret them.
             if budget_only or any(marker in text for marker in (REDACTED, PRIVATE, '[REDACTED]', '[PRIVATE]')):
-                return text, changed
+                return text, False
     if budget_only:
         return text, False
+    text, changed = strip_private(text)
     updated = _redact_spans(text, _pem_spans(text))
     changed = changed or updated != text
     text = updated

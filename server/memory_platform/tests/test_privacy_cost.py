@@ -197,15 +197,15 @@ class PrivacyCostTests(unittest.TestCase):
                 value = encoded(value)
             return value
 
-        def fitted(sample, maximum):
+        def fitted(sample, maximum, suffix=''):
             low, high = 0, maximum
             while low < high:
                 middle = (low + high + 1) // 2
-                if len(nested(cost_input(sample, middle))) <= maximum:
+                if len(nested(cost_input(sample, middle) + suffix)) <= maximum:
                     low = middle
                 else:
                     high = middle - 1
-            return nested(cost_input(sample, low))
+            return cost_input(sample, low)
 
         def event_with_payload(payload):
             return {'event_id': '6b2a1c87-5da9-4e15-ab18-e3d704987cc5',
@@ -225,11 +225,14 @@ class PrivacyCostTests(unittest.TestCase):
             with self.subTest(family=name):
                 content_cap, evidence_cap = 100000, 4000
                 while True:
-                    content, evidence = fitted(sample, content_cap), fitted(sample, evidence_cap)
-                    payload = {'title': 'Fixture', 'content': content, 'evidence': [evidence] * 20,
+                    content = nested(fitted(sample, content_cap))
+                    evidence = fitted(sample, evidence_cap, ' q0000')
+                    quotes = [nested(evidence + f' q{index:04d}') for index in range(39)]
+                    self.assertEqual(len(set(quotes)), 39)
+                    payload = {'title': 'Fixture', 'content': content, 'evidence': quotes[:20],
                                'problem': '', 'facts': [
                                    {'subject': 'fixture', 'predicate': 'records', 'object': 'fixture',
-                                    'evidence_quote': evidence} for _ in range(19)
+                                    'evidence_quote': quote} for quote in quotes[20:]
                                ]}
                     event = event_with_payload(payload)
                     size = len(encoded(event).encode())
@@ -286,32 +289,45 @@ class PrivacyCostTests(unittest.TestCase):
         def scan(key):
             self.assertFalse(privacy._key_has_token(key))
 
-        self._assert_scaling('property key', 'xeyJ', scan=scan, sizes=(4096, 16384),
+        self._assert_scaling('property key', 'xeyJ', scan=scan, sizes=(16384, 65536),
                              summarize=median, repetitions=5, limit=7.5)
 
     def test_json_key_suffix_search_scales_with_collisions(self):
-        class CountedProperties(dict):
-            probes = 0
-
-            def __contains__(self, key):
-                self.probes += 1
-                return super().__contains__(key)
-
         def probes(count):
-            values = CountedProperties(('mp_' + str(index).zfill(43), index) for index in range(count))
+            checks = 0
+
+            class CountedKeys(set):
+                def __contains__(self, key):
+                    nonlocal checks
+                    checks += 1
+                    return super().__contains__(key)
+
+                def __iter__(self):
+                    nonlocal checks
+                    for key in super().__iter__():
+                        checks += 1
+                        yield key
+
+            values = {'mp_' + str(index).zfill(43): index for index in range(count)}
             values[privacy.REDACTED] = -1
-            clean, changed = privacy._json_clean(values, 1, privacy._ScanBudget(count * 50), False,
-                                                 redact_keys=True)
+            with patch.object(privacy, 'set', CountedKeys, create=True):
+                clean, changed = privacy._json_clean(values, 1, privacy._ScanBudget(count * 50), False,
+                                                     redact_keys=True)
             self.assertTrue(changed)
             self.assertEqual(len(clean), len(values))
             self.assertEqual(clean[f'{privacy.REDACTED}#{count + 1}'], count - 1)
-            return values.probes
+            return checks
 
         small, large = probes(128), probes(512)
         self.assertGreater(small, 0)
         self.assertLessEqual(large, 5 * small)
         self.assertLessEqual(large, 4 * 512)
 
+    def test_sanitizing_long_clear_keys_does_not_recheck_token_text(self):
+        key = 'xeyJ' * 4096
+        with patch.object(privacy, '_redact_tokens', wraps=privacy._redact_tokens) as tokens:
+            self.assertEqual(privacy._sanitize_key(key), (key, False))
+        tokens.assert_not_called()
 
     def test_log_property_redaction_scales_on_long_near_misses(self):
         def scan(key):

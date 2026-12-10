@@ -84,6 +84,23 @@ class RedactionCasesTests(unittest.TestCase):
         self.assertEqual(json.loads(json.loads(redact_log(json.dumps(escaped)))), {REDACTED: 1})
         self.assertEqual(json.loads(redact_log(joined)), {REDACTED: REDACTED})
 
+    def test_recheck_tokens_exposed_by_pem_redaction_in_json_keys(self):
+        pem = '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----'
+        token = 'mp_' + 'F' * 43
+        source = json.dumps({pem + token: 1})
+        expected = {REDACTED * 2: 1}
+        cleaned, changed = sanitize_payload({'content': source})
+        self.assertTrue(changed)
+        self.assertEqual(json.loads(cleaned['content']), expected)
+        self.assertEqual(json.loads(redact_log(source)), expected)
+
+    def test_token_keys_spend_the_decoded_budget(self):
+        token = 'mp_' + 'F' * 43
+        source = json.dumps({token: 1})
+        with self.assertRaises(privacy.MemoryError) as caught:
+            _sanitize_text(source, budget=privacy._ScanBudget((len(token) - 1) // 4))
+        self.assertEqual(caught.exception.code, 'invalid_capture_text')
+
     def test_log_key_collisions_preserve_every_member(self):
         token = 'mp_' + 'F' * 43
         second = 'mp_' + 'G' * 43
@@ -104,6 +121,23 @@ class RedactionCasesTests(unittest.TestCase):
                 with self.assertRaises(privacy.MemoryError) as caught:
                     fields(item)
                 self.assertEqual(caught.exception.code, 'invalid_agent_input')
+
+    def test_work_fields_size_limit_counts_the_sanitized_utf8(self):
+        from memory_platform.agent_store import canonical, fields
+
+        values = {'api_key': True, 'a': 'a' * 8000, 'b': 'b' * 8000, 'c': ''}
+        sanitized = dict(values, api_key=REDACTED)
+        remaining = 16384 - len(canonical(sanitized).encode('utf-8'))
+        values['c'] = chr(0xe9) * (remaining // 2) + 'x' * (remaining % 2)
+        sanitized['c'] = values['c']
+        self.assertEqual(len(canonical(sanitized).encode('utf-8')), 16384)
+        self.assertEqual(fields(values), sanitized)
+
+        values['c'] += 'x'
+        self.assertLess(len(canonical(values).encode('utf-8')), 16384)
+        with self.assertRaises(privacy.MemoryError) as caught:
+            fields(values)
+        self.assertEqual(caught.exception.code, 'invalid_agent_input')
 
     def test_non_token_json_keys_are_sensitive_in_every_privacy_path(self):
         from memory_platform.agent_store import fields
@@ -405,6 +439,9 @@ class RedactionCasesTests(unittest.TestCase):
                     self.assertIn(part, case['input'])
             if 'expect' in case:
                 self.assertIsInstance(case['expect'], str)
+            if 'expect_server' in case:
+                self.assertEqual(case['expect_server'].replace(REDACTED, '[REDACTED]'),
+                                 case['expect'].replace(REDACTED, '[REDACTED]'), case['id'])
             if not case['must_remove']:
                 self.assertEqual(case.get('expect'), case['input'])
                 unchanged += 1
@@ -417,7 +454,7 @@ class RedactionCasesTests(unittest.TestCase):
                     self.assertIn(part, output)
                 if 'expect' in case:
                     # The contract spells replacement markers as the client does.
-                    expected = case['expect'] if not changed else case['expect'].replace('[REDACTED]', REDACTED)
+                    expected = case['expect'] if not changed else case['expect'].replace('[REDACTED]', REDACTED).replace('[PRIVATE]', privacy.PRIVATE)
                     self.assertEqual(output, case.get('expect_server', expected))
                 self.assertEqual(_sanitize_text(output), (output, False))
         self.assertGreaterEqual(unchanged, 15)
