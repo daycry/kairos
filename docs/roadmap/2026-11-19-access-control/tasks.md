@@ -2099,7 +2099,7 @@ RED: `test_chain_limits.ChainLimitTests::preserve logging` falló con el fixture
 - **Previsión IA**: 453 k in / 39 k out tok · ⚠️ verificar €
 - **Dependencias**: T-65
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `client/lib/mcp-write-tools.json` (lista de escrituras exportada para D1)
 - **Cubre (tests)**: —
 - **Verificación**:
   - lectura: `review.md` de la fase sin Critical ni Important abiertos y con una fila por intento
@@ -3143,6 +3143,31 @@ RED: `test_chain_limits.ChainLimitTests::preserve logging` falló con el fixture
 **Subtareas**
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
+
+## Revisión de dos lentes — intento 1: fase 11 (T-66) — 2026-12-11
+
+Lentes A, B y C sobre `619aa09..4e9c635`. Resúmenes en `scratchpad\t66a1_lensA.md`, `t66a1_lensB.md` y `t66a1_lensC.md`. Sondas y mutantes en `t66a1_A\`, `t66a1_B\tools\`, `t66a1_B\repo\client\tests\probe_b.test.mjs` y `t66a1_C\client\tests\probe_c.test.mjs`.
+
+| # | Grado | Gap | Evidencia | Corrección |
+|---|---|---|---|---|
+| 1 | Critical | `quota_exceeded` bloquea todas las herramientas. La admisión pierde capturas a partir del tope de 64 y al cerrar. Regresión de CA-18, CA-20, T-62 y T-63 | `dispatcher.mjs:79-81,105-107,125,129-133,153,166`, `lifecycle.mjs:110-113`. A/C observaron 1 fila y 70 descartes, frente a 71 filas y 0 descartes al pausar escrituras | `d3e1804` y `15d51b8`. `dispatcher.test.mjs` verifica 71 filas y 0 descartes tras cerrar y reabrir, con pausa de 43 200 s y envío al vencer incluso con un sondeo 1 ms antes. `test_chain_limits.py` verifica la entrega a medianoche |
+| 2 | Important | La cuota impide `context()` hasta 24 h, contra DC-4 y la guía de integración | `dispatcher.mjs:214` vía `:80`, `docs/integration.md:109` | `d3e1804`. `dispatcher.test.mjs` verifica contexto durante cuota y rechazo durante `rate_limited`, también con esperas concurrentes |
+| 3 | Important | Faltaba probar la reanudación del lote tras un 429 de `event_status`. D7 pierde la captura actual y D8 descarta dos | `dispatcher.mjs:166-167`, sonda B | `d3e1804`. `dispatcher.test.mjs` entrega las tres capturas y vacía las admisiones luego del plazo. D7 y D8 fallan |
+| 4 | Important | Faltaba un 429 HTTP con un código ajeno a límites. C5 convierte un 429 de proxy con `capture_not_authorized` en descarte permanente | `client/lib/mcp.mjs:94`, `probe_c5.mjs` | `d3e1804`. `mcp.test.mjs` exige `rate_limited` con el plazo del encabezado. C5 falla |
+| 5 | Important | Faltaba probar la separación de esperas de cuota, actividad, identidad e inicio de sesión, y la excepción del cierre de sesión | `memory-api.ts:47-51,63`. W5–W8 y W14 sobrevivían | `5212001`. `memory-api.test.mjs` cubre esas rutas y las lecturas por POST. W5–W8 y W14 fallan |
+| 6 | Important | Faltaba probar el parseo web del 429, incluido el rango 1–86 401 s, las fechas HTTP y el código desconocido | `memory-api.ts:78-81`. W2–W4 y W11 sobrevivían | `5212001`. `memory-api.test.mjs` comprueba cada caso. W2–W4 y W11 fallan |
+| 7 | Important | Faltaba el 429 de `/v1/auth/me` al arrancar. La espera debe conservar el control de reintento | `memory-portal.ts:138`. W16 sobrevivía | `5212001`. `memory-portal.test.mjs` verifica espera, botón, plazo y reanudación sin pantalla de login. W16 falla |
+| 8 | Minor | Tras retroceder el reloj, `limitWait` podía recuperar un plazo superior a 86 401 s | `outbox.mjs:229-238`, `dispatcher.mjs:60` | `d3e1804`. `dispatcher.test.mjs` retrocede el reloj y verifica el plazo visible y el envío efectivo. Los dos mutantes de reapertura fallan |
+| 9 | Minor | Faltaba probar la espera monotónica del cliente y el portal, el borrado en `clearSession` y el texto de espera | D2, W9, W10 y W17 (B) | `d3e1804` y `5212001`. `dispatcher.test.mjs`, `memory-api.test.mjs` y `memory-portal.test.mjs` cubren las cuatro condiciones |
+| 10 | Minor | Las capturas aparcadas en memoria se descartaban como `ipc_busy` al cerrar | `lifecycle.mjs:110-113` | `d3e1804` y `e2f2850`. `dispatcher.test.mjs` prueba persistencia y revalidación; `lifecycle.test.mjs` comprueba motivo, contador y registro de cierre |
+
+**Decisiones** (delegación del usuario, `/goal`, 2026-12-11).
+
+- **D1.** `rate_limited` pausa el cubo de trabajo y `quota_exceeded` solo las escrituras. La lista instalada de herramientas de escritura se exporta de `MCP_TOOL_CLASSES` en `limits.py` y se contrasta en la prueba del servidor. El cliente sigue admitiendo capturas en disco y leyendo durante la cuota.
+- **D2.** Al reabrir, se aplica `min(next_attempt_at, now + 86 401 s)` al plazo de las filas y a la pausa que restaura el dispatcher.
+- **D3.** Un 429 de `event_status` puede llegar después del consentimiento y de la redacción local. El cierre conserva esa captura en `admission_pending`. Antes de enviar, el siguiente proceso comprueba de nuevo la política y el estado remoto. La espera nacida en `capture_policy` o las entradas del lote que aún no pasaron la redacción no tienen un cuerpo apto para persistir. El cierre las cuenta como `limit_shutdown` y registra fecha y total en la cola privada, también con el daemon desacoplado.
+
+T-66 sigue pendiente de cierre por el orquestador.
 
 ## Historial archivado
 

@@ -5483,6 +5483,28 @@ El tiempo de reloj desde el inicio de T-61 hasta el cierre del medidor de T-65 f
 ]
 ```
 
+## Fix1 de la revisión de la fase 11
+
+Trabajo sobre `4e9c635` en `feat/access-control-p11`. T-66 queda pendiente de la revisión y del cierre por el orquestador. La tabla de correcciones está en `tasks.md`.
+
+- `d3e1804` separa las pausas de tasa y cuota, incluye en el runtime la lista de escrituras exportada desde el servidor y acota el plazo persistido de las filas al reabrir. Una cuota de 43 200 s conserva 71 capturas en disco con 0 descartes tras cerrar y reabrir. La inyección de contexto sigue disponible durante la cuota y espera durante el límite de tasa. Un cierre conserva una captura redactada en `admission_pending` si la consulta de estado recibió un 429 tras autorizarla. La reanudación comprueba política, estado y huella. Las demás capturas aparcadas se cuentan y registran como `limit_shutdown`.
+- `5212001` conserva las lecturas del portal durante la pausa de cuota, incluidas las consultas por POST. Las pruebas cubren la separación de esperas, el parseo del 429, el arranque con un 429 de identidad, el texto del plazo y el reintento.
+- `49ce51d` repite una sola vez con 11 muestras si la primera mediana del oráculo de CPU supera 400 ms o 8×. Las cotas se conservan. El mutante cuadrático en la copia aislada falló en `u20_names` con medianas de la segunda tanda de 531 ms y 24,86×.
+- `15d51b8` mantiene el envío elegible en el primer tick tras vencer la cuota. El primer build falló en la prueba de entrega justo a medianoche. En el rojo dirigido el recuento quedó en 2 intentos observados frente a 3 esperados porque un sondeo de recibo realizado 1 ms antes del vencimiento programó la cadencia local de 3 s. El verde acota esa cadencia al plazo de cuota. Falló el mutante que restablece los 3 s completos.
+- `e2f2850` actualiza integración, operaciones y ambos CHANGELOG. El fichero de cierre privado conserva solo código, fecha y número de descartes, de modo que el diagnóstico también queda disponible para un daemon desacoplado.
+
+**Rojos y mutantes.** El código original perdió admisiones durante cuota, bloqueó contexto, restauró un plazo de más de 86 401 s con reloj atrasado, descartó como `ipc_busy` al cerrar y bloqueó lecturas por POST en el portal. La sonda de cuota distinguió la regresión desde la captura 65. En copias aisladas salieron con código 1 D2, D7, D8, C5, W2–W11, W14, W16 y W17. D2 falló la aserción del plazo con una conexión simulada que responde inmediatamente. También salieron en rojo 14 mutantes nuevos de D1–D3. Cubren bloqueo de lecturas, envío anticipado o retrasado por el sondeo, clasificación incompleta de escrituras, mezcla de cubos, tope omitido o aplicado solo al estado, pérdida de persistencia, comprobaciones de estado, huella y política omitidas, `ipc_busy`, ausencia de log y ausencia del fichero de cierre. Las evidencias están en `scratchpad/p11fix1/`.
+
+**Verificación.** `node --test` pasó 842 pruebas dos veces en WSL nativo sobre `15d51b8`. En el corte anterior pasaron 841 pruebas tanto en Windows como en WSL. En una pasada previa de trabajo, el oráculo falló por sombreado del nombre de la función de muestreo. Se corrigió antes de las dos pasadas verdes. Web pasó 74 pruebas y el build. `kairos-mcp` pasó 142 pruebas en WSL tras detener la ejecución de Windows que se quedó en el conjunto de transporte. `scripts/tests` pasó 252 pruebas en Windows sin `PYTHONUTF8=1`, con una omisión POSIX. En WSL nativo pasaron las 252 pruebas, sin omisiones y sin esa variable.
+
+Los filtros de Docker para `kairos-ca20` y `kairos-acc-a` salieron vacíos. El primer build en primer plano completó 2 159 pruebas con un solo fallo, en la prueba de medianoche. El segundo build completo en primer plano, sobre `15d51b8`, pasó ambas pruebas de cadena de límites y devolvió el resultado siguiente.
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2159}
+```
+
+El mínimo de 2 159 coincide en los cuatro sitios. `ledger-lint` dio 0 incoherencias y el aviso habitual de tamaño. El ledger ocupa 254 621 B, dentro de 262 144 B. `scope-check --base main` salió 0. La exportación del contrato MCP no produjo diferencias. `schema.sql` y los bloques de historial archivados coinciden byte a byte. Los cambios conservan los fines de línea de cada fichero.
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.
