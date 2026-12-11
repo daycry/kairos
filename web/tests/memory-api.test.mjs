@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, mergePages, createEvent, lines, safeHttpUrl } from '../src/memory-api.ts';
+import { activityFixture } from './activity-fixture.mjs';
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status });
 const auth = { actor: { id: 'user', username: 'Ana', project_ids: ['alpha'], scopes: ['read', 'write'] }, csrf_token: 'csrf-not-persisted' };
@@ -93,29 +94,40 @@ test('version updates require explicit monotonically advancing version', () => {
   const event = createEvent({ ...base, version: 2 }, () => 'id', () => 'time'); assert.equal(event.version, 2); assert.equal(event.item_id, 'item');
 });
 
-class FakeEventSource extends EventTarget {
-  closed = 0;
-  close() { this.closed++; }
-  emit(type, data, lastEventId = '') { const e = new Event(type); if (data !== undefined) Object.defineProperty(e, 'data', { value: JSON.stringify(data) }); Object.defineProperty(e, 'lastEventId', { value: lastEventId }); this.dispatchEvent(e); }
+const flushActivity = () => new Promise(resolve => setImmediate(resolve));
+function activityApi(sources) {
+  return new MemoryApi(async (url, init) => {
+    const source = activityFixture(url, init);
+    sources.push(source);
+    return source.response;
+  });
 }
-test('activity owns one credentialed connection, filters project metadata and closes on abort', () => {
-  const sources = []; const calls = []; const received = []; const saved = []; const controller = new AbortController();
-  const feed = new ActivitySubscription({ projectId: 'alpha', signal: controller.signal, state() {}, refreshIdentity: async () => {}, receive: event => received.push(event), saveCursor: cursor => saved.push(cursor), factory: (url, init) => { const source = new FakeEventSource(); sources.push(source); calls.push({ url, init }); return source; } });
-  feed.connect(); feed.connect(); assert.equal(sources[0].closed, 1); assert.equal(calls[1].url, '/memory-api/v1/activity?project_id=alpha'); assert.deepEqual(calls[1].init, { withCredentials: true });
+test('activity owns one credentialed connection, filters project metadata and closes on abort', async () => {
+  const sources = []; const received = []; const saved = []; const controller = new AbortController();
+  const feed = new ActivitySubscription({ api: activityApi(sources), projectId: 'alpha', signal: controller.signal, state() {}, refreshIdentity: async () => {}, receive: event => received.push(event), saveCursor: cursor => saved.push(cursor) });
+  feed.connect(); await flushActivity(); feed.connect(); await flushActivity();
+  assert.equal(sources[0].closed, 1); assert.equal(sources[1].url, '/memory-api/v1/activity?project_id=alpha');
+  assert.equal(sources[1].init.credentials, 'include'); assert.equal(sources[1].init.headers.Accept, 'text/event-stream');
   sources[1].emit('activity', { event_id: 'wrong', project_id: 'beta', body: 'secret' }, 'foreign-cursor');
   sources[1].emit('activity', { event_id: 'e1', project_id: 'alpha', body: '<script>secret</script>', title: 'private', event_type: 'note' }, 'opaque/cursor+1');
   sources[1].emit('activity', { event_id: 'e1', project_id: 'alpha' }, 'opaque/cursor+1');
+  await flushActivity();
   assert.equal(received.length, 1); assert.equal(received[0].body, undefined); assert.equal(received[0].title, undefined); assert.equal(saved.includes('foreign-cursor'), false);
   controller.abort(); assert.equal(sources[1].closed, 1); feed.connect(); assert.equal(sources.length, 2);
 });
-test('normal SSE end uses browser Last-Event-ID reconnect while errors stop and check identity once', async () => {
-  const sources = []; const calls = []; const states = []; let checks = 0;
-  const feed = new ActivitySubscription({ projectId: 'alpha', signal: new AbortController().signal, state: (...state) => states.push(state), receive() {}, refreshIdentity: async () => { checks++; throw new Error('expired'); }, factory: (url) => { calls.push(url); const source = new FakeEventSource(); sources.push(source); return source; } });
-  feed.connect(); sources[0].emit('activity', { event_id: 'e1', project_id: 'alpha' }, 'opaque/+cursor='); sources[0].emit('end', { reason: 'reconnect' }); sources[0].emit('error');
-  assert.equal(sources[0].closed, 0); assert.equal(checks, 0); assert.equal(states.at(-1)[0], 'reconnecting');
-  sources[0].emit('error', { error: { code: 'forbidden', message: 'private backend details' } }); sources[0].emit('error'); await Promise.resolve();
-  assert.equal(checks, 1); assert.equal(sources[0].closed, 1); assert.deepEqual(states.at(-1), ['stopped', 'forbidden']);
-  feed.connect(); assert.match(calls[1], /cursor=opaque%2F%2Bcursor%3D/); assert.equal(sources.length, 2); feed.dispose();
+test('normal SSE end reconnects with the cursor while errors stop and check identity once', async t => {
+  const sources = []; const states = []; let checks = 0;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const feed = new ActivitySubscription({ api: activityApi(sources), projectId: 'alpha', signal: new AbortController().signal, state: (...state) => states.push(state), receive() {}, refreshIdentity: async () => { checks++; throw new Error('expired'); } });
+  t.after(() => feed.dispose());
+  feed.connect(); sources[0].emit('activity', { event_id: 'e1', project_id: 'alpha' }, 'opaque/+cursor='); sources[0].emit('end', { reason: 'reconnect' });
+  await flushActivity();
+  assert.equal(sources[0].closed, 1); assert.equal(checks, 0); assert.equal(states.at(-1)[0], 'reconnecting');
+  t.mock.timers.tick(3000); await flushActivity();
+  assert.match(sources[1].url, /cursor=opaque%2F%2Bcursor%3D/);
+  sources[1].emit('error', { error: { code: 'forbidden', message: 'private backend details' } }); await flushActivity();
+  assert.equal(checks, 1); assert.equal(sources[1].closed, 1); assert.deepEqual(states.at(-1), ['stopped', 'forbidden']);
+  assert.equal(sources.length, 2);
 });
 test('paged merge deduplicates by collection/project identity and retains the newest version', () => {
   const first = [{ project_id: 'alpha', item_id: 'same', version: 2, title: 'current' }, { project_id: 'beta', item_id: 'same', version: 1 }];

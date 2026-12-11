@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
+import { activityFixture } from './activity-fixture.mjs';
 
 // Execute the actual portal and API. This boundary DOM verifies wiring, data
 // safety and asynchronous transitions; browser layout/keyboard QA is separate.
@@ -13,7 +14,23 @@ async function waitFor(check) {
   const deadline = Date.now() + 3000;
   while (!check()) { if (Date.now() > deadline) throw new Error('Expected asynchronous UI state was not reached'); await new Promise(resolve => setTimeout(resolve, 10)); }
 }
-async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'publish', 'validate'], route = '?view=search', handler } = {}) {
+function clock() {
+  let now = 10000;
+  let runs = 0;
+  const timers = new Map();
+  return {
+    Date: class extends Date { static now() { return now; } },
+    setTimeout(run, delay) { const id = Symbol(); timers.set(id, { run, at: now + delay }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    get runs() { return runs; },
+    async advance(ms) {
+      now += ms;
+      for (const [id, timer] of timers) if (timer.at <= now) { timers.delete(id); runs++; timer.run(); }
+      await tick();
+    },
+  };
+}
+async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'publish', 'validate'], route = '?view=search', handler, time } = {}) {
   let document;
   class Element extends EventTarget {
     constructor(tag = 'div') {
@@ -50,15 +67,13 @@ async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'pu
     querySelectorAll: selector => all(body).filter(n => selector === 'dialog' && n.tagName === 'dialog') };
   const calls = []; const location = { search: route, pathname: '/portal.html', origin: 'http://localhost:5173' };
   const streams = [];
-  class ActivitySource extends EventTarget {
-    constructor(url, init) { super(); this.url = url; this.init = init; this.closed = 0; streams.push(this); }
-    close() { this.closed++; }
-    emit(type, data, cursor = '') { const event = new Event(type); if (data !== undefined) Object.defineProperty(event, 'data', { value: JSON.stringify(data) }); Object.defineProperty(event, 'lastEventId', { value: cursor }); this.dispatchEvent(event); }
-  }
   const actor = { id: 'ana-id', username: 'Ana', scopes, project_ids: ['alpha'] };
   const fetch = async (url, options) => {
     const path = url.replace('/memory-api', ''); const body = options.body ? JSON.parse(options.body) : undefined; calls.push({ path, options, body });
     const custom = await handler?.(path, body, options); if (custom !== undefined) return custom instanceof Response ? custom : new Response(JSON.stringify(custom));
+    if (path.startsWith('/v1/activity?')) {
+      const source = activityFixture(url, options); streams.push(source); return source.response;
+    }
     if (path === '/v1/auth/me' || path === '/v1/auth/login') return new Response(JSON.stringify(loggedIn || path.endsWith('login') ? { actor, csrf_token: 'csrf' } : { error: { code: 'unauthorized' } }), { status: loggedIn || path.endsWith('login') ? 200 : 401 });
     if (path === '/v1/projects') return new Response(JSON.stringify({ projects: [{ id: 'alpha', title: 'Proyecto Ágil 🚀', categories: ['Diseño / API'], capture_mode: 'summary' }] }));
     if (path.endsWith('/policy')) return new Response(JSON.stringify({ capture_mode: 'summary', temporal_projection: false }));
@@ -66,7 +81,8 @@ async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'pu
   };
   const context = vm.createContext({ document, window: { addEventListener() {} }, location, history: { pushState(_a, _b, url) { location.search = url.includes('?') ? `?${url.split('?')[1]}` : ''; } },
     HTMLElement: Element, HTMLInputElement: Input, HTMLTextAreaElement: Textarea, HTMLSelectElement: Select,
-    Event, EventTarget, EventSource: ActivitySource, setTimeout, clearTimeout, fetch, Response, URL, URLSearchParams, AbortController, DOMException, Intl, crypto: webcrypto, TextEncoder,
+    Event, EventTarget, setTimeout, clearTimeout, fetch, Response, URL, URLSearchParams, AbortController, DOMException, Intl, crypto: webcrypto, TextEncoder, TextDecoder,
+    ...(time ? { Date: time.Date, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout } : {}),
     navigator: { clipboard: { async writeText() {} } }, confirm: () => true, console });
   const cache = new Map();
   async function load(url) {
@@ -83,6 +99,68 @@ async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'pu
   return { body, mount, calls, named, find, click, submit, context, document, streams };
 }
 
+test('a rate-limited search shows the reason and waits to offer another request', async () => {
+  const time = clock();
+  let requests = 0;
+  const app = await portal({ time, handler: path => path === '/v1/context' && ++requests === 1
+    ? new Response(JSON.stringify({ error: { code: 'rate_limited' } }), { status: 429, headers: { 'Retry-After': '4' } })
+    : undefined });
+  app.named('q').value = 'fixture';
+  await app.click('Preparar contexto para la tarea');
+  assert.match(app.mount.textContent, /límite de peticiones/i);
+  const retry = app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar');
+  assert.equal(retry?.disabled, true);
+  await app.click('Preparar contexto para la tarea');
+  await time.advance(3999);
+  assert.equal(requests, 1);
+  assert.equal(app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar')?.disabled, true);
+  await time.advance(1);
+  await app.click('Volver a intentar');
+  assert.equal(requests, 2);
+});
+
+test('quota-exceeded submission stays visible and a retry keeps the original event', async () => {
+  const time = clock();
+  const submissions = [];
+  const app = await portal({ time, route: '?view=memory&project=alpha', handler: (path, body) => {
+    if (path !== '/v1/events') return;
+    submissions.push(body);
+    if (submissions.length === 1) return new Response(JSON.stringify({ error: { code: 'quota_exceeded' } }),
+      { status: 429, headers: { 'Retry-After': '7200' } });
+    return { event_id: body.event_id, item_id: body.item_id, version: 1, status: 'accepted', jobs: [] };
+  } });
+  await app.click('＋ Nueva memoria'); app.named('title').value = 'Cuota'; app.named('content').value = 'Fixture';
+  app.named('session_id').value = 'synthetic-session'; await app.submit('title');
+  assert.match(app.body.textContent, /cuota diaria de escrituras/i);
+  await app.submit('title');
+  await time.advance(7199999);
+  assert.equal(submissions.length, 1);
+  await time.advance(1);
+  await app.submit('title');
+  assert.equal(submissions.length, 2);
+  assert.deepEqual(submissions[1], submissions[0]);
+  await app.click('Salir');
+});
+
+test('a stream 429 waits across view changes and never refreshes identity in the wait', async () => {
+  const time = clock();
+  let streams = 0;
+  const app = await portal({ time, route: '?view=search&project=alpha', handler: path => {
+    if (!path.startsWith('/v1/activity?') || ++streams > 1) return;
+    return new Response(JSON.stringify({ error: { code: 'too_many_streams' } }),
+      { status: 429, headers: { 'Retry-After': '5' } });
+  } });
+  assert.equal(streams, 1);
+  assert.match(app.mount.textContent, /límite de flujos/i);
+  await app.click('◎ Sesiones y agentes');
+  await time.advance(4999);
+  assert.equal(streams, 1);
+  assert.equal(time.runs, 0);
+  assert.equal(app.calls.filter(c => c.path === '/v1/projects').length, 1);
+  await time.advance(1);
+  assert.equal(streams, 2);
+  await app.click('Salir');
+});
 test('authenticated portal rehydrates cookie without loading graph, querying sources, or storing secrets', async () => {
   const app = await portal();
   assert.match(app.mount.textContent, /Buscar y preparar contexto/);
@@ -227,7 +305,7 @@ test('paged notes append opaque cursor, retain newest versions and preserve filt
 
 test('activity uses one selected-project cookie stream, is metadata-only and closes on navigation/logout', async () => {
   const app = await portal({ route: '?view=search&project=alpha', scopes: ['read'] });
-  assert.equal(app.streams.length, 1); assert.equal(app.streams[0].init.withCredentials, true);
+  assert.equal(app.streams.length, 1); assert.equal(app.streams[0].init.credentials, 'include');
   app.streams[0].emit('activity', { event_id: 'e1', project_id: 'alpha', body: '<script>PRIVATE</script>', ref: 'https://evil.test' }, 'cursor-one'); await tick();
   assert.match(app.mount.textContent, /Hay actividad nueva/); assert.doesNotMatch(app.mount.textContent, /PRIVATE/); assert.equal(app.calls.some(c => c.path.includes('details')), false);
   await app.click('◎ Sesiones y agentes'); assert.equal(app.streams[0].closed, 1); assert.equal(app.streams.length, 2); assert.match(app.streams[1].url, /cursor=cursor-one/);

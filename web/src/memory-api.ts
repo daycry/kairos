@@ -10,13 +10,17 @@ const messages: Record<string, string> = {
   corpus_answer_input_budget: 'La selección y el historial superan el tamaño admitido. Acota las fuentes o empieza una conversación nueva.',
   validation_error: 'Revisa los campos y sus límites antes de volver a enviar.',
   sensitive_source_requires_review: 'Esta corrección o fuente validada contiene datos sensibles. Revisa y retira esos datos antes de crear un nuevo envío.',
+  rate_limited: 'Se alcanzó el límite de peticiones.',
+  quota_exceeded: 'Se agotó la cuota diaria de escrituras.',
+  too_many_streams: 'Se alcanzó el límite de flujos de actividad abiertos.',
 };
 
 export class MemoryApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly requestId?: string;
-  constructor(status: number, code: string, requestId?: string) {
+  readonly retryAt?: number;
+  constructor(status: number, code: string, requestId?: string, retryAt?: number) {
     const fallback = status === 401 ? messages.unauthorized : status === 403 ? messages.forbidden
       : status === 409 ? messages.conflict : status === 422 || status === 400 ? messages.validation_error
       : status === 503 ? 'El servicio no está disponible. Puedes volver a intentarlo.'
@@ -24,6 +28,7 @@ export class MemoryApiError extends Error {
       : 'No se pudo completar la solicitud. Puedes volver a intentarlo.';
     super(messages[code] ?? fallback);
     this.name = 'MemoryApiError'; this.status = status; this.code = code;
+    this.retryAt = retryAt;
     this.requestId = requestId && /^[a-zA-Z0-9_-]{1,100}$/.test(requestId) ? requestId : undefined;
   }
 }
@@ -31,34 +36,73 @@ export class MemoryApiError extends Error {
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
   private csrf = '';
+  private readonly waits = new Map<string, MemoryApiError>();
   private readonly fetcher: typeof fetch;
   private readonly base: string;
   constructor(fetcher: typeof fetch = globalThis.fetch.bind(globalThis), base = '/memory-api') { this.fetcher = fetcher; this.base = base; }
-  clearSession(): void { this.csrf = ''; }
-  async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  clearSession(): void { this.csrf = ''; this.waits.clear(); }
+  private async send(path: string, method: string, accept: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     if (!path.startsWith('/v1/')) throw new Error('Unsupported API route');
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const route = path.split('?')[0];
+    const bucket = route === '/v1/auth/me' || route === '/v1/auth/login' ? route : 'work';
+    const wait = route === '/v1/auth/logout' ? undefined : [
+      this.waits.get(bucket),
+      route === '/v1/activity' ? this.waits.get('streams') : undefined,
+      method !== 'GET' ? this.waits.get('quota') : undefined,
+    ].reduce<MemoryApiError | undefined>((latest, error) =>
+      (error?.retryAt ?? 0) > (latest?.retryAt ?? Date.now()) ? error : latest, undefined);
+    if (wait) throw wait;
+    const headers: Record<string, string> = { Accept: accept };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (method !== 'GET' && this.csrf) headers['X-CSRF-Token'] = this.csrf;
-    let response: Response;
     try {
-      response = await this.fetcher(`${this.base}${path}`, { method, headers, credentials: 'include', cache: 'no-store',
+      const response = await this.fetcher(`${this.base}${path}`, { method, headers, credentials: 'include', cache: 'no-store',
         body: body === undefined ? undefined : JSON.stringify(body), signal });
+      if (response.status !== 429) return response;
+      const detail = this.responseError(response, await response.json().catch(() => undefined));
+      const key = detail.code === 'too_many_streams' ? 'streams' : detail.code === 'quota_exceeded' ? 'quota' : bucket;
+      if (detail.retryAt! >= (this.waits.get(key)?.retryAt ?? 0)) this.waits.set(key, detail);
+      throw detail;
     } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') throw error;
+      if (error instanceof MemoryApiError || signal?.aborted || error instanceof Error && error.name === 'AbortError') throw error;
       throw new MemoryApiError(0, 'network_error');
     }
+  }
+  private responseError(response: Response, data: unknown): MemoryApiError {
+    const envelope = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+    const detail = envelope.error && typeof envelope.error === 'object' ? envelope.error as Record<string, unknown> : envelope;
+    const requestId = detail.request_id ?? envelope.request_id ?? response.headers.get('X-Request-ID');
+    let code = typeof detail.code === 'string' ? detail.code : 'request_failed';
+    let retryAt;
+    if (response.status === 429) {
+      if (!['rate_limited', 'quota_exceeded', 'too_many_streams'].includes(code)) code = 'rate_limited';
+      const header = response.headers.get('Retry-After') ?? '';
+      const seconds = /^\d+$/.test(header) ? Number(header) : 1;
+      retryAt = Date.now() + Math.min(86401, Math.max(1, seconds)) * 1000;
+    }
+    return new MemoryApiError(response.status, code, typeof requestId === 'string' ? requestId : undefined, retryAt);
+  }
+  async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+    const response = await this.send(path, method, 'application/json', body, signal);
     let data: unknown;
     try { data = await response.json(); }
     catch { throw new MemoryApiError(response.ok ? 502 : response.status, 'invalid_response', response.headers.get('X-Request-ID') ?? undefined); }
     if (!response.ok) {
-      const envelope = data && typeof data === 'object' ? data as Record<string, unknown> : {};
-      const detail = envelope.error && typeof envelope.error === 'object' ? envelope.error as Record<string, unknown> : envelope;
-      const requestId = detail.request_id ?? envelope.request_id ?? response.headers.get('X-Request-ID');
       if (response.status === 401) this.clearSession();
-      throw new MemoryApiError(response.status, typeof detail.code === 'string' ? detail.code : 'request_failed', typeof requestId === 'string' ? requestId : undefined);
+      throw this.responseError(response, data);
     }
     return data as T;
+  }
+  async openActivity(projectId: string, cursor: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+    const query = new URLSearchParams({ project_id: projectId });
+    if (cursor) query.set('cursor', cursor);
+    const response = await this.send(`/v1/activity?${query}`, 'GET', 'text/event-stream', undefined, signal);
+    if (!response.ok) throw this.responseError(response, await response.json().catch(() => undefined));
+    if (!response.body || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
+      await response.body?.cancel();
+      throw new MemoryApiError(502, 'activity_unavailable');
+    }
+    return response.body;
   }
   async authenticate(username?: string, password?: string, signal?: AbortSignal): Promise<Auth> {
     const result = await this.request<Auth>(username === undefined ? '/v1/auth/me' : '/v1/auth/login', username === undefined ? 'GET' : 'POST',
@@ -111,55 +155,112 @@ function createSnapshot(event: MemoryEvent): MemoryEvent { return JSON.parse(JSO
 
 export interface Activity { event_id: string; project_id: string; event_type?: string; ref?: string; created_at?: string }
 export interface ActivityOptions {
-  projectId: string; signal: AbortSignal; receive: (activity: Activity) => void;
-  state: (state: 'connecting' | 'live' | 'reconnecting' | 'stopped', code?: string) => void;
-  refreshIdentity: () => Promise<unknown>; factory?: (url: string, init: EventSourceInit) => EventSource;
+  api: MemoryApi; projectId: string; signal: AbortSignal; receive: (activity: Activity) => void;
+  state: (state: 'connecting' | 'live' | 'reconnecting' | 'stopped' | 'limited', code?: string, error?: MemoryApiError) => void;
+  refreshIdentity: () => Promise<unknown>;
   initialCursor?: string; saveCursor?: (cursor: string) => void;
 }
-/** One project, one cookie-authenticated connection. Native reconnects retain Last-Event-ID. */
+
+// Activity frames are small metadata records. Keep only the current frame and
+// the unfinished line while decoding UTF-8 across chunks.
+async function* activityFrames(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader(), decoder = new TextDecoder();
+  let buffer = '', type = '', id = '', data = '', frameSize = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let end;
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        frameSize += end + 1;
+        if (frameSize > 65536) throw new MemoryApiError(502, 'activity_unavailable');
+        const line = buffer.slice(0, end).replace(/\r$/, '');
+        buffer = buffer.slice(end + 1);
+        if (!line) {
+          if (data) yield { type, id, data: data.slice(0, -1) };
+          type = id = data = '';
+          frameSize = 0;
+          continue;
+        }
+        const colon = line.indexOf(':');
+        const field = colon < 0 ? line : line.slice(0, colon);
+        const value = colon < 0 ? '' : line.slice(colon + 1).replace(/^ /, '');
+        if (field === 'event') type = value;
+        if (field === 'data') data += value + '\n';
+        if (field === 'id' && !value.includes('\0')) id = value;
+      }
+      if (buffer.length + frameSize > 65536) throw new MemoryApiError(502, 'activity_unavailable');
+    }
+  } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
+}
+
+/** Fetch exposes HTTP 429 and Retry-After before consuming the activity stream. */
 export class ActivitySubscription {
-  private source?: EventSource;
+  private connection?: AbortController;
+  private timer?: ReturnType<typeof setTimeout>;
   private cursor = '';
-  private generation = 0;
   private disposed = false;
   private seen = new Set<string>();
   private readonly options: ActivityOptions;
   constructor(options: ActivityOptions) { this.options = options; this.cursor = options.initialCursor ?? ''; options.signal.addEventListener('abort', () => this.dispose(), { once: true }); }
   connect(): void {
     if (this.disposed || this.options.signal.aborted) return;
-    this.source?.close(); const generation = ++this.generation;
-    const query = new URLSearchParams({ project_id: this.options.projectId }); if (this.cursor) query.set('cursor', this.cursor);
-    const source = (this.options.factory ?? ((url, init) => new EventSource(url, init)))(`/memory-api/v1/activity?${query}`, { withCredentials: true }); this.source = source;
-    let normalEnd = false; let failed = false;
-    const current = () => !this.disposed && generation === this.generation && !this.options.signal.aborted;
+    this.connection?.abort();
+    clearTimeout(this.timer);
+    const connection = new AbortController();
+    this.connection = connection;
     this.options.state('connecting');
-    source.addEventListener('open', () => { if (current()) { normalEnd = false; this.options.state('live'); } });
-    source.addEventListener('activity', event => {
-      if (!current()) return; const message = event as MessageEvent;
-      try {
-        const value = JSON.parse(message.data) as Activity;
-        if (value.project_id !== this.options.projectId || typeof value.event_id !== 'string') return;
-        if (message.lastEventId) { this.cursor = message.lastEventId; this.options.saveCursor?.(this.cursor); }
-        if (this.seen.has(value.event_id)) return; this.seen.add(value.event_id);
-        if (this.seen.size > 500) this.seen.delete(this.seen.values().next().value!);
-        // Explicitly whitelist metadata. Body or titles accidentally added by a server are discarded.
-        this.options.receive({ event_id: value.event_id, project_id: value.project_id,
-          event_type: typeof value.event_type === 'string' ? value.event_type : undefined,
-          ref: typeof value.ref === 'string' ? value.ref : undefined, created_at: typeof value.created_at === 'string' ? value.created_at : undefined });
-      } catch { /* Malformed metadata never enters the UI. */ }
-    });
-    source.addEventListener('end', () => { if (current()) normalEnd = true; });
-    source.addEventListener('error', event => {
-      if (!current() || failed) return;
-      const message = event as MessageEvent; let code = 'activity_unavailable';
-      if (typeof message.data === 'string') { try { const value = JSON.parse(message.data); if (typeof value.error?.code === 'string') code = value.error.code; } catch { /* Public fallback below. */ } }
-      else if (normalEnd) { normalEnd = false; this.options.state('reconnecting'); return; }
-      failed = true; source.close(); this.options.state('stopped', code);
-      // Exactly one identity check per failed connection; no automatic auth retry loop.
-      void this.options.refreshIdentity().catch(() => undefined);
-    });
+    void this.read(connection.signal);
   }
-  dispose(): void { if (this.disposed) return; this.disposed = true; this.generation++; this.source?.close(); this.source = undefined; }
+  private async read(signal: AbortSignal): Promise<void> {
+    try {
+      const body = await this.options.api.openActivity(this.options.projectId, this.cursor, signal);
+      if (signal.aborted) { await body.cancel(); return; }
+      this.options.state('live');
+      for await (const frame of activityFrames(body)) {
+        if (signal.aborted) return;
+        if (frame.type === 'activity') this.receive(frame.data, frame.id);
+        if (frame.type === 'error') {
+          let code = 'activity_unavailable';
+          try { const error = JSON.parse(frame.data).error; if (typeof error?.code === 'string') code = error.code; } catch { /* Public fallback. */ }
+          throw new MemoryApiError(0, code);
+        }
+        if (frame.type === 'end') {
+          this.options.state('reconnecting');
+          this.timer = setTimeout(() => this.connect(), 3000);
+          return;
+        }
+      }
+      throw new MemoryApiError(0, 'activity_unavailable');
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof MemoryApiError && error.retryAt !== undefined) {
+        this.options.state('limited', error.code, error);
+        this.timer = setTimeout(() => this.connect(), Math.max(0, error.retryAt - Date.now()));
+      } else {
+        this.options.state('stopped', error instanceof MemoryApiError ? error.code : 'activity_unavailable');
+        void this.options.refreshIdentity().catch(() => undefined);
+      }
+    }
+  }
+  private receive(data: string, id: string): void {
+    let value: Activity;
+    try { value = JSON.parse(data); } catch { return; }
+    if (value?.project_id !== this.options.projectId || typeof value.event_id !== 'string') return;
+    if (id) { this.cursor = id; this.options.saveCursor?.(id); }
+    if (this.seen.has(value.event_id)) return;
+    this.seen.add(value.event_id);
+    if (this.seen.size > 500) this.seen.delete(this.seen.values().next().value!);
+    this.options.receive({ event_id: value.event_id, project_id: value.project_id,
+      event_type: typeof value.event_type === 'string' ? value.event_type : undefined,
+      ref: typeof value.ref === 'string' ? value.ref : undefined, created_at: typeof value.created_at === 'string' ? value.created_at : undefined });
+  }
+  dispose(): void {
+    this.disposed = true;
+    clearTimeout(this.timer);
+    this.connection?.abort();
+  }
 }
 
 export function mergePages<T extends Record<string, unknown>>(current: T[], incoming: T[], collection: string): T[] {
