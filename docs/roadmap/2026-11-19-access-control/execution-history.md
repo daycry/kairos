@@ -5387,3 +5387,46 @@ Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-10)
 - **Fila 8.** Se declara en los CHANGELOG y en `configuration.md`.
 - **Fila 9.** Se corrige la receta: cómo conservar la copia previa durante la ventana (mover o renombrar antes de la poda) y cómo retirarla después. Se corrige también la fila de la tabla.
 - **Fila 10.** Se corrigen las atribuciones y el margen se declara como un rango con la mediana.
+
+## Archivado 2026-12-11 — Revisión de dos lentes — intento 5: fase 9 (fix4, ciclo 2, T-53) — 5 Important: coste del texto estable fuera del presupuesto, fuga de listas y objetos tras nombre de secreto (texto y logs), recorrido de duplicados, escape y respaldo del texto estable sin prueba (bytes sin cambios)
+
+SHA-256 del bloque: `0daa929834bf4ac66de6f0406bedaea74cf2e84be1b4f048b2fa1b9f90adefc3`.
+
+## Revisión de dos lentes — intento 5: fase 9 (fix4, ciclo 2, T-53) — 5 Important: coste del texto estable fuera del presupuesto, fuga de listas y objetos tras nombre de secreto (texto y logs), recorrido de duplicados, escape y respaldo del texto estable sin prueba
+
+Lentes A+B+C+D (Opus 5.5) sobre `f7655b5..b193efc` (16 ficheros; Codex `c303480`, `c28edff`; implementador Claude el resto), con `4417ef8..b193efc` como contexto. Sin Critical.
+
+- **Filas del intento 4:** las 10 son ciertas; atribuciones y declaraciones con matices (filas 6, 7, 9, 10 y 11).
+- **Fugas del fix4:** 0 en 1.830 familias, 20.000 duplicados, 10.240 bordes UTF-8 y 9.000 de paridad; 0 inestables en 30.992 entradas (antes, 514).
+- **Mutantes:** mueren los declarados que se contrastaron (8 de 8); sobreviven los de las filas 3 a 5 y 13 a 15.
+- **Coste:** sin regresión en las familias negativas; sí en la ruta redactada (fila 1).
+- **Material:** `scratchpad\lensA53\a5\`, `lensB_t53a5\`, `lensC_t53a5\`, `lensD_t53a5\`.
+
+| # | Grado | Gap | Tarea | Corrección | Evidencia |
+|---|---|---|---|---|---|
+| 1 | Important | `_stable_json_text` reescanea con `_scan_plain_text` cada nivel JSON redactado sin marcador (hasta dos candidatos) fuera del presupuesto 4×. Una petición de 256 KB con 4 niveles cuesta de 9,8 a 11,4 s de CPU (de 2,0 a 2,3 s en `f7655b5`); ninguna cota de coste cubre la ruta redactada. CWE-400/407 | T-53 | corregido (fix5, ca999be) | `privacy.py:921-935,967`; `privacy.mjs:794-808,829`; `lensD_t53a5\tools\adv.py` (D) |
+| 2 | Important | Un valor lista u objeto tras un nombre de secreto solo redacta el `[`/`{` (`token: ["x"]`, `{'token': ['x']}`, JSON con coma final) en texto, en los dos lados y ya en `main`. En `redact_log`, una línea JSON recortada sin `\` cae a esas reglas y deja `"pass"` y la lista de `token` en claro. CWE-200/532 | T-50, T-53 | corregido (fix5, cbb7ce8) | `privacy.py:1098`; `JsonFormatter` con línea de 7.605 caracteres (C) |
+| 3 | Important | Recorrido de 3 o más duplicados: solo está protegida la penúltima aparición. Sobreviven `S-shadow-last-only` y `C-shadow-lastonly`; con ellos se filtra el secreto (145 de 3.000 en el fuzz). CWE-312 | T-50 | corregido (fix5, cbb7ce8) | `privacy.py:828-830`; `privacy.mjs:715-717`; `cases5.json` (B) |
+| 4 | Important | La alternativa `\\` del escape del texto estable no tiene prueba: sobreviven `*-escape-quote-only`, que guardan JSON roto y estable (`"p":"C:\\u0022}`) | T-53 | corregido (fix5, cbb7ce8) | `privacy.py:905`; `privacy.mjs:798` (B, C) |
+| 5 | Important | La rama de error del texto estable no tiene prueba: sobreviven `S-stable-memerr-raise/accept` y `C-stable-catch-rethrow/accept` (rompen la idempotencia o dan 422) | T-53 | corregido (fix5, cbb7ce8) | `privacy.py:930-934`; `privacy.mjs:801-805`; `cases6.json` (B, C) |
+| 6 | Minor | La captura entera pasa a marcador también cuando el escapado cabe pero las reglas de texto se reactivan o fallan (164 de 169 casos), no solo cuando no cabe; el resultado es el marcador entre comillas. La «Coordinación» no recoge que los duplicados cuentan para el tope y el presupuesto | T-51 | declarado (fix5, 79912b0) | `privacy.py:927-935`; `configuration.md:307`; `improvement-plan.md:294` (A, B, C) |
+| 7 | Minor | Los 422 por entero grande y anidamiento salen de `has_sensitive`: también en `work-state`/`team-work`, corpus y documentos, no solo en las tres rutas de ingesta; `capture_tree_too_large` es nuevo en el servidor y el corte depende de la profundidad. El mensaje nuevo del `ValueError` no está en `CAPTURE_TEXT_REFUSALS` del cliente, que reintentaría | T-51 | corregido (fix5, 6b11cff) | `operations.md:471-487`; `privacy.py:959-961`; `client/lib/mcp.mjs:32-37` (A) |
+| 8 | Minor | La receta de la migración 14 reanuda `memory-backup` sin `-f docker-compose.backup-rclone.yml`; con destino `rclone:` la copia externa falla | T-49 | corregido (fix5, 79912b0) | `operations.md:465` frente a `:248` (A) |
+| 9 | Minor | La fila de `MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS` dice que un valor inválido «detiene la poda»; con `backup-cycle --prune-tables` el ciclo entero sale con código 2 sin copia | T-49 | corregido (fix5, 79912b0) | `configuration.md:100`; `admin.py:433-438` (A) |
+| 10 | Minor | Atribuciones incompletas de las filas 1 y 6 del intento 4 (faltan `c28edff`); sin caso de contrato de la fila 1 ni el motivo | T-53 | corregido (fix5, a123b7f) | `tasks.md` intento 4 (A) |
+| 11 | Minor | El rango del margen no es un suelo: con el anfitrión cargado los tres commits bajan a 0,68×–1,42× de reloj; se omite el 10,37 s observado y el registro dice a la vez que ninguna petición pasó de 10 s. La cota de reloj es frágil fuera del contenedor | T-53 | corregido (fix5, ca999be) | `improvement-plan.md:226`; `execution-history.md:4773`; `test_privacy_cost.py:247-258` (A, D) |
+| 12 | Minor | El cliente pasa a marcador capturas que el servidor conserva porque formatea los números distinto (`1e-6`); es conservador | T-53 | declarado (fix5, 279bfea) | `privacy.mjs:800` frente a `privacy.py:928`; 432 de 10.240 (C) |
+| 13 | Minor | Bordes del rechazo de JSON sin prueba: sobreviven `S-int-bound-4301`, `S-int-bound-ge`, `S-int-neg-sign`, `S-utf8-strict` (500), `C-toodeep-noparse` y `S_log_valueerror` | T-53 | corregido (fix5, fc55733) | `privacy.py:909-918,1102`; `privacy.mjs:704,770-773` (B, C) |
+| 14 | Minor | La regla de `redact_log` solo está fijada por un lado: sobreviven `S-log-no-backslash-cond` y `S-log-no-start-cond` | T-53 | corregido (fix5, cbb7ce8) | `privacy.py:1098` (B, C) |
+| 15 | Minor | El presupuesto de las claves duplicadas y la preferencia del texto crudo sobre el escapado no tienen prueba: sobreviven `*-shadow-key-budget-off` y `*-stable-escaped-only` | T-53 | corregido (fix5, fc55733) | `privacy.py:875-877,927-928`; `privacy.mjs:940-942,799-800` (B) |
+| 16 | Minor | `configuration.md:307`: tras la frase de logs, «En esas entradas…» parece referirse a las líneas que ya pasan a marcador | T-51 | corregido (fix5, 79912b0) | (C) |
+
+Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-11). Todo va a un fix5, seguido del intento 6:
+
+- **Fila 1.** El trabajo del texto estable cuenta en el presupuesto 4× (o se evita el reescaneo con un resultado equivalente); prueba de coste de la ruta redactada (4 niveles, desencadenante por nivel, 256 KB) dentro de la cota, en los dos lados; `adv.py` de la lente D por debajo de la cota con margen.
+- **Fila 2.** En texto, un nombre de secreto seguido de `[` o `{` redacta el valor entero hasta su cierre equilibrado (o hasta el final de la línea o del texto si no cierra), con paridad servidor/cliente y caso de contrato. En `redact_log`, una línea recortada con forma de JSON pasa a marcador con o sin `\` (declarado).
+- **Filas 3 a 5, 13 a 15.** Pruebas o casos de contrato que maten cada mutante superviviente nombrado; los equivalentes se justifican.
+- **Fila 6, 7, 9, 16.** Se corrigen y declaran en CHANGELOG ES/EN, «Coordinación», `configuration.md` y `operations.md`. Fila 7: se añade el mensaje nuevo a `CAPTURE_TEXT_REFUSALS`, con prueba.
+- **Fila 8.** La receta da las dos variantes de reanudación (con y sin `rclone`).
+- **Fila 10 y 11.** Se corrigen atribuciones y el motivo de la falta de caso de contrato; el margen se declara como medido en el contenedor, con las medidas del anfitrión cargado aparte; la cota de 10 s pasa a medir CPU del proceso en lugar de reloj.
+- **Fila 12.** Límite declarado.

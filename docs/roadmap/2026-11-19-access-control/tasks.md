@@ -1731,7 +1731,7 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [ ] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2. Intento 4 (ciclo 2): 5 Important → fix4. Intento 5: 5 Important → fix5.
+**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2. Intento 4 (ciclo 2): 5 Important → fix4. Intento 5: 5 Important → fix5. Intento 6: 7 Important → fix6.
 
 ---
 
@@ -3096,44 +3096,43 @@ Mínimo 1915 tras la reapertura de T-37.
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
 
-## Revisión de dos lentes — intento 5: fase 9 (fix4, ciclo 2, T-53) — 5 Important: coste del texto estable fuera del presupuesto, fuga de listas y objetos tras nombre de secreto (texto y logs), recorrido de duplicados, escape y respaldo del texto estable sin prueba
+## Revisión de dos lentes — intento 6: fase 9 (fix5, ciclo 2, T-53) — 7 Important: comillas del escáner de contenedores (apóstrofo de prosa, `\"` en JSON escapado) con fugas y pérdida de texto, profundidad y emparejado de comillas sin prueba, YAML de bloque, linealidad sin oráculo
 
-Lentes A+B+C+D (Opus 5.5) sobre `f7655b5..b193efc` (16 ficheros; Codex `c303480`, `c28edff`; implementador Claude el resto), con `4417ef8..b193efc` como contexto. Sin Critical.
+Lentes A+B+C+D (Opus 5.5) sobre `bbf0fd6..22dc504` (19 ficheros; implementador Claude), con `4417ef8..22dc504` como contexto. Sin Critical.
 
-- **Filas del intento 4:** las 10 son ciertas; atribuciones y declaraciones con matices (filas 6, 7, 9, 10 y 11).
-- **Fugas del fix4:** 0 en 1.830 familias, 20.000 duplicados, 10.240 bordes UTF-8 y 9.000 de paridad; 0 inestables en 30.992 entradas (antes, 514).
-- **Mutantes:** mueren los declarados que se contrastaron (8 de 8); sobreviven los de las filas 3 a 5 y 13 a 15.
-- **Coste:** sin regresión en las familias negativas; sí en la ruta redactada (fila 1).
-- **Material:** `scratchpad\lensA53\a5\`, `lensB_t53a5\`, `lensC_t53a5\`, `lensD_t53a5\`.
+- **Filas del intento 5:** las 16 son ciertas; atribuciones y declaraciones con matices (filas 8 a 14).
+- **Fix5:** cierra todas las fugas de listas y objetos de `b193efc`; 0 fugas nuevas en 20.000 duplicados, 10.240 bordes y 1.830 familias; 0 divergencias y 0 inestables en 4.500 entradas de contenedores; los 422 por presupuesto fallan cerrado; escáner lineal medido (máx. 1,55 s servidor, 0,23 s cliente a 256 KB).
+- **Mutantes:** mueren 8 de 8 (A) y la mayoría de B y C; sobreviven los de las filas 4, 5, 7, 15 y 16.
+- **Material:** `scratchpad\lensA53\a6\`, `lensB_t53a6\`, `lensC_t53a6\`, `lensD_t53a6\`.
 
 | # | Grado | Gap | Tarea | Corrección | Evidencia |
 |---|---|---|---|---|---|
-| 1 | Important | `_stable_json_text` reescanea con `_scan_plain_text` cada nivel JSON redactado sin marcador (hasta dos candidatos) fuera del presupuesto 4×. Una petición de 256 KB con 4 niveles cuesta de 9,8 a 11,4 s de CPU (de 2,0 a 2,3 s en `f7655b5`); ninguna cota de coste cubre la ruta redactada. CWE-400/407 | T-53 | corregido (fix5, ca999be) | `privacy.py:921-935,967`; `privacy.mjs:794-808,829`; `lensD_t53a5\tools\adv.py` (D) |
-| 2 | Important | Un valor lista u objeto tras un nombre de secreto solo redacta el `[`/`{` (`token: ["x"]`, `{'token': ['x']}`, JSON con coma final) en texto, en los dos lados y ya en `main`. En `redact_log`, una línea JSON recortada sin `\` cae a esas reglas y deja `"pass"` y la lista de `token` en claro. CWE-200/532 | T-50, T-53 | corregido (fix5, cbb7ce8) | `privacy.py:1098`; `JsonFormatter` con línea de 7.605 caracteres (C) |
-| 3 | Important | Recorrido de 3 o más duplicados: solo está protegida la penúltima aparición. Sobreviven `S-shadow-last-only` y `C-shadow-lastonly`; con ellos se filtra el secreto (145 de 3.000 en el fuzz). CWE-312 | T-50 | corregido (fix5, cbb7ce8) | `privacy.py:828-830`; `privacy.mjs:715-717`; `cases5.json` (B) |
-| 4 | Important | La alternativa `\\` del escape del texto estable no tiene prueba: sobreviven `*-escape-quote-only`, que guardan JSON roto y estable (`"p":"C:\\u0022}`) | T-53 | corregido (fix5, cbb7ce8) | `privacy.py:905`; `privacy.mjs:798` (B, C) |
-| 5 | Important | La rama de error del texto estable no tiene prueba: sobreviven `S-stable-memerr-raise/accept` y `C-stable-catch-rethrow/accept` (rompen la idempotencia o dan 422) | T-53 | corregido (fix5, cbb7ce8) | `privacy.py:930-934`; `privacy.mjs:801-805`; `cases6.json` (B, C) |
-| 6 | Minor | La captura entera pasa a marcador también cuando el escapado cabe pero las reglas de texto se reactivan o fallan (164 de 169 casos), no solo cuando no cabe; el resultado es el marcador entre comillas. La «Coordinación» no recoge que los duplicados cuentan para el tope y el presupuesto | T-51 | declarado (fix5, 79912b0) | `privacy.py:927-935`; `configuration.md:307`; `improvement-plan.md:294` (A, B, C) |
-| 7 | Minor | Los 422 por entero grande y anidamiento salen de `has_sensitive`: también en `work-state`/`team-work`, corpus y documentos, no solo en las tres rutas de ingesta; `capture_tree_too_large` es nuevo en el servidor y el corte depende de la profundidad. El mensaje nuevo del `ValueError` no está en `CAPTURE_TEXT_REFUSALS` del cliente, que reintentaría | T-51 | corregido (fix5, 6b11cff) | `operations.md:471-487`; `privacy.py:959-961`; `client/lib/mcp.mjs:32-37` (A) |
-| 8 | Minor | La receta de la migración 14 reanuda `memory-backup` sin `-f docker-compose.backup-rclone.yml`; con destino `rclone:` la copia externa falla | T-49 | corregido (fix5, 79912b0) | `operations.md:465` frente a `:248` (A) |
-| 9 | Minor | La fila de `MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS` dice que un valor inválido «detiene la poda»; con `backup-cycle --prune-tables` el ciclo entero sale con código 2 sin copia | T-49 | corregido (fix5, 79912b0) | `configuration.md:100`; `admin.py:433-438` (A) |
-| 10 | Minor | Atribuciones incompletas de las filas 1 y 6 del intento 4 (faltan `c28edff`); sin caso de contrato de la fila 1 ni el motivo | T-53 | corregido (fix5, a123b7f) | `tasks.md` intento 4 (A) |
-| 11 | Minor | El rango del margen no es un suelo: con el anfitrión cargado los tres commits bajan a 0,68×–1,42× de reloj; se omite el 10,37 s observado y el registro dice a la vez que ninguna petición pasó de 10 s. La cota de reloj es frágil fuera del contenedor | T-53 | corregido (fix5, ca999be) | `improvement-plan.md:226`; `execution-history.md:4773`; `test_privacy_cost.py:247-258` (A, D) |
-| 12 | Minor | El cliente pasa a marcador capturas que el servidor conserva porque formatea los números distinto (`1e-6`); es conservador | T-53 | declarado (fix5, 279bfea) | `privacy.mjs:800` frente a `privacy.py:928`; 432 de 10.240 (C) |
-| 13 | Minor | Bordes del rechazo de JSON sin prueba: sobreviven `S-int-bound-4301`, `S-int-bound-ge`, `S-int-neg-sign`, `S-utf8-strict` (500), `C-toodeep-noparse` y `S_log_valueerror` | T-53 | corregido (fix5, fc55733) | `privacy.py:909-918,1102`; `privacy.mjs:704,770-773` (B, C) |
-| 14 | Minor | La regla de `redact_log` solo está fijada por un lado: sobreviven `S-log-no-backslash-cond` y `S-log-no-start-cond` | T-53 | corregido (fix5, cbb7ce8) | `privacy.py:1098` (B, C) |
-| 15 | Minor | El presupuesto de las claves duplicadas y la preferencia del texto crudo sobre el escapado no tienen prueba: sobreviven `*-shadow-key-budget-off` y `*-stable-escaped-only` | T-53 | corregido (fix5, fc55733) | `privacy.py:875-877,927-928`; `privacy.mjs:940-942,799-800` (B) |
-| 16 | Minor | `configuration.md:307`: tras la frase de logs, «En esas entradas…» parece referirse a las líneas que ya pasan a marcador | T-51 | corregido (fix5, 79912b0) | (C) |
+| 1 | Important | Regresión: en JSON escapado `\"` no delimita cadenas para `_container_end`; un `}`/`]` dentro de un valor cierra antes el contenedor y la cola del secreto sale en claro (`\"password\":\"Xy}9…\"`), en `content`, `evidence` y logs. `b193efc` lo redactaba. CWE-532/200 | T-50, T-53 | | `privacy.py:304-326,338,403`; `privacy.mjs:171-185,283`; `lensC_t53a6\cases2.json` (C) |
+| 2 | Important | Regresión: un apóstrofo de prosa en el valor de un secreto abre una «cadena» que se cierra dentro del valor de un secreto posterior; ese nombre se salta y su cola sale en claro (`password=[it's fine] token="ab'c]…"`). CWE-200/532 | T-53 | | `privacy.py:318,400`; `privacy.mjs:180,280` (B) |
+| 3 | Important | Pérdida de texto: un apóstrofo dentro de un contenedor que cierra (`[we don't rotate it]`, `o'brien`, `{don't share}`) lo deja «sin cerrar» y se redacta todo el resto de la captura (99,99 % de 224 KB), también sin secreto y en `redact_log`. No es el caso declarado «si no cierra» | T-50, T-53 | | `privacy.py:318-319`; `privacy.mjs:180`; `p_loss.py` (B, C) |
+| 4 | Important | La cuenta de profundidad del escáner no tiene prueba: sobreviven `S/C_cont_no_depth` y filtran listas anidadas. CWE-200 | T-53 | | `privacy.py:322-325`; `privacy.mjs:182` (C) |
+| 5 | Important | El emparejado del tipo de comilla no tiene prueba: sobreviven `S/C-cont-any-quote-closes` y filtran | T-53 | | `privacy.py:316`; `privacy.mjs:179` (B) |
+| 6 | Important | Anterior al fix5: una secuencia YAML de bloque tras un nombre de secreto (`token:\n  - a\n  - b`) filtra los elementos; no está declarada. CWE-200 | T-50 | | `privacy.py:376-383`; `configuration.md:292` (C) |
+| 7 | Important | La linealidad del escáner de contenedores no la protege ninguna prueba: el mutante `M-container-scan-to-end` (misma salida, cuadrático: 73 s a 64 KB) pasa todas las cotas. CWE-407 | T-53 | | `privacy.py:304-327`; `privacy.mjs:171-184`; `lensD_t53a6\m3\` (D) |
+| 8 | Minor | Atribuciones incompletas en las filas 7, 11, 12, 13 y 15 del intento 5 | T-53 | | `tasks.md` intento 5 (A) |
+| 9 | Minor | La declaración del presupuesto se queda corta: un solo nivel JSON en una cadena con un miembro mal leído ya da 422 a 10 KB | T-51 | | `configuration.md:307`; `budget3.py` (A) |
+| 10 | Minor | La «Coordinación» omite «o hasta el final del texto si no cierra» | T-51 | | `improvement-plan.md:294` (A) |
+| 11 | Minor | `work-state`/`team-work`: también los nombres de `fields`, `list` y `request_id` dan 422; la tabla dice «en un valor» | T-51 | | `operations.md:477-478`; `agent_store.py:87,171-172` (A) |
+| 12 | Minor | La rama `capture_tree_too_large` de la tabla de rutas no la fija ninguna prueba; `execution-history` y `operations.md` difieren para `question` | T-51, T-53 | | `test_redaction_routes.py`; `execution-history.md:4801` (A) |
+| 13 | Minor | El paréntesis del bloque `<private>` está incompleto (`source` de ingesta, altas, `work-state`); el JSON inválido con ≥ 3.000 `[` da 422 aunque se dice que se escanea como texto | T-51 | | `operations.md:487`; `configuration.md:307` (A) |
+| 14 | Minor | Se mezclan medidas del anfitrión y del contenedor en el margen | T-53 | | `improvement-plan.md:226`; `execution-history.md:4795` (A) |
+| 15 | Minor | El cobro del texto estable solo está protegido frente a quitarlo: sobreviven `S/C-stable-spend-quarter` y `-raw-only`. `_stabilize_text` escanea sin presupuesto (hasta 5L frente a 3L, anterior al fix5) | T-53 | | `privacy.py:964,1047`; `privacy.mjs:823,911` (B, D) |
+| 16 | Minor | La exclusión de la continuación YAML tras un contenedor no tiene prueba (sobreviven `S/C-cont-yaml-continuation`); la prueba de CPU «escaped assignment names» del cliente es inestable en Windows sin mutar | T-53 | | `privacy.py:425`; `capture.test.mjs:225-251` (B, D) |
+| 17 | Minor | Cierres no estándar ya presentes en `b193efc` (backtick, cierre de otro tipo) filtran | T-53 | | `cases.json` `backtick_closer`, `mismatch_closer` (C) |
 
-Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-11). Todo va a un fix5, seguido del intento 6:
+Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-11). Todo va a un fix6, seguido del intento 7:
 
-- **Fila 1.** El trabajo del texto estable cuenta en el presupuesto 4× (o se evita el reescaneo con un resultado equivalente); prueba de coste de la ruta redactada (4 niveles, desencadenante por nivel, 256 KB) dentro de la cota, en los dos lados; `adv.py` de la lente D por debajo de la cota con margen.
-- **Fila 2.** En texto, un nombre de secreto seguido de `[` o `{` redacta el valor entero hasta su cierre equilibrado (o hasta el final de la línea o del texto si no cierra), con paridad servidor/cliente y caso de contrato. En `redact_log`, una línea recortada con forma de JSON pasa a marcador con o sin `\` (declarado).
-- **Filas 3 a 5, 13 a 15.** Pruebas o casos de contrato que maten cada mutante superviviente nombrado; los equivalentes se justifican.
-- **Fila 6, 7, 9, 16.** Se corrigen y declaran en CHANGELOG ES/EN, «Coordinación», `configuration.md` y `operations.md`. Fila 7: se añade el mensaje nuevo a `CAPTURE_TEXT_REFUSALS`, con prueba.
-- **Fila 8.** La receta da las dos variantes de reanudación (con y sin `rclone`).
-- **Fila 10 y 11.** Se corrigen atribuciones y el motivo de la falta de caso de contrato; el margen se declara como medido en el contenedor, con las medidas del anfitrión cargado aparte; la cota de 10 s pasa a medir CPU del proceso en lugar de reloj.
-- **Fila 12.** Límite declarado.
+- **Filas 1 a 3.** Comillas del escáner: un `'` solo abre cadena en frontera de elemento (justo tras el abridor, `,`, `:` o `=`, con espacios); dentro de una palabra es un carácter normal. Si el contenedor se abrió en contexto escapado (el nombre va precedido de `\"`), `\"` delimita cadenas como `"`. Ningún contenedor que cierra puede redactar texto fuera de él. Fuzz con apóstrofos de prosa y JSON escapado: 0 fugas y 0 pérdidas fuera del contenedor.
+- **Filas 4, 5, 15, 16.** Casos o pruebas que maten cada mutante nombrado; `_stabilize_text` comparte el presupuesto de la petición; la prueba de CPU del cliente pasa a una medida estable (mediana o recuento).
+- **Fila 6.** Una secuencia YAML de bloque tras un nombre de secreto redacta el valor de cada elemento del bloque (líneas `-` con sangría mayor o igual), con paridad y caso de contrato.
+- **Fila 7.** Oráculo de escalado del escáner de contenedores en los dos lados (`'token:[] '`×k); debe morir `M-container-scan-to-end`.
+- **Filas 8 a 14.** Se corrigen las atribuciones, las declaraciones y la tabla; prueba de la rama `capture_tree_too_large`.
+- **Fila 17.** El backtick cuenta como comilla y cualquier cierre de otro tipo no cierra el contenedor; si es inviable, límite declarado.
 
 ## Historial archivado
 
@@ -3172,3 +3171,4 @@ Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-11)
 - 2026-12-10 · «Revisión de dos lentes — intento 2: fase 9 (fix1, T-53) — 3 Important: secretos no-token como clave de texto JSON en el servidor, umbral de longitud de claves sin prueba y reutilización del escaneo de claves sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `da1cee04d4d29fc1c790fd584da776036f93521940ed6d1d2741a1a429110d39`
 - 2026-12-10 · «Revisión de dos lentes — intento 3: fase 9 (fix2, T-53) — 3 Important: miembro JSON duplicado con marcador que salta las reglas, reescaneo de tokens en claves sin prueba y cambios visibles sin declarar» → [execution-history.md](execution-history.md) · SHA-256 `c89383b6bd6e17cb5fcac623f9ecd94f3fa00dfb4dc3961b2abeee475408ca30`
 - 2026-12-11 · «Revisión de dos lentes — intento 4: fase 9 (fix3, ciclo 2, T-53) — 5 Important: JSON válido que Python no decodifica, bloque privado entre cadenas sin declarar, coste de duplicados sin oráculo, recorrido de duplicados y defensas del analizador del cliente sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `a83f9b9631735e8db965b2331070f1b0381d531ee0b694255861eb342e8b8e45`
+- 2026-12-11 · «Revisión de dos lentes — intento 5: fase 9 (fix4, ciclo 2, T-53) — 5 Important: coste del texto estable fuera del presupuesto, fuga de listas y objetos tras nombre de secreto (texto y logs), recorrido de duplicados, escape y respaldo del texto estable sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `0daa929834bf4ac66de6f0406bedaea74cf2e84be1b4f048b2fa1b9f90adefc3`
