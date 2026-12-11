@@ -25,11 +25,16 @@ from .config import (
     check_login_failures,
     check_login_ipv6_prefix,
 )
+from starlette.responses import StreamingResponse
+
 from .errors import MemoryError
 from .observability import log_event, log_failure
 
 # The fixed message of each code. The number of seconds goes at the end, in the brackets, and is the one of the header.
-MESSAGES = {'rate_limited': 'Rate limit exceeded', 'too_many_attempts': 'Too many password changes', 'quota_exceeded': 'Daily write quota exceeded'}
+MESSAGES = {'rate_limited': 'Rate limit exceeded', 'too_many_attempts': 'Too many password changes', 'quota_exceeded': 'Daily write quota exceeded',
+            'too_many_streams': 'Too many activity streams'}
+# The refusals counted in `/metrics` (`kairos_limit_rejections`, by class of operation and reason; CA-21) and logged as `limit_rejected`.
+LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams', 'login_busy')
 
 # ---- the classes of the operations (DC-3, T-54) ----
 # Every operation of the application (its `operation_id`) and every tool of the internal MCP has ONE class, written here by hand: never derived from the HTTP method (`POST /v1/search`
@@ -316,6 +321,7 @@ class QuotaCounter:
 # gets the global values, and `key_limits_invalid` is logged with the id of the key, at most once every KEY_LIMITS_WARN_EVERY seconds per key.
 KEY_LIMITS = {'rate_per_minute': 1_000_000, 'rate_burst': 1_000_000, 'write_quota_per_day': 2_147_483_647, 'streams_per_credential': 10_000}
 KEY_LIMITS_WARN_EVERY = 300.0
+REFUSAL_LOG_EVERY = 60.0
 
 
 def check_key_limits(value):
@@ -334,6 +340,111 @@ def check_key_limits(value):
     return checked
 
 
+# ---- the streams of activity (CA-19, T-58) ----
+# Each open stream of `GET /v1/activity` holds a lease in memory that expires STREAM_LEASE seconds after it was taken: the 25 s a stream lasts at most (`activity.py`) and a margin.
+# It is given back in the `finally` of the generator of the stream (`leased`) and when the response ends (`LeasedStreamingResponse`), also when the client cuts the connection; a
+# lease that is lost anyway expires by itself. A credential holds at most `per_credential` leases (MEMORY_STREAMS_PER_CREDENTIAL, or `streams_per_credential` of its key) and the
+# process at most `maximum` (MEMORY_STREAMS_MAX); above either, 429 `too_many_streams` with the seconds until the oldest lease that blocks expires. 0 switches a cap off. Every
+# lease has the same lifetime, so the leases in order of taking are in order of expiry: expiring them costs the ones that expired.
+STREAM_LEASE = 30.0
+
+
+class Lease:
+    """One slot of a stream; `release` gives it back, once (a second call does nothing)."""
+
+    def __init__(self, owner=None, ident=None):
+        self.owner, self.ident = owner, ident
+
+    def release(self):
+        owner, ident, self.owner, self.ident = self.owner, self.ident, None, None
+        if owner is not None:
+            owner._release(ident)
+
+
+class StreamLeases:
+    def __init__(self, per_credential, maximum, *, clock=time.monotonic, lease=STREAM_LEASE):
+        self.per_credential, self.maximum, self.lease = per_credential, maximum, lease
+        self.clock = clock
+        self._leases = OrderedDict()  # lease id -> (credential, expiry), in order of taking
+        self._count = {}  # credential -> leases held
+        self._next = 0
+        self._lock = threading.Lock()
+
+    def _drop(self, ident):
+        credential, _ = self._leases.pop(ident)
+        left = self._count[credential] - 1
+        if left:
+            self._count[credential] = left
+        else:
+            del self._count[credential]
+
+    def _release(self, ident):
+        with self._lock:
+            if ident in self._leases:
+                self._drop(ident)
+
+    def open(self, credential, overrides=None):
+        """A lease for one more stream of `credential`, or 429 `too_many_streams`."""
+        per_credential = overrides['streams_per_credential'] if overrides and 'streams_per_credential' in overrides else self.per_credential
+        if not per_credential and not self.maximum:
+            return Lease()
+        with self._lock:
+            now = self.clock()
+            while self._leases:
+                ident, (_, expiry) = next(iter(self._leases.items()))
+                if expiry > now:
+                    break
+                self._drop(ident)
+            wait = None
+            if per_credential and self._count.get(credential, 0) >= per_credential:
+                wait = next(expiry for owner, expiry in self._leases.values() if owner == credential) - now
+            elif self.maximum and len(self._leases) >= self.maximum:
+                wait = next(iter(self._leases.values()))[1] - now
+            else:
+                self._next += 1
+                self._leases[self._next] = (credential, now + self.lease)
+                self._count[credential] = self._count.get(credential, 0) + 1
+                return Lease(self, self._next)
+        raise too_many('too_many_streams', wait)
+
+    def size(self):
+        with self._lock:
+            return len(self._leases)
+
+
+async def leased(stream, lease):
+    """The chunks of `stream`; the lease goes back when it ends, fails or is closed (the `finally` of the generator)."""
+    try:
+        async for chunk in stream:
+            yield chunk
+    finally:
+        lease.release()
+        close = getattr(stream, 'aclose', None)
+        if close is not None:
+            await close()
+
+
+class LeasedStreamingResponse(StreamingResponse):
+    """A streaming response that gives its lease back when it ends, whatever the way: the body ran out, it failed, the client went away (a disconnect that cancels it, or
+    an `OSError` of the server's send) or the task was cancelled. It also closes its body, so the `finally` of a generator runs now and not when it is collected."""
+
+    def __init__(self, content, lease, **options):
+        super().__init__(content, **options)
+        self.lease = lease
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.lease.release()
+            close = getattr(self.body_iterator, 'aclose', None)
+            if close is not None:
+                try:
+                    await close()
+                except Exception as exc:  # a body that fails while closing must not hide why the response ended
+                    log_failure('activity_stream_close_failed', exc, 'warning')
+
+
 class Limits:
     """The limits of one application (`create_app` makes one and keeps it in `app.state.limits`): `/v1` (`identity()`) and the internal MCP (`AuthenticatedMCP`) charge the same one,
     so a credential has a single bucket and a key a single quota for both."""
@@ -342,9 +453,34 @@ class Limits:
         self.rate = RateLimiter(settings.rate_limit_per_minute, settings.rate_limit_burst, settings.rate_limit_identity_per_minute,
                                 settings.rate_limit_identity_burst, clock=clock)
         self.quota = QuotaCounter(settings.write_quota_per_day, settings.write_quota_batch, save=save, wall=wall, clock=clock)
+        self.streams = StreamLeases(settings.streams_per_credential, settings.streams_max, clock=clock)
         self.clock = clock
         self._warned = OrderedDict()  # key id -> clock of its last `key_limits_invalid` (bounded like the buckets)
         self._warned_lock = threading.Lock()
+        self._refusals = OrderedDict()  # (credential, code) -> clock of its last `limit_rejected` (bounded like the buckets)
+
+    def refused(self, actor, kind, code):
+        """The log line of a refusal (CA-21): the code, the class and the id of the key (of the user for a session), never a token; one per credential and code every
+        REFUSAL_LOG_EVERY seconds, so that a client hammering a limit does not fill the log. The count is `/metrics` (`kairos_limit_rejections`), kept by the boundary."""
+        name, now = (credential_of(actor), code), self.clock()
+        with self._warned_lock:
+            last = self._refusals.get(name)
+            if last is not None and now - last < REFUSAL_LOG_EVERY:
+                return
+            self._refusals[name] = now
+            self._refusals.move_to_end(name)
+            while len(self._refusals) > MAX_BUCKETS:
+                self._refusals.popitem(last=False)
+        who = {'key_id': str(actor['key_id'])} if actor.get('key_id') else {'user_id': actor.get('id')}
+        log_event('limit_rejected', 'info', code=code, kind=kind, **who)
+
+    def open_stream(self, actor):
+        """A lease for one activity stream of the actor, or 429 `too_many_streams`."""
+        try:
+            return self.streams.open(credential_of(actor), self.key_limits(actor))
+        except MemoryError as exc:
+            self.refused(actor, 'stream', exc.code)
+            raise
 
     def key_limits(self, actor):
         """The limits of the key of the request, or None (the global values): a session, a key without limits of its own, or one whose stored value is malformed (logged)."""
@@ -373,10 +509,14 @@ class Limits:
         if kind == 'exempt':
             return
         overrides = self.key_limits(actor)
-        self.rate.charge(credential_of(actor), 'identity' if kind == 'identity' else 'work', overrides)
-        if kind == 'write' and actor.get('key_id'):
-            stored = actor.get('key_quota') or {}
-            self.quota.charge(str(actor['key_id']), (stored.get('day'), stored.get('used') or 0), overrides)
+        try:
+            self.rate.charge(credential_of(actor), 'identity' if kind == 'identity' else 'work', overrides)
+            if kind == 'write' and actor.get('key_id'):
+                stored = actor.get('key_quota') or {}
+                self.quota.charge(str(actor['key_id']), (stored.get('day'), stored.get('used') or 0), overrides)
+        except MemoryError as exc:
+            self.refused(actor, kind, exc.code)
+            raise
 
     def close(self):
         self.quota.close()

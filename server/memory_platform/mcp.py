@@ -9,7 +9,7 @@ from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from .errors import MemoryError, Unauthorized, public_store_failure
-from .observability import enforce_logging, log_event, log_failure
+from .observability import LIMIT_REJECTIONS, enforce_logging, log_event, log_failure
 from . import limits
 from . import models as m
 from .agent_tools import untrusted
@@ -217,6 +217,7 @@ class AuthenticatedMCP:
         if scope['type'] != 'http':
             return await self.app(scope, receive, send)
         request = Request(scope)
+        message = None
         try:
             header = request.headers.get('authorization', '')
             if header:
@@ -227,7 +228,6 @@ class AuthenticatedMCP:
             else:
                 value = await asyncio.to_thread(self.auth.authenticate_session, request.cookies.get('memory_session'))
             if self.limits is not None:
-                message = None
                 if request.method == 'POST':
                     body, receive = await self.body(receive)
                     try:
@@ -238,6 +238,8 @@ class AuthenticatedMCP:
             if request.method not in ('GET', 'HEAD', 'OPTIONS'):
                 await asyncio.to_thread(self.auth.require_csrf, value, request.headers.get('x-csrf-token'), request.headers.get('origin'))
         except MemoryError as exc:
+            if exc.code in limits.LIMIT_REASONS:
+                LIMIT_REJECTIONS.labels(limits.mcp_class(message), exc.code).inc()
             error, headers = {'code': exc.code, 'message': exc.message}, {}
             if getattr(exc, 'retry_after', None):
                 error['retry_after'] = int(exc.retry_after)

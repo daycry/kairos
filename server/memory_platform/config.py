@@ -244,6 +244,8 @@ LIMIT_SETTINGS = {
     'rate_limit_identity_burst': ('MEMORY_RATE_LIMIT_AUTH_ME_BURST', 12, 0, 1_000_000),
     'write_quota_per_day': ('MEMORY_WRITE_QUOTA_PER_DAY', 9000, 0, 2_147_483_647),  # writes a key may make in a UTC day (`api_keys.write_quota_used` is an integer)
     'write_quota_batch': ('MEMORY_WRITE_QUOTA_BATCH', 32, 1, 10_000),  # writes counted in memory before they are saved: the most a crash loses per key, minus one
+    'streams_per_credential': ('MEMORY_STREAMS_PER_CREDENTIAL', 4, 0, 10_000),  # activity streams a credential may hold open at once
+    'streams_max': ('MEMORY_STREAMS_MAX', 50, 0, 100_000),  # activity streams open at once in the process
 }
 
 
@@ -678,6 +680,8 @@ class Settings:
     rate_limit_identity_burst: int = 0  # MEMORY_RATE_LIMIT_AUTH_ME_BURST
     write_quota_per_day: int = 0  # MEMORY_WRITE_QUOTA_PER_DAY
     write_quota_batch: int = LIMIT_SETTINGS['write_quota_batch'][1]  # MEMORY_WRITE_QUOTA_BATCH (not a limit: how often the count is saved)
+    streams_per_credential: int = 0  # MEMORY_STREAMS_PER_CREDENTIAL
+    streams_max: int = 0  # MEMORY_STREAMS_MAX
 
     def __post_init__(self):
         if self.metrics_mode not in METRICS_MODES:

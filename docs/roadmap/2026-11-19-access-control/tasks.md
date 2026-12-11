@@ -1851,25 +1851,27 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Concesiones en memoria por flujo, con `MEMORY_STREAMS_PER_CREDENTIAL` y `MEMORY_STREAMS_MAX` (provisional 4 y 50, a confirmar con T-35), que caducan a los 25 s que dura un flujo más un margen; el hueco se libera en el `finally` del generador y al terminar la respuesta. 429 `too_many_streams` con `Retry-After` hasta que caduque la concesión más antigua de la credencial. `/metrics` publica los rechazos por motivo (`rate_limited`, `quota_exceeded`, `too_many_streams`, `login_busy`), sin etiqueta por clave; el evento de log lleva `key_id`, nunca el token. Fuente: CA-19, CA-21; S-08; design.md §«Flujos en O1 y O2».
 - **Changelog**: Tope de flujos de actividad abiertos por credencial y global (429 `too_many_streams`); `/metrics` cuenta los rechazos por límite, por motivo.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 6h · real —
-- **Tiempo IA (ejec.)**: est. 0.62h · real —
+- **Tiempo IA (ejec.)**: est. 0.62h · real 0.18h
 - **Supervisión**: est. 0.15h · real —
 - **Previsión IA**: 170 k in / 15 k out tok · ⚠️ verificar €
 - **Dependencias**: T-57
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/activity.py`, `server/memory_platform/app.py`, `server/memory_platform/config.py`, `server/memory_platform/observability.py`, `server/memory_platform/tests/test_limits_streams.py`, `server/memory_platform/tests/test_observability.py`, `server/memory_platform/tests/test_metrics.py`
-- **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_limits_streams|test_observability|test_metrics|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/activity.py`, `server/memory_platform/app.py`, `server/memory_platform/config.py`, `server/memory_platform/observability.py`, `server/memory_platform/tests/test_limits_streams.py`, `server/memory_platform/tests/test_observability.py`, `server/memory_platform/tests/test_metrics.py`, `server/memory_platform/mcp.py`, `docker-compose.yml`, `docs/configuration.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (nota)
+- **Cubre (tests)**: `test_limits_streams`
+- **Verificación**: RED: 14 errores y 1 fallo (sin `StreamLeases`). Verde: 14 OK en el anfitrión y 233 con los módulos vecinos en WSL. Mutantes 15/15 muertos (2026-12-11).
 
 **Criterios de aceptación**
-- [ ] Por encima del tope por credencial → 429 `too_many_streams`; el tope global también se aplica
-- [ ] Un flujo cerrado, también por desconexión del cliente, libera su hueco; un hueco perdido se libera solo al caducar (reloj inyectado)
-- [ ] Contador por motivo sin etiquetas de clave ni de usuario; el evento de log lleva `key_id` y nunca el token
+- [x] Por encima del tope por credencial → 429 `too_many_streams`; el tope global también se aplica
+- [x] Un flujo cerrado, también por desconexión del cliente, libera su hueco; un hueco perdido se libera solo al caducar (reloj inyectado)
+- [x] Contador por motivo sin etiquetas de clave ni de usuario; el evento de log lleva `key_id` y nunca el token
 
 **Subtareas**
-- [ ] Pruebas en rojo y concesiones con caducidad
-- [ ] Contadores y evento
+- [x] Pruebas en rojo y concesiones con caducidad
+- [x] Contadores y evento
+
+**Notas**: Concesión de 30 s. `kairos_limit_rejections_total{class, reason}`; log `limit_rejected` (una vez por minuto, credencial y motivo). Los dos CHANGELOG llevan la nota a la Iniciativa 7.
 
 ### T-59 — Cierre de fase: suites y subida del mínimo
 

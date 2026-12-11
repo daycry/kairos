@@ -6,6 +6,15 @@ Kairos aún no tiene versiones etiquetadas. Todo lo que sigue está en la secci�
 
 ## [Sin publicar]
 
+### Añadido — Límites por credencial (`access-control`, hito B, fase 10)
+
+- **Límite de tasa por credencial, activo por defecto.** Cada clave de API y cada sesión del portal tienen un cubo de 160 peticiones por minuto con ráfaga de 60, compartido por `/v1` y el `/mcp` interno; `GET /v1/auth/me` tiene su propio cubo (12 por minuto, ráfaga 12), y las comprobaciones de salud, `/metrics`, el inicio y el cierre de sesión están exentos. Por encima: 429 `rate_limited` con `Retry-After` y el mensaje fijo `Rate limit exceeded [code=rate_limited retry_after=N]`. Un token inválido recibe 401 y no deja estado.
+- **Cuota diaria de escrituras por clave.** 9.000 escrituras por día UTC por defecto; agotada, las escrituras reciben 429 `quota_exceeded` con `Retry-After` hasta las 00:00 UTC y las lecturas siguen. El contador se guarda en `api_keys` por lotes de 32 y sobrevive a un reinicio (una caída pierde como mucho un lote por clave; una clave agotada sigue agotada).
+- **Tope de flujos de actividad.** 4 flujos abiertos por credencial y 50 en total; por encima, 429 `too_many_streams` con `Retry-After`. Un flujo que termina o cuyo cliente se desconecta libera su hueco. `/metrics` cuenta cada rechazo como `kairos_limit_rejections_total{class, reason}` (sin etiqueta de clave ni de usuario); la línea de log `limit_rejected` lleva el id de la clave, nunca el token.
+- **`admin set-key-limits`.** El operador da a una clave su propia tasa, ráfaga, cuota o tope de flujos (`0` desactiva un límite solo para esa clave; `--clear` vuelve a los valores globales). No hay ruta en `/v1` ni control en el portal para ello.
+- **Variables nuevas:** `MEMORY_RATE_LIMIT_PER_MINUTE`, `MEMORY_RATE_LIMIT_BURST`, `MEMORY_RATE_LIMIT_AUTH_ME_PER_MINUTE`, `MEMORY_RATE_LIMIT_AUTH_ME_BURST`, `MEMORY_WRITE_QUOTA_PER_DAY`, `MEMORY_WRITE_QUOTA_BATCH`, `MEMORY_STREAMS_PER_CREDENTIAL` y `MEMORY_STREAMS_MAX` (`0` desactiva cada límite). El OpenAPI documenta el 429 de cada operación no exenta; el contrato MCP no cambia.
+- **Nota para la Iniciativa 7 (custom-agents).** Un 429 es una espera, no un fallo: lee `Retry-After` (o el `retry_after=N` del mensaje, que es lo que llega a un resultado de herramienta a través de `kairos-mcp`), conserva el trabajo en cola y reintenta pasados esos segundos sin gastar un intento. Una publicación debe quedarse por debajo de tres seguidas al ritmo medido, o usar una clave con límites propios de `admin set-key-limits`.
+
 ### Cambiado — Captura y publicación
 
 - El cliente comprueba el presupuesto de la captura serializada, retira las capturas con un 422 de privacidad o afectadas por la retirada de consentimiento y borra sus cuerpos de la cola. `status` y `doctor` informan de los descartes. Las admisiones pendientes tienen un tope de 64 capturas y 8 MiB.

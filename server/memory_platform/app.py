@@ -9,7 +9,7 @@ import uuid
 from fastapi import FastAPI, Request, Depends, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response
 from psycopg import errors as pg_errors
 from . import models as m
 from . import observability
@@ -268,6 +268,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     @app.exception_handler(MemoryError)
     async def domain_error(request, exc):
+        if exc.code in limits.LIMIT_REASONS:  # CA-21: by class of the operation and reason, never by key or user
+            observability.LIMIT_REJECTIONS.labels(limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)), exc.code).inc()
         return error(request, exc.code, exc.message, exc.status_code, getattr(exc, 'retry_after', None))
 
     async def store_failure(request, exc):
@@ -664,10 +666,16 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         anchor = request.headers.get('last-event-id') or cursor
         if anchor and len(anchor) > 4000:
             raise MemoryError('invalid_cursor', 'Activity cursor exceeds its supported bound', 400)
-        first = await asyncio.to_thread(store.list_activity, actor, project_id, cursor=anchor, limit=50)
-        return StreamingResponse(stream_activity(request, store, actor, project_id, first,
-                                                 duration=activity_duration, poll_interval=activity_poll_interval, initial_cursor=anchor),
-                                 media_type='text/event-stream', headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
+        # CA-19: a lease of a stream (429 `too_many_streams` above the caps), given back by the generator and by the end of the response, also when the client goes away
+        lease = app.state.limits.open_stream(actor)
+        try:
+            first = await asyncio.to_thread(store.list_activity, actor, project_id, cursor=anchor, limit=50)
+        except BaseException:
+            lease.release()
+            raise
+        stream = stream_activity(request, store, actor, project_id, first, duration=activity_duration, poll_interval=activity_poll_interval, initial_cursor=anchor)
+        return limits.LeasedStreamingResponse(limits.leased(stream, lease), lease, media_type='text/event-stream',
+                                              headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 
     @app.get('/v1/stats', operation_id='memory_stats')
     def stats(project_id: str, actor=Depends(identity)):
