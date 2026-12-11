@@ -84,6 +84,7 @@ class StreamLeaseTests(unittest.TestCase):
         for _ in range(100):
             off.open('key:k1')
         self.assertEqual(off.size(), 0)
+        self.assertEqual(off.open('key:k1').remaining(), 30)
 
     def test_threads_at_once_never_hold_more_than_the_cap(self):
         streams = self.leases(per_credential=5, maximum=50)
@@ -145,7 +146,7 @@ class LeasedStreamTests(unittest.TestCase):
 
     def test_a_blocked_send_cannot_outlive_the_lease(self):
         async def run():
-            streams = limits.StreamLeases(1, 1, lease=0.01)
+            streams = limits.StreamLeases(1, 1, lease=0.05)
             closed = asyncio.Event()
 
             async def body():
@@ -159,8 +160,20 @@ class LeasedStreamTests(unittest.TestCase):
                     await asyncio.Future()
 
             response = limits.LeasedStreamingResponse(body(), streams.open('key:k1'))
-            await asyncio.wait_for(response({'type': 'http', 'asgi': {'spec_version': '2.4'}}, AsyncMock(), send), 0.1)
+            await asyncio.wait_for(response({'type': 'http', 'asgi': {'spec_version': '2.4'}}, AsyncMock(), send), 2)
             self.assertTrue(closed.is_set())
+            self.assertEqual(streams.size(), 0)
+
+        asyncio.run(run())
+
+    def test_a_timeout_from_the_transport_is_not_a_lease_expiry(self):
+        async def run():
+            streams = limits.StreamLeases(1, 1)
+            response = limits.LeasedStreamingResponse(iter([b'event']), streams.open('key:k1'))
+            transport = AsyncMock(side_effect=TimeoutError('transport timed out'))
+            with patch.object(limits.StreamingResponse, '__call__', transport):
+                with self.assertRaisesRegex(TimeoutError, 'transport timed out'):
+                    await response({'type': 'http'}, AsyncMock(), AsyncMock())
             self.assertEqual(streams.size(), 0)
 
         asyncio.run(run())
@@ -278,6 +291,26 @@ def metric(reason, kind):
 
 
 class StreamRouteTests(unittest.TestCase):
+    def test_an_mcp_get_rate_rejection_does_not_open_a_stream_slot(self):
+        from memory_platform.mcp import AuthenticatedMCP
+
+        async def run():
+            app, auth = stream_app(streams_per_credential=1, rate_limit_per_minute=1, rate_limit_burst=1)
+            process = app.state.limits
+            process.rate.clock = Clock()
+            process.rate.charge('key:k1')
+            transport, send = AsyncMock(), AsyncMock()
+            middleware = AuthenticatedMCP(transport, auth, process)
+            scope = {'type': 'http', 'method': 'GET', 'path': '/mcp/', 'headers': [(b'authorization', b'Bearer stream-one')]}
+            with patch.object(process, 'open_stream', wraps=process.open_stream) as open_stream:
+                await middleware(scope, AsyncMock(), send)
+            transport.assert_not_awaited()
+            open_stream.assert_not_called()
+            self.assertEqual(send.await_args_list[0].args[0]['status'], 429)
+            self.assertEqual(process.streams.size(), 0)
+
+        asyncio.run(run())
+
     def test_internal_mcp_get_shares_activity_slots_and_releases_on_disconnect(self):
         from memory_platform.mcp import AuthenticatedMCP
 

@@ -486,18 +486,20 @@ class AccessSchemaTests(unittest.TestCase):
         token = 'mp_rotation-fixture'
         with self.psycopg.connect(self.dsn) as c:
             c.execute(before)
-            c.execute("UPDATE memory.api_keys SET replaced_by='k2',write_quota_used=2,write_quota_day=(now() AT TIME ZONE 'UTC')::date WHERE id='k1'")
+            c.execute("UPDATE memory.api_keys SET replaced_by='k2',write_quota_used=2,write_quota_day=(now() AT TIME ZONE 'UTC')::date-1 WHERE id='k1'")
             c.execute("""INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,replaced_by,write_quota_day,write_quota_used)
                          SELECT 'k2',actor_id,name,%s,prefix,project_ids,scopes,'k3',(now() AT TIME ZONE 'UTC')::date,3 FROM memory.api_keys WHERE id='k1'
                          UNION ALL
-                         SELECT 'k3',actor_id,name,%s,prefix,project_ids,scopes,NULL,(now() AT TIME ZONE 'UTC')::date-1,70 FROM memory.api_keys WHERE id='k1'""",
+                         SELECT 'k3',actor_id,name,%s,prefix,project_ids,scopes,NULL,(now() AT TIME ZONE 'UTC')::date,70 FROM memory.api_keys WHERE id='k1'""",
                       (token_hash('mp_prior-rotation-fixture'), token_hash(token)))
+            today = c.execute("SELECT (now() AT TIME ZONE 'UTC')::date").fetchone()[0]
         for _ in range(2):
             store.migrate()
             with self.psycopg.connect(self.dsn) as c:
                 self.assertEqual(c.execute('SELECT id,quota_root_id,write_quota_used FROM memory.api_keys ORDER BY id').fetchall(),
-                                 [('k1', None, 5), ('k2', 'k1', 3), ('k3', 'k1', 70)])
-            self.assertEqual(Auth(store, record_use=False).authenticate_bearer(token)['key_quota']['used'], 5)
+                                 [('k1', None, 73), ('k2', 'k1', 3), ('k3', 'k1', 70)])
+            self.assertEqual(Auth(store, record_use=False).authenticate_bearer(token)['key_quota'],
+                             {'root': 'k1', 'day': today, 'used': 73})
 
     INDEX_DEFINITIONS = {('login_attempts', 'login_attempt_ip_time'): 'CREATE INDEX login_attempt_ip_time ON memory.login_attempts USING btree (client_ip, happened_at)',
                          ('web_sessions', 'web_session_actor'): 'CREATE INDEX web_session_actor ON memory.web_sessions USING btree (actor_id) WHERE (revoked_at IS NULL)'}

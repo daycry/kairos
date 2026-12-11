@@ -170,6 +170,23 @@ class RateBucketTests(unittest.TestCase):
         self.assertEqual(rate.tokens('active'), 0)
         self.assertIsNone(rate.tokens('ready'))
 
+    def test_sweep_keeps_and_reindexes_a_future_deadline_in_the_changed_group(self):
+        rate = self.limiter(per_minute=40, burst=1, max_entries=2)
+        self.clock.now = 0
+        rate.charge('active')  # full at 1.5 s
+        rate.charge('ready', overrides={'rate_per_minute': 60})  # full at 1 s
+        self.clock.now = 1.25
+        rate.charge('new')  # sweep at capacity: 1.25 and 1.5 s share the changed bit group
+        self.assertIsNone(rate.tokens('ready'))
+        error = rejected(self, lambda: rate.charge('active'))
+        self.assertEqual((error.code, error.retry_after), ('rate_limited', 1))
+        self.clock.now = 1.375
+        rate.charge('next')  # sweep again before the active bucket is full
+        self.assertEqual(rate.tokens('active'), 0)
+        self.clock.now = 1.5
+        rate.charge('active')
+        self.assertEqual(rate.tokens('active'), 0)
+
     def test_at_capacity_eviction_does_not_inspect_each_live_bucket(self):
         rate = self.limiter(per_minute=1, burst=1, max_entries=100)
         for i in range(100):
