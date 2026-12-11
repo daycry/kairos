@@ -63,7 +63,7 @@ test-plan: test-plan.md
 | Fase 6 — Cierre del hito A: acceso que se puede retirar | 4 | 4 | 100% | 0 / 9.6h | 1.23 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 8 | 8 | 100% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 6 | 6 | 100% | 0 / 42.0h | 4.11 / 4.3h | 0 / 1.1h | 0 / 1078 k |
-| Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 4 | 5 | 80% | 0 / 34.8h | 0.86 / 3.6h | 0 / 0.9h | 0 / 893 k |
+| Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 5 | 5 | 100% | 0 / 34.8h | 0.86 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
@@ -1595,7 +1595,7 @@ Mínimo 1915 tras la reapertura de T-37.
 
 ## Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 34.8h (29h base, de ellas 14.5h de revisión adversarial) · **Real**: 0.86h IA (reloj) · **Coste est.**: 1.740 € · **Tokens est.**: 893 k
+**Estado**: completado · **Hito**: B · **Estimado**: 34.8h (29h base, de ellas 14.5h de revisión adversarial) · **Real**: 0.86h IA (reloj) · **Coste est.**: 1.740 € · **Tokens est.**: 893 k
 
 ### T-49 — Tabla ruta → comportamiento y un test por ruta que guarda texto (CA-25)
 
@@ -1712,7 +1712,8 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 1,0 × la implementación. Superficie: rutas que guardan texto sin pasar por la redacción, secretos en logs y en mensajes de error, y rechazos que rompen a un cliente existente.
 - **Changelog**: Interno: revisión adversarial de la fase.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 14.5h · real —
 - **Tiempo IA (ejec.)**: est. 1.49h · real —
 - **Supervisión**: est. 0.37h · real —
@@ -1726,12 +1727,12 @@ Mínimo 1915 tras la reapertura de T-37.
   - `python3 "$SHAREDKIT/scope-check.py" docs/roadmap/2026-11-19-access-control` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
+- [x] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
 
 **Subtareas**
-- [ ] Lentes A y B; corregir y repetir hasta cero abiertos
+- [x] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2. Intento 4 (ciclo 2): 5 Important → fix4. Intento 5: 5 Important → fix5. Intento 6: 7 Important → fix6. Intento 7: 1 Critical y 6 Important → fix7. Intento 8: 1 Critical y 7 Important → fix8.
+**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2. Intento 4 (ciclo 2): 5 Important → fix4. Intento 5: 5 Important → fix5. Intento 6: 7 Important → fix6. Intento 7: 1 Critical y 6 Important → fix7. Intento 8: 1 Critical y 7 Important → fix8. Revisión corta C+D del fix8 (criterio de parada del usuario): 0 Critical, 0 Important, 2 Minor (uno declarado, uno sobre el alcance del oráculo) → fase cerrada. [Resumen de la fase en review.md](review.md#fase-9--redacción-en-todas-las-rutas-y-de-extremo-a-extremo-t-49-a-t-53).
 
 ---
 
@@ -3096,44 +3097,6 @@ Mínimo 1915 tras la reapertura de T-37.
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
 
-## Revisión de dos lentes — intento 8: fase 9 (fix7, ciclo 2, T-53) — 1 Critical y 7 Important: campo de log con elementos entre comillas en claro, viñetas tras un nombre a mitad de línea, cierre de campo n^1,5, mutantes y cachés sin prueba
-
-Lentes A+B+C+D (Opus 5.5) sobre `619c955..e0c94d7` (fix7; implementador Claude), con `4417ef8..e0c94d7` como contexto.
-
-- **Filas del intento 7:** 1–7, 9–12 y 14–16 corregidas; 13 declarada; la 8 quedó declarada contra la decisión (viñetas tras un nombre a mitad de línea), y pasa aquí a la fila 2.
-- **Fix7:** suite 2039; 114 mutantes muertos; fuzz sin fugas YAML nuevas salvo las de la fila 1.
-- **Desviaciones del fix7:** 1–3 aceptables (la 2 faltaba declararla); la 4 se rechaza (fila 2).
-- **Criterio de parada** (usuario, 2026-12-11): tras este intento, si no hay fugas nuevas frente a `22dc504` ni costes cuadráticos, se cierra la fase 9; si las hay, un único fix8 y se cierra sin otra ronda completa. Como el fix8 reescribe el cierre de campo, se añade una revisión corta C+D solo sobre ese cambio.
-- **Material:** `scratchpad\lensA53\a8\`, `lensB_t53a8\`, `lensC_t53a8\`, `lensD_t53a8\`; fix8 en `scratchpad\fix8\`.
-
-| # | Grado | Gap | Tarea | Corrección | Evidencia |
-|---|---|---|---|---|---|
-| 1 | Critical | Cuadrático nuevo (CWE-407): `_yaml_field_close`/`yamlFieldClose` recorren todas las comillas del campo con `_backslash_start` en cada una; con niveles de escape distintos y relleno de `'` el coste es n^1,5. CA-27: 22,2 s de CPU con 134 KB (cota 10 s); cliente `normalizeHook` 749 ms (cota 400 ms). El oráculo no lo ve | T-50, T-53 | corregido (fix8, `b4455aa`, `0b37b1d`): comillas indexadas una vez por texto y búsqueda binaria acotada a las líneas del bloque; servidor 26,0/23,3 s → 0,50/0,39 s, cliente 2.980 ms → 15–93 ms; forma `field_counts` y cota CA-27 nueva en los dos lados | `privacy.py:464-471,508`; `privacy.mjs:331-335,376`; `lensD_t53a8\tools\ca27.py`, `full8.mjs` (D) |
-| 2 | Important | Fuga nueva frente a `22dc504` y `022a58a`: en un campo de log entre comillas el cierre es la primera comilla igual aunque abra un elemento (`- "x"`, `- 'x'`, `- ""x""`, `- ["x"]`); no se redacta nada y `has_sensitive` da False, así que documentos, `work-state` y corpus guardan en claro. 124/3.000 pasos True→False en `gen3`. CWE-312/532/200 | T-53 | corregido (fix8, `b4455aa`, `255add7`): el cierre lleva el escape de la comilla que abre, empieza en sus barras, no admite carácter de palabra detrás, salta `""` de CSV y solo se acepta tras el valor de cada elemento; las comillas al inicio de una línea se emparejan dentro de ella. `has_sensitive` True en todos los `yaml-sequence-*` y en los 18 de `c2.json`; `gen3` sin pasos True→False | `privacy.py:504-511,520-524,549-552,607-625`; `privacy.mjs:372-377,389,407-411,488`; `lensC_t53a8\c2.json`, `gen3.py` (C) |
-| 3 | Important | La desviación 4 del fix7 contradice la fila 8 del intento 7: viñetas tras un nombre a mitad de línea (`Rotate the token:`, `### Token:`, `**token:**`, `- token:`, `The new password:`) dejan el valor en claro; el contrato fija la fuga (`redaction-cases.json:1635`) | T-53 | corregido (fix8, `b4455aa`, `0475abf`): la columna es la sangría de la línea del nombre saltando los `- ` iniciales; un comentario menos sangrado baja la columna; `yaml-sequence-bullets-after-prose-name` exige redactar cada elemento | `privacy.py:512-515`; `lensA53\a8\c1.json` (A, B, C) |
-| 4 | Important | Ramas de `_string_opens`/`stringOpens` sin prueba: sobreviven `quote-no-element-fallback`, `prefix-lower-only`, `two-letter-any-word`, `ascii-word`, `word-one-unit`, `dq-nonword-opens`, con testigos de fuga o pérdida | T-53 | corregido (fix8, `b4455aa` y siguientes): casos de contrato con testigo; 82 de 87 mutantes de semántica mueren y los 5 restantes son equivalentes comprobados con sonda | `privacy.py:339-346`; `privacy.mjs:185,193-198`; `lensB_t53a8\muts8.py` (B) |
-| 5 | Important | Controles del bloque YAML sin prueba: 20/22 mutantes del servidor y 10/10 del cliente sobreviven (`field-close-any-escaping`, `field-close-first`, `break-comment-first`, `linestart-no-cr`, `field-column-zero-to-line`, `field-not-after-backslash`, `item-no-eof`, `closing-before-line-ok`…) | T-53 | corregido (fix8): la reescritura elimina `_yaml_field_close`; mutantes rehechos sobre el código nuevo (103 en total) y muertos salvo los equivalentes de la fila 4 | `lensB_t53a8\sA.txt`, `cA.txt` (B) |
-| 6 | Important | Mutantes que filtran y sobreviven: `field-count-off`, `cr-line-start-off`, `field-any-next`; el último es fuga: una clave YAML entre comillas (`"token":\n  - X`) se toma por campo de log | T-53 | corregido (fix8, `b4455aa`): una clave entre comillas seguida de `:` es un nombre normal; casos de contrato que matan los tres | `privacy.py:468,431,505`; `privacy.mjs:333,300,374`; `lensA53\a8\mymuts.py` (A) |
-| 7 | Important | El oráculo de CPU no cubre las cachés de inicio y fin de línea del bloque YAML (`lineend-nocache` 35,5 s frente a 1,89 s; cliente 6,4 s frente a 0,5 s a 256 KB; `linestart-from-zero` 6,19 frente a 1,39 s). CWE-407 | T-53 | corregido (fix8, `0b37b1d`, `62babfd`, `dac0377`, `1d3ab6f`, `380fde5`): formas nuevas en los dos oráculos (`field_quoted_items`, `comment_names_one_line`, `indented_comment_names`, `long_*` de 64 KB); los 16 mutantes de CPU y `m1`, `m3`, `m4`, `m5` mueren. El oráculo del cliente toma muestras de 100 ms, la mediana de siete y admite razón 8 en las dos formas de 64 KB (falsos fallos con el anfitrión cargado); se revisa en la revisión corta | `privacy.py:417-431`; `privacy.mjs:288,297`; `lensB_t53a8\cpu1.py`, `cpu2.mjs` (B, D) |
-| 8 | Important | Fuga previa con `has_sensitive` False: ancla o etiqueta seguida de espacio o tabulador antes del salto (`token: &a \n  - S`); la fila 14 del intento 7 solo cubrió el caso sin espacio | T-53 | corregido (fix8, `b4455aa`) | `privacy.py:595-608`; `privacy.mjs:470-488` (B) |
-| 9 | Minor | El oráculo de CPU del servidor no mata `m1` (`line_start` sin caché), `m5` (sin acotar `name_end`), `m3`, `m4` | T-53 | corregido (fix8, fila 7) | `test_privacy_cost.py:457-493`; `lensD_t53a8\` (D) |
-| 10 | Minor | `_string_opens` lee `text[index-1..3]` sin comprobar el límite inferior | T-53 | corregido (fix8, `b4455aa`): guardas y prueba en el borde del texto | `privacy.py:339-346` (D) |
-| 11 | Minor | Cabecera de comentario reescaneada aislada: `token: # password="x \n  - v` da 422 y `MemoryError` en `has_sensitive` | T-53 | corregido (fix8, `b4455aa`, `0766e3c`): se conserva lo anterior al nombre y el resto pasa a marcador, sin 422 ni excepción (desviación del fix8: `022a58a` pasaba el texto entero a marcador) | `privacy.py:613-617` (C) |
-| 12 | Minor | Campo abierto con `\"`: el cierre incluye la barra en el último elemento y se pierde la cola; campo abierto con `'`: `it's` en un elemento lo cierra | T-53 | corregido (fix8, `b4455aa`, reglas del cierre de la fila 2) | `privacy.py:523-524` (A) |
-| 13 | Minor | `lineStart` del cliente devolvía una posición errónea sin salto de línea (`  token: # token:\n- a`) | T-53 | corregido (fix8, `b4455aa`; el mensaje de `0766e3c` lo atribuye por error a ese commit) | `privacy.mjs:288-300` (fix8) |
-| 14 | Minor | Apóstrofo de prosa tras no-palabra o letra-prefijo (`'90s`, `(b' c)`, `B's`) y prefijos no listados (SQL `N'`/`E'`/`X'`, C `L'`/`u8'`, plantillas etiquetadas JS) abren o no abren cadena y la cola sale; 2 casos artificiales de `gencont2` | T-53 | declarado (fix8, `3f60b12`) | `privacy.py:339-345,391`; `lensC_t53a8\c1.json`, `c4.json` (C) |
-| 15 | Minor | Fugas previas iguales en las tres bases: U+2028/U+2029, espacio duro, `token =`, tabulador mezclado, mapa bajo nombre; versión de Unicode 15.1 (Python) frente a 16.0 (Node) en la apertura de cadenas (`Ᲊ'`); tabulador como una columna y continuación con solo `\r`; columna del campo mal descrita | T-53 | declarado (fix8, `3f60b12`) y documentación corregida | `configuration.md`; `lensB_t53a8\`, `lensA53\a8\` (A, B, C) |
-| 16 | Minor | Desviación del fix8: una comilla a mitad del valor de un elemento seguida de un carácter que no es de palabra sigue cerrando el campo (`- a", "…"`); dos reglas redactan de más (comentario menos sangrado baja la columna; una comilla sola al inicio de una línea sangrada no cierra) | T-53 | declarado (fix8, `3f60b12`); aceptado como decisión | `scratchpad\fix8\fz_ana5.txt` (fix8) |
-
-**Decisiones** (delegación del usuario, `/goal`, 2026-12-11):
-
-- **Filas 2 y 6.** Las comillas del valor de un elemento se emparejan dentro del elemento (escape `\"` y `""` de CSV); una clave entre comillas seguida de `:` es un nombre normal. El fallo cerrado se garantiza por construcción (un cierre solo se acepta tras el valor de cada elemento), no con una rama aparte que ningún mutante podría matar.
-- **Fila 3.** Las viñetas tras un nombre de secreto con `:` se redactan aunque el nombre esté a mitad de línea; la columna es la sangría del contenido de su línea.
-- **Filas 1 y 7.** El cierre de campo debe ser lineal; los oráculos de CPU cubren campo entre comillas, cachés de línea y columna. La razón 8 del cliente en 64 KB separa lineal (4) de cuadrático (16) y la revisa la lente D de la revisión corta.
-- **Fila 11.** Una comilla sin cerrar en la cabecera de comentario redacta el resto del texto y nunca lanza.
-- **Filas 14 a 16.** Límites declarados en `configuration.md`.
-- **Fix8:** 11 commits `b4455aa..00392ce`; servidor 2042 pruebas, 0 fallos (build 13:02–13:24, tras el último commit de código `380fde5`); mínimo 2042 en los cuatro sitios; cliente 802 ×2; scripts 252 OK; fuzz de 193.629 textos sin fugas nuevas frente a `e0c94d7` salvo un límite A5 que ahora se ve; `ledger-lint` 0; `scope-check` 0; sin diff en MCP, Compose, `schema.sql` ni ficheros vetados; sin literales de proveedor en líneas añadidas.
-
 ## Historial archivado
 
 - 2026-12-11 · «Índice del historial archivado de las fases 1 a 8 (31 entradas)» → [execution-history.md](execution-history.md) · SHA-256 `8493ddd31434d8332f2a802f15e2c6b26d09d78fe31a92afa770c8a690d216da`
@@ -3144,3 +3107,4 @@ Lentes A+B+C+D (Opus 5.5) sobre `619c955..e0c94d7` (fix7; implementador Claude),
 - 2026-12-11 · «Revisión de dos lentes — intento 5: fase 9 (fix4, ciclo 2, T-53) — 5 Important: coste del texto estable fuera del presupuesto, fuga de listas y objetos tras nombre de secreto (texto y logs), recorrido de duplicados, escape y respaldo del texto estable sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `0daa929834bf4ac66de6f0406bedaea74cf2e84be1b4f048b2fa1b9f90adefc3`
 - 2026-12-11 · «Revisión de dos lentes — intento 6: fase 9 (fix5, ciclo 2, T-53) — 7 Important: comillas del escáner de contenedores (apóstrofo de prosa, `\"` en JSON escapado) con fugas y pérdida de texto, profundidad y emparejado de comillas sin prueba, YAML de bloque, linealidad sin oráculo» → [execution-history.md](execution-history.md) · SHA-256 `a7ab8c6ad02ef4bb2c834ffa5a848765d43cf0d6ba65e3ceac80f98bb5d5a96e`
 - 2026-12-11 · «Revisión de dos lentes — intento 7: fase 9 (fix6, ciclo 2, T-53) — 1 Critical y 6 Important: secuencias YAML de varias líneas en claro, comillas con prefijo o en llamadas, cuadrático en la detección YAML, mutantes del escáner sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `dcafb19cb2d07b6437b2f01664cfefbb182b0f44d083512b543965f3155d8117`
+- 2026-12-11 · «Revisión de dos lentes — intento 8: fase 9 (fix7, ciclo 2, T-53) — 1 Critical y 7 Important: campo de log con elementos entre comillas en claro, viñetas tras un nombre a mitad de línea, cierre de campo n^1,5, mutantes y cachés sin prueba» y revisión corta C+D (fase 9 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `7f5f733cfa4f9abc9b15f6abee1db022f0de54b99efcffc68b524cf569b6bc8e`

@@ -318,3 +318,39 @@ En el docstring de `ResolverBoundaryTests` y en la nota DC-1 de `design.md`:
 - **T-49:** `fields()` de los trabajos aplica las reglas de miembro (nombre de secreto y entropía) al par clave-valor.
 - **T-50:** secretos como nombre de propiedad JSON en `redact_log` y claves de `structured` en `has_sensitive`.
 - **T-51:** documentar en `docs/configuration.md` los patrones, el contexto de entropía y los límites declarados.
+
+## Fase 9 — Redacción en todas las rutas y de extremo a extremo (T-49 a T-53)
+
+- **Fecha**: 2026-12-10 a 2026-12-11.
+- **Lentes**: A, B, C y D en Opus 5.5 en los ocho intentos; revisión corta C+D del fix8 por el criterio de parada del usuario. Mutantes, sondas y fuzz en el anfitrión; la suite completa en contenedores aislados con PostgreSQL efímero.
+- **Rango**: `4417ef8..380fde5` en código (T-49 a T-52 y los fix1 a fix8 de T-53).
+- **Veredicto**: cerrada. El intento 8 dejó 1 Critical y 7 Important; los corrigió el fix8 y la revisión corta C+D no encontró Critical ni Important (2 Minor: uno declarado, otro aceptado).
+- **Evidencia**:
+  - **Suites:** servidor 2042 pruebas, 0 fallos, errores y omitidas, con el mínimo 2042 en los cuatro sitios; cliente 802 dos veces; `scripts/tests` 252 OK (1 omitida); `scope-check.py --base main` exit 0; `kairos-mcp.json`, Compose y `schema.sql` sin cambios.
+  - **Rutas:** documentos, `work-state`, `team-work` y corpus pasan por `has_sensitive` (422 con secretos); la cola del cliente, la base y los logs redactan con el mismo contrato de casos.
+  - **Fuzz del fix8:** 193.629 textos frente a `22dc504`, `022a58a` y `e0c94d7`: 0 inestables, 0 no idempotentes, 0 excepciones; sin fugas nuevas salvo un límite declarado; `has_sensitive` sin pasos de True a False que dejen ver un secreto.
+  - **Coste:** cierre de campo lineal (servidor 26,0 s → 0,50 s, cliente 2.980 ms → 15–93 ms en CA-27); oráculos de CPU por razón n/4n en los dos lados; 103 mutantes del fix8 muertos salvo 5 equivalentes.
+
+| Intento | Diff | Critical / Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `4417ef8..a5490fa` | 0 / 5 | Username del login fallido en claro, clave-token en JSON de `content`, detección y redacción de claves en logs sin prueba | Fix1 |
+| 2 | `15cdb22..acccdcf` | 0 / 3 | Secretos no-token como clave de texto JSON, umbral de longitud y reutilización del escaneo sin prueba | Fix2 |
+| 3 | `a3cc382..1df4ea6` | 0 / 3 | Miembro JSON duplicado con marcador que salta las reglas, reescaneo sin prueba, cambios visibles sin declarar | Fix3 y ciclo 2 (decisión delegada) |
+| 4 | `f253cbf..8d850ef` | 0 / 5 | JSON que Python no decodifica, bloque privado entre cadenas, coste de duplicados sin oráculo | Fix4 |
+| 5 | `f7655b5..b193efc` | 0 / 5 | Texto estable fuera del presupuesto, listas y objetos tras nombre de secreto en claro | Fix5 |
+| 6 | `bbf0fd6..22dc504` | 0 / 7 | Comillas del escáner de contenedores, YAML de bloque, linealidad sin oráculo | Fix6 |
+| 7 | `a0ed2f9..022a58a` | 1 / 6 | Secuencias YAML de varias líneas en claro, comillas con prefijo, cuadrático en la detección YAML | Fix7 |
+| 8 | `619c955..e0c94d7` | 1 / 7 | Campo de log con elementos entre comillas en claro, viñetas tras nombre a mitad de línea, cierre de campo n^1,5 | Fix8 |
+| Corta C+D | `e0c94d7..380fde5` | 0 / 0 | `#valor` bajo nombre a mitad de línea (Minor, declarado); oráculo de CPU y n^1,5 moderado (Minor, aceptado) | Cerrada |
+
+### Decisiones delegadas del usuario (`/goal`, 2026-12-10/11)
+
+- **Criterio de parada** (aprobado por el usuario el 2026-12-11): tras el intento 8, un único fix8 y cierre sin otra ronda completa; revisión corta C+D porque el fix8 cambió reglas de fondo.
+- **Claves en texto JSON, `structured` y `fields()`:** las mismas reglas de texto que un valor, en los dos lados; claves de `structured` con secretos → 422.
+- **Contenedores y YAML:** un nombre de secreto seguido de `[`/`{` redacta hasta su cierre equilibrado o hasta el final; una secuencia YAML de bloque tras un nombre con `:` se redacta entera, también con el nombre a mitad de línea y dentro de un campo de log entre comillas.
+- **Comillas:** `'` y el acento grave abren cadena al empezar un elemento o tras un prefijo de cadena; las comillas de un elemento se emparejan dentro de él (escape `\"` y `""` de CSV).
+- **Coste:** presupuesto 4× con el texto estable incluido; cotas 10 s servidor y 400 ms cliente; oráculos de escalado por CPU.
+
+### Límites declarados
+
+En `docs/configuration.md`: prefijos de cadena no listados y apóstrofos de prosa, U+2028/U+2029 y espacio duro, versión de Unicode por runtime, tabulador como una columna y `\r` solo, comilla a mitad de valor que cierra el campo, `#valor` entre un nombre y sus elementos, token pegado a `\uXXXX`, `h1:` sin pimienta.
