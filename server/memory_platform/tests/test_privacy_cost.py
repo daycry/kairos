@@ -1,0 +1,577 @@
+import json
+import sys
+import time
+import unittest
+from statistics import median
+from unittest.mock import patch
+
+from memory_platform.errors import MemoryError
+from memory_platform import privacy
+from memory_platform.privacy import (
+    _assignments, _curl_password_spans, _prefix_spans, _sanitize_text, has_sensitive, sanitize_payload,
+)
+from memory_platform.tests.measure_redaction import (
+    CURRENT_COST_SAMPLES, ESCAPED_NAME_STRESS, PHASE_8_PATTERN_STRESS, TEXT_ERRORS, TEXT_STRESS,
+    cost_input, distinct_names,
+)
+
+
+def quoted_field_names(quote, names):
+    """Names that open quoted fields with distinct escaping (1, 2, ...), each with a short
+    block, and then quotes of the field character up to the size (half the size of names
+    if names is 0, with escaped quotes after them)."""
+    def make(size):
+        parts, total, count = ['x\n'], 2, 1
+        while (count <= names) if names else total < size // 2:
+            unit = '\\' * count + quote + 'token:\n- a\nx\n'
+            parts.append(unit)
+            total += len(unit)
+            count += 1
+        filler = quote if names else '\\' + quote
+        return ''.join(parts) + filler * ((size - total) // len(filler))
+    return make
+
+
+class PrivacyCostTests(unittest.TestCase):
+    def test_assignment_scanner_does_not_copy_the_unread_suffix(self):
+        class TrackedText(str):
+            copied = 0
+
+            def __getitem__(self, index):
+                value = super().__getitem__(index)
+                if isinstance(index, slice):
+                    self.copied += len(value)
+                return value
+
+        text = TrackedText('FIXTURE_TOKEN="example-placeholder-value"\n' * 64)
+        self.assertEqual(_assignments(text), (text, False))
+        self.assertLessEqual(text.copied, 4 * len(text))
+
+    def test_escape_boundary_checks_do_not_walk_plain_names(self):
+        from memory_platform import privacy
+
+        for value in ('%' + ('a' * 126 + 'b=') * 24,
+                      '%20' + ('a' * 120 + '=') * 24):
+            with patch.object(privacy, '_left_boundary', wraps=privacy._left_boundary) as boundary:
+                self.assertEqual(_assignments(value), (value, False))
+            self.assertLessEqual(boundary.call_count, 24)
+
+    def test_repeated_public_names_reuse_normalization(self):
+        from memory_platform import privacy
+
+        fixture = 'public_fixture=value ' * 128
+        with patch.object(privacy, '_normalize_name', wraps=privacy._normalize_name) as normalize:
+            self.assertEqual(_assignments(fixture), (fixture, False))
+        self.assertEqual(normalize.call_count, 1)
+
+    def test_basic_triple_quotes_and_pass_do_not_copy_growing_ranges(self):
+        class TrackedText(str):
+            copied = 0
+
+            def __getitem__(self, index):
+                value = super().__getitem__(index)
+                if isinstance(index, slice):
+                    self.copied += len(value)
+                return value
+
+        examples = (
+            ('Authorization: Basic Wm9yNG9u\n  YnByM2Q=\n', 'Wm9yNG9u'),
+            ('password="""first\nsecond"""\n', 'second'),
+            ('first_pass: true\npassword=example-value\n', 'example-value'),
+        )
+        for sample, removed in examples:
+            with self.subTest(sample=sample):
+                text = TrackedText(sample * 256)
+                clean, changed = _assignments(text)
+                self.assertTrue(changed)
+                self.assertNotIn(removed, clean)
+                self.assertLessEqual(text.copied, 4 * len(text))
+
+    def test_normalization_uses_compiled_camel_case(self):
+        from memory_platform import privacy
+
+        with patch.object(privacy.re, 'sub', wraps=privacy.re.sub) as substitute:
+            self.assertTrue(privacy.secret_name('fixtureAccessKey'))
+        substitute.assert_not_called()
+
+    def test_boundary_and_curl_do_not_copy_growing_prefixes(self):
+        class TrackedText(str):
+            copied = 0
+
+            def __getitem__(self, index):
+                value = super().__getitem__(index)
+                if isinstance(index, slice):
+                    self.copied += len(value)
+                return value
+
+        examples = (
+            (_prefix_spans, r'entry\n' + 'mp_' + 'F' * 43 + '\n'),
+            (_curl_password_spans, 'curl -JLOuuser:fixture\n'),
+        )
+        for scan, sample in examples:
+            with self.subTest(scan=scan.__name__):
+                text = TrackedText(sample * 512)
+                self.assertEqual(len(list(scan(text))), 512)
+                self.assertLessEqual(text.copied, 4 * len(text))
+
+    def test_redaction_preserves_match_boundaries(self):
+        cases = (
+            ('mongodb+srv://:s@host/path?q=1', '[REDACTADO]'),
+            ('9a.b://u:p:x@host@domain/path', '9a.[REDACTADO]'),
+            ('éa://u:p@host', 'éa://u:p@host'),
+            ('ordinary https://u@host/path https://u:p@', 'ordinary https://u@host/path https://u:p@'),
+            ('https://host/path?next=https://u:p@host', 'https://host/path?next=[REDACTADO]'),
+            ('<  private >hidden< / private > ok', '[PRIVADO] ok'),
+            ('-----BEGIN RSA PRIVATE KEY-----fixture-----END EC PRIVATE KEY----- tail', '[REDACTADO] tail'),
+            (r'prefix {\"APP_\u0054OKEN\":\"fixture\"}', r'prefix {\"APP_\u0054OKEN\":\"[REDACTADO]\"}'),
+            ('FIXTURE_TOKEN="example-placeholder-value"', 'FIXTURE_TOKEN="example-placeholder-value"'),
+            ('password=changeme123', 'password=[REDACTADO]'),
+        )
+        for before, after in cases:
+            with self.subTest(before=before):
+                self.assertEqual(_sanitize_text(before), (after, after != before))
+
+    def test_credential_redaction_preserves_quote_crlf_name_and_dsn_boundaries(self):
+        name128 = r'9\u0041' + 'a' * 117 + '_TOKEN'
+        name129 = r'9\u0041' + 'a' * 118 + '_TOKEN'
+        cases = (
+            (r'password=x:\"token="fixture"', 'password=[REDACTADO]"token="[REDACTADO]"'),
+            ('password=fixture\r\nordinary', 'password=[REDACTADO]\r\nordinary'),
+            ('token=${FIXTURE}\r\nordinary', 'token=${FIXTURE}\r\nordinary'),
+            ('prefix ' + name128 + '=fixture', 'prefix ' + name128 + '=[REDACTADO]'),
+            ('prefix ' + name129 + '=fixture', 'prefix ' + name129 + '=fixture'),
+            ('mongodb://u:p@one.invalid,two.invalid:27017/db?next=amqp://v:q@three.invalid tail', '[REDACTADO] tail'),
+        )
+        for before, after in cases:
+            with self.subTest(before=before):
+                self.assertEqual(_sanitize_text(before), (after, after != before))
+
+    def test_escaped_names_preserve_recognition_and_the_128_token_limit(self):
+        cases = (
+            ('pw', False),
+            ('pwd', True),
+            ('dsn', True),
+            (r'\u0070\u0061\u0073\u0073\u0077\u006f\u0072\u0064', True),
+            (r'9\u0070assword', False),
+            (r'9\\u0070assword', True),
+            (r'\U0070assword', False),
+            (r'\u00z0assword', False),
+            (r'a_\u0070assword', True),
+            (r'\"a_\u0070assword\"', True),
+            ('a' * 122 + '_TOKEN', True),
+            ('a' * 123 + '_TOKEN', False),
+            (r'\u0041' * 127 + r'\u0041', False),
+            (r'\u0041' * 128 + '_TOKEN', True),
+        )
+        for name, redacted in cases:
+            with self.subTest(name=name):
+                before = 'prefix ' + name + '=fixture'
+                after = 'prefix ' + name + '=[REDACTADO]' if redacted else before
+                self.assertEqual(_sanitize_text(before), (after, redacted))
+
+    def test_embedded_json_has_a_shared_scan_budget(self):
+        content = 'ordinary public text ' * 1000
+        for _ in range(8):
+            content = json.dumps(content)
+        for scan in (sanitize_payload, has_sensitive):
+            with self.subTest(scan=scan.__name__):
+                with self.assertRaises(MemoryError) as caught:
+                    scan({'content': content})
+                self.assertEqual((caught.exception.code, caught.exception.status), ('invalid_capture_text', 422))
+                self.assertNotIn('ordinary public text', str(caught.exception))
+
+    def test_request_privacy_stays_within_the_measured_cpu_budget(self):
+        def nested(value):
+            for _ in range(4):
+                value = json.dumps(value)
+            return value
+
+        sample = TEXT_STRESS['dsn_pairs']
+        content = nested(cost_input(sample, 100000 - len(nested(''))))
+        evidence = nested(cost_input(sample, 4000 - len(nested(''))))
+        payload = {'title': 'Fixture', 'content': content, 'evidence': [evidence] * 20,
+                   'facts': [{'subject': 'fixture', 'predicate': 'records', 'object': 'fixture',
+                              'evidence_quote': evidence} for _ in range(19)]}
+        self.assertEqual(len(content), 100000)
+        # Allow room for the event envelope within the 262,144-byte body.
+        body_bytes = len(json.dumps(payload, separators=(',', ':')).encode())
+        self.assertTrue(250000 <= body_bytes <= 262144 - 512, body_bytes)
+        # Process CPU time: a loaded host must not decide the bound.
+        for _ in range(3):
+            start = time.process_time()
+            clean, _ = sanitize_payload(payload)
+            self.assertFalse(has_sensitive(clean))
+            elapsed = time.process_time() - start
+            if elapsed <= 10:
+                break
+        self.assertLessEqual(elapsed, 10)
+
+    def test_quoted_field_names_stay_within_the_request_cpu_budget(self):
+        # Each name opens a field with its own escaping; the search for the
+        # field's closer must not walk the quotes that follow every name.
+        for quote in ('"', "'"):
+            with self.subTest(quote=quote):
+                content = quoted_field_names(quote, 258)(100000)
+                self.assertEqual(len(content), 100000)
+                payload = {'title': 'Fixture', 'content': content}
+                for _ in range(3):
+                    start = time.process_time()
+                    clean, changed = sanitize_payload(payload)
+                    has_sensitive(clean)
+                    elapsed = time.process_time() - start
+                    if elapsed <= 10:
+                        break
+                self.assertTrue(changed)
+                self.assertLessEqual(elapsed, 10)
+
+    @staticmethod
+    def _request_payload(sample, level, depth=4):
+        """A 262,144-byte capture body: content, 20 evidence and 19 quotes, each nested `depth` times."""
+        def encoded(value):
+            return json.dumps(value, separators=(',', ':'))
+
+        def nested(value):
+            for _ in range(depth):
+                value = level(value)
+            return value
+
+        def fitted(sample, maximum, suffix=''):
+            low, high = 0, maximum
+            while low < high:
+                middle = (low + high + 1) // 2
+                if len(nested(cost_input(sample, middle) + suffix)) <= maximum:
+                    low = middle
+                else:
+                    high = middle - 1
+            return cost_input(sample, low)
+
+        def event_with_payload(payload):
+            return {'event_id': '6b2a1c87-5da9-4e15-ab18-e3d704987cc5',
+                    'item_id': '6b2a1c87-5da9-4e15-ab18-e3d704987cc6', 'event_type': 'note',
+                    'project_id': 'fixture', 'session_id': 'fixture', 'agent_id': 'fixture', 'version': 1,
+                    'occurred_at': '2026-12-10T00:00:00Z', 'payload': payload}
+
+        content_cap, evidence_cap = 100000, 4000
+        while True:
+            content = nested(fitted(sample, content_cap))
+            evidence = fitted(sample, evidence_cap, ' q0000')
+            quotes = [nested(evidence + f' q{index:04d}') for index in range(39)]
+            assert len(set(quotes)) == 39
+            payload = {'title': 'Fixture', 'content': content, 'evidence': quotes[:20],
+                       'problem': '', 'facts': [
+                           {'subject': 'fixture', 'predicate': 'records', 'object': 'fixture',
+                            'evidence_quote': quote} for quote in quotes[20:]
+                       ]}
+            event = event_with_payload(payload)
+            size = len(encoded(event).encode())
+            if size <= 262144:
+                break
+            ratio = 262144 / size * .995
+            content_cap, evidence_cap = int(content_cap * ratio), int(evidence_cap * ratio)
+        padding = 262144 - size
+        assert padding <= 10000, padding
+        payload['problem'] = ' ' * padding
+        assert len(encoded(event).encode()) == 262144
+        return payload
+
+    def test_negative_redaction_families_at_the_request_size_limit(self):
+        samples = {
+            'short_names': 'abc=',
+            'distinct_names': distinct_names(False),
+            'distinct_empty_names': distinct_names(True),
+            'entropy_repeated_context': PHASE_8_PATTERN_STRESS['entropy_repeated_context'],
+            'dsn_pairs': TEXT_STRESS['dsn_pairs'],
+            **ESCAPED_NAME_STRESS,
+        }
+        costs = []
+        for name, sample in samples.items():
+            with self.subTest(family=name):
+                payload = self._request_payload(sample, lambda value: json.dumps(value, separators=(',', ':')))
+                # Process CPU time: a loaded host must not decide the bound.
+                for _ in range(3):
+                    start = time.process_time()
+                    scanned = set()
+                    clean, changed = sanitize_payload(payload, scanned=scanned)
+                    sensitive = has_sensitive(clean, scanned=scanned)
+                    elapsed = time.process_time() - start
+                    self.assertFalse(changed, 'every nesting level must run without an early positive')
+                    self.assertEqual(clean, payload)
+                    self.assertFalse(sensitive)
+                    if elapsed <= 10:
+                        break
+                self.assertLessEqual(elapsed, 10)
+                costs.append(elapsed)
+        # The suite log keeps the container's maximum for the declared margin.
+        print(f'KAIROS_COST negative_families max_cpu={max(costs):.3f}s', file=sys.stderr)
+
+    def test_redacted_json_levels_at_the_request_size_limit(self):
+        # Each level hides a Kairos key behind a duplicate member, so it changes
+        # without a marker; "trigger" adds a member that the raw rules misread.
+        token = 'mp_' + 'F' * 43
+
+        def level(trigger):
+            def wrap(value):
+                inner = json.dumps(value, separators=(',', ':'))
+                extra = '"t":"{\\"token\\":null}",' if trigger else ''
+                return '{"c":%s,%s"p":"%s","p":0}' % (inner, extra, token)
+            return wrap
+
+        def distinct_pipe(size):
+            names, total, index = [], 1, 0
+            while total < size:
+                names.append(f'n{index}=|')
+                total += len(names[-1])
+                index += 1
+            return ('-' + ''.join(names))[:size]
+
+        # The heaviest accepted shapes and the deepest ones, which the budget rejects.
+        shapes = ((1, True, 'accepted'), (2, False, 'accepted'),
+                  (4, True, 'invalid_capture_text'), (4, False, 'invalid_capture_text'))
+        costs = []
+        for name, sample in (('distinct_pipe', distinct_pipe), ('distinct_names', distinct_names(False))):
+            for depth, trigger, expected in shapes:
+                with self.subTest(family=name, depth=depth, trigger=trigger):
+                    payload = self._request_payload(sample, level(trigger), depth)
+                    for _ in range(3):
+                        start = time.process_time()
+                        try:
+                            scanned = set()
+                            clean, changed = sanitize_payload(payload, scanned=scanned)
+                            has_sensitive(clean, scanned=scanned)
+                        except MemoryError as error:
+                            outcome = error.code
+                        else:
+                            self.assertTrue(changed)
+                            self.assertNotIn(token, json.dumps(clean))
+                            outcome = 'accepted'
+                        elapsed = time.process_time() - start
+                        if elapsed <= 10:
+                            break
+                    # The rescans of the stable text spend the shared 4x budget.
+                    self.assertEqual(outcome, expected)
+                    self.assertLessEqual(elapsed, 10)
+                    costs.append(elapsed)
+        print(f'KAIROS_COST redacted_json_levels max_cpu={max(costs):.3f}s', file=sys.stderr)
+
+    def _assert_scaling(self, name, sample, *, scan=_sanitize_text, sizes=(16384, 65536),
+                        summarize=min, repetitions=3, limit=8):
+
+        def elapsed(value, repeats):
+            # Batch fast calls so Windows' CPU accounting ticks cannot round to zero.
+            total = 0.0
+            attempts = 0
+            while total < .045:
+                started = time.thread_time()
+                for _ in range(repeats):
+                    try:
+                        scan(value)
+                    except MemoryError as error:
+                        self.assertEqual(error.code, TEXT_ERRORS.get(name))
+                    else:
+                        self.assertNotIn(name, TEXT_ERRORS)
+                total += time.thread_time() - started
+                attempts += repeats
+            return total / attempts
+
+        small, large = (cost_input(sample, size) for size in sizes)
+        self.assertEqual((len(small), len(large)), sizes)
+        ratios = []
+        for _ in range(repetitions):
+            small_time = elapsed(small, 4)
+            ratios.append(elapsed(large, 1) / small_time)
+        self.assertLessEqual(summarize(ratios), limit, ratios)
+
+    def test_token_property_detection_scales_on_long_near_misses(self):
+        def scan(key):
+            self.assertFalse(privacy._key_has_token(key))
+
+        self._assert_scaling('property key', 'xeyJ', scan=scan, sizes=(16384, 65536),
+                             summarize=median, repetitions=5, limit=7.5)
+
+    def test_json_key_suffix_search_scales_with_collisions(self):
+        def probes(count):
+            checks = 0
+
+            class CountedKeys(set):
+                def __contains__(self, key):
+                    nonlocal checks
+                    checks += 1
+                    return super().__contains__(key)
+
+                def __iter__(self):
+                    nonlocal checks
+                    for key in super().__iter__():
+                        checks += 1
+                        yield key
+
+            values = {'mp_' + str(index).zfill(43): index for index in range(count)}
+            values[privacy.REDACTED] = -1
+            with patch.object(privacy, 'set', CountedKeys, create=True):
+                clean, changed = privacy._json_clean(values, 1, privacy._ScanBudget(count * 50), False,
+                                                     redact_keys=True)
+            self.assertTrue(changed)
+            self.assertEqual(len(clean), len(values))
+            self.assertEqual(clean[f'{privacy.REDACTED}#{count + 1}'], count - 1)
+            return checks
+
+        small, large = probes(128), probes(512)
+        self.assertGreater(small, 0)
+        self.assertLessEqual(large, 5 * small)
+        self.assertLessEqual(large, 4 * 512)
+
+    def test_json_key_suffix_search_does_not_walk_output(self):
+        def scan(values):
+            return privacy._json_clean(values, 1, privacy._ScanBudget(len(values)), False, redact_keys=True)
+
+        def elapsed(values):
+            started = time.thread_time()
+            count = 0
+            while time.thread_time() - started < .06:
+                scan(values)
+                count += 1
+            return (time.thread_time() - started) / count
+
+        small, large = ({f'field{index}': index for index in range(size)} for size in (512, 4096))
+        # Isolate suffix work so credential scanning cannot hide a quadratic output walk.
+        with patch.object(privacy, '_sanitize_key', lambda *_: (privacy.REDACTED, True)):
+            ratios = [elapsed(large) / elapsed(small) for _ in range(5)]
+        self.assertLessEqual(median(ratios), 15, ratios)
+
+    def test_json_duplicate_detection_scales_with_object_members(self):
+        def probes(count):
+            operations = 0
+
+            class Key(str):
+                def __hash__(self):
+                    nonlocal operations
+                    operations += 1
+                    return super().__hash__()
+
+                def __eq__(self, other):
+                    nonlocal operations
+                    operations += 1
+                    return super().__eq__(other)
+
+            pairs = [(Key(f'field{index}'), index) for index in range(count)]
+            pairs.append((Key('field0'), -1))
+            result = privacy._json_object(pairs)
+            self.assertEqual(len(result), count)
+            self.assertEqual(result['field0'], -1)
+            self.assertEqual(result.shadowed, [('field0', 0)])
+            return operations
+
+        small, large = probes(128), probes(512)
+        self.assertGreater(small, 0)
+        self.assertLessEqual(large, 5 * small, (small, large))
+        self.assertLessEqual(large, 6 * 512)
+
+    def test_container_scan_stops_at_its_closer(self):
+        # Count the reads of the container scanner, not CPU time.
+        def reads(text):
+            calls = 0
+            pattern = privacy._CONTAINER_TOKEN
+
+            class Counted:
+                def search(self, value, position):
+                    nonlocal calls
+                    calls += 1
+                    return pattern.search(value, position)
+
+            with patch.object(privacy, '_CONTAINER_TOKEN', Counted()):
+                _sanitize_text(text)
+            return calls
+
+        for shape in ('token:[] ', 'token:{} ', "token:['a'] ", 'token:[[x]] ', 'token:[ ', 'token:["] '):
+            with self.subTest(shape=shape):
+                small, large = reads(shape * 500), reads(shape * 2000)
+                self.assertGreater(small, 0)
+                self.assertLessEqual(large, 5 * small, (small, large))
+                self.assertLessEqual(large, 8 * 2000, (small, large))
+
+    def test_container_and_yaml_scans_scale_with_process_cpu(self):
+        # The read counter above cannot see a scan that rereads the text with
+        # another pattern or a backward search. Process CPU can: from n to 4n
+        # characters a linear scan grows about 4 times and a quadratic one 16.
+        def shape(unit, head='', tail=''):
+            return lambda size: head + unit * ((size - len(head) - len(tail)) // len(unit)) + tail
+
+        shapes = {
+            # Names that open quoted fields with distinct escaping, then escaped quotes.
+            'field_counts': (quoted_field_names('"', 0), 16384),
+            'field_quoted_items': (shape('  - "a" b\n', 'msg="token:\n', '" next=x'), 16384),
+            'comment_names_one_line': (shape('# token: ', 'token: ', '\n- a\n'), 16384),
+            # Many names on one deeply indented line ask for the column of that line.
+            'indented_comment_names': (lambda size: ' ' * (size // 2) + 'token: '
+                                       + '# token: ' * ((size // 2 - 12) // 9) + '\n- a\n', 16384),
+            # Backward searches and slices run at C speed: longer texts let them stand out.
+            'long_yaml_sequences': (shape('token:\n  - a\n'), 65536),
+            'long_yaml_items': (shape('  - a\n', 'token:\n'), 65536),
+            'long_quoted_elements': (shape("'a',", 'token:[', ']'), 65536),
+            'quoted_elements': (shape("'a',", 'token:[', ']'), 16384),
+            'double_quoted_elements': (shape('"a",', 'token:[', ']'), 16384),
+            'quoted_containers': (shape("token:['a','b'] "), 16384),
+            'escaped_elements': (shape('\\"a\\",', '"\\"token\\":[', ']"'), 16384),
+            'prefixed_elements': (shape("b'a', f(x),", 'token:[', ']'), 16384),
+            # A quadratic search per name needs a larger text to stand out.
+            'dash_values': (shape('token: -a '), 65536),
+            'yaml_items': (shape('  - a\n', 'token:\n'), 8192),
+            'yaml_sequences': (shape('token:\n  - a\n'), 8192),
+            'yaml_comment_names': (shape('# token: # token:\n', '', '- a\n'), 8192),
+            'yaml_field_items': (shape('  - a\n', 'msg="token:\n', '" next=x'), 8192),
+        }
+
+        def cpu(text):
+            total, calls = 0.0, 0
+            # Windows counts process CPU in 15.6 ms ticks.
+            while total < .05:
+                started = time.process_time()
+                _sanitize_text(text)
+                total += time.process_time() - started
+                calls += 1
+            return total / calls
+
+        for name, (make, size) in shapes.items():
+            with self.subTest(shape=name):
+                small, large = make(size), make(4 * size)
+                self.assertTrue(_sanitize_text(small)[1])
+                ratios = [cpu(large) / cpu(small) for _ in range(5)]
+                self.assertLessEqual(median(ratios), 6, ratios)
+
+    def test_text_scan_checks_type_and_length_before_parsing(self):
+        self.assertEqual(_sanitize_text(''), ('', False))
+        for value in (None, 'x' * (privacy.MAX_TEXT + 1)):
+            with self.subTest(kind=type(value)):
+                with self.assertRaises(MemoryError) as error:
+                    _sanitize_text(value)
+                self.assertEqual(error.exception.code, 'invalid_capture_text')
+
+    def test_sanitizing_long_clear_keys_does_not_recheck_token_text(self):
+        key = 'xeyJ' * 4096
+        with patch.object(privacy, '_redact_tokens', wraps=privacy._redact_tokens) as tokens:
+            self.assertEqual(privacy._sanitize_key(key), (key, False))
+        tokens.assert_not_called()
+
+    def test_log_property_redaction_scales_on_long_near_misses(self):
+        def scan(key):
+            self.assertNotIn(privacy.REDACTED, privacy.redact_log(json.dumps({key: 1})))
+
+        self._assert_scaling('log property', 'xeyJ', scan=scan, sizes=(800, 3200))
+
+    def test_scaling_uses_cpu_time_when_windows_wall_time_is_noisy(self):
+        with patch('sys.platform', 'win32'), patch.object(
+            time, 'perf_counter', side_effect=AssertionError('scaling must use CPU time'),
+        ):
+            self._assert_scaling('ordinary', 'public search fixture ')
+
+    def test_sanitizer_scales_with_document_size(self):
+        stress_families = (
+            'jwt_dash', 'dsn_colons', 'dsn_pairs', 'pem_nested_openers',
+            'private_open_spacing', 'backslashes_assignment', 'dsn_host_chain',
+            'private_candidate_near_miss', 'dotted_names',
+            'bearer_jwt_fallback', 'provider_long', 'openai_long',
+        )
+        samples = {**CURRENT_COST_SAMPLES, **PHASE_8_PATTERN_STRESS, **ESCAPED_NAME_STRESS,
+                   **{name: TEXT_STRESS[name] for name in stress_families}}
+        for name, sample in samples.items():
+            with self.subTest(family=name):
+                self._assert_scaling(name, sample)

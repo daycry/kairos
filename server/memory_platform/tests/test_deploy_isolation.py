@@ -9,13 +9,21 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from memory_platform.tests.test_admin import workspace
+from memory_platform.tests.test_admin import workspace as temporary_workspace
 
 spec = importlib.util.spec_from_file_location('kairos_deploy_isolation', Path(__file__).parents[3] / 'scripts/deploy-memory.py')
 deploy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(deploy)
 
 COMPOSE = Path(__file__).parents[3] / 'docker-compose.yml'
+
+
+@contextlib.contextmanager
+def workspace():
+    with temporary_workspace() as parent:
+        root = parent / 'checkout'
+        root.mkdir()
+        yield root
 
 
 def arguments(**changes):
@@ -25,6 +33,11 @@ def arguments(**changes):
 
 
 class IsolationValidationTests(unittest.TestCase):
+    def test_the_rehearsal_portal_subnet_must_be_an_aligned_ipv4_slash_28(self):
+        for subnet in ('192.0.2.0/30', '192.0.2.1/28'):
+            with self.subTest(subnet=subnet), self.assertRaisesRegex(deploy.DeploymentError, 'aligned IPv4 /28'):
+                deploy.isolation_override('kairos-rehearsal', 18790, 15173, portal_subnet=subnet)
+
     def test_default_project_keeps_its_names_and_rejects_rehearsal_ports(self):
         deploy.validate_isolation('knowledge-graphs', 8790, 5173)
         self.assertEqual(deploy.project_volumes('knowledge-graphs'), deploy.VOLUMES)
@@ -60,14 +73,59 @@ class IsolationValidationTests(unittest.TestCase):
         self.assertEqual(base['services']['memory-postgres']['build']['target'], 'postgres-pgvector')
 
 
+    def test_isolated_portal_subnets_and_addresses_differ_from_the_installed_ones(self):
+        import ipaddress
+        import yaml
+
+        base = yaml.safe_load(COMPOSE.read_text(encoding='utf-8'))
+        override = yaml.load(deploy.isolation_override('kairos-rehearsal', 18790, 15173).replace('!override', ''), Loader=yaml.SafeLoader)
+        for name in ('portal-api', 'portal-edge'):
+            self.assertIn(name, override['networks'])
+        installed = [ipaddress.ip_network(base['networks'][link]['ipam']['config'][0]['subnet'].split(':-')[1][:-1])
+                     for link in ('portal-api', 'portal-edge')]
+        api, web = (override['services'][service] for service in ('memory-api', 'memory-web'))
+        edge, link = (override['networks'][name]['ipam']['config'][0] for name in ('portal-edge', 'portal-api'))
+        for new in (edge, link):
+            subnet = ipaddress.ip_network(new['subnet'])
+            self.assertFalse(any(subnet.overlaps(old) for old in installed))
+            self.assertIn(ipaddress.ip_address(new['gateway']), subnet)
+        self.assertFalse(ipaddress.ip_network(edge['subnet']).overlaps(ipaddress.ip_network(link['subnet'])))
+        nginx, upstream = (service['networks']['portal-api']['ipv4_address'] for service in (web, api))
+        self.assertEqual(web['extra_hosts']['memory-api'], upstream)
+        self.assertEqual(api['environment']['MEMORY_TRUSTED_PROXIES'], f"{nginx}/32,{edge['gateway']}/32")
+        self.assertEqual(len({nginx, upstream, link['gateway']}), 3)
+        for address in (nginx, upstream):
+            self.assertIn(ipaddress.ip_address(address), ipaddress.ip_network(link['subnet']))
+
+
 class IsolatedDeploymentTests(unittest.TestCase):
     def secrets(self, root):
         (root / 'docker-compose.yml').write_text(COMPOSE.read_text(encoding='utf-8'), encoding='utf-8')
-        folder = root / 'rehearsal-secrets'
+        folder = root.parent / 'rehearsal-secrets'
         folder.mkdir()
         for name in ('postgres_password', 'dsn', 'bootstrap_password'):
             (folder / name).write_text('synthetic-only', encoding='utf-8')
         return folder
+
+    def test_prepare_uses_the_rehearsal_portal_subnet_from_its_environment_file(self):
+        import yaml
+
+        with workspace() as root:
+            secrets = self.secrets(root)
+            instance = deploy.Deployment(arguments(secret_dir=str(secrets), project_name='kairos-rehearsal',
+                                                   api_port=18790, web_port=15173), root)
+            instance.private.mkdir(parents=True)
+            (instance.private / 'memory-platform.env').write_text(
+                f'MEMORY_SECRETS_DIR={secrets.as_posix()}\nMEMORY_REHEARSAL_PORTAL_SUBNET=192.0.2.32/28\n',
+                encoding='utf-8')
+            effective = {'secrets': {'memory_postgres': {'file': str(secrets / 'postgres_password')}},
+                         'volumes': {str(i): {'name': name} for i, name in enumerate(instance.volumes)}}
+            with patch.object(instance, 'run', return_value=json.dumps(effective)), contextlib.redirect_stdout(io.StringIO()):
+                instance.prepare()
+            override_path = instance.private / 'compose.override.yml'
+            override = yaml.safe_load(override_path.read_text(encoding='utf-8').replace('!override', ''))
+            for name, subnet in (('portal-api', '192.0.2.32/29'), ('portal-edge', '192.0.2.40/29')):
+                self.assertEqual(override['networks'][name]['ipam']['config'][0]['subnet'], subnet)
 
     def test_isolated_run_uses_only_its_own_project_files_names_and_environment(self):
         with workspace() as root:
@@ -95,9 +153,14 @@ class IsolatedDeploymentTests(unittest.TestCase):
             self.assertNotIn('knowledge-graphs', joined)
             self.assertNotIn(str(root / '.env'), joined)
             self.assertNotIn(str(root / '.private' / 'memory-platform.env'), joined)
-            compose = next(command for command in commands if command[:2] == ['docker', 'compose'] and '-p' in command)
-            self.assertEqual(compose[2:4], ['-p', 'kairos-rehearsal'])
             override = own / 'compose.override.yml'
+            preflight = next(command for command in commands if command[-3:] == ['config', '--format', 'json'])
+            temporary_override = Path(preflight[max(i for i, part in enumerate(preflight) if part == '-f') + 1])
+            self.assertEqual(temporary_override.name, override.name)
+            self.assertNotEqual(temporary_override, override)
+            self.assertFalse(temporary_override.exists())
+            compose = next(command for command in commands if 'build' in command)
+            self.assertEqual(compose[2:4], ['-p', 'kairos-rehearsal'])
             self.assertEqual(compose.count('--env-file'), 1)
             self.assertEqual(compose[compose.index('--env-file') + 1], str(own / 'memory-platform.env'))
             self.assertIn(str(override), compose)
@@ -170,7 +233,7 @@ class IsolatedDeploymentTests(unittest.TestCase):
             with patch.object(instance, 'run', side_effect=lambda command, **kw: commands.append(command) or ''), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(deploy.DeploymentError) as raised:
                 instance.apply()
             self.assertIn('needs its own', str(raised.exception))
-            self.assertFalse(any('config' in command for command in commands))
+            self.assertFalse(any(command[:2] == ['docker', 'compose'] for command in commands))
 
     def migrate_run(self, backfill_answer=None, fail_stop=False, fail_when=None, verify_answer=None, restore_answer=None, expect_failure=False, project='kairos-rehearsal', probe_running=None, backup_running=None, config_files=None, **changes):
         """Run the isolated apply() with a fake runner; returns (instance, ordered compose/operator commands)."""
@@ -534,13 +597,22 @@ class VerifyBackupPhaseTests(unittest.TestCase):
 
     def test_a_fresh_installation_has_no_previous_copy_and_nothing_to_verify(self):
         with workspace() as root:
-            instance, secrets = IsolatedDeploymentTests('migrate_run').isolated(root)
+            instance, secrets = IsolatedDeploymentTests('migrate_run').isolated(root, with_env=False)
             instance.args.fresh = True
             commands = []
+            own_env = instance.private / 'memory-platform.env'
+            preflight_env_files = []
 
             def run(command, **kwargs):
                 commands.append(command)
+                if 'prepare' in command:
+                    own_env.write_text(f'MEMORY_SECRETS_DIR={secrets.as_posix()}\n', encoding='utf-8')
                 if command[-3:] == ['config', '--format', 'json']:
+                    env_file = Path(command[command.index('--env-file') + 1])
+                    self.assertTrue(env_file.is_file())
+                    if not own_env.exists():
+                        preflight_env_files.append(env_file)
+                        self.assertNotEqual(env_file, root / '.env')
                     return json.dumps({'secrets': {'memory_postgres': {'file': str(secrets / 'postgres_password')}}, 'volumes': {str(i): {'name': n} for i, n in enumerate(instance.volumes)}})
                 if command[-1] == 'inspect':
                     return '{"tables":{}}'
@@ -554,4 +626,6 @@ class VerifyBackupPhaseTests(unittest.TestCase):
             with patch.object(instance, 'run', side_effect=run), patch.object(deploy, 'verify_runtime', return_value={}), contextlib.redirect_stdout(io.StringIO()):
                 instance.apply()
             self.assertNotIn('verify_backup', instance.report)
+            self.assertEqual(len(preflight_env_files), 1)
+            self.assertFalse(preflight_env_files[0].exists())
             self.assertFalse([label(command) for command in commands if label(command) in ('network-create', 'database-start', 'operator:verify-backup')])

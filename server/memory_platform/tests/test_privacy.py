@@ -2,14 +2,163 @@ import json
 import hashlib
 import unittest
 import uuid
+from pathlib import Path
+from unittest.mock import Mock, call, patch
 
+from memory_platform import privacy
+from memory_platform.agent_store import AgentStore
 from memory_platform.auth import Auth
-from memory_platform.errors import MemoryError,NotFound
+from memory_platform.errors import Forbidden,MemoryError,NotFound
+from memory_platform.store_ingest import IngestMixin
+from memory_platform.store_documents import DocumentsMixin
+from memory_platform.store_auth import AuthMixin
 from memory_platform.privacy import has_sensitive,sanitize_payload,strip_private
 from memory_platform.tests.test_store import create_core,event,extraction_receipt
 
 
+def budget_text(case):
+    value = case['fill'] * case['repeat']
+    for layer in case['layers']:
+        if layer in {'object', 'ascii-object'}:
+            value = {'body': value, 'status': 200}
+        elif layer == 'padded-object':
+            fill, count = case['padding']
+            value = {'body': value, 'pad': fill * count}
+        elif layer == 'key':
+            value = {value: None}
+        elif layer == 'capture':
+            value = {'input': {'command': 'ls'}, 'result': value, 'status': 'completed', 'tool': 'bash'}
+        value = json.dumps(value, ensure_ascii=layer == 'ascii-object', separators=(',', ':'))
+    return value
+
+
 class PrivacyUnitTests(unittest.TestCase):
+    def _permission_store(self, *permissions):
+        store = Mock()
+        store.transaction.return_value = unittest.mock.MagicMock()
+        store.require_permission = lambda *args: AuthMixin.require_permission(store, *args)
+        store._require.side_effect = permissions
+        return store
+
+    def test_publication_permission_precedes_privacy_work(self):
+        for permissions in ((Forbidden(),), (None, Forbidden())):
+            with self.subTest(denied_check=len(permissions)):
+                store = self._permission_store(*permissions)
+                with patch('memory_platform.store_documents.has_sensitive', return_value=True) as scan:
+                    with self.assertRaises(Forbidden):
+                        DocumentsMixin.publish_document(store, {'id': 'reader'}, 'fixture', {'content': 'fixture'})
+                scan.assert_not_called()
+
+    def test_publication_scans_outside_transaction_and_rechecks_afterward(self):
+        store = self._permission_store(None, None, Forbidden())
+        context = store.transaction.return_value
+        checkpoints = Mock()
+        checkpoints.attach_mock(context.__enter__, 'enter')
+        checkpoints.attach_mock(context.__exit__, 'leave')
+        actor = {'id': 'publisher'}
+        document = {
+            'document_id': str(uuid.UUID(int=1)),
+            'content': 'fixture',
+            'source': {'sha256': hashlib.sha256(b'fixture').hexdigest()},
+            'validation': {'evidence': ['fixture']},
+        }
+        with patch('memory_platform.store_documents.has_sensitive', return_value=False) as scan:
+            checkpoints.attach_mock(scan, 'scan')
+            with self.assertRaises(Forbidden):
+                DocumentsMixin.publish_document(store, actor, 'fixture', document)
+        self.assertEqual(checkpoints.mock_calls, [
+            call.enter(), call.leave(None, None, None),
+            call.enter(), call.leave(None, None, None),
+            call.scan(document), call.enter(), call.leave(Forbidden, unittest.mock.ANY, unittest.mock.ANY),
+        ])
+
+    def test_denied_work_write_does_not_scan(self):
+        self._assert_denied_agent_call('work_write', 'fixture', {'body': 'synthetic'}, 'request')
+
+    def test_denied_build_corpus_does_not_scan(self):
+        self._assert_denied_agent_call('build_corpus', 'fixture', 'synthetic')
+
+    def test_denied_query_corpus_does_not_scan(self):
+        self._assert_denied_agent_call('query_corpus', 'fixture', 'synthetic')
+
+    def _assert_denied_agent_call(self, method, *args):
+        for permissions in ((Forbidden(),), (None, Forbidden())):
+            with self.subTest(denied_check=len(permissions)):
+                store = self._permission_store(*permissions)
+                with patch('memory_platform.agent_store.has_sensitive', return_value=True) as scan:
+                    with self.assertRaises(Forbidden) as caught:
+                        getattr(AgentStore(store), method)({'id': 'reader'}, 'fixture', *args)
+                self.assertEqual(caught.exception.status, 403)
+                scan.assert_not_called()
+
+    def test_budget_only_limits_preserved_keys(self):
+        with patch.object(privacy, 'MAX_TEXT', 16):
+            self.assertFalse(has_sensitive({'structured': {'x' * 16: 1}}))
+            with self.assertRaises(MemoryError) as caught:
+                has_sensitive({'structured': {'x' * 17: 1}})
+        self.assertEqual((caught.exception.status, caught.exception.code), (422, 'invalid_capture_text'))
+
+    def test_shared_budget_cases_agree_for_ingest_and_detection(self):
+        cases = json.loads(Path(__file__).with_name('privacy-budget-cases.json').read_text(encoding='utf-8'))
+        for case in cases:
+            text = budget_text(case)
+            payload = {'content': text, 'title': 'unrelated' * 10000}
+            for scan, value, expected in (
+                (sanitize_payload, payload, (payload, False)),
+                (has_sensitive, payload, False),
+                (has_sensitive, text, False),
+            ):
+                with self.subTest(case=case['name'], scan=scan.__name__, wrapped=isinstance(value, dict)):
+                    if case['accept']:
+                        self.assertEqual(scan(value), expected)
+                    else:
+                        with self.assertRaises(MemoryError) as caught:
+                            scan(value)
+                        self.assertEqual((caught.exception.status, caught.exception.code), (422, 'invalid_capture_text'))
+
+    def test_metadata_uses_the_same_scan_budget_as_content(self):
+        text = budget_text({'fill': 'x', 'repeat': 350, 'layers': ['string'] * 5})
+        for payload in ({'structured': {'fixture': text}}, {'structured': {text: None}}):
+            for scan in (sanitize_payload, has_sensitive):
+                with self.subTest(field=next(iter(payload)), scan=scan.__name__):
+                    with self.assertRaises(MemoryError) as caught:
+                        scan(payload)
+                    self.assertEqual((caught.exception.status, caught.exception.code), (422, 'invalid_capture_text'))
+
+    def test_jwt_scanner_preserves_segment_and_unicode_boundaries(self):
+        token = 'eyJa_b-cdef.a_bc-def.a-bc_def'
+        for original, expected in (
+            (token, '[REDACTADO]'),
+            ('(' + token + ')', '([REDACTADO])'),
+            ('x' + token, 'x' + token),
+            ('é' + token, 'é' + token),
+            ('EYJ' + token[3:], 'EYJ' + token[3:]),
+            (token.replace('cdef.', 'cd\u00e9f.', 1), token.replace('cdef.', 'cd\u00e9f.', 1)),
+            (token.replace('cdef.', 'cde.', 1), token.replace('cdef.', 'cde.', 1)),
+            (token.replace('a_bc-def.', 'a_bc-de.', 1), token.replace('a_bc-def.', 'a_bc-de.', 1)),
+            (token[:-1], token[:-1]),
+            (token.rsplit('.', 1)[0], token.rsplit('.', 1)[0]),
+        ):
+            with self.subTest(text=original):
+                self.assertEqual(sanitize_payload({'content': original})[0]['content'], expected)
+        # A JSON string redacts token-shaped property names. Structured metadata
+        # keeps its key identity and goes through the rejection predicate instead.
+        content = json.dumps({token: 'public', 'password': 'synthetic-value'})
+        cleaned, _ = sanitize_payload({'content': content})
+        self.assertEqual(json.loads(cleaned['content']), {'[REDACTADO]': 'public', 'password': '[REDACTADO]'})
+        metadata = {'structured': {token: 'public'}}
+        self.assertEqual(sanitize_payload(metadata), (metadata, False))
+        self.assertTrue(has_sensitive(metadata))
+
+    def test_write_permission_precedes_privacy_work(self):
+        store = Mock()
+        store.require_permission.side_effect = Forbidden()
+        with patch('memory_platform.store_ingest.sanitize_payload') as sanitize:
+            with self.assertRaises(Forbidden):
+                IngestMixin.ingest_event(store, {'id': 'reader'}, event('fixture'))
+        store.require_permission.assert_called_once_with({'id': 'reader'}, 'fixture', 'write')
+        sanitize.assert_not_called()
+
     def test_prefixed_assignments_nested_serialization_and_provider_formats(self):
         secret='V7m9R2t5N8q3C6b1K4w0Z9s2D5h8J6p3'
         texts=['DB_PASSWORD='+secret,'export AWS_SECRET_ACCESS_KEY="'+secret+'"','https://host/?GITHUB_TOKEN='+secret,
@@ -26,7 +175,7 @@ class PrivacyUnitTests(unittest.TestCase):
                 self.assertTrue(changed)
                 self.assertNotIn(secret,clean['content'])
                 if 'alpha,beta' in text:
-                    self.assertNotIn('beta',clean['content']); self.assertNotIn('gamma',clean['content'])
+                    self.assertEqual(clean['content'], 'APP_PASSWORD=[REDACTADO],beta;gamma')
                 self.assertFalse(has_sensitive(clean))
                 self.assertEqual(sanitize_payload(clean),(clean,False))
         self.assertTrue(has_sensitive({'result':[{'DB_PASSWORD':secret,'dbPassword':secret}]}))
@@ -81,6 +230,73 @@ class PrivacyUnitTests(unittest.TestCase):
 
 
 class PrivacyPostgresTests(unittest.TestCase):
+    def scan_count(self, operation, fixture):
+        with patch.object(privacy, '_sanitize_text', wraps=privacy._sanitize_text) as scan:
+            result = operation()
+        count = sum(call.args[0] == fixture and not call.kwargs.get('budget_only')
+                    for call in scan.call_args_list)
+        return result, count
+
+    def test_ingest_reuses_the_scan_of_clear_payload_fields(self):
+        store, actor, project = create_core()
+        title = 'public scan fixture'
+        value = event(project, generate=False, payload={'title': title, 'content': 'Fixture content', 'category': title})
+        receipt, count = self.scan_count(lambda: store.ingest_event(actor, value), title)
+        self.assertEqual(receipt['status'], 'accepted')
+        self.assertEqual(count, 1)
+
+    def test_job_completion_reuses_the_scan_before_materialization(self):
+        store, actor, project = create_core(extraction=True)
+        job = store.ingest_event(actor, event(project))['jobs'][0]
+        with store.transaction() as connection:
+            connection.execute(
+                "UPDATE memory.jobs SET state='running', fence=1, "
+                "lease_until=clock_timestamp()+interval '1 minute' WHERE id=%s", (job,),
+            )
+        receipt = extraction_receipt()
+        title = receipt['payload']['title']
+        completed, count = self.scan_count(lambda: store.complete_job(job, 1, receipt), title)
+        self.assertTrue(completed)
+        # The validated payload is carried through materialization.
+        self.assertEqual(count, 1)
+
+    def test_redacted_strings_are_never_reused_as_clear_metadata(self):
+        store, actor, project = create_core(extraction=True)
+        secret = 'password=synthetic-fixture-value'
+        for different_field in (
+            {'content': secret},
+            {'facts': [{'subject': secret, 'predicate': 'records', 'object': 'fixture'}]},
+            {},
+        ):
+            with self.subTest(field=tuple(different_field)):
+                payload = {'title': 'Fixture', 'content': 'Public', 'category': secret, **different_field}
+                value = event(project, payload=payload, generate=False)
+                with self.assertRaises(MemoryError) as rejected:
+                    store.ingest_event(actor, value)
+                self.assertEqual((rejected.exception.code, rejected.exception.status),
+                                 ('sensitive_source_requires_review', 422))
+                with store.transaction() as connection:
+                    self.assertIsNone(connection.execute(
+                        'SELECT id FROM memory.events WHERE id=%s', (value['event_id'],),
+                    ).fetchone())
+
+        job = store.ingest_event(actor, event(project))['jobs'][0]
+        with store.transaction() as connection:
+            connection.execute(
+                "UPDATE memory.jobs SET state='running', fence=1, "
+                "lease_until=clock_timestamp()+interval '1 minute' WHERE id=%s", (job,),
+            )
+        extraction = extraction_receipt()
+        extraction['payload'].update(category=secret, content=secret)
+        with self.assertRaises(MemoryError) as rejected:
+            store.complete_job(job, 1, extraction)
+        self.assertEqual((rejected.exception.code, rejected.exception.status),
+                         ('sensitive_source_requires_review', 422))
+        with store.transaction() as connection:
+            self.assertIsNone(connection.execute(
+                'SELECT receipt FROM memory.projection_receipts WHERE job_id=%s', (job,),
+            ).fetchone())
+
     def test_sensitive_fact_fields_drop_and_sensitive_identifiers_or_source_never_persist(self):
         store,actor,pid=create_core()
         token='sk-'+'A'*40

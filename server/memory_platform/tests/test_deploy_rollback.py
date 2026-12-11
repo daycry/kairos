@@ -59,6 +59,8 @@ class Docker:
 
     def __call__(self, command, **kwargs):
         self.commands.append(list(command))
+        if command[:2] == ['docker', 'run'] and command[-2:] == ['set-password', '--help']:
+            raise deploy.DeploymentError('invalid choice: set-password')
         if command[:2] == ['docker', 'ps'] and any('config_files' in part for part in command):  # the Compose files a running operator service was created with
             assert 'label=com.docker.compose.project=' + PROJECT in command and 'label=com.docker.compose.oneoff=False' in command, command  # only the question of this project is answered
             answer = self.config_files.get(next(part.rsplit('=', 1)[1] for part in command if part.startswith('label=com.docker.compose.service=')), self.default_files)
@@ -105,6 +107,9 @@ class Docker:
         if command[-3:] == ['config', '--format', 'json']:
             return json.dumps({'secrets': {'memory_postgres': {'file': str(self.secrets / 'postgres_password')}}, 'volumes': {str(i): {'name': n} for i, n in enumerate(self.volumes)}})
         if 'memory-admin' in command:
+            if 'set-password' in command:
+                assert '--legacy-cost' in command, command
+                return '{"status":"password_set","incompatible_users":[]}'
             answers = {'inspect': '{"tables":{"actors":1}}', 'content-manifest': None,
                        'backup': '{"status":"backed_up","path":"/backups/kairos-before-20261116T090000000000Z.dump","bytes":1}', 'migrate': '{"status":"migrated"}',
                        'verify-backup': '{"status":"verified","encrypted":false,"bytes":1}',
@@ -121,11 +126,13 @@ class Harness:
 
     def __init__(self, images=None, status=None, manifests=None, served=None, **changes):
         self.workspace = workspace()
-        self.root = self.workspace.__enter__()
+        work = self.workspace.__enter__()
+        self.root = work / 'checkout'
+        self.root.mkdir()
         (self.root / 'client').mkdir()
         (self.root / 'client' / 'package.json').write_text(json.dumps({'version': VERSION}), encoding='utf-8')
         (self.root / 'docker-compose.yml').write_text(COMPOSE.read_text(encoding='utf-8'), encoding='utf-8')
-        self.secrets = self.root / 'private-secrets'
+        self.secrets = work / 'private-secrets'
         self.secrets.mkdir()
         for name in ('postgres_password', 'dsn', 'bootstrap_password'):
             (self.secrets / name).write_text('synthetic-only', encoding='utf-8')
@@ -455,9 +462,13 @@ class GoodReleaseTests(unittest.TestCase):
                     harness.instance.save_report()
                 self.assertEqual(set(harness.served_ids().values()), {sid(f'new-{name}') for name in SERVICE_OF}, 'the containers still run the new version')
                 self.assertEqual(harness.docker.images[f'{repo("api")}:latest'], sid('old-api'), ':latest was retagged')
+                before_retry = len(real.commands)
                 harness.again().rollback()
                 self.assertEqual(harness.served_ids(), {name: sid(f'old-{name}') for name in SERVICE_OF}, 'repeating it finished the rollback')
                 self.assertEqual(harness.status()['status'], 'rolled_back')
+                reset, = [c for c in real.commands[before_retry:] if 'set-password' in c]
+                self.assertEqual(Path(reset[reset.index('run') - 1]).name, 'operator-image.json')
+                self.assertEqual(harness.status()['rollback']['operator_image'], sid('new-operator'))
 
     def test_fix3_a_rollback_when_the_containers_run_the_target_but_latest_does_not_retags_latest_and_recreates_nothing(self):
         """Fix3 (gap 1): a deployment that failed before `start` built new images but moved no container. `already_at_previous` would leave `:latest` (and the operator image) on that failed build, and
@@ -479,6 +490,26 @@ class GoodReleaseTests(unittest.TestCase):
             self.assertEqual(status['images']['good']['ids'], {name: sid(f'v1-{name}') for name in NAMES})
             with harness.again().patches(), self.assertRaises(deploy.AlreadyAtPrevious):
                 harness.instance.rollback()
+
+    def test_an_early_build_failure_with_only_the_destination_operator_can_retag(self):
+        table, status = after_two_deployments()
+        destination = sid('old-operator')
+        table[f'{repo("operator")}:latest'] = destination
+        status['images']['current']['operator'] = destination
+        served = {service: sid('old-' + name) for name, service in SERVICE_OF.items()}
+        with Harness(table, status, served=served) as harness:
+            def old_cli(command, **kwargs):
+                if 'set-password' in command:
+                    raise deploy.DeploymentError('invalid choice: set-password')
+                return harness.docker(command, **kwargs)
+
+            with harness.patches(), patch.object(harness.instance, 'run', side_effect=old_cli), contextlib.redirect_stdout(io.StringIO()) as output:
+                harness.instance.rollback()
+            self.assertEqual(harness.docker.images[f'{repo("api")}:latest'], sid('old-api'))
+            self.assertEqual(harness.docker.served, served)
+            rollback = harness.status()['rollback']
+            self.assertFalse(rollback['admin_password_reset'])
+            self.assertIn(rollback['warning'], output.getvalue())
 
     def test_fix3_a_stray_latest_of_the_operator_image_alone_is_put_back_and_nothing_is_recreated(self):
         with Harness(in_use('v1')) as harness:
@@ -693,7 +724,9 @@ class RollbackTests(unittest.TestCase):
             commands = harness.rollback()
             text = [' '.join(c) for c in commands]
             for forbidden in ('migrate', 'bootstrap', 'backfill', ' backup', 'verify-backup', ' down', ' rm ', '--volumes', ' stop', 'prune', ' build', 'volume', 'network create'):
-                self.assertFalse([t for t in text if forbidden in t and 'content-manifest' not in t and 'config' not in t and 'image inspect' not in t and not t.endswith('ps --status running --services')], forbidden)  # the listing of the opt-in services names the profile `backup`
+                self.assertFalse([t for t in text if forbidden in t and 'content-manifest' not in t and 'config' not in t and 'image inspect' not in t
+                                  and 'set-password --username admin --password-file /run/secrets/memory_bootstrap' not in t
+                                  and not t.endswith('ps --status running --services')], forbidden)
             self.assertFalse([t for t in text if 'memory-migrate' in t or 'memory-bootstrap' in t or 'memory-postgres' in t])
             tags = [c for c in commands if c[:2] == ['docker', 'tag']]
             self.assertEqual({c[2]: c[3] for c in tags}, {f'{repo(name)}:0.4.0-20261103T100000Z': f'{repo(name)}:latest' for name in NAMES})
@@ -784,7 +817,7 @@ class RollbackTests(unittest.TestCase):
 
 
 class RollbackCommandLineTests(unittest.TestCase):
-    ARGV = ['--apply', '--rollback', '--project-name', PROJECT, '--api-port', '18790', '--web-port', '15173', '--secret-dir', 'unused']
+    ARGV = ['--apply', '--rollback', '--project-name', PROJECT, '--api-port', '18790', '--web-port', '15173']
 
     def run_main(self, root, argv):
         out, err = io.StringIO(), io.StringIO()
@@ -1024,7 +1057,7 @@ class LegacyInstallationTests(unittest.TestCase):
                 real = harness.docker
 
                 def stop(command, **kwargs):
-                    if command[-3:] == ['config', '--format', 'json']:  # the first thing `configuration` runs
+                    if harness.instance.phase == 'configuration' and command[-3:] == ['config', '--format', 'json']:
                         raise KeyboardInterrupt()
                     return real(command, **kwargs)
                 with harness.patches(), patch.object(harness.instance, 'run', side_effect=stop), self.assertRaises(KeyboardInterrupt):
@@ -1450,13 +1483,14 @@ class Fix5Tests(unittest.TestCase):
                 self.assertFalse([c for c in harness.docker.commands if 'up' in c or c[:2] == ['docker', 'tag']], 'nothing was touched')
                 self.assertEqual((harness.private / 'deployment-status.json').read_text(encoding='utf-8'), before)
 
-    def test_gap1_only_the_images_that_are_in_the_destination_are_promoted_to_good(self):
+    def test_rollback_can_recover_password_without_a_recorded_destination_operator(self):
         table, status = after_two_deployments()
-        status['images']['previous'].pop('operator')  # the operator image is not a service: it is not part of the destination
+        status['images']['previous'].pop('operator')
         with Harness(table, status) as harness:
             code, err = cli(harness, rollback=True)
             self.assertEqual(code, 0, err)
             self.assertEqual(harness.status()['images']['good']['ids'], {name: sid(f'old-{name}') for name in SERVICE_OF})
+            self.assertTrue(harness.status()['rollback']['admin_password_reset'])
 
     @unittest.skipUnless(hasattr(signal, 'raise_signal') and hasattr(signal, 'SIGTERM'), 'needs signals')
     def test_gap2_a_signal_between_the_end_of_settle_or_apply_and_the_disarm_still_releases_the_lock(self):

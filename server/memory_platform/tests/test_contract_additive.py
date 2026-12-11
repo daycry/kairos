@@ -128,6 +128,30 @@ class ContractAdditiveTests(unittest.TestCase):
         cls.exported = load_exporter().contracts()
         cls.base = {path.name: json.loads(path.read_text(encoding='utf-8')) for path in BASE.glob('*.json')}
 
+    def test_password_routes_document_the_429_codes_and_retry_after(self):
+        paths = self.exported['memory-platform.openapi.json']['paths']
+        self.assertNotIn('429', paths['/v1/users']['post']['responses'])
+        for route in ('/v1/auth/login', '/v1/auth/password'):
+            with self.subTest(route=route):
+                responses = paths[route]['post']['responses']
+                self.assertIn('429', responses)
+                limited = responses['429']
+                self.assertIn('rate_limited', limited['description'])
+                self.assertEqual('too_many_attempts' in limited['description'], route == '/v1/auth/password')
+                self.assertEqual(limited['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
+                self.assertEqual(limited['content']['application/json']['schema']['$ref'], '#/components/schemas/Error')
+
+    def test_password_routes_document_login_busy_and_retry_after(self):
+        paths = self.exported['memory-platform.openapi.json']['paths']
+        for route in ('/v1/auth/login', '/v1/auth/password', '/v1/users'):
+            with self.subTest(route=route):
+                responses = paths[route]['post']['responses']
+                self.assertIn('503', responses)
+                busy = responses['503']
+                self.assertIn('login_busy', busy['description'])
+                self.assertEqual(busy['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
+                self.assertEqual(busy['content']['application/json']['schema']['$ref'], '#/components/schemas/Error')
+
     def test_the_rule_detects_removals_changes_and_new_required_fields(self):
         base = {'tools': [{'name': 'a', 'inputSchema': {'required': ['x'], 'properties': {'x': {'default': True}}}}]}
         grown = json.loads(json.dumps(base))
@@ -149,9 +173,21 @@ class ContractAdditiveTests(unittest.TestCase):
         self.assertNotIn('matched_chunk', json.dumps(self.base))
         self.assertEqual(len(self.base['kairos-mcp.json']['tools']), EXPECTED_TOOLS)
 
+    def assert_contract_additive(self, name, baseline, exported, context):
+        if name == 'memory-platform.openapi.json':
+            # Both snapshots advertised FastAPI's default for POST /v1/keys, but the
+            # route already used the public Error envelope via its validation handler.
+            baseline = json.loads(json.dumps(baseline))
+            responses = baseline['paths']['/v1/keys']['post']['responses']
+            self.assertEqual(responses.pop('422'), {
+                'description': 'Validation Error',
+                'content': {'application/json': {'schema': {'$ref': '#/components/schemas/HTTPValidationError'}}},
+            })
+        self.assertEqual(additive_violations(baseline, json.loads(json.dumps(exported))), [], context)
+
     def test_ca33_the_exported_contracts_only_gain_and_still_have_thirty_four_tools(self):
         for name, value in self.exported.items():
-            self.assertEqual(additive_violations(self.base[name], json.loads(json.dumps(value))), [], name)
+            self.assert_contract_additive(name, self.base[name], value, name)
         tools = self.exported['kairos-mcp.json']['tools']
         self.assertEqual(len(tools), EXPECTED_TOOLS)
         self.assertEqual([tool['name'] for tool in tools], [tool['name'] for tool in self.base['kairos-mcp.json']['tools']])
@@ -234,7 +270,7 @@ class ContractAdditiveTests(unittest.TestCase):
             self.assertEqual(set(base), {'kairos-mcp.json', 'memory-platform.openapi.json'}, commit)
             self.assertEqual(len(base['kairos-mcp.json']['tools']), EXPECTED_TOOLS, commit)
             for name, value in self.exported.items():
-                self.assertEqual(additive_violations(base[name], json.loads(json.dumps(value))), [], (commit, name))
+                self.assert_contract_additive(name, base[name], value, (commit, name))
             self.assertEqual([tool['name'] for tool in self.exported['kairos-mcp.json']['tools']], [tool['name'] for tool in base['kairos-mcp.json']['tools']], commit)
         # `23ced03` already had the optional budget of search and context: against it, no existing key of any tool changes at all
         latest = {tool['name']: tool for tool in json.loads((BASE_23CED03 / 'kairos-mcp.json').read_text(encoding='utf-8'))['tools']}
@@ -250,7 +286,64 @@ class ContractAdditiveTests(unittest.TestCase):
                 self.assertEqual(paths[path][method].get('requestBody'), operation.get('requestBody'), (path, method))
         self.assertGreater(len(paths), len(base_paths))  # C-02 added the new ones
 
+    def test_t16_the_access_routes_are_in_the_openapi_and_their_bodies_only_have_optional_or_closed_fields(self):
+        # T-16 (CA-37): the routes of T-09, T-13, T-14 and T-15 are published, with their request and response models, and no tool of kairos-mcp points at them
+        paths = self.exported['memory-platform.openapi.json']['paths']
+        schemas = self.exported['memory-platform.openapi.json']['components']['schemas']
+        routes = {('/v1/auth/password', 'post'): 'PasswordChange', ('/v1/users/{user_id}', 'patch'): 'UserUpdate', ('/v1/users/{user_id}/grants', 'put'): 'GrantsInput',
+                  ('/v1/auth/sessions', 'get'): None, ('/v1/auth/sessions/revoke-others', 'post'): None, ('/v1/users/{user_id}/sessions/revoke', 'post'): None,
+                  ('/v1/users/{user_id}/sessions', 'get'): None}
+        for (path, method), body in routes.items():
+            with self.subTest(route=(method, path)):
+                self.assertIn(method, paths.get(path, {}))
+                operation = paths[path][method]
+                self.assertEqual(operation['responses']['200']['content']['application/json']['schema'].get('$ref', '').startswith('#/components/schemas/'), path != '/v1/auth/password')
+                if body:
+                    self.assertEqual(operation['requestBody']['content']['application/json']['schema']['$ref'], '#/components/schemas/' + body)
+                else:
+                    self.assertNotIn('requestBody', operation)
+        # fix1 of the review of phase 3 (gap 9): the session routes publish their 401 and 403, with the error envelope (they had no 4xx at all)
+        for path, method in (('/v1/auth/sessions', 'get'), ('/v1/auth/sessions/revoke-others', 'post'), ('/v1/users/{user_id}/sessions', 'get')):
+            for status in ('401', '403'):
+                with self.subTest(route=(method, path), status=status):
+                    self.assertEqual(paths[path][method]['responses'][status]['content']['application/json']['schema'], {'$ref': '#/components/schemas/Error'})
+        self.assertEqual(sorted(schemas['Error']['required']), ['error', 'request_id'])
+        # T-26 (review of phase 3, attempt 2, outside the lens): the 404 of an unknown user is published, and `Error` declares the real envelope `{code, message}` (`retry_after` optional,
+        # open to more fields: a refusal may grow), without making any answer stricter for a client
+        self.assertEqual(paths['/v1/users/{user_id}/sessions']['get']['responses']['404']['content']['application/json']['schema'], {'$ref': '#/components/schemas/Error'})
+        self.assertEqual(schemas['Error']['properties']['error'], {'$ref': '#/components/schemas/ErrorBody'})
+        self.assertEqual(sorted(schemas['ErrorBody']['required']), ['code', 'message'])
+        self.assertEqual(set(schemas['ErrorBody']['properties']), {'code', 'message', 'retry_after'})
+        self.assertNotEqual(schemas['ErrorBody'].get('additionalProperties'), False)
+        operation_ids = [operation['operationId'] for item in paths.values() for operation in item.values()]
+        self.assertEqual(sorted({i for i in operation_ids if operation_ids.count(i) > 1}), [], 'an operationId names one operation (a generated client would merge two)')
+        self.assertNotIn('required', schemas['UserUpdate'], 'every field of a PATCH is optional, so the body may grow')
+        self.assertEqual(schemas['WebSession']['required'], ['id', 'expires_at', 'current'])
+        self.assertFalse({'token', 'token_hash', 'csrf_hash', 'csrf_token'} & set(schemas['WebSession']['properties']))
+        declared = {(tool['x-kairos-endpoint'].get('path'), tool['x-kairos-endpoint'].get('method', '').lower()) for tool in self.exported['kairos-mcp.json']['tools'] if tool['x-kairos-endpoint'] != 'local'}
+        self.assertFalse(declared & set(routes), 'the MCP contract does not change: no tool reaches the access routes')
+
+    def test_t33_access_errors_use_the_public_error_envelope(self):
+        paths = self.exported['memory-platform.openapi.json']['paths']
+        routes = {
+            ('/v1/users/{user_id}', 'patch'): (401, 403, 404, 409, 422),
+            ('/v1/users/{user_id}/grants', 'put'): (401, 403, 404, 422),
+            ('/v1/users/{user_id}/sessions/revoke', 'post'): (401, 403, 404),
+            ('/v1/auth/password', 'post'): (401, 403, 409, 422, 429, 503),
+            ('/v1/keys', 'post'): (422,),
+        }
+        for (path, method), statuses in routes.items():
+            responses = paths[path][method]['responses']
+            for status in statuses:
+                with self.subTest(path=path, method=method, status=status):
+                    response = responses[str(status)]
+                    self.assertEqual(response['content']['application/json']['schema'], {'$ref': '#/components/schemas/Error'})
+                    if status in (429, 503):
+                        self.assertEqual(response['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
+        self.assertIn('invalid_key_expiry', paths['/v1/keys']['post']['responses']['422']['description'])
+
     def test_the_exact_check_rejects_a_restricting_key_anywhere_in_a_tool(self):
+
         before = next(tool for tool in self.base['kairos-mcp.json']['tools'] if tool['name'] == 'search')
         exported = next(tool for tool in self.exported['kairos-mcp.json']['tools'] if tool['name'] == 'search')
         self.assertEqual(tool_differences(before, without_endpoint(without_abstain(without_budget(exported)))), [])

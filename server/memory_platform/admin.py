@@ -17,6 +17,7 @@ from . import probe as round_trip
 from .backup import BackupError, check_keep, create_backup, encrypted_name, encryption_plan, manifest_path, prune_backups, table_fingerprints, terminate_as_exit, verify_backup
 from .chunking import chunk_text, embedding_text
 from .config import (Settings, backup_destination, backup_interval_seconds, backup_keep, backup_recipients_file, backup_remote_keep, backup_require_encryption, retention_windows)
+from .errors import MemoryError
 from .offsite import CycleError, parse_destination, record_failure, run_cycle, run_loop
 from .store import Store
 from .store_vectors import CURRENT_RESOURCE
@@ -332,6 +333,26 @@ def prune_tables(store, windows, *, batch=1000, dry_run=False, tables=None, now=
     return {'status': 'dry_run' if dry_run else 'pruned', 'dry_run': dry_run, 'batch': batch, 'now': now.isoformat(), 'tables': report}
 
 
+def password_from_file(path):
+    """The password in a file: exactly the text of the file minus ONE final line break (a LF or a CR LF, what an editor or `echo` adds). Nothing else is removed: a password may start or end with spaces,
+    and a second line break is part of it. Read as bytes so that the platform does not translate the line endings. `bootstrap` and `set-password` read their secret with this one function.
+    A file that is not UTF-8 is a typed error with no content: the message of the decoding error names the offending byte and its position, which are part of the secret.
+    A file that starts with a UTF-8 byte order mark (EF BB BF, what `Set-Content`/`Out-File -Encoding UTF8` of PowerShell 5.1 writes) is a typed error too: decoded, the mark is U+FEFF,
+    which would silently become the first character of the password; the error says how to save the file instead of guessing whether the mark belongs to the secret.
+    The host scripts that log in with `secrets/bootstrap_password` (deploy-memory.py, accept-native-clients.py, rehearse-reliable-operations.py) repeat this rule: keep them in step."""
+    raw = path.read_bytes()
+    if raw.startswith(b'\xef\xbb\xbf'):
+        raise SystemExit('password_file_invalid: the file starts with a byte order mark; save it as UTF-8 without BOM')
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        raise SystemExit('password_file_invalid: the file is not UTF-8 text') from None
+    for ending in ('\r\n', '\n'):
+        if text.endswith(ending):
+            return text[:-len(ending)]
+    return text
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Manage only the isolated memory platform database')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -340,6 +361,14 @@ def main(argv=None):
     bootstrap.add_argument('--username', default='admin')
     bootstrap.add_argument('--password-file', default=os.environ.get('MEMORY_BOOTSTRAP_PASSWORD_FILE'))
     bootstrap.add_argument('--with-projects', action='store_true', help='Create allowlisted project shells; capture stays off')
+    set_password = commands.add_parser('set-password', help='Recover an account: set the password of --username from --password-file (one final newline is removed, nothing else) and close every session of the user; the API keys stay unless --revoke-keys; nothing secret is printed')
+    set_password.add_argument('--username', required=True)
+    set_password.add_argument('--password-file', required=True)
+    set_password.add_argument('--legacy-cost', action='store_true', help='use the fixed scrypt cost of Kairos 0.4.1 for rollback and list other usernames with incompatible password hashes')
+    set_password.add_argument('--revoke-keys', action='store_true', help='also revoke every API key of the user, in the same transaction (the account may have been used by someone else, who may have made keys)')
+    for name, verb in (('disable-user', 'Disable --username: every session of the user is closed and its API keys stop working while it is disabled; never the last active administrator'),
+                       ('enable-user', 'Enable --username again: the API keys that were not revoked work again, the sessions closed by disable-user do not')):
+        commands.add_parser(name, help=verb).add_argument('--username', required=True)
     backfill = commands.add_parser('backfill-chunks', help='Queue embed jobs for current resources without fragments (idempotent, resumable)')
     backfill.add_argument('--batch', type=int, default=200, help='Jobs queued per transaction (1..5000)')
     backfill.add_argument('--max-jobs', type=int, default=None, help='Stop after queueing this many jobs; run again to continue')
@@ -489,7 +518,7 @@ def main(argv=None):
     elif args.command == 'bootstrap':
         if not args.password_file:
             parser.error('--password-file or MEMORY_BOOTSTRAP_PASSWORD_FILE is required')
-        password = Path(args.password_file).read_text(encoding='utf-8').strip()
+        password = password_from_file(Path(args.password_file))
         actor = store.bootstrap_user(args.username, password)
         projects = []
         if args.with_projects:
@@ -497,6 +526,19 @@ def main(argv=None):
                 store.create_project(actor, {'id': project_id, 'title': project_id})
                 projects.append(project_id)
         print(json.dumps({'status': 'bootstrapped', 'username': args.username, 'projects': projects, 'capture': 'off'}))
+    elif args.command == 'set-password':
+        password = password_from_file(Path(args.password_file))
+        try:
+            result = store.set_password(args.username, password, revoke_keys=args.revoke_keys, legacy_cost=args.legacy_cost)
+        except MemoryError as error:
+            raise SystemExit(f'set_password_failed: {error.code}') from None  # the code only: neither the password nor a hash is in it
+        print(json.dumps({'status': 'password_set', **result}, sort_keys=True))
+    elif args.command in ('disable-user', 'enable-user'):
+        try:
+            result = store.operator_set_disabled(args.username, args.command == 'disable-user')
+        except MemoryError as error:
+            raise SystemExit(f"{args.command.replace('-', '_')}_failed: {error.code}") from None
+        print(json.dumps({'status': 'user_disabled' if result['disabled'] else 'user_enabled', **result}, sort_keys=True))
     elif args.command == 'inspect':
         print(json.dumps({'tables': inspect_store(store)}, sort_keys=True))
     elif args.command == 'content-manifest':

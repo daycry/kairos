@@ -19,6 +19,37 @@ def compose():
     return yaml.safe_load(COMPOSE.read_text(encoding='utf-8'))
 
 
+class SecretFileTests(unittest.TestCase):
+    def test_all_three_bindings_require_the_external_secret_directory(self):
+        for secret, filename in {'memory_postgres': 'postgres_password', 'memory_dsn': 'dsn',
+                                 'memory_bootstrap': 'bootstrap_password'}.items():
+            path = compose()['secrets'][secret]['file']
+            self.assertRegex(path, r'^\$\{MEMORY_SECRETS_DIR:\?[^}]*MEMORY_SECRETS_DIR[^}]*\}/' + filename + '$')
+
+
+class PortalNetworkTests(unittest.TestCase):
+    def test_other_networks_do_not_overlap_either_portal_subnet(self):
+        from ipaddress import ip_network
+
+        def subnets(network):
+            for entry in network.get('ipam', {}).get('config', ()):
+                if 'subnet' in entry:
+                    value = entry['subnet']
+                    default = re.fullmatch(r'\$\{[A-Z_]+:-([^{}]+)\}', value)
+                    yield ip_network(default[1] if default else value)
+
+        networks = compose()['networks']
+        portal = ('portal-api', 'portal-edge')
+        for key in portal:
+            expected, = subnets(networks[key])
+            for name, network in networks.items():
+                if name in portal:
+                    continue
+                for other in subnets(network):
+                    with self.subTest(portal=key, network=name):
+                        self.assertFalse(expected.overlaps(other), f'{key} {expected} overlaps {name} {other}')
+
+
 def mebibytes(size):
     found = re.fullmatch(r'(\d+(?:\.\d+)?)([mg])', size)
     return float(found[1])*(1024 if found[2] == 'g' else 1)
@@ -137,8 +168,10 @@ class LoggingAndHostsTests(unittest.TestCase):
         self.assertEqual(self.services['ollama']['extra_hosts'], ['host.docker.internal:host-gateway'])
         self.assertIn('host.docker.internal', self.services['ollama']['environment']['OLLAMA_UPSTREAM'], 'the default upstream is the one that name resolves')
 
-    def test_only_ollama_gets_extra_hosts(self):
-        self.assertEqual([n for n, s in self.services.items() if 'extra_hosts' in s], ['ollama'])
+    def test_only_ollama_maps_the_docker_host_gateway(self):
+        names = [name for name, service in self.services.items()
+                 if any(host.startswith('host.docker.internal') for host in service.get('extra_hosts', ()))]
+        self.assertEqual(names, ['ollama'])
 
     def test_the_documentation_explains_the_linux_case(self):
         text = OPERATIONS.read_text(encoding='utf-8')
@@ -288,3 +321,59 @@ class ProbeServiceTests(unittest.TestCase):
             row = next((line for line in text.splitlines() if line.startswith(f'| `{name}`')), None)
             self.assertIsNotNone(row, name)
             self.assertIn(f'`{default}`', row, name)
+
+    def test_only_nginx_and_the_published_port_gateway_are_trusted(self):
+        from ipaddress import ip_address, ip_network
+        import re
+        from memory_platform.app import client_address
+        from memory_platform.config import trusted_proxies
+
+        def resolve(value, **environment):
+            # Compose applies inner defaults before the outer one.
+            while '$' in value:
+                result = re.sub(r'\$\{([A-Z_]+):-([^{}]*)\}', lambda m: environment.get(m[1]) or m[2], value)
+                self.assertNotEqual(result, value)
+                value = result
+            return value
+
+        api, web = (self.services[name] for name in ('memory-api', 'memory-web'))
+        networks = compose()['networks']
+        edge, link = 'portal-edge', 'portal-api'
+        self.assertEqual([name for name, service in self.services.items() if edge in service.get('networks', ())], ['memory-web'])
+        self.assertEqual([name for name, service in self.services.items() if link in service.get('networks', ())], ['memory-api', 'memory-web'])
+        self.assertTrue(networks[link]['internal'])
+        self.assertFalse(networks[edge].get('internal', False))
+        self.assertGreater(web['networks'][edge]['gw_priority'], max(config.get('gw_priority', 0) for name, config in web['networks'].items() if name != edge))
+        link_config, = networks[link]['ipam']['config']
+        edge_config, = networks[edge]['ipam']['config']
+        link_subnet, edge_subnet = (ip_network(resolve(config['subnet'])) for config in (link_config, edge_config))
+        gateway, ingress = (resolve(config['gateway']) for config in (link_config, edge_config))
+        nginx_ip, api_ip = (resolve(service['networks'][link]['ipv4_address']) for service in (web, api))
+        self.assertEqual(web['extra_hosts']['memory-api'], api['networks'][link]['ipv4_address'])
+        self.assertEqual(len({gateway, nginx_ip, api_ip}), 3)
+        for address in (gateway, nginx_ip, api_ip):
+            self.assertIn(ip_address(address), link_subnet)
+        self.assertIn(ip_address(ingress), edge_subnet)
+        self.assertFalse(link_subnet.overlaps(edge_subnet))
+
+        setting = api['environment']['MEMORY_TRUSTED_PROXIES']
+        trusted = trusted_proxies(resolve(setting))
+        self.assertEqual([str(net) for net in trusted], [nginx_ip + '/32', ingress + '/32'])
+        self.assertEqual(resolve(setting, MEMORY_PORTAL_WEB_IP='10.1.1.2', MEMORY_PORTAL_EDGE_GATEWAY='10.2.2.1'), '10.1.1.2/32,10.2.2.1/32')
+        self.assertEqual(resolve(setting, MEMORY_TRUSTED_PROXIES='10.3.3.2/32'), '10.3.3.2/32')
+        caller = '198.51.100.7'
+        self.assertEqual(client_address(nginx_ip, [f'{caller}, {ingress}'], trusted), caller)
+        self.assertEqual(client_address(nginx_ip, [caller], trusted), caller)
+        self.assertEqual(client_address(nginx_ip, [caller + ',172.26.0.1'], trusted), '172.26.0.1')
+        for peer in (gateway, api_ip, '172.26.0.1', '172.26.0.4', '192.168.1.40', '127.0.0.1'):
+            self.assertEqual(client_address(peer, [caller], trusted), peer)
+        text = CONFIGURATION.read_text(encoding='utf-8')
+        for name, default in (('MEMORY_TRUSTED_PROXIES', resolve(setting)), ('MEMORY_LOGIN_MAX_FAILURES', '10'), ('MEMORY_LOGIN_WINDOW', '900')):
+            row = next((line for line in text.splitlines() if line.startswith(f'| `{name}`')), None)
+            self.assertIsNotNone(row, name)
+            self.assertIn(f'`{default}`', row, name)
+
+    def test_the_manual_explains_shared_login_buckets(self):
+        text = OPERATIONS.read_text(encoding='utf-8')
+        self.assertTrue(all(term in text for term in ('NAT, CGNAT', '/64 IPv6', 'se bloquea entera')),
+                        'document the full shared bucket block')

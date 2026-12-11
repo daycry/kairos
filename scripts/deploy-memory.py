@@ -11,7 +11,10 @@ from datetime import datetime, timezone
 import errno
 import hashlib
 import http.cookiejar
+from ipaddress import IPv4Address, IPv4Network, ip_network
+import ipaddress
 import json
+import ntpath
 import os
 import re
 from pathlib import Path
@@ -25,6 +28,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+from urllib.parse import urlsplit
 import urllib.request
 import uuid
 
@@ -55,7 +59,9 @@ ISOLATED_PRIVATE_FILES = ('memory-platform.env', 'compose.override.yml', 'deploy
 VOLUMES = (DEFAULT_PROJECT + '_memory-postgres-data', DEFAULT_PROJECT + '_memory-backups')
 SERVICES = ('memory-api', 'memory-worker', 'memory-mcp', 'memory-web')
 OPERATOR_SERVICES = (('memory-probe', 'probe', 'probe_recreated'), ('memory-backup', 'backup', 'backup_recreated'))  # (service, profile, report key): opt-in services of the `operator` image
-NEW_NETWORKS = ('mcp',)  # networks that an installation made before this release does not have yet: the start creates them, a missing one is not an error
+REHEARSAL_PORTAL_SUBNET = '10.245.238.0/28'
+PORTAL_PROBE_IP = '198.51.100.40'  # TEST-NET-2. Only sent by the host verifier.
+NEW_NETWORKS = ('mcp', 'portal-api', 'portal-edge')  # networks that an installation made before this release does not have yet: the start creates them, a missing one is not an error
 BACKFILL_TIMEOUT_SECONDS = 1800  # queues jobs in short transactions; the worker does the embedding after `start`
 BACKFILL_REPORT_KEYS = ('status', 'reason', 'enqueued', 'derived', 'failed', 'pending', 'remaining', 'batches', 'embedding_filled', 'stale_marked')  # counts only, never anything else
 STUB_SERVICE, STUB_PORT, STUB_DIMENSIONS = 'embed-stub', 11434, 768  # the simulated embedding provider of an isolated rehearsal (T-71, T-72); 768 = nomic-embed-text, the vector index
@@ -525,8 +531,17 @@ def embed_stub_services(project):
 """
 
 
-def isolation_override(project, api_port, web_port, embed_stub=False):
-    """Compose override that moves one deployment away from every installed name and port."""
+def isolation_override(project, api_port, web_port, embed_stub=False, portal_subnet=REHEARSAL_PORTAL_SUBNET):
+    """Compose override that moves a rehearsal away from the installed networks, names and ports."""
+    try:
+        portal = IPv4Network(portal_subnet)
+        if portal.prefixlen != 28:
+            raise ValueError('expected /28')
+    except ValueError:
+        raise DeploymentError('MEMORY_REHEARSAL_PORTAL_SUBNET must be an aligned IPv4 /28') from None
+    link, edge = portal.subnets(prefixlen_diff=1)
+    link_gateway, web_ip, api_ip = link[1], link[2], link[3]
+    edge_gateway = edge[1]
     image = lambda name: isolated_image(project, name)
     stub = embed_stub_services(project) if embed_stub else ''
     return f"""# Generated for the isolated project {project}; it replaces every fixed name of docker-compose.yml.
@@ -538,11 +553,18 @@ services:
   memory-api:
     image: {image('api')}
     ports: !override ['127.0.0.1:{api_port}:8790']
+    networks:
+      portal-api: {{ipv4_address: {api_ip}}}
+    environment:
+      MEMORY_TRUSTED_PROXIES: '{web_ip}/32,{edge_gateway}/32'
   memory-worker: {{image: {image('worker')}}}
   memory-mcp: {{image: {image('mcp')}}}
   memory-web:
     image: {image('web')}
     ports: !override ['127.0.0.1:{web_port}:8080']
+    networks:
+      portal-api: {{ipv4_address: {web_ip}}}
+    extra_hosts: !override {{memory-api: {api_ip}}}
   memory-admin: {{image: {image('operator')}}}
   memory-backup: {{image: {image('operator')}}}
   memory-probe: {{image: {image('operator')}}}
@@ -550,6 +572,12 @@ services:
   inference: {{name: {project}_inference}}
   webui: {{name: {project}_webui}}
   mcp: {{name: {project}_mcp}}
+  portal-api:
+    ipam:
+      config: !override [{{subnet: {link}, gateway: {link_gateway}}}]
+  portal-edge:
+    ipam:
+      config: !override [{{subnet: {edge}, gateway: {edge_gateway}}}]
 volumes:
   memory-postgres-data: {{name: {project}_memory-postgres-data}}
   memory-backups: {{name: {project}_memory-backups}}
@@ -576,12 +604,149 @@ def read_env(path):
     return values
 
 
+SYNC_NAMES = {'my drive', 'mi unidad', 'shared drives', 'unidades compartidas',
+              'icloud drive', 'iclouddrive', 'mobile documents'}
+SYNC_PREFIXES = ('onedrive', 'dropbox', 'googledrive', 'google drive')
+_is_windows = os.name == 'nt'
+
+
+def synced_path(path):
+    parts = str(path).replace('\\', '/').casefold().split('/')
+    return (any(part in SYNC_NAMES or part.startswith(SYNC_PREFIXES) for part in parts)
+            or ('library', 'cloudstorage') in zip(parts, parts[1:]))
+
+
+def sync_locations():
+    for name in ('OneDrive', 'OneDriveCommercial', 'OneDriveConsumer'):
+        if value := os.environ.get(name):
+            yield value
+    if _is_windows:
+        for name in ('LOCALAPPDATA', 'APPDATA'):
+            if not (profile := os.environ.get(name)):
+                continue
+            try:
+                accounts = json.loads((Path(profile) / 'Dropbox' / 'info.json').read_text(encoding='utf-8-sig'))
+            except (OSError, ValueError):
+                continue
+            if isinstance(accounts, dict):
+                for account in accounts.values():
+                    if isinstance(account, dict) and isinstance(account.get('path'), str) and account['path']:
+                        yield account['path']
+
+
+def ordinary_path(value):
+    prefix = value[:8].replace('/', '\\').casefold()
+    if prefix == '\\\\?\\unc\\':
+        return '\\\\' + value[8:]
+    if prefix.startswith('\\\\?\\'):
+        return value[4:]
+    return value
+
+
+def local_admin_share(value):
+    drive, _ = ntpath.splitdrive(value.replace('/', '\\'))
+    if not drive.startswith('\\\\'):
+        return False
+    host, _, share = drive[2:].partition('\\')
+    if not re.fullmatch(r'[A-Za-z]\$', share):
+        return False
+    host = host.casefold().removesuffix('.')
+    # Brackets are URI syntax. Windows UNC uses ipv6-literal.net for IPv6.
+    if host.startswith('['):
+        return False
+    if host.endswith('.ipv6-literal.net'):
+        host = host.removesuffix('.ipv6-literal.net').replace('-', ':').replace('s', '%')
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        try:
+            return ipaddress.IPv4Address(socket.inet_aton(host)).is_loopback
+        except OSError:
+            pass
+    local = {'localhost', socket.gethostname().casefold(), os.environ.get('COMPUTERNAME', '').casefold()}
+    return host in local or host == socket.getfqdn().casefold().removesuffix('.')
+
+
+def inside_sync_root(path, folder):
+    name = str(path).replace('\\', '/').casefold().rstrip('/')
+    base = str(folder).replace('\\', '/').casefold().rstrip('/')
+    return name == base or name.startswith(base + '/')
+
+
+def checkout_ancestor(path, checkout):
+    for ancestor in (path, *path.parents):
+        try:
+            if os.path.samefile(ancestor, checkout):
+                return True
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+    return False
+
+
+def validate_secret_dir(value, root):
+    """Resolve the directory without creating it or opening any secret."""
+    message = 'secrets_dir_unsafe: choose a private directory outside the repository and synchronized folders'
+    value = ordinary_path(os.fspath(value))
+    if local_admin_share(value):
+        raise DeploymentError(message)
+    path = root / Path(value).expanduser()
+    try:
+        lexical = Path(ordinary_path(os.path.abspath(path)))
+        checkout = root.resolve()
+        if lexical.is_relative_to(root.absolute()) or lexical.is_relative_to(checkout) or synced_path(lexical):
+            raise DeploymentError(message)
+        resolved = Path(ordinary_path(str(path.resolve())))
+        if checkout_ancestor(resolved, checkout) or synced_path(resolved):
+            raise DeploymentError(message)
+        for location in sync_locations():
+            try:
+                folder = Path(ordinary_path(location)).expanduser().absolute()
+                folders = (folder, folder.resolve())
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if any(inside_sync_root(target, folder) for target in (lexical, resolved) for folder in folders):
+                raise DeploymentError(message)
+    except (OSError, RuntimeError, ValueError):
+        raise DeploymentError('secrets_dir_unsafe: the private directory could not be resolved') from None
+    return safe_path(path)
+
+
+def deployment_secret_dir(args, root, private):
+    isolated = (getattr(args, 'project_name', None) or DEFAULT_PROJECT) != DEFAULT_PROJECT
+    config = {} if isolated else read_env(root / '.env')
+    config.update(read_env(private / 'memory-platform.env'))
+    configured = (None if isolated else os.environ.get('MEMORY_SECRETS_DIR')) or config.get('MEMORY_SECRETS_DIR')
+    explicit = getattr(args, 'secret_dir', None)
+    requested = validate_secret_dir(explicit, root) if explicit else None
+    configured = validate_secret_dir(configured, root) if configured else None
+    if requested and configured and requested.resolve() != configured.resolve():
+        raise DeploymentError('--secret-dir differs from existing configuration; nothing was replaced')
+    return requested or configured
+
+
 def safe_path(path):
     path = path.absolute()
     for part in (path, *path.parents):
         if part.is_symlink() or getattr(part, 'is_junction', lambda: False)():
             raise DeploymentError('A deployment path traverses a symlink or junction')
     return path
+
+
+def bootstrap_password(path):
+    """The password of `secrets/bootstrap_password` with the rule of `password_from_file` (server/memory_platform/admin.py), the one `admin bootstrap` created the account with:
+    the text minus ONE final line break (LF or CR LF) and nothing else; a file that is not UTF-8 or that starts with a UTF-8 byte order mark is `password_file_invalid` without a
+    byte of it. The host cannot import memory_platform, so the rule is repeated here; scripts/tests/test_bootstrap_password_file.py runs the same cases against this copy and the server's."""
+    raw = Path(path).read_bytes()
+    if raw.startswith(b'\xef\xbb\xbf'):
+        raise DeploymentError('password_file_invalid: the file starts with a byte order mark; save it as UTF-8 without BOM')
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        raise DeploymentError('password_file_invalid: the file is not UTF-8 text') from None
+    for ending in ('\r\n', '\n'):
+        if text.endswith(ending):
+            return text[:-len(ending)]
+    return text
 
 
 def decode_json(output):
@@ -621,6 +786,43 @@ def check_network(desired, observed):
     return {'name': desired['name'], 'expected_hash': expected, 'recorded_hash': actual}
 
 
+def portal_networks(effective):
+    """Validate the fixed IPv4 bridges and addresses in the resolved Compose model."""
+    networks = effective.get('networks', {})
+    if not {'portal-api', 'portal-edge'} & networks.keys():
+        return {}
+    portals = {}
+    for key, prefix in (('portal-api', 'MEMORY_PORTAL'), ('portal-edge', 'MEMORY_PORTAL_EDGE')):
+        try:
+            network = networks[key]
+            config, = network['ipam']['config']
+            subnet = IPv4Network(config['subnet'])
+            docker_name = network['name']
+        except (KeyError, TypeError, ValueError):
+            raise DeploymentError(f'{key}: {prefix}_SUBNET must be an aligned IPv4 subnet') from None
+        fields = [f'{prefix}_GATEWAY']
+        if key == 'portal-api':
+            fields += ['MEMORY_PORTAL_WEB_IP', 'MEMORY_PORTAL_API_IP']
+        try:
+            addresses = [IPv4Address(config['gateway'])]
+            if key == 'portal-api':
+                addresses += [IPv4Address(effective['services'][service]['networks'][key]['ipv4_address'])
+                              for service in ('memory-web', 'memory-api')]
+            if len(set(addresses)) != len(addresses) or any(
+                address not in subnet or address in (subnet.network_address, subnet.broadcast_address)
+                for address in addresses
+            ):
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            raise DeploymentError(f'{key}: {", ".join(fields)} must be distinct usable IPv4 addresses in {subnet}') from None
+        portals[key] = docker_name, subnet
+    _, link = portals['portal-api']
+    _, edge = portals['portal-edge']
+    if link.overlaps(edge):
+        raise DeploymentError(f'portal-api {link} overlaps portal-edge {edge}; choose disjoint MEMORY_PORTAL subnets')
+    return portals
+
+
 class Deployment:
     def __init__(self, args, root=ROOT):
         self.args, self.root = args, root
@@ -640,6 +842,7 @@ class Deployment:
         self.verify_backup = self.isolated if requested is None else bool(requested)  # on by default in a rehearsal, opt-in for the installed project
         self.volumes = project_volumes(self.project)
         self.private = safe_path(root / '.private' / ('rehearsal-' + self.project) if self.isolated else root / '.private')
+        self.secret_dir = deployment_secret_dir(args, root, self.private)
         if self.isolated:
             # An existing directory must be one of ours: never adopt (or write into) somebody else's .private subdirectory.
             if self.private.is_dir() and any(child.name not in ISOLATED_PRIVATE_FILES for child in self.private.iterdir()):
@@ -664,6 +867,8 @@ class Deployment:
     def run(self, command, timeout=120, extra_env=None):
         """Run `command`; `extra_env` adds variables to ITS environment only (a secret that a `-e NAME` of docker takes from there, never from the argument list)."""
         environment = self.environment if not extra_env else dict(os.environ if self.environment is None else self.environment, **extra_env)
+        if command[:2] == ['docker', 'compose'] and self.secret_dir:
+            environment = dict(os.environ if environment is None else environment, MEMORY_SECRETS_DIR=self.secret_dir.as_posix())
         try:
             result = subprocess.run(command, cwd=self.root, capture_output=True, env=environment,
                                     text=True, encoding='utf-8', errors='replace', timeout=timeout)
@@ -761,12 +966,19 @@ class Deployment:
         self.report['phases'].append(name)
         print(f'Kairos: {name}', flush=True)
 
-    def operator(self, *args, timeout=120, name=None):
+    def operator(self, *args, timeout=120, name=None, image=None):
         """One `memory-admin` command. A command with a `name` runs in a container of that name, which is stopped and removed if the command fails, times out or is interrupted (Ctrl-C, SIGTERM): the client
         that `subprocess` kills is not the container, and a dump or a migration that kept running would leave a copy half written or a second one next to a retry (the SIGTERM of `docker stop` makes
         the dump clean up and rolls the migration back). Every `compose run` of a deployment is named (fix4, gap 3)."""
-        command = self.compose + ['run', '--rm', '--no-deps', '-T'] + (['--name', name] if name else []) + ['memory-admin', *args]
-        return decode_json(self.run_reaping(command, name, timeout))
+        with contextlib.ExitStack() as stack:
+            compose = self.compose
+            if image is not None:
+                directory = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='kairos-rollback-')))
+                override = directory / 'operator-image.json'
+                override.write_text(json.dumps({'services': {'memory-admin': {'image': image, 'pull_policy': 'never'}}}), encoding='utf-8')
+                compose = compose + ['-f', str(override)]
+            command = compose + ['run', '--rm', '--no-deps', '-T'] + (['--name', name] if name else []) + ['memory-admin', *args]
+            return decode_json(self.run_reaping(command, name, timeout))
 
     def container_name(self, what):
         return f'kairos-deploy-{what}-{uuid.uuid4().hex[:10]}'
@@ -916,7 +1128,7 @@ class Deployment:
         self.report['images'] = {'version': version, 'mark': mark, 'previous': previous, 'kept': kept, 'current': {}, 'current_versions': {}, **({'good': promoted} if promoted['ids'] else {})}
 
     def record_running_release(self):
-        """Fix4 (review of phase 10, attempt 4, gap 1): at the START of a deployment (after the lock and the engine check, which writes nothing, and before `configuration` and every other phase) a project with no `images.good` and a last state
+        """Fix4 (review of phase 10, attempt 4, gap 1): at the START of a deployment (after the lock and the read-only engine and portal preflight checks, before `configuration`) a project with no `images.good` and a last state
         that can be trusted (no report, or an old `complete` / `rolled_back`: the real state of an installation made before the record) has the release that RUNS recorded as good, by id, and saved
         at once as `in_progress`: the images of its containers (and `:latest` of `operator`, same rule as `image_to_tag`). Any interruption or failure after this, whenever it comes, leaves a record
         that `--rollback` and the next tagging can use. If the last state cannot be trusted (`failed`, `interrupted`, `in_progress`) and there is no record nothing is invented: a warning says so and
@@ -1061,9 +1273,9 @@ class Deployment:
             elif result.get('database'):
                 result['cleanup'] = 'complete'  # nothing had been created yet, so nothing is left
 
-    def long_operator(self, verb, *args):
+    def long_operator(self, verb, *args, image=None):
         """A command that reads or dumps the whole database: the `--backup-timeout`, in a container that is reaped on failure."""
-        return self.operator(verb, *args, timeout=self.backup_timeout, name=self.container_name(verb))
+        return self.operator(verb, *args, timeout=self.backup_timeout, name=self.container_name(verb), image=image)
 
     def spy_report(self):
         report = decode_json(self.run(self.compose + ['exec', '-T', STUB_SERVICE, 'python', '-c', SPY_QUERY]))
@@ -1081,10 +1293,11 @@ class Deployment:
 
     def run_roundtrip(self):
         """CLI -> memory-web (`/mcp/`) -> kairos-mcp -> `/v1` -> PostgreSQL, then the worker and the stub: write one observation and find it by search (T-72, CA-31)."""
-        password = safe_path(self.secret_dir / 'bootstrap_password').read_text(encoding='utf-8').strip()
+        password = bootstrap_password(safe_path(self.secret_dir / 'bootstrap_password'))
         origin = f'http://127.0.0.1:{self.web_port}'
         before = self.spy_report()
-        result = roundtrip(origin, password, self.private, self.root, warnings=self.report.setdefault('warnings', []))
+        with tempfile.TemporaryDirectory(prefix='roundtrip-', dir=self.secret_dir) as directory:
+            result = roundtrip(origin, password, Path(directory), self.root, warnings=self.report.setdefault('warnings', []))
         after = self.spy_report()
         if after['chat_calls']:
             raise DeploymentError(f"The server asked a language model {after['chat_calls']} time(s) during the round trip; there must be none")
@@ -1114,19 +1327,79 @@ class Deployment:
             except OSError:
                 pass
 
+    def compose_env_files(self, *, allow_missing_rehearsal=False):
+        private_env = self.private / 'memory-platform.env'
+        if self.isolated and not allow_missing_rehearsal and not private_env.is_file():
+            raise DeploymentError('The rehearsal needs its own ' + str(private_env) + ' (scripts/memory-admin.py prepare --env-output); the installed .env is never used')
+        paths = [private_env]
+        if not self.isolated:
+            paths.insert(0, self.root / '.env')
+        return [path for path in paths if path.is_file()]
+
+    def rehearsal_override(self):
+        check_isolation_names(self.project, (self.root / 'docker-compose.yml').read_text(encoding='utf-8'))
+        subnet = read_env(self.private / 'memory-platform.env').get('MEMORY_REHEARSAL_PORTAL_SUBNET', REHEARSAL_PORTAL_SUBNET)
+        return isolation_override(self.project, self.api_port, self.web_port, self.embed_stub, subnet)
+
+    def preflight_portal_networks(self):
+        """Resolve the actual Compose settings before writing configuration or starting any phase that mutates deployment state."""
+        env_files = self.compose_env_files(allow_missing_rehearsal=self.args.fresh)
+        with contextlib.ExitStack() as stack:
+            compose_files = [self.root / 'docker-compose.yml']
+            if self.isolated:
+                directory = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='kairos-portal-')))
+                if not env_files:
+                    # A fresh rehearsal creates its own configuration in prepare; keep Compose off the installed .env until then.
+                    empty_env = directory / 'empty.env'
+                    empty_env.touch()
+                    env_files.append(empty_env)
+            self.run(['docker', 'compose', 'version', '--short'])
+            self.phase = 'network preflight'
+            if self.isolated:
+                override = directory / 'compose.override.yml'
+                override.write_text(self.rehearsal_override(), encoding='utf-8')
+                compose_files.append(override)
+            command = self.compose[:]
+            for path in env_files:
+                command.extend(['--env-file', str(path)])
+            for path in compose_files:
+                command.extend(['-f', str(path)])
+            try:
+                effective = decode_json(self.run(command + ['--profile', 'memory', '--profile', 'memory-admin',
+                                                            'config', '--format', 'json']))
+            except DeploymentError:
+                # This read happens before loading the private values used to redact Compose diagnostics.
+                self.report.pop('command_failure', None)
+                raise DeploymentError('Compose could not resolve the portal networks; check MEMORY_PORTAL_* and Compose configuration') from None
+        portals = portal_networks(effective)
+        if not portals:
+            return
+        inventory = self.run(['docker', 'network', 'ls', '--no-trunc', '--format', '{{json .}}'])
+        try:
+            existing = [decode_json(line) for line in inventory.splitlines()]
+            names = {network['Name'] for network in existing}
+            missing = {key: subnet for key, (name, subnet) in portals.items() if name not in names}
+            if not missing or not existing:
+                return
+            observed = decode_json(self.run(['docker', 'network', 'inspect', *(network['ID'] for network in existing)]))
+            for network in observed:
+                for config in (network.get('IPAM') or {}).get('Config') or ():
+                    if not config.get('Subnet'):
+                        continue
+                    occupied = ip_network(config['Subnet'])
+                    for key, subnet in missing.items():
+                        if subnet.overlaps(occupied):
+                            raise DeploymentError(f'{key} {subnet} overlaps Docker network {printable(network["Name"])} '
+                                                  f'({occupied}); choose a free MEMORY_PORTAL subnet')
+        except (KeyError, TypeError, ValueError):
+            raise DeploymentError('Could not read the Docker network inventory for portal subnet preflight') from None
+
     def prepare(self):
         """The `configuration` phase, shared by `apply` and `rollback`: the project's own configuration, secrets and compose files, and what Compose resolves from them."""
+        self.secret_dir = deployment_secret_dir(self.args, self.root, self.private)
         self.step('configuration')
-        # An isolated rehearsal never reads the installed project's .env or private configuration.
-        config = {} if self.isolated else read_env(self.root / '.env')
-        config.update(read_env(self.private / 'memory-platform.env'))
-        configured_dir = (None if self.isolated else os.environ.get('MEMORY_SECRETS_DIR')) or config.get('MEMORY_SECRETS_DIR')
-        if self.args.secret_dir and configured_dir and Path(self.args.secret_dir).resolve() != Path(configured_dir).resolve():
-            raise DeploymentError('--secret-dir differs from existing configuration; nothing was replaced')
-        secret_dir = self.args.secret_dir or configured_dir
-        if not secret_dir:
+        if not self.secret_dir:
             raise DeploymentError('Configure MEMORY_SECRETS_DIR or --secret-dir before deployment')
-        self.secret_dir = safe_path(Path(secret_dir))
         if self.args.fresh:
             self.run([sys.executable, str(self.root / 'scripts/memory-admin.py'), 'prepare',
                       '--secret-dir', str(self.secret_dir),
@@ -1136,22 +1409,13 @@ class Deployment:
             if not path.is_file() or not path.read_text(encoding='utf-8').strip():
                 raise DeploymentError('Existing private configuration is incomplete; nothing was replaced')
             self.secret_values.append(path.read_text(encoding='utf-8').strip())
-        if self.isolated:
-            # Always an explicit --env-file: without one Compose would load the installed project's root .env.
-            env_file = self.private / 'memory-platform.env'
-            if not env_file.is_file():
-                raise DeploymentError('The rehearsal needs its own ' + str(env_file) + ' (scripts/memory-admin.py prepare --env-output); the installed .env is never used')
-            self.compose.extend(['--env-file', str(env_file)])
-        else:
-            for path in (self.root / '.env', self.private / 'memory-platform.env'):
-                if path.is_file():
-                    self.compose.extend(['--env-file', str(path)])
+        for path in self.compose_env_files():
+            self.compose.extend(['--env-file', str(path)])
         self.compose.extend(['-f', str(self.root / 'docker-compose.yml')])
         if self.isolated:
             self.private.mkdir(parents=True, exist_ok=True)
-            check_isolation_names(self.project, (self.root / 'docker-compose.yml').read_text(encoding='utf-8'))
             override = safe_path(self.private / 'compose.override.yml')
-            override.write_text(isolation_override(self.project, self.api_port, self.web_port, self.embed_stub), encoding='utf-8')
+            override.write_text(self.rehearsal_override(), encoding='utf-8')
             self.compose.extend(['-f', str(override)])
         self.compose.extend(['--profile', 'memory', '--profile', 'memory-admin'])
         self.run(self.compose + ['config', '--quiet'])
@@ -1160,7 +1424,18 @@ class Deployment:
             raise DeploymentError('Compose resolves a different secret directory')
         if {value.get('name') for value in effective['volumes'].values()} != set(self.volumes):
             raise DeploymentError('Compose resolves different data volumes')
+        environment = effective.get('services', {}).get('memory-api', {}).get('environment', {})
+        self.verification_origins = [origin.strip() for origin in (environment.get('MEMORY_ALLOWED_ORIGINS') or '').split(',')
+                                     if origin.strip()]
         return effective
+
+    def verify_deployed_runtime(self, manifest, *, check_client_ip=True):
+        origin = f'http://127.0.0.1:{self.web_port}'
+        allowed = self.verification_origins
+        login_origin = origin if not allowed or origin in allowed else allowed[0]
+        return verify_runtime(manifest, self.secret_dir, self.args.verify_key_file, origin,
+                              self.report.setdefault('warnings', []), login_origin=login_origin,
+                              check_client_ip=check_client_ip)
 
     def invalid_previous(self, previous):
         """What is wrong with `images.previous`: a key that is not one of IMAGE_NAMES (never `postgres`), or a tag that is not exactly `<image_repo(key)>:<version>-<mark>`."""
@@ -1172,10 +1447,22 @@ class Deployment:
                 problems.append(f'{name}: {str(tag)[:80]!r}')
         return problems
 
-    def rollback(self):
-        """`--rollback` (T-63, CA-24, O-06): the services go back to the images tagged by the previous deployment, WITHOUT migrating: no backup, no `migrate`, no bootstrap, no backfill, no data touched.
+    def rollback_operator_image(self, recorded, previous, destination):
+        """Find the newer operator by id when a rollback already moved its :latest tag."""
+        prior = self.load_status().get('rollback')
+        current = recorded.get('current')
+        candidates = [prior.get('operator_image') if isinstance(prior, dict) and prior.get('to') == previous else None,
+                      current.get('operator') if isinstance(current, dict) else None]
+        for candidate in candidates:
+            if isinstance(candidate, str) and IMAGE_ID.fullmatch(candidate) and candidate != destination:
+                if self.probe(['docker', 'image', 'inspect', '--format', '{{.Id}}', candidate]) == candidate:
+                    return candidate
+        return None
 
-        It relies on the migrations being additive (the code of the previous release works on the migrated database: docs/operations.md). Without recorded tags (or if one is gone) it ends with
+    def rollback(self):
+        """`--rollback` (T-63, CA-24, O-06): reset the admin password at the legacy cost before restoring the previous images. No backup, migration, bootstrap or backfill.
+
+        See docs/operations.md for the rollback requirements. Without recorded tags (or if one is gone) it ends with
         `no_previous_images` before any service, image or volume is touched. The images are put back in `:latest` and only the services of the four tagged images are recreated, with
         `--no-deps --no-build`; the content manifest is read before and after and must be equal; the runtime check (and the round trip with `--roundtrip`) closes it.
         """
@@ -1194,7 +1481,7 @@ class Deployment:
         self.report['phases'] = []
         self.step('engine')
         self.run(['docker', 'version', '--format', '{{.Server.Version}}'])
-        self.run(['docker', 'compose', 'version', '--short'])
+        self.preflight_portal_networks()
         self.prepare()
         self.step('rollback')
         target = {name: self.probe(['docker', 'image', 'inspect', '--format', '{{.Id}}', tag]) for name, tag in previous.items()}
@@ -1211,8 +1498,44 @@ class Deployment:
             raise AlreadyAtPrevious('the containers and :latest of every image already are the images of the previous deployment (' + ', '.join(previous.values()) + '): there is nothing to go back to; no service was changed. '
                                     ':latest is that deployment\'s, so if a service is stopped, starting it again (docker compose ... up -d --no-build) runs those images; the next --apply builds again')
         running = {name: served.get(ROLLBACK_SERVICES[name]) if name in ROLLBACK_SERVICES else latest[name] for name in previous}
-        before = self.long_operator('content-manifest')
-        self.report['rollback'] = {'from': running, 'to': dict(previous), 'migrated': False, 'retagged': list(stale), 'recreated': [service for service in differing]}
+        live_operator = latest['operator'] if 'operator' in latest else self.probe(['docker', 'image', 'inspect', '--format', '{{.Id}}', self.image('operator')])
+        pinned_operator = None
+        if not live_operator or live_operator == target.get('operator'):
+            pinned_operator = self.rollback_operator_image(recorded, previous, target.get('operator'))
+        newer_operator = pinned_operator or (live_operator if live_operator != target.get('operator') else None)
+        skip_reset = not newer_operator and not differing
+        manifest_image = pinned_operator
+        if not (pinned_operator or live_operator):
+            if not skip_reset or not target.get('operator'):
+                raise DeploymentError('rollback_password_reset_failed: the operator image is unavailable; no service was changed')
+            manifest_image = target['operator']
+        before = self.long_operator('content-manifest', image=manifest_image)
+        incompatible = None  # not checked when the reset is skipped (`null`, never an empty list that reads as «none»)
+        warning = None
+        if skip_reset:
+            warning = 'Admin password reset skipped: no newer operator is available and the services already run the destination images.'
+        else:
+            try:
+                # Compose mounts the same bootstrap_password file read by verify_runtime.
+                reset = self.operator('set-password', '--username', 'admin', '--password-file', '/run/secrets/memory_bootstrap',
+                                      '--legacy-cost', name=self.container_name('rollback-password'), image=pinned_operator)
+                incompatible = reset.get('incompatible_users') if isinstance(reset, dict) and reset.get('status') == 'password_set' else None
+                if not isinstance(incompatible, list) or not all(isinstance(name, str) for name in incompatible):
+                    raise DeploymentError('Unexpected password reset result')
+            except DeploymentError:
+                raise DeploymentError('rollback_password_reset_failed: could not reset admin from bootstrap_password using the newer operator; no service was changed') from None
+        self.report['rollback'] = {'from': running, 'to': dict(previous), 'migrated': False, 'retagged': list(stale), 'recreated': differing,
+                                   'operator_image': None if skip_reset else pinned_operator or live_operator, 'admin_password_reset': not skip_reset,
+                                   'incompatible_users': incompatible}
+        if warning:
+            self.report['rollback']['warning'] = warning
+        self.report['status'] = 'in_progress'
+        self.save_report()  # Preserve the newer operator id even if interrupted after retagging.
+        if warning:
+            print(warning, flush=True)
+        else:
+            usernames = ', '.join(printable(name, limit=1024) for name in incompatible)
+            print('Users whose password hashes need a reset on Kairos 0.4.1: ' + (usernames or 'none'), flush=True)
         for name in stale:
             self.run(['docker', 'tag', previous[name], self.image(name)])
         if differing:  # only the containers that are not at the target: one that already is stays as it is (fix3)
@@ -1221,7 +1544,8 @@ class Deployment:
         self.step('verify')
         final = self.long_operator('content-manifest')
         compare_content(before, final)
-        self.report['verification'] = verify_runtime(final, self.secret_dir, self.args.verify_key_file, f'http://127.0.0.1:{self.web_port}', self.report.setdefault('warnings', []))
+        # A previous image may predate the sessions endpoint or the portal ingress check.
+        self.report['verification'] = self.verify_deployed_runtime(final, check_client_ip=False)
         if self.roundtrip:
             self.step('roundtrip')
             self.report['roundtrip'] = self.run_roundtrip()
@@ -1242,9 +1566,9 @@ class Deployment:
     def apply(self):
         self.step('engine')
         self.run(['docker', 'version', '--format', '{{.Server.Version}}'])
-        self.run(['docker', 'compose', 'version', '--short'])
-        self.record_running_release()  # after the engine check (which writes nothing), before `configuration` and every other phase
-        # No secret creation, image build or service change precedes this check.
+        self.preflight_portal_networks()
+        self.phase = 'engine'
+        self.record_running_release()  # after the read-only checks, before configuration or service changes
         effective = self.prepare()
         if not self.args.fresh:
             for volume in self.volumes:
@@ -1318,9 +1642,7 @@ class Deployment:
         final = self.long_operator('content-manifest')
         if before:
             compare_content(before, final)
-        self.report['verification'] = verify_runtime(final, self.secret_dir,
-                                                    self.args.verify_key_file, f'http://127.0.0.1:{self.web_port}',
-                                                    self.report.setdefault('warnings', []))
+        self.report['verification'] = self.verify_deployed_runtime(final)
         if self.roundtrip:
             self.step('roundtrip')
             self.report['roundtrip'] = self.run_roundtrip()
@@ -1336,10 +1658,18 @@ class Deployment:
 class Portal:
     """The web entry as a browser or a client uses it: HTTP to the published port, a session cookie with its CSRF token, or a Bearer for `/mcp/`."""
 
-    def __init__(self, origin):
+    def __init__(self, origin, *, login_origin=None):
         self.origin = origin
-        self.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        self.headers = {'Accept': 'application/json, text/event-stream', 'Origin': origin}
+        policy = http.cookiejar.DefaultCookiePolicy()
+        loopback = urlsplit(origin).hostname == '127.0.0.1'
+        if loopback:
+            # The operator speaks directly to the host's HTTP listener, even when browsers use a Secure cookie over Caddy HTTPS.
+            policy.secure_protocols += ('http',)
+        handlers = [urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar(policy))]
+        if loopback:
+            handlers.append(urllib.request.ProxyHandler({}))
+        self.client = urllib.request.build_opener(*handlers)
+        self.headers = {'Accept': 'application/json, text/event-stream', 'Origin': login_origin or origin}
 
     def exchange(self, path, value=None, method=None, bearer=None, host=None):
         """(status, body) of one request; an HTTP error status is an answer here, not an exception."""
@@ -1403,25 +1733,35 @@ def revoke_key(portal, key_id, name, warnings):
     return None
 
 
-def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1:5173', warnings=None):
+def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1:5173', warnings=None,
+                   *, login_origin=None, check_client_ip=True):
     """Read actual MCP tools, projects and complete paginated document manifests.
 
     `/mcp/` of the web entry is kairos-mcp, which takes a Bearer and never the portal cookie: with a session login the check first creates a read key
     for the projects of the manifest (at most 100, what a key can name; the rest is reported as not checked) and revokes it at the end, also when the check fails.
     """
-    portal = Portal(origin)
+    portal = Portal(origin, login_origin=login_origin)
     request = portal.request
     bearer, temporary_key, key_name, granted, result = None, None, None, None, None
     if key_file:
         bearer = safe_path(Path(key_file)).read_text(encoding='utf-8').strip()
     else:
-        portal.login(safe_path(secret_dir / 'bootstrap_password').read_text(encoding='utf-8').strip())
-        if not manifest['projects']:
-            # A key needs at least one project to be granted on, and an installation without projects has nothing to read: the `/mcp/` check is not possible (and is reported as such).
-            portal.logout()
-            return {'transport': 'MCP HTTP', 'tools': [], 'projects': 0, 'documents_verified': 0, 'mcp_checked': False, 'reason': 'the installation has no project to authorize a key on'}
+        if check_client_ip:
+            portal.headers['X-Forwarded-For'] = PORTAL_PROBE_IP
+        try:
+            portal.login(bootstrap_password(safe_path(secret_dir / 'bootstrap_password')))
+        finally:
+            portal.headers.pop('X-Forwarded-For', None)
     try:
         if not key_file:
+            if check_client_ip:
+                sessions = request('/v1/auth/sessions').get('items', [])
+                if not any(row.get('current') and row.get('client_ip') == PORTAL_PROBE_IP for row in sessions):
+                    raise DeploymentError('Portal did not record the forwarded client IP. Check portal-edge and '
+                                          'MEMORY_TRUSTED_PROXIES; clients may share a single login rate-limit bucket.')
+            if not manifest['projects']:
+                # A verification key needs at least one project. Report that only the session was checked.
+                return {'transport': 'MCP HTTP', 'tools': [], 'projects': 0, 'documents_verified': 0, 'mcp_checked': False, 'reason': 'the installation has no project to authorize a key on'}
             granted = sorted(p['id'] for p in manifest['projects'])[:MAX_KEY_PROJECTS]
             key_name = 'deployment-verify-' + uuid.uuid4().hex[:8]
             created = request('/v1/keys', {'name': key_name, 'project_ids': granted, 'scopes': ['read']})
@@ -1563,12 +1903,13 @@ class CliBridge:
         self.child.stdout.close()
 
 
-def roundtrip(origin, password, private, root, wait_seconds=90, warnings=None):
+def roundtrip(origin, password, key_directory, root, wait_seconds=90, warnings=None):
     """The three components end to end through the web entry (T-72, CA-31): the CLI talks to `/mcp/` of nginx, which is kairos-mcp, which calls `/v1`.
 
     A project and a read/write key are created through the portal; the CLI bridge writes one observation with `remember` and searches for it until the worker
     has indexed it. `allowed_hosts` parity: nginx forwards the `Host` it received, so kairos-mcp must accept the host names of the published origins and refuse any other.
     """
+    key_directory = validate_secret_dir(key_directory, root)
     portal = Portal(origin)
     portal.login(password)
     key_id = key_file = bridge = None
@@ -1578,11 +1919,12 @@ def roundtrip(origin, password, private, root, wait_seconds=90, warnings=None):
         portal.request('/v1/projects/' + REHEARSAL_PROJECT_ID + '/policy', {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')  # capture is off by default
         created = portal.request('/v1/keys', {'name': 'rehearsal-roundtrip', 'project_ids': [REHEARSAL_PROJECT_ID], 'scopes': ['read', 'write']})
         key_id, token = created['id'], created['token']
-        private.mkdir(parents=True, exist_ok=True)
-        key_file = safe_path(private / 'roundtrip.key')
-        key_file.write_text(token + '\n', encoding='utf-8')
-        if os.name != 'nt':
-            key_file.chmod(0o600)
+        key_directory.mkdir(parents=True, exist_ok=True)
+        path = safe_path(key_directory / 'roundtrip.key')
+        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        key_file = path
+        with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as stream:
+            stream.write(token + '\n')
         host = origin.split('//', 1)[1]
         listing = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {}}
         hosts = {}
@@ -1719,6 +2061,10 @@ def main(argv=None, root=ROOT):
                 raise DeploymentError('--embed-stub and --roundtrip are only for an isolated --project-name')
             if args.roundtrip and not args.embed_stub:
                 raise DeploymentError('--roundtrip needs --embed-stub')
+            private = root / '.private'
+            if args.project_name != DEFAULT_PROJECT:
+                private /= 'rehearsal-' + args.project_name
+            deployment_secret_dir(args, root, private)
         except DeploymentError as exc:
             parser.error(str(exc))
         verifying = args.verify_backup if args.verify_backup is not None else args.project_name != DEFAULT_PROJECT
@@ -1791,7 +2137,7 @@ def settle(deployment, exc):
             headline = f'Kairos stopped during {deployment.phase}. {reason} No later phase was run.{container_note(deployment.report)} Inspect the current state before retrying; '
             tail = 'credentials are not printed.'
         try:
-            if deployment.phase != 'engine':
+            if deployment.phase not in ('engine', 'network preflight'):
                 deployment.save_report()
         except (OSError, DeploymentError) as error:
             print(f'WARNING: the report could not be saved: {printable(getattr(error, "strerror", None) or str(error))}', file=sys.stderr)

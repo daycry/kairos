@@ -1,0 +1,356 @@
+# Revisiones de access-control
+
+Cada fase cierra con su revisión adversarial. El detalle de cada intento está en `tasks.md` y en `execution-history.md`, en las secciones «Revisión de dos lentes».
+
+## Fase 1 — Medición de scrypt y guarda del resolvedor (T-01 a T-05)
+
+- **Fecha**: 2026-11-20 a 2026-11-23
+- **Lentes**: A, B, C y D en los doce intentos (C por la ruta `auth` y `.github/workflows/ci.yml`; D por `test_auth_cache.py` y `measure-scrypt.py`). Desde el fix8, las lentes ejecutaron solo las imágenes locales de pruebas, sin red.
+- **Veredicto**: cerrada tras el fix12, sin hallazgos Critical ni Important abiertos. Los intentos 3 a 12 quedaron fuera del bucle de tres por decisión expresa del usuario en cada uno. El fix12 se verificó con una comprobación dirigida, también por decisión del usuario («Fix12 mínimo y cerrar», 2026-11-23), no con una ronda completa de cuatro lentes.
+- **Evidencia**: suite del servidor 1601 tests, 0 fallos, errores y omitidos (`kairos-test:i4p1-fix12`); `KAIROS_MIN_TESTS` y `MIN_FLOOR` 1601; `scope-check.py --base main` exit 0. Comprobación dirigida del fix12 en `kairos-test:i4p1-fix12` sin red: los cinco casos con `raise` del intento 12 dan lectura de `api_keys`/`project_grants`; `memory.{t}` con huecos de cláusula da `unknown table`; la prosa con hueco calla; el paquete real da `({}, [])` y `[]`; `ResolverBoundaryTests` 27 pruebas, OK.
+- **Lo que cambió el método**: la guarda de T-02 interpretaba SQL con expresiones regulares y no convergía (siete correcciones, cada una con regresiones). Con el OK del usuario («Cambia», 2026-11-20) pasó al parser real de PostgreSQL 17 (`pglast==7.24`, solo en la etapa `test`). Los escritores legítimos de `is_admin` se declaran por función en la lista cerrada («Haz el fix», 2026-11-20).
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `f54318e..de26620` | 3 | Guarda: `probe.py` exento entero; SQL compuesto invisible; `is_admin` indirecto | Corregido (fix1) |
+| 2 | fix1 | 2 | La excepción de `login` admitía cualquier `is_admin`; `%` sin `memory.` | Corregido (fix2) |
+| 3 | fix2 | 1 | El filtro de palabra SQL perdió lecturas de `is_admin` | Fix3 fuera del bucle, OK del usuario |
+| 4 | fix3 | 3 | Silencios heredados: `%(is_admin)s`, clave de diccionario, `RETURNING` | Fix4 acotado, OK del usuario |
+| 5 | fix4 | 3 | Silencios de escritura sobre `actors` (`SET (…)`, `RETURNING`, upsert) | Fix5: excepción por función, OK del usuario |
+| 6 | fix5 | 1 | Borrado de `RETURNING` antes de buscar la fila completa | Corregido (fix6) |
+| 7 | fix6 | 2 | Regresión de `DISTINCT ON`; recorrido del FROM no lineal | Corregido (fix7) |
+| 8 | fix7 | 3 | Regresiones del escáner por regex (literales, `IS DISTINCT FROM`, coste) | Cambio de método a `pglast` (fix8), OK del usuario |
+| 9 | fix8 | 3 | Qué literales se analizan; exenciones que tapaban tablas; regex exponencial | Corregido (fix9) |
+| 10 | fix9 | 2 | Puerta léxica: plantillas en constante y `U&`; prosa como `unknown table` | Corregido (fix10) |
+| 11 | fix10 | 1 | Sentencias completas con `memory.{t}` y huecos de cláusula | Fix11 (regla `memory.`), OK del usuario |
+| 12 | fix11 | 1 | El borrado de `RAISE` escondía tablas vigiladas | Fix12 mínimo y comprobación dirigida, OK del usuario |
+
+### Límites declarados de la guarda
+
+En el docstring de `ResolverBoundaryTests` y en la nota DC-1 de `design.md`:
+
+- Dentro de una función de la lista cerrada, cualquier `is_admin` pasa.
+- Un nombre de tabla entero dinámico sin `memory.` dentro de una sentencia que no parsea no se ve.
+- La composición dentro del SQL (`format('%I…')`, `||`) no se resuelve.
+- Los cuerpos PL/pgSQL se leen como texto.
+- Los comentarios de bloque anidados y `a$x$` no siguen exactamente al lexer.
+- El DDL de esquema completo e `INHERITS (memory.actors)` no se clasifican.
+- Un mensaje de `RAISE` o prosa que nombre una tabla vigilada da falso positivo.
+- Las series de `+`/`-` son cuadráticas en el lexer, acotadas por el tope de 32 768 caracteres.
+
+### Pendiente para la revisión de seguridad del hito
+
+- `_load_active` acepta `credential_type: 'bootstrap'` sin comprobar credencial; hoy ningún camino HTTP lo produce (intento 1, lente C).
+- `prune_tables` deja un evento `retention_prune` por ejecución y no uno por sesión borrada (decisión abierta, sin cambio).
+
+## Fase 2 — Esquema 13, scrypt y contraseñas (T-06 a T-12)
+
+- **Fecha**: 2026-11-23 a 2026-11-26
+- **Lentes**: A, B, C y D en los tres intentos (C por `auth`, `password`, `docker-compose.yml` y `ci.yml`; D por `schema.sql`, caché y migraciones). Intento 3 con Opus 5.5 por petición del usuario. Las lentes ejecutaron solo imágenes locales de pruebas (`kairos-test:i4p2`, `-fix1`, `-fix2`) sin red, con PostgreSQL efímero dentro del contenedor.
+- **Veredicto**: cerrada. El intento 3 no dejó Critical ni Important. Sus seis Minor quedaron así: tres de ledger corregidos por el orquestador, uno aceptado como límite declarado en DC-5 y dos corregidos en el fix3. El fix3 se verificó con una comprobación dirigida, no con una ronda completa, por decisión del usuario («Fix3 pequeño y cerrar», 2026-11-26).
+- **Evidencia**: suite del servidor 1687 tests, 0 fallos, errores y omitidos (`kairos-test:i4p2-fix3`); `KAIROS_MIN_TESTS` y `MIN_FLOOR` 1687; `scope-check.py --base main` exit 0; `openapi-lint --diff` contra `c926f7a` sin cambios rompedores (solo `/v1/auth/password`); `kairos-mcp.json` sin cambios en la fase; migración 13 aditiva y cerrada. Comprobación dirigida del fix3: BOM inicial y bytes no UTF-8 dan `password_file_invalid` sin bytes del secreto; los espacios se conservan y solo se quita un salto final; `scripts/tests/test_bootstrap_password_file.py` 4 OK.
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `c926f7a..d5986db` | 5 | Cambio de contraseña sin tope acaparando el semáforo; `create_user` derivaba antes de autorizar; carrera entre login y cambio de contraseña; coste de producción sin fijar por test; DC-6 probado como «contiene» | Fix1, OK del usuario («5 Important + Minors») |
+| 2 | `01e5e12..c9b6dae` | 2 | Clave creada en paralelo a `set-password --revoke-keys`; recuento de cambios recorriendo `audit_events` entera | Corregido (fix2, en dos sesiones) |
+| 3 | `22de18e..682d5f5` | 0 | Lectores del fichero de secreto en los scripts; BOM; coste del recuento con el volumen de la ventana | Fix3 fuera del bucle y comprobación dirigida, OK del usuario |
+
+### Decisiones del usuario
+
+- `admin set-password --revoke-keys`: por defecto conserva las claves; con la opción las revoca en la misma transacción (2026-11-23).
+- Notas de límite en DC-5 escritas por el orquestador, porque el implementador no puede editar el diseño («Hazlo tú», 2026-11-26).
+
+### Límites declarados (DC-5)
+
+- Con un hash anterior, el login tarda distinto que con un usuario inexistente; desaparece cuando cada cuenta entra una vez.
+- El recuento de cambios de contraseña está acotado por la clave primaria: un margen de microsegundos en el borde de la ventana, y un coste que crece con los eventos de auditoría de los últimos 15 minutos (unos 128 ms con 100 000). Lo resolvería un índice por `happened_at` en una versión 14.
+- En la carrera con otro login que rehízo el hash, un intento hace dos derivaciones (reintento único).
+
+### Diferido a otras tareas
+
+- `Retry-After` en los 429 de `POST /v1/auth/password` → T-26 (criterio añadido).
+- Altas de usuario encadenadas por un admin de proyecto que ocupan el hueco de la IP del proxy → T-27 (IP real) y T-55 (tasa por credencial).
+- `login_attempts` cuenta también los logins correctos → T-26 (solo fallos).
+
+## Fase 3 — Usuarios, permisos y sesiones (T-13 a T-18)
+
+- **Fecha**: 2026-11-26 a 2026-11-27
+- **Lentes**: A, B, C y D en Opus 5.5 en los dos intentos (C por `auth`, `sessions` y `users`; D por caché y bloqueos). Las lentes ejecutaron solo imágenes locales de pruebas (`kairos-test:i4p3`, `-fix1`) sin red, con PostgreSQL efímero dentro del contenedor.
+- **Veredicto**: cerrada. El intento 2 no dejó Critical ni Important. De sus tres Minor, uno de ledger lo corrigió el orquestador, uno se acepta como límite del marco y uno se difiere a T-22.
+- **Evidencia**: suite del servidor 1745 tests, 0 fallos, errores y omitidos (`kairos-test:i4p3-fix1`); `KAIROS_MIN_TESTS` y `MIN_FLOOR` 1745; `scope-check.py --base main` exit 0; `openapi-lint --diff` contra `cc44e76` 0 rompedores de 6 (solo rutas nuevas); `kairos-mcp.json` sin cambios; guarda de T-02 con tres excepciones nuevas declaradas en DC-1; carga de 1 905 operaciones de acceso concurrentes sin interbloqueos.
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `cc44e76..baef4b6` | 3 | Alta de usuario en carrera con la deshabilitación del delegante; cambio de contraseña desde una sesión ya cerrada; fines de línea CRLF convertidos | Fix1, OK del usuario («Important + Minors baratos») |
+| 2 | `baef4b6..3e6c4af` | 0 | Revocar la clave o cerrar la sesión con que se hace un alta no la detiene; 422 de Pydantic antes del 403; trazabilidad de la ruta nueva | Cerrada: un Minor corregido, uno aceptado y uno diferido |
+
+### Decisiones del usuario (2026-11-26)
+
+- Fix1 con los Important y los Minor baratos.
+- `grants.replaced` mantiene en `resource_id` el JSON canónico `{user, before, after}`; formato documentado en `docs/operations.md`.
+- Ruta nueva `GET /v1/users/{id}/sessions`, solo para el administrador global (CA-42).
+- Nota de DC-1 con las tres excepciones nuevas de la guarda, escrita por el orquestador («Hazlo tú»).
+
+### Límites declarados
+
+- Un cuerpo que no pasa la validación de FastAPI (tipo o permiso inexistente) responde 422 antes de comprobar la autorización. Los 422 que decide el store salen después del 403.
+- Al deshabilitar, cambiar o fijar la contraseña solo se cierran las sesiones vivas; las caducadas quedan como están, porque ya no autentican y nada reescribe `expires_at`.
+
+### Diferido a otras tareas
+
+- Revocar la clave o cerrar la sesión con que está en curso un `create_user` o un `create_key` → T-22 (criterio y ficheros añadidos).
+- 404 de `GET /v1/users/{id}/sessions` y sobre `{code, message}` del esquema `Error` en el OpenAPI → T-26 (criterio añadido).
+
+## Fase 4 — Claves: caducidad, último uso, rotación y `kairos doctor` (T-19 a T-25)
+
+- **Fecha**: 2026-11-27
+- **Lentes**: A, B, C y D en Opus 5.5 en los dos intentos (C por `auth`, `keys` y el cliente; D por `last_used_at` en el camino de autenticación). Las lentes ejecutaron solo imágenes locales de pruebas (`kairos-test:i4p4`, `-fix1`) sin red, con PostgreSQL efímero dentro del contenedor.
+- **Veredicto**: cerrada. El intento 2 no dejó Critical ni Important. Sus tres Minor: uno de archivo corregido por el orquestador y dos corregidos en el fix2, que se verificó con una comprobación dirigida y no con una ronda completa, por decisión del usuario («Small fix2 and close», 2026-11-27).
+- **Evidencia**: suite del servidor 1786 tests, 0 fallos, errores y omitidos (`kairos-test:i4p4-fix2`); cliente 105/105; `KAIROS_MIN_TESTS` y `MIN_FLOOR` 1786; `scope-check.py --base main` exit 0; `openapi-lint --diff` contra `e9646a5` 0 rompedores (solo `POST /v1/keys/{key_id}/rotate`); `kairos-mcp.json` sin cambios; sin migraciones (las columnas ya estaban en la versión 13); estrés de 1 755 operaciones de acceso concurrentes sin interbloqueos. Comprobación dirigida del fix2: `test_access_keys` 33 OK; el mutante que quita la segunda comprobación de la rotación y el que vuelve a reintentar `last_used_at` al minuto dejan 2 rojas cada uno.
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `e9646a5..c84e1cf` | 2 | Un admin de proyecto rotaba la clave de otro usuario y recibía un token que actuaba como él; el bloqueo de la fila del llamante en `rotate_key` sin prueba | Fix1, OK del usuario («Owner or global admin», «Important + all Minors») |
+| 2 | `f098c1e..c7326e8` | 0 | Segunda comprobación de la rotación sin prueba; `last_used_at` congelable una vez por minuto con una clave robada; cabeceras del archivo | Fix2 fuera del bucle y comprobación dirigida, OK del usuario («Small fix2 and close», «Fix it in fix2») |
+
+### Decisiones del usuario (2026-11-27)
+
+- Solo rotan una clave su dueño o el administrador global (sesión o actor bootstrap, nunca una clave). Para cualquier otro, una clave ajena responde 404 como una inexistente. El administrador de proyecto puede seguir revocando. Nota en DC-1.
+- Fix1 con los Important y todos los Minor; fix2 pequeño con comprobación dirigida; el retraso de `last_used_at` se corrige (reintento a los 5 s, avisos acotados con `key_id`).
+
+### Límites declarados
+
+- `last_used_at` es un dato de mejor esfuerzo, no un registro de auditoría: un minuto por detrás con el servidor sano; quien retenga la fila de la clave más de 50 ms cada 5 s puede mantenerlo atrasado (`docs/operations.md`).
+- `revoke_key` conserva su 404 frente a 403 (igualarlo cambiaría las respuestas publicadas de `DELETE /v1/keys/{id}`); los ids de clave son aleatorios.
+- La caducidad se acota en `9999-12-31T00:00:00Z`.
+- El criterio de T-22 «Mutante: quitar el vaciado de caché de un escritor deja la matriz en rojo» se cumple por otra vía: lo atrapa el recorrido estático; la matriz atrapa la caché que sobrevive a su transacción.
+
+### Diferido a otras tareas
+
+- Nada nuevo. El 404 de `GET /v1/users/{id}/sessions` y el esquema `Error` siguen en T-26 (fase 3).
+
+## Fase 5 — Login que no se bloquea entre clientes (T-26 a T-30)
+
+- **Fecha**: 2026-12-07
+- **Lentes**: A, B, C y D en Opus 5.5 en los tres intentos (C por la IP del cliente y los proxies de confianza; D por el orden bloqueo → semáforo → scrypt y las consultas de la ventana). Las lentes ejecutaron solo imágenes locales de pruebas (`kairos-test:i4p5`, `-fix1`, `-fix2`) sin red, con PostgreSQL efímero dentro del contenedor; la sonda de nginx real del fix2 usó redes efímeras `kairos-probe-*`, ya borradas.
+- **Veredicto**: cerrada. El intento 3 dejó 1 Important y 9 Minor; el fix3 los corrigió y se verificó con una comprobación dirigida del orquestador y la suite completa, sin un intento 4, por decisión del usuario («Fix3 y cerrar», 2026-12-05).
+- **Evidencia**: suite del servidor 1869 tests, 0 fallos, errores y omitidos (`kairos-test:i4p5-fix3`); `KAIROS_MIN_TESTS` y `MIN_FLOOR` 1869; `test_ci_workflow` 48 OK; `scope-check.py --base main` exit 0; `kairos-mcp.json` sin cambios; sin migraciones. Comprobación dirigida del fix3: línea base de 346 pruebas en verde; 10 mutantes en rojo (clave del cambio acortada, nombre de login sin recortar, /28 del ensayo sin validar, subred del env ignorada, `mcp` y `webui` que cubren las redes del portal, compensación tras un veredicto incorrecto, no compensar nunca, Teredo sin normalizar y por el campo servidor).
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `5963463..0e983d9` | 4 | Proxies de confianza demasiado amplios; cambio de contraseña bloqueable por un tercero; IPv6 contada por dirección; ventana de tiempo sin índice | Fix1, OK del usuario («Solo cambios fallidos», «Agrupar IPv6 por /64», «Important + all Minors») |
+| 2 | `7cf3b86..fdc2bb7` | 3 | Los clientes del proxy HTTPS del anfitrión compartían un solo cubo; `deploy-memory.py` no conocía `portal-api`; el cubo /64 del cambio sin prueba | Fix2, OK del usuario («Red de entrada fija», «Important + all Minors») |
+| 3 | `196bb8e..8866e12` | 1 | La separación entre la clave del cambio de contraseña y los nombres de login, sin prueba; una auditoría que falla borraba un fallo ya verificado | Fix3 fuera del bucle y comprobación dirigida, OK del usuario («Fix3 y cerrar») |
+
+### Decisiones del usuario (2026-12-04 y 2026-12-05)
+
+- El cubo por usuario del cambio de contraseña cuenta solo los cambios fallidos, con una reserva en `login_attempts` antes de derivar y una clave más larga que cualquier nombre de usuario.
+- IPv6 se agrupa por prefijo (`MEMORY_LOGIN_IPV6_PREFIX`, /64 por defecto); IPv4-mapped, 6to4 y Teredo cuentan en su IPv4.
+- En el Compose solo son de confianza nginx (`.2` de `portal-api`) y la pasarela `.9` de la red de entrada fija `portal-edge`, por la que entra el proxy HTTPS del anfitrión. Notas en DC-5.
+- Fix1 y fix2 con los Important y todos los Minor; fix3 y cierre sin intento 4.
+
+### Límites declarados
+
+- Clientes detrás de un mismo NAT, o de un mismo prefijo IPv6, comparten cubo.
+- Confiar en la pasarela `.9` permite a cualquier proceso del anfitrión que hable con `127.0.0.1:5173` elegir su IP con `X-Forwarded-For`; es aceptable en un VPS sin otros usuarios locales (`docs/configuration.md`).
+- El comportamiento de `gw_priority` en Linux no se comprobó aquí (solo Docker Desktop); la verificación de `deploy-memory.py` exige que la sesión registre la IP reenviada y falla si todo llega como un solo cubo.
+- 6to4 con una IPv4 privada embebida cae en ese cubo; NAT64 e IPv4-compatible sobreagrupan; un 409 por una contraseña cambiada mientras se derivaba borra su reserva (solo revela un acierto).
+
+### Diferido a otras tareas
+
+- Comprobar en el VPS la cadena Caddy → `portal-edge` → nginx → API en el primer despliegue tras el merge.
+- Los `curl` de disponibilidad de `nginx_portal_probe.py` siguen sin `--max-time` (anterior a la fase).
+
+## Hito A — diff completo (T-32)
+
+- **Fecha**: 2026-12-07
+- **Lentes**: A, B, C y D en Opus 5.5 en los tres intentos, sobre el diff completo del hito (fases 1 a 5 y el ensayo T-31) y después sobre cada corrección. Las lentes ejecutaron solo imágenes locales de pruebas (`kairos-test:i4p5-fix3`, `i4p6-fix1b`, `i4p6-fix2`) sin red, con PostgreSQL efímero dentro del contenedor; C midió a coste real 2^17.
+- **Rango**: `main...HEAD` al cerrar T-32, 82 ficheros (fases 1 a 5, el ensayo T-31 y los fix1 a fix3 de T-32); merge-base `75c9638`.
+- **Veredicto**: cerrada. El intento 3 dejó 2 Important y 8 Minor; el fix3 los corrigió (el orquestador lo terminó cuando el filtro de contenido del implementador detuvo a Codex) y se verificó con una comprobación dirigida y la suite completa, sin intento 4, por decisión delegada del usuario (`/goal`, 2026-12-07).
+- **Evidencia**: suite del servidor 1902 tests, 0 fallos, errores y omitidos (`kairos-test:i4p6-fix3`); `KAIROS_MIN_TESTS` y `MIN_FLOOR` 1902; `scripts/tests` en el anfitrión Windows 235 pruebas OK (1 omitida, solo POSIX); `scope-check.py --base main` exit 0; `kairos-mcp.json` sin cambios; sin migraciones. Comprobación dirigida del fix3: línea base en verde y 7 mutantes del servidor en rojo (sin tope de esperas por cuenta, `notify` en vez de `notify_all` al salir, sin aviso al vencer un ticket, cualquier cabeza de cola basta, sin aviso tras el rechazo global, colas vacías que quedan, 409 antes del 403 de altas); en los scripts, 13 mutantes en rojo (6 del retroceso, 3 de la parada en Windows, 2 de la limpieza por etiqueta y, en Linux, sin espera de huérfanos y sin SIGKILL). Ensayo real de la etapa `a` tras el fix3: exit 0, revocación, caducidad y desactivación en 401 en `/v1`, los dos `/mcp` y el portal, el flujo de actividad cerrado con `unauthorized` en menos de 2 s, el cliente B entra (200) con el A en 429 tras 10 fallos, limpieza completa (cero recursos `kairos-acc-a`).
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `main...3b36e52` | 8 | Una cuenta válida desde 4 IP dejaba en 503 todos los logins; `--rollback` a `main` dejaba fuera a admin (hash n=2^17); el criterio 2 sin flujo de actividad; lista de claves en 404 tras retirar un proyecto; cuatro controles sin prueba | Fix1 y fix1b, OK del usuario («One slot per account», «Rollback resets admin», «Add stream to rehearsal», «All Minors») |
+| 2 | `eb486d4..c95a1f5` | 5 | El hueco por cuenta dejaba a una cuenta sin login con un solo intento en curso de quien conoce su nombre; cuatro controles nuevos sin prueba | Fix2, decisión delegada (`/goal`): cola FIFO por cuenta dentro de `wait` |
+| 3 | `90a023a..fccb09e` | 2 | Las esperas por cuenta, sin tope propio, agotaban el pool de hilos de la API (`/health/live` de 5-10 ms a 2-6,5 s); el `notify_all` de la salida sin prueba | Fix3 fuera del bucle y comprobación dirigida, decisión delegada (`/goal`) |
+
+### Decisiones del usuario (2026-12-07)
+
+- Una derivación en uso por cuenta (login por el nombre exacto tecleado; cambio de contraseña y alta por la cuenta del actor). Tras el intento 2, por delegación: los choques esperan en orden de llegada dentro de `wait`; tras el intento 3: como mucho `4 × huecos` esperas por cuenta, la siguiente recibe 503 al instante.
+- `--rollback` repone la contraseña del admin al coste heredado (n=16384) con el operador actual antes de cambiar imágenes e informa de las demás cuentas con hash nuevo; sustituye a «con la imagen anterior» porque 0.4.1 no tiene `set-password` (fix1b); sin operador más nuevo y sin servicios en la versión nueva se salta con aviso (fix2), y el informe deja entonces `operator_image` e `incompatible_users` en `null` (fix3).
+- La etapa `a` del ensayo abre un flujo de actividad con la clave y exige su cierre `unauthorized` tras revocarla; prueba también caducidad y desactivación.
+- La sesión del dueño lista y revoca sus propias claves aunque haya perdido el proyecto (excepción de DC-1).
+- Una clave con caducidad no emite claves que vivan más que ella (422), no da altas (403, antes del 409 de un nombre ocupado) y la rotación no alarga ninguna caducidad.
+- Fix1 a fix3 con todos los Important y Minor; fix3 y cierre sin intento 4.
+
+### Límites declarados
+
+- Quien conoce un nombre retrasa a esa cuenta una derivación por cada intento suyo que esté delante (cada uno cuenta como fallo de su IP o prefijo); con 10, 20 o 40 prefijos /64 a la vez la víctima recibe 503 en la mayoría de sus intentos (`operations.md`). Con 4 o más cuentas válidas el semáforo global se satura igual: deuda de la Iniciativa 5 (proxy público).
+- Retirar una credencial no retira los usuarios y claves que emitió; la recuperación (`operations.md`) manda revisarlos con la auditoría.
+- En Windows el ensayo termina el árbol de procesos de golpe (`taskkill /T /F`): no hay parada ordenada de procesos de consola; los contenedores que dejan los retira la limpieza por etiqueta exacta.
+- Tras un retroceso, las cuentas con hash nuevo distintas de admin necesitan `set-password` (`operations.md` da el comando).
+
+### Diferido a otras tareas
+
+- T-33: los CHANGELOG, la frase de «Coordinación», los errores de la OpenAPI (`invalid_key_expiry`) y `scripts/tests` en CI.
+- Decisión delegada del usuario (`/goal`, 2026-12-07). `prune_tables` conserva un único evento `retention_prune` por ejecución con los recuentos por tabla. Un evento por fila borrada multiplicaría la auditoría que la retención intenta acotar.
+- Decisión delegada del usuario (`/goal`, 2026-12-07). Comprobar la cadena Caddy → `portal-edge` → nginx → API en el VPS durante el primer despliegue tras el merge. La comprobación está en [server-install.md, línea 77](../../server-install.md#L77).
+- Decisión delegada del usuario (`/goal`, 2026-12-07). `curl --max-time` incorporado en T-33 a todos los `curl` de `nginx_portal_probe.py`.
+
+## Fase 7 — Mediciones del hito B y superficie de secretos (T-35 a T-42)
+
+- **Fecha**: 2026-12-10.
+- **Lentes**: A, B, C y D en Opus 5.5 en los tres intentos. Mutantes y sondas solo en el anfitrión, sin Docker; la suite, en imágenes locales de prueba (`kairos-test:i4p7-fix1b`, `i4p7-fix2`, `i4p7-fix3`) con PostgreSQL efímero.
+- **Rango**: `08fa8b6..HEAD` al cerrar T-42: T-35 a T-41 y los fix1, fix1b, fix2 y fix3 de T-42.
+- **Veredicto**: cerrada.
+  - El intento 3 dejó 6 Important y 16 Minor.
+  - El orquestador corrigió el Important de coste del cliente (`f8a12a0`, `b61f92d`).
+  - El fix3 de Codex corrigió el resto, salvo la fila 13, que va a T-50.
+  - El fix3 se verificó con una comprobación dirigida y la suite completa, sin intento 4, por decisión delegada del usuario (`/goal`, 2026-12-10).
+- **Evidencia**:
+  - **Suites**:
+    - servidor: 1945 pruebas, 0 fallos, errores y omitidas (`kairos-test:i4p7-fix3`), y mínimo 1945 en los cuatro sitios;
+    - cliente: 153/153 dos veces seguidas;
+    - `scripts/tests`: 252 OK, 1 omitida;
+    - `scope-check.py --base main`: exit 0;
+    - `kairos-mcp.json` y `schema.sql` sin cambios.
+  - **Redacción**: 0 diferencias frente a `08fa8b6`, con 40.000 entradas en el servidor y 30.000 por implementación (lente B).
+  - **Coherencia cliente → servidor**:
+    - en la ruta real de captura, el servidor no rechazó ninguno de los 87.025 árboles que aceptó el cliente (lente B);
+    - sonda del orquestador: 0 de 1.573.
+  - **Comprobación dirigida del fix3**: 10 de 10 mutantes de la lente B en rojo contra el código final. Son `characterCount` en UTF-16, los 8 MiB sin liberar, la política guardada para siempre, el 503 sin contar, `MAX_ACTIVE_IPC = 8`, la anidación 9, la limpieza del error en las admisiones ignoradas, el mensaje MCP retirado, ×5 y sin comprobación en tránsito. Codex anota otros 17.
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `08fa8b6..0a4c6ec` | 10 + 1 Critical | Regla JWT cuadrática (unos 64 s a 256 KB, antes de autorizar); pruebas de coste sin familias de estrés; carpetas sincronizadas y rutas `\\?\`/UNC sin rechazar; CA-33 por pertenencia y no por propiedad; margen de la ráfaga mal calculado; admisión de 4,5 s fuera del presupuesto de los hooks | Fix1 y fix1b, decisión delegada (`/goal`) |
+| 2 | `1ab7400..c612af0` | 7 | Presupuesto 4× distinto en cliente, ingesta y lectura (capturas perdidas y corpus en 422); tope de 8 admisiones que perdía capturas; JWT, frontera del presupuesto y carreras de admisión sin prueba; prueba de 1 s frágil | Fix2, decisión delegada: presupuesto por cadena con invariantes compartidos |
+| 3 | `c6256ae..a0937f7` | 6 | Texto con forma de JSON: de 0,3 a 2,3 s en el cliente; prueba de inactividad frágil; recuento de caracteres Unicode, liberación de 8 MiB, política por lote y 503 sin prueba | Fix3 fuera del bucle y comprobación dirigida, decisión delegada |
+
+### Decisiones delegadas del usuario (`/goal`, 2026-12-09 y 2026-12-10)
+
+- **Tasa**: 160/min con ráfaga 60; aguanta «≤ 3 publicaciones seguidas al ritmo medido», con un margen de 2,04× en la peor muestra. La cuota es de 9.000 al día.
+- **Flujos**: 4 por credencial y 50 en total. El cliente no abre flujos de actividad.
+- **Redacción**:
+  - escáneres lineales, con la misma semántica que `08fa8b6`;
+  - presupuesto de re-escaneo de JSON incrustado de 4× por cadena, igual en cliente, ingesta, `has_sensitive` y lectura;
+  - por encima del presupuesto, 422 `invalid_capture_text` permanente;
+  - la lectura excluye en vez de fallar.
+- **Autorizar antes de escanear**: en ingesta, publicación y `agent_store`, y fuera de la transacción.
+- **Admisión de hooks**:
+  - en memoria y con plazo ≤ 1 s;
+  - tope de 64 entradas y 8 MiB, con los descartes contados en `status` y `doctor`;
+  - política pedida por lote y renovada a los 5 s;
+  - consentimiento retirado: la cola se borra;
+  - el cierre espera 5 s.
+- **Directorio de secretos**: carpetas sincronizadas detectadas por componentes y el repositorio comparado por identidad de fichero. Los alias locales de recursos administrativos se rechazan.
+- **CA-33**: comprobado por propiedad; solo `ollama` sale a `egress`.
+- **CA-27**: cota por petición de 10 s en el servidor y 400 ms de CPU en el cliente, como guarda de regresión. El límite de CPU/bytes queda para T-54.
+
+### Límites declarados
+
+- **Salida a la red**: `memory-api` sale por `webui` y `memory-web` por `portal-edge`. Es una desviación de «solo el proxy tiene salida» que corresponde a la Iniciativa 5.
+- **Lote ya admitido**: si se retira el consentimiento, un lote admitido con la política anterior puede escribirse en disco durante 5 s como mucho; el siguiente `tick` lo borra.
+- **Apagado durante una ráfaga**: un SIGTERM descarta, contadas, las admisiones que no terminan en 5 s.
+- **`SessionEnd` de Codex**: el arranque en frío da 1,9 s de mediana y 4,2 s en el peor caso, y el tope es de 3 s. Si se pasa, esa captura se pierde.
+- **Margen del servidor**: la peor familia por petición deja un margen de 3,2 a 4,1× sobre 10 s en este equipo. El margen del cliente es de 1,3 a 1,7× (CPU).
+
+### Diferido a otras tareas
+
+- **T-44, fase 8**: umbral de entropía (la longitud mínima 24 no tiene efecto con 4,7 bits). Cerrado en T-46/T-48: umbral normalizado `0,84 × log2(min(n, 64))` (véase «Fase 8»).
+- **T-50, fase 9**: secretos como nombre de propiedad JSON en `redact_log`, y claves de `structured` en `has_sensitive`.
+- **T-54**: límite de CPU/bytes por petición y repetir el perfil de T-35 antes de T-55.
+- **T-62, fase 11**: `SessionEnd` de Codex en menos de 3 s en frío.
+
+## Fase 8 — Redacción: casos compartidos, patrones y entropía (T-43 a T-48)
+
+- **Fecha**: 2026-12-10.
+- **Lentes**: A, B, C y D en Opus 5.5 en los tres intentos. Mutantes y sondas en el anfitrión. La comprobación dirigida del fix3 corrió en contenedores aislados de `kairos-test:i4p8-fix3` sin red (`--network none`), con PostgreSQL efímero. La suite completa usa las imágenes locales `kairos-test:i4p8`, `i4p8-fix1`, `i4p8-fix1b`, `i4p8-fix2` e `i4p8-fix3`.
+- **Rango**: `614db9b..HEAD` al cerrar T-48: T-43 a T-47 y los fix1, fix1b, fix2 y fix3 de T-48. Los commits se reescribieron antes del primer push porque la protección de secretos de GitHub tomó por claves reales los casos sintéticos de Stripe. Solo cambió `redaction-cases.json`, con los separadores escapados; la tabla de SHA está en `execution-history.md`.
+- **Veredicto**: cerrada. El intento 3 dejó 7 Important y 8 Minor. Los corrigió un fix3 de Codex fuera del bucle, verificado con una comprobación dirigida y la suite completa, sin intento 4, por decisión delegada del usuario (`/goal`, 2026-12-10).
+- **Evidencia**:
+  - **Suites:**
+    - servidor: 1975 pruebas, 0 fallos, errores y omitidas (`kairos-test:i4p8-fix3`), con el mínimo 1975 en los cuatro sitios;
+    - cliente: 634/634 dos veces;
+    - `scripts/tests`: 252 OK, 1 omitida;
+    - `scope-check.py --base main`: exit 0;
+    - `kairos-mcp.json` y `schema.sql` sin cambios.
+  - **Contrato compartido:** `kairos/redaction-cases/v2`, con 393 casos o más (170 o más de «no redactar»), y los separadores de prefijos de proveedor escapados (`_`, `-`).
+  - **Fuzz entre servidor y cliente:** 0 divergencias en 120.000 entradas.
+  - **Idempotencia:** 0 cambios al repetir sobre 83.595 salidas.
+  - **Sonda cliente → servidor:** 0 rechazos en 1.573 capturas aceptadas.
+  - **Entropía:** f = 0,84, con un 98,79 % de detección en base64url y un 95,81 % en base64 estándar, y 0 redacciones en 59.080 líneas sin secretos.
+  - **Coste por petición:**
+    - servidor: 2,23 s con margen de 4,48× (Codex); en la comprobación dirigida, la peor familia fue `distinct_names` a 4 niveles, con 1,4–1,6 s;
+    - cliente: 156 ms de CPU, margen de 2,56×; las familias con escapes quedan en 15–63 ms.
+  - **Comprobación dirigida del fix3:**
+    - 15 sondas de fuga con 0 fugas y salida idempotente: flags `--password=`, propiedades `-D…`, asignaciones seguidas, YAML con ancla y en bloque, argv con `sudo`, CSI escapado y flags que no son secretos;
+    - mueren los supervivientes no equivalentes del intento 3: 42 en JS y 38 en Python en el anfitrión, más 4 de reutilización de escaneos con PostgreSQL;
+    - quedan los equivalentes `n-csi-final` y `n-name-skip3`.
+
+| Intento | Diff | Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `614db9b..d9b91f5` | 5 | Prefijos nuevos tras escapes (una `mp_` entera en la base y en los logs), formas de `curl -u`, detector de entropía sin pruebas, `\s` distinto en `re` y `RegExp`, y una cota medida con una entrada barata | Fix1 y fix1b, decisión delegada (`/goal`). El fix1 calibró f = 0,969 (detección del 0,2 %); el fix1b lo devolvió a 0,84 y excluyó ULID |
+| 2 | `15f70c0..95ada40` | 4 | Escapes antes de nombres de secreto y de familias antiguas, `=>` con comillas, controles nuevos sin prueba y la cota con más de 128 nombres distintos | Fix2, decisión delegada: frontera de inicio de token única y reutilización de escaneos |
+| 3 | `2d6abdb..5979eec` | 7 | Recorrido de nombres casi cuadrático (cliente por encima de 400 ms); reutilización y recorte de `redact_log` sin prueba; flags `--password=` y valores sin comillas que se tragan la asignación siguiente (los dos ya existían); redacción no idempotente | Fix3 fuera del bucle y comprobación dirigida, decisión delegada |
+
+### Decisiones delegadas del usuario (`/goal`, 2026-12-10)
+
+- **Contrato de casos.** Fichero versionado y compartido, ejecutado por las dos suites. Los identificadores de custom-agents se declaran como «no redactar»: SHA-256, UUID, `curator:operation:<sha256>` y `custom-agents:<p>/<id>#gN`.
+- **Prefijos de proveedor.** `sk-` exige un mínimo de 32 caracteres en los dos lados. `Bearer` exige 16. La clave propia sigue la forma `mp_[A-Za-z0-9_-]{43,}`.
+- **Frontera de inicio de token.** Es única para todas las reglas y admite como separador cualquier secuencia de escape, codificación porcentual o CSI. La clase de espacios es ASCII explícita en los dos lados.
+- **Nombres de secreto.** Se reconocen también los flags de línea de órdenes, las propiedades `-D` y `${X:-…}`. Un valor sin comillas termina en espacio o en `; , ) } ]`. Los nombres de metadatos `*_key` y los booleanos exactos de `*_pass` no se tratan como secretos.
+- **Entropía.** Umbral `0,84 × log2(min(n, 64))`, aplicado solo en contexto (`key`, `auth`, `sig`, `signature`, `hmac`, `pat`, `credential`). Se excluyen hex, UUID, ULID canónicos, rutas y valores formados por palabras.
+- **Idempotencia.** Redactar dos veces da la misma salida.
+- **Coste.** `has_sensitive` del camino de ingesta reutiliza las cadenas que no cambiaron. La cota por petición sigue en 10 s en el servidor y 400 ms de CPU en el cliente.
+- **Reescritura del historial.** Con el OK del usuario se reescribieron los commits locales para escapar los prefijos de proveedor del contrato.
+
+### Límites declarados
+
+- **SHA y KSUID en contexto de secreto.** Un SHA en base64 o base64url, o un KSUID, junto a un nombre de contexto se redacta: la entropía no los distingue de una clave.
+- **Tokens sin detectar.** Entre el 1 y el 4 % de los tokens aleatorios no se detectan, y como mínimo un 90 % por longitud.
+- **Unicode.** Una letra de Unicode 16 delante de un prefijo puede hacer que el servidor (Python 3.13) y el cliente (Node 23) decidan distinto. Depende de la versión de cada runtime.
+- **`redact_log`.** Analiza los primeros 4.096 caracteres y recorta la salida a 2.000, eliminando la racha final que se haya partido.
+
+### Diferido a otras tareas
+
+- **T-49:** `fields()` de los trabajos aplica las reglas de miembro (nombre de secreto y entropía) al par clave-valor.
+- **T-50:** secretos como nombre de propiedad JSON en `redact_log` y claves de `structured` en `has_sensitive`.
+- **T-51:** documentar en `docs/configuration.md` los patrones, el contexto de entropía y los límites declarados.
+
+## Fase 9 — Redacción en todas las rutas y de extremo a extremo (T-49 a T-53)
+
+- **Fecha**: 2026-12-10 a 2026-12-11.
+- **Lentes**: A, B, C y D en Opus 5.5 en los ocho intentos; revisión corta C+D del fix8 por el criterio de parada del usuario. Mutantes, sondas y fuzz en el anfitrión; la suite completa en contenedores aislados con PostgreSQL efímero.
+- **Rango**: `4417ef8..380fde5` en código (T-49 a T-52 y los fix1 a fix8 de T-53).
+- **Veredicto**: cerrada. El intento 8 dejó 1 Critical y 7 Important; los corrigió el fix8 y la revisión corta C+D no encontró Critical ni Important (2 Minor: uno declarado, otro aceptado).
+- **Evidencia**:
+  - **Suites:** servidor 2042 pruebas, 0 fallos, errores y omitidas, con el mínimo 2042 en los cuatro sitios; cliente 802 dos veces; `scripts/tests` 252 OK (1 omitida); `scope-check.py --base main` exit 0; `kairos-mcp.json`, Compose y `schema.sql` sin cambios.
+  - **Rutas:** documentos, `work-state`, `team-work` y corpus pasan por `has_sensitive` (422 con secretos); la cola del cliente, la base y los logs redactan con el mismo contrato de casos.
+  - **Fuzz del fix8:** 193.629 textos frente a `22dc504`, `022a58a` y `e0c94d7`: 0 inestables, 0 no idempotentes, 0 excepciones; sin fugas nuevas salvo un límite declarado; `has_sensitive` sin pasos de True a False que dejen ver un secreto.
+  - **Coste:** cierre de campo lineal (servidor 26,0 s → 0,50 s, cliente 2.980 ms → 15–93 ms en CA-27); oráculos de CPU por razón n/4n en los dos lados; 103 mutantes del fix8 muertos salvo 5 equivalentes.
+
+| Intento | Diff | Critical / Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `4417ef8..a5490fa` | 0 / 5 | Username del login fallido en claro, clave-token en JSON de `content`, detección y redacción de claves en logs sin prueba | Fix1 |
+| 2 | `15cdb22..acccdcf` | 0 / 3 | Secretos no-token como clave de texto JSON, umbral de longitud y reutilización del escaneo sin prueba | Fix2 |
+| 3 | `a3cc382..1df4ea6` | 0 / 3 | Miembro JSON duplicado con marcador que salta las reglas, reescaneo sin prueba, cambios visibles sin declarar | Fix3 y ciclo 2 (decisión delegada) |
+| 4 | `f253cbf..8d850ef` | 0 / 5 | JSON que Python no decodifica, bloque privado entre cadenas, coste de duplicados sin oráculo | Fix4 |
+| 5 | `f7655b5..b193efc` | 0 / 5 | Texto estable fuera del presupuesto, listas y objetos tras nombre de secreto en claro | Fix5 |
+| 6 | `bbf0fd6..22dc504` | 0 / 7 | Comillas del escáner de contenedores, YAML de bloque, linealidad sin oráculo | Fix6 |
+| 7 | `a0ed2f9..022a58a` | 1 / 6 | Secuencias YAML de varias líneas en claro, comillas con prefijo, cuadrático en la detección YAML | Fix7 |
+| 8 | `619c955..e0c94d7` | 1 / 7 | Campo de log con elementos entre comillas en claro, viñetas tras nombre a mitad de línea, cierre de campo n^1,5 | Fix8 |
+| Corta C+D | `e0c94d7..380fde5` | 0 / 0 | `#valor` bajo nombre a mitad de línea (Minor, declarado); oráculo de CPU y n^1,5 moderado (Minor, aceptado) | Cerrada |
+
+### Decisiones delegadas del usuario (`/goal`, 2026-12-10/11)
+
+- **Criterio de parada** (aprobado por el usuario el 2026-12-11): tras el intento 8, un único fix8 y cierre sin otra ronda completa; revisión corta C+D porque el fix8 cambió reglas de fondo.
+- **Claves en texto JSON, `structured` y `fields()`:** las mismas reglas de texto que un valor, en los dos lados; claves de `structured` con secretos → 422.
+- **Contenedores y YAML:** un nombre de secreto seguido de `[`/`{` redacta hasta su cierre equilibrado o hasta el final; una secuencia YAML de bloque tras un nombre con `:` se redacta entera, también con el nombre a mitad de línea y dentro de un campo de log entre comillas.
+- **Comillas:** `'` y el acento grave abren cadena al empezar un elemento o tras un prefijo de cadena; las comillas de un elemento se emparejan dentro de él (escape `\"` y `""` de CSV).
+- **Coste:** presupuesto 4× con el texto estable incluido; cotas 10 s servidor y 400 ms cliente; oráculos de escalado por CPU.
+
+### Límites declarados
+
+En `docs/configuration.md`: prefijos de cadena no listados y apóstrofos de prosa, U+2028/U+2029 y espacio duro, versión de Unicode por runtime, tabulador como una columna y `\r` solo, comilla a mitad de valor que cierra el campo, `#valor` entre un nombre y sus elementos, token pegado a `\uXXXX`, `h1:` sin pimienta.

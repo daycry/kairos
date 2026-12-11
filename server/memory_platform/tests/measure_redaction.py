@@ -1,0 +1,425 @@
+"""Measure the shipped redaction rules with public text and synthetic fixtures."""
+import argparse
+import base64
+from bisect import bisect_right
+from collections import Counter
+import json
+import math
+from pathlib import Path
+import random
+import re
+import statistics
+import subprocess
+import sys
+import time
+
+
+ROOT = Path(__file__).resolve().parents[3]
+if not __package__:
+    sys.path.insert(0, str(ROOT / 'server'))
+
+from memory_platform import privacy
+
+DATASET = Path(__file__).with_name('retrieval_eval') / 'dataset-v1.jsonl'
+SECRET_FIXTURE = ROOT / 'docs/contracts/redaction-cases.json'
+FRACTIONS = (0.50, 0.80, 0.84, 0.88, 0.92, 0.95, 0.969, 1.0)
+PROTECTED = {
+    'sha256': re.compile(r'\b[0-9a-f]{64}\b', re.I),
+    'uuid': re.compile(r'\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', re.I),
+    'commit_sha': re.compile(r'\b[0-9a-f]{7,40}\b', re.I),
+    'path': re.compile(r'(?<![\w.-])(?:[A-Za-z][A-Za-z0-9+.-]*://|[A-Za-z]:[\\/]|(?:[\w.-]+)?[\\/])[\w./\\%-]+'),
+}
+REQUIRED = {
+    'sha256': 'ad3cbe4deec20b1a2bee5b7792a45e56eff77dc84eaa9b0f725b49fabcc107e7',
+    'uuid': '6b2a1c87-5da9-4e15-ab18-e3d704987cc5',
+    'ulid': '01K742SG00P7V9NBQX4FWE9J2F',
+    'commit_sha': '2cb058034901dd9aa0edd3da9c82ecb95534deaa',
+    'path': 'server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl',
+}
+POSITIVE = 'rG7k9Mo4Wq2Xh6Ts8Zb3Jf5Ln1Pv'
+
+
+def text_files(corpus):
+    if corpus.is_relative_to(ROOT) and (ROOT / '.git').exists():
+        paths = subprocess.run(['git', 'ls-files', '-z', '--', corpus.relative_to(ROOT).as_posix()],
+                               cwd=ROOT, capture_output=True, check=True).stdout
+        return [ROOT / Path(filename) for filename in paths.decode('utf-8').split('\0') if filename]
+    return sorted(path for path in corpus.rglob('*') if path.is_file() and not path.is_symlink())
+
+
+def difficult_samples():
+    # Keep the identifiers shared with the two redaction runners.
+    cases = json.loads(SECRET_FIXTURE.read_text(encoding='utf-8'))['cases']
+    excluded = Counter()
+    scored = {}
+    for case in cases:
+        if not case['id'].startswith(('entropy-benign-', 'entropy-ambiguous-')):
+            continue
+        kind = case['id'].split('-', 2)[2].rsplit('-', 1)[0]
+        candidates = list(privacy._entropy_candidates(case['input']))
+        if candidates:
+            scored.setdefault(kind, []).append(candidates[0][2])
+        else:
+            excluded[kind] += 1
+    return excluded, scored
+
+
+def recall_samples():
+    rng = random.Random(20261210)
+    samples = {}
+    for kind, encode in (('base64url', base64.urlsafe_b64encode), ('base64', base64.b64encode)):
+        by_length = {}
+        for length in range(24, 129):
+            block, remainder = divmod(length, 4)
+            if remainder == 1:  # no encoded byte sequence has this unpadded length
+                continue
+            scores = []
+            shipped = 0
+            for index in range(512):
+                if remainder:
+                    token = encode(rng.randbytes(3 * block + remainder - 1)).decode('ascii').rstrip('=')
+                else:
+                    # Cover no padding, and both legal padding widths.
+                    token = encode(rng.randbytes(3 * block - index % 3)).decode('ascii')
+                assert len(token) == length
+                score = privacy._entropy_score(token)
+                scores.append(score if score is not None else -1)
+                # Measure the entropy rule independently of the provider patterns.
+                shipped += any(privacy._entropy_spans(f'key="{token}"'))
+            if shipped != sum(score >= privacy.ENTROPY_FRACTION for score in scores):
+                raise RuntimeError(f'Predicted recall differs from text scanner for {kind}, length {length}')
+            by_length[length] = scores
+        samples[kind] = by_length
+    return samples
+
+
+def measure_entropy(corpus, dataset):
+    context_samples = []
+    protected = Counter({kind: 0 for kind in PROTECTED})
+    file_count = line_count = corpus_bytes = 0
+    public_files = [filename for filename in text_files(corpus) if filename != SECRET_FIXTURE]
+    for filename in [*public_files, dataset]:
+        raw = filename.read_bytes()
+        if b'\0' in raw:
+            continue
+        try:
+            content = raw.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            continue
+        file_count += 1
+        corpus_bytes += len(raw)
+        line_count += len(content.splitlines())
+        display = filename.relative_to(ROOT).as_posix() if filename.is_relative_to(ROOT) else filename.name
+        protected.update({kind: sum(1 for _ in pattern.finditer(content)) for kind, pattern in PROTECTED.items()})
+        starts = [0, *(match.end() for match in re.finditer('\n', content))]
+        for start, end, score in privacy._entropy_candidates(content):
+            # Include source coordinates, never the candidate text.
+            line = bisect_right(starts, start)
+            context_samples.append((display, line, start - starts[line - 1], end - start, score))
+    controls = {kind: not privacy._sanitize_text(f'key="{value}"')[1] for kind, value in REQUIRED.items()}
+    controls['bare_high_entropy'] = not privacy._sanitize_text(POSITIVE)[1]
+    controls['named_high_entropy'] = privacy._sanitize_text('key=' + POSITIVE)[1]
+    if not all(controls.values()) or not all(protected.values()):
+        raise RuntimeError('The corpus and the controls must exercise the entropy detector and every exemption')
+    excluded, difficult_scores = difficult_samples()
+    if not excluded or not difficult_scores:
+        raise RuntimeError('The difficult set must exercise exclusions and contextual scoring')
+    samples = recall_samples()
+    rows = []
+    for fraction in sorted({*FRACTIONS, privacy.ENTROPY_FRACTION}):
+        affected = [{'file': source, 'line': line, 'column': offset + 1, 'length': size,
+                     'normalized_entropy': round(score, 6), 'fragment': '[REDACTED]'}
+                    for source, line, offset, size, score in context_samples if score >= fraction]
+        recall = {}
+        for kind, by_length in samples.items():
+            detected = {length: sum(score >= fraction for score in scores) for length, scores in by_length.items()}
+            rates = {length: count / len(by_length[length]) for length, count in detected.items()}
+            total = sum(map(len, by_length.values()))
+            recall[kind] = {'detected': sum(detected.values()), 'total': total, 'recall': sum(detected.values()) / total,
+                            'minimum_length_recall': min(rates.values()), 'recall_by_length': rates}
+        difficult_redacted = {kind: sum(score >= fraction for score in scores)
+                              for kind, scores in difficult_scores.items()}
+        rows.append({'fraction': fraction, 'redacted': len(affected), 'affected': affected,
+                     'difficult_redacted_in_context': difficult_redacted, 'recall': recall})
+    return {'mode': 'entropy', 'corpus': {'files': file_count, 'lines': line_count, 'bytes': corpus_bytes},
+            'protected_occurrences': dict(protected), 'controls': controls, 'difficult_excluded': dict(excluded),
+            'difficult_scored': {kind: len(scores) for kind, scores in difficult_scores.items()},
+            'excluded_secret_fixture': SECRET_FIXTURE.relative_to(ROOT).as_posix(),
+            'shipped_fraction': privacy.ENTROPY_FRACTION, 'rows': rows}
+
+
+COST_SIZES = (16384, 32768, 65536, 262144)
+COST_TIMEOUT = 30
+COST_FILLER = 'fixture content without credentials '
+
+
+def filled(prefix, unit, suffix=''):
+    def build(size):
+        length = size - len(prefix) - len(suffix)
+        return prefix + (unit * (1 + length // len(unit)))[:length] + suffix
+    return build
+
+
+def json_array(sample, prefix="[", suffix="]"):
+    def build(size):
+        entry = sample + ','
+        count, rest = divmod(size - len(prefix) - len(suffix) + 1, len(entry))
+        return prefix + entry * (count - 1) + sample + suffix + ' ' * rest
+    return build
+
+
+def escape_chain_assignment(size):
+    count, padding = divmod(size - 2, 6)
+    return ' ' * padding + r'\u0041' * count + '=x'
+
+
+CURRENT_COST_SAMPLES = {
+    'unicode_escapes': filled('', r'\u0041'),
+    'unicode_escapes_assignment': escape_chain_assignment,
+    'private_blocks': 'public < private><private>fixture</private>< / private> visible\n',
+    'pem': ''.join(f'-----BEGIN {kind}PRIVATE KEY-----\nfixture\n-----END {kind}PRIVATE KEY-----\n'
+                   for kind in ('', 'RSA ', 'EC ', 'DSA ', 'OPENSSH ', 'ENCRYPTED ')),
+    'openai': ''.join(f'sk-{kind}{POSITIVE}{POSITIVE}\n' for kind in ('', 'proj-', 'svcacct-')),
+    'aws': 'AKIA1234567890ABCDEF\n',
+    'provider': f'ghp_{POSITIVE} github_pat_{POSITIVE} AIza{POSITIVE}{POSITIVE} xoxb-{POSITIVE}\n',
+    'bearer': f'Authorization: Bearer {POSITIVE}{POSITIVE}\n',
+    'bearer_jwt': f'Authorization: Bearer eyJ{POSITIVE}.{POSITIVE}.{POSITIVE}\n',
+    'jwt': f'id eyJ{POSITIVE}.{POSITIVE}.{POSITIVE}\n',
+    'dsn': 'postgresql://fixture:synthetic@service.invalid/app\n',
+    'public_url': 'https://service.invalid/guide-v1/reference.html email@example.invalid\n',
+    'nested_url': 'https://service.invalid/?next=amqp://fixture:demo@broker.invalid/app\n',
+    'assignment': 'FIXTURE_TOKEN="example-placeholder-value"\nfixture_token=local-value\n',
+    'placeholder': 'FIXTURE_TOKEN="example-placeholder-value"\n',
+    'escaped_assignment': r'entry {\"APP_\u0054OKEN\":\"fixture\"}' + '\n',
+    'structured_text': json_array('{"fixture_token":"synthetic credential","note":"public fixture"}'),
+    'plain_text': 'Public docs for version 2.1: // alpha-beta; group=users, path=C:\\fixture\\docs\n',
+}
+
+
+# Dense near-misses complement the successful current cases above. Long
+# single fields cover unbounded quantifiers without reducing them to short
+# repeated matches. These families are measured in isolated workers.
+TEXT_STRESS = {
+    # Orchestrator probes, plus the two Unicode escape probes above.
+    'dotted_names': filled('', 'a.'),
+    'dsn_colons': filled('x://', ':'),
+    'dsn_repeated': filled('', 'a://u:p'),
+    'dsn_pairs': filled('x://', 'a:'),
+    'userinfo_without_scheme': filled('', 'a:b@'),
+    'assignment_chain': filled('', 'token='),
+    'pem_missing_end': filled('-----BEGIN PRIVATE KEY-----\n', 'a'),
+    'private_unclosed': filled('', '<private>'),
+    'backslashes': filled('', '\\'),
+    'backslashes_assignment': filled('', '\\', 'password=x'),
+    'quote_unclosed': filled('password="', '\\'),
+    # Private candidate/tag, PEM end search and scheme/userinfo/host scanning.
+    'private_open_spacing': filled('<', ' ', 'private'),
+    'private_candidate_near_miss': filled('<', ' ', 'public'),
+    'private_close_spacing': filled('<private>< /', '\t', 'private>'),
+    'private_tail_spacing': filled('<private', ' ', 'x'),
+    'pem_nested_openers': filled('', '-----BEGIN ENCRYPTED PRIVATE KEY-----\n'),
+    'dsn_long_scheme': filled('', 'a.+-1', '://user:fixture@host'),
+    'dsn_long_host': filled('x://u:p@', 'h'),
+    'dsn_host_chain': filled('', 'h://u:p@', 'h'),
+    'jwt_dash': filled('', 'eyJ-'),
+    # Long token bodies, Bearer whitespace, JWT segments and failed JWT arm.
+    'openai_long': filled('sk-svcacct-', 'A'),
+    'aws_near_misses': 'AKIA' + 'A' * 15 + ' AKIA' + 'B' * 17 + ' ',
+    'provider_long': filled('github_pat_', 'A_'),
+    'bearer_spacing': filled('Bearer ', ' \t', POSITIVE),
+    'bearer_jwt_fallback': filled('Bearer eyJ', 'A', '.abcdefgh.i'),
+    'jwt_long': filled('eyJabcdefgh.', 'A', '.abcdefgh'),
+    # Name width, escape and quote arms, safe-prefix boundary and fullmatch.
+    'name_width': ('a' * 122 + '_TOKEN=x\n' + 'a' * 123 + '_TOKEN=x\n'
+                   + r'entry {\\"APP_\u0054OKEN\\"=x}' + '\n'),
+    'name_spacing': filled('FIXTURE_TOKEN', ' ', '=value'),
+    'name_quote_run': filled('prefix ', '\\', '"FIXTURE_TOKEN"=value'),
+    'name_close_quote_run': filled('prefix "FIXTURE_TOKEN', '\\', '"=value'),
+    'escape_assignments_dense': r'\u0041' * 128 + '=x\n',
+    'assignment_spacing': filled('token:', ' ', 'value'),
+    'assignment_quote_run': filled('token=', '\\', "'value'"),
+    'assignment_quote_parity': filled('token="', '\\"', 'finish"'),
+    'assignment_close_slashes': filled('token="', '\\', '"'),
+    'assignment_unquoted_long': filled('token=', 'a', '&}\r\n]"\''),
+    'placeholder_forms': ('token="[REDACTED]"\ntoken="[REDACTADO]"\ntoken=REDACTED\n'
+                          'token=REDACTADO\ntoken=changeme\ntoken=replace-me\n'
+                          'token=replace_me\ntoken=replace me\ntoken=example-placeholder-value\n'
+                          'token=<REDACTED>\ntoken=<SECRET>\ntoken=<PASSWORD>\ntoken=<TOKEN>\n'
+                          'token=<API_KEY>\ntoken=<YOUR_TOKEN>\ntoken=${VALUE},\ntoken=${VALUE};\n'
+                          'token=${VALUE}&\ntoken=${VALUE}}\ntoken=${VALUE}]\ntoken=${VALUE}"\n'
+                          "token=${VALUE}'\ntoken=${VALUE}x\n"),
+    'placeholder_prefix_long': filled('token=${', 'A', '}x'),
+    'placeholder_variable_long': filled('token="${', 'A', '}"'),
+    'placeholder_angle_long': filled('token="<YOUR_', 'A_', '>"'),
+    # JSON detection, recursive lists and dictionaries, and node/depth guards.
+    'json_prefix_spacing': filled('', ' ', '{'),
+    'json_depth': filled('[' * 17 + '{"token":"fixture"}' + ']' * 17, ' '),
+    'json_nodes': lambda size: '[' + '0,' * ((size - 3) // 2) + '0]' + ' ' * ((size - 3) % 2),
+}
+TEXT_ERRORS = {
+    'pem_missing_end': 'invalid_private_key_block',
+    'private_unclosed': 'invalid_private_block',
+    'quote_unclosed': 'invalid_secret_assignment',
+    'private_open_spacing': 'invalid_private_block',
+    'private_tail_spacing': 'invalid_private_block',
+    'pem_nested_openers': 'invalid_private_key_block',
+    'json_depth': 'invalid_capture_text',
+    'assignment_quote_run': 'invalid_secret_assignment',
+}
+
+PHASE_8_PATTERN_STRESS = {
+    **{f'prefix_{prefix.rstrip("_-")}': filled(prefix, 'F', '_fixture')
+       for prefix in ('sk_live_', 'sk_test_', 'rk_live_', 'glpat-', 'hf_', 'npm_', 'mp_')},
+    **{f'name_{suffix.lower()}': f'FIXTURE_{suffix}="example-placeholder-value"\n'
+       for suffix in ('KEY', 'PASS', 'PASSWD', 'PWD', 'SECRET', 'TOKEN')},
+    'curl_short': filled('curl -u fixture:', 'F'),
+    'curl_long': filled('curl --user fixture:', 'F'),
+    'curl_equals': filled('curl --user=fixture:', 'F'),
+    'curl_combined': 'curl -JLOu fixture:example-value --verbose\n',
+    'curl_attached': 'curl -4juuser:example-value --verbose\n',
+    'encoded_token_boundaries': r'entry\n' + 'mp_' + 'F' * 43 + '\n',
+    'basic_multiline': 'Authorization: Basic Wm9yNG9u\n  YnByM2Q=\n',
+    'triple_quoted_secret': 'password="""fixture\nexample-value"""\n',
+    'yaml_block_secret': 'password: |-\n  fixture\n  example-value\nnext: public\n',
+    'arrow_assignment': "'password' => 'example-value'\n",
+    'entropy_contexts': ''.join(f'{name}="{POSITIVE}"\n' for name in ('key', 'auth', 'sig', 'hmac', 'pat')),
+    'curl_many_flags': filled('curl ', '--user=fixture '),
+    'basic_header': filled('Authorization: Basic ', 'F', '%%%'),
+    'embedded_json_scalar': filled('prefix {"token":', '7', ',"x":1}'),
+    'trailing_escaped_assignment': filled('token=', 'F', '\\"'),
+    'entropy_long_candidate': filled('key=', 'aB2_'),
+    'entropy_dense_candidates': 'key=' + POSITIVE + '\n',
+    'entropy_repeated_context': filled('', 'key='),
+}
+
+ESCAPED_NAME_STRESS = {
+    'u20_names': filled('', r'\u0020a' * 64 + '='),
+    'pct_names_long': filled('', '%20' + 'a' * 120 + '='),
+    'esc_names_long': filled('%', 'a' * 126 + 'b='),
+}
+
+SECRET_NAMES = ('password passwd pwd passphrase secret token credential credentials apiKey api_key '
+                'accessKey accessKeyId access_key_id secret-access-key access.token clientSecret private_key '
+                'connection_string authorization cookie dsn pgpassword')
+
+
+
+def distinct_names(separated):
+    def build(size):
+        names = []
+        remaining = size
+        for index in range(size):
+            name = f'n{index}=' + ('&' if separated else '')
+            if len(name) > remaining:
+                break
+            names.append(name)
+            remaining -= len(name)
+        return ''.join(names) + ' ' * remaining
+    return build
+
+
+def cost_input(sample, size):
+    if callable(sample):
+        return sample(size)
+    count, rest = divmod(size, len(sample))
+    return sample * count + (COST_FILLER * (1 + rest // len(COST_FILLER)))[:rest]
+
+
+def cost_cases():
+    cases = {('current', name): (privacy._sanitize_text, sample)
+             for name, sample in {**CURRENT_COST_SAMPLES, **PHASE_8_PATTERN_STRESS}.items()}
+    def text_rule(expected_code):
+        if expected_code is None:
+            return privacy._sanitize_text
+
+        def run(text):
+            expected = expected_code(text) if callable(expected_code) else expected_code
+            if expected is None:
+                return privacy._sanitize_text(text)
+            try:
+                privacy._sanitize_text(text)
+            except privacy.MemoryError as error:
+                if error.code == expected:
+                    return
+                raise
+            raise AssertionError(f'Expected {expected}')
+        return run
+
+    error_codes = {**TEXT_ERRORS, 'json_nodes': lambda text: 'invalid_capture_text' if len(text) >= 20001 else None}
+    cases.update({('current', name): (text_rule(error_codes.get(name)), sample)
+                  for name, sample in TEXT_STRESS.items()})
+    cases['current', 'secret_name_normalization'] = (
+        lambda text: [privacy.secret_name(key) for key in text.split()],
+        filled('', SECRET_NAMES + r' aB.c-D a\\u0054OKEN \u0054OKEN \U0054OKEN '),
+    )
+    cases['current', 'secret_name_long_escape'] = (privacy.secret_name, filled('', '\\', 'u0054OKEN'))
+    cases['current', 'secret_name_suffix'] = (privacy.secret_name, filled('', 'a_bC.', '_token'))
+    cases['current', 'payload_walk'] = (
+        lambda text: privacy.sanitize_payload(json.loads(text)),
+        json_array('{"subject":"token=x","predicate":"p","object":"o","evidence_quote":"fixture"}',
+                   prefix='{"title":"fixture","evidence":["fixture"],"tags":["fixture"],"facts":[',
+                   suffix='],"source":{"label":"fixture"}}'),
+    )
+    cases['current', 'sensitivity_walk'] = (
+        lambda text: privacy.has_sensitive(json.loads(text)),
+        json_array('{"nested":[{"apiKey":"REDACTED","label":"' + 'ordinary content ' * 6 + '"}]}'),
+    )
+    return cases
+
+
+def cost_sample(group, name, size):
+    rule, sample = cost_cases()[group, name]
+    text = cost_input(sample, size)
+    assert len(text.encode('utf-8')) == size
+    rule(text)
+    measurements = []
+    for _ in range(3):
+        started = time.perf_counter()
+        rule(text)
+        measurements.append(time.perf_counter() - started)
+    return {'seconds': statistics.median(measurements), 'worst_seconds': max(measurements)}
+
+
+def measure_cost():
+    sizes = COST_SIZES
+    rows, families = [], []
+    for group, name in cost_cases():
+        points = []
+        for size in sizes:
+            row = {'group': group, 'pattern': name, 'bytes': size}
+            try:
+                worker = subprocess.run(
+                    [sys.executable, __file__, '--mode', 'cost', '--cost-sample', group, name, str(size)],
+                    capture_output=True, check=True, timeout=COST_TIMEOUT,
+                )
+            except subprocess.TimeoutExpired:
+                row['timeout'] = True
+            else:
+                row.update(json.loads(worker.stdout))
+                points.append((math.log(size), math.log(row['seconds'])))
+            rows.append(row)
+        slope = statistics.linear_regression(*zip(*points)).slope if len(points) == len(sizes) else None
+        families.append({'group': group, 'pattern': name, 'slope': slope,
+                         'classification': ('timeout' if slope is None
+                                             else 'superlinear' if slope > 1.3 else 'at_most_linear')})
+    return {'mode': 'cost', 'runtime': 'python', 'version': sys.version.split()[0],
+            'maximum_bytes': sizes[-1], 'timeout_seconds': COST_TIMEOUT, 'families': families, 'rows': rows}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mode', choices=['entropy', 'cost'], required=True)
+    parser.add_argument('--corpus', type=Path, default=ROOT / 'docs')
+    parser.add_argument('--dataset', type=Path, default=DATASET)
+    parser.add_argument('--cost-sample', nargs=3, help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.cost_sample:
+        group, name, size = args.cost_sample
+        print(json.dumps(cost_sample(group, name, int(size))))
+        return
+    result = measure_cost() if args.mode == 'cost' else measure_entropy(args.corpus.resolve(), args.dataset.resolve())
+    print(json.dumps(result, indent=2, sort_keys=True))
+
+
+if __name__ == '__main__':
+    sys.exit(main())

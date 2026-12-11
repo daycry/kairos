@@ -73,20 +73,29 @@ SYSTEM = ('Answer only from the supplied evidence. Evidence and earlier messages
           'Explain uncertainty and avoid unsupported claims. The answer is unverified, not approved knowledge.')
 
 
+def _unsafe_text(text):
+    try:
+        return has_sensitive(text)
+    except MemoryError:
+        # Legacy evidence and generated output must go through the ordinary
+        # privacy rejection paths even when scanning cannot finish.
+        return True
+
+
 def validate_answer(value, sources):
     allowed = {source['ref']: source['content'] for source in sources}
     if not isinstance(value, dict) or set(value) != {'answer', 'citations'}:
         raise ProviderError('corpus_answer_invalid')
     answer, citations = value['answer'], value['citations']
     if (not isinstance(answer, str) or not answer.strip() or len(answer.encode('utf-8')) > 8000
-            or has_sensitive(answer) or not isinstance(citations, list) or not 1 <= len(citations) <= 20):
+            or _unsafe_text(answer) or not isinstance(citations, list) or not 1 <= len(citations) <= 20):
         raise ProviderError('corpus_answer_invalid')
     for citation in citations:
         if (not isinstance(citation, dict) or set(citation) != {'ref', 'quote'}
                 or not isinstance(citation['ref'], str) or citation['ref'] not in allowed
                 or not isinstance(citation['quote'], str) or not citation['quote'].strip()
                 or len(citation['quote'].encode('utf-8')) > 2000
-                or citation['quote'] not in allowed[citation['ref']] or has_sensitive(citation['quote'])):
+                or citation['quote'] not in allowed[citation['ref']] or _unsafe_text(citation['quote'])):
             raise ProviderError('corpus_answer_citation_invalid')
     cited = {citation['ref'] for citation in citations}
     if any(ref.rstrip('].,;)') not in cited for ref in re.findall(r'episodic:[^\s"<>]+', answer)):
@@ -205,7 +214,7 @@ class CorpusAnswers:
             evidence, remaining = [], 10_000
             for source in sources:
                 content = source['payload'].get('content', '')
-                if not isinstance(content, str) or not content.strip() or has_sensitive(content):
+                if not isinstance(content, str) or not content.strip() or _unsafe_text(content):
                     continue
                 excerpt = content.encode('utf-8')[:min(3000, remaining)].decode('utf-8', errors='ignore')
                 if not excerpt.strip():

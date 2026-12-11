@@ -1,6 +1,9 @@
 # Host reverse-proxy example. Replace the domain with one you control.
 # Before exposing it, configure MEMORY_COOKIE_SECURE=1 and the exact HTTPS
 # MEMORY_ALLOWED_ORIGINS, then recreate the API. Keep 5173 bound to loopback.
+# Linux needs Docker Engine 28+ and Compose 2.33.1+ for gw_priority and volume.subpath.
+# Verify on the VPS that Caddy -> portal-edge -> nginx -> API preserves the client IP.
+# See docs/operations.md, "Claves y acceso", for automated and manual checks.
 memory.example.com {
     # /metrics is internal (memory-data network, MEMORY_METRICS=internal): never serve it on the public name.
     @metrics path /metrics /metrics/* /memory-api/metrics /memory-api/metrics/*

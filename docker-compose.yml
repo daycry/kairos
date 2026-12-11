@@ -1,5 +1,8 @@
 name: knowledge-graphs
 
+x-portal-web-ip: &portal-web-ip ${MEMORY_PORTAL_WEB_IP:-10.245.237.2}
+x-portal-api-ip: &portal-api-ip ${MEMORY_PORTAL_API_IP:-10.245.237.3}
+
 x-memory-environment: &memory-environment
   MEMORY_DSN_FILE: /run/secrets/memory_dsn
   MEMORY_PROJECT_MAP_FILE: /app/memory_platform/projects.example.json
@@ -29,6 +32,7 @@ x-memory-environment: &memory-environment
   MEMORY_FUSION_WEIGHTS: ${MEMORY_FUSION_WEIGHTS:-}
   MEMORY_ABSTAIN_THRESHOLDS: ${MEMORY_ABSTAIN_THRESHOLDS:-}  # abstention (parameter `abstain`): cosine threshold per embeddings model, `model=threshold,...`; empty = none yet (uncalibrated)
   MEMORY_ABSTAIN_DEFAULT: ${MEMORY_ABSTAIN_DEFAULT:-off}  # `on` abstains when the request does not say; `off` keeps the answer identical to before
+  MEMORY_LOGIN_CONCURRENCY: ${MEMORY_LOGIN_CONCURRENCY:-2}  # password derivations of memory-api at once (login, change of password, new user): ~128 MB each, 2 fits memory-api at 1 GB (docs/configuration.md); more waiters get 503 `login_busy`
 
 # json-file rotation of every service (T-55): 3 files of 10 MB each, so no container fills the disk with its log.
 x-logging: &logging
@@ -154,9 +158,18 @@ services:
     build: {context: ., dockerfile: server/memory_platform/Dockerfile, target: api}
     profiles: [memory]
     restart: unless-stopped
-    environment: *memory-environment
+    environment:
+      <<: *memory-environment
+      MEMORY_TRUSTED_PROXIES: "${MEMORY_TRUSTED_PROXIES:-${MEMORY_PORTAL_WEB_IP:-10.245.237.2}/32,${MEMORY_PORTAL_EDGE_GATEWAY:-10.245.237.9}/32}"
+      MEMORY_LOGIN_MAX_FAILURES: ${MEMORY_LOGIN_MAX_FAILURES:-10}
+      MEMORY_LOGIN_WINDOW: ${MEMORY_LOGIN_WINDOW:-900}
     secrets: [memory_dsn]
-    networks: [memory-data, webui, inference, mcp]
+    networks:
+      memory-data: {}
+      webui: {}
+      inference: {}
+      mcp: {}
+      portal-api: {ipv4_address: *portal-api-ip}
     ports: ['127.0.0.1:8790:8790']
     depends_on:
       memory-migrate: {condition: service_completed_successfully}
@@ -225,7 +238,12 @@ services:
     build: {context: ., dockerfile: web/Dockerfile, target: final}
     profiles: [memory]
     restart: unless-stopped
-    networks: [webui, mcp]  # `mcp` (internal): the only way from the proxy to kairos-mcp, which routes /mcp (T-52)
+    networks:
+      portal-edge: {gw_priority: 1}  # Published ports use this bridge's default gateway.
+      mcp: {}  # kairos-mcp serves /mcp (T-52)
+      portal-api: {ipv4_address: *portal-web-ip}
+    # The services also share mcp. Pin nginx's API upstream to portal-api.
+    extra_hosts: {memory-api: *portal-api-ip}
     ports: ['127.0.0.1:5173:8080']
     depends_on:
       memory-api: {condition: service_healthy}
@@ -328,12 +346,26 @@ networks:
   egress: {}
   webui: {driver: bridge, name: knowledge-graphs_webui}
   mcp: {driver: bridge, internal: true, name: knowledge-graphs_mcp}
+  portal-api:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${MEMORY_PORTAL_SUBNET:-10.245.237.0/29}
+          gateway: ${MEMORY_PORTAL_GATEWAY:-10.245.237.1}
+
+  portal-edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${MEMORY_PORTAL_EDGE_SUBNET:-10.245.237.8/29}
+          gateway: ${MEMORY_PORTAL_EDGE_GATEWAY:-10.245.237.9}
 
 volumes:
   memory-postgres-data: {name: knowledge-graphs_memory-postgres-data}
   memory-backups: {name: knowledge-graphs_memory-backups}
 
 secrets:
-  memory_postgres: {file: '${MEMORY_SECRETS_DIR:-./secrets}/postgres_password'}
-  memory_dsn: {file: '${MEMORY_SECRETS_DIR:-./secrets}/dsn'}
-  memory_bootstrap: {file: '${MEMORY_SECRETS_DIR:-./secrets}/bootstrap_password'}
+  memory_postgres: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/postgres_password'}
+  memory_dsn: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/dsn'}
+  memory_bootstrap: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/bootstrap_password'}

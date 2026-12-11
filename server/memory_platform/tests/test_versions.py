@@ -149,7 +149,7 @@ class ComponentVersionTests(unittest.TestCase):
                 self.assertNotRegex(head, r'@daycry/kairos`[^\n]*\b0\.(3\.0|4\.0)\b')
 
     def test_the_changelogs_close_the_release_section_with_both_milestones(self):
-        """CA-38 / P-10: the entries once unpublished sit in a dated 0.4.1 section; the unreleased one is empty above it; 0.5.0 stays reserved."""
+        """CA-38 / P-10: the released milestones stay in the dated 0.4.1 section, below any new unpublished changes; 0.5.0 stays reserved."""
         for name, unreleased in (('CHANGELOG.md', '## [Unreleased]'), ('CHANGELOG.es.md', '## [Sin publicar]')):
             with self.subTest(changelog=name):
                 text = (self.ROOT / name).read_text(encoding='utf-8')
@@ -157,7 +157,8 @@ class ComponentVersionTests(unittest.TestCase):
                 self.assertIn(unreleased, text)
                 self.assertEqual(text.count(release), 1)
                 self.assertLess(text.index(unreleased), text.index(release))
-                self.assertNotIn('###', text[text.index(unreleased):text.index(release)], 'nothing is left under the unreleased heading')
+                pending = text[text.index(unreleased):text.index(release)]
+                self.assertNotRegex(pending, r'(?m)^### .*`reliable-operations`', 'released milestones stay in 0.4.1')
                 section = text[text.index(release):]
                 self.assertEqual(len(re.findall(r'^### .*`reliable-operations`', section, re.M)), 2, 'one heading per milestone')
                 self.assertIn('Iniciativa 7', section)

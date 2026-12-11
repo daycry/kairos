@@ -9,7 +9,7 @@ import json
 import math
 
 from .errors import Conflict, Forbidden, MemoryError, NotFound
-from .privacy import has_sensitive
+from .privacy import REDACTED, _entropy_member, _secret_member, has_sensitive
 from .store import canonical, clean, digest, new_id
 from .store_common import fts_match, fts_rank
 
@@ -82,21 +82,26 @@ def revision(value):
 def fields(value):
     if not isinstance(value, dict) or not value or len(value) > 32:
         invalid('fields requires between 1 and 32 scalar entries')
+    sanitized = dict(value)
     for key, item in value.items():
         text(key, 'field name', 100)
         if not (item is None or isinstance(item, (str, int, float, bool))):
             invalid('Work fields must be strings, finite numbers, booleans or null')
         if isinstance(item, str):
             text(item, 'field value', 8000, empty=True)
+            if _secret_member(key, item) or _entropy_member(key, item):
+                invalid('field value requires privacy review')
         if isinstance(item, (int, float)) and (abs(item) > 1e100 or not math.isfinite(item)):
             invalid('Work numbers must be finite and bounded')
-    if len(canonical(value).encode('utf-8')) > 16_384:
+        if isinstance(item, (int, float)) and _secret_member(key, item):
+            sanitized[key] = REDACTED
+    if len(canonical(sanitized).encode('utf-8')) > 16_384:
         invalid('Work entry exceeds 16 KiB')
     if 'task' in value:
         text(value['task'], 'task', 300)
     if value.get('status') is not None and value['status'] not in {'todo', 'doing', 'done', 'dropped'}:
         invalid('Unknown work status')
-    return json.loads(canonical(value))
+    return json.loads(canonical(sanitized))
 
 
 def apply_fields(state, change):
@@ -161,6 +166,8 @@ class AgentStore:
         c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('agent:'+project+':'+actor['id'],))
 
     def work_write(self, actor, project, name, values, request_id, expected_version=None):
+        self.store.require_permission(actor, project, 'write')
+        self.store.require_permission(actor, project, 'read')
         name, values = text(name, 'list'), fields(values)
         request_id = text(request_id, 'request_id', 200)
         expected_version = revision(expected_version)
@@ -219,8 +226,9 @@ class AgentStore:
           AND (%s::timestamptz IS NULL OR occurred_at<=%s::timestamptz)
           ORDER BY occurred_at DESC,id LIMIT %s""", (project, filters['query'], *3*(filters['query'],), filters['types'], filters['types'], filters['types'], filters['concepts'], filters['concepts'], filters['files'], filters['files'], filters['date_start'], filters['date_start'], filters['date_end'], filters['date_end'], filters['limit']+1)).fetchall()
 
-    def _corpus(self, c, actor, project, name):
-        text(name, 'name')
+    def _corpus(self, c, actor, project, name, *, validated_name=False):
+        if not validated_name:
+            text(name, 'name')
         self.store._require(c, actor, project, 'read')
         row = c.execute('SELECT * FROM memory.agent_corpora WHERE project_id=%s AND actor_id=%s AND name=%s FOR UPDATE', (project, actor['id'], name)).fetchone()
         if not row:
@@ -255,6 +263,8 @@ class AgentStore:
             return self._receipt(c, row)
 
     def build_corpus(self, actor, project, name, description='', **filters):
+        self.store.require_permission(actor, project, 'write')
+        self.store.require_permission(actor, project, 'read')
         text(name, 'name')
         text(description, 'description', 2000, True)
         filters = corpus_filters(**filters)
@@ -326,11 +336,14 @@ class AgentStore:
             return self._receipt(c, row)
 
     def query_corpus(self, actor, project, name, question, limit=10):
+        self.store.require_permission(actor, project, 'write')
+        self.store.require_permission(actor, project, 'read')
         text(question, 'question', 4000)
         integer(limit, 'limit', 1, 50)
+        text(name, 'name')
         with self.store.transaction() as c:
             self.store._require(c, actor, project, 'write')
-            row = self._corpus(c, actor, project, name)
+            row = self._corpus(c, actor, project, name, validated_name=True)
             if row['primed_version'] != row['version'] or row['primed_hash'] != row['canonical_hash']:
                 raise Conflict('Prime this corpus before querying; reprime after a rebuild')
             self._verify_entries(c, row)

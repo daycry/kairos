@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import ipaddress
 import json
 import math
 import os
@@ -152,6 +153,86 @@ def worker_write_retry_seconds(environ=None, lease_seconds=240):
 
 
 DEFAULT_POOL_MIN, DEFAULT_POOL_MAX, DEFAULT_POOL_TIMEOUT = 1, 10, 5.0
+DEFAULT_LOGIN_CONCURRENCY, LOGIN_CONCURRENCY_LIMIT = 2, 32  # scrypt derivations of the API at once (~128 MB each); 2 fits a 1 GB `memory-api`, see improvement-plan.md, «Valores medidos»
+
+
+def check_login_concurrency(slots):
+    if isinstance(slots, bool) or not isinstance(slots, int) or not 1 <= slots <= LOGIN_CONCURRENCY_LIMIT:
+        raise ValueError(f'MEMORY_LOGIN_CONCURRENCY must be a whole number between 1 and {LOGIN_CONCURRENCY_LIMIT}')
+    return slots
+
+
+def login_concurrency(environ=None) -> int:
+    """The slots of the gate of password derivations (MEMORY_LOGIN_CONCURRENCY): a whole number, 1 to 32, default 2."""
+    environ = os.environ if environ is None else environ
+    raw = environ.get('MEMORY_LOGIN_CONCURRENCY', str(DEFAULT_LOGIN_CONCURRENCY))
+    if not raw.isascii() or not raw.isdigit():
+        raise ValueError(f'MEMORY_LOGIN_CONCURRENCY must be a whole number between 1 and {LOGIN_CONCURRENCY_LIMIT}')
+    return check_login_concurrency(int(raw))
+
+
+# The block of the login by the IP of the client (CA-13, P-05; `limits.py`): MEMORY_LOGIN_MAX_FAILURES failures of one IP within MEMORY_LOGIN_WINDOW seconds answer 429 `rate_limited`.
+DEFAULT_LOGIN_MAX_FAILURES, LOGIN_MAX_FAILURES_LIMIT = 10, 1000
+DEFAULT_LOGIN_WINDOW, LOGIN_WINDOW_RANGE = 900, (60, 86400)
+LOGIN_FAILURES_ERROR = (f'MEMORY_LOGIN_MAX_FAILURES must be a whole number between 1 and {LOGIN_MAX_FAILURES_LIMIT}, and MEMORY_LOGIN_WINDOW a whole number of seconds '
+                        f'between {LOGIN_WINDOW_RANGE[0]} and {LOGIN_WINDOW_RANGE[1]}')
+
+
+def check_login_failures(max_failures, window):
+    for value, low, high in ((max_failures, 1, LOGIN_MAX_FAILURES_LIMIT), (window, *LOGIN_WINDOW_RANGE)):
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ValueError(LOGIN_FAILURES_ERROR)
+    return max_failures, window
+
+
+TRUSTED_PROXIES_ERROR = ('MEMORY_TRUSTED_PROXIES must be a comma-separated list of unscoped IP addresses or CIDR networks without host bits '
+                         'and with prefixes of at least /24 (IPv4) or /64 (IPv6)')
+
+
+def trusted_proxies(raw):
+    """The networks of MEMORY_TRUSTED_PROXIES (CA-14): the peers whose `X-Forwarded-For` the API believes. `raw` is the text of the variable or an iterable of entries; empty = none
+    (the header is ignored, the peer is the client). Invalid, scoped or overly broad entries raise a ValueError naming the variable."""
+    items = raw.split(',') if isinstance(raw, str) else list(raw)
+    if isinstance(raw, str) and not raw.strip():
+        return ()
+    networks = []
+    for item in items:
+        try:
+            network = ipaddress.ip_network(item.strip() if isinstance(item, str) else item, strict=True)
+        except (TypeError, ValueError):
+            raise ValueError(TRUSTED_PROXIES_ERROR) from None
+        minimum = 24 if network.version == 4 else 64
+        if network.prefixlen < minimum or '%' in str(network):
+            raise ValueError(TRUSTED_PROXIES_ERROR)
+        networks.append(network)
+    return tuple(networks)
+
+
+LOGIN_USERNAME_MAX_LENGTH = 128
+DEFAULT_LOGIN_IPV6_PREFIX = 64
+LOGIN_IPV6_PREFIX_ERROR = 'MEMORY_LOGIN_IPV6_PREFIX must be a whole number between 32 and 128'
+
+
+def check_login_ipv6_prefix(prefix):
+    if type(prefix) is not int or not 32 <= prefix <= 128:
+        raise ValueError(LOGIN_IPV6_PREFIX_ERROR)
+    return prefix
+
+
+def login_ipv6_prefix_setting(environ):
+    raw = environ.get('MEMORY_LOGIN_IPV6_PREFIX', str(DEFAULT_LOGIN_IPV6_PREFIX))
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 3:
+        raise ValueError(LOGIN_IPV6_PREFIX_ERROR)
+    return check_login_ipv6_prefix(int(raw))
+
+
+def login_failure_settings(environ=None):
+    """(MEMORY_LOGIN_MAX_FAILURES, MEMORY_LOGIN_WINDOW): whole numbers, 1 to 1000 failures (default 10) in 60 to 86400 seconds (default 900, 15 minutes)."""
+    environ = os.environ if environ is None else environ
+    raw = (environ.get('MEMORY_LOGIN_MAX_FAILURES', str(DEFAULT_LOGIN_MAX_FAILURES)), environ.get('MEMORY_LOGIN_WINDOW', str(DEFAULT_LOGIN_WINDOW)))
+    if not all(value.isascii() and value.isdigit() for value in raw):
+        raise ValueError(LOGIN_FAILURES_ERROR)
+    return check_login_failures(int(raw[0]), int(raw[1]))
 POOL_MAX_LIMIT = 100
 
 
@@ -552,6 +633,12 @@ class Settings:
     tcp_user_timeout_ms: int = DEFAULT_TCP['user_timeout_ms']  # MEMORY_TCP_USER_TIMEOUT_MS: how long sent data may stay unacknowledged before the connection is dropped
     metrics_mode: str = 'internal'
     mount_mcp: bool = True  # MEMORY_MOUNT_MCP: the internal MCP at `/mcp`, deprecated since 0.4.0 and removed in 0.5.0 (P-07)
+    login_concurrency: int = DEFAULT_LOGIN_CONCURRENCY  # MEMORY_LOGIN_CONCURRENCY: password derivations of the API at once (passwords.LoginGate)
+    login_max_failures: int = DEFAULT_LOGIN_MAX_FAILURES  # MEMORY_LOGIN_MAX_FAILURES: failures of one client IP that block its logins (limits.py)
+    login_window: int = DEFAULT_LOGIN_WINDOW  # MEMORY_LOGIN_WINDOW: seconds those failures count
+    trusted_proxies: tuple[str, ...] = ()  # MEMORY_TRUSTED_PROXIES: networks whose X-Forwarded-For the API believes (app.client_address); empty = the peer is the client
+
+    login_ipv6_prefix: int = DEFAULT_LOGIN_IPV6_PREFIX  # MEMORY_LOGIN_IPV6_PREFIX: IPv6 bits shared by a login bucket
 
     def __post_init__(self):
         if self.metrics_mode not in METRICS_MODES:
@@ -562,6 +649,10 @@ class Settings:
         check_timeouts(self.connect_timeout, self.statement_timeout_ms)
         check_timeout_pair(self.connect_timeout, self.pool_timeout)
         check_tcp(self.keepalives_idle, self.keepalives_interval, self.keepalives_count, self.tcp_user_timeout_ms)
+        check_login_concurrency(self.login_concurrency)
+        check_login_failures(self.login_max_failures, self.login_window)
+        check_login_ipv6_prefix(self.login_ipv6_prefix)
+        trusted_proxies(self.trusted_proxies)
 
     @classmethod
     def from_env(cls):
@@ -590,6 +681,8 @@ class Settings:
         fusion_k, fusion_bonus, fusion_weights = fusion_from_env()
         abstain_default, abstain_thresholds = abstain_from_env()
         metrics_mode = metrics_mode_from_env()
+        login_max_failures, login_window = login_failure_settings()
+        proxies = tuple(str(network) for network in trusted_proxies(os.environ.get('MEMORY_TRUSTED_PROXIES', '')))
         extract_enabled = switch_from_env('MEMORY_EXTRACT_ENABLED', ('1',), ('0',), '0')
         corpus_answer_enabled = switch_from_env('MEMORY_CORPUS_ANSWER', ('on',), ('off',), 'off')
         mount_mcp = switch_from_env('MEMORY_MOUNT_MCP', ('1',), ('0',), '1')
@@ -619,5 +712,7 @@ class Settings:
             abstain_default=abstain_default, abstain_thresholds=abstain_thresholds,
             pool_min=pool_min, pool_max=pool_max, pool_timeout=pool_timeout, connect_timeout=connect_timeout, statement_timeout_ms=statement_timeout,
             keepalives_idle=keepalives_idle, keepalives_interval=keepalives_interval, keepalives_count=keepalives_count, tcp_user_timeout_ms=tcp_user_timeout_ms,
-            metrics_mode=metrics_mode, mount_mcp=mount_mcp,
+            metrics_mode=metrics_mode, mount_mcp=mount_mcp, login_concurrency=login_concurrency(),
+            login_max_failures=login_max_failures, login_window=login_window, trusted_proxies=proxies,
+            login_ipv6_prefix=login_ipv6_prefix_setting(os.environ),
         )

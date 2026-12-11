@@ -1,0 +1,46 @@
+#=========================================================================#
+# Kairos: HestiaCP nginx template for HTTPS (port %proxy_ssl_port%).      #
+# Copy next to kairos.tpl with the .stpl extension and enable SSL with    #
+# Let's Encrypt for the domain. See docs/server-install-hestia.md.        #
+# Kairos must keep 127.0.0.1:5173 bound to loopback.                      #
+#=========================================================================#
+
+server {
+	listen      %ip%:%proxy_ssl_port% ssl;
+	server_name %domain_idn% %alias_idn%;
+	error_log   /var/log/%web_system%/domains/%domain%.error.log error;
+
+	ssl_certificate     %ssl_pem%;
+	ssl_certificate_key %ssl_key%;
+
+	# Hestia's HSTS toggle for the domain.
+	include %home%/%user%/conf/web/%domain%/nginx.hsts.conf*;
+
+	location ~ /\.(?!well-known\/) {
+		deny all;
+		return 404;
+	}
+
+	# /metrics is internal (MEMORY_METRICS=internal): never serve it publicly.
+	location ~ ^/(memory-api/)?metrics(/|$) {
+		return 404;
+	}
+
+	location / {
+		proxy_pass http://127.0.0.1:5173;
+		proxy_http_version 1.1;
+		proxy_set_header Connection "";
+		proxy_set_header Host $host;
+		# Overwrite, do not append: Kairos trusts this hop and must see only
+		# the address nginx itself observed.
+		proxy_set_header X-Forwarded-For $remote_addr;
+		proxy_set_header X-Forwarded-Proto https;
+		# MCP (/mcp/) and activity streams answer incrementally.
+		proxy_buffering off;
+		proxy_request_buffering off;
+		proxy_read_timeout 90s;
+		client_max_body_size 1m;
+	}
+
+	include %home%/%user%/conf/web/%domain%/nginx.ssl.conf_*;
+}

@@ -8,6 +8,7 @@ from unittest.mock import patch
 import uuid
 
 from memory_platform.store import Store
+from memory_platform.tests.schema_history import SCHEMA_V12
 
 PACKAGE = Path(__file__).parents[1]
 DESTRUCTIVE = re.compile(r'\b(DROP|TRUNCATE|DELETE|RENAME)\b', re.IGNORECASE)
@@ -265,7 +266,12 @@ class VersionRegistrationTests(unittest.TestCase):
             held = section_table_locks(self.psycopg, self.dsn, tag)
             self.assertEqual({table: modes & STRONG for table, modes in held.items() if modes & STRONG}, {}, tag)
             unguarded = section_table_locks(self.psycopg, self.dsn, tag, guarded=False)
-            self.assertTrue(any(modes & STRONG for modes in unguarded.values()), (tag, 'the measure must see the lock of the section without its guard', unguarded))
+            if tag == 'loginattemptdigests':
+                # The data-only migration takes the ordinary UPDATE lock when it runs.
+                self.assertNotIn('login_attempts', held)
+                self.assertIn('RowExclusiveLock', unguarded.get('login_attempts', set()), unguarded)
+            else:
+                self.assertTrue(any(modes & STRONG for modes in unguarded.values()), (tag, 'the measure must see the lock of the section without its guard', unguarded))
         for tag, table in (('pgvector', 'embeddings'), ('fts', 'documents'), ('fts', 'memory_items'), ('chunks', 'jobs')):
             self.assertIn('AccessExclusiveLock', section_table_locks(self.psycopg, self.dsn, tag, guarded=False).get(table, set()), (tag, table))
         for tag in ('jobqueue', 'failedjobs', 'queueindexes'):  # a CREATE INDEX of a table that exists blocks its writers (SHARE), `IF NOT EXISTS` or not
@@ -365,6 +371,189 @@ class VectorIndexGuardTests(unittest.TestCase):
             after = {row[0]: row[1:] for row in self.hnsw_identity()}
             self.assertEqual(set(after), {row[0] for row in first})
             self.assertEqual({k: v for k, v in after.items() if k != lost}, {row[0]: row[1:] for row in first if row[0] != lost}, 'the others were not rebuilt')
+
+
+class AccessSchemaTests(unittest.TestCase):
+    """Schema version 13 (CA-10, DC-6): the columns and indexes of the three milestones of the access-control initiative, added at once to a database that comes from release 0.4.1."""
+    API_KEYS = {'last_used_at': ('timestamp with time zone', 'YES', None), 'replaced_by': ('text', 'YES', None), 'limits': ('jsonb', 'YES', None),
+                'write_quota_day': ('date', 'YES', None), 'write_quota_used': ('integer', 'NO', '0')}
+    WEB_SESSIONS = {'created_at': ('timestamp with time zone', 'YES', 'clock_timestamp()'), 'client_ip': ('text', 'YES', None)}
+    INDEXES = {('login_attempts', 'login_attempt_ip_time'): '(client_ip, happened_at)', ('web_sessions', 'web_session_actor'): '(actor_id) WHERE (revoked_at IS NULL)'}
+
+    def setUp(self):
+        dsn = os.getenv('MEMORY_TEST_DSN')
+        if not dsn:
+            raise unittest.SkipTest('MEMORY_TEST_DSN must point to an isolated PostgreSQL test database')
+        import psycopg
+        from psycopg.conninfo import make_conninfo
+        self.psycopg, self.base_dsn = psycopg, dsn
+        self.name = 'acc_' + uuid.uuid4().hex[:12]
+        with psycopg.connect(dsn, autocommit=True) as admin:
+            admin.execute(f'CREATE DATABASE {self.name}')
+        self.dsn = make_conninfo(dsn, dbname=self.name)
+        self.addCleanup(self.drop_database)
+
+    def drop_database(self):
+        with self.psycopg.connect(self.base_dsn, autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS {self.name} WITH (FORCE)')
+
+    def columns(self, c, table):
+        return {name: (kind, nullable, default) for name, kind, nullable, default in c.execute(
+            "SELECT column_name,data_type,is_nullable,column_default FROM information_schema.columns WHERE table_schema='memory' AND table_name=%s", (table,)).fetchall()}
+
+    def tables(self, c):
+        return {row[0] for row in c.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='memory'").fetchall()}
+
+    def seed_release_041(self):
+        """A database as release 0.4.1 left it (SCHEMA_V12, frozen) with a user, a project, a grant, a key without expiry and a session."""
+        from memory_platform.agent_store import migrate_agent_schema
+        from memory_platform.auth import hash_password, token_hash
+        from memory_platform.corpus_answers import migrate_corpus_answers
+        from memory_platform.extended_store import migrate_extended_schema
+        from memory_platform.store_vectors import migrate_vector_indexes
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute(SCHEMA_V12)
+            migrate_vector_indexes(c)
+            migrate_agent_schema(c)
+            migrate_extended_schema(c)
+            migrate_corpus_answers(c)
+            for table, names in (('api_keys', self.API_KEYS), ('web_sessions', self.WEB_SESSIONS)):
+                self.assertEqual(set(names) & set(self.columns(c, table)), set(), 'the fixture must be the previous release')
+            c.execute("INSERT INTO memory.projects(id,title) VALUES('p1','Project 1')")
+            c.execute("INSERT INTO memory.actors(id,username,password_hash) VALUES('u1','ana',%s)", (hash_password('synthetic-password-123'),))
+            c.execute("INSERT INTO memory.project_grants VALUES('u1','p1','read')")
+            c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes) VALUES('k1','u1','old',%s,'mp_old',%s::jsonb,%s::jsonb)", (token_hash('mp_old-key'), '["p1"]', '["read"]'))
+            c.execute("INSERT INTO memory.web_sessions(id,actor_id,token_hash,csrf_hash,expires_at) VALUES('s1','u1',%s,%s,clock_timestamp()+interval '1 hour')", (token_hash('old-session'), token_hash('csrf')))
+
+    def test_login_digest_migration_preserves_rows_and_password_change_buckets(self):
+        import hashlib
+        from memory_platform.limits import password_change_key
+
+        self.seed_release_041()
+        username = 'mp_' + 'F' * 43
+        # The old name can already resemble a digest. It must still be hashed once.
+        digest_like_name = 'h1:' + 'f' * 64
+        reserved = password_change_key('u1')
+        with self.psycopg.connect(self.dsn) as c:
+            for name in (username, digest_like_name, 'x' * 128, reserved):
+                c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (name, '192.0.2.9'))
+            before = c.execute(
+                'SELECT id, username, client_ip, happened_at FROM memory.login_attempts ORDER BY id',
+            ).fetchall()
+        store = Store(self.dsn)
+        for _ in range(2):
+            store.migrate()
+            with self.psycopg.connect(self.dsn) as c:
+                after = c.execute(
+                    'SELECT id, username, client_ip, happened_at FROM memory.login_attempts ORDER BY id',
+                ).fetchall()
+            self.assertEqual(after, [
+                (row_id, name if name == reserved else 'h1:' + hashlib.sha256(name.encode()).hexdigest(), ip, time)
+                for row_id, name, ip, time in before
+            ])
+
+    def test_upgrade_from_release_041_keeps_users_sessions_and_keys_valid(self):
+        from memory_platform.auth import Auth
+        self.seed_release_041()
+        store = Store(self.dsn)
+        with self.psycopg.connect(self.dsn) as c:
+            before = catalog_snapshot(c)
+            tables_before = self.tables(c)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            after = catalog_snapshot(c)
+            self.assertEqual(additive_violations(before, after), [])
+            self.assertEqual(self.tables(c), tables_before, 'version 13 creates no table')
+            assert_contiguous_versions(self, c, 13)
+            self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=13').fetchone()[0], 1)
+            key = c.execute("SELECT expires_at,last_used_at,replaced_by,limits,write_quota_day,write_quota_used FROM memory.api_keys WHERE id='k1'").fetchone()
+            self.assertEqual(key, (None, None, None, None, None, 0), 'an old key keeps "no expiry" and has no use, successor, limits or quota')
+            session = c.execute("SELECT client_ip,created_at IS NOT NULL FROM memory.web_sessions WHERE id='s1'").fetchone()
+            self.assertEqual(session, (None, True))
+        auth = Auth(store)
+        self.assertEqual(auth.authenticate_bearer('mp_old-key')['id'], 'u1')
+        self.assertEqual(auth.authenticate_session('old-session')['id'], 'u1')
+        self.assertEqual(auth.login('ana', 'synthetic-password-123', '192.0.2.9')['actor']['id'], 'u1')
+
+    INDEX_DEFINITIONS = {('login_attempts', 'login_attempt_ip_time'): 'CREATE INDEX login_attempt_ip_time ON memory.login_attempts USING btree (client_ip, happened_at)',
+                         ('web_sessions', 'web_session_actor'): 'CREATE INDEX web_session_actor ON memory.web_sessions USING btree (actor_id) WHERE (revoked_at IS NULL)'}
+
+    @staticmethod
+    def full_catalog(c):
+        """EVERY table of `memory`: the tables, each column with type, nullability and default, each index with its definition, each constraint with its definition, and what `catalog_snapshot` reads."""
+        catalog = catalog_snapshot(c)
+        catalog['tables'] = {t for (t,) in c.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='memory'").fetchall()}
+        catalog['columns'] = {(t, n): (d, nullable, default) for t, n, d, nullable, default in c.execute(
+            "SELECT table_name,column_name,data_type,is_nullable,column_default FROM information_schema.columns WHERE table_schema='memory'").fetchall()}
+        catalog['constraints'] = {(t, n): (k, d) for t, n, k, d in c.execute(
+            "SELECT conrelid::regclass::text,conname,contype::text,pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='memory'::regnamespace").fetchall()}
+        return catalog
+
+    def test_the_upgrade_adds_exactly_what_dc6_lists_to_every_table_of_the_schema(self):
+        """EQUALITY, not "contains" (fix1 of the review of phase 2, gap 5): the catalog after version 13 is the one before plus the seven columns, the two indexes and the version of DC-6.
+        No other table, column, index, constraint, function, trigger or extension appears, changes or disappears, in ANY table of `memory`."""
+        import copy
+        self.seed_release_041()
+        with self.psycopg.connect(self.dsn) as c:
+            before = self.full_catalog(c)
+        Store(self.dsn).migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            after = self.full_catalog(c)
+        expected = copy.deepcopy(before)
+        for table, wanted in (('api_keys', self.API_KEYS), ('web_sessions', self.WEB_SESSIONS)):
+            for name, spec in wanted.items():
+                self.assertNotIn((table, name), before['columns'], 'the fixture must be the previous release')
+                expected['columns'][(table, name)] = spec
+        for key, definition in self.INDEX_DEFINITIONS.items():
+            self.assertNotIn(key, before['indexes'])
+            expected['indexes'][key] = definition
+        expected['versions'] = before['versions'] | {13, 14}  # version 14 only updates data
+        for kind in expected:
+            self.assertEqual(after[kind], expected[kind], kind)  # one assertion per kind so the failure names what is extra or missing
+        self.assertEqual(len(after['columns']) - len(before['columns']), 7)
+        self.assertEqual(len(after['indexes']) - len(before['indexes']), 2)
+        self.assertEqual(after['constraints'], before['constraints'], 'no constraint is added or changed')
+        self.assertEqual(after['tables'], before['tables'], 'no table is added')
+
+    def test_the_catalog_has_exactly_the_columns_and_indexes_of_dc6(self):
+        """By catalog, not by SQL text: type, nullability and default of each column, definition of each index."""
+        Store(self.dsn).migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            for table, wanted in (('api_keys', self.API_KEYS), ('web_sessions', self.WEB_SESSIONS)):
+                have = self.columns(c, table)
+                for name, spec in wanted.items():
+                    self.assertEqual(have.get(name), spec, (table, name))
+            indexes = {(t, n): d for t, n, d in c.execute("SELECT tablename,indexname,indexdef FROM pg_indexes WHERE schemaname='memory' AND indexname IN ('login_attempt_ip_time','web_session_actor')").fetchall()}
+            self.assertEqual(set(indexes), set(self.INDEXES))
+            for key, tail in self.INDEXES.items():
+                self.assertTrue(indexes[key].endswith(tail), (key, indexes[key]))
+
+    def test_migrating_again_changes_nothing_and_the_section_takes_no_strong_lock(self):
+        store = Store(self.dsn)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            first = catalog_snapshot(c)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(catalog_snapshot(c), first)
+        self.assertIn('accessschema', section_tags())
+        held = section_table_locks(self.psycopg, self.dsn, 'accessschema')
+        self.assertEqual({t: m & STRONG for t, m in held.items() if m & STRONG}, {})
+        unguarded = section_table_locks(self.psycopg, self.dsn, 'accessschema', guarded=False)
+        self.assertIn('AccessExclusiveLock', unguarded.get('api_keys', set()), 'the measure must see the lock of the section without its guard')
+
+    def test_a_missing_piece_is_rebuilt_without_touching_the_others(self):
+        """The guard asks for every piece: a database with version 13 registered but one index and one column gone gets them back."""
+        store = Store(self.dsn)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute('DROP INDEX memory.web_session_actor')
+            c.execute('ALTER TABLE memory.api_keys DROP COLUMN limits')
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertIsNotNone(c.execute("SELECT to_regclass('memory.web_session_actor')").fetchone()[0])
+            self.assertIn('limits', self.columns(c, 'api_keys'))
+            self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=13').fetchone()[0], 1)
 
 
 class FailedJobsIndexTests(unittest.TestCase):

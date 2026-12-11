@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import ipaddress
 import time
 import uuid
 from fastapi import FastAPI, Request, Depends, Query
@@ -12,8 +13,9 @@ from psycopg import errors as pg_errors
 from . import models as m
 from . import observability
 from . import schemas
-from .auth import Auth
-from .config import Settings
+from .auth import Auth, login_name_digest
+from . import limits, passwords
+from .config import Settings, trusted_proxies
 from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure
 from .store import Store
 from .store_pool import attach_pool, close_pool, ready_probe
@@ -21,6 +23,102 @@ from .store_pool import attach_pool, close_pool, ready_probe
 COOKIE = 'memory_session'
 # Headers a reverse proxy adds: a request that carries any of them did not come from inside the internal network.
 PROXY_HEADERS = ('x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-real-ip', 'forwarded')
+# The 401 and 403 of the session routes, published in the OpenAPI (fix1 of the review of phase 3, gap 9): the body is the error envelope of every refusal.
+ACCESS_ERRORS = {401: {'model': m.Error, 'description': 'No credential, or one that is revoked, expired or of a disabled user'},
+                 403: {'model': m.Error, 'description': 'A key, a session that may not do it, or a state change without an allowed origin and the CSRF token'}}
+# The rotation of a key (T-20; fix1 of the review of phase 4, gaps 1 and 3): its owner or the global administrator may rotate it, with a credential that may issue it (a key with `admin`
+# and the scopes of the key, too), so its 403 is not the one of the session routes; to anyone else a key of another user is the 404 of an unknown key.
+ROTATION_ERRORS = {401: ACCESS_ERRORS[401], 403: {'model': m.Error, 'description': 'The owner of the key or the global administrator with a credential that may not issue it (admin and each of its permissions on each of its projects), or a session without an allowed origin and the CSRF token'},
+                   404: {'model': m.Error, 'description': 'No such key, or a key of another user and the caller is not the global administrator (a session or the bootstrap actor; never a key)'}, 409: {'model': m.Error, 'description': 'The key is revoked, expired or already rotated: no key is issued'}}
+
+# `GET /v1/users/{id}/sessions` also answers 404 for an unknown user (fix1 of the review of phase 3, gap 10), published since T-26 (review of phase 3, attempt 2, outside the lens).
+USER_SESSIONS_ERRORS = {**ACCESS_ERRORS, 404: {'model': m.Error, 'description': 'No such user'}}
+USER_UPDATE_ERRORS = {
+    **USER_SESSIONS_ERRORS,
+    409: {'model': m.Error, 'description': 'conflict: An administrator cannot disable itself or the last active administrator'},
+    422: {'model': m.Error, 'description': 'invalid_user_update: Nothing to change. invalid_request: Invalid request body'},
+}
+USER_GRANTS_ERRORS = {
+    **USER_SESSIONS_ERRORS,
+    422: {'model': m.Error, 'description': 'invalid_grants: Unknown or duplicate project. invalid_request: Invalid request body'},
+}
+KEY_EXPIRY_ERROR = {
+    'model': m.Error,
+    'description': 'invalid_key_expiry: The expiry is outside the allowed range or exceeds the issuing key\'s expiry. invalid_request: Invalid request body',
+}
+
+RATE_LIMIT_ERROR = {
+    'model': m.Error,
+    'description': 'rate_limited: client rate limit exceeded',
+    'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}},
+}
+PASSWORD_LIMIT_ERROR = {
+    **RATE_LIMIT_ERROR,
+    'description': 'rate_limited: too many failed attempts for the client or user. too_many_attempts: too many successful password changes',
+}
+
+LOGIN_BUSY_ERROR = {
+    **RATE_LIMIT_ERROR,
+    'description': 'login_busy: the password derivation gate is full, this client already has a reservation, or the wait for the account or a derivation slot expired',
+}
+
+CREATE_USER_FORBIDDEN = {**ACCESS_ERRORS[403], 'description': 'The caller lacks permission, uses an API key with an expiry, or fails the session origin or CSRF check'}
+PASSWORD_CHANGE_ERRORS = {
+    **ACCESS_ERRORS,
+    403: {**ACCESS_ERRORS[403], 'description': 'The caller lacks a session with an allowed origin and CSRF token, or the current password is incorrect (invalid_current_password)'},
+    409: {'model': m.Error, 'description': 'conflict: The password changed while this request was running'},
+    422: {'model': m.Error, 'description': 'invalid_password: Invalid new password. invalid_request: Invalid request body'},
+    429: PASSWORD_LIMIT_ERROR,
+    503: LOGIN_BUSY_ERROR,
+}
+
+# How `memory-api` is served (`python -m memory_platform.app`; the end-to-end tests run the same). One process (the Prometheus registry lives in it), our own JSON access line
+# instead of uvicorn's, and uvicorn's own proxy headers OFF: it would otherwise rewrite the address of the client from `X-Forwarded-For` for peers in FORWARDED_ALLOW_IPS
+# (127.0.0.1 by default), and MEMORY_TRUSTED_PROXIES must be the only authority on who the client is (CA-14).
+SERVER_OPTIONS = {'host': '0.0.0.0', 'port': 8790, 'log_config': None, 'access_log': False, 'proxy_headers': False}
+
+
+MAX_FORWARDED_HOPS = 16
+
+
+def _address(text):
+    """Parse an unscoped IP address, normalizing mapped IPv4. Invalid addresses and IPv6 zone identifiers raise ValueError."""
+    text = text.strip()
+    if '%' in text:
+        raise ValueError('IP addresses must not contain a zone identifier')
+    address = ipaddress.ip_address(text)
+    return address.ipv4_mapped or address if address.version == 6 else address
+
+
+def client_address(peer, forwarded, trusted):
+    """Read up to MAX_FORWARDED_HOPS from the right of X-Forwarded-For, starting only at a trusted peer.
+    Return the first untrusted IP, or the leftmost if the whole list is trusted. Fall back to the peer on malformed or inconclusive input.
+    """
+    if not trusted:
+        return peer
+    try:
+        hop = _address(peer)
+    except ValueError:
+        return peer
+    if not any(hop in network for network in trusted):
+        return peer
+
+    remaining = MAX_FORWARDED_HOPS
+    for value in reversed(forwarded):
+        if not remaining:
+            return peer
+        entries = value.rsplit(',', remaining)
+        for entry in reversed(entries[-remaining:]):
+            try:
+                hop = _address(entry)
+            except ValueError:
+                return peer
+            if not any(hop in network for network in trusted):
+                return str(hop)
+        if len(entries) > remaining:
+            return peer
+        remaining -= len(entries)
+    return str(hop) if forwarded else peer
 
 
 class BodyLimit:
@@ -65,6 +163,13 @@ def public_actor(actor):
     return {k: actor[k] for k in ('id', 'username', 'scopes', 'project_ids') if k in actor}
 
 
+def _password_slot(actor, ip):
+    accounts = [('actor', actor['id'])]
+    if (username := actor.get('username')) is not None:
+        accounts.append(('username', login_name_digest(username)))  # aliases the login reservation
+    return passwords.GATE.hold(limits.ip_bucket(ip), *accounts)
+
+
 MOUNT_ROUTES = {'/mcp': 'mcp'}  # closed labels of the mounted sub-applications, for the access log
 
 
@@ -86,6 +191,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         store.extraction_enabled = getattr(settings, 'extract_enabled', False)
         attach_pool(store, settings, 'api')
     auth = auth or Auth(store, settings.allowed_origins, settings.session_ttl)
+    passwords.configure_gate(settings.login_concurrency)  # the semaphore of every password derivation of this process
+    limits.configure_login(settings.login_max_failures, settings.login_window, settings.login_ipv6_prefix)  # the block of the login by the IP of the client (CA-13)
     if retrieval is None:
         from .retrieval import Retrieval
         retrieval = Retrieval(store, settings)
@@ -103,6 +210,11 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         app.router.lifespan_context = lifespan
     app.state.store, app.state.auth, app.state.retrieval = store, auth, retrieval
     app.state.settings = settings
+    proxies = trusted_proxies(getattr(settings, 'trusted_proxies', ()) or ())
+
+    def client_ip(request):
+        """The IP of the client of this request (`client_address`): the one of the login block, of the slot of the gate and of the sessions."""
+        return client_address(request.client.host if request.client else '', request.headers.getlist('x-forwarded-for'), proxies)
     app.add_middleware(BodyLimit, maximum=settings.max_body_bytes)
 
     @app.middleware('http')
@@ -130,13 +242,19 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         finally:
             observability.REQUEST_ID.reset(token)
 
-    def error(request, code, message, status):
+    def error(request, code, message, status, retry_after=None):
         request_id = getattr(request.state, 'request_id', str(uuid.uuid4()))
-        return JSONResponse({'error': {'code': code, 'message': message}, 'request_id': request_id}, status_code=status, headers={'X-Request-ID': request_id})
+        headers = {'X-Request-ID': request_id}
+        body = {'code': code, 'message': message}
+        if retry_after:
+            # DC-2: the plazo in whole seconds, in the header and in the body (a 429 of `limits.too_many` also carries it in its fixed message)
+            body['retry_after'] = int(retry_after)
+            headers['Retry-After'] = str(body['retry_after'])
+        return JSONResponse({'error': body, 'request_id': request_id}, status_code=status, headers=headers)
 
     @app.exception_handler(MemoryError)
     async def domain_error(request, exc):
-        return error(request, exc.code, exc.message, exc.status_code)
+        return error(request, exc.code, exc.message, exc.status_code, getattr(exc, 'retry_after', None))
 
     async def store_failure(request, exc):
         # A plazo of the database, not an outage: the pool had no connection within MEMORY_POOL_TIMEOUT (`store_busy`) or PostgreSQL cancelled the statement at its
@@ -199,22 +317,26 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     elif settings.metrics_mode == 'admin':
         @app.get('/metrics', include_in_schema=False)
         def metrics_admin(actor=Depends(identity)):
-            if actor.get('is_admin') is not True:
-                raise Forbidden()
+            with store.transaction() as c:
+                store._global_admin(c, actor)  # the resolver decides, not the `is_admin` that travels in the actor dictionary
             return metrics_response()
 
-    @app.post('/v1/auth/login', operation_id='memory_login')
+    @app.post('/v1/auth/login', operation_id='memory_login', responses={429: RATE_LIMIT_ERROR, 503: LOGIN_BUSY_ERROR})
     def login(payload: m.Login, request: Request):
         if request.headers.get('origin') not in settings.allowed_origins:
             raise Forbidden('Invalid login origin')
-        result = auth.login(payload.username, payload.password, request.client.host if request.client else '')
+        result = auth.login(payload.username, payload.password, client_ip(request))
         response = JSONResponse({'actor': public_actor(result['actor']), 'csrf_token': result['csrf_token']})
         response.set_cookie(COOKIE, result['session_token'], max_age=settings.session_ttl, httponly=True, secure=settings.cookie_secure, samesite='strict', path='/')
         return response
 
     @app.get('/v1/auth/me', operation_id='memory_identity')
     def me(actor=Depends(identity)):
-        return {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else ''}
+        # A key also says which one it is and when it expires (DC-7: `kairos doctor` keeps it, without the key): `key: {id, name, prefix, expires_at}`; a session has no `key`.
+        found = {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else ''}
+        if actor.get('credential_type') == 'bearer' and actor.get('key'):
+            found['key'] = actor['key']
+        return found
 
     @app.post('/v1/auth/logout', operation_id='memory_logout')
     def logout(request: Request, actor=Depends(identity)):
@@ -222,6 +344,24 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         response = JSONResponse({'status': 'logged_out'})
         response.delete_cookie(COOKIE, path='/')
         return response
+
+    @app.post('/v1/auth/password', operation_id='memory_change_password', responses=PASSWORD_CHANGE_ERRORS)
+    def change_password(payload: m.PasswordChange, request: Request, actor=Depends(identity)):
+        # Session and CSRF only (`identity` checks the CSRF of a session; the store refuses a key). The store decides the 429 (failures of the IP or the user, too many changes) BEFORE the slot
+        # (DC-5) and takes it, ONE slot of the gate of this process like the login, only around the two derivations.
+        ip = client_ip(request)
+        return store.change_password(actor, payload.current_password, payload.new_password, ip,
+                                     slot=lambda: _password_slot(actor, ip))
+
+    @app.get('/v1/auth/sessions', operation_id='memory_own_sessions', response_model=m.WebSessions, responses=ACCESS_ERRORS)
+    def sessions(actor=Depends(identity)):
+        # The sessions of the user signed in (a key gets 403): creation, expiry, client address and which one is this; no token and no hash.
+        return {'items': store.list_own_sessions(actor)}
+
+    @app.post('/v1/auth/sessions/revoke-others', operation_id='memory_revoke_other_sessions', response_model=m.SessionsRevoked, responses=ACCESS_ERRORS)
+    def revoke_other_sessions(actor=Depends(identity)):
+        # Session and CSRF only: every other session of the user gets 401 on its next request, this one stays.
+        return store.revoke_other_sessions(actor)
 
     @app.get('/v1/projects', operation_id='memory_projects')
     def projects(actor=Depends(identity)):
@@ -259,7 +399,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         return AgentStore(store).work_write(actor, project_id, payload.list, payload.fields,
                                            payload.request_id, payload.expected_version)
 
-    @app.post('/v1/keys', operation_id='memory_create_key')
+    @app.post('/v1/keys', operation_id='memory_create_key', responses={422: KEY_EXPIRY_ERROR})
     def key(payload: m.KeyInput, actor=Depends(identity)):
         return store.create_key(actor, payload)
 
@@ -366,6 +506,12 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         from .corpus_answers import CorpusAnswers
         return CorpusAnswers(store, settings).status(actor, project_id, name, request_id)
 
+    @app.post('/v1/keys/{key_id}/rotate', operation_id='memory_rotate_key', response_model=m.KeyRotated, responses=ROTATION_ERRORS)
+    def rotate_key(key_id: str, payload: m.KeyRotation | None = None, actor=Depends(identity)):
+        # CA-07: a new key with the name, projects, permissions and owner of the old one, shown once; the old one stops at the end of the grace (24 h without a body, 0 = at once).
+        # The store authorizes (401/403/404: only the owner or the global administrator) before it says anything of the state of the key (409).
+        return store.rotate_key(actor, key_id, payload.grace_seconds if payload else None)
+
     @app.delete('/v1/keys/{key_id}', operation_id='memory_revoke_key')
     def revoke(key_id: str, actor=Depends(identity)):
         return store.revoke_key(actor, key_id)
@@ -374,9 +520,33 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def users(actor=Depends(identity)):
         return {'items': store.list_users(actor)}
 
-    @app.post('/v1/users', operation_id='memory_create_user')
-    def user(payload: m.UserInput, actor=Depends(identity)):
-        return store.create_user(actor, payload)
+    @app.post('/v1/users', operation_id='memory_create_user', responses={403: CREATE_USER_FORBIDDEN, 503: LOGIN_BUSY_ERROR})
+    def user(payload: m.UserInput, request: Request, actor=Depends(identity)):
+        ip = client_ip(request)
+        # The password of the new user is derived under the same gate as the login, but the store authorizes (403) and refuses a duplicate (409) before it takes the slot.
+        # Charge the caller, so choosing a different new username does not buy a second slot.
+        return store.create_user(actor, payload, slot=lambda: _password_slot(actor, ip))
+
+    @app.patch('/v1/users/{user_id}', operation_id='memory_update_user', response_model=m.UserState, responses=USER_UPDATE_ERRORS)
+    def update_user(user_id: str, payload: m.UserUpdate, actor=Depends(identity)):
+        # Global administrator with a session and CSRF (`identity` checks the CSRF of a session; the store refuses a key and anyone else with 403). Disabling closes the sessions of the user.
+        # A body without a change is 422, decided by the store AFTER it authorizes the caller (403 first).
+        return store.set_user_disabled(actor, user_id, payload.disabled)
+
+    @app.put('/v1/users/{user_id}/grants', operation_id='memory_replace_grants', response_model=m.UserGrants, responses=USER_GRANTS_ERRORS)
+    def replace_grants(user_id: str, payload: m.GrantsInput, actor=Depends(identity)):
+        # Global administrator with a session and CSRF; the next request of the user's sessions and keys sees the new grants (the cache lives one transaction).
+        return store.replace_grants(actor, user_id, payload.grants)
+
+    @app.get('/v1/users/{user_id}/sessions', operation_id='memory_user_sessions', response_model=m.WebSessions, responses=USER_SESSIONS_ERRORS)
+    def user_sessions(user_id: str, actor=Depends(identity)):
+        # Global administrator with a session (CA-42): the live sessions of a user, the fields of `GET /v1/auth/sessions`; a key or anyone else gets 403.
+        return {'items': store.list_user_sessions(actor, user_id)}
+
+    @app.post('/v1/users/{user_id}/sessions/revoke', operation_id='memory_revoke_user_sessions', response_model=m.UserSessionsRevoked, responses=USER_SESSIONS_ERRORS)
+    def revoke_user_sessions(user_id: str, actor=Depends(identity)):
+        # Global administrator with a session and CSRF: every session of the user is closed.
+        return store.revoke_user_sessions(actor, user_id)
 
     @app.post('/v1/events', status_code=202, operation_id='memory_ingest_event')
     def ingest(payload: m.Event, actor=Depends(identity)):
@@ -501,7 +671,7 @@ def main():
     import uvicorn
     observability.configure_logging()
     # One process only: the Prometheus registry lives in it (no multiprocess mode). Our own JSON access line replaces uvicorn's text one.
-    uvicorn.run(create_app(), host='0.0.0.0', port=8790, log_config=None, access_log=False)
+    uvicorn.run(create_app(), **SERVER_OPTIONS)
 
 
 if __name__ == '__main__':

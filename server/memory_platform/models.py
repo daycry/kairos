@@ -2,11 +2,19 @@
 from typing import Any, Annotated, Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, AwareDatetime
+from .config import LOGIN_USERNAME_MAX_LENGTH
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+class ErrorBody(BaseModel):
+    # The envelope every refusal of the API answers with (`app.error`): a stable code and a fixed message; `retry_after`, whole seconds, when the answer carries `Retry-After`
+    # (a 429 of `limits.py`, a 503 `login_busy`). Open to more fields (no `extra="forbid"`): an answer may grow.
+    code: str
+    message: str
+    retry_after: int | None = None
+
 class Error(Model):
-    error: dict[str, Any]
+    error: ErrorBody
     request_id: str
 
 class Source(Model):
@@ -25,7 +33,7 @@ class Policy(Model):
     temporal_projection: bool
 
 class Login(Model):
-    username: Annotated[str, Field(max_length=128)]
+    username: Annotated[str, Field(max_length=LOGIN_USERNAME_MAX_LENGTH)]
     password: Annotated[str, Field(max_length=1024)]
 
 class CapturePolicy(Model):
@@ -84,12 +92,77 @@ class KeyInput(Model):
     name: Annotated[str, Field(max_length=128)]
     project_ids: Annotated[list[Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]], Field(max_length=100)]
     scopes: Annotated[list[Literal['read', 'write', 'admin', 'publish', 'validate']], Field(max_length=5)]
+    # Optional (P-03): without it the key never expires; one in the past is 422 `invalid_key_expiry` (the store judges it after authorizing the caller).
+    expires_at: AwareDatetime | None = None
 
 class UserInput(Model):
-    username: Annotated[str, Field(max_length=128)]
+    username: Annotated[str, Field(max_length=LOGIN_USERNAME_MAX_LENGTH)]
     password: Annotated[str, Field(max_length=1024)]
     project_ids: Annotated[list[Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]], Field(max_length=100)]
     scopes: Annotated[list[Literal['read', 'write', 'admin', 'publish', 'validate']], Field(max_length=5)]
+
+class PasswordChange(Model):
+    current_password: Annotated[str, Field(max_length=1024)]
+    new_password: Annotated[str, Field(max_length=1024)]
+
+class UserUpdate(Model):
+    """`PATCH /v1/users/{id}`: what changes of the user. Every field is optional so that the body may grow; one with nothing to change is 422 `invalid_user_update`."""
+    disabled: Annotated[bool, Field(strict=True)] | None = None
+
+PERMISSION = Literal['read', 'write', 'admin', 'publish', 'validate']
+
+class ProjectGrant(Model):
+    project_id: Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]
+    permissions: Annotated[list[PERMISSION], Field(min_length=1, max_length=5)]
+
+class GrantsInput(Model):
+    """`PUT /v1/users/{id}/grants`: every permission per project the user keeps; a project left out is taken away, an empty list takes every project away."""
+    grants: Annotated[list[ProjectGrant], Field(max_length=100)]
+
+class UserGrants(Model):
+    id: str
+    username: str
+    grants: list[ProjectGrant]
+
+class KeyRotation(Model):
+    """`POST /v1/keys/{id}/rotate`: how long the old key keeps working, in seconds (86400 by default, 0 = it stops on the next request, at most seven days). Every field is optional and so
+    is the body itself, so that it may grow."""
+    grace_seconds: Annotated[int, Field(ge=0, le=604800, strict=True)] | None = None
+
+class KeyRotated(Model):
+    """The new key of a rotation, shown once: the token is in no list, no event and no log. `previous_expires_at` is when the old key stops (the end of the grace, never later than its own expiry)."""
+    id: str
+    name: str
+    token: str
+    project_ids: list[str]
+    scopes: list[PERMISSION]
+    expires_at: AwareDatetime | None = None
+    previous_id: str
+    previous_expires_at: AwareDatetime
+
+class WebSession(Model):
+    """One session of the user, as `GET /v1/auth/sessions` shows it, without its token, CSRF token or hashes. For sessions opened before version 13, `created_at` records migration time and `client_ip` is null."""
+    id: str
+    created_at: AwareDatetime | None = None
+    expires_at: AwareDatetime
+    client_ip: str | None = None
+    current: bool
+
+class WebSessions(Model):
+    items: list[WebSession]
+
+class SessionsRevoked(Model):
+    revoked: Annotated[int, Field(ge=0)]
+
+class UserSessionsRevoked(Model):
+    id: str
+    revoked: Annotated[int, Field(ge=0)]
+
+class UserState(Model):
+    id: str
+    username: str
+    disabled: bool
+    sessions_revoked: Annotated[int, Field(ge=0)]
 
 class Fact(Model):
     subject: Annotated[str, Field(min_length=1, max_length=300)]

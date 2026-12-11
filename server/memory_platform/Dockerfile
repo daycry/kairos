@@ -33,9 +33,10 @@ CMD []
 # Same major version (17) and same base digest as before, so an existing data volume needs no pg_upgrade.
 # The PGDG repository is already configured in the official image; the package version is pinned.
 FROM postgres:17-bookworm@sha256:839fbb5a4942a7758dd93e18b42ea5649807491a0545b5eeeb8f0b8bb11857a5 AS postgres-pgvector
-ARG PGVECTOR_VERSION=0.8.7-1.pgdg12+1
+ARG PGVECTOR_VERSION=0.8.7-1.pgdg12+2
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-17-pgvector=${PGVECTOR_VERSION}     && rm -rf /var/lib/apt/lists/*
 
+FROM node:22-bookworm-slim@sha256:3ed98443660ff48413b5af19ecefce3b9d50845a901a43420d47cc63a9fddbe9 AS lifecycle-node
 FROM postgres-pgvector AS test
 USER root
 # `age` and `age-keygen` for the encrypted-copy tests (the test generates its own key pair in a temporary directory); bookworm's build, pinned.
@@ -48,12 +49,17 @@ RUN python3 -m venv /opt/memory-venv
 ENV PATH=/opt/memory-venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY server/memory_platform/requirements.txt /tmp/memory-requirements.txt
 RUN pip install --no-cache-dir -r /tmp/memory-requirements.txt
+# `pglast` (PostgreSQL 17 parser, libpg_query 17) for the guard of the permission resolver in test_auth_cache.py: a dependency of THIS target only, never of `api`, `operator` or `worker`.
+# 7.x tracks the grammar of PostgreSQL 17 (8.x tracks 18); 7.24 is the latest 7.x and has a manylinux wheel for CPython 3.11 (bookworm's python3).
+COPY server/requirements-test.txt /tmp/memory-requirements-test.txt
+RUN pip install --no-cache-dir -r /tmp/memory-requirements-test.txt
 WORKDIR /app
 # The test image mirrors the repository layout (server/, mcp/, scripts/, docs/ under /app), so the tests resolve the repository root the same way here and in a checkout.
 COPY --chown=postgres:postgres server/memory_platform /app/server/memory_platform
 COPY --chown=postgres:postgres docs/contracts/*.schema.json /app/docs/contracts/
 COPY --chown=postgres:postgres docs/contracts/examples /app/docs/contracts/examples
 COPY --chown=postgres:postgres docs/contracts/kairos-mcp.json /app/docs/contracts/kairos-mcp.json
+COPY --chown=postgres:postgres docs/contracts/redaction-cases.json /app/docs/contracts/redaction-cases.json
 # kairos-mcp (C-03): its contract copy is compared with the exported one, and the in-process chain tests (chain_harness.py) import kairos_mcp from here.
 COPY --chown=postgres:postgres mcp /app/mcp
 COPY --chown=postgres:postgres scripts/memory-client.py /app/scripts/memory-client.py
@@ -73,6 +79,10 @@ COPY --chown=postgres:postgres web/Dockerfile /app/web/Dockerfile
 # Versions of the three components and the changelogs, read as text by test_versions.
 COPY --chown=postgres:postgres server/VERSION /app/server/VERSION
 COPY --chown=postgres:postgres client/package.json /app/client/package.json
+# Privacy integration sends the actual capture produced by the client and replayed from its outbox.
+COPY --from=lifecycle-node /usr/local/bin/node /usr/local/bin/node
+COPY --chown=postgres:postgres client/lib /app/client/lib
+COPY --chown=postgres:postgres client/tests/redaction-capture-fixture.mjs /app/client/tests/redaction-capture-fixture.mjs
 COPY --chown=postgres:postgres CHANGELOG.md CHANGELOG.es.md /app/
 COPY --chown=postgres:postgres ollama-proxy /app/ollama-proxy
 USER postgres
@@ -92,9 +102,7 @@ FROM test AS retrieval-eval
 ENV MEMORY_RETRIEVAL_EVAL=1
 RUN python -m memory_platform.tests.run_postgres
 
-FROM node:22-bookworm-slim@sha256:3ed98443660ff48413b5af19ecefce3b9d50845a901a43420d47cc63a9fddbe9 AS lifecycle-node
 FROM test AS lifecycle-test
-COPY --from=lifecycle-node /usr/local/bin/node /usr/local/bin/node
 COPY --chown=postgres:postgres client /app/client
 ENV MEMORY_CLIENT_PROBE=1
 RUN python -m memory_platform.tests.run_postgres

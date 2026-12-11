@@ -1,5 +1,6 @@
 """Deployment ordering, fail-closed behavior and read-only content fingerprints."""
 import contextlib
+from http.client import HTTPMessage
 import importlib.util
 import io
 import json
@@ -58,8 +59,10 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][:2], ['docker', 'version'])
 
     def test_existing_volume_with_empty_database_cannot_be_bootstrapped(self):
-        with workspace() as root:
-            secrets = root / 'private-secrets'
+        with workspace() as work:
+            root = work / 'checkout'
+            root.mkdir()
+            secrets = work / 'private-secrets'
             secrets.mkdir()
             for name in ('postgres_password', 'dsn', 'bootstrap_password'):
                 (secrets/name).write_text('synthetic-only', encoding='utf-8')
@@ -100,6 +103,126 @@ class DeploymentTests(unittest.TestCase):
         target.parents = []
         with self.assertRaises(deploy.DeploymentError):
             deploy.safe_path(path)
+
+    def portal_networks(self):
+        names = {net: {'name': f'knowledge-graphs_{net}', 'ipam': {'config': [{'subnet': subnet, 'gateway': gateway}]}}
+                 for net, subnet, gateway in (('portal-api', '192.0.2.0/29', '192.0.2.1'),
+                                              ('portal-edge', '192.0.2.8/29', '192.0.2.9'))}
+        services = {service: {'networks': {'portal-api': {'ipv4_address': ip}}}
+                    for service, ip in (('memory-web', '192.0.2.2'), ('memory-api', '192.0.2.3'))}
+        return names, services
+
+    def assert_portal_preflight_refuses(self, networks, services, message, docker_networks=()):
+        with workspace() as work:
+            root = work / 'checkout'
+            root.mkdir()
+            secrets = work / 'not-created'
+            instance = deploy.Deployment(SimpleNamespace(fresh=True, secret_dir=str(secrets), verify_key_file=None), root)
+            inspected = Mock(return_value=json.dumps([{'Name': name, 'IPAM': {'Config': [{'Subnet': subnet}]}}
+                                                       for name, subnet in docker_networks]))
+            mutations = []
+
+            def run(command, **kwargs):
+                if command[-3:] == ['config', '--format', 'json']:
+                    return json.dumps({'networks': networks, 'services': services})
+                if command[:3] == ['docker', 'network', 'ls']:
+                    return '\n'.join(json.dumps({'ID': str(i), 'Name': name})
+                                     for i, (name, _) in enumerate(docker_networks))
+                if command[:3] == ['docker', 'network', 'inspect']:
+                    return inspected(command)
+                if command[:3] != ['docker', 'compose', 'version'] and command[:2] not in (['docker', 'version'], ['docker', 'ps']):
+                    mutations.append(command)
+                    raise deploy.DeploymentError('fixture stopped before mutation')
+                return ''
+
+            with patch.object(instance, 'run', side_effect=run), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(deploy.DeploymentError, message):
+                    instance.apply()
+            self.assertEqual(mutations, [])
+            self.assertFalse(secrets.exists())
+            self.assertFalse((root / '.private').exists())
+            if docker_networks:
+                inspected.assert_called()
+
+    def test_portal_preflight_refuses_overlapping_portal_networks_before_secret_creation(self):
+        networks, services = self.portal_networks()
+        networks['portal-api']['ipam']['config'][0]['subnet'] = '192.0.2.0/28'
+        self.assert_portal_preflight_refuses(networks, services, r'portal-api.*overlap.*portal-edge')
+
+    def test_portal_preflight_refuses_invalid_or_duplicate_addresses(self):
+        for field, value in (('subnet', '192.0.2.1/29'), ('gateway', '192.0.2.7'), ('gateway', '192.0.2.2'),
+                             ('web', '192.0.2.0'), ('api', '192.0.2.10')):
+            with self.subTest(field=field, value=value):
+                networks, services = self.portal_networks()
+                if field in ('web', 'api'):
+                    services[f'memory-{field}']['networks']['portal-api']['ipv4_address'] = value
+                else:
+                    networks['portal-api']['ipam']['config'][0][field] = value
+                self.assert_portal_preflight_refuses(networks, services, r'portal-api.*MEMORY_PORTAL')
+
+    def test_portal_preflight_refuses_a_collision_with_a_docker_network_from_another_project(self):
+        for portal, occupied in (('portal-api', '192.0.2.0/29'), ('portal-edge', '192.0.2.8/30')):
+            with self.subTest(portal=portal):
+                networks, services = self.portal_networks()
+                self.assert_portal_preflight_refuses(
+                    networks, services, rf'{portal}.*overlap.*another-project',
+                    [('existing-v6', '2001:db8::/64'), ('another-project', occupied)])
+
+
+class PortalVerificationTests(unittest.TestCase):
+    def verify(self, client_ip, *, key_file=False):
+        with workspace() as root:
+            (root / 'bootstrap_password').write_text('only-a-test-password', encoding='utf-8')
+            key = root / 'verify-key'
+            key.write_text('only-a-test-key', encoding='utf-8')
+            self.calls = []
+
+            def exchange(portal, path, *args, **kwargs):
+                self.calls.append((portal.origin, path, dict(portal.headers)))
+                if path == '/v1/auth/login':
+                    return 200, b'{"csrf_token":"test-csrf"}'
+                if path == '/v1/auth/sessions':
+                    return 200, json.dumps({'items': [{'current': False, 'client_ip': '198.51.100.40'},
+                                                       {'current': True, 'client_ip': client_ip}]}).encode()
+                if path == '/v1/auth/logout':
+                    return 200, b'{}'
+                raise deploy.DeploymentError('fixture stops at MCP')
+
+            with patch.object(deploy.Portal, 'exchange', exchange):
+                return deploy.verify_runtime({'projects': []}, root, key if key_file else None)
+
+    def test_runtime_checks_the_current_session_through_the_published_port_even_without_projects(self):
+        self.assertFalse(self.verify('198.51.100.40')['mcp_checked'])
+        self.assertEqual([path for _, path, _ in self.calls], ['/v1/auth/login', '/v1/auth/sessions', '/v1/auth/logout'])
+        origin, _, headers = self.calls[0]
+        self.assertEqual(origin, 'http://127.0.0.1:5173')
+        self.assertEqual(headers.get('X-Forwarded-For'), '198.51.100.40')
+        self.assertNotIn('X-Forwarded-For', self.calls[-1][2])
+
+    def test_runtime_rejects_a_shared_proxy_bucket_and_still_closes_its_session(self):
+        with self.assertRaisesRegex(deploy.DeploymentError, 'single.*bucket'):
+            self.verify('192.0.2.9')
+        self.assertEqual(self.calls[-1][1], '/v1/auth/logout')
+
+    def test_runtime_with_a_read_key_does_not_attempt_a_password_login(self):
+        with self.assertRaisesRegex(deploy.DeploymentError, 'fixture stops at MCP'):
+            self.verify(None, key_file=True)
+        self.assertEqual([path for _, path, _ in self.calls], ['/mcp/'])
+
+    def test_runtime_session_supports_the_vps_https_origin_and_secure_cookie_on_loopback(self):
+        portal = deploy.Portal('http://127.0.0.1:5173', login_origin='https://vps.example')
+        self.assertEqual(portal.headers['Origin'], 'https://vps.example')
+        jar = next(handler.cookiejar for handler in portal.client.handlers if hasattr(handler, 'cookiejar'))
+        response = Mock()
+        response.info.return_value = HTTPMessage()
+        response.info.return_value.add_header('Set-Cookie', 'memory_session=test; Path=/; Secure; HttpOnly')
+        local = deploy.urllib.request.Request(portal.origin + '/v1/auth/sessions')
+        jar.extract_cookies(response, local)
+        jar.add_cookie_header(local)
+        self.assertEqual(local.get_header('Cookie'), 'memory_session=test')
+        remote = deploy.urllib.request.Request('http://vps.example/v1/auth/sessions')
+        jar.add_cookie_header(remote)
+        self.assertIsNone(remote.get_header('Cookie'))
 
 
 if __name__ == '__main__':
@@ -434,10 +557,21 @@ class McpServiceTests(unittest.TestCase):
         self.assertEqual(override['networks']['mcp']['name'], 'kairos-rehearsal_mcp')
 
     def test_the_new_network_of_an_upgrade_is_created_by_the_start_not_a_missing_infrastructure_error(self):
-        # An installation that predates kairos-mcp has no `knowledge-graphs_mcp` network: `up` creates it; any other missing network still stops.
-        self.assertEqual(deploy.NEW_NETWORKS, ('mcp',))
+        # The start creates these networks on upgrade; a missing pre-existing network still stops deployment.
+        self.assertEqual(deploy.NEW_NETWORKS, ('mcp', 'portal-api', 'portal-edge'))
 
     def test_the_diagnosis_knows_the_service_and_its_network(self):
         source = (self.root / 'scripts' / 'diagnose-deployment.py').read_text(encoding='utf-8')
         self.assertIn("'memory-mcp'", source)
         self.assertIn('knowledge-graphs_mcp', source)
+
+    def test_the_diagnosis_inspects_both_portal_networks(self):
+        spec = importlib.util.spec_from_file_location('diagnose', self.root / 'scripts' / 'diagnose-deployment.py')
+        diagnose = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(diagnose)
+        result = Mock(returncode=0, stdout='', stderr='')
+        with patch.object(diagnose.subprocess, 'run', return_value=result) as run, contextlib.redirect_stdout(io.StringIO()):
+            diagnose.main()
+        networks = [args[0][-1] for args, _ in run.call_args_list if args[0][:3] == ['docker', 'network', 'inspect']]
+        for name in ('knowledge-graphs_portal-api', 'knowledge-graphs_portal-edge'):
+            self.assertIn(name, networks)

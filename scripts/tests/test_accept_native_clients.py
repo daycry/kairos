@@ -5,6 +5,7 @@ import tempfile
 import uuid
 import shutil
 import io
+import sys
 import unittest
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -555,9 +556,9 @@ class NativeAcceptanceTests(unittest.TestCase):
         admin.assert_not_called();runner.assert_not_called()
 
     def test_probe_events_match_the_real_api_schema_and_do_not_request_generation(self):
-        model_path=Path(__file__).resolve().parents[2]/'server/memory_platform/models.py'
-        spec=importlib.util.spec_from_file_location('native_probe_api_models',model_path)
-        models=importlib.util.module_from_spec(spec);spec.loader.exec_module(models)
+        server = Path(__file__).resolve().parents[2] / 'server'
+        with patch.object(sys, 'path', [str(server), *sys.path]):
+            from memory_platform import models
         with self.probe_environment():
             native.context_support().run(SimpleNamespace(**vars(native)),self.secret,'codex')
             for body in self.event_posts:

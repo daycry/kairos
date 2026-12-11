@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 from pathlib import Path
 import secrets
@@ -15,10 +16,13 @@ def prepare(argv):
     parser.add_argument('--secret-dir', default='C:/docker-secrets/knowledge-memory' if os.name == 'nt' else str(Path.home() / '.local/share/knowledge-memory/secrets'), help='Private directory outside OneDrive and Git')
     parser.add_argument('--env-output', default=str(ROOT / '.private' / 'memory-platform.env'))
     args = parser.parse_args(argv)
-    destination = Path(args.secret_dir).absolute()
-    for candidate in [destination, *destination.parents]:
-        if candidate.is_symlink() or getattr(candidate, 'is_junction', lambda: False)():
-            parser.error('Secret directory must not traverse a symlink or junction')
+    spec = importlib.util.spec_from_file_location('kairos_deploy', Path(__file__).with_name('deploy-memory.py'))
+    deploy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(deploy)
+    try:
+        destination = deploy.validate_secret_dir(Path(args.secret_dir).expanduser().absolute(), ROOT)
+    except deploy.DeploymentError as error:
+        parser.error(str(error))
     destination.mkdir(parents=True, exist_ok=True)
     if os.name != 'nt':
         destination.chmod(0o700)

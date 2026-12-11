@@ -1,12 +1,26 @@
 """Store mixin: migration, actors, projects, policy, users and keys."""
 import secrets
+from contextlib import nullcontext
 from pathlib import Path
 
+from psycopg import errors as pg_errors
+
 from .config import migration_maintenance_work_mem
-from .auth import SCOPES, hash_password, token_hash
+from .auth import KEY_EXPIRY_MAX, SCOPES, token_hash
+from .passwords import check_length, hash_password
+from .privacy import has_sensitive
 from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
 from .auth_scope import _cached, _identity, invalidate_auth
 from .store_common import as_dict, canonical, new_id, clean
+
+
+def _require_public_metadata(*values):
+    try:
+        sensitive = has_sensitive(values)
+    except MemoryError:
+        sensitive = True
+    if sensitive:
+        raise MemoryError('invalid_request', 'Request does not match the API contract', 422)
 
 
 def _load_active(c, actor):
@@ -27,6 +41,15 @@ def _load_active(c, actor):
     elif kind != 'bootstrap':
         raise Unauthorized()
     return row, None
+
+
+def audit_issuance_credential(audit, c, actor, action, resource_id):
+    kind = actor['credential_type']
+    if kind in ('bearer', 'session'):
+        credential_id = actor['key_id'] if kind == 'bearer' else actor['session_id']
+        audit(c, actor, 'access.credential', resource_id=canonical({
+            'action': action, 'resource_id': resource_id, 'credential_type': kind, 'credential_id': credential_id,
+        }))
 
 
 class AuthMixin:
@@ -83,6 +106,40 @@ class AuthMixin:
         if permission not in allowed and 'admin' not in allowed:
             raise Forbidden()
 
+    def _describe(self, c, row, credential_type, credential_id=None):
+        """The actor of a credential just proven (`Auth` calls it after finding the token): its permissions and projects."""
+        grants = c.execute('SELECT project_id,permission FROM memory.project_grants WHERE actor_id=%s', (row['id'],)).fetchall()
+        actor = {'id': row['id'], 'username': row['username'], 'is_admin': row['is_admin'], 'credential_type': credential_type,
+                 'scopes': sorted(SCOPES if row['is_admin'] else {g['permission'] for g in grants}),
+                 'project_ids': sorted({g['project_id'] for g in grants}), 'grants': grants}
+        if credential_type == 'bearer':
+            key = c.execute('SELECT * FROM memory.api_keys WHERE id=%s', (credential_id,)).fetchone()
+            actor.update(is_admin=False, key_id=credential_id, scopes=key['scopes'], project_ids=key['project_ids'],
+                         key={'id': key['id'], 'name': key['name'], 'prefix': key['prefix'], 'expires_at': key['expires_at'].isoformat() if key['expires_at'] else None})
+        else:
+            actor['session_id'] = credential_id
+        actor['permissions'] = actor['scopes']
+        return actor
+
+    def _visible_projects(self, c, actor):
+        """The project rows the caller sees (before the page limit): all of them for an administrator without key, the key's for an administrator's key, else the granted ones."""
+        row, key = self._active(c, actor)
+        if row['is_admin'] and not key:
+            return c.execute('SELECT * FROM memory.projects ORDER BY id').fetchall()
+        if row['is_admin']:
+            return c.execute('SELECT * FROM memory.projects WHERE id=ANY(%s) ORDER BY id', (key['project_ids'],)).fetchall()
+        rows = c.execute('SELECT DISTINCT p.* FROM memory.projects p JOIN memory.project_grants g ON g.project_id=p.id WHERE g.actor_id=%s ORDER BY p.id', (actor['id'],)).fetchall()
+        return [r for r in rows if r['id'] in key['project_ids']] if key else rows
+
+    def _admin_somewhere(self, c, actor):
+        """Resolve key inventory access. Sessions may always inspect their own inventory."""
+        row, key = self._active(c, actor)
+        if key and 'admin' not in key['scopes']:
+            raise Forbidden()
+        if not row['is_admin'] and actor.get('credential_type') != 'session' and not c.execute("SELECT 1 FROM memory.project_grants WHERE actor_id=%s AND permission='admin' LIMIT 1", (actor['id'],)).fetchone():
+            raise Forbidden()
+        return key, bool(row['is_admin']) and not key
+
     def require_permission(self, actor, project_id, permission):
         with self.transaction() as c:
             self._require(c, actor, project_id, permission)
@@ -92,16 +149,7 @@ class AuthMixin:
 
     def list_projects(self, actor):
         with self.transaction() as c:
-            row, key = self._active(c, actor)
-            if row['is_admin'] and not key:
-                rows = c.execute('SELECT * FROM memory.projects ORDER BY id').fetchall()
-            elif row['is_admin']:
-                rows = c.execute('SELECT * FROM memory.projects WHERE id=ANY(%s) ORDER BY id', (key['project_ids'],)).fetchall()
-            else:
-                rows = c.execute('SELECT DISTINCT p.* FROM memory.projects p JOIN memory.project_grants g ON g.project_id=p.id WHERE g.actor_id=%s ORDER BY p.id', (actor['id'],)).fetchall()
-                if key:
-                    rows = [r for r in rows if r['id'] in key['project_ids']]
-            rows = rows[:100]
+            rows = self._visible_projects(c, actor)[:100]
             metadata = c.execute("""SELECT p.id,
                 (SELECT count(*) FROM memory.memory_items i WHERE i.project_id=p.id AND NOT i.deleted AND i.superseded_by IS NULL) AS notes,
                 (SELECT count(*) FROM memory.documents d WHERE d.project_id=p.id AND NOT d.deleted) AS documents,
@@ -121,6 +169,7 @@ class AuthMixin:
             self._global_admin(c, actor)
             if c.execute('SELECT 1 FROM memory.projects WHERE id=%s', (p['id'],)).fetchone():
                 raise Conflict('Project already exists')
+            _require_public_metadata(p['id'], p['title'])
             policy = {'capture_mode': 'off', 'temporal_projection': False}
             c.execute('INSERT INTO memory.projects(id,title,policy,mapping) VALUES(%s,%s,%s::jsonb,%s::jsonb)', (p['id'], p['title'], canonical(policy), '{}'))
             invalidate_auth(c)
@@ -168,20 +217,46 @@ class AuthMixin:
             for scope in scopes:
                 self._require(c, actor, project, scope)
 
-    def create_user(self, actor, user):
+    def create_user(self, actor, user, slot=None):
+        """Order of DC-5 / fix1 of the review of phase 2 (gap 2): 1) authorize and refuse a duplicate, in a transaction that derives nothing; 2) the slot of the gate (`slot`, a callable that
+        returns a context manager: the route gives `passwords.GATE.hold(ip)`) and the derivation of the password, OUTSIDE any transaction; 3) the insert, in a transaction that authorizes and checks the
+        duplicate AGAIN, because the permissions of the credential (or the username) may have changed while the password was derived. A credential that may not create users, or a taken name,
+        costs no derivation and no slot of the gate."""
         data = as_dict(user)
-        password = hash_password(data['password'])
-        with self.transaction() as c:
+
+        def may_create(c):  # 403/401 for a credential that may not delegate this, 409 for a username that exists; no derivation
             self._delegate(c, actor, data['project_ids'], data['scopes'])
+            _, issuer = self._active(c, actor)
+            if issuer and issuer['expires_at'] is not None:
+                raise Forbidden('An expiring API key cannot create users')
             if c.execute('SELECT 1 FROM memory.actors WHERE username=%s', (data['username'],)).fetchone():
                 raise Conflict('Username already exists')
-            aid = new_id()
-            c.execute('INSERT INTO memory.actors(id,username,password_hash) VALUES(%s,%s,%s)', (aid, data['username'], password))
-            for project in data['project_ids']:
-                for scope in data['scopes']:
-                    c.execute('INSERT INTO memory.project_grants VALUES(%s,%s,%s) ON CONFLICT DO NOTHING', (aid, project, scope))
-            invalidate_auth(c)
-            self._audit(c, actor, 'user.created', resource_id=aid)
+        with self.transaction() as c:
+            may_create(c)
+        _require_public_metadata(data['username'])
+        check_length(data['password'])
+        with (slot or nullcontext)():
+            password = hash_password(data['password'])
+        try:
+            with self.transaction() as c:
+                # The row of the delegate is locked BEFORE it is authorized again (fix1 of the review of phase 3, gap 1; the pattern of `create_key`): a disabling of the delegate or a
+                # replacement of its grants holds that row until it commits, so this waits for it and the check that follows (with the cache emptied) sees it: 401 or 403, nothing created.
+                # If this creation gets there first, they wait for it and come after it; the user created stays (it was authorized when it committed; disabling the delegate or taking its
+                # grants away does not undo the users it created), and the audit shows `user.created` before their event.
+                if actor and actor.get('id'):
+                    c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
+                    invalidate_auth(c)
+                may_create(c)
+                aid = new_id()
+                c.execute('INSERT INTO memory.actors(id,username,password_hash) VALUES(%s,%s,%s)', (aid, data['username'], password))
+                for project in data['project_ids']:
+                    for scope in data['scopes']:
+                        c.execute('INSERT INTO memory.project_grants VALUES(%s,%s,%s) ON CONFLICT DO NOTHING', (aid, project, scope))
+                invalidate_auth(c)
+                self._audit(c, actor, 'user.created', resource_id=aid)
+                audit_issuance_credential(self._audit, c, actor, 'user.created', aid)
+        except pg_errors.UniqueViolation:  # two creations of the same name at once: the one that lost is a 409 as well
+            raise Conflict('Username already exists') from None
         return {'id': aid, 'username': data['username'], 'project_ids': data['project_ids'], 'scopes': data['scopes']}
 
     def list_users(self, actor):
@@ -197,38 +272,77 @@ class AuthMixin:
         data = as_dict(key)
         token, kid = 'mp_'+secrets.token_urlsafe(48), new_id()
         with self.transaction() as c:
+            # The row of the owner is locked BEFORE the credential is checked (fix2 of the review of phase 2, gap 1): the INSERT of the key only takes `FOR KEY SHARE` on it, which does not
+            # conflict with the `UPDATE` of `admin set-password --revoke-keys`, so a key made in parallel would escape its `UPDATE api_keys`. `FOR SHARE` waits for that transaction and, once it
+            # commits, the check below (a new statement, with the cache emptied) sees the session or the key revoked: 401. If this creation wins, `set-password` waits for it and revokes the new key.
+            if actor and actor.get('id'):
+                c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
+                invalidate_auth(c)
             self._delegate(c, actor, data['project_ids'], data['scopes'])
-            c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb)', (kid, actor['id'], data['name'], token_hash(token), token[:10], canonical(data['project_ids']), canonical(data['scopes'])))
+            _require_public_metadata(data['name'])
+            # An expiry is optional (P-03: without it the key never expires), must be in the future by the clock of the database and not later than KEY_EXPIRY_MAX (fix1 of the review of
+            # phase 4, gap 5: it is judged before the value is loaded); it is judged AFTER the caller is authorized (403 first).
+            judged = c.execute('SELECT %s::timestamptz<=clock_timestamp() AS past, %s::timestamptz>%s::timestamptz AS late', (data.get('expires_at'), data.get('expires_at'), KEY_EXPIRY_MAX)).fetchone()
+            if judged['past']:
+                raise MemoryError('invalid_key_expiry', 'The expiry of a key must be in the future', 422)
+            if judged['late']:
+                raise MemoryError('invalid_key_expiry', 'The expiry of a key must not be later than %s' % KEY_EXPIRY_MAX, 422)
+            expires = c.execute('SELECT %s::timestamptz AS at', (data.get('expires_at'),)).fetchone()
+            _, issuer = self._active(c, actor)
+            if issuer and issuer['expires_at'] and (expires['at'] is None or expires['at'] > issuer['expires_at']):
+                raise MemoryError('invalid_key_expiry', 'A key must expire no later than its issuing key', 422)
+            c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s)', (kid, actor['id'], data['name'], token_hash(token), token[:10], canonical(data['project_ids']), canonical(data['scopes']), expires['at']))
             invalidate_auth(c)
             self._audit(c, actor, 'key.created', resource_id=kid)
-        return {'id': kid, 'name': data['name'], 'token': token, 'key': token, 'project_ids': data['project_ids'], 'scopes': data['scopes']}
+            audit_issuance_credential(self._audit, c, actor, 'key.created', kid)
+        return {'id': kid, 'name': data['name'], 'token': token, 'key': token, 'project_ids': data['project_ids'], 'scopes': data['scopes'],
+                'expires_at': expires['at'].isoformat() if expires['at'] else None}
 
     def list_keys(self, actor):
         with self.transaction() as c:
-            row, key = self._active(c, actor)
-            if key and 'admin' not in key['scopes']:
-                raise Forbidden()
-            if not row['is_admin'] and not c.execute("SELECT 1 FROM memory.project_grants WHERE actor_id=%s AND permission='admin' LIMIT 1",(actor['id'],)).fetchone():
-                raise Forbidden()
-            if key or not row['is_admin']:
-                rows = c.execute('SELECT id,name,prefix,project_ids,scopes,revoked_at,created_at FROM memory.api_keys WHERE actor_id=%s ORDER BY created_at,id', (actor['id'],)).fetchall()
+            key, every_key = self._admin_somewhere(c, actor)
+            if not every_key:
+                rows = c.execute('SELECT id,name,prefix,project_ids,scopes,revoked_at,created_at,expires_at,last_used_at FROM memory.api_keys WHERE actor_id=%s ORDER BY created_at,id', (actor['id'],)).fetchall()
                 if key:
                     rows = [r for r in rows if set(r['project_ids']) <= set(key['project_ids']) and set(r['scopes']) <= set(key['scopes'])]
-                for r in rows:
-                    for p in r['project_ids']:
-                        self._require(c, actor, p, 'admin')
+                if key or actor.get('credential_type') != 'session':
+                    manageable = []
+                    for row in rows:
+                        try:
+                            for project in row['project_ids']:
+                                self._require(c, actor, project, 'admin')
+                        except (NotFound, Forbidden):
+                            if not key:
+                                raise
+                        else:
+                            manageable.append(row)
+                    rows = manageable
             else:
-                rows = c.execute('SELECT id,name,prefix,project_ids,scopes,revoked_at,created_at FROM memory.api_keys ORDER BY created_at,id').fetchall()
+                rows = c.execute('SELECT id,name,prefix,project_ids,scopes,revoked_at,created_at,expires_at,last_used_at FROM memory.api_keys ORDER BY created_at,id').fetchall()
             return clean(rows)
 
     def revoke_key(self, actor, key_id):
         with self.transaction() as c:
             self._active(c, actor)
-            row = c.execute('SELECT id,project_ids FROM memory.api_keys WHERE id=%s', (key_id,)).fetchone()
+            row = c.execute('SELECT id,actor_id,project_ids FROM memory.api_keys WHERE id=%s', (key_id,)).fetchone()
             if not row:
                 raise NotFound()
-            for project in row['project_ids']:
-                self._require(c, actor, project, 'admin')
+            own_session = row['actor_id'] == actor['id'] and actor.get('credential_type') == 'session'
+            # The caller is authorized WITHOUT any lock first (fix1 of the review of phase 4, gap 4): one that may not revoke the key never waits for, nor makes wait, the rows of its
+            # owner. For keys owned by someone else, the 404 of an unknown id and the 403 for missing permissions stay as before.
+            if not own_session:
+                for project in row['project_ids']:
+                    self._require(c, actor, project, 'admin')
+            # The rows of the OWNER of the key and of the caller, in the order of their ids (T-22; revision of phase 3, attempt 2, gap 1). `create_key`, `create_user` and
+            # `rotate_key` take `FOR SHARE` on the row of their actor before they check the credential again: a creation in progress with this key makes the revocation wait
+            # for it (what it created stays, it was authorized when it committed), and a creation that comes after the revocation waits for it and is refused with 401. The row of
+            # the caller: the end of its own credential (a logout, a revocation, a disabling) waits for this revocation, or makes it wait and then refuse it with 401 (gap 6).
+            c.execute('SELECT id FROM memory.actors WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE', ([actor['id'], row['actor_id']],))
+            invalidate_auth(c)
+            self._active(c, actor)  # again, after the waits
+            if not own_session:
+                for project in row['project_ids']:
+                    self._require(c, actor, project, 'admin')
             c.execute('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE id=%s', (key_id,))
             invalidate_auth(c)
             self._audit(c, actor, 'key.revoked', resource_id=key_id)
