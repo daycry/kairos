@@ -5241,6 +5241,248 @@ El mínimo se fija en 2153 en los cuatro sitios. Scripts, sin `PYTHONUTF8=1`: `R
 
 **Revisión corta del fix2 y pasada de pruebas.** Las lentes B, C y D sobre `69da58d..62d8bca` dejaron cuatro Minor y cero Critical o Important. En `84a41e7`, la expulsión salta la familia más antigua tras fallar su guardado periódico y admite la nueva guardando la siguiente candidata (N17 devolvió `rate_limited`). Dos guardados seguidos comparten 100 ms y la escritura que agota ese plazo recibe 429 sin cargo (N6 la admitió). El registro `quota_save_deferred` conserva las 10.000 familias avisadas más recientemente (N13 suprimió el aviso de la más antigua y N14 volvió a avisar de la más reciente). Se observaron los cuatro rojos y los tres casos pasaron con el código original. `7f8a1f2` documenta los hasta cuatro guardados síncronos con el mapa lleno de pendientes y el 429 tras 100 ms de espera con un guardado en vuelo. Los dos filtros de Docker salieron vacíos y el único build `kairos-test:i4p10fix3` en primer plano produjo `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2156}`. El mínimo se fijó en 2156 en los cuatro sitios (`1c9ed93`).
 
+## Fase 11 — ejecución
+
+Rama `feat/access-control-p11` sobre `619aa09`. Implementación del 2026-12-11. La revisión de T-66 queda pendiente.
+
+### T-61 · Transporte
+
+En el rojo de `client/tests/mcp.test.mjs`, el resultado de herramienta devolvía `mcp_tool_rejected` y el HTTP 429 devolvía `mcp_http_error`. La prueba negativa de texto incrustado ya pasaba. El mutante que acepta por subcadena la deja roja. El mutante que quita las cotas falla desde el plazo cero. Se verificaron los tres mensajes completos, el prefijo exacto del nombre de herramienta y los plazos desde 1 s hasta 86.401 s. En `kairos-mcp`, la prueba observó el 429 de `GET /v1/auth/me` durante `initialize`; la verificación de identidad no se repite por llamada. Cada `tools/call` emitió un solo POST de escritura y conservó `isError` y el texto literal.
+
+### T-62 · Cola y hook
+
+En el rojo de `dispatcher.test.mjs`, `attempts` subía de 4 a 5, ambas capturas de un lote salían pese al primer 429 y una admisión limitada se descartaba. Los mutantes que conservan el intento gastado o siguen el lote fallaron. Con reloj controlado, seis 429 conservan los contadores anteriores, mantienen la captura en fase `unknown` y la entregan al cesar el límite. El plazo del outbox se recupera al reabrir el dispatcher. La cola sigue mostrando antigüedad y `doctor` mantiene `capture_queue_stale`. Una admisión anterior a la verificación de consentimiento espera en memoria y conserva el límite de memoria y el tratamiento del cierre del dispatcher.
+
+`SessionEnd` de Codex se midió en Windows con Node 23.8.0, un proyecto sintético temporal y un dispatcher de prueba ya activo que confirmó las diez admisiones por IPC autenticado. Cada lanzamiento abre un proceso nuevo. El tiempo va desde `spawn` hasta la línea JSON de salida, con código 0 y stderr vacío. Con el `commandWindows` instalado, incluidos PowerShell y Node, los tiempos en ms fueron `1872, 2143, 2258, 1982, 2087, 2400, 2453, 2811, 2458, 2081`. Mediana 2.200,5 ms y máximo 2.811 ms. El lanzamiento directo de Node dio mediana 2.099,5 ms y máximo 2.321 ms. Ambos cumplen los 3 s y se conserva el camino de arranque existente.
+
+### T-63 · Cadena, mensajes y portal
+
+La fuente compartida es `mcp/tests/limit-messages.json`. La leen las pruebas del servidor, de `kairos-mcp` y del cliente. El fichero está dentro del contexto Docker de `kairos-mcp`; el target de pruebas del cliente copia ese mismo fichero. El servidor compara el mensaje generado en UTF-8 y el cliente comprueba que reconoce cada plantilla exacta. Cambiar el texto de tasa en el cliente deja roja esa prueba.
+
+Las pruebas de cadena usan el dispatcher real y un `kairos-mcp` en proceso sobre el ASGI del servidor, con PostgreSQL efímero en WSL. La cuota queda agotada a las 12:00 UTC. Se reabre el outbox y se comprueba que sigue detenido a 1 ms de medianoche. En el caso de tasa, se espera la reposición de las fichas para las tres llamadas de entrega. Cada serie registra un POST 429, un POST 202 y una única fila de la captura. El test de contrato aditivo dio 21 OK. La exportación reprodujo el contenido y se conservaron los CRLF de los artefactos versionados.
+
+Las pruebas del portal quedaron en rojo. La interfaz mostraba un aviso genérico para tasa y cuota, y el transporte del flujo no exponía el 429 ni `Retry-After`. Con reloj controlado, los tres avisos son visibles, la captura conserva el mismo envío y un cambio de vista respeta el plazo de reapertura. Los mutantes que envían otra petición durante la espera o adelantan el temporizador del flujo dejan la prueba roja. El flujo conserva el cursor y las comprobaciones de identidad para fallos de acceso.
+
+### T-64 · Manuales y coordinación
+
+TDD n/a por ser prosa. Se contrastaron las ocho variables y sus valores con `config.py` y T-35, los tres mensajes con la fuente compartida y la nota para la Iniciativa 7 en ambos CHANGELOG. Se amplió «Coordinación» del plan tras el texto previo. El manual de operaciones y la guía de integración conservan CRLF.
+
+### T-65 · Cierre local
+
+Los filtros de Docker por proyecto `kairos-acc-a` y `kairos-ca20` salieron vacíos. La primera suite llegó a 2.159 pruebas con un error. Su resultado fue `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)", "environment": "isolated-container-build", "errors": 1, "failures": 0, "llm_chat_calls": 0, "passed": false, "skipped": 0, "tests": 2159}`. El fixture de cadena cambiaba el nivel global de `uvicorn.error` de 0 a 40 y suprimía el aviso de `test_records_of_other_loggers_are_json_and_redacted_too`. La aserción de estado del logger reprodujo el rojo. El fixture abre el servidor con `log_config=None` y `log_level=None` para dejar intacto el logging del proceso. Pasaron 14 pruebas dirigidas de cadena y formato de logs. El segundo build, en primer plano con `--target test --progress=plain -t kairos-test:i4p11`, tardó 842 s y ejecutó las tres pruebas de `test_chain_limits`. Línea literal del log.
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2159}
+```
+
+El mínimo subió de 2156 a 2159 en los cuatro sitios. `npm test` del cliente dio 832 pruebas y `fail 0` dos veces consecutivas. Web dio 68 pruebas, `fail 0` y build correcto. `kairos-mcp` dio 142 pruebas, `OK`, en el anfitrión con dependencias de prueba. Scripts en Windows dio 252 pruebas, `OK (skipped=1)` por la prueba POSIX. Scripts en WSL nativo dio 252 pruebas, `OK`, sin omisiones y sin `PYTHONUTF8=1`. La primera pasada POSIX sobre OneDrive falló por reemplazos atómicos y ausencia de Node en el PATH. Se repitió sobre un archivo del mismo HEAD extraído en el sistema nativo de WSL con Node 22.22.0.
+
+El contrato MCP y el esquema coinciden byte a byte con `619aa09`. `ledger-lint` y `scope-check --base main` salieron 0. Las estadísticas por commit coinciden al ignorar CR al final de línea. El archivo automático se ejecutó con un umbral de notas de 800 caracteres para preservar las notas previas. La fase sigue en curso con T-66 pendiente.
+
+### Medición por tarea
+
+El tiempo de reloj desde el inicio de T-61 hasta el cierre del medidor de T-65 fue de 77 min. La suma registrada por el medidor fue 1.09 h de ejecución IA.
+
+```json
+[
+  {
+    "artefacto": "access-control/T-61",
+    "inicio": "2026-12-11T20:33:50.368Z",
+    "fin": "2026-12-11T20:36:39.533Z",
+    "fuente": "medido",
+    "tokens_reales": {
+      "entrada": 15097,
+      "salida": 3828,
+      "cache_creacion": 0,
+      "cache_lectura": 920064,
+      "respuestas": 10
+    },
+    "eur": null,
+    "horas_ia": 0.06,
+    "duracion": "4m",
+    "duracion_reloj": "3m",
+    "ratio_usado": 300000,
+    "ratio_origen": "default no calibrado (300000)",
+    "tokens_procedencia": "transcript",
+    "tokens_cobertura": "completa",
+    "tokens_atribucion": "sesion",
+    "transcripts_leidos": 1,
+    "transcripts_subagente": 0,
+    "transcripts_con_error": 0,
+    "coste_procedencia": "sin_coste",
+    "coste_cobertura": "sin_coste",
+    "coste_sin_precio": [],
+    "tarifa_verificada_el": null,
+    "medicion_persistida": true,
+    "fuente_id": "src-d2abaa7e0e11400dcf88b76d09c0ccf298790b07c237cd1a2c2021454f19a4a5",
+    "ventana_id": "win-1ad9e69fb1ca4134a99bf6a131119eb0",
+    "revision_medicion": 1,
+    "avisos": [
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "precioTokens no fiable (0/ausente/viejo) → eur=null; ejecuta la skill rates-verify"
+    ]
+  },
+  {
+    "artefacto": "access-control/T-62",
+    "inicio": "2026-12-11T20:37:00.862Z",
+    "fin": "2026-12-11T20:44:49.070Z",
+    "fuente": "medido",
+    "tokens_reales": {
+      "entrada": 57303,
+      "salida": 11610,
+      "cache_creacion": 0,
+      "cache_lectura": 6744064,
+      "respuestas": 50
+    },
+    "eur": null,
+    "horas_ia": 0.23,
+    "duracion": "14m",
+    "duracion_reloj": "8m",
+    "ratio_usado": 300000,
+    "ratio_origen": "default no calibrado (300000)",
+    "tokens_procedencia": "transcript",
+    "tokens_cobertura": "completa",
+    "tokens_atribucion": "sesion",
+    "transcripts_leidos": 1,
+    "transcripts_subagente": 0,
+    "transcripts_con_error": 0,
+    "coste_procedencia": "sin_coste",
+    "coste_cobertura": "sin_coste",
+    "coste_sin_precio": [],
+    "tarifa_verificada_el": null,
+    "medicion_persistida": true,
+    "fuente_id": "src-d2abaa7e0e11400dcf88b76d09c0ccf298790b07c237cd1a2c2021454f19a4a5",
+    "ventana_id": "win-bc9c7cacd6284dbda109d76c43cccb90",
+    "revision_medicion": 1,
+    "avisos": [
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "precioTokens no fiable (0/ausente/viejo) → eur=null; ejecuta la skill rates-verify"
+    ]
+  },
+  {
+    "artefacto": "access-control/T-63",
+    "inicio": "2026-12-11T20:44:58.827Z",
+    "fin": "2026-12-11T20:56:37.685Z",
+    "fuente": "medido",
+    "tokens_reales": {
+      "entrada": 63950,
+      "salida": 22199,
+      "cache_creacion": 0,
+      "cache_lectura": 9562880,
+      "respuestas": 48
+    },
+    "eur": null,
+    "horas_ia": 0.29,
+    "duracion": "17m",
+    "duracion_reloj": "12m",
+    "ratio_usado": 300000,
+    "ratio_origen": "default no calibrado (300000)",
+    "tokens_procedencia": "transcript",
+    "tokens_cobertura": "completa",
+    "tokens_atribucion": "sesion",
+    "transcripts_leidos": 1,
+    "transcripts_subagente": 0,
+    "transcripts_con_error": 0,
+    "coste_procedencia": "sin_coste",
+    "coste_cobertura": "sin_coste",
+    "coste_sin_precio": [],
+    "tarifa_verificada_el": null,
+    "medicion_persistida": true,
+    "fuente_id": "src-d2abaa7e0e11400dcf88b76d09c0ccf298790b07c237cd1a2c2021454f19a4a5",
+    "ventana_id": "win-16d8eb91f1d543abb957e4a6f39fa6ff",
+    "revision_medicion": 1,
+    "avisos": [
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "precioTokens no fiable (0/ausente/viejo) → eur=null; ejecuta la skill rates-verify"
+    ]
+  },
+  {
+    "artefacto": "access-control/T-64",
+    "inicio": "2026-12-11T20:56:39.269Z",
+    "fin": "2026-12-11T20:59:40.259Z",
+    "fuente": "medido",
+    "tokens_reales": {
+      "entrada": 5875,
+      "salida": 6645,
+      "cache_creacion": 0,
+      "cache_lectura": 1374720,
+      "respuestas": 6
+    },
+    "eur": null,
+    "horas_ia": 0.04,
+    "duracion": "2m",
+    "duracion_reloj": "3m",
+    "ratio_usado": 300000,
+    "ratio_origen": "default no calibrado (300000)",
+    "tokens_procedencia": "transcript",
+    "tokens_cobertura": "completa",
+    "tokens_atribucion": "sesion",
+    "transcripts_leidos": 1,
+    "transcripts_subagente": 0,
+    "transcripts_con_error": 0,
+    "coste_procedencia": "sin_coste",
+    "coste_cobertura": "sin_coste",
+    "coste_sin_precio": [],
+    "tarifa_verificada_el": null,
+    "medicion_persistida": true,
+    "fuente_id": "src-d2abaa7e0e11400dcf88b76d09c0ccf298790b07c237cd1a2c2021454f19a4a5",
+    "ventana_id": "win-24f2f72468dc4750a5cc1296e6399f8f",
+    "revision_medicion": 1,
+    "avisos": [
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "precioTokens no fiable (0/ausente/viejo) → eur=null; ejecuta la skill rates-verify"
+    ]
+  },
+  {
+    "artefacto": "access-control/T-65",
+    "inicio": "2026-12-11T20:59:42.271Z",
+    "fin": "2026-12-11T21:50:25.342Z",
+    "fuente": "medido",
+    "tokens_reales": {
+      "entrada": 89678,
+      "salida": 52449,
+      "cache_creacion": 0,
+      "cache_lectura": 43132544,
+      "respuestas": 145
+    },
+    "eur": null,
+    "horas_ia": 0.47,
+    "duracion": "28m",
+    "duracion_reloj": "51m",
+    "ratio_usado": 300000,
+    "ratio_origen": "default no calibrado (300000)",
+    "tokens_procedencia": "transcript",
+    "tokens_cobertura": "completa",
+    "tokens_atribucion": "sesion",
+    "transcripts_leidos": 1,
+    "transcripts_subagente": 0,
+    "transcripts_con_error": 0,
+    "coste_procedencia": "sin_coste",
+    "coste_cobertura": "sin_coste",
+    "coste_sin_precio": [],
+    "tarifa_verificada_el": null,
+    "medicion_persistida": true,
+    "fuente_id": "src-d2abaa7e0e11400dcf88b76d09c0ccf298790b07c237cd1a2c2021454f19a4a5",
+    "ventana_id": "win-f3aab2d9749e44018aab930807c7cd7d",
+    "revision_medicion": 1,
+    "avisos": [
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+      "precioTokens no fiable (0/ausente/viejo) → eur=null; ejecuta la skill rates-verify"
+    ]
+  }
+]
+```
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.

@@ -65,7 +65,7 @@ test-plan: test-plan.md
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 6 | 6 | 100% | 0 / 42.0h | 4.11 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 5 | 5 | 100% | 0 / 34.8h | 0.86 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
-| Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
+| Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 5 | 6 | 83.3% | 0 / 38.4h | 1.09 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 0 | 7 | 0% | 0 / 35.7h | 0 / 3.7h | 0 / 0.9h | 0 / 916 k |
 | Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 0 | 6 | 0% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **52** | **106** | **49.1%** | **0 / 616.2h** | **38.38 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **65** | **106** | **61.3%** | **0 / 616.2h** | **39.47 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1939,131 +1939,154 @@ Mínimo 1915 tras la reapertura de T-37.
 
 ## Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03)
 
-**Estado**: borrador · **Hito**: B · **Estimado**: 38.4h (32h base, de ellas 16h de revisión adversarial) · **Real**: — · **Coste est.**: 1.920 € · **Tokens est.**: 986 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 38.4h (32h base, de ellas 16h de revisión adversarial) · **Real**: 1.09h IA (77 min de reloj) · **Coste est.**: 1.920 € · **Tokens est.**: 986 k
 
 ### T-61 — El 429 a través de `kairos-mcp` y en `MCPTransport.call` (CA-20)
 
 - **Descripción**: `kairos-mcp` no cambia de comportamiento: un test fija que el error de herramienta es `Error executing tool remember: Rate limit exceeded [code=rate_limited retry_after=17]`, con la forma `isError` actual, y que su lectura `/v1/auth/me` cae en la clase `identity` (si se agota, no rechaza la petición). En el cliente, `MCPTransport.call` compara el texto del error, entero, con los tres mensajes fijos y lanza un `KairosError` con código y plazo (acotado entre 1 s y 24 h más un margen); reconoce también un 429 HTTP con `Retry-After`. No busca el patrón dentro del texto. Fuente: CA-20; DC-2; DC-3; DC-4; D-01.
 - **Changelog**: Un 429 llega a través de `kairos-mcp` como error de herramienta con un mensaje estable (código y plazo), y el cliente lo entiende.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 5h · real —
-- **Tiempo IA (ejec.)**: est. 0.51h · real —
+- **Tiempo IA (ejec.)**: est. 0.51h · real 0.06h
 - **Supervisión**: est. 0.13h · real —
 - **Previsión IA**: 142 k in / 12 k out tok · ⚠️ verificar €
 - **Dependencias**: T-60
 - **Tipo**: client
 - **Archivos**: `mcp/kairos_mcp/client.py`, `mcp/tests/test_limits.py`, `mcp/tests/stub_api.py`, `client/lib/mcp.mjs`, `client/lib/errors.mjs`, `client/tests/mcp.test.mjs`
-- **Cubre (tests)**: —
-- **Verificación**:
-  - `docker build -f mcp/Dockerfile -t kairos-mcp:acc mcp/ && docker run --rm kairos-mcp:acc python -m unittest discover -s tests` → `OK`
-  - `python scripts/export-contracts.py && git diff --ignore-cr-at-eol --exit-code -- docs/contracts/kairos-mcp.json mcp/contract/kairos-mcp.json` → sin diferencias
-  - `cd client && npm test` → `fail 0`
+- **Cubre (tests)**: `client/tests/mcp.test.mjs`, `test_limits.UpstreamLimitTests`
+- **Verificación**: `isError` y una escritura por llamada verificados. Tres códigos, HTTP 429 y cotas verdes. Mueren subcadena y plazo sin acotar. Suites y exportación en T-65.
 
 **Criterios de aceptación**
-- [ ] Los tres mensajes fijos pasan sin tocar por `kairos-mcp` con la forma `isError`; los dos ficheros del contrato MCP no cambian; una `tools/call` cuenta una vez
-- [ ] En el cliente, los tres mensajes exactos y el 429 HTTP producen un `KairosError` con código y plazo acotado (también con plazos cero, negativos, enormes o no numéricos)
-- [ ] Un error que contiene el patrón dentro de otro texto se trata como hoy (`mcp_tool_rejected`)
+- [x] Los tres mensajes fijos pasan sin tocar por `kairos-mcp` con la forma `isError`; los dos ficheros del contrato MCP no cambian; una `tools/call` cuenta una vez
+- [x] En el cliente, los tres mensajes exactos y el 429 HTTP producen un `KairosError` con código y plazo acotado (también con plazos cero, negativos, enormes o no numéricos)
+- [x] Un error que contiene el patrón dentro de otro texto se trata como hoy (`mcp_tool_rejected`)
 
 **Subtareas**
-- [ ] Tests de `kairos-mcp` que fijan el texto
-- [ ] Pruebas en rojo y reconocimiento por cadena entera en el cliente
+- [x] Tests de `kairos-mcp` que fijan el texto
+- [x] Pruebas en rojo y reconocimiento por cadena entera en el cliente
+
+
+RED: `client/tests/mcp.test.mjs::MCP tool limits` falló con mcp_tool_rejected en vez de rate_limited y retryAfter · 2026-12-11.
+
+
+RED: `client/tests/mcp.test.mjs::MCP HTTP 429` falló con mcp_http_error en vez de quota_exceeded y retryAfter · 2026-12-11.
 
 ### T-62 — Cola del cliente: un 429 es una espera y no un intento (CA-20)
 
 - **Descripción**: `Dispatcher.tick` trata el error de límite aparte: devuelve `attempts` a su valor anterior, no suma `failures`, fija `next_attempt_at` con el plazo y detiene todos los envíos hasta entonces, porque el límite es de la clave y no de la captura. Una captura limitada nunca pasa a `failed`. Fuente: CA-20; DC-4; R-04.
 - **Changelog**: Ante un 429, el cliente conserva la captura en su cola y reintenta tras el plazo, sin consumir intentos ni perderla.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 4h · real —
-- **Tiempo IA (ejec.)**: est. 0.41h · real —
+- **Tiempo IA (ejec.)**: est. 0.41h · real 0.23h
 - **Supervisión**: est. 0.10h · real —
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: T-61
 - **Tipo**: client
-- **Archivos**: `client/lib/dispatcher.mjs`, `client/lib/outbox.mjs`, `client/tests/dispatcher.test.mjs`
-- **Cubre (tests)**: —
-- **Verificación**: `cd client && npm test` → `fail 0`
+- **Archivos**: `client/lib/dispatcher.mjs`, `client/lib/outbox.mjs`, `client/tests/dispatcher.test.mjs`, `client/lib/errors.mjs`, `client/lib/lifecycle.mjs`
+- **Cubre (tests)**: `dispatcher.test.mjs`, `doctor-outbox.test.mjs`, medida de SessionEnd
+- **Verificación**: Reloj controlado: seis 429 conservan intentos y fallos, pausa tras reapertura y entrega única. Error ordinario conserva el comportamiento. Mueren intento consumido y lote sin detener. SessionEnd de Codex en Windows, n=10: mediana 2,201 s y máximo 2,811 s. [Detalle](execution-history.md#fase-11--ejecución).
 
 **Criterios de aceptación**
-- [ ] Una captura limitada más de cinco veces seguidas no pasa a `failed` con `capture_retry_limit` y se entrega cuando el límite se levanta (reloj controlado)
-- [ ] Durante el plazo no sale ningún envío; `status()` muestra el código y `capture_queue_stale` sigue avisando de la cola parada
-- [ ] Un error que no es de límite consume intentos como hoy
-- [ ] **Ampliación (T-42)**: el `SessionEnd` de Codex responde en < 3 s en frío (camino ligero).
+- [x] Una captura limitada más de cinco veces seguidas no pasa a `failed` con `capture_retry_limit` y se entrega cuando el límite se levanta (reloj controlado)
+- [x] Durante el plazo no sale ningún envío; `status()` muestra el código y `capture_queue_stale` sigue avisando de la cola parada
+- [x] Un error que no es de límite consume intentos como hoy
+- [x] **Ampliación (T-42)**: el `SessionEnd` de Codex responde en < 3 s en frío (camino ligero).
 
 **Subtareas**
-- [ ] Pruebas en rojo
-- [ ] Rama de límite en `tick`
+- [x] Pruebas en rojo
+- [x] Rama de límite en `tick`
+
+
+RED: `client/tests/dispatcher.test.mjs::six 429s` falló con attempts 5 en vez de 4 · 2026-12-11.
+
+
+RED: `client/tests/dispatcher.test.mjs::429 holds` falló con las dos capturas pasaron a unknown en el mismo lote · 2026-12-11.
+
+
+RED: `client/tests/dispatcher.test.mjs::admission 429` falló con admission_pending 0 en vez de 1 · 2026-12-11.
 
 ### T-63 — Pruebas de extremo a extremo del 429: cuota agotada, cadena `kairos-mcp` y contratos (CA-20)
 
 - **Descripción**: Cola del cliente con una cuota diaria agotada (plazo de horas) y con una tasa superada, a través de la cadena servidor → `kairos-mcp` en proceso (`chain_harness.py`); una sola fuente de los tres mensajes para las pruebas del servidor y del cliente; `test_contract_additive.py` para ambos contratos. Fuente: CA-20.
-- **Changelog**: Interno: pruebas de extremo a extremo de los 429.
-- **Estado**: borrador
+- **Changelog**: El portal muestra el motivo del 429 y espera antes de reintentar. Pruebas de cadena para tasa y cuota.
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 4.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.46h · real —
+- **Tiempo IA (ejec.)**: est. 0.46h · real 0.29h
 - **Supervisión**: est. 0.12h · real —
 - **Previsión IA**: 128 k in / 11 k out tok · ⚠️ verificar €
 - **Dependencias**: T-62
 - **Tipo**: test
-- **Archivos**: `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/chain_harness.py`, `client/tests/dispatcher.test.mjs`, `docs/contracts/examples/**`, `web/src/`, `web/tests/memory-portal.test.mjs`
-- **Cubre (tests)**: —
-- **Verificación**:
-  - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_chain_limits|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
-  - `cd client && npm test` → `fail 0`
-  - `PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive` → `OK`
+- **Archivos**: `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/chain_harness.py`, `client/tests/dispatcher.test.mjs`, `mcp/tests/limit-messages.json`, `mcp/tests/test_limits.py`, `client/tests/mcp.test.mjs`, `client/tests/chain-limits-fixture.mjs`, `client/Dockerfile.test`, `server/memory_platform/Dockerfile`, `server/memory_platform/tests/limit_messages.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_limits_quota.py`, `server/memory_platform/tests/test_limits_streams.py`, `server/memory_platform/tests/test_login_limits.py`, `server/memory_platform/tests/test_access_password.py`, `web/src/`, `web/tests/memory-api.test.mjs`, `web/tests/memory-portal.test.mjs`, `web/tests/activity-fixture.mjs`
+- **Cubre (tests)**: `test_chain_limits`, `test_contract_additive`, `memory-portal.test.mjs`, `memory-api.test.mjs`
+- **Verificación**: Tres pruebas de cadena OK en PostgreSQL aislado: 429→202 con tasa y con cuota de 12 h, una fila por captura. Contratos aditivos, 21 OK. Web 68 OK y build. Mueren reintento sin espera y reapertura anticipada del flujo. [Detalle](execution-history.md#fase-11--ejecución).
 
 **Criterios de aceptación**
-- [ ] El portal (`web/`) trata el 429 (`rate_limited`, `quota_exceeded`, `too_many_streams`) esperando `Retry-After`, sin reintentos en ráfaga, con aviso visible (decisión del intento 2 de T-60, fila 3)
-- [ ] Con la cuota agotada, la captura sigue en la cola y se entrega al cambiar el día (reloj controlado), sin duplicados
-- [ ] El mensaje que emite el servidor es, byte a byte, el que compara el cliente
-- [ ] `test_contract_additive.py` pasa para ambos contratos
+- [x] El portal (`web/`) trata el 429 (`rate_limited`, `quota_exceeded`, `too_many_streams`) esperando `Retry-After`, sin reintentos en ráfaga, con aviso visible (decisión del intento 2 de T-60, fila 3)
+- [x] Con la cuota agotada, la captura sigue en la cola y se entrega al cambiar el día (reloj controlado), sin duplicados
+- [x] El mensaje que emite el servidor es, byte a byte, el que compara el cliente
+- [x] `test_contract_additive.py` pasa para ambos contratos
 
 **Subtareas**
-- [ ] Caso de cadena con cuota agotada
-- [ ] Fuente única de los tres mensajes
+- [x] Caso de cadena con cuota agotada
+- [x] Fuente única de los tres mensajes
+
+
+RED: `web/tests/memory-portal.test.mjs::rate-limited search y quota-exceeded submission` falló con aviso generico para tasa y cuota · 2026-12-11.
+
+
+RED: `web/tests/memory-portal.test.mjs::stream 429` falló con el flujo no exponia el codigo HTTP ni Retry-After · 2026-12-11.
 
 ### T-64 — Documentar los límites y avisar a la Iniciativa 7
 
 - **Descripción**: `docs/configuration.md` (`MEMORY_RATE_LIMIT_*`, `MEMORY_WRITE_QUOTA_PER_DAY`, `MEMORY_STREAMS_*`, valores medidos y margen), `docs/operations.md` (cómo leer cada 429 y `admin set-key-limits`), `docs/integration.md` (qué hace un cliente ante cada código) y nota para la Iniciativa 7 en los CHANGELOG. Fuente: CA-16, CA-26; P-06.
 - **Changelog**: Aviso para integraciones: los límites por clave están activos por defecto; un cliente debe respetar `Retry-After` ante `rate_limited`, `quota_exceeded` y `too_many_streams`.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 2h · real —
-- **Tiempo IA (ejec.)**: est. 0.21h · real —
+- **Tiempo IA (ejec.)**: est. 0.21h · real 0.04h
 - **Supervisión**: est. 0.05h · real —
 - **Previsión IA**: 57 k in / 5 k out tok · ⚠️ verificar €
 - **Dependencias**: T-63
 - **Tipo**: docs
 - **Archivos**: `docs/configuration.md`, `docs/operations.md`, `docs/integration.md`, `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`
 - **Cubre (tests)**: —
-- **Verificación**: lectura: variables y valores iguales a `config.py` y a «Valores medidos»; los tres mensajes fijos citados literalmente; nota a la Iniciativa 7 en ambos CHANGELOG
+- **Verificación**: TDD n/a: prosa. Ocho variables verificadas contra `config.py` y T-35, tres mensajes literales, nota bilingüe para la Iniciativa 7 y «Coordinación» ampliada.
 
 **Criterios de aceptación**
-- [ ] Variables, valores por defecto y margen coinciden con `config.py` y con la medición de T-35
-- [ ] La frase «Coordinación» del plan recoge los códigos, los mensajes fijos y los valores por defecto
+- [x] Variables, valores por defecto y margen coinciden con `config.py` y con la medición de T-35
+- [x] La frase «Coordinación» del plan recoge los códigos, los mensajes fijos y los valores por defecto
 
 **Subtareas**
-- [ ] Manuales
-- [ ] CHANGELOG y «Coordinación»
+- [x] Manuales
+- [x] CHANGELOG y «Coordinación»
 
 ### T-65 — Cierre de fase: suites y subida del mínimo
 
 - **Descripción**: Protocolo de cierre de fase (cabecera) con las suites: servidor, cliente, `kairos-mcp`, contratos.
-- **Changelog**: Interno: cierre de fase.
-- **Estado**: borrador
+- **Changelog**: Interno: mínimo del servidor actualizado a 2159 pruebas.
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 0.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.05h · real —
+- **Tiempo IA (ejec.)**: est. 0.05h · real 0.47h
 - **Supervisión**: est. 0.01h · real —
 - **Previsión IA**: 14 k in / 1 k out tok · ⚠️ verificar €
 - **Dependencias**: T-64
 - **Tipo**: test
-- **Archivos**: `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
-- **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `bd29206ce9f5`.
+- **Archivos**: `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`, `server/memory_platform/tests/lifecycle_probe.py`, `server/memory_platform/tests/test_chain_limits.py`
+- **Cubre (tests)**: servidor aislado, cliente ×2, web, kairos-mcp, scripts y contratos
+- **Verificación**: RED de aislamiento de logging y 14 pruebas dirigidas en verde. Servidor 2159, cliente 832 ×2, web 68 y build, MCP 142, scripts 252 en WSL. Cero fallos y omitidas en esas pasadas. Mínimo 2159 en cuatro sitios. [Evidencia](execution-history.md#fase-11--ejecución).
 
 **Criterios de aceptación**
-- [ ] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
+- [x] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
 
 **Subtareas**
-- [ ] Suites, mínimo y archivo de las notas de la fase
+- [x] Suites, mínimo y archivo de las notas de la fase
+
+
+RED: `test_chain_limits.ChainLimitTests::preserve logging` falló con el fixture cambia el nivel de uvicorn.error de 0 a 40 y rompe FormatTests · 2026-12-11.
 
 ### T-66 — Revisión adversarial de la fase (dos lentes)
 
