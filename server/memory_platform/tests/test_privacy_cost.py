@@ -431,6 +431,29 @@ class PrivacyCostTests(unittest.TestCase):
         self.assertLessEqual(large, 5 * small, (small, large))
         self.assertLessEqual(large, 6 * 512)
 
+    def test_container_scan_stops_at_its_closer(self):
+        # Count the reads of the container scanner, not CPU time.
+        def reads(text):
+            calls = 0
+            pattern = privacy._CONTAINER_TOKEN
+
+            class Counted:
+                def search(self, value, position):
+                    nonlocal calls
+                    calls += 1
+                    return pattern.search(value, position)
+
+            with patch.object(privacy, '_CONTAINER_TOKEN', Counted()):
+                _sanitize_text(text)
+            return calls
+
+        for shape in ('token:[] ', 'token:{} ', "token:['a'] ", 'token:[[x]] ', 'token:[ ', 'token:["] '):
+            with self.subTest(shape=shape):
+                small, large = reads(shape * 500), reads(shape * 2000)
+                self.assertGreater(small, 0)
+                self.assertLessEqual(large, 5 * small, (small, large))
+                self.assertLessEqual(large, 8 * 2000, (small, large))
+
     def test_text_scan_checks_type_and_length_before_parsing(self):
         self.assertEqual(_sanitize_text(''), ('', False))
         for value in (None, 'x' * (privacy.MAX_TEXT + 1)):

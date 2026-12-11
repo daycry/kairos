@@ -432,6 +432,44 @@ class RedactionCasesTests(unittest.TestCase):
             _sanitize_text(text)
         self.assertEqual(caught.exception.code, 'invalid_capture_text')
 
+    def test_stable_text_spends_each_rescanned_candidate(self):
+        # Two levels: the raw and the escaped candidate of each level spend
+        # their full length, so this shape needs a padding of 959 characters to fit.
+        token = 'mp_' + 'F' * 43
+
+        def level(inner, pad):
+            return '{"c":%s,"t":"{\\"token\\":null}","p":"%s","p":0,"pad":"%s"}' % (json.dumps(inner), token, 'q' * pad)
+
+        def text(pad):
+            return level(level('public fixture ' * 40, 0), pad)
+
+        with self.assertRaises(MemoryError) as caught:
+            _sanitize_text(text(950))
+        self.assertEqual(caught.exception.code, 'invalid_capture_text')
+        clean, changed = _sanitize_text(text(970))
+        self.assertTrue(changed)
+        self.assertNotIn(token, clean)
+
+    def test_stabilizing_passes_spend_the_decoded_budget(self):
+        token = '\\u006dp_' + 'F' * 43
+
+        def stabilized(inner):
+            # Invalid JSON with a newline: the redacted text gets stabilizing passes.
+            return '{"password":"a\\x","c":%s}\n' % json.dumps(inner)
+
+        def shadowed(inner, pad=0):
+            return '{"c":%s,"p":"%s","p":0,"pad":"%s"}' % (json.dumps(inner), token, 'q' * pad)
+
+        def text(pad):
+            return shadowed(stabilized(shadowed(stabilized('public fixture ' * 40))), pad)
+
+        with self.assertRaises(MemoryError) as caught:
+            _sanitize_text(text(850))
+        self.assertEqual(caught.exception.code, 'invalid_capture_text')
+        clean, changed = _sanitize_text(text(900))
+        self.assertTrue(changed)
+        self.assertNotIn('p_' + 'F' * 43, clean)
+
     def test_json_integer_digit_bound_is_exact(self):
         previous = sys.get_int_max_str_digits()
         sys.set_int_max_str_digits(0)

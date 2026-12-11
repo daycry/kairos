@@ -134,6 +134,7 @@ _YAML_INDENT = re.compile(r'[ ]*')
 _YAML_PROPERTY = re.compile(r'(?:[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]+)+')
 _YAML_BLOCK = re.compile(r'[|>](?:([1-9])[+-]?|[+-]([1-9])?)?[ \t]*(?:#[^\r\n]*)?\r?\n')
 _LINE_END = re.compile(r'\r?\n')
+_YAML_SEQUENCE_ITEM = re.compile(r'([ ]*)-(?:[ \t]+|(?=\r?\n|\Z))')
 _CSI_ESCAPES = r'\x1b|\\(?:u001[bB]|x1[bB]|e|033)'
 _ESCAPED_CSI = re.compile(r'(?:(?:' + _CSI_ESCAPES + r')\[|\x9b)[ -?]*[@-~]')
 _ENCODED_BOUNDARIES = re.compile(
@@ -298,32 +299,109 @@ def _is_json_member(text, match_start, name_start, name_end, separator):
     return index >= 0 and (text[index] in '{,' or text.endswith((REDACTED, '[REDACTED]'), 0, index + 1))
 
 
-_CONTAINER_TOKEN = re.compile(r'''[\[\]{}"'\\]''')
+_CONTAINER_TOKEN = re.compile(r'''[\[\]{}"'`\\]''')
+_BACKSLASH_RUN = re.compile(r'\\+')
+_ESCAPED_SPACE = re.compile(r'(?:\\+[nrt][ \t]*)+')
+_CONTAINER_OPENER = {']': '[', '}': '{'}
 
 
-def _container_end(text, start):
-    """End of the list or object that opens at start, or of the text if it never closes."""
-    depth = 0
+def _element_start(text, index, start):
+    """Whether index begins a list or object element: after the opener, a comma, a colon or an equals sign.
+
+    Spaces before it may be raw or escaped (\\n, \\r, \\t) as inside a JSON string.
+    """
+    index -= 1
+    while index > start:
+        if text[index] in _ASCII_SPACE:
+            index -= 1
+        elif text[index] in 'nrt' and text[index - 1] == '\\':
+            index = _backslash_start(text, index) - 1
+        else:
+            break
+    return index >= start and text[index] in '[{,:='
+
+
+def _container_end(text, start, level=0):
+    """End of the list or object that opens at start, or of the text if it never closes.
+
+    A double quote opens a string anywhere; a single quote or a backtick only
+    where an element begins, so an apostrophe inside a word is text. A quote
+    after an odd run of backslashes (JSON inside a string) also opens a string
+    where an element begins, and only a quote with the same escaping closes it.
+    That escaping, or the one of the name (level), is the escaping of the
+    enclosing string: other quotes count their backslashes at that level, and
+    an unescaped double quote that does not begin an element ends the
+    enclosing string, so the container does not close. Inside a string only
+    its own quote closes it, and a closer of the other type closes nothing.
+    """
+    stack = []
     quote = None
     position = start
     while match := _CONTAINER_TOKEN.search(text, position):
+        at = match.start()
         character = match[0]
         position = match.end()
+        count = 0
         if character == '\\':
-            # A backslash escapes the next character, inside or outside a string.
-            position += 1
+            run = _BACKSLASH_RUN.match(text, at).end()
+            if run == len(text):
+                break
+            count = run - at
+            character = text[run]
+            position = run + 1
+            if character not in '"\'`' and (count % 2 or character not in '[]{}'):
+                # An odd run escapes the next character, inside or outside a string.
+                continue
+        if character in '"\'`':
+            if quote:
+                closing, width, period = quote
+                if character == closing and count >= width and not (count - width) % period:
+                    quote = None
+            elif count % 2:
+                if _element_start(text, at, start):
+                    quote = character, count, 2 * count + 2
+                    level = level or count
+            elif count % (2 * level + 2):
+                continue
+            elif _element_start(text, at, start):
+                quote = character, 0, 2 * level + 2
+            elif character == '"':
+                if level:
+                    break
+                quote = character, 0, 2
         elif quote:
-            if character == quote:
-                quote = None
-        elif character in '"\'':
-            quote = character
+            continue
         elif character in '[{':
-            depth += 1
-        else:
-            depth -= 1
-            if not depth:
+            stack.append(character)
+        elif stack[-1] == _CONTAINER_OPENER[character]:
+            stack.pop()
+            if not stack:
                 return position
     return len(text)
+
+
+def _yaml_secret_sequence(text, name, begin):
+    """Items of a block sequence that starts on the line after a secret name."""
+    line = text.rfind('\n', 0, begin) + 1
+    if line <= name or text[line:begin].strip(' '):
+        return None
+    name_line = text.rfind('\n', 0, name) + 1
+    parent_indent = _YAML_INDENT.match(text, name_line).end() - name_line
+    items = []
+    position = line
+    while item := _YAML_SEQUENCE_ITEM.match(text, position):
+        if len(item[1]) < parent_indent:
+            break
+        newline = _LINE_END.search(text, item.end())
+        line_end = newline.start() if newline else len(text)
+        value_end = line_end
+        while value_end > item.end() and text[value_end - 1] in ' \t':
+            value_end -= 1
+        items.append((item.end(), value_end))
+        if not newline:
+            break
+        position = newline.end()
+    return items or None
 
 
 def _assignments(text):
@@ -378,6 +456,15 @@ def _assignments(text):
                 position = end
                 changed = True
             continue
+        sequence = _yaml_secret_sequence(text, match_start, begin) if yaml and text.startswith('-', begin) else None
+        if sequence:
+            # Each item of a block sequence after a secret name is a value.
+            for body, end in sequence:
+                if body < end and not _SAFE_VALUE.fullmatch(text[body:end]):
+                    parts.extend([text[position:body], REDACTED])
+                    position = end
+                    changed = True
+            continue
         quote = _ASSIGNMENT_QUOTE.match(text, begin)
         if quote:
             end = _assignment_quote_end(text, quote, unclosed)
@@ -397,10 +484,15 @@ def _assignments(text):
             scalar = None
             if _is_json_member(text, match_start, name_start, name_end, separator):
                 scalar = _JSON_SCALAR.match(text, begin)
+            escaped_space = _ESCAPED_SPACE.match(text, begin)
+            if escaped_space and text.startswith(('[', '{'), escaped_space.end()):
+                # Inside a string, escaped line breaks can separate a name from its list or object.
+                begin = escaped_space.end()
             if text.startswith(('[', '{'), begin):
                 # A list or object value is redacted whole, up to its balanced closer.
                 container = True
-                end = _container_end(text, begin)
+                level = name_start - 1 - _backslash_start(text, name_start - 1) if text[name_start - 1:name_start] == '"' else 0
+                end = _container_end(text, begin, level if level % 2 else 0)
             elif scalar:
                 if scalar[0] == 'null' or (pass_name and scalar[0] in ('true', 'false')):
                     continue
@@ -1008,7 +1100,7 @@ def _scan_text(text, nesting, budget, budget_only, *, stabilize=False, redact_ke
         return text, False
     updated, redacted = _scan_plain_text(text, tokens_checked=tokens_checked)
     if stabilize and redacted and (_JOINED_QUOTE.search(updated) or '\n' in updated or '\r' in updated):
-        updated = _stabilize_text(updated, nesting, redact_keys)
+        updated = _stabilize_text(updated, nesting, redact_keys, budget)
     return updated, redacted
 
 
@@ -1039,12 +1131,13 @@ def _scan_plain_text(text, *, tokens_checked=False):
     return updated, changed or assigned or updated != assigned_text
 
 
-def _stabilize_text(text, nesting, redact_keys):
+def _stabilize_text(text, nesting, redact_keys, budget):
     # A redacted quoted or multiline fragment can expose an adjacent assignment.
     # This bounded pass applies only to changed raw text; decoded JSON validates its own strings.
+    # Each pass of decoded text spends the allowance of its original string.
     for _ in range(2):
         try:
-            text, changed = _scan_text(text, nesting, None, False, redact_keys=redact_keys)
+            text, changed = _scan_text(text, nesting, budget, False, redact_keys=redact_keys)
         except MemoryError as error:
             if error.code != 'invalid_secret_assignment':
                 raise
