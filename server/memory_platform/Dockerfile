@@ -83,6 +83,7 @@ COPY --chown=postgres:postgres client/package.json /app/client/package.json
 COPY --from=lifecycle-node /usr/local/bin/node /usr/local/bin/node
 COPY --chown=postgres:postgres client/lib /app/client/lib
 COPY --chown=postgres:postgres client/tests/redaction-capture-fixture.mjs /app/client/tests/redaction-capture-fixture.mjs
+COPY --chown=postgres:postgres client/tests/chain-limits-fixture.mjs /app/client/tests/chain-limits-fixture.mjs
 COPY --chown=postgres:postgres CHANGELOG.md CHANGELOG.es.md /app/
 COPY --chown=postgres:postgres ollama-proxy /app/ollama-proxy
 USER postgres

@@ -20,6 +20,7 @@ from memory_platform import limits, observability
 from memory_platform.app import create_app
 from memory_platform.config import LIMIT_SETTINGS, Settings
 from memory_platform.errors import MemoryError, Unauthorized
+from memory_platform.tests.limit_messages import limit_message
 from memory_platform.tests.test_limits import BASE, EVENT, REMEMBER, CALL, Clock
 
 DAY = date(2026, 12, 11)
@@ -356,7 +357,7 @@ class QuotaCounterTests(unittest.TestCase):
             quota.charge('k1')
         error = rejected(self, lambda: quota.charge('k1'))
         self.assertEqual((error.status_code, error.code, error.retry_after), (429, 'quota_exceeded', 31))  # 30.5 s to 00:00 UTC, rounded up
-        self.assertEqual(error.message, 'Daily write quota exceeded [code=quota_exceeded retry_after=31]')
+        self.assertEqual(error.message, limit_message('quota_exceeded', 31))
         quota.charge('k2')
 
     def test_the_quota_comes_back_when_the_utc_day_changes(self):

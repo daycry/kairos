@@ -3,7 +3,6 @@
 The oracle of A-02: ten failures from the IP `a` for the user U; the correct login of U from the IP `b` answers 200 and the eleventh attempt of `a` gets 429 with `Retry-After`.
 Derivations are counted (`passwords._derive`), never timed; the concurrency tests wait on conditions, not on sleeps.
 """
-import re
 import threading
 import unittest
 from contextlib import contextmanager
@@ -15,11 +14,11 @@ from memory_platform import config, limits, observability, passwords
 from memory_platform.app import create_app
 from memory_platform.config import Settings
 from memory_platform.errors import MemoryError, Unauthorized
+from memory_platform.tests.limit_messages import limit_message
 from memory_platform.tests import test_passwords as pw
 
 ORIGIN = 'http://127.0.0.1:5173'
 WRONG = 'not-the-password-999'
-MESSAGE = re.compile(r'^Rate limit exceeded \[code=rate_limited retry_after=(\d+)\]$')
 
 
 class OpenGate:
@@ -65,7 +64,7 @@ class FailuresOnlyTests(Fixture):
         error = self.blocked('192.0.2.11')
         self.assertEqual((error.code, error.status_code), ('rate_limited', 429))
         self.assertTrue(1 <= error.retry_after <= limits.DEFAULT_WINDOW, error.retry_after)
-        self.assertEqual(MESSAGE.match(error.message).group(1), str(error.retry_after), 'the plazo travels in the fixed message too (DC-2)')
+        self.assertEqual(error.message, limit_message('rate_limited', error.retry_after), 'the plazo travels in the fixed message too (DC-2)')
         self.assertEqual(self.rows("SELECT count(*) FROM memory.login_attempts WHERE client_ip='192.0.2.11'"), 10, 'the eleventh is not written')
 
     def test_a_correct_login_neither_counts_nor_clears_the_failures_of_its_ip(self):
@@ -321,7 +320,7 @@ class HttpTests(Fixture):
         seconds = int(blocked.headers['Retry-After'])
         body = blocked.json()
         self.assertGreaterEqual(seconds, 1)
-        self.assertEqual(body['error'], {'code': 'rate_limited', 'message': f'Rate limit exceeded [code=rate_limited retry_after={seconds}]', 'retry_after': seconds})
+        self.assertEqual(body['error'], {'code': 'rate_limited', 'message': limit_message('rate_limited', seconds), 'retry_after': seconds})
         self.assertEqual(body['request_id'], blocked.headers['X-Request-ID'])
 
 
@@ -330,7 +329,7 @@ class ConstructorTests(unittest.TestCase):
         for asked, seconds in ((0, 1), (0.2, 1), (16.2, 17), (17, 17)):
             with self.subTest(asked=asked):
                 error = limits.too_many('rate_limited', asked)
-                self.assertEqual((error.status_code, error.code, error.retry_after, error.message), (429, 'rate_limited', seconds, f'Rate limit exceeded [code=rate_limited retry_after={seconds}]'))
+                self.assertEqual((error.status_code, error.code, error.retry_after, error.message), (429, 'rate_limited', seconds, limit_message('rate_limited', seconds)))
         self.assertEqual(limits.too_many('too_many_attempts', 30).message, 'Too many password changes [code=too_many_attempts retry_after=30]')
         with self.assertRaises(KeyError):
             limits.too_many('made_up', 3)

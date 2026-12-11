@@ -21,6 +21,7 @@ from memory_platform import limits, observability
 from memory_platform.app import create_app
 from memory_platform.config import LIMIT_SETTINGS, Settings
 from memory_platform.errors import MemoryError, Unauthorized
+from memory_platform.tests.limit_messages import limit_message
 from memory_platform.tests.test_limits import BASE, CALL, Clock
 from memory_platform.tests.test_limits_quota import OwnedLock
 
@@ -43,7 +44,7 @@ class StreamLeaseTests(unittest.TestCase):
         held += [streams.open('key:k1') for _ in range(2)]
         error = rejected(self, lambda: streams.open('key:k1'))
         self.assertEqual((error.status_code, error.code, error.retry_after), (429, 'too_many_streams', 20))  # the oldest was opened 10 s ago and lasts 30 s
-        self.assertEqual(error.message, 'Too many activity streams [code=too_many_streams retry_after=20]')
+        self.assertEqual(error.message, limit_message('too_many_streams', 20))
         streams.open('key:k2')  # another credential has its own cap
         held[3].release()
         streams.open('key:k1')

@@ -1,5 +1,7 @@
 """The MCP endpoint of kairos-mcp bounds the request body like the server does (T-48): a body over the limit is a 413 before anything is parsed or called."""
+import json
 import unittest
+from pathlib import Path
 
 from support import BASE, HEADERS, Harness, PROJECT, UUID1
 from stub_api import Reply
@@ -8,11 +10,8 @@ from test_tools_t41 import EVENT
 
 class UpstreamLimitTests(unittest.TestCase):
     def test_each_429_survives_as_one_tool_error_even_when_auth_me_is_limited(self):
-        messages = {
-            'rate_limited': 'Rate limit exceeded',
-            'quota_exceeded': 'Daily write quota exceeded',
-            'too_many_streams': 'Too many activity streams',
-        }
+        messages = json.loads(Path(__file__).with_name('limit-messages.json').read_text(encoding='utf-8'))
+        self.assertEqual(set(messages), {'rate_limited', 'quota_exceeded', 'too_many_streams'})
         with Harness({('GET', '/v1/auth/me'): (429, None)}) as harness:
             response = harness.client.post('/mcp/', headers=HEADERS, json={
                 'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
@@ -21,9 +20,9 @@ class UpstreamLimitTests(unittest.TestCase):
             })
             self.assertEqual(response.status_code, 200)
             self.assertIn('protocolVersion', response.json()['result'])
-            for code, message in messages.items():
+            for code, template in messages.items():
                 with self.subTest(code=code):
-                    fixed = f'{message} [code={code} retry_after=17]'
+                    fixed = template.format(seconds=17)
                     harness.route('POST', '/v1/events', Reply(429, {
                         'error': {'code': code, 'message': fixed, 'retry_after': 17},
                     }, headers={'Retry-After': '17'}))

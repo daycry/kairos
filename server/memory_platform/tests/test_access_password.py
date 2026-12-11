@@ -15,6 +15,7 @@ from memory_platform.app import create_app
 from memory_platform.auth import Auth, token_hash
 from memory_platform.config import LOGIN_USERNAME_MAX_LENGTH, Settings
 from memory_platform.errors import MemoryError, Unauthorized
+from memory_platform.tests.limit_messages import limit_message
 from memory_platform.store_access import password_changes_left
 from memory_platform.tests import test_passwords as pw
 
@@ -102,7 +103,7 @@ class PasswordRouteTests(pw.Fixture):
         self.assertEqual((blocked.status_code, blocked.json()['error']['code'], spy.calls), (429, 'rate_limited', []))
         seconds = int(blocked.headers['Retry-After'])  # DC-2: the one constructor of the 429 (review of phase 2, attempt 2, gap 6)
         self.assertTrue(1 <= seconds <= 900, seconds)
-        self.assertEqual(blocked.json()['error'], {'code': 'rate_limited', 'message': f'Rate limit exceeded [code=rate_limited retry_after={seconds}]', 'retry_after': seconds})
+        self.assertEqual(blocked.json()['error'], {'code': 'rate_limited', 'message': limit_message('rate_limited', seconds), 'retry_after': seconds})
 
     def test_a_new_password_under_twelve_characters_is_422_and_derives_nothing(self):
         client, headers = self.session()
