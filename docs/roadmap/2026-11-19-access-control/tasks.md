@@ -1922,7 +1922,7 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [ ] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: Intento 1: 5 Important → fix1 (Codex; auditado y cerrado por Claude: 054eb8d, 301762d).
+**Notas**: Intento 1: 5 Important → fix1 (Codex; auditado y cerrado por Claude: 054eb8d, 301762d). Intento 2: 1 Important → fix2.
 
 ---
 
@@ -1993,7 +1993,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Previsión IA**: 128 k in / 11 k out tok · ⚠️ verificar €
 - **Dependencias**: T-62
 - **Tipo**: test
-- **Archivos**: `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/chain_harness.py`, `client/tests/dispatcher.test.mjs`, `docs/contracts/examples/**`
+- **Archivos**: `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/chain_harness.py`, `client/tests/dispatcher.test.mjs`, `docs/contracts/examples/**`, `web/src/memory-portal.ts`, `web/tests/memory-portal.test.mjs`
 - **Cubre (tests)**: —
 - **Verificación**:
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_chain_limits|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
@@ -2001,6 +2001,7 @@ Mínimo 1915 tras la reapertura de T-37.
   - `PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive` → `OK`
 
 **Criterios de aceptación**
+- [ ] El portal (`web/`) trata el 429 (`rate_limited`, `quota_exceeded`, `too_many_streams`) esperando `Retry-After`, sin reintentos en ráfaga, con aviso visible (decisión del intento 2 de T-60, fila 3)
 - [ ] Con la cuota agotada, la captura sigue en la cola y se entrega al cambiar el día (reloj controlado), sin duplicados
 - [ ] El mensaje que emite el servidor es, byte a byte, el que compara el cliente
 - [ ] `test_contract_additive.py` pasa para ambos contratos
@@ -3109,43 +3110,37 @@ Mínimo 1915 tras la reapertura de T-37.
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
 
-## Revisión de dos lentes — intento 1: fase 10 (T-60) — 5 Important: cuerpos MCP malformados sin cobrar, rotación que pierde límites y cuota, topes y purga del limitador y separación de DC-3 sin prueba
+## Revisión de dos lentes — intento 2: fase 10 (fix1, T-60) — 1 Important: índice de recarga del limitador sin prueba de su invariante
 
-Lentes A+B+C+D (Opus 5.5) sobre `9b0f6d5..d949cc7` (27 ficheros; implementador Claude). Sin Critical. A y D: 0 Important.
+Lentes A+B+C+D (Opus 5.5) sobre `f9ea050..c5c418b` (fix1: Codex `2d0452f`..`ee8a067`, cortado por el filtro de OpenAI durante la suite; cerrado por Claude `90ad762`..`c5c418b`). Sin Critical. A, C y D: 0 Important.
 
-- **Criterios:** T-54 a T-59 y CA-17 a CA-21 cumplidos con evidencia (A); las cinco desviaciones del implementador son aceptables (A).
-- **Coste:** `admit` 3–7 µs, contención por GIL despreciable frente a la autenticación, flujos 8 µs (D).
-- **Material:** `scratchpad\t60a1_A\`, `t60a1_B\`, `t60a1_C\`, `t60a1_D\`.
+- **Filas del intento 1:** 1 a 7 y 10 a 14 corregidas o declaradas según la decisión; la 9 solo a medias (fila 3 de aquí) (A, B).
+- **Coste:** expulsión de cubos 15 ms → 4 µs y de cuotas 3,7 ms → 10 µs; `admit` 4–10 µs; el oráculo que vuelve a medir sigue fallando con razón 16 (B, D).
+- **Fuzz:** índice de recarga y cuotas (150 + 100 semillas, fallos de guardado, cambio de día) sin violar invariantes ni superar la cuota (C).
+- **Material:** `scratchpad\t60a2_A\`, `t60a2_B\`, `t60a2_C\`, `t60a2_D\`.
 
 | # | Grado | Gap | Tarea | Corrección | Evidencia |
 |---|---|---|---|---|---|
-| 1 | Important | En el `/mcp` interno el análisis del cuerpo y `mcp_class` van antes de `admit` y solo capturan `MemoryError`: `params.name` no hashable (`TypeError`) o JSON muy anidado (`RecursionError`) dan 503 sin cobrar, sin límite, y una línea `unhandled_exception` por petición. CWE-755/770 | T-55 | corregido (fix1, 5c173bd; 054eb8d). El MCP cobra los cuerpos inválidos como lectura y devuelve el error JSON-RPC. La auditoría profundizó la forma anidada hasta `RecursionError`. | `limits.py:116-117`; `mcp.py:230-237`; `t60a1_C\probe_mcp_uncharged.txt` (C) |
-| 2 | Important | `rotate_key` no copia `limits`, `write_quota_day` ni `write_quota_used`: la clave nueva pierde la anulación del operador (rompe CA-18) y empieza la cuota del día en 0; encadenar rotaciones multiplica la cuota | T-56, T-57 | corregido (fix1, 5c173bd; 054eb8d). La sucesora hereda los límites y comparte la cuota del día con toda la cadena. La auditoría añadió la prueba de familia sin PostgreSQL. | `store_access.py:336-339`; `schema.sql:280-281` (C) |
-| 3 | Important | Sin prueba los topes de `_refusals` y `_warned` (memoria del limitador): mutantes M3 y M3b vivos | T-57, T-58 | corregido (fix1, 5c173bd). Las pruebas detectan la pérdida de cualquiera de los dos topes de log. | `limits.py:472-473,500-501` (B) |
-| 4 | Important | Sin prueba la purga de cubos llenos antes de expulsar con el mapa lleno: M25 vivo expulsa un cubo en uso y regala la ráfaga entera | T-55 | corregido (fix1, 5c173bd). La prueba exige purgar un cubo repuesto antes de expulsar uno en uso. | `limits.py:178-179`; `t60a1_B\probe\evict.py` (B) |
-| 5 | Important | Sin prueba la separación de DC-3 en las anulaciones por clave: M1 (`bucket == 'work' and overrides` → `overrides`) vivo; `rate_per_minute=0` apagaría también el cubo `identity` | T-55, T-57 | corregido (fix1, 5c173bd). La prueba verifica que desactivar la tasa de trabajo conserva el cubo de identidad. | `limits.py:152` (B) |
-| 6 | Minor | Cuota sin guardar sin tope: con el guardado fallando, lo pendiente crece (200/200 a 160/min); una clave inactiva no reintenta hasta el apagado; un contador expulsado cuyo guardado falla pierde todo; la documentación promete «como mucho un lote» sin condición | T-56 | corregido (fix1, 5c173bd; 054eb8d). Se conservan los pendientes del día, se reintenta aunque la clave esté inactiva y se documenta la cota. La auditoría probó el barrido periódico de la aplicación. | `limits.py:240-256,274-275,288-294`; `configuration.md:85-86`; CHANGELOG (A, B, C) |
-| 7 | Minor | Expulsión O(n) bajo el cerrojo con el mapa de cubos o de cuotas lleno (15 ms y 3,7 ms por credencial nueva); `QuotaCounter` no purga entradas de días pasados | T-55, T-56 | corregido (fix1, 5c173bd). LRU amortizada O(1), purga de cubos repuestos y de cuentas vencidas. | `limits.py:178-181,235-246` (D) |
-| 8 | Minor | `query_corpus` (ruta y herramienta) clasificado `read` aunque inserta en `agent_corpus_queries`; acotado pero no declarado | T-54 | declarado (fix1, 2d0452f). La lectura de corpus conserva una caché de escritura acotada por sesión. | `limits.py:57,71`; `agent_store.py:377` (A) |
-| 9 | Minor | Las sesiones del portal comparten cubo entre pestañas con 160/60 y 12/12 sin medir el portal; el web no trata el 429 | T-55, T-67 | declarado (fix1, 2d0452f). Los 429 del portal pasan a fase 11 y la medida de pestañas a T-67. | `memory-portal.ts:253,451-455` (A) |
-| 10 | Minor | Cambiar de sesión esquiva el cubo (login exento, sin máximo de sesiones) y ~13 sesiones ocupan los 50 huecos globales de flujo; riesgo no declarado | T-55, T-58 | declarado (fix1, 2d0452f). Cada sesión tiene sus límites y comparte el tope global de flujos. | `auth.py:123-177`; `limits.py:399-402` (C) |
-| 11 | Minor | Un flujo puede sobrevivir a su concesión si el cliente lee despacio (hipótesis); el GET de flujo del `/mcp` interno se cobra como `read` sin concesión | T-58 | corregido (fix1, 5c173bd; 054eb8d). El plazo cubre envíos bloqueados y el GET SSE del MCP toma una concesión. La auditoría probó el fin del GET del MCP con el cliente callado. | `activity.py:38-60`; `limits.py:349` (C, A) |
-| 12 | Minor | Los cambios de acceso cuentan como escritura: quien robe una clave puede agotarla y el dueño no puede rotarla ni revocarla con ella hasta las 00:00 UTC (le quedan portal y `memory-admin`); se cobra antes de la comprobación CSRF | T-54, T-56 | corregido (fix1, 5c173bd). El cobro viene tras CSRF y las vías de emergencia quedan documentadas. | `limits.py:64-66`; `app.py` `identity` (C, D) |
-| 13 | Minor | Pruebas: `RefusalMetricsTests` usa el reloj real (falla con 1 s de retardo); sin prueba la deduplicación del log por código (M4), el log de rechazo de flujo (M29), que la métrica cuente solo códigos de límite (M12), el guardado al fallar el lifespan (M13), el orden de expulsión de cuotas guardadas (M7) y guardas defensivas (M2, M5, M6, M8–M11, M14) | T-55, T-56, T-58 | corregido (fix1, 5c173bd). El reloj está inyectado y las guardas quedan comprobadas con los mutantes disponibles. | `test_limits_streams.py:188-202,276-317`; `t60a1_B\probe\slow_ci.py` (B) |
-| 14 | Minor | El `json.loads` del cuerpo MCP corre en el bucle de eventos antes del cobro, además del parseo del transporte (26–36 ms con 256 KiB adversariales) | T-55 | declarado (fix1, 2d0452f). El análisis JSON adicional del MCP queda acotado por el tamaño máximo del cuerpo. | `mcp.py:234` (D) |
+| 1 | Important | El índice de recarga O(1) del fix1 no tiene prueba de su invariante: R5 (`deadline <= cutoff` → `True`) borra cubos no llenos y regala la ráfaga (12/30 semillas); R4 (no recolocar plazos no vencidos) da `KeyError` → 500 en `identity()` y MCP (3,6 % de cargos) | T-55 | | `limits.py:173-186`; `t60a2_B\probe_rate_oracle.py`, `probe_r4.py` (B) |
+| 2 | Minor | La migración 15 (`quota_root_id`) crea una versión de esquema en el hito B contra `spec.md:117,393` y la lista de columnas de DC-6, sin declarar; `schema.sql` y `test_migrations_additive.py` no están en los Archivos | T-56, T-57 | | `schema.sql:303-327` (A) |
+| 3 | Minor | El 429 del portal no lo recoge ninguna tarea de la fase 11 | T-55, T-61..T-64 | | `tasks.md` fase 11 (A) |
+| 4 | Minor | Documentación: el fix1 quitó de `configuration.md` «Configurable en `.env`», la procedencia de T-35 y otros datos de la cuota; «aplica la migración sin tráfico» no dice `--stop-services-before-migrate`; los CHANGELOG no dicen el 429 con el mapa lleno ni que `GET /mcp/` gasta cupo de flujos y se corta a los 30 s; `MEMORY_STREAMS_MAX` se dimensiona solo con pestañas del portal | T-56, T-58 | | `configuration.md:81-84`; `operations.md:455`; CHANGELOG (A, D) |
+| 5 | Minor | Guardas de carrera de `QuotaCounter` sin prueba, con efecto real: Q1 (sin `is entry`), Q2 (sin `entry[1]==entry[2]`), Q11 (sin `_dirty.clear()`, `KeyError` tras medianoche), Q3 (sin guardar al agotar) | T-56 | | `limits.py:264,279,281,325`; `t60a2_B\probe_q*.py` (B) |
+| 6 | Minor | Sin prueba negativa de `due` en `flush` (Q14, F2: 12× más transacciones) ni del orden y cierre (S4 concesión antes de `admit`, S1 tragar cualquier `TimeoutError`, F1 `cancel` en vez de `await`); la prueba de la migración 15 siembra la raíz con el día de hoy; `test_a_blocked_send_cannot_outlive_the_lease` con 10 ms en 100 ms | T-56, T-58 | | `limits.py:356,502`; `app.py:213,222`; `mcp.py:250-252`; `test_limits_streams.py:148,162` (B) |
+| 7 | Minor | Con el mapa de cuotas lleno de cuentas pendientes, la expulsión solo intenta guardar la familia más antigua; si falla, las nuevas reciben 429 aunque otras se podrían guardar; y ese 429 es `quota_exceeded` («Daily write quota exceeded») sin haber agotado nada | T-56 | | `limits.py:278-288,313-318`; `t60a2_C\probe_evict_stuck.py` (A, B, C) |
+| 8 | Minor | `quota_save_deferred` sin límite de frecuencia: con la base caída, 1.000 familias dan 12.000 líneas por minuto. CWE-779 | T-56 | | `limits.py:275`; `t60a2_C\probe_logflood.py` (C) |
+| 9 | Minor | La espera de `QuotaCounter.charge` (`Event.wait()` sin plazo) no da turno justo: con tasa alta, máximo 6,2 s y un hilo ocupado; sin documentar | T-56 | | `limits.py:295-309`; `t60a2_D\starve.out` (D) |
+| 10 | Minor | Con los flujos desactivados, `Lease()` devuelve 30 s y el GET del MCP interno se corta igualmente a los 30 s; sin declarar | T-58 | | `limits.py:416` (B) |
 
 **Decisiones** (delegación del usuario, `/goal`, 2026-12-11):
 
-- **Fila 1.** Ningún cuerpo deja de cobrarse: cualquier error al analizar el cuerpo o al clasificar (`params.name` no texto, JSON inválido o demasiado anidado, `params` no dict) se trata como `read`, se cobra y deja que el transporte devuelva su error JSON-RPC; nunca 503 ni `unhandled_exception`. Prueba por forma.
-- **Fila 2.** `rotate_key` copia `limits` y la cuota del día (`write_quota_day`, `write_quota_used`) a la clave nueva; la clave antigua y la nueva comparten la cuenta del día durante la gracia (un solo contador por familia de rotación o suma al guardar, a elegir con prueba de que encadenar rotaciones no multiplica la cuota). Documentado.
-- **Filas 3 a 5 y 13.** Una prueba que mate cada mutante nombrado (o justificación de equivalencia); `RefusalMetricsTests` con `Clock` inyectado.
-- **Filas 6 y 7.** Expulsión O(1) amortizada (orden LRU) en cubos y cuotas, expulsando antes lo ya guardado y lo de días pasados; un contador con escrituras sin guardar no se descarta: se guarda antes (si falla, se conserva y se reintenta en el siguiente ciclo periódico, también para claves inactivas). La documentación dice la cota real (un lote si el guardado funciona; si la base no responde, lo pendiente se reintenta y se declara).
-- **Fila 8.** Se mantiene `read` y se declara (crecimiento acotado por sesión).
-- **Fila 9.** Se declara; el manejo del 429 en el portal y los clientes es la fase 11 (T-61 a T-64) y la medida del portal pasa a T-67.
-- **Fila 10.** Se declara como límite de la granularidad por credencial (decisión de diseño), con el tope global de flujos como protección.
-- **Fila 11.** El flujo termina por su plazo aunque el cliente lea despacio (comprobación de tiempo independiente del consumo o concesión renovada mientras vive); el GET de flujo del `/mcp` interno pasa a clase `stream` con concesión si el transporte lo permite; si no, se declara.
-- **Fila 12.** Se mantiene la clase `write` para los cambios de acceso y se documentan las vías de emergencia; el cobro pasa después de la comprobación CSRF.
-- **Fila 14.** Aceptado (un parseo extra por petición admitida, acotado por `MEMORY_MAX_BODY_BYTES`).
+- **Filas 1, 5 y 6.** Una prueba que mate cada mutante nombrado (R4, R5, Q1, Q2, Q3, Q11, Q14, F1, F2, S1, S4; la de la migración con raíz de ayer y sucesoras de hoy); el plazo de la prueba de flujo con margen ≥ 10× frente a su `wait_for`. O1 se acepta (solo puede ser más estricto).
+- **Fila 2.** Se mantiene la migración 15 (aditiva, con prueba; mejor que sumar al guardar) y se declara como desviación de la spec y de DC-6 en este ledger, en `review.md` al cerrar la fase y en las notas de la PR; `schema.sql` y `test_migrations_additive.py` pasan a los Archivos de T-56.
+- **Fila 3.** El trato del 429 en el portal (espera con `Retry-After`, sin reintentos en ráfaga) se añade como criterio a T-63 con `web/src/` en sus Archivos.
+- **Fila 4.** Se restaura la información quitada y se completan `operations.md` y los CHANGELOG.
+- **Filas 7 y 8.** La expulsión intenta guardar varias familias pendientes (acotado) antes de rechazar; el rechazo por capacidad usa `rate_limited` (temporal, con `Retry-After`), no `quota_exceeded`; `quota_save_deferred` como mucho una línea por minuto y familia, como `key_last_used_deferred`.
+- **Fila 9.** La espera tiene plazo (el del guardado) y, si vence, la petición recibe 429 `rate_limited` con `Retry-After`; se documenta el tope por clave (lote ÷ latencia del guardado).
+- **Fila 10.** Se mantiene el corte a los 30 s (flujos acotados) y se declara.
 
 ## Historial archivado
 
@@ -3158,3 +3153,4 @@ Lentes A+B+C+D (Opus 5.5) sobre `9b0f6d5..d949cc7` (27 ficheros; implementador C
 - 2026-12-11 · «Revisión de dos lentes — intento 6: fase 9 (fix5, ciclo 2, T-53) — 7 Important: comillas del escáner de contenedores (apóstrofo de prosa, `\"` en JSON escapado) con fugas y pérdida de texto, profundidad y emparejado de comillas sin prueba, YAML de bloque, linealidad sin oráculo» → [execution-history.md](execution-history.md) · SHA-256 `a7ab8c6ad02ef4bb2c834ffa5a848765d43cf0d6ba65e3ceac80f98bb5d5a96e`
 - 2026-12-11 · «Revisión de dos lentes — intento 7: fase 9 (fix6, ciclo 2, T-53) — 1 Critical y 6 Important: secuencias YAML de varias líneas en claro, comillas con prefijo o en llamadas, cuadrático en la detección YAML, mutantes del escáner sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `dcafb19cb2d07b6437b2f01664cfefbb182b0f44d083512b543965f3155d8117`
 - 2026-12-11 · «Revisión de dos lentes — intento 8: fase 9 (fix7, ciclo 2, T-53) — 1 Critical y 7 Important: campo de log con elementos entre comillas en claro, viñetas tras un nombre a mitad de línea, cierre de campo n^1,5, mutantes y cachés sin prueba» y revisión corta C+D (fase 9 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `7f5f733cfa4f9abc9b15f6abee1db022f0de54b99efcffc68b524cf569b6bc8e`
+- 2026-12-11 · «Revisión de dos lentes — intento 1: fase 10 (T-60) — 5 Important: cuerpos MCP malformados sin cobrar, rotación que pierde límites y cuota, topes y purga del limitador y separación de DC-3 sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `a207c146f2c8ed903aa20e208a9b4896b9ddfc595a571901f633033f00027d62`
