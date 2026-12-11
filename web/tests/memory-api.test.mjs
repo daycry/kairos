@@ -5,6 +5,101 @@ import { activityFixture } from './activity-fixture.mjs';
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status });
 const auth = { actor: { id: 'user', username: 'Ana', project_ids: ['alpha'], scopes: ['read', 'write'] }, csrf_token: 'csrf-not-persisted' };
+const limited = (code, seconds) => new Response(JSON.stringify({ error: { code } }), {
+  status: 429, headers: { 'Retry-After': seconds },
+});
+
+test('HTTP 429 parses bounded delta seconds and falls back for unknown codes and nonnumeric headers', async t => {
+  t.mock.method(Date, 'now', () => 10_000);
+  for (const [retryAfter, code, seconds, expectedCode = code] of [
+    ['999999', 'quota_exceeded', 86401], ['0', 'rate_limited', 1], ['-2', 'rate_limited', 1],
+    ['Wed, 21 Oct 2037 07:28:00 GMT', 'too_many_streams', 1], ['later', 'unexpected_code', 1, 'rate_limited'],
+  ]) {
+    const api = new MemoryApi(async () => limited(code, retryAfter));
+    await assert.rejects(api.request('/v1/projects'), {
+      status: 429, code: expectedCode, retryAt: Date.now() + seconds * 1000,
+    });
+  }
+});
+
+test('write quota waits across write routes while reads and authentication reach the API', async t => {
+  t.mock.method(Date, 'now', () => 10_000);
+  const calls = [];
+  const api = new MemoryApi(async url => {
+    calls.push(url);
+    if (url.endsWith('/events')) return limited('quota_exceeded', '60');
+    return url.includes('/auth/') ? json(auth) : json({});
+  });
+  const wait = { code: 'quota_exceeded', retryAt: 70_000 };
+  await assert.rejects(api.request('/v1/events', 'POST', {}), wait);
+  await assert.rejects(api.request('/v1/projects/alpha/policy', 'PUT', {}), wait);
+  await api.request('/v1/projects');
+  for (const route of ['/search', '/context', '/details', '/graph', '/timeline', '/projects/alpha/observations/get', '/projects/alpha/corpora/sample/query']) {
+    await api.request('/v1' + route, 'POST', {});
+  }
+  await api.authenticate('Ana', 'fixture');
+  await api.logout();
+  assert.equal(calls.length, 11);
+  assert.ok(calls.every(url => !url.endsWith('/policy')));
+});
+
+test('stream saturation confines the wait to activity', async t => {
+  t.mock.method(Date, 'now', () => 10_000);
+  const calls = [];
+  const api = new MemoryApi(async url => {
+    calls.push(url);
+    return url.includes('/activity?') ? limited('too_many_streams', '5') : json({});
+  });
+  const open = project => api.openActivity(project, '', new AbortController().signal);
+  await assert.rejects(open('alpha'), { code: 'too_many_streams', retryAt: 15_000 });
+  await assert.rejects(open('beta'), { code: 'too_many_streams', retryAt: 15_000 });
+  await api.request('/v1/projects');
+  await api.request('/v1/events', 'POST', {});
+  assert.equal(calls.filter(url => url.includes('/activity?')).length, 1);
+});
+
+test('auth me, login and work have independent waits, and logout can always reach the API', async t => {
+  t.mock.method(Date, 'now', () => 10_000);
+  const calls = [];
+  const api = new MemoryApi(async url => {
+    const route = url.split('/').at(-1);
+    calls.push(route);
+    return route === 'logout' ? json({}) : limited('rate_limited', { me: '7', login: '11', projects: '13' }[route]);
+  });
+  const me = () => api.authenticate();
+  const login = () => api.authenticate('Ana', 'fixture');
+  const work = () => api.request('/v1/projects');
+  for (const [request, retryAt] of [[me, 17_000], [login, 21_000], [work, 23_000]]) {
+    await assert.rejects(request(), { code: 'rate_limited', retryAt });
+    await assert.rejects(request(), { code: 'rate_limited', retryAt });
+  }
+  await api.logout();
+  assert.deepEqual(calls, ['me', 'login', 'projects', 'logout']);
+});
+
+test('a later short response preserves the current wait until clearSession', async t => {
+  let now = 10_000;
+  t.mock.method(Date, 'now', () => now);
+  const replies = new Map();
+  let notes = 0;
+  const api = new MemoryApi(async url => {
+    const route = url.split('/').at(-1);
+    if (route === 'notes') { notes++; return json({ items: [] }); }
+    return new Promise(resolve => replies.set(route, resolve));
+  });
+  const first = api.request('/v1/projects');
+  const second = api.request('/v1/jobs');
+  replies.get('projects')(limited('rate_limited', '20'));
+  await assert.rejects(first, { retryAt: 30_000 });
+  replies.get('jobs')(limited('rate_limited', '2'));
+  await assert.rejects(second, { retryAt: 12_000 });
+  now = 12_001;
+  await assert.rejects(api.request('/v1/notes'), { retryAt: 30_000 });
+  assert.equal(notes, 0);
+  api.clearSession();
+  assert.deepEqual(await api.request('/v1/notes'), { items: [] });
+  assert.equal(notes, 1);
+});
 const draft = () => createEvent({ projectId: 'alpha', sessionId: 'sesión 🚀', agentId: 'agent-1', type: 'learning', payload: {
   title: '<script>título</script>', content: 'texto', problem: 'Problema', correction: 'Corrección', tags: ['uno,dos', 'dijo:"sí"', 'área 🚀'], evidence: ['test-1'], validation_status: 'observed',
 } }, (() => { let id = 0; return () => `id-${++id}`; })(), () => '2026-11-04T08:00:00.000Z');

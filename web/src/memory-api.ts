@@ -33,6 +33,9 @@ export class MemoryApiError extends Error {
   }
 }
 
+const QUOTA_EXEMPT_POSTS = new Set(['/v1/auth/login', '/v1/search', '/v1/context', '/v1/details', '/v1/graph', '/v1/timeline']);
+const PROJECT_READ_POST = /^\/v1\/projects\/[^/]+\/(?:observations\/get|corpora\/.+\/query)$/;
+
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
   private csrf = '';
@@ -45,10 +48,11 @@ export class MemoryApi {
     if (!path.startsWith('/v1/')) throw new Error('Unsupported API route');
     const route = path.split('?')[0];
     const bucket = route === '/v1/auth/me' || route === '/v1/auth/login' ? route : 'work';
+    const writes = method !== 'GET' && !(method === 'POST' && (QUOTA_EXEMPT_POSTS.has(route) || PROJECT_READ_POST.test(route)));
     const wait = route === '/v1/auth/logout' ? undefined : [
       this.waits.get(bucket),
       route === '/v1/activity' ? this.waits.get('streams') : undefined,
-      method !== 'GET' ? this.waits.get('quota') : undefined,
+      writes ? this.waits.get('quota') : undefined,
     ].reduce<MemoryApiError | undefined>((latest, error) =>
       (error?.retryAt ?? 0) > (latest?.retryAt ?? Date.now()) ? error : latest, undefined);
     if (wait) throw wait;

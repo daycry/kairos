@@ -119,6 +119,26 @@ test('a rate-limited search shows the reason and waits to offer another request'
   assert.equal(requests, 2);
 });
 
+test('a 429 at startup keeps the identity retry visible until its deadline', async () => {
+  const time = clock();
+  let identity = 0;
+  const app = await portal({ time, handler: path => path === '/v1/auth/me' && ++identity === 1
+    ? new Response(JSON.stringify({ error: { code: 'rate_limited' } }), { status: 429, headers: { 'Retry-After': '4' } })
+    : undefined });
+  assert.match(app.mount.textContent, /Vuelve a intentarlo en 4 s\./);
+  assert.equal(app.named('password'), undefined);
+  const retry = app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar');
+  assert.equal(retry?.disabled, true);
+  await time.advance(3999);
+  assert.equal(identity, 1);
+  assert.equal(retry.disabled, true);
+  await time.advance(1);
+  assert.equal(retry.disabled, false);
+  await app.click('Volver a intentar');
+  assert.equal(identity, 2);
+  assert.equal(app.calls.filter(c => c.path === '/v1/projects').length, 1);
+});
+
 test('quota-exceeded submission stays visible and a retry keeps the original event', async () => {
   const time = clock();
   const submissions = [];
