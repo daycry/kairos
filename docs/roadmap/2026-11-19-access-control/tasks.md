@@ -1732,7 +1732,7 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [x] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2. Intento 4 (ciclo 2): 5 Important → fix4. Intento 5: 5 Important → fix5. Intento 6: 7 Important → fix6. Intento 7: 1 Critical y 6 Important → fix7. Intento 8: 1 Critical y 7 Important → fix8. Revisión corta C+D del fix8 (criterio de parada del usuario): 0 Critical, 0 Important, 2 Minor (uno declarado, uno sobre el alcance del oráculo) → fase cerrada. [Resumen de la fase en review.md](review.md#fase-9--redacción-en-todas-las-rutas-y-de-extremo-a-extremo-t-49-a-t-53).
+**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2. Intento 4 (ciclo 2): 5 Important → fix4. Intento 5: 5 Important → fix5. Intento 6: 7 Important → fix6. Intento 7: 1 Critical y 6 Important → fix7. Intento 8: 1 Critical y 7 Important → fix8. Revisión corta C+D del fix8 (criterio de parada del usuario): 0 Critical, 0 Important, 2 Minor (uno declarado, uno sobre el alcance del oráculo) → fase cerrada. Arreglo posterior (custom-agents, 2026-12-11): `-D<nombre>=valor` sin punto y argv de curl en JSON, `a24d937`/`e498bef`. [Resumen de la fase en review.md](review.md#fase-9--redacción-en-todas-las-rutas-y-de-extremo-a-extremo-t-49-a-t-53).
 
 ---
 

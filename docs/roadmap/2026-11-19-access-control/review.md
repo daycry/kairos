@@ -351,6 +351,10 @@ En el docstring de `ResolverBoundaryTests` y en la nota DC-1 de `design.md`:
 - **Comillas:** `'` y el acento grave abren cadena al empezar un elemento o tras un prefijo de cadena; las comillas de un elemento se emparejan dentro de él (escape `\"` y `""` de CSV).
 - **Coste:** presupuesto 4× con el texto estable incluido; cotas 10 s servidor y 400 ms cliente; oráculos de escalado por CPU.
 
+### Arreglo posterior al cierre (2026-12-11)
+
+La Iniciativa 7 (custom-agents) reportó dos fugas al comparar su redacción con la de `2a74c23`, confirmadas por el orquestador: `-D<nombre>=valor` con nombre sin punto (`-Dpassword=`, `-Dtoken=`) y listas argv de curl en JSON (`["sudo","-E","curl","-u","a:S"]`). Corregidas en servidor y cliente en `a24d937` (21 casos de contrato nuevos) y documentadas en `e498bef`; fuzz de 233.629 entradas por lado frente a `2a74c23` sin redacciones perdidas ni divergencias nuevas; suite 2132. Un tercer caso reportado (`structured` en `sanitize_payload`) no era fuga: la ingesta vuelve a pasar `has_sensitive` sobre el payload entero y rechaza con 422.
+
 ### Límites declarados
 
 En `docs/configuration.md`: prefijos de cadena no listados y apóstrofos de prosa, U+2028/U+2029 y espacio duro, versión de Unicode por runtime, tabulador como una columna y `\r` solo, comilla a mitad de valor que cierra el campo, `#valor` entre un nombre y sus elementos, token pegado a `\uXXXX`, `h1:` sin pimienta.
