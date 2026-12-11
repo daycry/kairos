@@ -5017,6 +5017,78 @@ Codex no participó. Claude Opus 5.5 trabajó de 09:45 a 13:35 del 11 de diciemb
 
 Nota del orquestador (2026-12-11): el implementador no edita este registro; el orquestador insertó esta sección tal como la dejó (`scratchpad\fix8\history_fix8.md`) y registró el intento 8 en el ledger.
 
+## Fase 10 — ejecución
+
+Implementación de T-54 a T-59 en `feat/access-control`, sobre `9b0f6d5`. Las pruebas dirigidas sin base de datos corrieron en el anfitrión (venv con las dependencias de `requirements.txt` y `pglast` 7.24). Las que necesitan base usaron un PostgreSQL 16.2 efímero en Ubuntu/WSL, con puerto y socket privados y `TZ=UTC`. Los mutantes se aplicaron sobre copias del árbol fuera del checkout. La suite completa corrió una vez en el target `test` de Docker.
+
+### T-54 · Clases de operación
+
+`limits.ROUTE_CLASSES` clasifica a mano las 67 operaciones de la aplicación y `limits.MCP_TOOL_CLASSES` las 34 herramientas del MCP interno. Las clases son `exempt`, `identity`, `read`, `write` y `stream`. Son exentas `/health/*`, `/metrics`, el inicio y el cierre de sesión. `identity` es solo `GET /v1/auth/me` y `stream` solo `GET /v1/activity`. `/metrics` gana `operation_id='memory_metrics'`, fuera del contrato publicado. Una ruta añadida fuera de `create_app` y sin clase se cobra como lectura. El recorrido falla si una operación o herramienta no tiene clase, o si la tabla nombra una que ya no existe.
+
+RED: 5 errores y 1 fallo, porque no existían las tablas. Verde: 6 OK. Mutantes muertos (6/6): retirar una clase de ruta o de herramienta, añadir un nombre que no existe, clasificar `memory_search` como escritura, sacar `memory_identity` de su clase y quitar el `operation_id` de `/metrics`.
+
+**Ampliación (T-42) sin hacer.** El límite de CPU/bytes por petición y la repetición del perfil de T-35 no se hicieron. Repetir el perfil exige levantar la pila con Compose y el brief solo admite `docker compose config`. Siguen vigentes el tope de cuerpo (`MEMORY_MAX_BODY_BYTES`, 413) y la cota de CPU de la redacción (10 s, CA-27). Por credencial, ambos quedan acotados por la tasa. Decide el orquestador.
+
+### T-55 · Cubo de fichas
+
+`limits.RateLimiter` mantiene un cubo en memoria por credencial (`key:<id>` o `session:<id>`) y un cubo aparte para `identity`. Arranca lleno, se repone a `per_minute/60` fichas por segundo hasta la ráfaga, y sin ficha responde 429 `rate_limited` con `Retry-After` en segundos enteros redondeados hacia arriba. Se cobra en `identity()` justo después de autenticar, de modo que un 401 no deja estado, y en `AuthenticatedMCP`, por petición y según la clase de la herramienta de `tools/call`. El MCP interno responde su 429 con `Retry-After` y el cuerpo de error de la API. Hay un solo cobro por petición: las herramientas llaman al store, nunca a `/v1`.
+
+Memoria acotada: cada 60 s se purgan los cubos llenos. Con 10.000 entradas se purga primero y después sale el menos usado recientemente. El OpenAPI añade el 429 a cada operación no exenta, con `Retry-After` y `Error`. Las variables son `MEMORY_RATE_LIMIT_PER_MINUTE` (160), `_BURST` (60), `_AUTH_ME_PER_MINUTE` (12) y `_AUTH_ME_BURST` (12).
+
+Decisiones:
+- `Settings()` construido en código deja los límites a 0. El servicio los lee del entorno (`limit_settings`), donde los valores por defecto son los medidos. Una pasada de la suite en WSL mostró centenares de pruebas que encadenan más de 60 peticiones por clave.
+- `IDENTITY` en el nombre de la variable activaba el detector de claves privadas de `test_backup_service` (`identit`). Por eso las variables se llaman `AUTH_ME`.
+- `test_contract_additive` esperaba `/v1/users` sin 429. Ahora espera `rate_limited` y `quota_exceeded`, y que no aparezca `too_many_attempts`.
+
+RED: 17 errores. Verde: 25 OK. Mutantes muertos (14/14): cobrar antes de autenticar, doble cobro en el MCP, no purgar, no expulsar, `identity` en el cubo de trabajo, cobrar los exentos, `Retry-After` truncado, MCP sin cabecera, sin cerrojo, MCP sin cobro, `/v1` sin cobro, ruta sin clase gratis, reposición sin tope y anulación ignorada.
+
+Dos supervivientes se corrigieron:
+- El cerrojo ahora se prueba con cambio de hilo forzado (`sys.setswitchinterval`).
+- El tope de la ráfaga quedaba enmascarado por la purga. Se quitó un `min` redundante y se añadió un caso dentro de la ventana de purga.
+
+Coste en una ruta de lectura caliente (`GET /v1/projects`, store doble): `admit` cuesta 2,8 µs con 10 cubos y 3,3 µs con 10.000. La petición completa por `TestClient` tarda unos 10 ms (mediana de 5 × 1.500), sin diferencia medible entre límites activos y desactivados (ruido de ±0,7 ms).
+
+### T-56 · Cuota diaria
+
+`limits.QuotaCounter` cuenta por clave en memoria a partir de `write_quota_day` y `write_quota_used`, que `_describe` lee con la fila de la clave. `auth.save_write_quota` guarda en transacción propia, con `lock_timeout` de 50 ms y espera de pool de 0,05 s, en cuatro casos: lote de 32 lleno, cuota alcanzada, un minuto desde el último guardado (en la escritura siguiente) y apagado (lifespan, antes de cerrar el pool). El UPDATE nunca baja la cuenta de un día ni vuelve a un día anterior (`GREATEST` y guarda de día) y escribe también `last_used_at`. Un guardado fallido no tumba la petición: registra `quota_save_deferred` con el `key_id` y se reintenta a los 5 s.
+
+El día es UTC y `Retry-After` llega hasta las 00:00 UTC. Se cobra al admitir, por `/v1` y por `AuthenticatedMCP` fuera del bucle de eventos; las sesiones no tienen cuota. Memoria acotada: salen primero las cuentas ya guardadas y las expulsadas se guardan antes. `test_auth_cache` lista `save_write_quota` entre las transacciones revisadas. Las variables son `MEMORY_WRITE_QUOTA_PER_DAY` (9.000) y `MEMORY_WRITE_QUOTA_BATCH` (32, de 1 a 10.000).
+
+Reinicio con PostgreSQL: con cuota 50 y lote 32, la clave agotada sigue en 429 y la que llevaba 40 conserva 32, es decir, pierde 8 (menos de un lote). Tras una parada ordenada no se pierde nada. Un `FOR SHARE` sobre la fila no tumba la petición: el guardado se aplaza y entra en la escritura siguiente al reintento.
+
+RED: 15 errores. Verde: 19 OK (117 junto a los módulos vecinos con PostgreSQL). Mutantes muertos: 17/17 en el anfitrión y 5/5 de SQL y base en WSL.
+- Anfitrión: sin cambio de día, día local, sin guardado al agotar, sin lote, sin minuto, base ignorada, fallo que tumba la petición, `close` vacío, sin guardado al apagar, doble cobro MCP, cuota en lecturas, sin cerrojo, reintento ignorado, sesiones contadas, sin tope, expulsión sin guardar y `Retry-After` truncado.
+- WSL: cuenta que baja, día que retrocede, base ignorada tras reiniciar, `_describe` sin cuota y `lock_timeout` largo.
+- La prueba de concurrencia comprueba con `OwnedLock` que la cuenta solo se lee y cambia bajo el cerrojo; sin esa comprobación, el mutante sin cerrojo sobrevivía con el GIL.
+
+### T-57 · `admin set-key-limits`
+
+`limits.check_key_limits` cierra la forma: un objeto con algunos de `rate_per_minute` (hasta 1.000.000), `rate_burst` (1.000.000), `write_quota_per_day` (2^31−1) y `streams_per_credential` (10.000), con enteros ≥ 0, sin booleanos ni vacío. `store_access.set_key_limits` es el único escritor (UPDATE sin lectura y `_access_changed`, con auditoría `key.limits_set` o `key.limits_cleared` sin actor). `admin set-key-limits` admite `--key-id`, un flag por nombre o `--clear` (excluyentes), y cada llamada sustituye el objeto. Si la base ya contiene un valor mal formado, la clave se autentica, usa los límites globales y se registra `key_limits_invalid`, como mucho una vez cada 5 minutos por clave. Ninguna ruta de `/v1` la expone. `store_surface.json` se regeneró.
+
+RED: no existían `set_key_limits` ni `check_key_limits`, y un `limits` mal formado tumbaba la petición (`ValueError: could not convert string to float`). Verde: 34 OK con PostgreSQL. Mutantes muertos (14/14):
+- 8 en el anfitrión: nombre desconocido, booleano, negativo, sin tope, objeto vacío, valor mal formado que lanza, aviso sin acotar y límites aplicados a sesiones.
+- 6 con PostgreSQL: el store no valida, sin auditoría, `--clear` ignorado, sin `rowcount`, valor mal formado que lanza y flags combinados.
+
+### T-58 · Flujos y métricas
+
+`limits.StreamLeases` da una concesión de 30 s por flujo (25 s más margen). Los topes son `MEMORY_STREAMS_PER_CREDENTIAL` (4) y `MEMORY_STREAMS_MAX` (50). Por encima, 429 `too_many_streams` con `Retry-After` hasta que caduca la concesión más antigua que bloquea. La concesión se devuelve en el `finally` del generador (`limits.leased`) y al terminar la respuesta (`LeasedStreamingResponse`), también cuando el cliente se desconecta (ASGI 2.0) o falla el envío (ASGI 2.4); la respuesta además cierra su cuerpo. La ruta toma la concesión después de comprobar el origen y el cursor, y la suelta si falla la primera página.
+
+`/metrics` añade `kairos_limit_rejections_total{class, reason}` con los motivos `rate_limited`, `quota_exceeded`, `too_many_streams` y `login_busy`. Lo cuenta la frontera: `domain_error` y `AuthenticatedMCP`. El log `limit_rejected` lleva `code`, `kind` (campo nuevo de `FIELDS`) y `key_id`, o `user_id` en las sesiones. Sale como mucho una vez por minuto por credencial y motivo, y nunca incluye el token.
+
+RED: 14 errores y 1 fallo, porque no existían `StreamLeases` ni los ajustes y el log no tenía `limit_rejected`. Verde: 14 OK; 233 OK con PostgreSQL junto a `test_api`, `test_portal_collections`, `test_revocation_matrix`, `test_metrics`, `test_observability`, `test_mcp*`, `test_compose_limits` y `test_backup_service`. Mutantes muertos (15/15): sin tope por credencial, sin tope global, sin caducidad, generador que no devuelve, respuesta que no devuelve, ruta sin concesión, ruta que no suelta si falla la primera página, `Retry-After` de la más nueva, sin métrica en `/v1`, sin métrica en el MCP, log sin límite de frecuencia, log sin `key_id`, sin cerrojo, anulación ignorada y `login_busy` sin contar. Hay un mutante equivalente: liberar dos veces la misma concesión, porque `Lease` olvida su id y `_release` comprueba que siga existiendo.
+
+### T-59 · Cierre
+
+Inmediatamente antes de la suite, `docker ps --filter label=com.docker.compose.project=kairos-acc-a -q` salió vacío. Se ejecutó una sola vez, en primer plano, el build `kairos-test:i4p10`, con registro en `%TEMP%\kairos-i4p10-suite.txt`. Pasó a la primera, en 1.618 s.
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2108}
+```
+
+El mínimo queda en 2108 en el workflow (con su comentario de historia), en la prueba del workflow, en operaciones y en el README. `test_ci_workflow`: 48 OK. `test_contract_additive`: 21 OK. `scripts/tests`: 252 OK, 1 omitida como en fases anteriores. Con `PYTHONUTF8=1`, `test_rehearse_access_control` falla en este Windows en castellano: `tasklist` escribe en cp850 y el decodificador UTF-8 deja `stdout` a `None`. Sin la variable, la suite pasa, y el fichero no se ha tocado en esta fase. `scripts/export-contracts.py` reproduce byte a byte el contrato MCP (`git diff --ignore-cr-at-eol --exit-code` sale 0). El OpenAPI solo gana el 429 de cada operación no exenta (commit de T-55). `docker compose config -q` sale 0. `schema.sql` no cambia: las columnas `limits`, `write_quota_day` y `write_quota_used` ya venían de la migración 13. No hubo cambios en el cliente ni en `mcp/`. El ledger no se archivó: queda en 244.989 B, por debajo del tope de lectura.
+
+Nota del orquestador (2026-12-11): sección insertada tal como la dejó el implementador (`scratchpad/p10/history_p10.md`). Decisión delegada (`/goal`): la ampliación de T-42 en T-54 queda cubierta en lo que toca al límite por petición por el tope de cuerpo (413) y la cota de CPU de CA-27; repetir el perfil de T-35 con los límites activos pasa al ensayo aislado del hito B (T-67).
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.

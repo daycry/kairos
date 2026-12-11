@@ -1758,7 +1758,7 @@ Mínimo 1915 tras la reapertura de T-37.
 **Criterios de aceptación**
 - [x] Toda operación de `/v1` y toda herramienta del MCP interno tiene clase; una ruta nueva sin clase deja el test en rojo
 - [x] `GET /v1/auth/me` es `identity`; `/health/*`, `/metrics`, login y logout son `exempt`
-- [ ] **Ampliación (T-42)**: límite de CPU/bytes por petición y repetir el perfil de T-35 antes de T-55. Sin hacer: el perfil exige Compose y el brief solo admite `config`; queda el tope de bytes (413) y de CPU (10 s, CA-27). Decide el orquestador.
+- [x] **Ampliación (T-42)**: límite de CPU/bytes por petición y repetir el perfil de T-35 antes de T-55. Decisión del orquestador (`/goal`, 2026-12-11): el límite por petición lo cubren el tope de bytes (413) y la cota de CPU (10 s, CA-27); repetir el perfil de T-35 con los límites activos pasa a T-67.
 
 **Subtareas**
 - [x] Tabla y recorrido (patrón `RouteTableTests`)
@@ -2098,6 +2098,7 @@ Mínimo 1915 tras la reapertura de T-37.
   - `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` → `limits_isolated`, `capture_kept_under_429`, `secrets_not_stored` y `secrets_dir_rejected`
 
 **Criterios de aceptación**
+- [ ] Perfil de T-35 repetido con los límites de la fase 10 activos (tasa, cuota, flujos): ninguna cadena medida recibe 429 (ampliación de T-42 diferida desde T-54)
 - [ ] Las cuatro marcas quedan en `Notas`
 - [ ] Un solo proyecto `kairos-acc-b`, retirado al acabar; nada `knowledge-graphs-*`
 - [ ] El cliente del ensayo es el del árbol, con su cola en un directorio temporal
