@@ -461,7 +461,17 @@ El mapa admite 10.000 familias por proceso. Primero libera cuentas de días pasa
 ### Vías de emergencia y límites por sesión
 
 - Rotar o revocar una clave cuenta como escritura. Si esa clave está agotada o comprometida, usa una sesión del portal con permiso para revocarla. El operador puede usar `memory-admin set-password --username <usuario> --password-file <fichero> --revoke-keys` para revocar todas las claves del usuario y cerrar sus sesiones. Para ajustar la cuota de una clave con `memory-admin set-key-limits`, especifica también cualquier otro límite propio que deba conservarse. Las peticiones que no pasan CSRF dejan intacto el cubo.
-- Las pestañas de una sesión del portal comparten el cubo de trabajo (160 fichas/minuto y ráfaga 60) y el de identidad (12/12) con los ajustes por defecto. El portal todavía no adapta sus reintentos a 429. Su tratamiento queda en la fase 11 y la medida del portal en T-67.
+- Las pestañas de una sesión del portal comparten el cubo de trabajo (160 fichas/minuto y ráfaga 60) y el de identidad (12/12) con los ajustes por defecto. Cada pestaña muestra el motivo del 429 y espera `Retry-After` antes de enviar otra petición afectada. Si el servidor limita el flujo de actividad, la pestaña vuelve a abrirlo al vencer el plazo con el último cursor. La medida del portal queda en T-67.
+
+### Diagnosticar los 429 de trabajo
+
+| Código y mensaje fijo | Qué revisar |
+|---|---|
+| `rate_limited` · `Rate limit exceeded [code=rate_limited retry_after=N]` | Reduce el ritmo de peticiones. En `GET /v1/auth/me` revisa el cubo de identidad. Si el 429 aparece al guardar la cuota, comprueba los avisos `quota_save_deferred` y la latencia de PostgreSQL |
+| `quota_exceeded` · `Daily write quota exceeded [code=quota_exceeded retry_after=N]` | La clave agotó sus escrituras hasta las 00:00 UTC. Las lecturas siguen. Si necesitas ajustar una clave, usa `memory-admin set-key-limits` con los valores que quieras conservar |
+| `too_many_streams` · `Too many activity streams [code=too_many_streams retry_after=N]` | Cierra pestañas o flujos que ya no uses y revisa los topes por credencial y global. Cada flujo ocupa un hueco hasta cerrar o vencer su concesión |
+
+`Retry-After` indica segundos. El cliente de Kairos conserva la captura en disco, pausa la entrega de esa credencial y muestra el motivo y el plazo en `kairos status` (`error_code` y `next_attempt_at`, en milisegundos desde época Unix). Una cola antigua sigue generando `capture_queue_stale` en `kairos doctor`. Para identificar un rechazo, consulta `kairos_limit_rejections_total{class, reason}` y el evento `limit_rejected`. [Protocolo de integración](integration.md#reintentar-tras-un-429).
 - Cada inicio de sesión correcto puede crear una credencial con cubos y cupo de flujos propios. El límite es por credencial y no hay un máximo por usuario. El tope global de flujos (50 por defecto) incluye el portal y el MCP interno, y puede alcanzarse desde varias sesiones de una cuenta.
 - La ruta y la herramienta `query_corpus` gastan del cubo de lectura. Requieren permisos de lectura y escritura y guardan respuestas reutilizables en `agent_corpus_queries` con un máximo de 100 consultas y 2 MiB por sesión de corpus.
 - Los flujos de actividad intentan cerrar a los 25 s. La concesión cubre como máximo 30 s aunque el envío al cliente se bloquee. El GET SSE del MCP interno toma una concesión del mismo cupo y su transporte recibe una desconexión al vencer el plazo. El POST del MCP interno clasifica su JSON antes de entregarlo al transporte. El análisis adicional queda acotado por `MEMORY_MAX_BODY_BYTES`.

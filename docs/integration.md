@@ -99,6 +99,18 @@ kairos-mcp (`memory-mcp`, versión 0.4.1) publica las mismas 34 herramientas por
 
 Configuración del servicio en [Configuración](configuration.md#kairos-mcp); pruebas en [mcp/README.md](../mcp/README.md).
 
+### Reintentar tras un 429
+
+En HTTP, usa `Retry-After` en segundos y `error.code`. A través de `kairos-mcp`, la herramienta devuelve un resultado `isError` con un bloque de texto que lleva el código y el plazo. Quita el prefijo exacto `Error executing tool <nombre>: ` si aparece y compara el texto completo con uno de los formatos de la tabla.
+
+| Mensaje fijo | Acción del cliente |
+|---|---|
+| `Rate limit exceeded [code=rate_limited retry_after=N]` | Pausa las peticiones del cubo afectado durante `N` segundos. Reanuda gradualmente con la misma identidad de la operación |
+| `Daily write quota exceeded [code=quota_exceeded retry_after=N]` | Conserva las escrituras hasta las 00:00 UTC, según el plazo recibido. Las lecturas siguen disponibles |
+| `Too many activity streams [code=too_many_streams retry_after=N]` | Espera antes de abrir otro flujo. Si estabas siguiendo actividad, conserva el último cursor para reanudarla |
+
+El cliente Kairos usa un mínimo de un segundo y un máximo de 24 horas más un segundo de margen. Pospone todos los envíos de la cola de la credencial sin consumir intentos. Tras el plazo concilia con `event_status` y repite la misma captura solo si el servidor confirma que está ausente. Conserva los identificadores y el cuerpo original al reintentar publicaciones o capturas. [Valores y límites por defecto](configuration.md) · [Diagnóstico operativo](operations.md#diagnosticar-los-429-de-trabajo).
+
 ### Migración: el MCP interno queda en desuso y se retira en la 0.5.0
 
 Desde la 0.4.0 la entrada MCP de la web (`/mcp/` del puerto `5173`, la que usa `kairos mcp`) la sirve kairos-mcp, no el servidor. Un cliente que usa esa dirección no cambia nada (el puente stdio del CLI sigue funcionando) pero ve las diferencias de la lista de arriba: solo `Authorization: Bearer` (sin sesión del portal), `structuredContent` en las 12 herramientas básicas, 401 sin `X-Request-ID` y el trato de las llamadas que no llegan a `/v1`.

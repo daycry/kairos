@@ -6,6 +6,11 @@ Kairos has no tagged releases yet. Everything below sits in the 0.4.1 section, p
 
 ## [Unreleased]
 
+### Changed — Client and portal cooldowns (`access-control`, milestone B, phase 11)
+
+- The Kairos client keeps a rate-limited capture on disk, pauses all sends for that credential until the retry deadline and preserves its attempt count. `kairos status` shows the limit code and deadline. The portal shows the reason for the wait and reopens limited activity streams after `Retry-After`.
+- **Note for Initiative 7 (custom-agents).** For `rate_limited`, `quota_exceeded` and `too_many_streams`, respect `Retry-After`. Through `kairos-mcp`, match the full fixed tool error text and read its `retry_after`. Keep the operation and its IDs queued until then. Both MCP contracts retain the same shape. [Integration guide](docs/integration.md#reintentar-tras-un-429).
+
 ### Added — Limits per credential (`access-control`, milestone B, phase 10)
 
 - **Rate limit per credential, on by default.** Each API key and each portal session has a bucket of 160 requests a minute with a burst of 60, shared by `/v1` and the internal `/mcp`; `GET /v1/auth/me` has its own bucket (12 a minute, burst 12), and health checks, `/metrics`, login and logout are exempt. Above it: 429 `rate_limited` with `Retry-After` and the fixed message `Rate limit exceeded [code=rate_limited retry_after=N]`. An invalid token gets 401 and leaves no state.

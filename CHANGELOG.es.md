@@ -6,6 +6,11 @@ Kairos aún no tiene versiones etiquetadas. Todo lo que sigue está en la secci�
 
 ## [Sin publicar]
 
+### Cambiado — Esperas en el cliente y el portal (`access-control`, hito B, fase 11)
+
+- El cliente Kairos conserva en disco la captura limitada, pausa todos los envíos de la credencial hasta el plazo y mantiene el contador de intentos. `kairos status` muestra el código y el plazo. El portal explica la espera y vuelve a abrir los flujos limitados tras `Retry-After`.
+- **Nota para la Iniciativa 7 (custom-agents).** Respeta `Retry-After` con `rate_limited`, `quota_exceeded` y `too_many_streams`. A través de `kairos-mcp`, reconoce el texto fijo completo del error de herramienta y lee su `retry_after`. Mantén en cola la operación con sus identificadores hasta el plazo. Ambos contratos MCP conservan su forma. [Guía de integración](docs/integration.md#reintentar-tras-un-429).
+
 ### Añadido — Límites por credencial (`access-control`, hito B, fase 10)
 
 - **Límite de tasa por credencial, activo por defecto.** Cada clave de API y cada sesión del portal tienen un cubo de 160 peticiones por minuto con ráfaga de 60, compartido por `/v1` y el `/mcp` interno; `GET /v1/auth/me` tiene su propio cubo (12 por minuto, ráfaga 12), y las comprobaciones de salud, `/metrics`, el inicio y el cierre de sesión están exentos. Por encima: 429 `rate_limited` con `Retry-After` y el mensaje fijo `Rate limit exceeded [code=rate_limited retry_after=N]`. Un token inválido recibe 401 y no deja estado.
