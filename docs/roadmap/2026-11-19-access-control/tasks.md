@@ -3118,11 +3118,11 @@ Lentes A+B+C+D (Opus 5.5) sobre `a0ed2f9..022a58a` (18 ficheros; implementador C
 | 9 | Minor | La cifra del presupuesto es falsa: el 4× se agota con 322–488 B, no «unos 10 KB» | T-51 | corregido (fix7, c3860c7) | `configuration.md:307`; `CHANGELOG*.md:15`; `improvement-plan.md:294`; `lensA53\a7\b3cut.py` (A) |
 | 10 | Minor | `<private>` repartido con `validation_status=validated` da `sensitive_source_requires_review`; falta en el párrafo | T-51 | corregido (fix7, c3860c7) | `store_ingest.py:144-146`; `operations.md:487` (A) |
 | 11 | Minor | `configuration.md:307` sobredice: solo la comilla doble termina la cadena del nombre; los saltos escapados se aceptan en cualquier texto | T-51 | corregido (fix7, c3860c7) | `privacy.py:368-370,487-490` (A) |
-| 12 | Minor | Atribución de la fila 16 del intento 6 incompleta (el caso y la mediana son de `7054ebe`) | T-53 | pendiente (fix7, guardarraíl) | `tasks.md` intento 6 (A) |
+| 12 | Minor | Atribución de la fila 16 del intento 6 incompleta (el caso y la mediana son de `7054ebe`) | T-53 | corregido (fix7, orquestador) | `tasks.md` intento 6 (A) |
 | 13 | Minor | La fuga previa declarada es más amplia: también con nombre entre comillas sin escapar y con `\"token\"` si el campo acaba tras `[` o `,`; un acento grave o `"` de prosa al empezar elemento se traga el nombre siguiente | T-53 | declarado (fix7, 043b6dd) | `lensC_t53a7\q4.py`, `q5.py` (C) |
 | 14 | Minor | Fugas previas iguales en `22dc504`: `token: &a\n  - A` (ancla sin espacio; `has_sensitive` da `False`), sangría con tabulador, fin de línea solo `\r`, `token: - A`, `token =\n  - A` y `=>`, secuencia tras `\n` escapado en texto crudo, llamadas con `\"` | T-50 | corregido (fix7, cf99d61) | `lensC_t53a7\c1.json`, `c2.json`, `q2.py` (C) |
 | 15 | Minor | Elementos vacíos, `body < end` y recorte de espacios sin prueba (formato, sin fuga) | T-53 | corregido (fix7, 6175df1) | `privacy.py:137,398-400,463`; `privacy.mjs:247,251,342` (B) |
-| 16 | Minor | El margen del contenedor bajó a 2,4–2,8× (CPU +47–80 %) y se atribuyó a la carga del anfitrión sin medida alterna en el contenedor | T-53 | pendiente (fix7, guardarraíl) | `execution-history.md` Fix6 (A) |
+| 16 | Minor | El margen del contenedor bajó a 2,4–2,8× (CPU +47–80 %) y se atribuyó a la carga del anfitrión sin medida alterna en el contenedor | T-53 | corregido (fix7, orquestador) | `execution-history.md` Fix6 (A) |
 
 Decisiones del orquestador (decisión delegada del usuario, `/goal`, 2026-12-11). Todo va a un fix7, seguido del intento 8:
 
