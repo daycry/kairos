@@ -142,7 +142,7 @@ _YAML_SAME_LINE_ITEM = re.compile(r'-[ \t]+(?=[^ \t\r\n])')
 _YAML_TAIL_PROPERTY = re.compile(r'[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]*')
 _YAML_EMPHASIS = re.compile(r'\*+[ \t]*')
 _YAML_FIELD_QUOTE = re.compile(r'''(?<!\\)\\*["']''')
-_YAML_VALUE_OPENERS = re.compile(r'[\[{ \t]*')
+_YAML_VALUE_OPENERS = re.compile(r'(?:-[ \t]+)*[\[{ \t]*')
 _CSI_ESCAPES = r'\x1b|\\(?:u001[bB]|x1[bB]|e|033)'
 _ESCAPED_CSI = re.compile(r'(?:(?:' + _CSI_ESCAPES + r')\[|\x9b)[ -?]*[@-~]')
 _ENCODED_BOUNDARIES = re.compile(
@@ -514,11 +514,11 @@ def _yaml_field_stop(text, lines, field, start, stop):
 
 
 def _yaml_value_quote(text, lines, field, value, stop):
-    """Where the field closer may start on the line of a value that begins at value.
+    """Where the field closer may start on a line whose content begins at value.
 
-    A value that opens with the quote of the field, after any brackets, pairs
-    that quote on its line: the closer comes after its pair, or not on this
-    line if it has none.
+    Content that opens with the quote of the field, after any dashes of nested
+    items and any brackets, pairs that quote on its line: the closer comes
+    after its pair, or not on this line if it has none.
     """
     character = field[0]
     position = _YAML_VALUE_OPENERS.match(text, value, stop).end()
@@ -600,7 +600,8 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
             elif body is None and not comment:
                 value = indent_end
             if field:
-                scan = indent_end if value is None or value >= stop else _yaml_value_quote(text, lines, field, value, stop)
+                start = indent_end if value is None or value >= stop else value
+                scan = indent_end if comment else _yaml_value_quote(text, lines, field, start, stop)
                 closer = _yaml_field_stop(text, lines, field, scan, stop)
                 if closer >= 0:
                     stop = closer
