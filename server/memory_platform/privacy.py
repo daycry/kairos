@@ -466,12 +466,19 @@ class _YamlLines:
             index += 1
 
     def first_content(self, position):
-        """First line after the break at position that is not blank or a comment."""
+        """First line after the break at position that is not blank or a comment.
+
+        Returns its start, its content and the least indentation of the
+        comment lines before it (None without comments). A later position in
+        the same region reuses the result: its comments are a subset, so the
+        indentation can only be lower, which widens the block.
+        """
         start, line, result = self.content
         if start <= position < line:
             return result
         text = self.text
         origin = position
+        lowest = None
         while True:
             position += 2 if text.startswith('\r\n', position) else 1
             line = position
@@ -482,12 +489,14 @@ class _YamlLines:
             if text[content] in '\r\n':
                 position = content
             elif text[content] == '#':
+                if lowest is None or content - line < lowest:
+                    lowest = content - line
                 position = self.line_end(content)
                 if position == len(text):
                     result = None
                     break
             else:
-                result = line, content
+                result = line, content, lowest
                 break
         self.content = origin, line if result else len(text) + 1, result
         return result
@@ -547,7 +556,11 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
         line = max(text.rfind('\n', name_end, begin), text.rfind('\r', name_end, begin)) + 1
         if _YAML_LINE_INDENT.match(text, line).end() != begin:
             return None
-        first = lines.first_content(lines.line_end(begin)) if text[begin] == '#' else (line, begin)
+        first = (line, begin, None)
+        if text[begin] == '#':
+            first = lines.first_content(lines.line_end(begin))
+            if first is not None and (first[2] is None or begin - line < first[2]):
+                first = first[0], first[1], begin - line
     else:
         # Only a property, a Markdown emphasis closer or a comment may follow the name on its line.
         position = begin
@@ -565,7 +578,7 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
         first = lines.first_content(position)
     if first is None or not _YAML_ITEM.match(text, first[1]):
         return None
-    line, content = first
+    line, content, comment_indent = first
     field = None
     if name_start and text[name_start - 1] in _NAME_QUOTES and text[name_end:name_end + 1] not in ('"', "'", '\\'):
         field = text[name_start - 1], name_start - 1 - _backslash_start(text, name_start - 1)
@@ -576,6 +589,10 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
     else:
         line_start = lines.line_start(match_start)
         column = lines.name_column(line_start)
+        if comment_indent is not None and comment_indent < column:
+            # A comment less indented than the name before the first item
+            # widens the block, as one between items does.
+            column = comment_indent
     sequence_indent = content - line
     if sequence_indent < column:
         return None
@@ -593,6 +610,10 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
             item = not comment and _YAML_ITEM.match(text, indent_end)
             if not comment and (indent < column or (indent == column and not item)):
                 break
+            if comment and indent < column:
+                # A comment less indented than the name widens the block, so
+                # a name in it cannot leave the items after it outside.
+                column = indent
             new_item = item and indent <= sequence_indent
             value = None
             if new_item:
