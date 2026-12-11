@@ -38,7 +38,7 @@ WORK_TEXT = '`list`, `request_id`, nombres y valores de `fields`'
 AGENT_POLICY = 'Rechaza (422 `invalid_agent_input`).'
 WORK_POLICY = ('Redacta valores numéricos y booleanos con nombre sensible. '
                'Rechaza texto sensible (422 `invalid_agent_input`). '
-               'JSON que no se puede escanear en un valor: ' + UNSCANNABLE)
+               'JSON que no se puede escanear en `list`, `request_id` o un nombre o valor de `fields`: ' + UNSCANNABLE)
 ADMIN_POLICY = 'Rechaza (422 `invalid_request`), también si el JSON no se puede escanear.'
 TEXT_WRITES = {
     ('POST', '/v1/events'): (EVENT_TEXT, EVENT_POLICY),
@@ -159,6 +159,18 @@ class RedactionRouteInventoryTests(unittest.TestCase):
         # The integer does not fit in a 4,000-byte question; nesting still fails the scan.
         self.assertEqual(code(lambda: agent_store.text(nested, 'question', 4000)), 'invalid_capture_text')
         self.assertEqual(code(lambda: agent_store.text(integer, 'question', 4000)), 'invalid_agent_input')
+        # Far beyond the recursion cut of any supported interpreter, valid JSON or not. The
+        # size-bounded routes take 7,000 unclosed brackets; question depends on the interpreter.
+        deep = '[' * 20000 + '0' + ']' * 20000
+        unclosed = '[' * 7000
+        for text in (deep, unclosed):
+            with self.subTest(kind='deep', valid=text is deep):
+                self.assertEqual(code(lambda: sanitize_payload({'content': text})), 'capture_tree_too_large')
+                self.assertEqual(code(lambda: has_sensitive({'content': text})), 'capture_tree_too_large')
+                self.assertEqual(code(lambda: store_auth._require_public_metadata(text)), 'invalid_request')
+                self.assertIs(corpus_answers._unsafe_text(text), True)
+        self.assertEqual(code(lambda: agent_store.fields({'note': unclosed})), 'capture_tree_too_large')
+        self.assertEqual(code(lambda: agent_store.corpus_filters(types=unclosed)), 'capture_tree_too_large')
 
     def test_all_mutating_routes_have_a_classification(self):
         app = create_app(Settings('unused', mount_mcp=False), store=Store('unused'))
