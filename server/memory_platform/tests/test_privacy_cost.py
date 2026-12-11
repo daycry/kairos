@@ -163,7 +163,7 @@ class PrivacyCostTests(unittest.TestCase):
                 self.assertEqual((caught.exception.code, caught.exception.status), ('invalid_capture_text', 422))
                 self.assertNotIn('ordinary public text', str(caught.exception))
 
-    def test_request_privacy_stays_within_the_measured_wall_budget(self):
+    def test_request_privacy_stays_within_the_measured_cpu_budget(self):
         def nested(value):
             for _ in range(4):
                 value = json.dumps(value)
@@ -179,22 +179,25 @@ class PrivacyCostTests(unittest.TestCase):
         # Allow room for the event envelope within the 262,144-byte body.
         body_bytes = len(json.dumps(payload, separators=(',', ':')).encode())
         self.assertTrue(250000 <= body_bytes <= 262144 - 512, body_bytes)
+        # Process CPU time: a loaded host must not decide the bound.
         for _ in range(3):
-            start = time.perf_counter()
+            start = time.process_time()
             clean, _ = sanitize_payload(payload)
             self.assertFalse(has_sensitive(clean))
-            elapsed = time.perf_counter() - start
+            elapsed = time.process_time() - start
             if elapsed <= 10:
                 break
         self.assertLessEqual(elapsed, 10)
 
-    def test_negative_redaction_families_at_the_request_size_limit(self):
+    @staticmethod
+    def _request_payload(sample, level, depth=4):
+        """A 262,144-byte capture body: content, 20 evidence and 19 quotes, each nested `depth` times."""
         def encoded(value):
             return json.dumps(value, separators=(',', ':'))
 
         def nested(value):
-            for _ in range(4):
-                value = encoded(value)
+            for _ in range(depth):
+                value = level(value)
             return value
 
         def fitted(sample, maximum, suffix=''):
@@ -213,6 +216,30 @@ class PrivacyCostTests(unittest.TestCase):
                     'project_id': 'fixture', 'session_id': 'fixture', 'agent_id': 'fixture', 'version': 1,
                     'occurred_at': '2026-12-10T00:00:00Z', 'payload': payload}
 
+        content_cap, evidence_cap = 100000, 4000
+        while True:
+            content = nested(fitted(sample, content_cap))
+            evidence = fitted(sample, evidence_cap, ' q0000')
+            quotes = [nested(evidence + f' q{index:04d}') for index in range(39)]
+            assert len(set(quotes)) == 39
+            payload = {'title': 'Fixture', 'content': content, 'evidence': quotes[:20],
+                       'problem': '', 'facts': [
+                           {'subject': 'fixture', 'predicate': 'records', 'object': 'fixture',
+                            'evidence_quote': quote} for quote in quotes[20:]
+                       ]}
+            event = event_with_payload(payload)
+            size = len(encoded(event).encode())
+            if size <= 262144:
+                break
+            ratio = 262144 / size * .995
+            content_cap, evidence_cap = int(content_cap * ratio), int(evidence_cap * ratio)
+        padding = 262144 - size
+        assert padding <= 10000, padding
+        payload['problem'] = ' ' * padding
+        assert len(encoded(event).encode()) == 262144
+        return payload
+
+    def test_negative_redaction_families_at_the_request_size_limit(self):
         samples = {
             'short_names': 'abc=',
             'distinct_names': distinct_names(False),
@@ -223,39 +250,61 @@ class PrivacyCostTests(unittest.TestCase):
         }
         for name, sample in samples.items():
             with self.subTest(family=name):
-                content_cap, evidence_cap = 100000, 4000
-                while True:
-                    content = nested(fitted(sample, content_cap))
-                    evidence = fitted(sample, evidence_cap, ' q0000')
-                    quotes = [nested(evidence + f' q{index:04d}') for index in range(39)]
-                    self.assertEqual(len(set(quotes)), 39)
-                    payload = {'title': 'Fixture', 'content': content, 'evidence': quotes[:20],
-                               'problem': '', 'facts': [
-                                   {'subject': 'fixture', 'predicate': 'records', 'object': 'fixture',
-                                    'evidence_quote': quote} for quote in quotes[20:]
-                               ]}
-                    event = event_with_payload(payload)
-                    size = len(encoded(event).encode())
-                    if size <= 262144:
-                        break
-                    ratio = 262144 / size * .995
-                    content_cap, evidence_cap = int(content_cap * ratio), int(evidence_cap * ratio)
-                padding = 262144 - size
-                self.assertLessEqual(padding, 10000)
-                payload['problem'] = ' ' * padding
-                self.assertEqual(len(encoded(event).encode()), 262144)
+                payload = self._request_payload(sample, lambda value: json.dumps(value, separators=(',', ':')))
+                # Process CPU time: a loaded host must not decide the bound.
                 for _ in range(3):
-                    start = time.perf_counter()
+                    start = time.process_time()
                     scanned = set()
                     clean, changed = sanitize_payload(payload, scanned=scanned)
                     sensitive = has_sensitive(clean, scanned=scanned)
-                    elapsed = time.perf_counter() - start
+                    elapsed = time.process_time() - start
                     self.assertFalse(changed, 'every nesting level must run without an early positive')
                     self.assertEqual(clean, payload)
                     self.assertFalse(sensitive)
                     if elapsed <= 10:
                         break
                 self.assertLessEqual(elapsed, 10)
+
+    def test_redacted_json_levels_at_the_request_size_limit(self):
+        # Each level hides a Kairos key behind a duplicate member, so it changes
+        # without a marker; "trigger" adds a member that the raw rules misread.
+        token = 'mp_' + 'F' * 43
+
+        def level(trigger):
+            def wrap(value):
+                inner = json.dumps(value, separators=(',', ':'))
+                extra = '"t":"{\\"token\\":null}",' if trigger else ''
+                return '{"c":%s,%s"p":"%s","p":0}' % (inner, extra, token)
+            return wrap
+
+        def distinct_pipe(size):
+            names, total, index = [], 1, 0
+            while total < size:
+                names.append(f'n{index}=|')
+                total += len(names[-1])
+                index += 1
+            return ('-' + ''.join(names))[:size]
+
+        for name, sample in (('distinct_pipe', distinct_pipe), ('distinct_names', distinct_names(False))):
+            for trigger in (True, False):
+                with self.subTest(family=name, trigger=trigger):
+                    payload = self._request_payload(sample, level(trigger))
+                    for _ in range(3):
+                        start = time.process_time()
+                        try:
+                            scanned = set()
+                            clean, _ = sanitize_payload(payload, scanned=scanned)
+                            has_sensitive(clean, scanned=scanned)
+                        except MemoryError as error:
+                            outcome = error.code
+                        else:
+                            outcome = 'accepted'
+                        elapsed = time.process_time() - start
+                        if elapsed <= 10:
+                            break
+                    # The rescans of the stable text spend the shared 4x budget.
+                    self.assertEqual(outcome, 'invalid_capture_text')
+                    self.assertLessEqual(elapsed, 10)
 
     def _assert_scaling(self, name, sample, *, scan=_sanitize_text, sizes=(16384, 65536),
                         summarize=min, repetitions=3, limit=8):

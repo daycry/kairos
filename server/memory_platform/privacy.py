@@ -951,7 +951,7 @@ def _utf8_length(text):
     return len(text.encode('utf-8', 'surrogatepass'))
 
 
-def _stable_json_text(text, original_bytes):
+def _stable_json_text(text, original_bytes, budget):
     # Shadowed members can change the tree without leaving a marker. Raw
     # assignment rules can then mistake escaped JSON punctuation for syntax.
     if any(marker in text for marker in _JSON_MARKERS):
@@ -960,6 +960,8 @@ def _stable_json_text(text, original_bytes):
     for candidate in dict.fromkeys((text, escaped)):
         if _utf8_length(candidate) > original_bytes:
             continue
+        # Each rescan is decoded work: it spends the allowance of the original text.
+        budget.spend(len(candidate))
         try:
             if not _scan_plain_text(candidate)[1]:
                 return candidate
@@ -997,7 +999,7 @@ def _scan_text(text, nesting, budget, budget_only, *, stabilize=False, redact_ke
             clean,redacted=_json_clean(decoded, nesting + 1, allowance, budget_only, redact_keys=redact_keys)
             if redacted and not budget_only:
                 encoded = json.dumps(clean, ensure_ascii=False, separators=(',', ':'))
-                return _stable_json_text(encoded, _utf8_length(text)), True
+                return _stable_json_text(encoded, _utf8_length(text), allowance), True
             # The decoded walk has also checked shadowed members. Reapplying
             # raw assignment rules to validated markers can reinterpret them.
             if budget_only or any(marker in text for marker in _JSON_MARKERS):

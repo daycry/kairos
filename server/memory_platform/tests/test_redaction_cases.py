@@ -403,6 +403,25 @@ class RedactionCasesTests(unittest.TestCase):
         self.assertTrue(output.startswith('C:\\fixture\\path password=' + REDACTED + ' w'), output[:60])
         self.assertNotIn('synthetic-plain', output)
 
+    def test_stable_text_rescans_spend_the_decoded_budget(self):
+        token = 'mp_' + 'F' * 43
+
+        def level(inner):
+            return '{"c":%s,"t":"{\\"token\\":null}","p":"%s","p":0}' % (json.dumps(inner), token)
+
+        text = level('public fixture ' * 400)
+        clean, changed = _sanitize_text(text)
+        self.assertTrue(changed)
+        self.assertNotIn(token, clean)
+        self.assertEqual(_sanitize_text(clean), (clean, False))
+        for _ in range(3):
+            text = level(text)
+        with patch.object(privacy, '_scan_plain_text', wraps=privacy._scan_plain_text) as scan:
+            with self.assertRaises(MemoryError) as caught:
+                _sanitize_text(text)
+        self.assertEqual(caught.exception.code, 'invalid_capture_text')
+        self.assertLessEqual(sum(len(call.args[0]) for call in scan.call_args_list), 4 * len(text))
+
     def test_log_hides_values_that_cannot_become_text(self):
         previous = sys.get_int_max_str_digits()
         sys.set_int_max_str_digits(4300)
