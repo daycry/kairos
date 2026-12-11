@@ -22,11 +22,16 @@ REQUIRED = {'projects', 'search', 'details', 'context', 'timeline', 'remember', 
             'publish_document', 'document_status', 'document_manifest', 'revoke_document'}  # `REQUIRED_TOOLS` of client/lib/mcp.mjs
 
 
-def serve(application):
+def serve(application, *, preserve_logging=False):
     """`application` on a loopback socket of its own, in a thread: (server, thread, listener, port)."""
+    if preserve_logging:
+        # A server embedded in unittest must leave the process's logger configuration intact.
+        config = uvicorn.Config(application, log_config=None, log_level=None)
+    else:
+        config = uvicorn.Config(application, log_level='error')
     listener = socket.socket()
     listener.bind(('127.0.0.1', 0))
-    server = uvicorn.Server(uvicorn.Config(application, log_level='error'))
+    server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 5

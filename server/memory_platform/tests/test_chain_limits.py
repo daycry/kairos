@@ -1,5 +1,6 @@
 """CA-20: real client outbox, in-process MCP facade and an isolated PostgreSQL."""
 import json
+import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -76,7 +77,9 @@ class ChainLimitTests(unittest.TestCase):
             key = directory / 'fixture.key'
             key.write_text(token, encoding='utf-8')
             key.chmod(0o600)
-            server, thread, listener, port = serve(wire)
+            logger = logging.getLogger('uvicorn.error')
+            logger_before = (logger.level, logger.propagate, tuple(logger.handlers))
+            server, thread, listener, port = serve(wire, preserve_logging=True)
             try:
                 env = {**os.environ, 'KAIROS_CHAIN_BASE': name, 'KAIROS_CHAIN_PROJECT': project,
                        'KAIROS_CHAIN_URL': f'http://127.0.0.1:{port}'}
@@ -86,6 +89,7 @@ class ChainLimitTests(unittest.TestCase):
                 delivered = json.loads(child.stdout)
             finally:
                 stop(server, thread, listener)
+            self.assertEqual((logger.level, logger.propagate, tuple(logger.handlers)), logger_before)
         self.assertEqual(rejected, [('POST', '/v1/events', str(seconds),
                                      {'code': code, 'message': limit_message(code, seconds), 'retry_after': seconds})])
         self.assertEqual([(method, status) for method, path, status in transport.requests if path == '/v1/events'],
