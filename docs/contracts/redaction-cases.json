@@ -1647,6 +1647,7 @@
     {"id": "container-element-escaping-sets-the-level", "input": "token: [\\\"a\\\", 'x\\\\'y]z synthetic-cx-level', 'w'] keep-tail", "must_remove": ["synthetic-cx-level"], "must_keep": ["keep-tail"], "expect": "token: [REDACTED] keep-tail"},
     {"id": "container-even-backslashes-before-closer", "input": "token: [C:\\\\] keep-tail public", "must_remove": ["C:"], "must_keep": ["keep-tail public"], "expect": "token: [REDACTED] keep-tail public"},
     {"id": "container-name-level-skips-other-escaping", "input": "{\\\"token\\\":[\\\\'synthetic-cx-skip] keep-skip,\\\"u\\\":\\\"keep-user\\\"}", "must_remove": ["synthetic-cx-skip"], "must_keep": ["keep-skip", "keep-user"], "expect": "{\\\"token\\\":[REDACTED] keep-skip,\\\"u\\\":\\\"keep-user\\\"}"},
-    {"id": "container-even-name-escaping-is-unescaped", "input": "x=\\\\\"token\\\\\": [a \"b]c synthetic-cx-even\"] keep-tail", "must_remove": ["synthetic-cx-even"], "must_keep": ["keep-tail"], "expect": "x=\\\\\"token\\\\\": [REDACTED] keep-tail"}
+    {"id": "container-even-name-escaping-is-unescaped", "input": "x=\\\\\"token\\\\\": [a \"b]c synthetic-cx-even\"] keep-tail", "must_remove": ["synthetic-cx-even"], "must_keep": ["keep-tail"], "expect": "x=\\\\\"token\\\\\": [REDACTED] keep-tail"},
+    {"id": "yaml-sequence-comment-after-empty-last-item", "input": "token:\n  - synthetic-ys-last\n  -\n  # note keep-note\nnext: keep-next", "must_remove": ["synthetic-ys-last"], "must_keep": ["# note keep-note", "keep-next"], "expect": "token:\n  - [REDACTED]\n  -\n  # note keep-note\nnext: keep-next"}
   ]
 }
