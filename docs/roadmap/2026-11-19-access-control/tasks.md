@@ -1738,13 +1738,13 @@ Mínimo 1915 tras la reapertura de T-37.
 
 ## Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03)
 
-**Estado**: borrador · **Hito**: B · **Estimado**: 60.0h (50h base, de ellas 25h de revisión adversarial) · **Real**: — · **Coste est.**: 3.000 € · **Tokens est.**: 1540 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 60.0h (50h base, de ellas 25h de revisión adversarial) · **Real**: — · **Coste est.**: 3.000 € · **Tokens est.**: 1540 k
 
 ### T-54 — `limits.py`: clases de ruta y recorrido que exige una clase por operación (DC-3)
 
 - **Descripción**: Tabla cerrada `operation_id → clase` en `limits.py`: `exempt` (`/health/*`, `/metrics`, login y logout), `identity` (`GET /v1/auth/me`), `read`, `write` y `stream`. No se clasifica por método HTTP: `/v1/search` y `/v1/context` son `POST` de lectura. Un test recorre las rutas de la aplicación y las herramientas del MCP interno y falla si alguna no tiene clase. Fuente: CA-17, CA-20; DC-3.
 - **Changelog**: Interno: cada operación queda clasificada para los límites.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 3h · real —
 - **Tiempo IA (ejec.)**: est. 0.31h · real —
 - **Supervisión**: est. 0.08h · real —
@@ -1752,16 +1752,16 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Dependencias**: T-35
 - **Tipo**: backend
 - **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/tests/test_limits.py`
-- **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_limits|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Cubre (tests)**: `test_limits.RouteClassTableTests`
+- **Verificación**: RED: `test_limits` sin `ROUTE_CLASSES` (5 errores y 1 fallo). Verde: 6 OK en el anfitrión. Mutantes 6/6 muertos (2026-12-11). Suite completa en T-59.
 
 **Criterios de aceptación**
-- [ ] Toda operación de `/v1` y toda herramienta del MCP interno tiene clase; una ruta nueva sin clase deja el test en rojo
-- [ ] `GET /v1/auth/me` es `identity`; `/health/*`, `/metrics`, login y logout son `exempt`
-- [ ] **Ampliación (T-42)**: límite de CPU/bytes por petición y repetir el perfil de T-35 antes de T-55.
+- [x] Toda operación de `/v1` y toda herramienta del MCP interno tiene clase; una ruta nueva sin clase deja el test en rojo
+- [x] `GET /v1/auth/me` es `identity`; `/health/*`, `/metrics`, login y logout son `exempt`
+- [ ] **Ampliación (T-42)**: límite de CPU/bytes por petición y repetir el perfil de T-35 antes de T-55. Sin hacer: el perfil exige Compose y el brief solo admite `config`; queda el tope de bytes (413) y de CPU (10 s, CA-27). Decide el orquestador.
 
 **Subtareas**
-- [ ] Tabla y recorrido (patrón `RouteTableTests`)
+- [x] Tabla y recorrido (patrón `RouteTableTests`)
 
 ### T-55 — Cubo de fichas por credencial: 429 `rate_limited` con `Retry-After` (CA-17)
 

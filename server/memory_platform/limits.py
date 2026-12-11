@@ -26,6 +26,55 @@ from .errors import MemoryError
 # The fixed message of each code. The number of seconds goes at the end, in the brackets, and is the one of the header.
 MESSAGES = {'rate_limited': 'Rate limit exceeded', 'too_many_attempts': 'Too many password changes'}
 
+# ---- the classes of the operations (DC-3, T-54) ----
+# Every operation of the application (its `operation_id`) and every tool of the internal MCP has ONE class, written here by hand: never derived from the HTTP method (`POST /v1/search`
+# and `POST /v1/context` read; `DELETE .../documents/{id}` writes). `test_limits.RouteClassTableTests` walks the application and the MCP: an operation or a tool without a class, or a
+# name here that no longer exists, is red.
+#   exempt    no bucket, no quota: the health probes, `/metrics`, the login (it has its own block by IP, CA-13) and the logout.
+#   identity  `GET /v1/auth/me`, the validation of `kairos-mcp`: a bucket of its own per credential (MEMORY_RATE_LIMIT_IDENTITY_*), so it never spends the bucket of the work (DC-3).
+#   read      the bucket of the credential.
+#   write     the bucket of the credential and, for a key, its daily quota of writes (CA-18).
+#   stream    the bucket of the credential and a lease of a stream (CA-19).
+CLASSES = ('exempt', 'identity', 'read', 'write', 'stream')
+ROUTE_CLASSES = {
+    'memory_liveness': 'exempt', 'memory_readiness': 'exempt', 'memory_metrics': 'exempt', 'memory_login': 'exempt', 'memory_logout': 'exempt',
+    'memory_identity': 'identity',
+    'memory_activity': 'stream',
+    # reads (some of them POST: a query in a body)
+    'memory_own_sessions': 'read', 'memory_projects': 'read', 'memory_get_policy': 'read', 'kairos_capture_policy': 'read', 'memory_keys': 'read',
+    'kairos_work_state_read': 'read', 'kairos_team_work_read': 'read', 'kairos_team_search': 'read', 'kairos_team_brief': 'read', 'kairos_get_observations': 'read',
+    'kairos_observation_search': 'read', 'kairos_observation_context': 'read', 'kairos_tool_uses': 'read', 'kairos_corpora': 'read', 'kairos_corpus': 'read',
+    'kairos_query_corpus': 'read', 'kairos_corpus_answer_status': 'read', 'memory_users': 'read', 'memory_user_sessions': 'read', 'memory_event_receipt': 'read',
+    'kairos_event_status': 'read', 'memory_job': 'read', 'memory_document_status': 'read', 'memory_document_manifest': 'read', 'memory_search': 'read', 'memory_details': 'read',
+    'memory_context': 'read', 'memory_graph': 'read', 'memory_timeline': 'read', 'memory_sessions': 'read', 'memory_notes': 'read', 'memory_jobs': 'read', 'memory_history': 'read',
+    'kairos_observations': 'read', 'kairos_rules': 'read', 'kairos_activity_log': 'read', 'memory_stats': 'read',
+    # writes: they store something (memory, documents, work, corpora, jobs) or change who may do what
+    'memory_ingest_event': 'write', 'kairos_observation_add': 'write', 'kairos_observation_event': 'write', 'memory_publish_document': 'write', 'memory_delete_document': 'write',
+    'kairos_work_state_write': 'write', 'kairos_team_work_write': 'write', 'kairos_build_corpus': 'write', 'kairos_prime_corpus': 'write', 'kairos_rebuild_corpus': 'write',
+    'kairos_corpus_answer': 'write', 'memory_retry_job': 'write', 'memory_create_project': 'write', 'memory_put_policy': 'write', 'memory_create_key': 'write',
+    'memory_rotate_key': 'write', 'memory_revoke_key': 'write', 'memory_create_user': 'write', 'memory_update_user': 'write', 'memory_replace_grants': 'write',
+    'memory_revoke_user_sessions': 'write', 'memory_revoke_other_sessions': 'write', 'memory_change_password': 'write',
+}
+# The tools of the internal MCP: the class of the route that does the same work (the MCP is not a cheaper door to it).
+MCP_TOOL_CLASSES = {
+    'projects': 'read', 'capture_policy': 'read', 'event_status': 'read', 'document_status': 'read', 'document_manifest': 'read', 'search': 'read', 'details': 'read',
+    'context': 'read', 'timeline': 'read', 'work_state_read': 'read', 'list_corpora': 'read', 'query_corpus': 'read', 'get_observations': 'read', 'observation_search': 'read',
+    'observation_context': 'read', 'observation_generation_status': 'read', 'important_workflow': 'read', 'get_tool_uses': 'read', 'team_work_read': 'read', 'team_search': 'read',
+    'team_brief': 'read', 'corpus_answer_status': 'read',
+    'remember': 'write', 'publish_document': 'write', 'revoke_document': 'write', 'work_state_write': 'write', 'build_corpus': 'write', 'rebuild_corpus': 'write',
+    'prime_corpus': 'write', 'reprime_corpus': 'write', 'observation_add': 'write', 'observation_record_event': 'write', 'team_work_write': 'write', 'corpus_answer': 'write',
+}
+# A request of the internal MCP that calls no tool (`initialize`, `tools/list`, a notification, `ping`) spends the bucket like a read.
+MCP_PROTOCOL_CLASS = 'read'
+
+
+def unclassified(operations, tools=()):
+    """(operations and tools without a class, names of the tables that are not among them): what the walk of the tables reports."""
+    operations, tools = set(operations), set(tools)
+    missing = sorted(operations - set(ROUTE_CLASSES)) + sorted(tools - set(MCP_TOOL_CLASSES))
+    stale = sorted(set(ROUTE_CLASSES) - operations) + sorted(set(MCP_TOOL_CLASSES) - tools)
+    return missing, stale
+
 
 def too_many(code, retry_after):
     """THE 429 of a limit: `MemoryError` with status 429, `retry_after` rounded up to whole seconds (at least 1) and the fixed message of `code` (KeyError for an unknown one)."""

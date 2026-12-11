@@ -308,14 +308,14 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     # Not part of the published API contract (include_in_schema=False). A single uvicorn process serves it, so the default in-process registry is enough.
     if settings.metrics_mode == 'internal':
-        @app.get('/metrics', include_in_schema=False)
+        @app.get('/metrics', include_in_schema=False, operation_id='memory_metrics')
         def metrics_internal(request: Request):
             # nginx and the host proxy never route /metrics; a request that still carries proxy headers is treated as public.
             if any(header in request.headers for header in PROXY_HEADERS):
                 return error(request, 'not_found', 'Not found', 404)
             return metrics_response()
     elif settings.metrics_mode == 'admin':
-        @app.get('/metrics', include_in_schema=False)
+        @app.get('/metrics', include_in_schema=False, operation_id='memory_metrics')
         def metrics_admin(actor=Depends(identity)):
             with store.transaction() as c:
                 store._global_admin(c, actor)  # the resolver decides, not the `is_admin` that travels in the actor dictionary
