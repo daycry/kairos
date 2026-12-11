@@ -10,7 +10,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, Mock, call, patch
 
@@ -131,6 +131,28 @@ class QuotaCounterTests(unittest.TestCase):
         self.assertEqual(quota.save.call_count, 4)
         self.assertEqual(quota.size(), 20)
 
+    def test_capacity_skips_a_family_whose_periodic_save_just_failed(self):
+        quota = self.counter(per_day=100, batch=10, max_entries=3)
+        quota.save = Mock(side_effect=[TimeoutError(), None])
+        quota.charge('retrying')
+        self.clock.now += limits.QUOTA_SAVE_EVERY
+        quota.charge('available')
+        quota.charge('pending')
+
+        with patch.object(limits, 'log_failure'):
+            quota.flush()
+        quota.save.assert_called_once_with('retrying', DAY, 1)
+
+        self.clock.now += 1
+        quota.charge('new')
+
+        self.assertEqual(quota.save.call_args_list, [call('retrying', DAY, 1), call('available', DAY, 1)])
+        self.assertIsNone(quota.used('available'))
+        self.assertEqual(quota.used('retrying'), 1)
+        self.assertEqual(quota.used('pending'), 1)
+        self.assertEqual(quota.used('new'), 1)
+        self.assertEqual(quota.size(), 3)
+
     def test_periodic_flush_saves_sub_batch_counts_and_drops_yesterdays_entries(self):
         quota = self.counter(batch=10, max_entries=1)
         quota.charge('yesterday')
@@ -213,6 +235,46 @@ class QuotaCounterTests(unittest.TestCase):
         self.assertAlmostEqual(wait.call_args.args[0], 0.1, places=6)
         self.assertEqual(quota.used('key'), 1)
 
+    def test_successive_saves_share_the_same_wait_deadline(self):
+        quota = self.counter(per_day=100, batch=1)
+        wait_clock = Clock(now=0.0)
+        save_seconds = 0.06
+        waits = []
+
+        with self.paused_save(quota, 'key') as (release_first, first), ExitStack() as stack:
+            first_finished = quota._counts['key'][5]
+
+            def finish_first_and_start_second(timeout):
+                waits.append(timeout)
+                wait_clock.now += save_seconds
+                release_first.set()
+                first.result(timeout=5)
+
+                release_second, second = stack.enter_context(self.paused_save(quota, 'key'))
+                second_finished = quota._counts['key'][5]
+
+                def wait_for_second(remaining):
+                    waits.append(remaining)
+                    wait_clock.now += min(remaining, save_seconds)
+                    if remaining < save_seconds:
+                        return False
+                    release_second.set()
+                    second.result(timeout=5)
+                    return True
+
+                stack.enter_context(patch.object(second_finished, 'wait', side_effect=wait_for_second))
+                return True
+
+            with patch.object(first_finished, 'wait', side_effect=finish_first_and_start_second):
+                with patch.object(limits, 'time', Mock(monotonic=wait_clock)):
+                    error = rejected(self, lambda: quota.charge('key'))
+        self.assertEqual((error.status_code, error.code, error.retry_after), (429, 'rate_limited', 1))
+        self.assertEqual(len(waits), 2)
+        self.assertAlmostEqual(waits[0], 0.1)
+        self.assertAlmostEqual(waits[1], 0.04)
+        self.assertAlmostEqual(wait_clock.now, 0.1)
+        self.assertEqual(quota.used('key'), 2)
+
     def test_deferred_save_logs_at_most_once_a_minute_per_family(self):
         quota = self.counter(per_day=100, batch=1)
         quota.save = Mock(side_effect=TimeoutError())
@@ -227,6 +289,23 @@ class QuotaCounterTests(unittest.TestCase):
             self.clock.now += limits.QUOTA_SAVE_RETRY
             quota.flush()
             self.assertEqual([call.kwargs['key_id'] for call in log.call_args_list], ['a', 'b', 'a', 'b'])
+
+    def test_deferred_save_log_keeps_the_10000_most_recent_families(self):
+        quota = self.counter(per_day=100, batch=1, max_entries=10_001)
+        self.saves.failing = TimeoutError()
+        with patch.object(limits, 'log_failure') as log:
+            quota.charge('oldest')
+            for family in range(9_999):
+                quota.charge(str(family))
+            quota.charge('newest')
+            self.assertEqual(log.call_count, 10_001)
+            log.reset_mock()
+
+            self.clock.now += limits.QUOTA_SAVE_RETRY
+            quota.charge('newest')
+            quota.charge('oldest')
+
+        log.assert_called_once_with('quota_save_deferred', self.saves.failing, 'warning', key_id='oldest')
 
     def test_a_saved_counter_goes_before_the_oldest_pending_counter(self):
         quota = self.counter(per_day=20, batch=2, max_entries=2)
