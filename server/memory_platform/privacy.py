@@ -693,9 +693,11 @@ def _assignments(text):
                     if error.code != 'invalid_secret_assignment':
                         raise
                     # An unbalanced quote in the comments before the items
-                    # hides them, up to the line break before the first item.
-                    cut = line - (2 if text.startswith('\r\n', line - 2) else 1)
-                    head, head_changed = REDACTED + text[cut:line], True
+                    # leaves no reliable bound: the rest of the text is the value.
+                    parts.extend([text[position:begin], REDACTED])
+                    position = len(text)
+                    changed = True
+                    break
                 parts.extend([text[position:begin], head])
                 position = line
                 changed = changed or head_changed
