@@ -233,6 +233,9 @@ class RateLimiter:
 # the periodic flush or shutdown. Saved counters can be evicted immediately; a pending count keeps its slot until saved or its UTC day ends.
 QUOTA_SAVE_EVERY = 60.0
 QUOTA_SAVE_RETRY = 5.0
+QUOTA_SAVE_WAIT = 0.1  # auth.save_write_quota budgets 50 ms for the pool and 50 ms for the row lock
+QUOTA_SAVE_LOG_EVERY = 60.0
+QUOTA_EVICTION_CANDIDATES = 4
 MAX_QUOTAS = 10000
 
 
@@ -255,6 +258,7 @@ class QuotaCounter:
         self._lock = threading.Lock()
         self._clean = OrderedDict()  # key ids with no writes to save, in LRU order
         self._dirty = OrderedDict()  # key ids with writes to save, in LRU order
+        self._deferred_logs = OrderedDict()  # family id -> last warning, including across UTC rollover
         self._day = None
 
     def _rollover(self, today):
@@ -271,8 +275,17 @@ class QuotaCounter:
                 self.save(key_id, day, used)
         except Exception as exc:
             with self._lock:
-                entry[4], entry[5] = self.clock() + QUOTA_SAVE_RETRY, None
-            log_failure('quota_save_deferred', exc, 'warning', key_id=key_id)
+                now = self.clock()
+                entry[4], entry[5] = now + QUOTA_SAVE_RETRY, None
+                last = self._deferred_logs.get(key_id)
+                warn = last is None or now - last >= QUOTA_SAVE_LOG_EVERY
+                if warn:
+                    self._deferred_logs[key_id] = now
+                    self._deferred_logs.move_to_end(key_id)
+                    if len(self._deferred_logs) > MAX_QUOTAS:
+                        self._deferred_logs.popitem(last=False)
+            if warn:
+                log_failure('quota_save_deferred', exc, 'warning', key_id=key_id)
         else:
             with self._lock:
                 entry[5] = None
@@ -296,9 +309,11 @@ class QuotaCounter:
         if not quota:
             return
 
-        eviction = None
+        candidates_left = QUOTA_EVICTION_CANDIDATES
+        wait_deadline = None
         while True:
             wait = None
+            eviction = None
             with self._lock:
                 moment = self.wall()
                 today = utc_day(moment)
@@ -310,12 +325,14 @@ class QuotaCounter:
                         oldest, _ = self._clean.popitem(last=False)
                         del self._counts[oldest]
                     else:
-                        if eviction is not None:
-                            raise too_many('quota_exceeded', QUOTA_SAVE_RETRY)
-                        oldest = next(iter(self._dirty))
-                        eviction = self._reserve_save(oldest, self._counts[oldest], now)
+                        while candidates_left and eviction is None:
+                            oldest = next(iter(self._dirty))
+                            candidates_left -= 1
+                            eviction = self._reserve_save(oldest, self._counts[oldest], now)
+                            # Leave unavailable families in the map and give other families a turn under pressure.
+                            self._dirty.move_to_end(oldest)
                         if eviction is None:
-                            raise too_many('quota_exceeded', QUOTA_SAVE_RETRY)
+                            raise too_many('rate_limited', QUOTA_SAVE_RETRY)
                 if entry is not None or len(self._counts) < self.max_entries:
                     if entry is None:
                         day, used = stored or (None, 0)
@@ -336,7 +353,12 @@ class QuotaCounter:
                         snapshot = self._reserve_save(key_id, entry, now) if due else None
                         break
             if wait is not None:
-                wait.wait()
+                started = time.monotonic()
+                if wait_deadline is None:
+                    wait_deadline = started + QUOTA_SAVE_WAIT
+                remaining = wait_deadline - started
+                if remaining <= 0 or not wait.wait(remaining):
+                    raise too_many('rate_limited', QUOTA_SAVE_WAIT)
             else:
                 self._write(*eviction)
         if snapshot:

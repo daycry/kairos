@@ -2,14 +2,17 @@
 transaction of its own with a short `lock_timeout` in the four cases of the design (a full batch, the quota reached, a minute since the last save, the shutdown). The day is UTC;
 an exhausted key gets 429 `quota_exceeded` with `Retry-After` until 00:00 UTC on its writes, and its reads go on. A failed save never fails the request: it is tried again later.
 Unit tests with injected clocks; the persistence across a restart and a `FOR SHARE` on the row of the key, on the isolated PostgreSQL."""
+import asyncio
 import json
 import logging
 import sys
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 from fastapi.testclient import TestClient
 
@@ -73,11 +76,31 @@ class QuotaCounterTests(unittest.TestCase):
         self.wall, self.clock, self.saves = Wall(), Clock(), Saves()
         return limits.QuotaCounter(per_day, batch, save=self.saves, wall=self.wall, clock=self.clock, **options)
 
+    @contextmanager
+    def paused_save(self, quota, key):
+        saving, release = threading.Event(), threading.Event()
+        writer = quota.save
+
+        def save(*args):
+            saving.set()
+            release.wait(5)
+            writer(*args)
+
+        with patch.object(quota, 'save', side_effect=save), ThreadPoolExecutor(1) as pool:
+            future = pool.submit(quota.charge, key)
+            try:
+                self.assertTrue(saving.wait(5))
+                yield release, future
+            finally:
+                release.set()
+                future.result(timeout=5)
+
     def test_capacity_keeps_pending_count_when_saving_fails_and_retries_an_idle_key(self):
         quota = self.counter(per_day=10, batch=2, max_entries=1)
         quota.charge('pending')
         self.saves.failing = TimeoutError()
-        self.assertEqual(rejected(self, lambda: quota.charge('new')).code, 'quota_exceeded')
+        error = rejected(self, lambda: quota.charge('new'))
+        self.assertEqual((error.status_code, error.code, error.retry_after), (429, 'rate_limited', 5))
         self.assertEqual(quota.used('pending'), 1)
         self.assertEqual(quota.size(), 1)
         self.clock.now += limits.QUOTA_SAVE_RETRY
@@ -86,6 +109,27 @@ class QuotaCounterTests(unittest.TestCase):
         self.assertEqual(self.saves.calls, [('pending', DAY, 1)])
         quota.charge('new')
         self.assertEqual(quota.size(), 1)
+
+    def test_capacity_tries_another_family_after_a_save_fails(self):
+        quota = self.counter(per_day=100, batch=10, max_entries=3)
+        quota.save = Mock(side_effect=[TimeoutError(), None, None])
+        for key in ('locked', 'available', 'pending'):
+            quota.charge(key)
+        for key in ('new', 'next'):
+            quota.charge(key)
+        self.assertEqual(quota.save.call_args_list, [call(key, DAY, 1) for key in ('locked', 'available', 'pending')])
+        self.assertEqual(quota.used('locked'), 1)
+        self.assertIsNone(quota.used('available'))
+        self.assertEqual(quota.size(), 3)
+
+    def test_capacity_bounds_the_number_of_attempts_when_all_saves_fail(self):
+        quota = self.counter(per_day=100, batch=10, max_entries=20)
+        quota.save = Mock(side_effect=TimeoutError())
+        for key in range(20):
+            quota.charge(str(key))
+        self.assertEqual(rejected(self, lambda: quota.charge('new')).code, 'rate_limited')
+        self.assertEqual(quota.save.call_count, 4)
+        self.assertEqual(quota.size(), 20)
 
     def test_periodic_flush_saves_sub_batch_counts_and_drops_yesterdays_entries(self):
         quota = self.counter(batch=10, max_entries=1)
@@ -96,6 +140,93 @@ class QuotaCounterTests(unittest.TestCase):
         self.wall.value += timedelta(days=1)
         quota.flush()
         self.assertEqual(quota.size(), 0)
+
+    def test_periodic_flush_leaves_a_fresh_sub_batch_until_due(self):
+        quota = self.counter(batch=10)
+        quota.charge('key')
+        self.clock.now += limits.QUOTA_SAVE_EVERY - 1
+        quota.flush()
+        self.assertEqual(self.saves.calls, [])
+        self.clock.now += 1
+        quota.flush()
+        self.assertEqual(self.saves.calls, [('key', DAY, 1)])
+
+    def test_rollover_discards_dirty_index_entries_before_capacity_eviction(self):
+        quota = self.counter(per_day=100, batch=10, max_entries=2)
+        quota.charge('yesterday')
+        self.wall.value += timedelta(days=1)
+        for key in ('first', 'second', 'third'):
+            quota.charge(key)
+        self.assertEqual(self.saves.calls, [('first', DAY + timedelta(days=1), 1)])
+        self.assertEqual(quota.size(), 2)
+
+    def test_save_from_previous_day_cannot_clean_the_new_days_pending_count(self):
+        quota = self.counter(per_day=100, batch=1)
+        with self.paused_save(quota, 'key'):
+            self.wall.value += timedelta(days=1)
+            with patch.object(quota, 'save', side_effect=TimeoutError()):
+                quota.charge('key')
+        self.clock.now += limits.QUOTA_SAVE_RETRY
+        quota.flush()
+        self.assertEqual(self.saves.calls, [('key', DAY, 1), ('key', DAY + timedelta(days=1), 1)])
+
+    def test_a_save_leaves_writes_admitted_after_its_snapshot_pending(self):
+        quota = self.counter(per_day=100, batch=10)
+        quota.charge('key')
+        self.clock.now += limits.QUOTA_SAVE_EVERY
+        with self.paused_save(quota, 'key'):
+            quota.charge('key')
+        self.clock.now += limits.QUOTA_SAVE_EVERY
+        quota.flush()
+        self.assertEqual(self.saves.calls, [('key', DAY, 2), ('key', DAY, 3)])
+
+    def test_the_exhausting_write_waits_for_an_earlier_save_then_persists(self):
+        quota = self.counter(per_day=3, batch=10)
+        quota.charge('key')
+        self.clock.now += limits.QUOTA_SAVE_EVERY
+        with self.paused_save(quota, 'key') as (release, first):
+            finished = quota._counts['key'][5]
+
+            def wait_for_save(timeout=None):
+                release.set()
+                first.result(timeout=5)
+                return True
+
+            with patch.object(finished, 'wait', side_effect=wait_for_save):
+                quota.charge('key')
+        self.assertEqual(self.saves.calls, [('key', DAY, 2), ('key', DAY, 3)])
+
+    def test_timeout_waiting_for_a_save_does_not_charge_the_write(self):
+        quota = self.counter(per_day=100, batch=1)
+        with self.paused_save(quota, 'key') as (release, first):
+            finished = quota._counts['key'][5]
+
+            def timeout(timeout=None):
+                release.set()
+                first.result(timeout=5)
+                return False
+
+            with patch.object(finished, 'wait', side_effect=timeout) as wait:
+                error = rejected(self, lambda: quota.charge('key'))
+        self.assertEqual((error.status_code, error.code, error.retry_after), (429, 'rate_limited', 1))
+        self.assertGreater(wait.call_args.args[0], 0)
+        self.assertAlmostEqual(wait.call_args.args[0], 0.1, places=6)
+        self.assertEqual(quota.used('key'), 1)
+
+    def test_deferred_save_logs_at_most_once_a_minute_per_family(self):
+        quota = self.counter(per_day=100, batch=1)
+        quota.save = Mock(side_effect=TimeoutError())
+        with patch.object(limits, 'log_failure') as log:
+            for key in ('a', 'b'):
+                quota.charge(key)
+            for _ in range(11):
+                self.clock.now += limits.QUOTA_SAVE_RETRY
+                quota.flush()
+            self.assertEqual([call.kwargs['key_id'] for call in log.call_args_list], ['a', 'b'])
+            self.assertEqual(quota.save.call_count, 24)
+            self.clock.now += limits.QUOTA_SAVE_RETRY
+            quota.flush()
+            self.assertEqual([call.kwargs['key_id'] for call in log.call_args_list], ['a', 'b', 'a', 'b'])
 
     def test_a_saved_counter_goes_before_the_oldest_pending_counter(self):
         quota = self.counter(per_day=20, batch=2, max_entries=2)
@@ -124,35 +255,19 @@ class QuotaCounterTests(unittest.TestCase):
 
     def test_a_healthy_save_in_flight_bounds_concurrent_pending_writes_to_one_batch(self):
         quota = self.counter(per_day=100, batch=1)
-        saving, release, attempted, admitted = (threading.Event() for _ in range(4))
+        observed = []
+        with self.paused_save(quota, 'key') as (release, first):
+            finished = quota._counts['key'][5]
 
-        def save(key, day, used):
-            if used == 1:
-                saving.set()
-                if not release.wait(5):
-                    raise TimeoutError('test did not release save')
+            def wait_for_save(timeout=None):
+                observed.append(quota.used('key'))
+                release.set()
+                first.result(timeout=5)
+                return True
 
-        def next_write():
-            attempted.set()
-            quota.charge('key')
-            admitted.set()
-
-        quota.save = save
-        first = threading.Thread(target=quota.charge, args=('key',))
-        second = threading.Thread(target=next_write)
-        first.start()
-        try:
-            self.assertTrue(saving.wait(5))
-            second.start()
-            self.assertTrue(attempted.wait(5))
-            self.assertFalse(admitted.wait(0.1))
-            self.assertEqual(quota.used('key'), 1)
-        finally:
-            release.set()
-            first.join(5)
-            if second.ident is not None:
-                second.join(5)
-        self.assertTrue(admitted.is_set())
+            with patch.object(finished, 'wait', side_effect=wait_for_save):
+                quota.charge('key')
+        self.assertEqual(observed, [1])
         self.assertEqual(quota.used('key'), 2)
 
     def test_an_exhausted_key_gets_429_until_midnight_utc_and_another_key_goes_on(self):
@@ -318,6 +433,20 @@ def headers(key_id):
 
 
 class QuotaRouteTests(unittest.TestCase):
+    def test_capacity_returns_the_existing_429_and_retry_after_on_both_routes(self):
+        app, saves = quota_app(write_quota_per_day=100)
+        quota = app.state.limits.quota
+        quota.max_entries = 1
+        quota.charge('k1')
+        saves.failing = TimeoutError()
+        with TestClient(app, base_url=BASE) as client:
+            for path, body in (('/v1/events', EVENT), ('/mcp/', REMEMBER)):
+                with self.subTest(path=path):
+                    refused = client.post(path, headers=headers('k2'), json=body)
+                    self.assertEqual((refused.status_code, refused.json()['error']['code'], refused.headers['Retry-After']),
+                                     (429, 'rate_limited', '5'))
+        self.assertEqual(quota.used('k1'), 1)
+
     def test_an_exhausted_key_gets_429_on_writes_and_200_on_reads_and_another_key_writes(self):
         app, _ = quota_app(write_quota_per_day=3)
         with TestClient(app, base_url=BASE) as client:
@@ -359,18 +488,55 @@ class QuotaRouteTests(unittest.TestCase):
             self.assertEqual(saves.calls, [])
         self.assertEqual([(key, used) for key, _, used in saves.calls], [('k1', 5)])
 
+    def test_shutdown_awaits_the_periodic_save_before_its_final_flush(self):
+        async def run():
+            app, _ = quota_app(write_quota_per_day=100)
+            quota = app.state.limits.quota
+            entered, release = asyncio.Event(), asyncio.Event()
+            calls = []
+            real_to_thread = asyncio.to_thread
+
+            async def to_thread(fn, *args):
+                if fn == quota.flush:
+                    calls.append('periodic start')
+                    entered.set()
+                    await release.wait()
+                    calls.append('periodic end')
+                else:
+                    if fn == app.state.limits.close:
+                        calls.append('final flush')
+                    return await real_to_thread(fn, *args)
+
+            with patch.object(limits, 'QUOTA_SAVE_RETRY', 0.01), patch('memory_platform.app.asyncio.to_thread', to_thread):
+                async with app.router.lifespan_context(app):
+                    try:
+                        await asyncio.wait_for(entered.wait(), 5)
+                    finally:
+                        asyncio.get_running_loop().call_soon(release.set)
+            self.assertEqual(calls, ['periodic start', 'periodic end', 'final flush'])
+
+        asyncio.run(run())
+
     def test_the_running_application_saves_the_count_of_an_idle_key(self):
         app, saves = quota_app(write_quota_per_day=100)
         quota = app.state.limits.quota
-        # The sweep of the running application, every 20 ms here instead of 5 s.
-        with patch.object(limits, 'QUOTA_SAVE_RETRY', 0.02), TestClient(app, base_url=BASE) as client:
-            self.assertEqual(client.post('/v1/events', headers=headers('k1'), json=EVENT).status_code, 202)
-            self.assertEqual(saves.calls, [], 'one write is below the batch')
-            later = time.monotonic() + limits.QUOTA_SAVE_EVERY + 1
-            quota.clock = lambda: later  # a minute since the last save, and the key does nothing more
-            deadline = time.monotonic() + 5
-            while not saves.calls and time.monotonic() < deadline:
-                time.sleep(0.01)
+        quota.clock = clock = Clock()
+        quota.charge('k1')
+        first_sweep, saved = threading.Event(), threading.Event()
+        flush = quota.flush
+
+        def observe_sweep(**options):
+            flush(**options)
+            first_sweep.set()
+            if saves.calls:
+                saved.set()
+
+        with patch.object(quota, 'flush', side_effect=observe_sweep), patch.object(limits, 'QUOTA_SAVE_RETRY', 0.02):
+            with TestClient(app, base_url=BASE):
+                self.assertTrue(first_sweep.wait(5))
+                self.assertEqual(saves.calls, [], 'a periodic sweep must leave a fresh sub-batch alone')
+                clock.now += limits.QUOTA_SAVE_EVERY
+                self.assertTrue(saved.wait(5))
             self.assertEqual([(key, used) for key, _, used in saves.calls], [('k1', 1)], 'the sweep saved the idle key with no new request')
 
     def test_the_settings_are_the_measured_ones(self):
