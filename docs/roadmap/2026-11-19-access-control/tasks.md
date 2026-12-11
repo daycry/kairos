@@ -1746,7 +1746,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Changelog**: Interno: cada operación queda clasificada para los límites.
 - **Estado**: en-revision
 - **Tiempo humano**: est. 3h · real —
-- **Tiempo IA (ejec.)**: est. 0.31h · real —
+- **Tiempo IA (ejec.)**: est. 0.31h · real 0.09h
 - **Supervisión**: est. 0.08h · real —
 - **Previsión IA**: 85 k in / 7 k out tok · ⚠️ verificar €
 - **Dependencias**: T-35
@@ -1767,29 +1767,31 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Cubo de fichas en memoria por identificador de credencial (`key_id` o `session_id`), con `MEMORY_RATE_LIMIT_*` (valores de T-35; `0` desactiva) y cubo propio para la clase `identity`. Se cobra después de autenticar, desde `identity()` (`app.py:159-170`) y `AuthenticatedMCP` (`mcp.py:187-211`); una petición sin credencial válida recibe 401 antes y no crea estado. Mensaje fijo `Rate limit exceeded [code=rate_limited retry_after=N]`. Reloj inyectado. Fuente: CA-17; S-08; DC-2; DC-3.
 - **Changelog**: Límite de tasa por credencial, activo por defecto: al superarlo, 429 `rate_limited` con `Retry-After`; `0` lo desactiva.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 6h · real —
-- **Tiempo IA (ejec.)**: est. 0.62h · real —
+- **Tiempo IA (ejec.)**: est. 0.62h · real 0.76h
 - **Supervisión**: est. 0.15h · real —
 - **Previsión IA**: 170 k in / 15 k out tok · ⚠️ verificar €
 - **Dependencias**: T-54
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/config.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_mcp.py`, `docker-compose.yml`
-- **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_limits|test_mcp|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/config.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_mcp.py`, `docker-compose.yml`, `docs/configuration.md`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_contract_additive.py` (nota)
+- **Cubre (tests)**: `test_limits.RateBucketTests`, `RateLimitRouteTests`, `OpenAPILimitTests`
+- **Verificación**: RED: 17 errores (sin `RateLimiter` ni ajustes). Verde: 25 OK en el anfitrión. Mutantes 14/14 muertos. `admit` cuesta 3 µs frente a ~10 ms de la petición (2026-12-11).
 
 **Criterios de aceptación**
-- [ ] K1 supera su tasa y recibe 429 `rate_limited` con `Retry-After` mientras K2 sigue en 200 en el mismo intervalo
-- [ ] `/health/*` y el login no dependen del límite de ninguna clave; agotar el cubo `identity` no gasta el de trabajo
-- [ ] Un token inventado recibe 401 y no crea estado; el mapa de cubos está acotado (tamaño comprobado en la prueba)
-- [ ] El `/mcp` interno responde el 429 con la cabecera `Retry-After`
+- [x] K1 supera su tasa y recibe 429 `rate_limited` con `Retry-After` mientras K2 sigue en 200 en el mismo intervalo
+- [x] `/health/*` y el login no dependen del límite de ninguna clave; agotar el cubo `identity` no gasta el de trabajo
+- [x] Un token inventado recibe 401 y no crea estado; el mapa de cubos está acotado (tamaño comprobado en la prueba)
+- [x] El `/mcp` interno responde el 429 con la cabecera `Retry-After`
 
 **Subtareas**
-- [ ] Prueba en rojo (oráculo de A-03)
-- [ ] Cubo con reloj inyectado
-- [ ] Enganche en `/v1` y en el MCP interno
+- [x] Prueba en rojo (oráculo de A-03)
+- [x] Cubo con reloj inyectado
+- [x] Enganche en `/v1` y en el MCP interno
 
 **Notas**: Revisión fase 2, intento 2, gap 7 (diferido aquí y a T-27): la tasa por credencial es el límite por actor que acota a un admin de proyecto que encadena `POST /v1/users` autorizados; se cobra en `identity()`, antes de que la ruta tome el hueco de la compuerta de T-08, así que el 429 llega sin ocupar hueco ni derivar.
+
+**Notas**: Decisiones: (1) `Settings()` construido en código deja los límites a 0; el servicio los lee del entorno con los valores medidos (las pruebas encadenan cientos de peticiones por clave). (2) Variables `MEMORY_RATE_LIMIT_AUTH_ME_*`: `IDENTITY` choca con el detector de claves privadas de `test_backup_service`. (3) El MCP interno cobra en `AuthenticatedMCP` por petición, no en `stored()`: las herramientas de `agent_tools` y `extended_tools` no pasan por `stored()`. (4) `test_contract_additive` esperaba `/v1/users` sin 429. Detalle en `execution-history.md`.
 
 ### T-56 — Cuota diaria de escrituras por clave, en `api_keys` y con escritura agrupada (CA-18)
 

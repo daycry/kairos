@@ -8,6 +8,7 @@ import time
 import uuid
 from fastapi import FastAPI, Request, Depends, Query
 from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from psycopg import errors as pg_errors
 from . import models as m
@@ -210,6 +211,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         app.router.lifespan_context = lifespan
     app.state.store, app.state.auth, app.state.retrieval = store, auth, retrieval
     app.state.settings = settings
+    # The limits of this process (DC-2, DC-3; CA-17): `identity()` below and the internal MCP charge the same object, one bucket per credential for both doors.
+    app.state.limits = limits.Limits(settings)
     proxies = trusted_proxies(getattr(settings, 'trusted_proxies', ()) or ())
 
     def client_ip(request):
@@ -283,6 +286,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
             actor = auth.authenticate_bearer(token)
         else:
             actor = auth.authenticate_session(request.cookies.get(COOKIE))
+        # Charged once the credential is proven (a 401 above leaves nothing behind), by the class of the operation (`limits.ROUTE_CLASSES`), never by the method.
+        app.state.limits.admit(actor, limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)))
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
             auth.require_csrf(actor, request.headers.get('x-csrf-token'), request.headers.get('origin'))
         return actor
@@ -661,9 +666,15 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def retry(job_id: str, actor=Depends(identity)):
         return store.retry_job(actor, job_id)
 
+    # The 429 of the limits in the OpenAPI of every operation that is not exempt and does not declare its own (additive; a new dict per route, the declared ones are shared constants).
+    for route in app.routes:
+        if isinstance(route, APIRoute) and 429 not in route.responses and '429' not in route.responses:
+            refused = limits.limit_response(limits.route_class(route.operation_id))
+            if refused:
+                route.responses = {**route.responses, 429: refused}
     if settings.mount_mcp:  # MEMORY_MOUNT_MCP=0: nothing is mounted and every `/mcp` route is the plain 404
         from .mcp import mount_mcp
-        mount_mcp(app, auth, retrieval, store)
+        mount_mcp(app, auth, retrieval, store, app.state.limits)
     return app
 
 

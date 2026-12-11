@@ -233,6 +233,35 @@ def login_failure_settings(environ=None):
     if not all(value.isascii() and value.isdigit() for value in raw):
         raise ValueError(LOGIN_FAILURES_ERROR)
     return check_login_failures(int(raw[0]), int(raw[1]))
+
+
+# The limits of milestone B (CA-17 to CA-19; `limits.py`), with the values measured in T-35 (improvement-plan.md, «Valores medidos»): setting -> (variable, default, lowest,
+# highest). 0 switches a limit off. A key may have its own values (`api_keys.limits`, `admin set-key-limits`); these are the global ones.
+LIMIT_SETTINGS = {
+    'rate_limit_per_minute': ('MEMORY_RATE_LIMIT_PER_MINUTE', 160, 0, 1_000_000),  # tokens a credential gets back each minute (the bucket of the work)
+    'rate_limit_burst': ('MEMORY_RATE_LIMIT_BURST', 60, 0, 1_000_000),  # size of that bucket
+    'rate_limit_identity_per_minute': ('MEMORY_RATE_LIMIT_AUTH_ME_PER_MINUTE', 12, 0, 1_000_000),  # the bucket of `GET /v1/auth/me` (DC-3)
+    'rate_limit_identity_burst': ('MEMORY_RATE_LIMIT_AUTH_ME_BURST', 12, 0, 1_000_000),
+}
+
+
+def check_limit(name, value):
+    variable, _, low, high = LIMIT_SETTINGS[name]
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError(f'{variable} must be a whole number between {low} and {high}')
+    return value
+
+
+def limit_settings(environ=None):
+    """The global limits from the environment (LIMIT_SETTINGS): whole numbers in their range; a variable that is not set takes its measured default."""
+    environ = os.environ if environ is None else environ
+    values = {}
+    for name, (variable, default, low, high) in LIMIT_SETTINGS.items():
+        raw = environ.get(variable, str(default)).strip()
+        if not raw.isascii() or not raw.isdigit() or len(raw) > 10:
+            raise ValueError(f'{variable} must be a whole number between {low} and {high}')
+        values[name] = check_limit(name, int(raw))
+    return values
 POOL_MAX_LIMIT = 100
 
 
@@ -639,6 +668,12 @@ class Settings:
     trusted_proxies: tuple[str, ...] = ()  # MEMORY_TRUSTED_PROXIES: networks whose X-Forwarded-For the API believes (app.client_address); empty = the peer is the client
 
     login_ipv6_prefix: int = DEFAULT_LOGIN_IPV6_PREFIX  # MEMORY_LOGIN_IPV6_PREFIX: IPv6 bits shared by a login bucket
+    # The limits of milestone B (LIMIT_SETTINGS, `limits.Limits`); 0 switches one off. The service takes them from the environment (`from_env`, `limit_settings`), whose defaults are
+    # the measured values; a Settings built in code (the tests, which drive one credential far past any real client) has them off unless it names them.
+    rate_limit_per_minute: int = 0  # MEMORY_RATE_LIMIT_PER_MINUTE
+    rate_limit_burst: int = 0  # MEMORY_RATE_LIMIT_BURST
+    rate_limit_identity_per_minute: int = 0  # MEMORY_RATE_LIMIT_AUTH_ME_PER_MINUTE
+    rate_limit_identity_burst: int = 0  # MEMORY_RATE_LIMIT_AUTH_ME_BURST
 
     def __post_init__(self):
         if self.metrics_mode not in METRICS_MODES:
@@ -653,6 +688,8 @@ class Settings:
         check_login_failures(self.login_max_failures, self.login_window)
         check_login_ipv6_prefix(self.login_ipv6_prefix)
         trusted_proxies(self.trusted_proxies)
+        for name in LIMIT_SETTINGS:
+            check_limit(name, getattr(self, name))
 
     @classmethod
     def from_env(cls):
@@ -715,4 +752,5 @@ class Settings:
             metrics_mode=metrics_mode, mount_mcp=mount_mcp, login_concurrency=login_concurrency(),
             login_max_failures=login_max_failures, login_window=login_window, trusted_proxies=proxies,
             login_ipv6_prefix=login_ipv6_prefix_setting(os.environ),
+            **limit_settings(),
         )

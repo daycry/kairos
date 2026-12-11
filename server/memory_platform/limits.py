@@ -9,8 +9,11 @@ The login is blocked by the IP of the client only, never by the name (P-05: a bl
 an IP within `LOGIN.window` seconds (MEMORY_LOGIN_MAX_FAILURES, MEMORY_LOGIN_WINDOW; 10 in 15 minutes) answer 429 `rate_limited` until the oldest of the failures that make
 the block leaves the window. IPv6 uses a prefix bucket. Only failures are kept in `login_attempts` (`auth.Auth.login`); the failures of a name are published (`login_user_failures`), they block nothing.
 """
+from collections import OrderedDict
 from ipaddress import IPv6Address, IPv6Network
 import math
+import threading
+import time
 from dataclasses import dataclass
 
 from .config import (
@@ -31,7 +34,7 @@ MESSAGES = {'rate_limited': 'Rate limit exceeded', 'too_many_attempts': 'Too man
 # and `POST /v1/context` read; `DELETE .../documents/{id}` writes). `test_limits.RouteClassTableTests` walks the application and the MCP: an operation or a tool without a class, or a
 # name here that no longer exists, is red.
 #   exempt    no bucket, no quota: the health probes, `/metrics`, the login (it has its own block by IP, CA-13) and the logout.
-#   identity  `GET /v1/auth/me`, the validation of `kairos-mcp`: a bucket of its own per credential (MEMORY_RATE_LIMIT_IDENTITY_*), so it never spends the bucket of the work (DC-3).
+#   identity  `GET /v1/auth/me`, the validation of `kairos-mcp`: a bucket of its own per credential (MEMORY_RATE_LIMIT_AUTH_ME_*), so it never spends the bucket of the work (DC-3).
 #   read      the bucket of the credential.
 #   write     the bucket of the credential and, for a key, its daily quota of writes (CA-18).
 #   stream    the bucket of the credential and a lease of a stream (CA-19).
@@ -74,6 +77,142 @@ def unclassified(operations, tools=()):
     missing = sorted(operations - set(ROUTE_CLASSES)) + sorted(tools - set(MCP_TOOL_CLASSES))
     stale = sorted(set(ROUTE_CLASSES) - operations) + sorted(set(MCP_TOOL_CLASSES) - tools)
     return missing, stale
+
+
+# The 429 each class may answer, published in the OpenAPI of every operation that does not declare its own (additive: the body is the error envelope of the API, `Error`).
+LIMIT_CODES = {
+    'rate_limited': 'rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)',
+    'quota_exceeded': 'quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on',
+    'too_many_streams': 'too_many_streams: too many activity streams open for the credential or in total (MEMORY_STREAMS_*)',
+}
+CLASS_CODES = {'identity': ('rate_limited',), 'read': ('rate_limited',), 'write': ('rate_limited', 'quota_exceeded'), 'stream': ('rate_limited', 'too_many_streams')}
+
+
+def limit_response(kind):
+    """The OpenAPI response 429 of an operation of class `kind`, or None for `exempt`."""
+    codes = CLASS_CODES.get(kind)
+    if not codes:
+        return None
+    return {'description': '. '.join(LIMIT_CODES[code] for code in codes),
+            'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}},
+            'content': {'application/json': {'schema': {'$ref': '#/components/schemas/Error'}}}}
+
+
+def route_class(operation_id):
+    """The class of an operation; one that is not in the table (only a route added outside `create_app`, the walk keeps the table complete) is charged as a read."""
+    return ROUTE_CLASSES.get(operation_id, 'read')
+
+
+def mcp_class(message):
+    """The class of one request of the internal MCP from its JSON-RPC body (already parsed, or None): the tool of a `tools/call`, else MCP_PROTOCOL_CLASS. A tool that does not exist
+    is charged as a read (the MCP answers it with an error of its own)."""
+    if isinstance(message, dict) and message.get('method') == 'tools/call' and isinstance(message.get('params'), dict):
+        return MCP_TOOL_CLASSES.get(message['params'].get('name'), MCP_PROTOCOL_CLASS)
+    return MCP_PROTOCOL_CLASS
+
+
+def credential_of(actor):
+    """The identifier the limits count by: the key, or the web session; an actor without either (a test double, the operator) by its id."""
+    if actor.get('key_id'):
+        return 'key:' + str(actor['key_id'])
+    if actor.get('session_id'):
+        return 'session:' + str(actor['session_id'])
+    return 'actor:' + str(actor.get('id'))
+
+
+# ---- the bucket of tokens per credential (CA-17, T-55) ----
+# In memory of the process (design.md O2: one replica of `memory-api`). Each credential has the bucket of the work (classes read, write and stream) and the bucket of `identity`; each
+# starts full (the burst) and gets back `per_minute` tokens a minute, never above the burst. A request takes one token; without one it is 429 `rate_limited` with the seconds until the
+# next token, rounded up. The map is bounded: a bucket that is full again carries nothing and is dropped by a sweep (every SWEEP_EVERY seconds, and whenever the map reaches
+# MAX_BUCKETS); if the map is still full of buckets in use, the least recently used goes (it starts full the next time: at most one extra burst for a credential that was idle
+# the longest). Only an authenticated request reaches `charge`, so a made-up token never creates an entry. One lock: the critical section is a few arithmetic operations, O(1)
+# except the sweep, which is O(entries) at most once a minute or when the map is full.
+MAX_BUCKETS = 10000
+SWEEP_EVERY = 60.0
+
+
+class RateLimiter:
+    def __init__(self, per_minute, burst, identity_per_minute=0, identity_burst=0, *, clock=time.monotonic, max_entries=MAX_BUCKETS):
+        self.limits = {'work': (per_minute, burst), 'identity': (identity_per_minute, identity_burst)}
+        self.clock = clock
+        self.max_entries = max_entries
+        self._buckets = OrderedDict()  # (credential, bucket) -> [tokens, time of the tokens, per_minute, burst]
+        self._lock = threading.Lock()
+        self._swept = None
+
+    def _values(self, bucket, overrides):
+        per_minute, burst = self.limits[bucket]
+        if bucket == 'work' and overrides:
+            per_minute, burst = overrides.get('rate_per_minute', per_minute), overrides.get('rate_burst', burst)
+        return per_minute, burst
+
+    @staticmethod
+    def _level(entry, now):
+        tokens, stamp, per_minute, burst = entry
+        return min(float(burst), tokens + max(0.0, now - stamp) * per_minute / 60.0)
+
+    def _sweep(self, now):
+        for name in [name for name, entry in self._buckets.items() if self._level(entry, now) >= entry[3]]:
+            del self._buckets[name]
+        self._swept = now
+
+    def charge(self, credential, bucket='work', overrides=None):
+        """Take one token of the bucket of `credential`, or raise 429 `rate_limited`. A bucket whose rate or burst is 0 is off: nothing is kept."""
+        per_minute, burst = self._values(bucket, overrides)
+        if not per_minute or not burst:
+            return
+        name = (credential, bucket)
+        with self._lock:
+            now = self.clock()
+            if self._swept is None or now - self._swept >= SWEEP_EVERY:
+                self._sweep(now)
+            entry = self._buckets.get(name)
+            if entry is None:
+                if len(self._buckets) >= self.max_entries:
+                    self._sweep(now)
+                    while len(self._buckets) >= self.max_entries:
+                        self._buckets.popitem(last=False)
+                tokens = float(burst)
+            else:
+                entry[2:] = [per_minute, burst]  # an override changed since: the bucket refills at the new rate and up to the new burst from now on
+                tokens = self._level(entry, now)
+                self._buckets.move_to_end(name)
+            if tokens >= 1:
+                self._buckets[name] = [tokens - 1, now, per_minute, burst]
+                return
+            self._buckets[name] = [tokens, now, per_minute, burst]
+        raise too_many('rate_limited', (1 - tokens) * 60.0 / per_minute)
+
+    def tokens(self, credential, bucket='work'):
+        """Whole tokens left in a bucket right now (tests), or None when the credential has none."""
+        with self._lock:
+            entry = self._buckets.get((credential, bucket))
+            return None if entry is None else math.floor(self._level(entry, self.clock()))
+
+    def size(self):
+        with self._lock:
+            return len(self._buckets)
+
+
+def key_limits(actor):
+    """The limits of the key of the request (`api_keys.limits`, T-57), or None: the global values."""
+    value = actor.get('key_limits')
+    return value if isinstance(value, dict) else None
+
+
+class Limits:
+    """The limits of one application (`create_app` makes one and keeps it in `app.state.limits`): `/v1` (`identity()`) and the internal MCP (`AuthenticatedMCP`) charge the same one,
+    so a credential has a single bucket for both."""
+
+    def __init__(self, settings, *, clock=time.monotonic):
+        self.rate = RateLimiter(settings.rate_limit_per_minute, settings.rate_limit_burst, settings.rate_limit_identity_per_minute,
+                                settings.rate_limit_identity_burst, clock=clock)
+
+    def admit(self, actor, kind):
+        """Charge one request of class `kind` of an authenticated actor: nothing for `exempt`, the bucket of `identity` for `identity`, the bucket of the work for the rest."""
+        if kind == 'exempt':
+            return
+        self.rate.charge(credential_of(actor), 'identity' if kind == 'identity' else 'work', key_limits(actor))
 
 
 def too_many(code, retry_after):
