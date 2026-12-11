@@ -5,6 +5,7 @@ Approved sources are reviewed, never silently rewritten by this module.
 """
 import copy
 from collections import Counter
+from bisect import bisect_left
 from heapq import merge
 import re
 import json
@@ -139,6 +140,9 @@ _YAML_LINE_INDENT = re.compile(r'[ \t]*')
 _YAML_ITEM = re.compile(r'-(?=[ \t\r\n]|\Z)')
 _YAML_SAME_LINE_ITEM = re.compile(r'-[ \t]+(?=[^ \t\r\n])')
 _YAML_TAIL_PROPERTY = re.compile(r'[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]*')
+_YAML_EMPHASIS = re.compile(r'\*+[ \t]*')
+_YAML_FIELD_QUOTE = re.compile(r'''(?<!\\)\\*["']''')
+_YAML_VALUE_OPENERS = re.compile(r'[\[{ \t]*')
 _CSI_ESCAPES = r'\x1b|\\(?:u001[bB]|x1[bB]|e|033)'
 _ESCAPED_CSI = re.compile(r'(?:(?:' + _CSI_ESCAPES + r')\[|\x9b)[ -?]*[@-~]')
 _ENCODED_BOUNDARIES = re.compile(
@@ -337,11 +341,13 @@ def _string_opens(text, index, start, character):
     one, so an apostrophe between two words or after a word is text.
     """
     if character != '"':
-        if not _UNICODE_WORD.match(text[index - 1]):
+        # Before the start of the text there is no word character.
+        if index < 1 or not _UNICODE_WORD.match(text[index - 1]):
             return True
-        if text[index - 1] in 'bfruBFRU' and not _UNICODE_WORD.match(text[index - 2]):
+        if text[index - 1] in 'bfruBFRU' and (index < 2 or not _UNICODE_WORD.match(text[index - 2])):
             return True
-        if text[index - 2:index].lower() in _STRING_PREFIXES and not _UNICODE_WORD.match(text[index - 3]):
+        if (index >= 2 and text[index - 2:index].lower() in _STRING_PREFIXES
+                and (index < 3 or not _UNICODE_WORD.match(text[index - 3]))):
             return True
     return _element_start(text, index, start)
 
@@ -413,6 +419,8 @@ class _YamlLines:
         self.end = (-1, -1)
         self.start = (0, 0)
         self.content = (-1, -1, None)
+        self.column = (-1, 0)
+        self.quotes = None
 
     def line_end(self, position):
         start, end = self.end
@@ -432,6 +440,30 @@ class _YamlLines:
             checked = position
         self.start = start, checked
         return start
+
+    def name_column(self, start):
+        """Indentation of the content of the line at start, past its leading dashes."""
+        line, column = self.column
+        if line != start:
+            text = self.text
+            position = _YAML_LINE_INDENT.match(text, start).end()
+            while text.startswith('-', position) and text[position + 1:position + 2] in (' ', '\t'):
+                position = _YAML_LINE_INDENT.match(text, position + 1).end()
+            column = position - start
+            self.column = start, column
+        return column
+
+    def field_quotes(self, character, count, start, end):
+        """Quotes of character after exactly count backslashes in [start, end), from an index built once."""
+        if self.quotes is None:
+            self.quotes = {}
+            for found in _YAML_FIELD_QUOTE.finditer(self.text):
+                self.quotes.setdefault((found[0][-1], len(found[0]) - 1), []).append(found.end() - 1)
+        positions = self.quotes.get((character, count), ())
+        index = bisect_left(positions, start)
+        while index < len(positions) and positions[index] < end:
+            yield positions[index]
+            index += 1
 
     def first_content(self, position):
         """First line after the break at position that is not blank or a comment."""
@@ -461,14 +493,43 @@ class _YamlLines:
         return result
 
 
-def _yaml_field_close(text, quote, start):
-    # The quote that closes the field has the escaping of the one that opens it.
-    character, count = quote
-    while (index := text.find(character, start)) >= 0:
-        if index - _backslash_start(text, index) == count:
-            return index
-        start = index + 1
-    return len(text)
+def _yaml_field_stop(text, lines, field, start, stop):
+    """Where the quoted field closes in [start, stop), at its backslashes, or -1.
+
+    Its closer has the escaping of its opener and no word character after it
+    (an apostrophe in a word is text). Two unescaped quotes in a row are an
+    escaped quote, as in CSV, and close nothing.
+    """
+    character, count = field
+    doubled = -1
+    for index in lines.field_quotes(character, count, start, stop):
+        if index == doubled:
+            continue
+        following = text[index + 1:index + 2]
+        if not count and following == character:
+            doubled = index + 1
+        elif not following or not _UNICODE_WORD.match(following):
+            return index - count
+    return -1
+
+
+def _yaml_value_quote(text, lines, field, value, stop):
+    """Where the field closer may start on the line of a value that begins at value.
+
+    A value that opens with the quote of the field, after any brackets, pairs
+    that quote on its line: the closer comes after its pair, or not on this
+    line if it has none.
+    """
+    character = field[0]
+    position = _YAML_VALUE_OPENERS.match(text, value, stop).end()
+    quote = _BACKSLASH_RUN.match(text, position, stop)
+    quote = quote.end() if quote else position
+    if quote >= stop or text[quote] != character:
+        return value
+    # A doubled quote pairs with itself, as an escaped quote of the field.
+    for index in lines.field_quotes(character, quote - position, quote + 1, stop):
+        return index + 1
+    return stop
 
 
 def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
@@ -476,8 +537,10 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
 
     Returns the first item line, the item spans and the end of the last
     content line. The block ends at the first content line that is less
-    indented than the name, or as indented without a dash. A name that opens
-    a quoted field starts its own column and its block ends at the closing quote.
+    indented than the name, or as indented without a dash. The column of the
+    name is the indentation of its line past leading dashes. A name that opens
+    a quoted field starts at column 0 and its block ends at the closing quote,
+    which the walk looks for only on the lines of the block.
     """
     if _YAML_BREAK.search(text, name_end, begin):
         # The separator crossed the line break, so begin starts a later line.
@@ -486,13 +549,15 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
             return None
         first = lines.first_content(lines.line_end(begin)) if text[begin] == '#' else (line, begin)
     else:
-        # Only a property or a comment may follow the name on its line.
+        # Only a property, a Markdown emphasis closer or a comment may follow the name on its line.
         position = begin
         if text[position] in '&!':
             prop = _YAML_TAIL_PROPERTY.match(text, position)
             if not prop:
                 return None
             position = prop.end()
+        elif text[position] == '*':
+            position = _YAML_EMPHASIS.match(text, position).end()
         if position < len(text) and text[position] == '#' and text[position - 1] in ' \t':
             position = lines.line_end(position)
         if position == len(text) or text[position] not in '\r\n':
@@ -501,15 +566,16 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
     if first is None or not _YAML_ITEM.match(text, first[1]):
         return None
     line, content = first
-    closing = len(text)
+    field = None
     if name_start and text[name_start - 1] in _NAME_QUOTES and text[name_end:name_end + 1] not in ('"', "'", '\\'):
-        quote = text[name_start - 1], name_start - 1 - _backslash_start(text, name_start - 1)
+        field = text[name_start - 1], name_start - 1 - _backslash_start(text, name_start - 1)
         column = 0
-        closing = _yaml_field_close(text, quote, name_end)
-        if closing < line:
+        if next(lines.field_quotes(*field, name_end, line), None) is not None:
+            # The field closes before the first item.
             return None
     else:
-        column = match_start - lines.line_start(match_start)
+        line_start = lines.line_start(match_start)
+        column = lines.name_column(line_start)
     sequence_indent = content - line
     if sequence_indent < column:
         return None
@@ -520,30 +586,40 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
         indent_end = _YAML_LINE_INDENT.match(text, position).end()
         found = _YAML_BREAK.search(text, indent_end)
         stop = found.start() if found else len(text)
-        if closing < stop:
-            stop = closing
+        closed = False
         if indent_end < stop:
             indent = indent_end - position
             comment = text[indent_end] == '#'
             item = not comment and _YAML_ITEM.match(text, indent_end)
             if not comment and (indent < column or (indent == column and not item)):
                 break
-            last = stop
-            while text[last - 1] in ' \t':
-                last -= 1
-            if item and indent <= sequence_indent:
+            new_item = item and indent <= sequence_indent
+            value = None
+            if new_item:
+                value = _YAML_LINE_INDENT.match(text, item.end()).end()
+            elif body is None and not comment:
+                value = indent_end
+            if field:
+                scan = indent_end if value is None or value >= stop else _yaml_value_quote(text, lines, field, value, stop)
+                closer = _yaml_field_stop(text, lines, field, scan, stop)
+                if closer >= 0:
+                    stop = closer
+                    closed = True
+            if indent_end < stop:
+                last = stop
+                while text[last - 1] in ' \t':
+                    last -= 1
+                if new_item:
+                    if body is not None:
+                        items.append((body, item_end))
+                    body = value if value < stop else None
+                elif body is None:
+                    body = indent_end
                 if body is not None:
-                    items.append((body, item_end))
-                body = _YAML_LINE_INDENT.match(text, item.end()).end()
-                if body >= stop:
-                    body = None
-            elif body is None:
-                body = indent_end
-            if body is not None:
-                item_end = last
-            if not comment:
-                block_end = last
-        if stop == closing or stop == len(text):
+                    item_end = last
+                if not comment:
+                    block_end = last
+        if closed or stop == len(text):
             break
         position = stop + (2 if text.startswith('\r\n', stop) else 1)
     if body is not None:
@@ -605,13 +681,21 @@ def _assignments(text):
                 changed = True
             continue
         sequence = (_yaml_sequence(text, lines, match_start, name_start, name_end, begin)
-                    if yaml and begin < len(text) and text[begin] in '-#&!' else None)
+                    if yaml and begin < len(text) and text[begin] in '-#&!*\r\n' else None)
         if sequence:
             # Each item of a block sequence after a secret name is a value with
             # its continuation lines. Comments before the first item are text.
             line, items, block_end = sequence
             if begin < line:
-                head, head_changed = _assignments(text[begin:line])
+                try:
+                    head, head_changed = _assignments(text[begin:line])
+                except MemoryError as error:
+                    if error.code != 'invalid_secret_assignment':
+                        raise
+                    # An unbalanced quote in the comments before the items
+                    # hides them, up to the line break before the first item.
+                    cut = line - (2 if text.startswith('\r\n', line - 2) else 1)
+                    head, head_changed = REDACTED + text[cut:line], True
                 parts.extend([text[position:begin], head])
                 position = line
                 changed = changed or head_changed

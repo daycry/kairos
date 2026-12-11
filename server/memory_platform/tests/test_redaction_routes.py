@@ -434,11 +434,18 @@ class RedactionRouteTests(unittest.TestCase):
                 self.assert_capture_redacted(route)
 
     def test_documents_reject_sensitive_sources(self):
-        self.assert_rejected(self.project_path + '/documents', {
-            'document_id': str(uuid4()), 'version': 1, 'title': 'Fixture', 'content': self.secret,
-            'source': {'uri': 'fixture://public'},
-            'validation': {'status': 'validated', 'evidence': ['Fixture'], 'validated_by': self.actor['id']},
-        }, 'sensitive_source_requires_review')
+        # A YAML list in a quoted log field, with quoted items, as in a pasted log:
+        # its value is not a key, so only the YAML rule finds it.
+        value = 'synthetic-route-' + token_hex(8)
+        log_field = 'level=info msg="token:\n  - "' + value + '"\n" done'
+        for content in (self.secret, log_field):
+            with self.subTest(log_field=content != self.secret):
+                self.assert_rejected(self.project_path + '/documents', {
+                    'document_id': str(uuid4()), 'version': 1, 'title': 'Fixture', 'content': content,
+                    'source': {'uri': 'fixture://public'},
+                    'validation': {'status': 'validated', 'evidence': ['Fixture'], 'validated_by': self.actor['id']},
+                }, 'sensitive_source_requires_review')
+                self.assert_secret_absent(value)
 
     def assert_work_fields_rejected(self, route):
         for fields in (

@@ -573,12 +573,38 @@ class RedactionCasesTests(unittest.TestCase):
         for case in cases:
             with self.subTest(case=case['id']):
                 output = _sanitize_text(case['input'])[0]
+                self.assertTrue(has_sensitive(case['input']))
                 self.assertEqual(redact_log(case['input']), output)
                 wire = json.dumps({'config': case['input'], 'n': 'keep-json'})
                 clean, changed = _sanitize_text(wire)
                 self.assertTrue(changed)
                 self.assertEqual(json.loads(clean), {'config': output, 'n': 'keep-json'})
                 self.assertEqual(redact_log(wire), clean)
+
+    def test_yaml_sequences_make_published_documents_sensitive(self):
+        # Documents, work state and corpora reject what has_sensitive flags,
+        # so a value the walk would miss is stored in clear.
+        cases = [case for case in json.loads(CONTRACT.read_text(encoding='utf-8'))['cases']
+                 if case['id'].startswith('yaml-sequence-') and case['must_remove']]
+        for case in cases:
+            with self.subTest(case=case['id']):
+                document = {'document_id': 'fixture', 'version': 1, 'title': 'Fixture',
+                            'content': case['input'], 'source': {'uri': 'fixture://public'}}
+                self.assertTrue(has_sensitive(document))
+                self.assertTrue(has_sensitive(json.dumps(document)))
+                clean, changed = sanitize_payload({'content': case['input']})
+                self.assertTrue(changed)
+                for part in case['must_remove']:
+                    self.assertNotIn(part, clean['content'])
+                self.assertFalse(has_sensitive(clean))
+
+    def test_string_opens_at_the_edge_of_the_text(self):
+        # Nothing before the start of the text is a word character: the
+        # checks must not wrap around to its end.
+        self.assertTrue(privacy._string_opens("'a x", 0, 0, "'"))
+        self.assertTrue(privacy._string_opens("b'a z", 1, 0, "'"))
+        self.assertTrue(privacy._string_opens("rb'a z", 2, 0, "'"))
+        self.assertFalse(privacy._string_opens("xb'a ", 2, 0, "'"))
 
     def test_shared_redaction_cases(self):
         contract = json.loads(CONTRACT.read_text(encoding='utf-8'))
