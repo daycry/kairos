@@ -134,7 +134,11 @@ _YAML_INDENT = re.compile(r'[ ]*')
 _YAML_PROPERTY = re.compile(r'(?:[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]+)+')
 _YAML_BLOCK = re.compile(r'[|>](?:([1-9])[+-]?|[+-]([1-9])?)?[ \t]*(?:#[^\r\n]*)?\r?\n')
 _LINE_END = re.compile(r'\r?\n')
-_YAML_SEQUENCE_ITEM = re.compile(r'([ ]*)-(?:[ \t]+|(?=\r?\n|\Z))')
+_YAML_BREAK = re.compile(r'[\r\n]')
+_YAML_LINE_INDENT = re.compile(r'[ \t]*')
+_YAML_ITEM = re.compile(r'-(?=[ \t\r\n]|\Z)')
+_YAML_SAME_LINE_ITEM = re.compile(r'-[ \t]+(?=[^ \t\r\n])')
+_YAML_TAIL_PROPERTY = re.compile(r'[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]*')
 _CSI_ESCAPES = r'\x1b|\\(?:u001[bB]|x1[bB]|e|033)'
 _ESCAPED_CSI = re.compile(r'(?:(?:' + _CSI_ESCAPES + r')\[|\x9b)[ -?]*[@-~]')
 _ENCODED_BOUNDARIES = re.compile(
@@ -321,13 +325,34 @@ def _element_start(text, index, start):
     return index >= start and text[index] in '[{,:='
 
 
+_STRING_PREFIXES = frozenset(('br', 'rb', 'fr', 'rf'))
+
+
+def _string_opens(text, index, start, character):
+    """Whether a quote at index, or at the end of the backslash run at index, opens a string.
+
+    A double quote opens one where an element begins. A single quote or a
+    backtick also opens one after a character that is not a word character,
+    or after a string prefix (b, f, r, u, br, rb, fr, rf) that does not follow
+    one, so an apostrophe between two words or after a word is text.
+    """
+    if character != '"':
+        if not _UNICODE_WORD.match(text[index - 1]):
+            return True
+        if text[index - 1] in 'bfruBFRU' and not _UNICODE_WORD.match(text[index - 2]):
+            return True
+        if text[index - 2:index].lower() in _STRING_PREFIXES and not _UNICODE_WORD.match(text[index - 3]):
+            return True
+    return _element_start(text, index, start)
+
+
 def _container_end(text, start, level=0):
     """End of the list or object that opens at start, or of the text if it never closes.
 
-    A double quote opens a string anywhere; a single quote or a backtick only
-    where an element begins, so an apostrophe inside a word is text. A quote
-    after an odd run of backslashes (JSON inside a string) also opens a string
-    where an element begins, and only a quote with the same escaping closes it.
+    A double quote opens a string anywhere; a single quote or a backtick where
+    _string_opens says so, so an apostrophe inside or after a word is text. A
+    quote after an odd run of backslashes (JSON inside a string) also opens a
+    string there, and only a quote with the same escaping closes it.
     That escaping, or the one of the name (level), is the escaping of the
     enclosing string: other quotes count their backslashes at that level, and
     an unescaped double quote that does not begin an element ends the
@@ -358,12 +383,12 @@ def _container_end(text, start, level=0):
                 if character == closing and count >= width and not (count - width) % period:
                     quote = None
             elif count % 2:
-                if _element_start(text, at, start):
+                if _string_opens(text, at, start, character):
                     quote = character, count, 2 * count + 2
                     level = level or count
             elif count % (2 * level + 2):
                 continue
-            elif _element_start(text, at, start):
+            elif _string_opens(text, at, start, character):
                 quote = character, 0, 2 * level + 2
             elif character == '"':
                 if level:
@@ -380,34 +405,157 @@ def _container_end(text, start, level=0):
     return len(text)
 
 
-def _yaml_secret_sequence(text, name, begin):
-    """Items of a block sequence that starts on the line after a secret name."""
-    line = text.rfind('\n', 0, begin) + 1
-    if line <= name or text[line:begin].strip(' '):
+class _YamlLines:
+    """Line bounds that several names can ask about, each region read once."""
+
+    def __init__(self, text):
+        self.text = text
+        self.end = (-1, -1)
+        self.start = (0, 0)
+        self.content = (-1, -1, None)
+
+    def line_end(self, position):
+        start, end = self.end
+        if not start <= position <= end:
+            found = _YAML_BREAK.search(self.text, position)
+            end = found.start() if found else len(self.text)
+            self.end = position, end
+        return end
+
+    def line_start(self, position):
+        text = self.text
+        start, checked = self.start
+        if position < start:
+            start, checked = 0, 0
+        if position > checked:
+            start = max(start, text.rfind('\n', checked, position) + 1, text.rfind('\r', checked, position) + 1)
+            checked = position
+        self.start = start, checked
+        return start
+
+    def first_content(self, position):
+        """First line after the break at position that is not blank or a comment."""
+        start, line, result = self.content
+        if start <= position < line:
+            return result
+        text = self.text
+        origin = position
+        while True:
+            position += 2 if text.startswith('\r\n', position) else 1
+            line = position
+            content = _YAML_LINE_INDENT.match(text, position).end()
+            if content == len(text):
+                result = None
+                break
+            if text[content] in '\r\n':
+                position = content
+            elif text[content] == '#':
+                position = self.line_end(content)
+                if position == len(text):
+                    result = None
+                    break
+            else:
+                result = line, content
+                break
+        self.content = origin, line if result else len(text) + 1, result
+        return result
+
+
+def _yaml_field_close(text, quote, start):
+    # The quote that closes the field has the escaping of the one that opens it.
+    character, count = quote
+    while (index := text.find(character, start)) >= 0:
+        if index - _backslash_start(text, index) == count:
+            return index
+        start = index + 1
+    return len(text)
+
+
+def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
+    """A block sequence after a secret name with no value on its line.
+
+    Returns the first item line, the item spans and the end of the last
+    content line. The block ends at the first content line that is less
+    indented than the name, or as indented without a dash. A name that opens
+    a quoted field starts its own column and its block ends at the closing quote.
+    """
+    if _YAML_BREAK.search(text, name_end, begin):
+        # The separator crossed the line break, so begin starts a later line.
+        line = max(text.rfind('\n', name_end, begin), text.rfind('\r', name_end, begin)) + 1
+        if _YAML_LINE_INDENT.match(text, line).end() != begin:
+            return None
+        first = lines.first_content(lines.line_end(begin)) if text[begin] == '#' else (line, begin)
+    else:
+        # Only a property or a comment may follow the name on its line.
+        position = begin
+        if text[position] in '&!':
+            prop = _YAML_TAIL_PROPERTY.match(text, position)
+            if not prop:
+                return None
+            position = prop.end()
+        if position < len(text) and text[position] == '#' and text[position - 1] in ' \t':
+            position = lines.line_end(position)
+        if position == len(text) or text[position] not in '\r\n':
+            return None
+        first = lines.first_content(position)
+    if first is None or not _YAML_ITEM.match(text, first[1]):
         return None
-    name_line = text.rfind('\n', 0, name) + 1
-    parent_indent = _YAML_INDENT.match(text, name_line).end() - name_line
+    line, content = first
+    closing = len(text)
+    if name_start and text[name_start - 1] in _NAME_QUOTES and text[name_end:name_end + 1] not in ('"', "'", '\\'):
+        quote = text[name_start - 1], name_start - 1 - _backslash_start(text, name_start - 1)
+        column = 0
+        closing = _yaml_field_close(text, quote, name_end)
+        if closing < line:
+            return None
+    else:
+        column = match_start - lines.line_start(match_start)
+    sequence_indent = content - line
+    if sequence_indent < column:
+        return None
     items = []
+    body = item_end = block_end = None
     position = line
-    while item := _YAML_SEQUENCE_ITEM.match(text, position):
-        if len(item[1]) < parent_indent:
+    while True:
+        indent_end = _YAML_LINE_INDENT.match(text, position).end()
+        found = _YAML_BREAK.search(text, indent_end)
+        stop = found.start() if found else len(text)
+        if closing < stop:
+            stop = closing
+        if indent_end < stop:
+            indent = indent_end - position
+            comment = text[indent_end] == '#'
+            item = not comment and _YAML_ITEM.match(text, indent_end)
+            if not comment and (indent < column or (indent == column and not item)):
+                break
+            last = stop
+            while text[last - 1] in ' \t':
+                last -= 1
+            if item and indent <= sequence_indent:
+                if body is not None:
+                    items.append((body, item_end))
+                body = _YAML_LINE_INDENT.match(text, item.end()).end()
+                if body >= stop:
+                    body = None
+            elif body is None:
+                body = indent_end
+            if body is not None:
+                item_end = last
+            if not comment:
+                block_end = last
+        if stop == closing or stop == len(text):
             break
-        newline = _LINE_END.search(text, item.end())
-        line_end = newline.start() if newline else len(text)
-        value_end = line_end
-        while value_end > item.end() and text[value_end - 1] in ' \t':
-            value_end -= 1
-        items.append((item.end(), value_end))
-        if not newline:
-            break
-        position = newline.end()
-    return items or None
+        position = stop + (2 if text.startswith('\r\n', stop) else 1)
+    if body is not None:
+        items.append((body, min(item_end, block_end)))
+    return line, items, block_end
 
 
 def _assignments(text):
     position=0; parts=[]; changed=False
     public_names = set()
     unclosed = set()
+    lines = _YamlLines(text)
     names = _assignment_names(text)
     if '-' in text:
         names = merge(names, _flag_names(text, _FLAG_ASSIGNMENT), _flag_names(text, _DEFAULT_ASSIGNMENT))
@@ -456,15 +604,30 @@ def _assignments(text):
                 position = end
                 changed = True
             continue
-        sequence = _yaml_secret_sequence(text, match_start, begin) if yaml and text.startswith('-', begin) else None
+        sequence = (_yaml_sequence(text, lines, match_start, name_start, name_end, begin)
+                    if yaml and begin < len(text) and text[begin] in '-#&!' else None)
         if sequence:
-            # Each item of a block sequence after a secret name is a value.
-            for body, end in sequence:
+            # Each item of a block sequence after a secret name is a value with
+            # its continuation lines. Comments before the first item are text.
+            line, items, block_end = sequence
+            if begin < line:
+                head, head_changed = _assignments(text[begin:line])
+                parts.extend([text[position:begin], head])
+                position = line
+                changed = changed or head_changed
+            for body, end in items:
                 if body < end and not _SAFE_VALUE.fullmatch(text[body:end]):
                     parts.extend([text[position:body], REDACTED])
                     position = end
                     changed = True
+            parts.append(text[position:block_end])
+            position = block_end
             continue
+        if yaml and (dash := _YAML_SAME_LINE_ITEM.match(text, begin)) and not _YAML_BREAK.search(text, name_end, begin):
+            # A dash and a space after the name start an item value on the same line.
+            begin = dash.end()
+            if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
+                continue
         quote = _ASSIGNMENT_QUOTE.match(text, begin)
         if quote:
             end = _assignment_quote_end(text, quote, unclosed)

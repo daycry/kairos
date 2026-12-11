@@ -454,6 +454,44 @@ class PrivacyCostTests(unittest.TestCase):
                 self.assertLessEqual(large, 5 * small, (small, large))
                 self.assertLessEqual(large, 8 * 2000, (small, large))
 
+    def test_container_and_yaml_scans_scale_with_process_cpu(self):
+        # The read counter above cannot see a scan that rereads the text with
+        # another pattern or a backward search. Process CPU can: from n to 4n
+        # characters a linear scan grows about 4 times and a quadratic one 16.
+        def shape(unit, head='', tail=''):
+            return lambda size: head + unit * ((size - len(head) - len(tail)) // len(unit)) + tail
+
+        shapes = {
+            'quoted_elements': (shape("'a',", 'token:[', ']'), 16384),
+            'double_quoted_elements': (shape('"a",', 'token:[', ']'), 16384),
+            'quoted_containers': (shape("token:['a','b'] "), 16384),
+            'escaped_elements': (shape('\\"a\\",', '"\\"token\\":[', ']"'), 16384),
+            'prefixed_elements': (shape("b'a', f(x),", 'token:[', ']'), 16384),
+            # A quadratic search per name needs a larger text to stand out.
+            'dash_values': (shape('token: -a '), 65536),
+            'yaml_items': (shape('  - a\n', 'token:\n'), 8192),
+            'yaml_sequences': (shape('token:\n  - a\n'), 8192),
+            'yaml_comment_names': (shape('# token: # token:\n', '', '- a\n'), 8192),
+            'yaml_field_items': (shape('  - a\n', 'msg="token:\n', '" next=x'), 8192),
+        }
+
+        def cpu(text):
+            total, calls = 0.0, 0
+            # Windows counts process CPU in 15.6 ms ticks.
+            while total < .05:
+                started = time.process_time()
+                _sanitize_text(text)
+                total += time.process_time() - started
+                calls += 1
+            return total / calls
+
+        for name, (make, size) in shapes.items():
+            with self.subTest(shape=name):
+                small, large = make(size), make(4 * size)
+                self.assertTrue(_sanitize_text(small)[1])
+                ratios = [cpu(large) / cpu(small) for _ in range(5)]
+                self.assertLessEqual(median(ratios), 6, ratios)
+
     def test_text_scan_checks_type_and_length_before_parsing(self):
         self.assertEqual(_sanitize_text(''), ('', False))
         for value in (None, 'x' * (privacy.MAX_TEXT + 1)):

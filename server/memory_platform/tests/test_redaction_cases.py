@@ -566,6 +566,20 @@ class RedactionCasesTests(unittest.TestCase):
         record = logging.LogRecord('fixture', logging.INFO, '', 0, '%s', (value,), None)
         self.assertEqual(json.loads(JsonFormatter().format(record))['msg'], expected)
 
+    def test_yaml_sequences_redact_the_same_in_decoded_json_and_logs(self):
+        cases = [case for case in json.loads(CONTRACT.read_text(encoding='utf-8'))['cases']
+                 if case['id'].startswith('yaml-sequence-') and case['must_remove']]
+        self.assertGreaterEqual(len(cases), 20)
+        for case in cases:
+            with self.subTest(case=case['id']):
+                output = _sanitize_text(case['input'])[0]
+                self.assertEqual(redact_log(case['input']), output)
+                wire = json.dumps({'config': case['input'], 'n': 'keep-json'})
+                clean, changed = _sanitize_text(wire)
+                self.assertTrue(changed)
+                self.assertEqual(json.loads(clean), {'config': output, 'n': 'keep-json'})
+                self.assertEqual(redact_log(wire), clean)
+
     def test_shared_redaction_cases(self):
         contract = json.loads(CONTRACT.read_text(encoding='utf-8'))
         validate_contract_metadata(contract)
