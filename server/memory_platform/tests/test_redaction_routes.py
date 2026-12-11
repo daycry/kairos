@@ -30,28 +30,38 @@ PROJECT = '/v1/projects/{project_id}'
 CORPUS = PROJECT + '/corpora/{name:path}'
 EVENT_TEXT = ('`session_id`, `agent_id`; `payload.title`, `content`, `problem`, `correction`, '
               '`evidence`, `tags`, `facts`, `category`, `source`, `structured`')
+UNSCANNABLE = '422 `invalid_capture_text` o `capture_tree_too_large`.'
 EVENT_POLICY = ('Redacta contenido libre, etiquetas y evidencias, y retira hechos sensibles (202, `redacted`). '
-                'Rechaza metadatos o fuentes validadas sensibles (422 `sensitive_source_requires_review`).')
+                'Rechaza metadatos o fuentes validadas sensibles (422 `sensitive_source_requires_review`). '
+                'JSON que no se puede escanear: ' + UNSCANNABLE)
 WORK_TEXT = '`list`, `request_id`, nombres y valores de `fields`'
 AGENT_POLICY = 'Rechaza (422 `invalid_agent_input`).'
 WORK_POLICY = ('Redacta valores numéricos y booleanos con nombre sensible. '
-               'Rechaza texto sensible (422 `invalid_agent_input`).')
-ADMIN_POLICY = 'Rechaza (422 `invalid_request`).'
+               'Rechaza texto sensible (422 `invalid_agent_input`). '
+               'JSON que no se puede escanear en un valor: ' + UNSCANNABLE)
+ADMIN_POLICY = 'Rechaza (422 `invalid_request`), también si el JSON no se puede escanear.'
 TEXT_WRITES = {
     ('POST', '/v1/events'): (EVENT_TEXT, EVENT_POLICY),
     ('POST', '/v1/observations'): (EVENT_TEXT, EVENT_POLICY),
     ('POST', '/v1/observations/events'): (EVENT_TEXT, EVENT_POLICY),
     ('POST', PROJECT + '/documents'): (
         '`title`, `content`, `category`, `tags`, `source`, `validation.evidence`, `validation.validated_by`',
-        'Rechaza (422 `sensitive_source_requires_review`).'),
+        'Rechaza (422 `sensitive_source_requires_review`). JSON que no se puede escanear: ' + UNSCANNABLE),
     ('POST', PROJECT + '/work-state'): (WORK_TEXT, WORK_POLICY),
     ('POST', PROJECT + '/team-work'): (WORK_TEXT, WORK_POLICY),
     ('POST', PROJECT + '/corpora'): (
-        '`name`, `description`, filtro `query`, `types`, `concepts`, `files`, `date_start`, `date_end`', AGENT_POLICY),
-    ('POST', CORPUS + '/query'): ('`question` y resultado léxico derivado', AGENT_POLICY),
+        '`name`, `description`, filtro `query`, `types`, `concepts`, `files`, `date_start`, `date_end`',
+        AGENT_POLICY + ' JSON que no se puede escanear: 422 `invalid_capture_text`, o `capture_tree_too_large` '
+        'en los filtros `types`, `concepts` y `files` (hasta 8.000 B).'),
+    ('POST', CORPUS + '/query'): (
+        '`question` y resultado léxico derivado',
+        AGENT_POLICY + ' JSON que no se puede escanear en `question` (hasta 4.000 B): 422 `invalid_capture_text`, '
+        'o `capture_tree_too_large` si el corte del intérprete cabe en ese tamaño.'),
     ('POST', CORPUS + '/answers'): (
         '`question`, `request_id`, respuesta y citas generadas',
-        'Rechaza entrada (422 `invalid_agent_input`), respuesta (`corpus_answer_invalid`) o cita (`corpus_answer_citation_invalid`).'),
+        'Rechaza entrada (422 `invalid_agent_input`; JSON que no se puede escanear en `question`, como en `query`), '
+        'respuesta (`corpus_answer_invalid`) o cita (`corpus_answer_citation_invalid`). '
+        'Una respuesta o cita que no se puede escanear cuenta como sensible.'),
     ('POST', '/v1/projects'): ('`id`, `title`', ADMIN_POLICY),
     ('POST', '/v1/keys'): ('`name`', ADMIN_POLICY),
     ('POST', '/v1/users'): ('`username`', ADMIN_POLICY),
@@ -127,6 +137,29 @@ def free_body_strings(schema, models, path=''):
 
 
 class RedactionRouteInventoryTests(unittest.TestCase):
+    def test_unscannable_json_codes_match_the_route_table(self):
+        from memory_platform.errors import MemoryError
+
+        def code(call):
+            try:
+                return call()
+            except MemoryError as error:
+                return error.code
+
+        integer = '{"n":' + '9' * 4400 + '}'
+        nested = '[' * 20 + '0' + ']' * 20
+        for text in (integer, nested):
+            with self.subTest(kind=text[:5]):
+                self.assertEqual(code(lambda: sanitize_payload({'content': text})), 'invalid_capture_text')
+                self.assertEqual(code(lambda: has_sensitive({'content': text})), 'invalid_capture_text')
+                self.assertEqual(code(lambda: agent_store.fields({'note': text})), 'invalid_capture_text')
+                self.assertEqual(code(lambda: agent_store.corpus_filters(types=text)), 'invalid_capture_text')
+                self.assertEqual(code(lambda: store_auth._require_public_metadata(text)), 'invalid_request')
+                self.assertIs(corpus_answers._unsafe_text(text), True)
+        # The integer does not fit in a 4,000-byte question; nesting still fails the scan.
+        self.assertEqual(code(lambda: agent_store.text(nested, 'question', 4000)), 'invalid_capture_text')
+        self.assertEqual(code(lambda: agent_store.text(integer, 'question', 4000)), 'invalid_agent_input')
+
     def test_all_mutating_routes_have_a_classification(self):
         app = create_app(Settings('unused', mount_mcp=False), store=Store('unused'))
         actual = {(method, route.path) for route in app.routes
