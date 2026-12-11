@@ -26,7 +26,7 @@ from .config import (
     check_login_ipv6_prefix,
 )
 from .errors import MemoryError
-from .observability import log_failure
+from .observability import log_event, log_failure
 
 # The fixed message of each code. The number of seconds goes at the end, in the brackets, and is the one of the header.
 MESSAGES = {'rate_limited': 'Rate limit exceeded', 'too_many_attempts': 'Too many password changes', 'quota_exceeded': 'Daily write quota exceeded'}
@@ -309,10 +309,29 @@ class QuotaCounter:
             return len(self._counts)
 
 
-def key_limits(actor):
-    """The limits of the key of the request (`api_keys.limits`, T-57), or None: the global values."""
-    value = actor.get('key_limits')
-    return value if isinstance(value, dict) else None
+# ---- the limits of one key (CA-18, T-57; design.md §7) ----
+# `api_keys.limits` is NULL (the global values) or an object with some of these names, each a whole number from 0 to its highest (0 switches that limit off for the key). Only
+# `admin set-key-limits` writes it (`store_access.set_key_limits`, which refuses any other shape with 422 `invalid_key_limits`); there is no route of `/v1` and no control in the
+# portal for it (a declared exception, decision 9.2). A value that is already in the database and is not of this shape (written by hand) is ignored: the key authenticates and
+# gets the global values, and `key_limits_invalid` is logged with the id of the key, at most once every KEY_LIMITS_WARN_EVERY seconds per key.
+KEY_LIMITS = {'rate_per_minute': 1_000_000, 'rate_burst': 1_000_000, 'write_quota_per_day': 2_147_483_647, 'streams_per_credential': 10_000}
+KEY_LIMITS_WARN_EVERY = 300.0
+
+
+def check_key_limits(value):
+    """None, or the limits of a key as a new dict of the closed shape; ValueError for anything else (an empty object too: «no limits of its own» is None)."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not value:
+        raise ValueError('The limits of a key are an object with at least one of: ' + ', '.join(KEY_LIMITS))
+    checked = {}
+    for name, number in value.items():
+        if name not in KEY_LIMITS:
+            raise ValueError('Unknown limit of a key: use ' + ', '.join(KEY_LIMITS))
+        if type(number) is not int or not 0 <= number <= KEY_LIMITS[name]:
+            raise ValueError('%s must be a whole number between 0 and %d' % (name, KEY_LIMITS[name]))
+        checked[name] = number
+    return checked
 
 
 class Limits:
@@ -323,13 +342,37 @@ class Limits:
         self.rate = RateLimiter(settings.rate_limit_per_minute, settings.rate_limit_burst, settings.rate_limit_identity_per_minute,
                                 settings.rate_limit_identity_burst, clock=clock)
         self.quota = QuotaCounter(settings.write_quota_per_day, settings.write_quota_batch, save=save, wall=wall, clock=clock)
+        self.clock = clock
+        self._warned = OrderedDict()  # key id -> clock of its last `key_limits_invalid` (bounded like the buckets)
+        self._warned_lock = threading.Lock()
+
+    def key_limits(self, actor):
+        """The limits of the key of the request, or None (the global values): a session, a key without limits of its own, or one whose stored value is malformed (logged)."""
+        value = actor.get('key_limits')
+        if value is None or not actor.get('key_id'):
+            return None
+        try:
+            return check_key_limits(value)
+        except ValueError:
+            key_id, now = str(actor['key_id']), self.clock()
+            with self._warned_lock:
+                last = self._warned.get(key_id)
+                due = last is None or now - last >= KEY_LIMITS_WARN_EVERY
+                if due:
+                    self._warned[key_id] = now
+                    self._warned.move_to_end(key_id)
+                    while len(self._warned) > MAX_BUCKETS:
+                        self._warned.popitem(last=False)
+            if due:
+                log_event('key_limits_invalid', 'warning', key_id=key_id)  # the id of the key only; the request goes on with the global values
+            return None
 
     def admit(self, actor, kind):
         """Charge one request of class `kind` of an authenticated actor: nothing for `exempt`, the bucket of `identity` for `identity`, the bucket of the work for the rest, and
         a write of a key to its daily quota. May write the count of the quota (`QuotaCounter`): call it off the event loop."""
         if kind == 'exempt':
             return
-        overrides = key_limits(actor)
+        overrides = self.key_limits(actor)
         self.rate.charge(credential_of(actor), 'identity' if kind == 'identity' else 'work', overrides)
         if kind == 'write' and actor.get('key_id'):
             stored = actor.get('key_quota') or {}

@@ -702,6 +702,98 @@ class DisableUserCommandTests(pw.Fixture):
         self.assertTrue(any(isinstance(n, ast.Attribute) and n.attr == 'operator_set_disabled' for n in body), 'it calls the writer of the store')
 
 
+class SetKeyLimitsCommandTests(pw.Fixture):
+    """CA-18 (T-57): `admin set-key-limits` is the only way to give a key limits of its own (no route of `/v1`, no control in the portal): it writes `api_keys.limits` through the
+    writer of the store, audited, and `--clear` takes the key back to the global values. The shape is closed: whole numbers of 0 or more, known names only."""
+
+    def setUp(self):
+        super().setUp()
+        created = self.store.create_key(self.admin, {'name': 'probe', 'project_ids': ['p1'], 'scopes': ['read', 'write']})
+        self.token, self.key_id = created['token'], created['id']
+
+    def run_command(self, *arguments):
+        settings = Mock(dsn=self.dsn, project_maps={})
+        out, err = io.StringIO(), io.StringIO()
+        with patch('memory_platform.admin.Settings.from_env', return_value=settings), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                main(['set-key-limits', *arguments])
+                status = 0
+            except SystemExit as exit:
+                status = exit.code
+        return status, out.getvalue(), err.getvalue()
+
+    def stored(self):
+        with self.psycopg.connect(self.dsn) as c:
+            return c.execute('SELECT limits FROM memory.api_keys WHERE id=%s', (self.key_id,)).fetchone()[0]
+
+    def events(self):
+        with self.psycopg.connect(self.dsn) as c:
+            return c.execute("SELECT action,actor_id,resource_id FROM memory.audit_events WHERE action LIKE 'key.limits%%' ORDER BY id").fetchall()
+
+    def test_the_limits_of_a_key_are_set_audited_seen_by_the_authentication_and_cleared(self):
+        status, out, err = self.run_command('--key-id', self.key_id, '--rate-per-minute', '600', '--rate-burst', '100', '--write-quota-per-day', '20000', '--streams-per-credential', '1')
+        self.assertEqual(status, 0, err)
+        expected = {'rate_per_minute': 600, 'rate_burst': 100, 'write_quota_per_day': 20000, 'streams_per_credential': 1}
+        self.assertEqual(json.loads(out), {'status': 'key_limits_set', 'key_id': self.key_id, 'limits': expected})
+        self.assertEqual(self.stored(), expected)
+        self.assertEqual(self.auth.authenticate_bearer(self.token)['key_limits'], expected)
+        self.assertNotIn(self.token, out + err)
+        status, out, err = self.run_command('--key-id', self.key_id, '--write-quota-per-day', '0')  # replaces the whole object: only the quota (off) stays
+        self.assertEqual((status, self.stored()), (0, {'write_quota_per_day': 0}))
+        status, out, err = self.run_command('--key-id', self.key_id, '--clear')
+        self.assertEqual(status, 0, err)
+        self.assertEqual(json.loads(out), {'status': 'key_limits_cleared', 'key_id': self.key_id, 'limits': None})
+        self.assertIsNone(self.stored())
+        self.assertIsNone(self.auth.authenticate_bearer(self.token)['key_limits'])
+        self.assertEqual(self.events(), [('key.limits_set', None, self.key_id), ('key.limits_set', None, self.key_id), ('key.limits_cleared', None, self.key_id)])
+
+    def test_a_bad_call_changes_nothing(self):
+        for arguments in (('--key-id', self.key_id), ('--key-id', self.key_id, '--rate-burst', '-1'), ('--key-id', self.key_id, '--rate-burst', 'x'),
+                          ('--key-id', self.key_id, '--clear', '--rate-burst', '1'), ('--key-id', self.key_id, '--rate-burst', '1000001')):
+            with self.subTest(arguments=arguments):
+                status, out, _ = self.run_command(*arguments)
+                self.assertNotEqual(status, 0)
+                self.assertEqual(out, '')
+        status, out, _ = self.run_command('--key-id', 'no-such-key', '--rate-burst', '1')
+        self.assertEqual((status, out), ('set_key_limits_failed: not_found', ''))
+        self.assertIsNone(self.stored())
+        self.assertEqual(self.events(), [])
+
+    def test_the_store_refuses_a_shape_that_is_not_the_closed_one(self):
+        for value in ({}, {'rate_burst': -1}, {'rate_burst': True}, {'rate_burst': 1.5}, {'rate_burst': '1'}, {'unknown': 1}, ['rate_burst'], {'write_quota_per_day': 2 ** 31}):
+            with self.subTest(value=value):
+                with self.assertRaises(MemoryError) as refused:
+                    self.store.set_key_limits(self.key_id, value)
+                self.assertEqual((refused.exception.status_code, refused.exception.code), (422, 'invalid_key_limits'))
+        self.assertIsNone(self.stored())
+
+    def test_a_malformed_value_already_stored_does_not_stop_the_authentication(self):
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute('''UPDATE memory.api_keys SET limits='{"rate_burst": "lots", "bogus": 1}'::jsonb WHERE id=%s''', (self.key_id,))
+        actor = self.auth.authenticate_bearer(self.token)
+        self.assertEqual(actor['key_id'], self.key_id)
+        from memory_platform import limits
+        from memory_platform.config import Settings
+        process = limits.Limits(Settings(self.dsn, rate_limit_per_minute=60, rate_limit_burst=2))
+        process.admit(actor, 'read'), process.admit(actor, 'read')
+        with self.assertRaises(MemoryError):
+            process.admit(actor, 'read')  # the global values rule
+
+    def test_admin_py_has_no_sql_of_its_own_for_it_and_v1_has_no_route_for_it(self):
+        import ast
+        source = (Path(__file__).parents[1] / 'admin.py').read_text(encoding='utf-8')
+        branch = next(node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.If) and 'set-key-limits' in ast.dump(node.test))
+        body = [node for statement in branch.body for node in ast.walk(statement)]
+        for node in body:
+            self.assertFalse(isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'execute', 'the branch runs SQL itself')
+            self.assertFalse(isinstance(node, ast.Constant) and isinstance(node.value, str) and 'memory.' in node.value, 'the branch names a table')
+        self.assertTrue(any(isinstance(n, ast.Attribute) and n.attr == 'set_key_limits' for n in body), 'it calls the writer of the store')
+        from memory_platform.app import create_app
+        from memory_platform.config import Settings
+        document = create_app(Settings('unused'), Mock(), Mock(), Mock()).openapi()
+        self.assertFalse([path for path in document['paths'] if 'limit' in path], 'no route of /v1 sets the limits of a key (a declared exception, CA-18)')
+
+
 class RevokeKeysRaceTests(pw.Fixture):
     """Fix2 of the review of phase 2 (attempt 2, gap 1): `create_key` and `set-password --revoke-keys` for the same user at once.
 

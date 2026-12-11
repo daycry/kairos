@@ -281,6 +281,55 @@ class QuotaRouteTests(unittest.TestCase):
         self.assertEqual((LIMIT_SETTINGS['write_quota_per_day'][1], LIMIT_SETTINGS['write_quota_batch'][1]), (9000, 32))  # improvement-plan.md, «Valores medidos» (T-35)
 
 
+class KeyLimitsTests(unittest.TestCase):
+    """T-57 (CA-18): the closed shape of `api_keys.limits`, and the limits of a key win over the global ones in rate, quota and streams."""
+
+    def test_the_shape_is_closed(self):
+        self.assertIsNone(limits.check_key_limits(None))
+        value = {'rate_per_minute': 0, 'rate_burst': 1_000_000, 'write_quota_per_day': 2 ** 31 - 1, 'streams_per_credential': 10_000}
+        self.assertEqual(limits.check_key_limits(value), value)
+        self.assertIsNot(limits.check_key_limits(value), value)
+        for bad in ({}, [], 'rate_burst', {'rate_burst': -1}, {'rate_burst': True}, {'rate_burst': 2.0}, {'rate_burst': '2'}, {'rate_burst': None},
+                    {'rate_burst': 1_000_001}, {'write_quota_per_day': 2 ** 31}, {'streams_per_credential': 10_001}, {'bogus': 1}, {'rate_burst': 1, 'Rate_burst': 1}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    limits.check_key_limits(bad)
+
+    def process(self):
+        settings = Settings('unused', rate_limit_per_minute=160, rate_limit_burst=60, write_quota_per_day=9000)
+        process = limits.Limits(settings, clock=Clock(), wall=Wall())
+        return process
+
+    def test_the_limits_of_a_key_win_over_the_global_ones(self):
+        process = self.process()
+        own = {'id': 'u', 'key_id': 'k1', 'key_limits': {'rate_per_minute': 60, 'rate_burst': 2, 'write_quota_per_day': 1}}
+        process.admit(own, 'write')
+        self.assertEqual(rejected(self, lambda: process.admit(own, 'write')).code, 'quota_exceeded')  # its quota of 1
+        self.assertEqual(rejected(self, lambda: process.admit(own, 'read')).code, 'rate_limited')  # its burst of 2
+        free = {'id': 'u', 'key_id': 'k2', 'key_limits': {'rate_per_minute': 0, 'write_quota_per_day': 0}}
+        for _ in range(200):
+            process.admit(free, 'write')  # 0 for the key: off for it, though the global values are on
+        plain = {'id': 'u', 'key_id': 'k3', 'key_limits': None}
+        for _ in range(60):
+            process.admit(plain, 'read')
+        self.assertEqual(rejected(self, lambda: process.admit(plain, 'read')).code, 'rate_limited')  # the global burst
+
+    def test_a_malformed_stored_value_is_ignored_with_one_warning_and_the_global_values_rule(self):
+        process = self.process()
+        lines, handler = [], logging.Handler(logging.WARNING)
+        handler.emit = lambda record: lines.append(observability.JsonFormatter().format(record))
+        observability.LOGGER.addHandler(handler)
+        self.addCleanup(observability.LOGGER.removeHandler, handler)
+        broken = {'id': 'u', 'key_id': 'k1', 'key_limits': {'rate_burst': 'lots', 'bogus': 1}}
+        for _ in range(60):
+            process.admit(broken, 'read')
+        self.assertEqual(rejected(self, lambda: process.admit(broken, 'read')).code, 'rate_limited')  # the global burst of 60
+        self.assertEqual([json.loads(line)['event'] for line in lines], ['key_limits_invalid'])
+        self.assertEqual(json.loads(lines[0])['key_id'], 'k1')
+        self.assertNotIn('lots', lines[0])
+        self.assertIsNone(process.key_limits({'id': 'u', 'session_id': 's', 'key_limits': {'rate_burst': 1}}), 'a session has no limits of its own')
+
+
 class QuotaPersistenceTests(unittest.TestCase):
     """On the isolated PostgreSQL: the count survives a restart (losing at most one batch per key), an exhausted key stays exhausted, and a `FOR SHARE` held on the row of the
     key defers the save without failing the request."""

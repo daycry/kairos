@@ -1824,28 +1824,28 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Definir y validar la forma de `limits` (`jsonb` con tasa, ráfaga, cuota diaria y flujos; `NULL` = valores globales) y el comando `admin set-key-limits`, única vía para fijar la anulación por clave: sin control en el portal ni ruta en `/v1` (excepción declarada). Coste extra de la aclaración 2 del 2026-11-20. Fuente: CA-18; decisión 9.2; design.md §7.
 - **Changelog**: Nuevo `admin set-key-limits`: el operador fija límites propios para una clave, por ejemplo la de la sonda.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 3h · real —
-- **Tiempo IA (ejec.)**: est. 0.31h · real —
+- **Tiempo IA (ejec.)**: est. 0.31h · real 0.25h
 - **Supervisión**: est. 0.08h · real —
 - **Previsión IA**: 85 k in / 7 k out tok · ⚠️ verificar €
 - **Dependencias**: T-56
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/limits.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_admin.py`, `server/memory_platform/tests/test_limits_quota.py`, `docs/operations.md`
-- **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_admin|test_limits_quota|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/limits.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_admin.py`, `server/memory_platform/tests/test_limits_quota.py`, `docs/operations.md`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json` (nota)
+- **Cubre (tests)**: `test_admin.SetKeyLimitsCommandTests`, `test_limits_quota.KeyLimitsTests`
+- **Verificación**: RED: sin `set_key_limits` ni `check_key_limits`; un `limits` mal formado tumbaba la petición (`ValueError`). Verde: 34 OK con PostgreSQL efímero en WSL (2026-12-11).
 
 **Criterios de aceptación**
-- [ ] La anulación por clave prevalece sobre el valor global en tasa, cuota y flujos; `--clear` vuelve a `NULL`
-- [ ] Un `limits` mal formado se rechaza al escribirlo; si ya está en la base, se ignora con un evento de log y no impide autenticar
-- [ ] El OpenAPI no gana ninguna ruta para ello; el cambio queda auditado
+- [x] La anulación por clave prevalece sobre el valor global en tasa, cuota y flujos; `--clear` vuelve a `NULL`
+- [x] Un `limits` mal formado se rechaza al escribirlo; si ya está en la base, se ignora con un evento de log y no impide autenticar
+- [x] El OpenAPI no gana ninguna ruta para ello; el cambio queda auditado
 
 **Subtareas**
-- [ ] Prueba en rojo
-- [ ] Validación de la forma
-- [ ] Subcomando sobre el store
+- [x] Prueba en rojo
+- [x] Validación de la forma
+- [x] Subcomando sobre el store
 
-**Notas**: Cada fix en `admin.py` suma un intento de revisión completo (R-08).
+**Notas**: Cada fix en `admin.py` suma un intento de revisión completo (R-08). Forma: `rate_per_minute`, `rate_burst`, `write_quota_per_day` y `streams_per_credential`, enteros ≥ 0 con tope; cada llamada sustituye el objeto. `store_surface.json` regenerado; `set_key_limits` entra en la lista revisada de `test_auth_cache`. Mutantes 14/14 muertos (8 en el anfitrión, 6 con PostgreSQL).
 
 ### T-58 — Tope de flujos por credencial y global, y métricas de los rechazos (CA-19, CA-21)
 

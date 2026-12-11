@@ -146,6 +146,20 @@ class AccessMixin:
                 result['incompatible_users'] = [other['username'] for other in others if not passwords.legacy_hash_compatible(other['password_hash'])]
         return result
 
+    def set_key_limits(self, key_id, value):
+        """`admin set-key-limits` (CA-18, T-57): the limits of one key (`limits.check_key_limits`; None = the global values again), replacing what it had. The only writer of
+        `api_keys.limits`: there is no route of `/v1` for it. An operator command, so the audit event (`key.limits_set` or `key.limits_cleared`, the key as the resource) has no actor.
+        The next request of the key reads the new value with its row: nothing is cached across requests."""
+        try:
+            checked = limits.check_key_limits(value)
+        except ValueError as error:
+            raise MemoryError('invalid_key_limits', str(error), 422) from None
+        with self.transaction() as c:
+            if not c.execute('UPDATE memory.api_keys SET limits=%s::jsonb WHERE id=%s', (canonical(checked) if checked is not None else None, key_id)).rowcount:
+                raise NotFound()
+            self._access_changed(c, {'id': None}, 'key.limits_set' if checked is not None else 'key.limits_cleared', resource_id=key_id)
+        return {'key_id': key_id, 'limits': checked}
+
     def set_user_disabled(self, actor, user_id, disabled):
         """`PATCH /v1/users/{id}` (CA-03): the global administrator disables or enables a user. Disabling closes every session of the user and leaves the keys without value while it lasts
         (`actors.disabled` is checked by every credential); enabling brings back the keys that were not revoked, not the sessions. Never oneself, never the last active administrator (409).
