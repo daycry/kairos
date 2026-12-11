@@ -1648,6 +1648,7 @@
     {"id": "container-even-backslashes-before-closer", "input": "token: [C:\\\\] keep-tail public", "must_remove": ["C:"], "must_keep": ["keep-tail public"], "expect": "token: [REDACTED] keep-tail public"},
     {"id": "container-name-level-skips-other-escaping", "input": "{\\\"token\\\":[\\\\'synthetic-cx-skip] keep-skip,\\\"u\\\":\\\"keep-user\\\"}", "must_remove": ["synthetic-cx-skip"], "must_keep": ["keep-skip", "keep-user"], "expect": "{\\\"token\\\":[REDACTED] keep-skip,\\\"u\\\":\\\"keep-user\\\"}"},
     {"id": "container-even-name-escaping-is-unescaped", "input": "x=\\\\\"token\\\\\": [a \"b]c synthetic-cx-even\"] keep-tail", "must_remove": ["synthetic-cx-even"], "must_keep": ["keep-tail"], "expect": "x=\\\\\"token\\\\\": [REDACTED] keep-tail"},
-    {"id": "yaml-sequence-comment-after-empty-last-item", "input": "token:\n  - synthetic-ys-last\n  -\n  # note keep-note\nnext: keep-next", "must_remove": ["synthetic-ys-last"], "must_keep": ["# note keep-note", "keep-next"], "expect": "token:\n  - [REDACTED]\n  -\n  # note keep-note\nnext: keep-next"}
+    {"id": "yaml-sequence-comment-after-empty-last-item", "input": "token:\n  - synthetic-ys-last\n  -\n  # note keep-note\nnext: keep-next", "must_remove": ["synthetic-ys-last"], "must_keep": ["# note keep-note", "keep-next"], "expect": "token:\n  - [REDACTED]\n  -\n  # note keep-note\nnext: keep-next"},
+    {"id": "container-escaped-line-break-before-escaped-quote", "input": "body=\"{\\\"token\\\":[\\\"a\\\",\\n\\\"b]c synthetic-cx-nl\\\"],\\\"user\\\":\\\"keep-user\\\"}\" done", "must_remove": ["synthetic-cx-nl"], "must_keep": ["keep-user", "done"], "expect": "body=\"{\\\"token\\\":[REDACTED],\\\"user\\\":\\\"keep-user\\\"}\" done"}
   ]
 }
