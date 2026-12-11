@@ -298,6 +298,34 @@ def _is_json_member(text, match_start, name_start, name_end, separator):
     return index >= 0 and (text[index] in '{,' or text.endswith((REDACTED, '[REDACTED]'), 0, index + 1))
 
 
+_CONTAINER_TOKEN = re.compile(r'''[\[\]{}"'\\]''')
+
+
+def _container_end(text, start):
+    """End of the list or object that opens at start, or of the text if it never closes."""
+    depth = 0
+    quote = None
+    position = start
+    while match := _CONTAINER_TOKEN.search(text, position):
+        character = match[0]
+        position = match.end()
+        if character == '\\':
+            # A backslash escapes the next character, inside or outside a string.
+            position += 1
+        elif quote:
+            if character == quote:
+                quote = None
+        elif character in '"\'':
+            quote = character
+        elif character in '[{':
+            depth += 1
+        else:
+            depth -= 1
+            if not depth:
+                return position
+    return len(text)
+
+
 def _assignments(text):
     position=0; parts=[]; changed=False
     public_names = set()
@@ -362,13 +390,18 @@ def _assignments(text):
                     continue
             else:
                 begin = quote.end() + (2 if not quote[1] and text.startswith(quote[2] * 2, quote.end()) else 0)
+        container = False
         if not quote:
             if pass_name and _PASS_BOOLEAN.match(text, begin):
                 continue
             scalar = None
             if _is_json_member(text, match_start, name_start, name_end, separator):
                 scalar = _JSON_SCALAR.match(text, begin)
-            if scalar:
+            if text.startswith(('[', '{'), begin):
+                # A list or object value is redacted whole, up to its balanced closer.
+                container = True
+                end = _container_end(text, begin)
+            elif scalar:
                 if scalar[0] == 'null' or (pass_name and scalar[0] in ('true', 'false')):
                     continue
                 end = scalar.end()
@@ -389,7 +422,7 @@ def _assignments(text):
         if quote and pass_name and text[begin:end].lower() in ('true', 'false'):
             continue
         parts.extend([text[position:begin],replacement]); position=end; changed=True
-        if yaml and not quote and not scalar:
+        if yaml and not quote and not scalar and not container:
             continuation = _yaml_plain_continuation(text, match_start, end)
             if continuation:
                 body, position = continuation
@@ -1094,8 +1127,8 @@ def redact_log(text):
     try:
         line = str(text)
         prefix = _truncate_log(line, 4096)
-        # Truncation can break JSON before the decoder sees escaped credentials.
-        if len(prefix) < len(line) and '\\' in prefix and _JSON_TEXT_START.match(prefix):
+        # Truncation breaks JSON before the decoder sees its members, escaped or not.
+        if len(prefix) < len(line) and _JSON_TEXT_START.match(prefix):
             return REDACTED
         scanned = _sanitize_text(prefix, redact_keys=True)[0]
         return _truncate_log(scanned, 2000)

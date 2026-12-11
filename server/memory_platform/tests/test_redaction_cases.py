@@ -381,6 +381,36 @@ class RedactionCasesTests(unittest.TestCase):
     def test_log_hides_text_when_privacy_rejects_it(self):
         self.assertEqual(redact_log('fixture <private>hidden'), REDACTED)
 
+    def test_log_hides_every_truncated_json_line_and_scans_plain_text(self):
+        # A long client-library line, built at run time: JSON without any backslash.
+        secrets = ('synthetic-pass', 'synthetic-list-value')
+        body = {'request': 'POST https://fixture.invalid/v1', 'credentials': {'user': 'fixture', 'pass': secrets[0]},
+                'token': [secrets[1]], 'padding': 'b ' * 3700}
+        line = json.dumps(body, separators=(',', ':'))
+        self.assertGreater(len(line), 7000)
+        self.assertNotIn('\\', line)
+        record = logging.LogRecord('httpx', logging.INFO, '', 0, '%s', (line,), None)
+        self.assertEqual(json.loads(JsonFormatter().format(record))['msg'], REDACTED)
+        for shaped in (line, json.dumps([body]), json.dumps(line)):
+            with self.subTest(start=shaped[0]):
+                self.assertEqual(redact_log(shaped), REDACTED)
+        # Content text applies the same list and object rule to the cut line.
+        clean = _sanitize_text(line[:4096])[0]
+        for secret in secrets:
+            self.assertNotIn(secret, clean)
+        plain = 'C:\\fixture\\path password=synthetic-plain ' + 'w ' * 3000
+        output = redact_log(plain)
+        self.assertTrue(output.startswith('C:\\fixture\\path password=' + REDACTED + ' w'), output[:60])
+        self.assertNotIn('synthetic-plain', output)
+
+    def test_log_hides_values_that_cannot_become_text(self):
+        previous = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(4300)
+        try:
+            self.assertEqual(redact_log(10 ** 5000), REDACTED)
+        finally:
+            sys.set_int_max_str_digits(previous)
+
     def test_source_accepts_idempotency_metadata(self):
         source = {'idempotency_key': 'curator:operation:' + 'ab' * 32, 'first_pass': False}
         self.assertEqual(sanitize_payload({'source': source}), ({'source': source}, False))
