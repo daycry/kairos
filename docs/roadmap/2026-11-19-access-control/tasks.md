@@ -1804,7 +1804,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Previsión IA**: 184 k in / 16 k out tok · ⚠️ verificar €
 - **Dependencias**: T-55
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/auth.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/config.py`, `server/memory_platform/tests/test_limits_quota.py`, `docker-compose.yml`, `docs/configuration.md`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_auth_cache.py` (nota)
+- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/auth.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/config.py`, `server/memory_platform/tests/test_limits_quota.py`, `docker-compose.yml`, `docs/configuration.md`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_auth_cache.py` (nota), `server/memory_platform/schema.sql`, `server/memory_platform/tests/test_migrations_additive.py`
 - **Cubre (tests)**: `test_limits_quota`
 - **Verificación**: RED: 15 errores (sin `QuotaCounter` ni ajustes). Verde: 19 OK con PostgreSQL efímero en WSL (117 con los módulos vecinos). Mutantes: 17 en el anfitrión y 5 de SQL en WSL (2026-12-11).
 
@@ -1819,6 +1819,8 @@ Mínimo 1915 tras la reapertura de T-37.
 - [x] Cobro en `/v1` y en `stored()`
 
 **Notas**: Lote 32: una caída pierde como mucho 31 escrituras por clave. Se cobra al admitir. El MCP interno cobra en `AuthenticatedMCP` (fuera del bucle de eventos), no en `stored()`. El guardado también escribe `last_used_at`. `test_auth_cache` lista `save_write_quota` como transacción revisada.
+
+**Notas**: La migración aditiva 15 (`quota_root_id`) desvía `spec.md` (sin versión de esquema nueva en el hito B) y amplía la lista de columnas de DC-6.
 
 ### T-57 — `admin set-key-limits` y forma de `api_keys.limits` (CA-18)
 
@@ -1993,7 +1995,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Previsión IA**: 128 k in / 11 k out tok · ⚠️ verificar €
 - **Dependencias**: T-62
 - **Tipo**: test
-- **Archivos**: `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/chain_harness.py`, `client/tests/dispatcher.test.mjs`, `docs/contracts/examples/**`, `web/src/memory-portal.ts`, `web/tests/memory-portal.test.mjs`
+- **Archivos**: `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/chain_harness.py`, `client/tests/dispatcher.test.mjs`, `docs/contracts/examples/**`, `web/src/`, `web/tests/memory-portal.test.mjs`
 - **Cubre (tests)**: —
 - **Verificación**:
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_chain_limits|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
