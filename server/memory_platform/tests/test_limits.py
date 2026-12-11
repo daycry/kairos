@@ -3,6 +3,7 @@
 T-54: every operation of the application (`/v1`, `/health/*`, `/metrics`) and every tool of the internal MCP has a class in `limits.py`, and the table names nothing that is gone.
 The class is never derived from the HTTP method (`POST /v1/search` and `POST /v1/context` read)."""
 import asyncio
+import json
 import sys
 import threading
 import time
@@ -332,7 +333,10 @@ class RateLimitRouteTests(unittest.TestCase):
     """CA-17 at the boundary: charged in `identity()` and in `AuthenticatedMCP`, after the credential is proven, one bucket per credential for `/v1` and the internal MCP."""
 
     def test_malformed_mcp_posts_are_charged_as_reads(self):
-        for body in (b'{', b'\xff', b'[' * 1100 + b']' * 1100,
+        deep = b'[' * 20000 + b']' * 20000  # deeper than the C recursion limit of the JSON parser of Python 3.12 and 3.13
+        with self.assertRaises(RecursionError):
+            json.loads(deep)
+        for body in (b'{', b'\xff', deep,
                      b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":[]}',
                      b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":[]}}',
                      b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":{}}}'):

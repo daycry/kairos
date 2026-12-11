@@ -303,6 +303,30 @@ class StreamRouteTests(unittest.TestCase):
             self.assertEqual(process.streams.size(), 0)
 
         asyncio.run(run())
+
+    def test_internal_mcp_get_ends_at_its_lease_while_the_client_stays_silent(self):
+        from memory_platform.mcp import AuthenticatedMCP
+
+        async def run():
+            app, auth = stream_app(streams_per_credential=1)
+            process = app.state.limits
+            process.streams = limits.StreamLeases(1, 1, lease=0.05)
+            received = []
+
+            async def transport(scope, receive, send):
+                received.append(await receive())
+
+            async def silent():
+                await asyncio.Future()  # the client neither sends nor goes away
+
+            middleware = AuthenticatedMCP(transport, auth, process)
+            scope = {'type': 'http', 'method': 'GET', 'path': '/mcp/', 'headers': [(b'authorization', b'Bearer stream-one')]}
+            await asyncio.wait_for(middleware(scope, silent, AsyncMock()), 2)
+            self.assertEqual(received, [{'type': 'http.disconnect'}], 'the transport is told the stream ended when its lease ran out')
+            self.assertEqual(process.streams.size(), 0)
+
+        asyncio.run(run())
+
     def test_the_activity_stream_takes_a_lease_and_gives_it_back_when_it_ends(self):
         app, _ = stream_app(streams_per_credential=4, streams_max=50)
         streams = app.state.limits.streams

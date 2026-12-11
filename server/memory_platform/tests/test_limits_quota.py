@@ -9,7 +9,7 @@ import threading
 import time
 import unittest
 from datetime import date, datetime, timedelta, timezone
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi.testclient import TestClient
 
@@ -359,6 +359,20 @@ class QuotaRouteTests(unittest.TestCase):
             self.assertEqual(saves.calls, [])
         self.assertEqual([(key, used) for key, _, used in saves.calls], [('k1', 5)])
 
+    def test_the_running_application_saves_the_count_of_an_idle_key(self):
+        app, saves = quota_app(write_quota_per_day=100)
+        quota = app.state.limits.quota
+        # The sweep of the running application, every 20 ms here instead of 5 s.
+        with patch.object(limits, 'QUOTA_SAVE_RETRY', 0.02), TestClient(app, base_url=BASE) as client:
+            self.assertEqual(client.post('/v1/events', headers=headers('k1'), json=EVENT).status_code, 202)
+            self.assertEqual(saves.calls, [], 'one write is below the batch')
+            later = time.monotonic() + limits.QUOTA_SAVE_EVERY + 1
+            quota.clock = lambda: later  # a minute since the last save, and the key does nothing more
+            deadline = time.monotonic() + 5
+            while not saves.calls and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual([(key, used) for key, _, used in saves.calls], [('k1', 1)], 'the sweep saved the idle key with no new request')
+
     def test_the_settings_are_the_measured_ones(self):
         self.assertEqual((LIMIT_SETTINGS['write_quota_per_day'][1], LIMIT_SETTINGS['write_quota_batch'][1]), (9000, 32))  # improvement-plan.md, «Valores medidos» (T-35)
 
@@ -395,6 +409,17 @@ class KeyLimitsTests(unittest.TestCase):
         for _ in range(60):
             process.admit(plain, 'read')
         self.assertEqual(rejected(self, lambda: process.admit(plain, 'read')).code, 'rate_limited')  # the global burst
+
+    def test_the_keys_of_one_rotation_family_spend_one_quota(self):
+        process = self.process()
+        family = {'write_quota_per_day': 3}
+        original = {'id': 'u', 'key_id': 'k1', 'key_limits': family, 'key_quota': {'root': 'k1', 'day': None, 'used': 0}}
+        successor = {'id': 'u', 'key_id': 'k2', 'key_limits': family, 'key_quota': {'root': 'k1', 'day': None, 'used': 0}}
+        for actor in (original, successor, original):
+            process.admit(actor, 'write')
+        self.assertEqual(rejected(self, lambda: process.admit(successor, 'write')).code, 'quota_exceeded')
+        self.assertEqual(process.quota.used('k1'), 3)
+        process.admit({'id': 'u', 'key_id': 'k3', 'key_limits': family}, 'write')  # a key with no family counts on its own
 
     def test_a_malformed_stored_value_is_ignored_with_one_warning_and_the_global_values_rule(self):
         process = self.process()
