@@ -422,6 +422,35 @@ class RedactionCasesTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'invalid_capture_text')
         self.assertLessEqual(sum(len(call.args[0]) for call in scan.call_args_list), 4 * len(text))
 
+    def test_duplicate_keys_spend_the_decoded_budget(self):
+        # Without the three shadowed keys this text would fit its 4x allowance.
+        key = 'k' * 400
+        text = '{' + ','.join(f'"{key}":{index}' for index in range(4)) + ',"f":""}'
+        for _ in range(4):
+            text = json.dumps(text)
+        with self.assertRaises(MemoryError) as caught:
+            _sanitize_text(text)
+        self.assertEqual(caught.exception.code, 'invalid_capture_text')
+
+    def test_json_integer_digit_bound_is_exact(self):
+        previous = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(0)
+        try:
+            for sign in ('', '-'):
+                accepted = '{"n":' + sign + '9' * 4300 + '}'
+                with self.subTest(sign=sign):
+                    self.assertEqual(_sanitize_text(accepted), (accepted, False))
+                    with self.assertRaises(MemoryError) as caught:
+                        _sanitize_text('{"n":' + sign + '9' * 4301 + '}')
+                    self.assertEqual(caught.exception.code, 'invalid_capture_text')
+        finally:
+            sys.set_int_max_str_digits(previous)
+
+    def test_stable_text_measures_lone_surrogates(self):
+        token = 'mp_' + 'F' * 43
+        text = '{"a":"\\ud800","t":"' + token + '","t":0}'
+        self.assertEqual(_sanitize_text(text), ('{"a":"\ud800","t":0}', True))
+
     def test_log_hides_values_that_cannot_become_text(self):
         previous = sys.get_int_max_str_digits()
         sys.set_int_max_str_digits(4300)

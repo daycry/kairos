@@ -1,4 +1,5 @@
 import json
+import sys
 import time
 import unittest
 from statistics import median
@@ -248,6 +249,7 @@ class PrivacyCostTests(unittest.TestCase):
             'dsn_pairs': TEXT_STRESS['dsn_pairs'],
             **ESCAPED_NAME_STRESS,
         }
+        costs = []
         for name, sample in samples.items():
             with self.subTest(family=name):
                 payload = self._request_payload(sample, lambda value: json.dumps(value, separators=(',', ':')))
@@ -264,6 +266,9 @@ class PrivacyCostTests(unittest.TestCase):
                     if elapsed <= 10:
                         break
                 self.assertLessEqual(elapsed, 10)
+                costs.append(elapsed)
+        # The suite log keeps the container's maximum for the declared margin.
+        print(f'KAIROS_COST negative_families max_cpu={max(costs):.3f}s', file=sys.stderr)
 
     def test_redacted_json_levels_at_the_request_size_limit(self):
         # Each level hides a Kairos key behind a duplicate member, so it changes
@@ -285,26 +290,34 @@ class PrivacyCostTests(unittest.TestCase):
                 index += 1
             return ('-' + ''.join(names))[:size]
 
+        # The heaviest accepted shapes and the deepest ones, which the budget rejects.
+        shapes = ((1, True, 'accepted'), (2, False, 'accepted'),
+                  (4, True, 'invalid_capture_text'), (4, False, 'invalid_capture_text'))
+        costs = []
         for name, sample in (('distinct_pipe', distinct_pipe), ('distinct_names', distinct_names(False))):
-            for trigger in (True, False):
-                with self.subTest(family=name, trigger=trigger):
-                    payload = self._request_payload(sample, level(trigger))
+            for depth, trigger, expected in shapes:
+                with self.subTest(family=name, depth=depth, trigger=trigger):
+                    payload = self._request_payload(sample, level(trigger), depth)
                     for _ in range(3):
                         start = time.process_time()
                         try:
                             scanned = set()
-                            clean, _ = sanitize_payload(payload, scanned=scanned)
+                            clean, changed = sanitize_payload(payload, scanned=scanned)
                             has_sensitive(clean, scanned=scanned)
                         except MemoryError as error:
                             outcome = error.code
                         else:
+                            self.assertTrue(changed)
+                            self.assertNotIn(token, json.dumps(clean))
                             outcome = 'accepted'
                         elapsed = time.process_time() - start
                         if elapsed <= 10:
                             break
                     # The rescans of the stable text spend the shared 4x budget.
-                    self.assertEqual(outcome, 'invalid_capture_text')
+                    self.assertEqual(outcome, expected)
                     self.assertLessEqual(elapsed, 10)
+                    costs.append(elapsed)
+        print(f'KAIROS_COST redacted_json_levels max_cpu={max(costs):.3f}s', file=sys.stderr)
 
     def _assert_scaling(self, name, sample, *, scan=_sanitize_text, sizes=(16384, 65536),
                         summarize=min, repetitions=3, limit=8):
