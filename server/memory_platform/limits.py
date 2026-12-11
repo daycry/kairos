@@ -10,6 +10,7 @@ an IP within `LOGIN.window` seconds (MEMORY_LOGIN_MAX_FAILURES, MEMORY_LOGIN_WIN
 the block leaves the window. IPv6 uses a prefix bucket. Only failures are kept in `login_attempts` (`auth.Auth.login`); the failures of a name are published (`login_user_failures`), they block nothing.
 """
 from collections import OrderedDict
+from datetime import datetime, time as day_start, timedelta, timezone
 from ipaddress import IPv6Address, IPv6Network
 import math
 import threading
@@ -25,9 +26,10 @@ from .config import (
     check_login_ipv6_prefix,
 )
 from .errors import MemoryError
+from .observability import log_failure
 
 # The fixed message of each code. The number of seconds goes at the end, in the brackets, and is the one of the header.
-MESSAGES = {'rate_limited': 'Rate limit exceeded', 'too_many_attempts': 'Too many password changes'}
+MESSAGES = {'rate_limited': 'Rate limit exceeded', 'too_many_attempts': 'Too many password changes', 'quota_exceeded': 'Daily write quota exceeded'}
 
 # ---- the classes of the operations (DC-3, T-54) ----
 # Every operation of the application (its `operation_id`) and every tool of the internal MCP has ONE class, written here by hand: never derived from the HTTP method (`POST /v1/search`
@@ -194,6 +196,119 @@ class RateLimiter:
             return len(self._buckets)
 
 
+# ---- the daily quota of writes per key (CA-18, D-03, T-56) ----
+# A counter in memory per key that starts from `api_keys.write_quota_day` and `write_quota_used` (read with the key at its authentication, `_describe`) and is saved by `save`
+# (`auth.save_write_quota`: a short transaction of its own with a short `lock_timeout`) in the four cases of the design: `batch` writes not saved yet, the quota reached (so an
+# exhausted key is still 429 after a restart), QUOTA_SAVE_EVERY seconds since the last save (at the next write) and the shutdown (`close`). A save that fails (a `FOR SHARE` on the
+# row, a full pool) never fails the request: it is logged with the id of the key and tried again after QUOTA_SAVE_RETRY seconds; the count stays in memory meanwhile. A crash loses
+# at most `batch - 1` writes per key. The day is the one of UTC; `Retry-After` of `quota_exceeded` is the time to 00:00 UTC. A write is charged when it is admitted, before the
+# operation runs (a write refused later by the store still counts). Web sessions have no quota. The map is bounded like the one of the buckets: a counter with nothing to save
+# goes first; at the cap, the least recently used one is saved and dropped.
+QUOTA_SAVE_EVERY = 60.0
+QUOTA_SAVE_RETRY = 5.0
+MAX_QUOTAS = 10000
+
+
+def utc_day(moment):
+    return moment.astimezone(timezone.utc).date()
+
+
+def until_midnight(moment):
+    moment = moment.astimezone(timezone.utc)
+    return (datetime.combine(moment.date() + timedelta(days=1), day_start(0), tzinfo=timezone.utc) - moment).total_seconds()
+
+
+class QuotaCounter:
+    def __init__(self, per_day, batch, *, save=None, wall=None, clock=time.monotonic, max_entries=MAX_QUOTAS):
+        self.per_day, self.batch, self.save = per_day, batch, save
+        self.wall = wall or (lambda: datetime.now(timezone.utc))
+        self.clock = clock
+        self.max_entries = max_entries
+        self._counts = OrderedDict()  # key id -> [day, used, saved, time of the last save, earliest next attempt, a save in flight]
+        self._lock = threading.Lock()
+
+    def _room(self):
+        """Below the cap again (under the lock): counters with nothing to save go first, then the least recently used ones, returned to be saved."""
+        dropped = []
+        if len(self._counts) < self.max_entries:
+            return dropped
+        for key in [key for key, entry in self._counts.items() if entry[1] <= entry[2] and not entry[5]]:
+            del self._counts[key]
+        while len(self._counts) >= self.max_entries:
+            key, entry = self._counts.popitem(last=False)
+            if entry[1] > entry[2]:
+                dropped.append((key, entry[0], entry[1]))
+        return dropped
+
+    def _write(self, key_id, day, used, entry):
+        try:
+            if self.save is not None:
+                self.save(key_id, day, used)
+        except Exception as exc:
+            with self._lock:
+                if entry is not None:
+                    entry[4], entry[5] = self.clock() + QUOTA_SAVE_RETRY, False
+            log_failure('quota_save_deferred', exc, 'warning', key_id=key_id)  # the type and the id of the key; never the token; the request goes on
+            return
+        with self._lock:
+            if entry is not None:
+                entry[5] = False
+                if entry[0] == day:
+                    entry[2], entry[3] = max(entry[2], used), self.clock()
+
+    def charge(self, key_id, stored=None, overrides=None):
+        """Count one write of the key, or raise 429 `quota_exceeded`. `stored` is (`write_quota_day`, `write_quota_used`) of its row; `overrides` its `limits`. A quota of 0 is off."""
+        quota = overrides['write_quota_per_day'] if overrides and 'write_quota_per_day' in overrides else self.per_day
+        if not quota:
+            return
+        moment = self.wall()
+        today = utc_day(moment)
+        with self._lock:
+            now = self.clock()
+            entry = self._counts.get(key_id)
+            if entry is not None and entry[0] != today:
+                del self._counts[key_id]  # a new day: yesterday's count does not count
+                entry = None
+            dropped = []
+            if entry is None:
+                dropped = self._room()
+                day, used = stored or (None, 0)
+                base = int(used or 0) if day == today else 0
+                entry = self._counts[key_id] = [today, base, base, now, now, False]
+            else:
+                self._counts.move_to_end(key_id)
+            refused = entry[1] >= quota
+            if not refused:
+                entry[1] += 1
+            due = (entry[1] > entry[2] and not entry[5] and now >= entry[4]
+                   and (entry[1] - entry[2] >= self.batch or entry[1] >= quota or now - entry[3] >= QUOTA_SAVE_EVERY))
+            if due:
+                entry[5] = True
+                snapshot = (entry[0], entry[1])
+        for key, day, used in dropped:
+            self._write(key, day, used, None)
+        if due:
+            self._write(key_id, *snapshot, entry)
+        if refused:
+            raise too_many('quota_exceeded', until_midnight(moment))
+
+    def close(self):
+        """Save every count not saved yet (the shutdown of the process)."""
+        with self._lock:
+            pending = [(key, entry[0], entry[1], entry) for key, entry in self._counts.items() if entry[1] > entry[2]]
+        for key, day, used, entry in pending:
+            self._write(key, day, used, entry)
+
+    def used(self, key_id):
+        with self._lock:
+            entry = self._counts.get(key_id)
+            return None if entry is None else entry[1]
+
+    def size(self):
+        with self._lock:
+            return len(self._counts)
+
+
 def key_limits(actor):
     """The limits of the key of the request (`api_keys.limits`, T-57), or None: the global values."""
     value = actor.get('key_limits')
@@ -202,17 +317,26 @@ def key_limits(actor):
 
 class Limits:
     """The limits of one application (`create_app` makes one and keeps it in `app.state.limits`): `/v1` (`identity()`) and the internal MCP (`AuthenticatedMCP`) charge the same one,
-    so a credential has a single bucket for both."""
+    so a credential has a single bucket and a key a single quota for both."""
 
-    def __init__(self, settings, *, clock=time.monotonic):
+    def __init__(self, settings, *, clock=time.monotonic, save=None, wall=None):
         self.rate = RateLimiter(settings.rate_limit_per_minute, settings.rate_limit_burst, settings.rate_limit_identity_per_minute,
                                 settings.rate_limit_identity_burst, clock=clock)
+        self.quota = QuotaCounter(settings.write_quota_per_day, settings.write_quota_batch, save=save, wall=wall, clock=clock)
 
     def admit(self, actor, kind):
-        """Charge one request of class `kind` of an authenticated actor: nothing for `exempt`, the bucket of `identity` for `identity`, the bucket of the work for the rest."""
+        """Charge one request of class `kind` of an authenticated actor: nothing for `exempt`, the bucket of `identity` for `identity`, the bucket of the work for the rest, and
+        a write of a key to its daily quota. May write the count of the quota (`QuotaCounter`): call it off the event loop."""
         if kind == 'exempt':
             return
-        self.rate.charge(credential_of(actor), 'identity' if kind == 'identity' else 'work', key_limits(actor))
+        overrides = key_limits(actor)
+        self.rate.charge(credential_of(actor), 'identity' if kind == 'identity' else 'work', overrides)
+        if kind == 'write' and actor.get('key_id'):
+            stored = actor.get('key_quota') or {}
+            self.quota.charge(str(actor['key_id']), (stored.get('day'), stored.get('used') or 0), overrides)
+
+    def close(self):
+        self.quota.close()
 
 
 def too_many(code, retry_after):

@@ -464,6 +464,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',
         ('auth.py', 'authenticate_bearer'): 'it IS the credential check (reads the key itself, every request, no cache)', ('auth.py', 'authenticate_session'): 'it IS the credential check',
         ('auth.py', 'cleanup_attempt'): 'compensates a failed request by deleting only its reservation id, even if the request has no live credential',
+        ('auth.py', 'save_write_quota'): 'writes the count of the daily quota of a key that `authenticate_bearer` already proved; it resolves no permission (T-56)',
         ('auth.py', 'login'): 'proves a password; opens the session', ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
         ('observability.py', '_read'): 'metrics read, no actor', ('store.py', 'transaction'): 'the provider of the transaction', ('auth_scope.py', 'savepoint'): 'a savepoint, not a transaction',
         ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor', ('store_access.py', 'set_password'): 'operator command (admin set-password): recovers an account, no request actor',

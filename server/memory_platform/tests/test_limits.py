@@ -383,10 +383,11 @@ class RateLimitRouteTests(unittest.TestCase):
                 row = next((line for line in manual if line.startswith('| `%s`' % variable)), None)
                 self.assertIsNotNone(row, 'docs/configuration.md has no row for ' + variable)
                 self.assertIn('`%d`' % default, row)
-                self.assertEqual(getattr(Settings('unused'), name), 0)  # a Settings built in code has the limits off; the service reads the environment
+                # a Settings built in code has the limits off (the batch of the quota is not a limit); the service reads the environment
+                self.assertEqual(getattr(Settings('unused'), name), 0 if low == 0 else default)
                 self.assertEqual(limit_settings({})[name], default)
-                self.assertEqual(limit_settings({variable: '0'})[name], 0)
-                for bad in ('-1', 'x', '1.5', str(high + 1), ''):
+                self.assertEqual(limit_settings({variable: str(low)})[name], low)
+                for bad in ('-1', 'x', '1.5', str(high + 1), '', str(low - 1)):
                     with self.assertRaisesRegex(ValueError, variable):
                         limit_settings({variable: bad})
                 with self.assertRaisesRegex(ValueError, variable):

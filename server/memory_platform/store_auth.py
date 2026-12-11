@@ -115,7 +115,9 @@ class AuthMixin:
         if credential_type == 'bearer':
             key = c.execute('SELECT * FROM memory.api_keys WHERE id=%s', (credential_id,)).fetchone()
             actor.update(is_admin=False, key_id=credential_id, scopes=key['scopes'], project_ids=key['project_ids'],
-                         key={'id': key['id'], 'name': key['name'], 'prefix': key['prefix'], 'expires_at': key['expires_at'].isoformat() if key['expires_at'] else None})
+                         key={'id': key['id'], 'name': key['name'], 'prefix': key['prefix'], 'expires_at': key['expires_at'].isoformat() if key['expires_at'] else None},
+                         # for the limits of the request only (`limits.Limits.admit`), never published: the count of its daily quota and its own limits (T-56, T-57)
+                         key_quota={'day': key['write_quota_day'], 'used': key['write_quota_used']}, key_limits=key['limits'])
         else:
             actor['session_id'] = credential_id
         actor['permissions'] = actor['scopes']

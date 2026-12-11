@@ -242,6 +242,8 @@ LIMIT_SETTINGS = {
     'rate_limit_burst': ('MEMORY_RATE_LIMIT_BURST', 60, 0, 1_000_000),  # size of that bucket
     'rate_limit_identity_per_minute': ('MEMORY_RATE_LIMIT_AUTH_ME_PER_MINUTE', 12, 0, 1_000_000),  # the bucket of `GET /v1/auth/me` (DC-3)
     'rate_limit_identity_burst': ('MEMORY_RATE_LIMIT_AUTH_ME_BURST', 12, 0, 1_000_000),
+    'write_quota_per_day': ('MEMORY_WRITE_QUOTA_PER_DAY', 9000, 0, 2_147_483_647),  # writes a key may make in a UTC day (`api_keys.write_quota_used` is an integer)
+    'write_quota_batch': ('MEMORY_WRITE_QUOTA_BATCH', 32, 1, 10_000),  # writes counted in memory before they are saved: the most a crash loses per key, minus one
 }
 
 
@@ -674,6 +676,8 @@ class Settings:
     rate_limit_burst: int = 0  # MEMORY_RATE_LIMIT_BURST
     rate_limit_identity_per_minute: int = 0  # MEMORY_RATE_LIMIT_AUTH_ME_PER_MINUTE
     rate_limit_identity_burst: int = 0  # MEMORY_RATE_LIMIT_AUTH_ME_BURST
+    write_quota_per_day: int = 0  # MEMORY_WRITE_QUOTA_PER_DAY
+    write_quota_batch: int = LIMIT_SETTINGS['write_quota_batch'][1]  # MEMORY_WRITE_QUOTA_BATCH (not a limit: how often the count is saved)
 
     def __post_init__(self):
         if self.metrics_mode not in METRICS_MODES:

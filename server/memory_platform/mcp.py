@@ -234,7 +234,7 @@ class AuthenticatedMCP:
                         message = json.loads(body) if body else None
                     except ValueError:
                         message = None  # the MCP answers a body that is not JSON itself; the request is charged as the protocol
-                self.limits.admit(value, limits.mcp_class(message))
+                await asyncio.to_thread(self.limits.admit, value, limits.mcp_class(message))  # a write may save the count of the quota: off the event loop
             if request.method not in ('GET', 'HEAD', 'OPTIONS'):
                 await asyncio.to_thread(self.auth.require_csrf, value, request.headers.get('x-csrf-token'), request.headers.get('origin'))
         except MemoryError as exc:

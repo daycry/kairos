@@ -1797,26 +1797,28 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Contador en memoria que parte de `write_quota_day` y `write_quota_used` y se guarda en transacción corta propia, con `lock_timeout` corto, en los cuatro casos del diseño (lote lleno, de tamaño fijado en T-35; cuota alcanzada; un minuto; apagado). `MEMORY_WRITE_QUOTA_PER_DAY`; día UTC; 429 `quota_exceeded` con `Retry-After` hasta las 00:00 UTC. Las escrituras del MCP interno cobran en `stored()`. Integra el `last_used_at` de T-19. Fuente: CA-18; D-03; design.md §«Cuota en O1 y O2».
 - **Changelog**: Cuota diaria de escrituras por clave: al agotarla, las escrituras reciben 429 `quota_exceeded` y las lecturas siguen.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 6.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.67h · real —
+- **Tiempo IA (ejec.)**: est. 0.67h · real 0.37h
 - **Supervisión**: est. 0.17h · real —
 - **Previsión IA**: 184 k in / 16 k out tok · ⚠️ verificar €
 - **Dependencias**: T-55
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/auth.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/config.py`, `server/memory_platform/tests/test_limits_quota.py`, `docker-compose.yml`
-- **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_limits_quota|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/auth.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/config.py`, `server/memory_platform/tests/test_limits_quota.py`, `docker-compose.yml`, `docs/configuration.md`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_auth_cache.py` (nota)
+- **Cubre (tests)**: `test_limits_quota`
+- **Verificación**: RED: 15 errores (sin `QuotaCounter` ni ajustes). Verde: 19 OK con PostgreSQL efímero en WSL (117 con los módulos vecinos). Mutantes: 17 en el anfitrión y 5 de SQL en WSL (2026-12-11).
 
 **Criterios de aceptación**
-- [ ] Cuota agotada: 429 `quota_exceeded` en escrituras y 200 en lecturas; se restablece al cambiar el día UTC (reloj inyectado)
-- [ ] Tras reiniciar el proceso sobre el PostgreSQL aislado, la clave agotada sigue en 429 y las demás pierden como mucho un lote, de tamaño declarado
-- [ ] Un `FOR SHARE` sobre la fila de la clave no hace fallar la petición: la escritura de uso se aplaza
+- [x] Cuota agotada: 429 `quota_exceeded` en escrituras y 200 en lecturas; se restablece al cambiar el día UTC (reloj inyectado)
+- [x] Tras reiniciar el proceso sobre el PostgreSQL aislado, la clave agotada sigue en 429 y las demás pierden como mucho un lote, de tamaño declarado
+- [x] Un `FOR SHARE` sobre la fila de la clave no hace fallar la petición: la escritura de uso se aplaza
 
 **Subtareas**
-- [ ] Pruebas en rojo, con reinicio del proceso
-- [ ] Contador y escritura agrupada
-- [ ] Cobro en `/v1` y en `stored()`
+- [x] Pruebas en rojo, con reinicio del proceso
+- [x] Contador y escritura agrupada
+- [x] Cobro en `/v1` y en `stored()`
+
+**Notas**: Lote 32: una caída pierde como mucho 31 escrituras por clave. Se cobra al admitir. El MCP interno cobra en `AuthenticatedMCP` (fuera del bucle de eventos), no en `stored()`. El guardado también escribe `last_used_at`. `test_auth_cache` lista `save_write_quota` como transacción revisada.
 
 ### T-57 — `admin set-key-limits` y forma de `api_keys.limits` (CA-18)
 

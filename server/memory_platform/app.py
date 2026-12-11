@@ -14,7 +14,7 @@ from psycopg import errors as pg_errors
 from . import models as m
 from . import observability
 from . import schemas
-from .auth import Auth, login_name_digest
+from .auth import Auth, login_name_digest, save_write_quota
 from . import limits, passwords
 from .config import Settings, trusted_proxies
 from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure
@@ -198,6 +198,17 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         from .retrieval import Retrieval
         retrieval = Retrieval(store, settings)
     app = FastAPI(title='Kairos', docs_url=None, redoc_url=None)
+    counted_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def save_counts(application):
+        # The shutdown saves the counts of the daily quota not saved yet (CA-18), before the pool of an owned store is closed (that wrapper goes around this one).
+        try:
+            async with counted_lifespan(application):
+                yield
+        finally:
+            await asyncio.to_thread(application.state.limits.close)
+    app.router.lifespan_context = save_counts
     if owned_pool:
         previous_lifespan = app.router.lifespan_context
 
@@ -212,7 +223,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     app.state.store, app.state.auth, app.state.retrieval = store, auth, retrieval
     app.state.settings = settings
     # The limits of this process (DC-2, DC-3; CA-17): `identity()` below and the internal MCP charge the same object, one bucket per credential for both doors.
-    app.state.limits = limits.Limits(settings)
+    app.state.limits = limits.Limits(settings, save=lambda key_id, day, used: save_write_quota(store, key_id, day, used))
     proxies = trusted_proxies(getattr(settings, 'trusted_proxies', ()) or ())
 
     def client_ip(request):

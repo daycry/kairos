@@ -1,0 +1,376 @@
+"""The daily quota of writes per key (CA-18, D-03; T-56): a counter in memory of the process that starts from `api_keys.write_quota_day` and `write_quota_used`, saved in a short
+transaction of its own with a short `lock_timeout` in the four cases of the design (a full batch, the quota reached, a minute since the last save, the shutdown). The day is UTC;
+an exhausted key gets 429 `quota_exceeded` with `Retry-After` until 00:00 UTC on its writes, and its reads go on. A failed save never fails the request: it is tried again later.
+Unit tests with injected clocks; the persistence across a restart and a `FOR SHARE` on the row of the key, on the isolated PostgreSQL."""
+import json
+import logging
+import sys
+import threading
+import time
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from unittest.mock import AsyncMock, Mock
+
+from fastapi.testclient import TestClient
+
+from memory_platform import limits, observability
+from memory_platform.app import create_app
+from memory_platform.config import LIMIT_SETTINGS, Settings
+from memory_platform.errors import MemoryError, Unauthorized
+from memory_platform.tests.test_limits import BASE, EVENT, REMEMBER, CALL, Clock
+
+DAY = date(2026, 12, 11)
+
+
+class Wall:
+    """The UTC wall clock of the quota, moved by hand."""
+
+    def __init__(self, value=datetime(2026, 12, 11, 12, 0, 0, tzinfo=timezone.utc)):
+        self.value = value
+
+    def __call__(self):
+        return self.value
+
+
+class Saves:
+    """The writer of the counter: records each save, or fails while `failing`."""
+
+    def __init__(self):
+        self.calls, self.failing = [], None
+
+    def __call__(self, key_id, day, used):
+        if self.failing is not None:
+            raise self.failing
+        self.calls.append((key_id, day, used))
+
+
+class OwnedLock:
+    """A lock that knows which thread holds it."""
+
+    def __init__(self):
+        self.lock, self.owner = threading.Lock(), None
+
+    def __enter__(self):
+        self.lock.acquire()
+        self.owner = threading.get_ident()
+
+    def __exit__(self, *exc):
+        self.owner = None
+        self.lock.release()
+
+    def owned(self):
+        return self.owner == threading.get_ident()
+
+
+def rejected(test, call):
+    with test.assertRaises(MemoryError) as raised:
+        call()
+    return raised.exception
+
+
+class QuotaCounterTests(unittest.TestCase):
+    def counter(self, per_day=5, batch=2, **options):
+        self.wall, self.clock, self.saves = Wall(), Clock(), Saves()
+        return limits.QuotaCounter(per_day, batch, save=self.saves, wall=self.wall, clock=self.clock, **options)
+
+    def test_an_exhausted_key_gets_429_until_midnight_utc_and_another_key_goes_on(self):
+        quota = self.counter(per_day=5, batch=100)
+        self.wall.value = datetime(2026, 12, 11, 23, 59, 29, 500000, tzinfo=timezone.utc)
+        for _ in range(5):
+            quota.charge('k1')
+        error = rejected(self, lambda: quota.charge('k1'))
+        self.assertEqual((error.status_code, error.code, error.retry_after), (429, 'quota_exceeded', 31))  # 30.5 s to 00:00 UTC, rounded up
+        self.assertEqual(error.message, 'Daily write quota exceeded [code=quota_exceeded retry_after=31]')
+        quota.charge('k2')
+
+    def test_the_quota_comes_back_when_the_utc_day_changes(self):
+        quota = self.counter(per_day=2, batch=100)
+        quota.charge('k1'), quota.charge('k1')
+        rejected(self, lambda: quota.charge('k1'))
+        self.wall.value = datetime(2026, 12, 12, 0, 0, 1, tzinfo=timezone.utc)
+        quota.charge('k1'), quota.charge('k1')
+        rejected(self, lambda: quota.charge('k1'))
+        # the day is the one of UTC, not of the local time of the host: 23:30 at UTC-2 is already the next day in UTC
+        self.assertEqual(limits.utc_day(datetime(2026, 12, 12, 23, 30, tzinfo=timezone(timedelta(hours=-2)))), date(2026, 12, 13))
+
+    def test_it_saves_a_full_batch_the_quota_reached_and_after_a_minute(self):
+        quota = self.counter(per_day=10, batch=3)
+        quota.charge('k1'), quota.charge('k1')
+        self.assertEqual(self.saves.calls, [])
+        quota.charge('k1')
+        self.assertEqual(self.saves.calls, [('k1', DAY, 3)])  # a full batch
+        quota.charge('k1')
+        self.clock.now += limits.QUOTA_SAVE_EVERY
+        quota.charge('k1')
+        self.assertEqual(self.saves.calls[-1], ('k1', DAY, 5))  # a minute since the last save
+        for _ in range(5):
+            quota.charge('k1')
+        self.assertEqual(self.saves.calls[-1], ('k1', DAY, 10))  # the quota reached: saved at once, so a restart keeps the key exhausted
+        rejected(self, lambda: quota.charge('k1'))
+        self.assertEqual(self.saves.calls[-1], ('k1', DAY, 10))
+
+    def test_at_most_one_batch_is_unsaved(self):
+        quota = self.counter(per_day=1000, batch=32)
+        for count in range(1, 500):
+            quota.charge('k1')
+            saved = self.saves.calls[-1][2] if self.saves.calls else 0
+            self.assertLess(count - saved, 32)
+
+    def test_the_count_starts_from_the_row_of_the_key_of_today(self):
+        quota = self.counter(per_day=5, batch=100)
+        quota.charge('k1', stored=(DAY, 4))
+        rejected(self, lambda: quota.charge('k1', stored=(DAY, 4)))
+        quota.charge('k2', stored=(DAY - timedelta(days=1), 5))  # yesterday's count does not count
+        quota.charge('k3', stored=(None, 0))
+        rejected(self, lambda: quota.charge('k4', stored=(DAY, 5)))
+        # once the process counts a key, its count rules: the row read at each authentication is not taken again
+        quota.charge('k5', stored=(DAY, 0)), quota.charge('k5', stored=(DAY, 0))
+        quota.charge('k5', stored=(DAY, 0)), quota.charge('k5', stored=(DAY, 0)), quota.charge('k5', stored=(DAY, 0))
+        rejected(self, lambda: quota.charge('k5', stored=(DAY, 0)))
+
+    def test_a_failed_save_does_not_fail_the_request_is_logged_without_secrets_and_is_tried_again(self):
+        quota = self.counter(per_day=100, batch=2)
+        lines, handler = [], logging.Handler(logging.WARNING)
+        handler.emit = lambda record: lines.append(observability.JsonFormatter().format(record))
+        observability.LOGGER.addHandler(handler)
+        self.addCleanup(observability.LOGGER.removeHandler, handler)
+        self.saves.failing = TimeoutError('lock timeout at mp_' + 'x' * 43)
+        quota.charge('k1'), quota.charge('k1')  # the batch is full: the save fails, the request does not
+        quota.charge('k1')  # within the retry: no new attempt
+        self.assertEqual(len(lines), 1)
+        entry = json.loads(lines[0])
+        self.assertEqual((entry['event'], entry['level'], entry['exc_type'], entry['key_id']), ('quota_save_deferred', 'warning', 'TimeoutError', 'k1'))
+        self.assertNotIn('mp_', lines[0])
+        self.saves.failing = None
+        self.clock.now += limits.QUOTA_SAVE_RETRY
+        quota.charge('k1')
+        self.assertEqual(self.saves.calls, [('k1', DAY, 4)])
+
+    def test_close_saves_every_pending_count(self):
+        quota = self.counter(per_day=100, batch=50)
+        quota.charge('k1'), quota.charge('k2'), quota.charge('k2')
+        quota.close()
+        self.assertEqual(sorted(self.saves.calls), [('k1', DAY, 1), ('k2', DAY, 2)])
+        quota.close()
+        self.assertEqual(len(self.saves.calls), 2, 'nothing pending: nothing written again')
+
+    def test_a_per_key_override_wins_and_zero_switches_the_quota_off(self):
+        quota = self.counter(per_day=5, batch=100)
+        quota.charge('probe', overrides={'write_quota_per_day': 2}), quota.charge('probe', overrides={'write_quota_per_day': 2})
+        rejected(self, lambda: quota.charge('probe', overrides={'write_quota_per_day': 2}))
+        for _ in range(50):
+            quota.charge('free', overrides={'write_quota_per_day': 0})
+        off = self.counter(per_day=0, batch=2)
+        for _ in range(50):
+            off.charge('k1')
+        self.assertEqual((off.size(), self.saves.calls), (0, []))
+
+    def test_the_counters_are_bounded_and_a_saved_one_goes_first(self):
+        quota = self.counter(per_day=100, batch=1, max_entries=20)
+        for index in range(200):
+            quota.charge('k%d' % index)
+            self.assertLessEqual(quota.size(), 20)
+        quota = self.counter(per_day=100, batch=50, max_entries=20)
+        for index in range(200):
+            quota.charge('k%d' % index)  # nothing saved yet: the oldest is saved before it goes
+            self.assertLessEqual(quota.size(), 20)
+        self.assertEqual(len(self.saves.calls), 180)
+
+    def test_threads_at_once_never_write_more_than_the_quota(self):
+        quota = self.counter(per_day=100, batch=7)
+        quota._lock, outside = OwnedLock(), []
+
+        def clock():  # read at the start of the critical section: by the thread that holds the lock, and a thread switch right there
+            if not quota._lock.owned():
+                outside.append(1)
+            time.sleep(0.0002)
+            return 1000.0
+        quota.clock = clock
+        interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        self.addCleanup(sys.setswitchinterval, interval)
+        admitted, refused, start = [], [], threading.Barrier(12)
+
+        def worker():
+            start.wait()
+            for _ in range(20):
+                try:
+                    quota.charge('k1')
+                    admitted.append(1)
+                except MemoryError:
+                    refused.append(1)
+        threads = [threading.Thread(target=worker) for _ in range(12)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual((len(admitted), len(refused)), (100, 140))
+        self.assertEqual(max(used for _, _, used in self.saves.calls), 100)
+        self.assertEqual(outside, [], 'the count is read and changed only under the lock')
+
+
+TOKENS = {'k1': 'quota-one', 'k2': 'quota-two'}
+
+
+def quota_app(**settings):
+    def bearer(token):
+        for key_id, value in TOKENS.items():
+            if token == value:
+                return {'id': 'actor-' + key_id, 'credential_type': 'bearer', 'key_id': key_id, 'scopes': ['read', 'write'], 'project_ids': ['a'],
+                        'key_quota': {'day': None, 'used': 0}, 'key_limits': None}
+        raise Unauthorized()
+    auth = Mock()
+    auth.authenticate_bearer.side_effect = bearer
+    auth.authenticate_session.side_effect = Unauthorized()
+    store = Mock()
+    store.list_projects.return_value = []
+    store.ingest_event.return_value = {'status': 'accepted'}
+    app = create_app(Settings('unused', **settings), store=store, auth=auth, retrieval=Mock(search=AsyncMock(return_value={'items': [], 'backends': {}, 'partial': False})))
+    saves = Saves()
+    app.state.limits.quota.save = saves
+    return app, saves
+
+
+def headers(key_id):
+    return {'Authorization': 'Bearer ' + TOKENS[key_id], 'Accept': 'application/json, text/event-stream'}
+
+
+class QuotaRouteTests(unittest.TestCase):
+    def test_an_exhausted_key_gets_429_on_writes_and_200_on_reads_and_another_key_writes(self):
+        app, _ = quota_app(write_quota_per_day=3)
+        with TestClient(app, base_url=BASE) as client:
+            for _ in range(3):
+                self.assertEqual(client.post('/v1/events', headers=headers('k1'), json=EVENT).status_code, 202)
+            refused = client.post('/v1/events', headers=headers('k1'), json=EVENT)
+            self.assertEqual(refused.status_code, 429, refused.text)
+            self.assertEqual(refused.json()['error']['code'], 'quota_exceeded')
+            self.assertEqual(refused.headers['Retry-After'], str(refused.json()['error']['retry_after']))
+            self.assertTrue(1 <= int(refused.headers['Retry-After']) <= 86400)
+            self.assertEqual(client.post('/mcp/', headers=headers('k1'), json=REMEMBER).status_code, 429)  # the same quota through the internal MCP
+            self.assertEqual(client.get('/v1/projects', headers=headers('k1')).status_code, 200)
+            self.assertEqual(client.post('/v1/search', headers=headers('k1'), json={'project_ids': ['a'], 'q': 'x'}).status_code, 200)  # a POST that reads
+            self.assertEqual(client.post('/mcp/', headers=headers('k1'), json=CALL).status_code, 200)  # a tool that reads
+            self.assertEqual(client.post('/v1/events', headers=headers('k2'), json=EVENT).status_code, 202)
+
+    def test_an_mcp_write_is_charged_once_to_the_quota(self):
+        app, _ = quota_app(write_quota_per_day=3)
+        with TestClient(app, base_url=BASE) as client:
+            self.assertEqual(client.post('/mcp/', headers=headers('k1'), json=REMEMBER).status_code, 200)
+            self.assertEqual(app.state.limits.quota.used('k1'), 1)
+            self.assertEqual(client.post('/v1/events', headers=headers('k1'), json=EVENT).status_code, 202)
+            self.assertEqual(app.state.limits.quota.used('k1'), 2)
+            self.assertEqual(client.post('/mcp/', headers=headers('k1'), json=CALL).status_code, 200)
+            self.assertEqual(app.state.limits.quota.used('k1'), 2, 'a read is not a write')
+
+    def test_a_web_session_has_no_quota(self):
+        app, saves = quota_app(write_quota_per_day=1)
+        limit = app.state.limits
+        for _ in range(5):
+            limit.admit({'id': 'u', 'credential_type': 'session', 'session_id': 's1'}, 'write')
+        self.assertEqual((limit.quota.size(), saves.calls), (0, []))
+
+    def test_the_shutdown_of_the_application_saves_what_is_pending(self):
+        app, saves = quota_app(write_quota_per_day=100)
+        with TestClient(app, base_url=BASE) as client:
+            for _ in range(5):
+                self.assertEqual(client.post('/v1/events', headers=headers('k1'), json=EVENT).status_code, 202)
+            self.assertEqual(saves.calls, [])
+        self.assertEqual([(key, used) for key, _, used in saves.calls], [('k1', 5)])
+
+    def test_the_settings_are_the_measured_ones(self):
+        self.assertEqual((LIMIT_SETTINGS['write_quota_per_day'][1], LIMIT_SETTINGS['write_quota_batch'][1]), (9000, 32))  # improvement-plan.md, «Valores medidos» (T-35)
+
+
+class QuotaPersistenceTests(unittest.TestCase):
+    """On the isolated PostgreSQL: the count survives a restart (losing at most one batch per key), an exhausted key stays exhausted, and a `FOR SHARE` held on the row of the
+    key defers the save without failing the request."""
+
+    def setUp(self):
+        from memory_platform.tests.test_store import create_core
+        from memory_platform.auth import Auth
+        self.store, self.admin, self.pid = create_core()
+        self.auth = Auth(self.store, record_use=False)
+        import psycopg
+        self.psycopg = psycopg
+
+    def key(self, name):
+        created = self.store.create_key(self.admin, {'name': name, 'project_ids': [self.pid], 'scopes': ['read', 'write']})
+        return created['token'], created['id']
+
+    def process(self, per_day=50, batch=32):
+        """One `memory-api` process: its own limits, over the same database (a restart is a new one)."""
+        settings = Settings(self.store.dsn, write_quota_per_day=per_day, write_quota_batch=batch)
+        return limits.Limits(settings, save=lambda key_id, day, used: limits_save(self.store, key_id, day, used))
+
+    def write(self, process, token, times):
+        done = 0
+        for _ in range(times):
+            try:
+                process.admit(self.auth.authenticate_bearer(token), 'write')
+                done += 1
+            except MemoryError as exc:
+                self.assertEqual(exc.code, 'quota_exceeded')
+                break
+        return done
+
+    def stored(self, key_id):
+        with self.psycopg.connect(self.store.dsn) as c:
+            return c.execute('SELECT write_quota_day, write_quota_used FROM memory.api_keys WHERE id=%s', (key_id,)).fetchone()
+
+    def test_after_a_crash_the_exhausted_key_stays_exhausted_and_the_others_lose_at_most_one_batch(self):
+        spent, spent_id = self.key('spent')
+        busy, busy_id = self.key('busy')
+        first = self.process(per_day=50, batch=32)
+        self.assertEqual(self.write(first, spent, 60), 50)
+        self.assertEqual(self.write(first, busy, 40), 40)
+        today = limits.utc_day(datetime.now(timezone.utc))
+        self.assertEqual(self.stored(spent_id), (today, 50))  # saved when the quota was reached
+        self.assertEqual(self.stored(busy_id), (today, 32))  # one batch saved, 8 pending
+        # the process dies without its shutdown: a new one over the same database
+        second = self.process(per_day=50, batch=32)
+        self.assertEqual(self.write(second, spent, 5), 0, 'the exhausted key is still 429 after the restart')
+        self.assertEqual(self.write(second, busy, 100), 18, 'the busy key lost its 8 unsaved writes: less than one batch of 32')
+        self.assertEqual(self.stored(busy_id), (today, 50))
+
+    def test_after_an_orderly_shutdown_nothing_is_lost(self):
+        token, key_id = self.key('orderly')
+        first = self.process(per_day=50, batch=32)
+        self.assertEqual(self.write(first, token, 40), 40)
+        first.close()
+        self.assertEqual(self.stored(key_id)[1], 40)
+        self.assertEqual(self.write(self.process(per_day=50, batch=32), token, 100), 10)
+
+    def test_a_share_lock_on_the_row_of_the_key_does_not_fail_the_request_and_the_save_is_deferred(self):
+        token, key_id = self.key('locked')
+        process = self.process(per_day=50, batch=2)
+        holder = self.psycopg.connect(self.store.dsn)
+        self.addCleanup(holder.close)
+        holder.execute('SELECT 1 FROM memory.api_keys WHERE id=%s FOR SHARE', (key_id,))  # as `extended_store.py` and `corpus_answers.py` take
+        started = time.monotonic()
+        self.assertEqual(self.write(process, token, 2), 2, 'the batch is full and the save cannot take the row: the request still goes on')
+        self.assertLess(time.monotonic() - started, 5, 'the save gave up at its short lock_timeout')
+        self.assertEqual(self.stored(key_id)[1], 0)
+        holder.rollback()
+        process.quota.clock = lambda: time.monotonic() + limits.QUOTA_SAVE_RETRY + 1
+        self.assertEqual(self.write(process, token, 1), 1)
+        self.assertEqual(self.stored(key_id)[1], 3, 'the next write after the retry saves the count')
+
+    def test_the_save_never_lowers_a_count_nor_goes_back_a_day(self):
+        token, key_id = self.key('monotonic')
+        today = limits.utc_day(datetime.now(timezone.utc))
+        limits_save(self.store, key_id, today, 7)
+        limits_save(self.store, key_id, today, 3)  # an older count that arrives late
+        self.assertEqual(self.stored(key_id), (today, 7))
+        limits_save(self.store, key_id, today - timedelta(days=1), 20)  # yesterday's count, late
+        self.assertEqual(self.stored(key_id), (today, 7))
+        limits_save(self.store, key_id, today + timedelta(days=1), 2)  # a new day starts again from its own count
+        self.assertEqual(self.stored(key_id), (today + timedelta(days=1), 2))
+
+
+def limits_save(store, key_id, day, used):
+    from memory_platform.auth import save_write_quota
+    return save_write_quota(store, key_id, day, used)
+
+
+if __name__ == '__main__':
+    unittest.main()
