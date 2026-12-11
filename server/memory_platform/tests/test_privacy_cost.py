@@ -16,6 +16,22 @@ from memory_platform.tests.measure_redaction import (
 )
 
 
+def quoted_field_names(quote, names):
+    """Names that open quoted fields with distinct escaping (1, 2, ...), each with a short
+    block, and then quotes of the field character up to the size (half the size of names
+    if names is 0, with escaped quotes after them)."""
+    def make(size):
+        parts, total, count = ['x\n'], 2, 1
+        while (count <= names) if names else total < size // 2:
+            unit = '\\' * count + quote + 'token:\n- a\nx\n'
+            parts.append(unit)
+            total += len(unit)
+            count += 1
+        filler = quote if names else '\\' + quote
+        return ''.join(parts) + filler * ((size - total) // len(filler))
+    return make
+
+
 class PrivacyCostTests(unittest.TestCase):
     def test_assignment_scanner_does_not_copy_the_unread_suffix(self):
         class TrackedText(str):
@@ -189,6 +205,24 @@ class PrivacyCostTests(unittest.TestCase):
             if elapsed <= 10:
                 break
         self.assertLessEqual(elapsed, 10)
+
+    def test_quoted_field_names_stay_within_the_request_cpu_budget(self):
+        # Each name opens a field with its own escaping; the search for the
+        # field's closer must not walk the quotes that follow every name.
+        for quote in ('"', "'"):
+            with self.subTest(quote=quote):
+                content = quoted_field_names(quote, 258)(100000)
+                self.assertEqual(len(content), 100000)
+                payload = {'title': 'Fixture', 'content': content}
+                for _ in range(3):
+                    start = time.process_time()
+                    clean, changed = sanitize_payload(payload)
+                    has_sensitive(clean)
+                    elapsed = time.process_time() - start
+                    if elapsed <= 10:
+                        break
+                self.assertTrue(changed)
+                self.assertLessEqual(elapsed, 10)
 
     @staticmethod
     def _request_payload(sample, level, depth=4):
@@ -462,6 +496,17 @@ class PrivacyCostTests(unittest.TestCase):
             return lambda size: head + unit * ((size - len(head) - len(tail)) // len(unit)) + tail
 
         shapes = {
+            # Names that open quoted fields with distinct escaping, then escaped quotes.
+            'field_counts': (quoted_field_names('"', 0), 16384),
+            'field_quoted_items': (shape('  - "a" b\n', 'msg="token:\n', '" next=x'), 16384),
+            'comment_names_one_line': (shape('# token: ', 'token: ', '\n- a\n'), 16384),
+            # Many names on one deeply indented line ask for the column of that line.
+            'indented_comment_names': (lambda size: ' ' * (size // 2) + 'token: '
+                                       + '# token: ' * ((size // 2 - 12) // 9) + '\n- a\n', 16384),
+            # Backward searches and slices run at C speed: longer texts let them stand out.
+            'long_yaml_sequences': (shape('token:\n  - a\n'), 65536),
+            'long_yaml_items': (shape('  - a\n', 'token:\n'), 65536),
+            'long_quoted_elements': (shape("'a',", 'token:[', ']'), 65536),
             'quoted_elements': (shape("'a',", 'token:[', ']'), 16384),
             'double_quoted_elements': (shape('"a",', 'token:[', ']'), 16384),
             'quoted_containers': (shape("token:['a','b'] "), 16384),
