@@ -12,7 +12,7 @@ from memory_platform.privacy import (
 )
 from memory_platform.tests.measure_redaction import (
     CURRENT_COST_SAMPLES, ESCAPED_NAME_STRESS, PHASE_8_PATTERN_STRESS, TEXT_ERRORS, TEXT_STRESS,
-    cost_input, distinct_names,
+    cost_input, distinct_names, filled,
 )
 
 
@@ -574,4 +574,23 @@ class PrivacyCostTests(unittest.TestCase):
                    **{name: TEXT_STRESS[name] for name in stress_families}}
         for name, sample in samples.items():
             with self.subTest(family=name):
+                self._assert_scaling(name, sample)
+
+    def test_wrapped_curl_argv_and_java_properties_scale_with_document_size(self):
+        # One long wrapper list, with and without curl, raw and decoded; items whose
+        # brackets could start other lists; and many Java properties.
+        samples = {
+            'argv_wrapper_chain': (filled("['sudo',", "'-E',", "'curl','-u','fixture:example-value']"), True),
+            'argv_wrapper_chain_without_curl': (filled("['sudo',", "'-E',", "'x']"), False),
+            'argv_wrapper_bracket_items': (filled("['sudo',", "'[ [ [',", "'x']"), False),
+            'argv_wrapper_starts': (filled('', "['sudo','-E',"), False),
+            'argv_wrapper_paths': (filled("['", '/', "sudo','curl','-u','fixture:example-value']"), True),
+            'argv_json_wrapper_chain': (
+                filled('["sudo",', '"-E",', '"curl","-u","fixture:example-value"]'), True),
+            'java_properties': (filled('java ', '-Dpassword=fixture '), True),
+            'java_property_near_misses': (filled('java ', '-Dfixture=x '), False),
+        }
+        for name, (sample, redacted) in samples.items():
+            with self.subTest(family=name):
+                self.assertEqual(_sanitize_text(sample(16384))[1], redacted)
                 self._assert_scaling(name, sample)

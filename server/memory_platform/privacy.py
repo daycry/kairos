@@ -43,8 +43,11 @@ _CURL_MARKER = re.compile(
     r'''|(?P<continued>[\\\x60^]\r?\n)|[\r\n;&|]''', re.ASCII,
 )
 _CURL_USER = re.compile(r'''(?P<quote>["']?)[^ \t\r\n\f\v:'";&|<>]*:''')
+# After sudo or env, wrapper options, assignments and values can precede curl.
+# A list that starts inside a quoted item fails at its first item, so scans do not overlap.
 _CURL_ARGV = re.compile(
-    r"""\[[ \t\r\n]*(?:(?P<wrapper>["'])(?i:sudo|env)(?P=wrapper)[ \t\r\n]*,[ \t\r\n]*)*"""
+    r"""\[[ \t\r\n]*(?:(?P<wrapper>["'])(?i:(?:[^"'\r\n]*[/\\])?(?:sudo|env))(?P=wrapper)[ \t\r\n]*,[ \t\r\n]*"""
+    r"""(?:(?P<item>["'])[^"'\r\n]*(?P=item)[ \t\r\n]*,[ \t\r\n]*)*?)?"""
     r"""(?P<quote>["'])(?i:(?:[^"'\r\n]*[/\\])?curl(?:\.exe)?)(?P=quote)(?=[ \t\r\n]*,)""",
     re.ASCII,
 )
@@ -220,7 +223,9 @@ def _flag_names(text, pattern):
             continue
         name_start, end = match.span('name')
         name = text[name_start:end]
-        if pattern is _FLAG_ASSIGNMENT and match['dash'] == '-' and name.startswith('D') and '.' in name:
+        if pattern is _FLAG_ASSIGNMENT and match['dash'] == '-' and name.startswith('D') and (
+                '.' in name or secret_name(name[1:])):
+            # A Java property name can be a secret name with or without dotted segments.
             name_start += 1
         yield match.start(), name_start, end, match.end(), '=', None
 
@@ -910,13 +915,17 @@ def _yaml_plain_continuation(text, name, end):
 
 
 def _curl_argument_start(arguments):
+    wrapped = False
     for index, value in enumerate(arguments):
         if not isinstance(value, str):
             break
         basename = re.split(r'[/\\]', value)[-1]
         if _CURL_COMMAND.fullmatch(basename):
             return index + 1
-        if basename.lower() not in _CURL_WRAPPERS:
+        if basename.lower() in _CURL_WRAPPERS:
+            wrapped = True
+        elif not wrapped:
+            # Wrapper options, assignments and values can follow sudo or env.
             break
     return None
 
