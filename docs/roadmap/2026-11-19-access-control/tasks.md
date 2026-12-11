@@ -1877,25 +1877,27 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Protocolo de cierre de fase (cabecera) con las suites: servidor, contratos.
 - **Changelog**: Interno: cierre de fase.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 0.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.05h · real —
+- **Tiempo IA (ejec.)**: est. 0.05h · real 0.08h
 - **Supervisión**: est. 0.01h · real —
 - **Previsión IA**: 14 k in / 1 k out tok · ⚠️ verificar €
 - **Dependencias**: T-58
 - **Tipo**: test
 - **Archivos**: `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
 - **Cubre (tests)**: —
-- **Verificación**:
+- **Verificación**: TDD n/a: cierre. `MEMORY_TEST_RESULT` 2108, 0 fallos, errores y omitidos (`kairos-test:i4p10`, PostgreSQL 17.12, 1.618 s). `test_ci_workflow` 48 OK; `test_contract_additive` 21 OK; `scripts/tests` 252 OK (1 omitida). Mínimo 2108 en los cuatro sitios.
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep MEMORY_TEST_RESULT` → 0 fallos, errores y omitidos; `tests` ≥ mínimo vigente
   - `python -m unittest discover -s scripts/tests -p test_ci_workflow.py` → `OK`
   - `PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive` → `OK`
 
 **Criterios de aceptación**
-- [ ] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
+- [x] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
 
 **Subtareas**
-- [ ] Suites, mínimo y archivo de las notas de la fase
+- [x] Suites, mínimo y archivo de las notas de la fase
+
+**Notas**: Sin archivar: el ledger queda por debajo del tope de lectura. El detalle de la fase, para `execution-history.md`, está en `scratchpad/p10/history_p10.md`.
 
 ### T-60 — Revisión adversarial de la fase (dos lentes)
 
