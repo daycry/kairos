@@ -3169,6 +3169,20 @@ Lentes A, B y C sobre `619aa09..4e9c635`. Resúmenes en `scratchpad\t66a1_lensA.
 
 T-66 sigue pendiente de cierre por el orquestador.
 
+## Revisión corta — intento 2: fase 11 (T-66) — 2026-12-12
+
+Lentes B y C sobre `4e9c635..af559ef`. Resúmenes `scratchpad/t66s2_lensB.md` y `t66s2_lensC.md`. Sondas y mutantes en `t66s2_B/` y `t66s2_C/`.
+
+| # | Grado | Gap | Evidencia | Corrección |
+|---|---|---|---|---|
+| 1 | Important | Sin prueba de la recarga local y del modo autorizado al cerrar. Un aparcado `full` podía llegar a `sources/` tras bajar a `summary` con B29/M1 o B30/M2 | `dispatcher.mjs:158-160`, P3 y PC2 | `74780ef` comprueba que no quedan fuentes ni filas tras el cambio local. B29 y B30 en rojo |
+| 2 | Important | Sin prueba del borrado del aparcado obsoleto al reanudar con autorización nueva. B37 conserva el `full` anterior como `admission_pending` | `dispatcher.mjs:205`, P5 | `74780ef` cierra tras reautorizar en `summary` con `event_status` en vuelo y reabre sin filas ni fuentes. B37 en rojo |
+| 3 | Minor | Sin prueba de `capture_legacy_receipt_unverifiable` como descarte permanente. B17 repite `event_status` | `dispatcher.mjs:20`, P4 | `74780ef` comprueba retiro, limpieza y un único sondeo. B17 en rojo |
+| 4 | Minor | Sin prueba de las ramas del recuento e informe `limit_shutdown` | `dispatcher.mjs:151,166-167`, `lifecycle.mjs:111,114` | `74780ef` y `675ec4d` verifican recuento con aparcado y pausa vencida, y el informe con tasa activa frente al cierre sin límite. B31–B34, B44 y B46 en rojo |
+| 5 | Minor (hipótesis confirmada) | El import JSON con atributos puede emitir un aviso en hooks desde el mínimo de Node | `dispatcher.mjs:8`, Node 20.12.0 emitió `ExperimentalWarning` en el hook | `441574e` carga el mismo JSON con `createRequire`. En Node 20.12.0 desaparece el aviso y se conserva la salida del hook |
+
+T-66 sigue pendiente de cierre por el orquestador.
+
 ## Historial archivado
 
 - 2026-12-11 · «Índice del historial archivado de las fases 1 a 8 (31 entradas)» → [execution-history.md](execution-history.md) · SHA-256 `8493ddd31434d8332f2a802f15e2c6b26d09d78fe31a92afa770c8a690d216da`

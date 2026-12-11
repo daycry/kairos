@@ -5505,6 +5505,20 @@ MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (Pos
 
 El mínimo de 2 159 coincide en los cuatro sitios. `ledger-lint` dio 0 incoherencias y el aviso habitual de tamaño. El ledger ocupa 254 621 B, dentro de 262 144 B. `scope-check --base main` salió 0. La exportación del contrato MCP no produjo diferencias. `schema.sql` y los bloques de historial archivados coinciden byte a byte. Los cambios conservan los fines de línea de cada fichero.
 
+## Fix2 de la revisión de la fase 11
+
+Trabajo sobre `af559ef` en `feat/access-control-p11`. T-66 sigue pendiente. La tabla de la revisión corta está en `tasks.md`.
+
+- `74780ef` cubre la recarga local al cerrar, la reanudación con una política más restrictiva, el descarte de recibos antiguos sin huella y el recuento al vencer el plazo de tasa. B29 y B30 escribieron una fuente `full` tras bajar a `summary`. B37 dejó una fila al reabrir. B17 duplicó el sondeo. B31 dio `ipc_busy` para el aparcado y B33 devolvió 0 en vez de 2.
+- `675ec4d` ejercita el vencimiento del plazo de cierre con `event_status` en vuelo y con o sin límite de tasa. B32 dio `ipc_busy` con tasa activa. B34 y B44 emitieron informes indebidos de 1 y 0 descartes, respectivamente. B46 omitió el informe de 1 descarte. Se comprueban stderr y el fichero privado con código, recuento y fecha.
+- `441574e` conserva la lista JSON de herramientas de escritura y la carga con `createRequire`. Un hook CLI en Node 20.12.0 emitió `ExperimentalWarning` antes del cambio. Después mantuvo stdout y el diagnóstico de la instalación sintética, sin el aviso. La carga aislada del dispatcher dejó stderr vacío.
+
+Los diez mutantes se ejecutaron por separado en una copia del cliente y dieron exit 1 por aserción. Los seis casos dirigidos dieron exit 0 con el código final. Evidencias en `scratchpad/p11fix2/`.
+
+`node --test` pasó 846 pruebas dos veces en Windows (Node 23.8.0), con cero fallos. `scripts/tests` registró 252 casos, con una omisión POSIX y sin `PYTHONUTF8=1`. Una comprobación auxiliar en WSL con una copia parcial omitió la fixture `mcp/tests/limit-messages.json` y dio tres rojos en las cotas de CPU. El fix se limita al cliente y al ledger. Las suites web y de servidor quedan fuera del alcance de esta pasada y el mínimo de servidor sigue en 2 159.
+
+`ledger-lint` dio 0 incoherencias con el aviso de tamaño (256 398 B de 262 144 B). `scope-check --base main` dio exit 0. La exportación contractual se ejecutó en una copia temporal y coincidió con ambas copias MCP y con la lista de herramientas de escritura. El diff de los contratos dio exit 0. Los commits conservan los fines de línea de cada fichero y los bloques archivados conservan sus bytes.
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.
