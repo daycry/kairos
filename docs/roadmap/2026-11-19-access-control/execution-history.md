@@ -5089,6 +5089,37 @@ El mínimo queda en 2108 en el workflow (con su comentario de historia), en la p
 
 Nota del orquestador (2026-12-11): sección insertada tal como la dejó el implementador (`scratchpad/p10/history_p10.md`). Decisión delegada (`/goal`): la ampliación de T-42 en T-54 queda cubierta en lo que toca al límite por petición por el tope de cuerpo (413) y la cota de CPU de CA-27; repetir el perfil de T-35 con los límites activos pasa al ensayo aislado del hito B (T-67).
 
+## Fix1 de la revisión de la fase 10
+
+T-60, intento 1. Código y pruebas en `5c173bd`, documentación operativa en `2d0452f` y notas de versión en `6b993f0`. La tabla de correcciones y la medida pendiente del portal en T-67 quedaron en `76fa97b`.
+
+| Fila | Rojo observado o evidencia de la declaración |
+|---|---|
+| 1 | Un POST MCP con un nombre de herramienta no textual dio 503. El UTF-8 inválido dio 500 en el transporte. La sonda de la lente C observó `RecursionError` sin cobro con anidamiento profundo. Se confirmó el error JSON-RPC y el cobro como lectura por forma. |
+| 2 | En PostgreSQL aislado, la sucesora devolvió `key_limits=None` tras rotar. Durante el arreglo, un guardado de la sucesora cambió el último uso de la original. La prueba cubre tres generaciones en gracia, consumo pendiente, consumo persistido, último uso y reinicio del contador. |
+| 3 | M3 y M3b hicieron fallar el test de topes y de expulsión de entradas de ambos registros de log. |
+| 4 | M25 expulsó el cubo antiguo en uso aunque había otro repuesto. |
+| 5 | M1 dejó admitir peticiones en el cubo de identidad tras desactivar la tasa de trabajo. |
+| 6 | Con el guardado fallando, una clave nueva entró en el mapa lleno y se perdió la cuenta pendiente. Faltaba el reintento de la clave inactiva. Con un guardado sano en vuelo, una segunda escritura pasó cuando el lote era de uno. |
+| 7 | La medición base con ambas tablas llenas dio 15,65 ms por credencial nueva en tasa y 4,56 ms en cuota. La lente D había medido 15 y 3,7 ms. |
+| 8 | La lectura de corpus escribía en `agent_corpus_queries` con presupuesto por sesión de corpus y sin constar en los manuales. TDD n/a por declaración. |
+| 9 | La revisión no encontró una medida del tráfico de pestañas del portal ni tratamiento de 429. Quedaron en T-67 y fase 11, respectivamente. TDD n/a por declaración. |
+| 10 | Inicio de sesión emitía credenciales separadas con sus propios cubos y cupos. Faltaba declarar ese alcance y el tope global compartido. TDD n/a por declaración. |
+| 11 | Un envío bloqueado seguía vivo tras vencer la concesión. El GET MCP llegaba al transporte incluso con su cupo ocupado. |
+| 12 | El siguiente GET devolvía 429 tras fallar CSRF en REST o MCP. Con el cambio devuelve 200 y conserva el cubo. |
+| 13 | La lente B obtuvo rojo con 1,05 s de retardo y reloj real. Con `Clock` inyectado pasaron ambos casos de la sonda. Los rojos de M2, M4, M5, M7–M14 y M29 quedaron cubiertos. |
+| 14 | La lente D midió el análisis adicional y la decisión aceptó el coste bajo `MEMORY_MAX_BODY_BYTES`. TDD n/a por declaración. |
+
+**Cuota.** La migración aditiva 15 mantiene un identificador de familia estable desde la clave original. Reúne los consumos persistidos del día UTC de cadenas anteriores. La sucesora copia límites y cuota persistida al rotar y lee el contador canónico. Los guardados están serializados por familia. Con PostgreSQL disponible queda hasta un lote en memoria. Tras un fallo se conserva el pendiente del día y se reintenta aunque la clave esté inactiva. El tope de 10.000 familias protege la memoria y al agotarse aplica el código existente `quota_exceeded` con `Retry-After` corto para familias nuevas. No se retira una cuenta del día con escrituras pendientes.
+
+**Mutantes.** El ejecutor de B define 18. Muertos M1–M5, M3b, M7–M14, M20, M25 y M29. M6 es equivalente. Una sola escritura de cuota puede estar en vuelo por entrada y el valor del snapshot siempre es mayor que el último guardado. Un cambio de día deja el snapshot sobre otra entrada. Las sustituciones M5, M7 y M13 se ajustaron a los nuevos bloques para conservar el mismo defecto. El material carece de M15–M19, M21–M24 y M26–M28.
+
+**Coste.** `t60a1_D/bench.py` con 10.000 entradas por mapa. Primera ejecución sobre el fix, 9,5 μs (tasa) y 27,5 μs (cuota). La repetición con el código final bajo carga dio 25,1 μs y 92,1 μs, respectivamente, con admisiones de 17,23 a 49,72 μs. La medición final sin otras pruebas propias en ejecución dio 11,5 μs (tasa), 28,6 μs (cuota) y 11,79–18,51 μs por admisión. La expulsión local es O(1) amortizada. El benchmark de cuota usa un escritor simulado y excluye la latencia de PostgreSQL.
+
+**Verificación.** Pasaron 83 pruebas dirigidas de límites en el anfitrión, con cinco omitidas por requerir base de datos. En PostgreSQL aislado de WSL, con zona UTC como la suite Docker, pasaron 57 pruebas dirigidas de cuota, migración, administración y claves. `test_contract_additive` pasó 21 pruebas. `scripts/export-contracts.py` mantuvo las dos copias del MCP y el diff contractual salió 0. `python -m unittest discover -s scripts/tests` pasó 252 pruebas ejecutadas con una omitida, sin `PYTHONUTF8`. `ledger-lint` dio 0 incoherencias con 253.549 B (+1.597 B). `scope-check --base main` salió 0.
+
+**Suite Docker y mínimo.** Pendientes de que terminen los ensayos y aparezca `MEMORY_TEST_RESULT` en la suite del otro implementador. El servidor de producción no se usó para las pruebas.
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.
