@@ -1738,7 +1738,7 @@ Mínimo 1915 tras la reapertura de T-37.
 
 ## Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 60.0h (50h base, de ellas 25h de revisión adversarial) · **Real**: — · **Coste est.**: 3.000 € · **Tokens est.**: 1540 k
+**Estado**: en-revision · **Hito**: B · **Estimado**: 60.0h (50h base, de ellas 25h de revisión adversarial) · **Real**: — · **Coste est.**: 3.000 € · **Tokens est.**: 1540 k
 
 ### T-54 — `limits.py`: clases de ruta y recorrido que exige una clase por operación (DC-3)
 
@@ -1905,7 +1905,7 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 1,0 × la implementación. Superficie: agotamiento de memoria del limitador, exenciones suplantables, doble cobro entre `/v1` y el MCP interno, cuota perdida en reinicios y fugas de huecos de flujo.
 - **Changelog**: Interno: revisión adversarial de la fase.
-- **Estado**: en-progreso
+- **Estado**: en-revision
 - **Tiempo humano**: est. 25h · real —
 - **Tiempo IA (ejec.)**: est. 2.57h · real —
 - **Supervisión**: est. 0.64h · real —
@@ -1925,6 +1925,8 @@ Mínimo 1915 tras la reapertura de T-37.
 - [ ] Lentes A y B; corregir y repetir hasta cero abiertos
 
 **Notas**: Intento 1: 5 Important → fix1 (Codex; auditado y cerrado por Claude: 054eb8d, 301762d). Intento 2: 1 Important → fix2.
+
+**Notas**: RED: R4, R5, Q1, Q2, Q3, Q11, Q14, F1, F2, S1 y S4 fallaron en sus pruebas dirigidas. La capacidad devolvía `quota_exceeded`, el aviso se repetía cada 5 s y el vencimiento permitía la escritura. Detalle por fila en [execution-history.md](execution-history.md#fix2-de-la-revisión-de-la-fase-10).
 
 ---
 
@@ -3123,16 +3125,16 @@ Lentes A+B+C+D (Opus 5.5) sobre `f9ea050..c5c418b` (fix1: Codex `2d0452f`..`ee8a
 
 | # | Grado | Gap | Tarea | Corrección | Evidencia |
 |---|---|---|---|---|---|
-| 1 | Important | El índice de recarga O(1) del fix1 no tiene prueba de su invariante: R5 (`deadline <= cutoff` → `True`) borra cubos no llenos y regala la ráfaga (12/30 semillas); R4 (no recolocar plazos no vencidos) da `KeyError` → 500 en `identity()` y MCP (3,6 % de cargos) | T-55 | | `limits.py:173-186`; `t60a2_B\probe_rate_oracle.py`, `probe_r4.py` (B) |
-| 2 | Minor | La migración 15 (`quota_root_id`) crea una versión de esquema en el hito B contra `spec.md:117,393` y la lista de columnas de DC-6, sin declarar; `schema.sql` y `test_migrations_additive.py` no están en los Archivos | T-56, T-57 | | `schema.sql:303-327` (A) |
-| 3 | Minor | El 429 del portal no lo recoge ninguna tarea de la fase 11 | T-55, T-61..T-64 | | `tasks.md` fase 11 (A) |
-| 4 | Minor | Documentación: el fix1 quitó de `configuration.md` «Configurable en `.env`», la procedencia de T-35 y otros datos de la cuota; «aplica la migración sin tráfico» no dice `--stop-services-before-migrate`; los CHANGELOG no dicen el 429 con el mapa lleno ni que `GET /mcp/` gasta cupo de flujos y se corta a los 30 s; `MEMORY_STREAMS_MAX` se dimensiona solo con pestañas del portal | T-56, T-58 | | `configuration.md:81-84`; `operations.md:455`; CHANGELOG (A, D) |
-| 5 | Minor | Guardas de carrera de `QuotaCounter` sin prueba, con efecto real: Q1 (sin `is entry`), Q2 (sin `entry[1]==entry[2]`), Q11 (sin `_dirty.clear()`, `KeyError` tras medianoche), Q3 (sin guardar al agotar) | T-56 | | `limits.py:264,279,281,325`; `t60a2_B\probe_q*.py` (B) |
-| 6 | Minor | Sin prueba negativa de `due` en `flush` (Q14, F2: 12× más transacciones) ni del orden y cierre (S4 concesión antes de `admit`, S1 tragar cualquier `TimeoutError`, F1 `cancel` en vez de `await`); la prueba de la migración 15 siembra la raíz con el día de hoy; `test_a_blocked_send_cannot_outlive_the_lease` con 10 ms en 100 ms | T-56, T-58 | | `limits.py:356,502`; `app.py:213,222`; `mcp.py:250-252`; `test_limits_streams.py:148,162` (B) |
-| 7 | Minor | Con el mapa de cuotas lleno de cuentas pendientes, la expulsión solo intenta guardar la familia más antigua; si falla, las nuevas reciben 429 aunque otras se podrían guardar; y ese 429 es `quota_exceeded` («Daily write quota exceeded») sin haber agotado nada | T-56 | | `limits.py:278-288,313-318`; `t60a2_C\probe_evict_stuck.py` (A, B, C) |
-| 8 | Minor | `quota_save_deferred` sin límite de frecuencia: con la base caída, 1.000 familias dan 12.000 líneas por minuto. CWE-779 | T-56 | | `limits.py:275`; `t60a2_C\probe_logflood.py` (C) |
-| 9 | Minor | La espera de `QuotaCounter.charge` (`Event.wait()` sin plazo) no da turno justo: con tasa alta, máximo 6,2 s y un hilo ocupado; sin documentar | T-56 | | `limits.py:295-309`; `t60a2_D\starve.out` (D) |
-| 10 | Minor | Con los flujos desactivados, `Lease()` devuelve 30 s y el GET del MCP interno se corta igualmente a los 30 s; sin declarar | T-58 | | `limits.py:416` (B) |
+| 1 | Important | El índice de recarga O(1) del fix1 no tiene prueba de su invariante: R5 (`deadline <= cutoff` → `True`) borra cubos no llenos y regala la ráfaga (12/30 semillas); R4 (no recolocar plazos no vencidos) da `KeyError` → 500 en `identity()` y MCP (3,6 % de cargos) | T-55 | corregido (fix2, 3b3bf21). El barrido conserva y reubica el plazo de un cubo aún activo. | `limits.py:173-186`; `t60a2_B\probe_rate_oracle.py`, `probe_r4.py` (B) |
+| 2 | Minor | La migración 15 (`quota_root_id`) crea una versión de esquema en el hito B contra `spec.md:117,393` y la lista de columnas de DC-6, sin declarar; `schema.sql` y `test_migrations_additive.py` no están en los Archivos | T-56, T-57 | declarado (fix2, 5847522). T-56 recoge los archivos y la desviación de la spec y de DC-6. | `schema.sql:303-327` (A) |
+| 3 | Minor | El 429 del portal no lo recoge ninguna tarea de la fase 11 | T-55, T-61..T-64 | corregido (fix2, 5847522). T-63 recoge el criterio del 429 y el alcance `web/src/`. | `tasks.md` fase 11 (A) |
+| 4 | Minor | Documentación: el fix1 quitó de `configuration.md` «Configurable en `.env`», la procedencia de T-35 y otros datos de la cuota; «aplica la migración sin tráfico» no dice `--stop-services-before-migrate`; los CHANGELOG no dicen el 429 con el mapa lleno ni que `GET /mcp/` gasta cupo de flujos y se corta a los 30 s; `MEMORY_STREAMS_MAX` se dimensiona solo con pestañas del portal | T-56, T-58 | corregido (fix2, 4ebffe3). Los manuales y ambos CHANGELOG recogen cuotas, capacidad y flujos. | `configuration.md:81-84`; `operations.md:455`; CHANGELOG (A, D) |
+| 5 | Minor | Guardas de carrera de `QuotaCounter` sin prueba, con efecto real: Q1 (sin `is entry`), Q2 (sin `entry[1]==entry[2]`), Q11 (sin `_dirty.clear()`, `KeyError` tras medianoche), Q3 (sin guardar al agotar) | T-56 | corregido (fix2, 5e74828). Las pruebas cubren guardados concurrentes, medianoche y agotamiento. | `limits.py:264,279,281,325`; `t60a2_B\probe_q*.py` (B) |
+| 6 | Minor | Sin prueba negativa de `due` en `flush` (Q14, F2: 12× más transacciones) ni del orden y cierre (S4 concesión antes de `admit`, S1 tragar cualquier `TimeoutError`, F1 `cancel` en vez de `await`); la prueba de la migración 15 siembra la raíz con el día de hoy; `test_a_blocked_send_cannot_outlive_the_lease` con 10 ms en 100 ms | T-56, T-58 | corregido (fix2, 3b3bf21; 5e74828). Quedan probados el barrido, el cierre, el orden de admisión y la migración. | `limits.py:356,502`; `app.py:213,222`; `mcp.py:250-252`; `test_limits_streams.py:148,162` (B) |
+| 7 | Minor | Con el mapa de cuotas lleno de cuentas pendientes, la expulsión solo intenta guardar la familia más antigua; si falla, las nuevas reciben 429 aunque otras se podrían guardar; y ese 429 es `quota_exceeded` («Daily write quota exceeded») sin haber agotado nada | T-56 | corregido (fix2, 5e74828). Se prueban hasta cuatro familias y el mapa saturado devuelve `rate_limited`. | `limits.py:278-288,313-318`; `t60a2_C\probe_evict_stuck.py` (A, B, C) |
+| 8 | Minor | `quota_save_deferred` sin límite de frecuencia: con la base caída, 1.000 familias dan 12.000 líneas por minuto. CWE-779 | T-56 | corregido (fix2, 5e74828). Se limita `quota_save_deferred` a un aviso por familia y minuto. | `limits.py:275`; `t60a2_C\probe_logflood.py` (C) |
+| 9 | Minor | La espera de `QuotaCounter.charge` (`Event.wait()` sin plazo) no da turno justo: con tasa alta, máximo 6,2 s y un hilo ocupado; sin documentar | T-56 | corregido (fix2, 5e74828). El plazo de espera de 100 ms devuelve `rate_limited` al vencer. | `limits.py:295-309`; `t60a2_D\starve.out` (D) |
+| 10 | Minor | Con los flujos desactivados, `Lease()` devuelve 30 s y el GET del MCP interno se corta igualmente a los 30 s; sin declarar | T-58 | declarado (fix2, 4ebffe3). El corte de `GET /mcp/` es de 30 s incluso con ambos topes desactivados. | `limits.py:416` (B) |
 
 **Decisiones** (delegación del usuario, `/goal`, 2026-12-11):
 

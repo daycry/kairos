@@ -5164,6 +5164,81 @@ T-53, arreglo posterior al cierre de la fase 9, 2026-12-11. Origen: dos fugas de
 
 Nota del orquestador (2026-12-11): sección insertada tal como la dejó el implementador (`scratchpad/p9post/history_p9post.md`). Mínimo de pruebas: lo fija el cierre del fix1 de T-60 (2139), que incluye estas pruebas. Hash comunicado a custom-agents: `a24d937`.
 
+## Fix2 de la revisión de la fase 10
+
+T-60, intento 2, en `feat/access-control` sobre `69da58d`. Cuota en `5e74828`, pruebas de tasa, flujos y migración en `3b3bf21`, documentación en `4ebffe3` y alcance en `5847522`.
+
+| Fila | Rojo observado o evidencia de la declaración |
+| --- | --- |
+| 1 | El caso de dos plazos en el grupo que cambia dio `KeyError` con R4 y admitió la petición del cubo aún activo con R5. La prueba pasa con el índice original. |
+| 2 | La revisión de T-56 encontró fuera de Archivos `schema.sql` y `test_migrations_additive.py`, sin declaración de la versión 15. TDD n/a para el ledger. |
+| 3 | T-63 ya tenía el criterio de espera de `Retry-After` sin ráfagas. Faltaba declarar todo `web/src/`. TDD n/a para el ledger. |
+| 4 | La lectura de los manuales encontró ausentes las referencias de T-35, el comando de migración, el dimensionamiento combinado y las notas del 429 y del GET MCP. TDD n/a para documentación. |
+| 5 | Q1 perdió el pendiente del nuevo día, Q2 perdió la escritura posterior a la instantánea, Q11 dio `KeyError` al expulsar tras medianoche y Q3 alcanzó 3 con solo 2 escrituras persistidas. |
+| 6 | Q14 y F2 guardaron un sublote reciente, F1 cortó el barrido antes del guardado final, S1 tragó un `TimeoutError` del transporte y S4 abrió una concesión pese al rechazo de tasa. Con las mutaciones PostgreSQL, Q13 devolvió la sucesora como raíz y quitar la asignación del día dejó la raíz en ayer. Concesión de prueba de 50 ms y espera externa de 2 s (40×). |
+| 7 | Con la primera familia bloqueada y otras guardables, la admisión falló. Con el mapa saturado, REST y MCP devolvieron `quota_exceeded` con `Retry-After: 5`. El fix prueba hasta cuatro candidatas y conserva las pendientes. |
+| 8 | Dos familias con 12 intentos cada una produjeron 24 avisos antes de un minuto. El fix aplica una ventana de 60 s por familia con un registro acotado a 10.000 familias recientes. |
+| 9 | Con el vencimiento simulado, la escritura entró. El fix comparte un plazo de espera de 100 ms entre los guardados por los que se espera y devuelve 429 `rate_limited` con `Retry-After: 1`. |
+| 10 | La concesión sin topes conservaba 30 s y faltaba declararlo. Un test comprueba el plazo con los dos topes en cero. TDD n/a para la declaración. |
+
+**Mutantes.** El ejecutor de la lente B mata R4, R5, Q1, Q2, Q3, Q11, Q14, F1, F2, S1 y S4. Q13 y la omisión de asignar el día de la raíz también dieron rojo en un PostgreSQL 16.2 efímero en WSL, por socket privado. La prueba de migración pasó con el esquema original y está en la suite de Docker. Q7 y B5 son equivalentes y sobrevivieron: el lote ya dispara el intento en la admisión y el SDK devuelve el mismo error JSON-RPC de sintaxis. Se acepta O1 por decisión del orquestador, ya que solo endurece el oráculo.
+
+**Verificación.** Anfitrión: 121 pruebas de límites y contratos, 5 omitidas por PostgreSQL. `test_contract_additive`: 21 OK. La exportación reprodujo los contratos y el diff de ambas copias MCP salió 0. `scope-check --base main` salió 0 y `ledger-lint` encontró 0 incoherencias con 253.102 B (+1.506 B). Las estadísticas de diff de cada commit coinciden con y sin `--ignore-cr-at-eol`. `schema.sql` conserva la migración 15 existente.
+
+**Docker y mínimo.** Los dos filtros de proyectos salieron vacíos antes del build. Build único `kairos-test:i4p10fix2`, 1.163,4 s de reloj. Registro en `%TEMP%\kairos-i4p10fix2-suite.txt`.
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2153}
+```
+
+El mínimo se fija en 2153 en los cuatro sitios. Scripts, sin `PYTHONUTF8=1`: `Ran 252 tests`, `OK (skipped=1)` en solitario. El ensayo previo en paralelo falló en el umbral temporal del proceso nieto de Windows (5,71 s frente a 4 s)..
+
+**Desviaciones declaradas.** La migración 15 es aditiva y mantiene en una sola fila la cuota de las claves rotadas. La desviación de la spec y de DC-6 queda en T-56. Su anotación en `review.md` y en la PR corresponde al cierre de fase. El tratamiento del 429 del portal queda en T-63. Reloj de `usage-meter`: 42 min hasta el cierre de pruebas.
+
+**Medición de `usage-meter`**
+
+```json
+{
+  "artefacto": "2026-11-19-access-control/T-60-fix2",
+  "inicio": "2026-12-11T19:01:36.966Z",
+  "fin": "2026-12-11T19:43:48.863Z",
+  "fuente": "medido",
+  "tokens_reales": {
+    "entrada": 83078,
+    "salida": 41417,
+    "cache_creacion": 0,
+    "cache_lectura": 16741376,
+    "respuestas": 98
+  },
+  "eur": null,
+  "horas_ia": 0.41,
+  "duracion": "25m",
+  "duracion_reloj": "42m",
+  "ratio_usado": 300000,
+  "ratio_origen": "default no calibrado (300000)",
+  "tokens_procedencia": "transcript",
+  "tokens_cobertura": "completa",
+  "tokens_atribucion": "sesion",
+  "transcripts_leidos": 1,
+  "transcripts_subagente": 0,
+  "transcripts_con_error": 0,
+  "coste_procedencia": "sin_coste",
+  "coste_cobertura": "sin_coste",
+  "coste_sin_precio": [],
+  "tarifa_verificada_el": null,
+  "medicion_persistida": true,
+  "fuente_id": "src-d2abaa7e0e11400dcf88b76d09c0ccf298790b07c237cd1a2c2021454f19a4a5",
+  "ventana_id": "win-eea53ad209744d82b260697b649c9273",
+  "revision_medicion": 1,
+  "avisos": [
+    "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+    "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+    "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+    "precioTokens no fiable (0/ausente/viejo) → eur=null; ejecuta la skill rates-verify"
+  ]
+}
+```
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.
