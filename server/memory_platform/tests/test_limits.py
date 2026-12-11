@@ -4,6 +4,7 @@ T-54: every operation of the application (`/v1`, `/health/*`, `/metrics`) and ev
 The class is never derived from the HTTP method (`POST /v1/search` and `POST /v1/context` read)."""
 import asyncio
 import json
+from pathlib import Path
 import sys
 import threading
 import time
@@ -92,6 +93,10 @@ class RouteClassTableTests(unittest.TestCase):
         for tool, operation in pairs.items():
             self.assertEqual(limits.MCP_TOOL_CLASSES[tool], limits.ROUTE_CLASSES[operation], tool)
         self.assertNotIn('exempt', limits.MCP_TOOL_CLASSES.values())
+        artifact = Path(__file__).resolve().parents[3] / 'client/lib/mcp-write-tools.json'
+        self.assertEqual(json.loads(artifact.read_text(encoding='utf-8')),
+                         sorted(tool for tool, kind in limits.MCP_TOOL_CLASSES.items() if kind == 'write'),
+                         'Regenerate the client write list with scripts/export-contracts.py')
 
 
 class OpenAPILimitTests(unittest.TestCase):
