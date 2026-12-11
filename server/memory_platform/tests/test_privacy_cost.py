@@ -534,8 +534,13 @@ class PrivacyCostTests(unittest.TestCase):
             with self.subTest(shape=name):
                 small, large = make(size), make(4 * size)
                 self.assertTrue(_sanitize_text(small)[1])
-                ratios = [cpu(large) / cpu(small) for _ in range(5)]
-                self.assertLessEqual(median(ratios), 6, ratios)
+                # A busy host only adds time: the fastest of five alternate
+                # samples of each size is the cost of the scan itself.
+                larges, smalls = [], []
+                for _ in range(5):
+                    larges.append(cpu(large))
+                    smalls.append(cpu(small))
+                self.assertLessEqual(min(larges) / min(smalls), 6, (larges, smalls))
 
     def test_text_scan_checks_type_and_length_before_parsing(self):
         self.assertEqual(_sanitize_text(''), ('', False))
