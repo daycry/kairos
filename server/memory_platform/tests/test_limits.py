@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -145,6 +145,37 @@ class RateBucketTests(unittest.TestCase):
     def limiter(self, per_minute=160, burst=60, identity=(12, 12), **options):
         self.clock = Clock()
         return limits.RateLimiter(per_minute, burst, *identity, clock=self.clock, **options)
+
+    def test_work_override_cannot_disable_identity(self):
+        rate = self.limiter(identity=(12, 1))
+        override = {'rate_per_minute': 0}
+        rate.charge('k', 'work', override)
+        rate.charge('k', 'identity', override)
+        self.assertEqual(rejected(self, lambda: rate.charge('k', 'identity', override)).code, 'rate_limited')
+
+    def test_existing_bucket_uses_the_updated_override(self):
+        rate = self.limiter(per_minute=1, burst=1)
+        rate.charge('k')
+        self.clock.now += 1
+        rate.charge('k', overrides={'rate_per_minute': 60, 'rate_burst': 2})
+        self.assertEqual(rate.tokens('k'), 0)
+
+    def test_at_capacity_a_refilled_bucket_goes_before_an_older_active_one(self):
+        rate = self.limiter(per_minute=1, burst=1, max_entries=2)
+        rate.charge('active')
+        rate.charge('ready', overrides={'rate_per_minute': 60})
+        self.clock.now += 1
+        rate.charge('new')
+        self.assertEqual(rate.tokens('active'), 0)
+        self.assertIsNone(rate.tokens('ready'))
+
+    def test_at_capacity_eviction_does_not_inspect_each_live_bucket(self):
+        rate = self.limiter(per_minute=1, burst=1, max_entries=100)
+        for i in range(100):
+            rate.charge(str(i))
+        with patch.object(rate, '_level', wraps=rate._level) as level:
+            rate.charge('new')
+        self.assertLess(level.call_count, 10)
 
     def test_a_credential_spends_its_burst_and_then_gets_429_while_another_one_goes_on(self):
         rate = self.limiter()
@@ -299,6 +330,41 @@ REMEMBER = {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name'
 
 class RateLimitRouteTests(unittest.TestCase):
     """CA-17 at the boundary: charged in `identity()` and in `AuthenticatedMCP`, after the credential is proven, one bucket per credential for `/v1` and the internal MCP."""
+
+    def test_malformed_mcp_posts_are_charged_as_reads(self):
+        for body in (b'{', b'\xff', b'[' * 1100 + b']' * 1100,
+                     b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":[]}',
+                     b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":[]}}',
+                     b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":{}}}'):
+            with self.subTest(form=body[:55]):
+                app, _, _ = limited_app(rate_limit_per_minute=60, rate_limit_burst=1)
+                with TestClient(app, base_url=BASE, raise_server_exceptions=False) as client:
+                    response = client.post('/mcp/', headers={**headers('k1'), 'Content-Type': 'application/json'}, content=body)
+                    self.assertLess(response.status_code, 500, response.text)
+                    self.assertIn('error', response.json())
+                    self.assertEqual(client.get('/v1/projects', headers=headers('k1')).status_code, 429)
+
+    def test_csrf_rejection_precedes_charging_for_rest_and_mcp(self):
+        for path in ('/v1/events', '/mcp/'):
+            with self.subTest(path=path):
+                app, _, _ = limited_app(rate_limit_per_minute=60, rate_limit_burst=1)
+                app.state.auth.require_csrf.side_effect = MemoryError('csrf_invalid', 'CSRF check failed', 403)
+                with TestClient(app, base_url=BASE) as client:
+                    self.assertEqual(client.post(path, headers=headers('k1'), json=EVENT).status_code, 403)
+                    self.assertEqual(client.get('/v1/projects', headers=headers('k1')).status_code, 200)
+
+    def test_mcp_body_replay_hands_off_to_the_original_receive_once(self):
+        from memory_platform.mcp import AuthenticatedMCP
+
+        async def check():
+            disconnect = {'type': 'http.disconnect'}
+            receive = AsyncMock(side_effect=[{'type': 'http.request', 'body': b'{}'}, disconnect])
+            body, replay = await AuthenticatedMCP(None, None).body(receive)
+            self.assertEqual(body, b'{}')
+            self.assertEqual((await replay())['body'], body)
+            self.assertEqual(await replay(), disconnect)
+
+        asyncio.run(check())
 
     def test_k1_over_its_rate_gets_429_with_retry_after_while_k2_gets_200(self):
         app, clock, _ = limited_app(rate_limit_per_minute=160, rate_limit_burst=60)

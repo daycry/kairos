@@ -202,10 +202,24 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     @asynccontextmanager
     async def save_counts(application):
-        # The shutdown saves the counts of the daily quota not saved yet (CA-18), before the pool of an owned store is closed (that wrapper goes around this one).
+        quota = application.state.limits.quota
+        stop = asyncio.Event()
+
+        async def flush_counts():
+            while not stop.is_set():
+                try:
+                    await asyncio.wait_for(stop.wait(), limits.QUOTA_SAVE_RETRY)
+                except TimeoutError:
+                    await asyncio.to_thread(quota.flush)
+
         try:
             async with counted_lifespan(application):
-                yield
+                flusher = asyncio.create_task(flush_counts())
+                try:
+                    yield
+                finally:
+                    stop.set()
+                    await flusher
         finally:
             await asyncio.to_thread(application.state.limits.close)
     app.router.lifespan_context = save_counts
@@ -299,10 +313,9 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
             actor = auth.authenticate_bearer(token)
         else:
             actor = auth.authenticate_session(request.cookies.get(COOKIE))
-        # Charged once the credential is proven (a 401 above leaves nothing behind), by the class of the operation (`limits.ROUTE_CLASSES`), never by the method.
-        app.state.limits.admit(actor, limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)))
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
             auth.require_csrf(actor, request.headers.get('x-csrf-token'), request.headers.get('origin'))
+        app.state.limits.admit(actor, limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)))
         return actor
 
     @app.get('/health/live', operation_id='memory_liveness')

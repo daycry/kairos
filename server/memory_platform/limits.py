@@ -9,6 +9,7 @@ The login is blocked by the IP of the client only, never by the name (P-05: a bl
 an IP within `LOGIN.window` seconds (MEMORY_LOGIN_MAX_FAILURES, MEMORY_LOGIN_WINDOW; 10 in 15 minutes) answer 429 `rate_limited` until the oldest of the failures that make
 the block leaves the window. IPv6 uses a prefix bucket. Only failures are kept in `login_attempts` (`auth.Auth.login`); the failures of a name are published (`login_user_failures`), they block nothing.
 """
+import asyncio
 from collections import OrderedDict
 from datetime import datetime, time as day_start, timedelta, timezone
 from ipaddress import IPv6Address, IPv6Network
@@ -114,7 +115,9 @@ def mcp_class(message):
     """The class of one request of the internal MCP from its JSON-RPC body (already parsed, or None): the tool of a `tools/call`, else MCP_PROTOCOL_CLASS. A tool that does not exist
     is charged as a read (the MCP answers it with an error of its own)."""
     if isinstance(message, dict) and message.get('method') == 'tools/call' and isinstance(message.get('params'), dict):
-        return MCP_TOOL_CLASSES.get(message['params'].get('name'), MCP_PROTOCOL_CLASS)
+        name = message['params'].get('name')
+        if isinstance(name, str):
+            return MCP_TOOL_CLASSES.get(name, MCP_PROTOCOL_CLASS)
     return MCP_PROTOCOL_CLASS
 
 
@@ -130,10 +133,8 @@ def credential_of(actor):
 # ---- the bucket of tokens per credential (CA-17, T-55) ----
 # In memory of the process (design.md O2: one replica of `memory-api`). Each credential has the bucket of the work (classes read, write and stream) and the bucket of `identity`; each
 # starts full (the burst) and gets back `per_minute` tokens a minute, never above the burst. A request takes one token; without one it is 429 `rate_limited` with the seconds until the
-# next token, rounded up. The map is bounded: a bucket that is full again carries nothing and is dropped by a sweep (every SWEEP_EVERY seconds, and whenever the map reaches
-# MAX_BUCKETS); if the map is still full of buckets in use, the least recently used goes (it starts full the next time: at most one extra burst for a credential that was idle
-# the longest). Only an authenticated request reaches `charge`, so a made-up token never creates an entry. One lock: the critical section is a few arithmetic operations, O(1)
-# except the sweep, which is O(entries) at most once a minute or when the map is full.
+# next token, rounded up. Remove refilled buckets before evicting an in-use bucket in LRU order. The refill index advances with the clock, so a full map of live buckets does not
+# require a scan. Only an authenticated request reaches `charge`.
 MAX_BUCKETS = 10000
 SWEEP_EVERY = 60.0
 
@@ -146,6 +147,8 @@ class RateLimiter:
         self._buckets = OrderedDict()  # (credential, bucket) -> [tokens, time of the tokens, per_minute, burst]
         self._lock = threading.Lock()
         self._swept = None
+        self._refill_cursor = 0
+        self._refills = {}  # bit length -> {bucket name: refill deadline in monotonic nanoseconds}
 
     def _values(self, bucket, overrides):
         per_minute, burst = self.limits[bucket]
@@ -158,9 +161,29 @@ class RateLimiter:
         tokens, stamp, per_minute, burst = entry
         return min(float(burst), tokens + max(0.0, now - stamp) * per_minute / 60.0)
 
+    @staticmethod
+    def _refill_deadline(entry):
+        tokens, stamp, per_minute, burst = entry
+        return math.ceil((stamp + (burst - tokens) * 60.0 / per_minute) * 1_000_000_000)
+
+    def _remove_refill(self, name, entry):
+        group = (self._refill_deadline(entry) ^ self._refill_cursor).bit_length()
+        del self._refills[group][name]
+
     def _sweep(self, now):
-        for name in [name for name, entry in self._buckets.items() if self._level(entry, now) >= entry[3]]:
-            del self._buckets[name]
+        cutoff = int(now * 1_000_000_000)
+        if cutoff > self._refill_cursor:
+            # Higher groups keep the same prefix; lower groups are wholly due. A future deadline in the changed group moves
+            # to a strictly lower group. Each deadline moves at most the number of bits in a monotonic timestamp.
+            changed = (cutoff ^ self._refill_cursor).bit_length()
+            self._refill_cursor = cutoff
+            for group in range(changed + 1):
+                for name, deadline in self._refills.pop(group, {}).items():
+                    if deadline <= cutoff:
+                        del self._buckets[name]
+                    else:
+                        earlier = (deadline ^ cutoff).bit_length()
+                        self._refills.setdefault(earlier, {})[name] = deadline
         self._swept = now
 
     def charge(self, credential, bucket='work', overrides=None):
@@ -178,16 +201,20 @@ class RateLimiter:
                 if len(self._buckets) >= self.max_entries:
                     self._sweep(now)
                     while len(self._buckets) >= self.max_entries:
-                        self._buckets.popitem(last=False)
+                        oldest, expired = self._buckets.popitem(last=False)
+                        self._remove_refill(oldest, expired)
                 tokens = float(burst)
             else:
+                self._remove_refill(name, entry)
                 entry[2:] = [per_minute, burst]  # an override changed since: the bucket refills at the new rate and up to the new burst from now on
                 tokens = self._level(entry, now)
                 self._buckets.move_to_end(name)
-            if tokens >= 1:
-                self._buckets[name] = [tokens - 1, now, per_minute, burst]
+            admitted = tokens >= 1
+            updated = self._buckets[name] = [tokens - admitted, now, per_minute, burst]
+            deadline = self._refill_deadline(updated)
+            self._refills.setdefault((deadline ^ self._refill_cursor).bit_length(), {})[name] = deadline
+            if admitted:
                 return
-            self._buckets[name] = [tokens, now, per_minute, burst]
         raise too_many('rate_limited', (1 - tokens) * 60.0 / per_minute)
 
     def tokens(self, credential, bucket='work'):
@@ -202,13 +229,8 @@ class RateLimiter:
 
 
 # ---- the daily quota of writes per key (CA-18, D-03, T-56) ----
-# A counter in memory per key that starts from `api_keys.write_quota_day` and `write_quota_used` (read with the key at its authentication, `_describe`) and is saved by `save`
-# (`auth.save_write_quota`: a short transaction of its own with a short `lock_timeout`) in the four cases of the design: `batch` writes not saved yet, the quota reached (so an
-# exhausted key is still 429 after a restart), QUOTA_SAVE_EVERY seconds since the last save (at the next write) and the shutdown (`close`). A save that fails (a `FOR SHARE` on the
-# row, a full pool) never fails the request: it is logged with the id of the key and tried again after QUOTA_SAVE_RETRY seconds; the count stays in memory meanwhile. A crash loses
-# at most `batch - 1` writes per key. The day is the one of UTC; `Retry-After` of `quota_exceeded` is the time to 00:00 UTC. A write is charged when it is admitted, before the
-# operation runs (a write refused later by the store still counts). Web sessions have no quota. The map is bounded like the one of the buckets: a counter with nothing to save
-# goes first; at the cap, the least recently used one is saved and dropped.
+# A counter per key rotation family, backed by the original key's row. Charge before running a write and persist on a full batch, quota exhaustion,
+# the periodic flush or shutdown. Saved counters can be evicted immediately; a pending count keeps its slot until saved or its UTC day ends.
 QUOTA_SAVE_EVERY = 60.0
 QUOTA_SAVE_RETRY = 5.0
 MAX_QUOTAS = 10000
@@ -229,80 +251,115 @@ class QuotaCounter:
         self.wall = wall or (lambda: datetime.now(timezone.utc))
         self.clock = clock
         self.max_entries = max_entries
-        self._counts = OrderedDict()  # key id -> [day, used, saved, time of the last save, earliest next attempt, a save in flight]
+        self._counts = {}  # key id -> [day, used, saved, time of the last save, earliest next attempt, a save in flight]
         self._lock = threading.Lock()
+        self._clean = OrderedDict()  # key ids with no writes to save, in LRU order
+        self._dirty = OrderedDict()  # key ids with writes to save, in LRU order
+        self._day = None
 
-    def _room(self):
-        """Below the cap again (under the lock): counters with nothing to save go first, then the least recently used ones, returned to be saved."""
-        dropped = []
-        if len(self._counts) < self.max_entries:
-            return dropped
-        for key in [key for key, entry in self._counts.items() if entry[1] <= entry[2] and not entry[5]]:
-            del self._counts[key]
-        while len(self._counts) >= self.max_entries:
-            key, entry = self._counts.popitem(last=False)
-            if entry[1] > entry[2]:
-                dropped.append((key, entry[0], entry[1]))
-        return dropped
+    def _rollover(self, today):
+        if self._day != today:
+            self._counts.clear()
+            self._clean.clear()
+            self._dirty.clear()
+            self._day = today
 
     def _write(self, key_id, day, used, entry):
+        finished = entry[5]
         try:
             if self.save is not None:
                 self.save(key_id, day, used)
         except Exception as exc:
             with self._lock:
-                if entry is not None:
-                    entry[4], entry[5] = self.clock() + QUOTA_SAVE_RETRY, False
-            log_failure('quota_save_deferred', exc, 'warning', key_id=key_id)  # the type and the id of the key; never the token; the request goes on
-            return
-        with self._lock:
-            if entry is not None:
-                entry[5] = False
-                if entry[0] == day:
+                entry[4], entry[5] = self.clock() + QUOTA_SAVE_RETRY, None
+            log_failure('quota_save_deferred', exc, 'warning', key_id=key_id)
+        else:
+            with self._lock:
+                entry[5] = None
+                if self._counts.get(key_id) is entry and entry[0] == day:
                     entry[2], entry[3] = max(entry[2], used), self.clock()
+                    if entry[1] == entry[2]:
+                        self._dirty.pop(key_id, None)
+                        self._clean[key_id] = None
+        finally:
+            finished.set()
+
+    def _reserve_save(self, key_id, entry, now, *, force=False):
+        if entry[1] > entry[2] and not entry[5] and (force or now >= entry[4]):
+            entry[5] = threading.Event()
+            return key_id, entry[0], entry[1], entry
+        return None
 
     def charge(self, key_id, stored=None, overrides=None):
-        """Count one write of the key, or raise 429 `quota_exceeded`. `stored` is (`write_quota_day`, `write_quota_used`) of its row; `overrides` its `limits`. A quota of 0 is off."""
+        """Count one write of the family. Zero disables its quota. A full table with unsaved counts defers new families."""
         quota = overrides['write_quota_per_day'] if overrides and 'write_quota_per_day' in overrides else self.per_day
         if not quota:
             return
-        moment = self.wall()
-        today = utc_day(moment)
-        with self._lock:
-            now = self.clock()
-            entry = self._counts.get(key_id)
-            if entry is not None and entry[0] != today:
-                del self._counts[key_id]  # a new day: yesterday's count does not count
-                entry = None
-            dropped = []
-            if entry is None:
-                dropped = self._room()
-                day, used = stored or (None, 0)
-                base = int(used or 0) if day == today else 0
-                entry = self._counts[key_id] = [today, base, base, now, now, False]
+
+        eviction = None
+        while True:
+            wait = None
+            with self._lock:
+                moment = self.wall()
+                today = utc_day(moment)
+                self._rollover(today)
+                now = self.clock()
+                entry = self._counts.get(key_id)
+                if entry is None and len(self._counts) >= self.max_entries:
+                    if self._clean:
+                        oldest, _ = self._clean.popitem(last=False)
+                        del self._counts[oldest]
+                    else:
+                        if eviction is not None:
+                            raise too_many('quota_exceeded', QUOTA_SAVE_RETRY)
+                        oldest = next(iter(self._dirty))
+                        eviction = self._reserve_save(oldest, self._counts[oldest], now)
+                        if eviction is None:
+                            raise too_many('quota_exceeded', QUOTA_SAVE_RETRY)
+                if entry is not None or len(self._counts) < self.max_entries:
+                    if entry is None:
+                        day, used = stored or (None, 0)
+                        base = int(used or 0) if day == today else 0
+                        entry = self._counts[key_id] = [today, base, base, now, now, None]
+                        self._clean[key_id] = None
+                    if entry[5] and (entry[1] - entry[2] >= self.batch or entry[1] + 1 >= quota):
+                        wait = entry[5]
+                    else:
+                        refused = entry[1] >= quota
+                        if not refused:
+                            entry[1] += 1
+                            self._clean.pop(key_id, None)
+                            self._dirty[key_id] = None
+                        lru = self._dirty if entry[1] > entry[2] else self._clean
+                        lru.move_to_end(key_id)
+                        due = (entry[1] - entry[2] >= self.batch or entry[1] >= quota or now - entry[3] >= QUOTA_SAVE_EVERY)
+                        snapshot = self._reserve_save(key_id, entry, now) if due else None
+                        break
+            if wait is not None:
+                wait.wait()
             else:
-                self._counts.move_to_end(key_id)
-            refused = entry[1] >= quota
-            if not refused:
-                entry[1] += 1
-            due = (entry[1] > entry[2] and not entry[5] and now >= entry[4]
-                   and (entry[1] - entry[2] >= self.batch or entry[1] >= quota or now - entry[3] >= QUOTA_SAVE_EVERY))
-            if due:
-                entry[5] = True
-                snapshot = (entry[0], entry[1])
-        for key, day, used in dropped:
-            self._write(key, day, used, None)
-        if due:
-            self._write(key_id, *snapshot, entry)
+                self._write(*eviction)
+        if snapshot:
+            self._write(*snapshot)
         if refused:
             raise too_many('quota_exceeded', until_midnight(moment))
 
-    def close(self):
-        """Save every count not saved yet (the shutdown of the process)."""
+    def flush(self, *, force=False):
+        """Persist due counts, including those of idle keys. Shutdown makes one final attempt."""
         with self._lock:
-            pending = [(key, entry[0], entry[1], entry) for key, entry in self._counts.items() if entry[1] > entry[2]]
-        for key, day, used, entry in pending:
-            self._write(key, day, used, entry)
+            self._rollover(utc_day(self.wall()))
+            keys = tuple(self._dirty)
+        for key in keys:
+            with self._lock:
+                entry = self._counts.get(key)
+                now = self.clock()
+                due = entry and (force or entry[4] > entry[3] or entry[1] - entry[2] >= self.batch or now - entry[3] >= QUOTA_SAVE_EVERY)
+                snapshot = self._reserve_save(key, entry, now, force=force) if due else None
+            if snapshot:
+                self._write(*snapshot)
+
+    def close(self):
+        self.flush(force=True)
 
     def used(self, key_id):
         with self._lock:
@@ -352,8 +409,11 @@ STREAM_LEASE = 30.0
 class Lease:
     """One slot of a stream; `release` gives it back, once (a second call does nothing)."""
 
-    def __init__(self, owner=None, ident=None):
-        self.owner, self.ident = owner, ident
+    def __init__(self, owner=None, ident=None, expiry=None):
+        self.owner, self.ident, self.expiry = owner, ident, expiry
+
+    def remaining(self):
+        return STREAM_LEASE if self.owner is None else max(0.0, self.expiry - self.owner.clock())
 
     def release(self):
         owner, ident, self.owner, self.ident = self.owner, self.ident, None, None
@@ -402,9 +462,10 @@ class StreamLeases:
                 wait = next(iter(self._leases.values()))[1] - now
             else:
                 self._next += 1
-                self._leases[self._next] = (credential, now + self.lease)
+                expiry = now + self.lease
+                self._leases[self._next] = (credential, expiry)
                 self._count[credential] = self._count.get(credential, 0) + 1
-                return Lease(self, self._next)
+                return Lease(self, self._next, expiry)
         raise too_many('too_many_streams', wait)
 
     def size(self):
@@ -433,8 +494,13 @@ class LeasedStreamingResponse(StreamingResponse):
         self.lease = lease
 
     async def __call__(self, scope, receive, send):
+        deadline = asyncio.timeout(self.lease.remaining())
         try:
-            await super().__call__(scope, receive, send)
+            async with deadline:
+                await super().__call__(scope, receive, send)
+        except TimeoutError:
+            if not deadline.expired():
+                raise
         finally:
             self.lease.release()
             close = getattr(self.body_iterator, 'aclose', None)
@@ -513,7 +579,7 @@ class Limits:
             self.rate.charge(credential_of(actor), 'identity' if kind == 'identity' else 'work', overrides)
             if kind == 'write' and actor.get('key_id'):
                 stored = actor.get('key_quota') or {}
-                self.quota.charge(str(actor['key_id']), (stored.get('day'), stored.get('used') or 0), overrides)
+                self.quota.charge(str(stored.get('root') or actor['key_id']), (stored.get('day'), stored.get('used') or 0), overrides)
         except MemoryError as exc:
             self.refused(actor, kind, exc.code)
             raise

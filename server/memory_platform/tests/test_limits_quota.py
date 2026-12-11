@@ -73,6 +73,88 @@ class QuotaCounterTests(unittest.TestCase):
         self.wall, self.clock, self.saves = Wall(), Clock(), Saves()
         return limits.QuotaCounter(per_day, batch, save=self.saves, wall=self.wall, clock=self.clock, **options)
 
+    def test_capacity_keeps_pending_count_when_saving_fails_and_retries_an_idle_key(self):
+        quota = self.counter(per_day=10, batch=2, max_entries=1)
+        quota.charge('pending')
+        self.saves.failing = TimeoutError()
+        self.assertEqual(rejected(self, lambda: quota.charge('new')).code, 'quota_exceeded')
+        self.assertEqual(quota.used('pending'), 1)
+        self.assertEqual(quota.size(), 1)
+        self.clock.now += limits.QUOTA_SAVE_RETRY
+        self.saves.failing = None
+        quota.flush()
+        self.assertEqual(self.saves.calls, [('pending', DAY, 1)])
+        quota.charge('new')
+        self.assertEqual(quota.size(), 1)
+
+    def test_periodic_flush_saves_sub_batch_counts_and_drops_yesterdays_entries(self):
+        quota = self.counter(batch=10, max_entries=1)
+        quota.charge('yesterday')
+        self.clock.now += limits.QUOTA_SAVE_EVERY
+        quota.flush()
+        self.assertEqual(self.saves.calls, [('yesterday', DAY, 1)])
+        self.wall.value += timedelta(days=1)
+        quota.flush()
+        self.assertEqual(quota.size(), 0)
+
+    def test_a_saved_counter_goes_before_the_oldest_pending_counter(self):
+        quota = self.counter(per_day=20, batch=2, max_entries=2)
+        quota.charge('pending')
+        quota.charge('saved')
+        quota.charge('saved')
+        quota.charge('new')
+        self.assertEqual(quota.used('pending'), 1)
+        self.assertIsNone(quota.used('saved'))
+        self.assertEqual(self.saves.calls, [('saved', DAY, 2)])
+
+    def test_pending_save_serializes_request_and_periodic_snapshots(self):
+        quota = self.counter(per_day=10, batch=1)
+        calls = []
+
+        def save(key, day, used):
+            calls.append(used)
+            if len(calls) == 1:
+                self.clock.now += limits.QUOTA_SAVE_EVERY
+                quota.flush()
+                quota.close()
+
+        quota.save = save
+        quota.charge('key')
+        self.assertEqual(calls, [1])
+
+    def test_a_healthy_save_in_flight_bounds_concurrent_pending_writes_to_one_batch(self):
+        quota = self.counter(per_day=100, batch=1)
+        saving, release, attempted, admitted = (threading.Event() for _ in range(4))
+
+        def save(key, day, used):
+            if used == 1:
+                saving.set()
+                if not release.wait(5):
+                    raise TimeoutError('test did not release save')
+
+        def next_write():
+            attempted.set()
+            quota.charge('key')
+            admitted.set()
+
+        quota.save = save
+        first = threading.Thread(target=quota.charge, args=('key',))
+        second = threading.Thread(target=next_write)
+        first.start()
+        try:
+            self.assertTrue(saving.wait(5))
+            second.start()
+            self.assertTrue(attempted.wait(5))
+            self.assertFalse(admitted.wait(0.1))
+            self.assertEqual(quota.used('key'), 1)
+        finally:
+            release.set()
+            first.join(5)
+            if second.ident is not None:
+                second.join(5)
+        self.assertTrue(admitted.is_set())
+        self.assertEqual(quota.used('key'), 2)
+
     def test_an_exhausted_key_gets_429_until_midnight_utc_and_another_key_goes_on(self):
         quota = self.counter(per_day=5, batch=100)
         self.wall.value = datetime(2026, 12, 11, 23, 59, 29, 500000, tzinfo=timezone.utc)
@@ -365,6 +447,27 @@ class QuotaPersistenceTests(unittest.TestCase):
     def stored(self, key_id):
         with self.psycopg.connect(self.store.dsn) as c:
             return c.execute('SELECT write_quota_day, write_quota_used FROM memory.api_keys WHERE id=%s', (key_id,)).fetchone()
+
+    def test_rotation_copies_limits_and_shares_saved_and_pending_quota_across_generations(self):
+        token, key_id = self.key('rotating-quota')
+        override = {'write_quota_per_day': 5, 'rate_burst': 7}
+        self.store.set_key_limits(key_id, override)
+        first = self.process(batch=2)
+        self.assertEqual(self.write(first, token, 3), 3)  # two saved, one still pending
+        rotated = self.store.rotate_key(self.admin, key_id, 300)
+        self.assertEqual(self.auth.authenticate_bearer(rotated['token'])['key_limits'], override)
+        self.assertEqual(self.stored(rotated['id']), self.stored(key_id))
+        with self.psycopg.connect(self.store.dsn) as c:
+            previous_use = c.execute('SELECT last_used_at FROM memory.api_keys WHERE id=%s', (key_id,)).fetchone()
+        self.assertEqual(self.write(first, rotated['token'], 1), 1)
+        with self.psycopg.connect(self.store.dsn) as c:
+            self.assertEqual(c.execute('SELECT last_used_at FROM memory.api_keys WHERE id=%s', (key_id,)).fetchone(), previous_use)
+        rotated_again = self.store.rotate_key(self.admin, rotated['id'], 300)
+        self.assertEqual(self.stored(rotated_again['id'])[1], 4)
+        self.assertEqual(self.write(first, token, 1), 1)  # first key is still in grace
+        for generation in (token, rotated['token'], rotated_again['token']):
+            self.assertEqual(self.write(first, generation, 1), 0)
+            self.assertEqual(self.write(self.process(), generation, 1), 0)
 
     def test_after_a_crash_the_exhausted_key_stays_exhausted_and_the_others_lose_at_most_one_batch(self):
         spent, spent_id = self.key('spent')

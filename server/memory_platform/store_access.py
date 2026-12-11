@@ -333,9 +333,10 @@ class AccessMixin:
             token, kid = 'mp_'+secrets.token_urlsafe(48), new_id()
             _, issuer = self._active(c, actor)
             # LEAST ignores NULL in PostgreSQL: either finite expiry bounds the successor.
-            new = c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at) SELECT %s,actor_id,name,%s,%s,project_ids,scopes,"
-                            "LEAST(expires_at,%s::timestamptz) "
-                            "FROM memory.api_keys WHERE id=%s RETURNING expires_at",
+            new = c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at,limits,quota_root_id,write_quota_day,write_quota_used) "
+                            "SELECT %s,old.actor_id,old.name,%s,%s,old.project_ids,old.scopes,LEAST(old.expires_at,%s::timestamptz),old.limits,"
+                            "root.id,root.write_quota_day,root.write_quota_used FROM memory.api_keys old JOIN memory.api_keys root "
+                            "ON root.id=COALESCE(old.quota_root_id,old.id) WHERE old.id=%s RETURNING expires_at",
                             (kid, token_hash(token), token[:10], issuer['expires_at'] if issuer else None, key_id)).fetchone()
             old = c.execute("UPDATE memory.api_keys SET replaced_by=%s, expires_at=LEAST(COALESCE(expires_at,'infinity'::timestamptz),clock_timestamp()+(%s * interval '1 second')) WHERE id=%s RETURNING expires_at",
                             (kid, grace, key_id)).fetchone()

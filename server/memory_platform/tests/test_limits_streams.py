@@ -12,9 +12,10 @@ import sys
 import threading
 import time
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect
 
 from memory_platform import limits, observability
 from memory_platform.app import create_app
@@ -118,6 +119,72 @@ class StreamLeaseTests(unittest.TestCase):
 class LeasedStreamTests(unittest.TestCase):
     """The two places that give a lease back: the `finally` of the generator, and the end of the response, also when the client cuts the connection."""
 
+    def test_response_closes_the_body_before_returning_on_send_failure(self):
+        async def run():
+            close = AsyncMock()
+
+            class Iterator:
+                def __aiter__(self):
+                    return self
+
+                async def __anext__(self):
+                    return b'event'
+
+                aclose = close
+
+            async def send(message):
+                if message.get('body'):
+                    raise OSError('disconnected')
+
+            response = limits.LeasedStreamingResponse(Iterator(), limits.Lease())
+            with self.assertRaises(ClientDisconnect):
+                await response({'type': 'http', 'asgi': {'spec_version': '2.4'}}, AsyncMock(), send)
+            close.assert_awaited_once()
+
+        asyncio.run(run())
+
+    def test_a_blocked_send_cannot_outlive_the_lease(self):
+        async def run():
+            streams = limits.StreamLeases(1, 1, lease=0.01)
+            closed = asyncio.Event()
+
+            async def body():
+                try:
+                    yield b'event'
+                finally:
+                    closed.set()
+
+            async def send(message):
+                if message.get('body'):
+                    await asyncio.Future()
+
+            response = limits.LeasedStreamingResponse(body(), streams.open('key:k1'))
+            await asyncio.wait_for(response({'type': 'http', 'asgi': {'spec_version': '2.4'}}, AsyncMock(), send), 0.1)
+            self.assertTrue(closed.is_set())
+            self.assertEqual(streams.size(), 0)
+
+        asyncio.run(run())
+
+    def test_wrapper_explicitly_closes_an_abandoned_source(self):
+        async def run():
+            close = AsyncMock()
+
+            class Iterator:
+                def __aiter__(self):
+                    return self
+
+                async def __anext__(self):
+                    return 'event'
+
+                aclose = close
+
+            stream = limits.leased(Iterator(), Mock())
+            await anext(stream)
+            await stream.aclose()
+            close.assert_awaited_once()
+
+        asyncio.run(run())
+
     def test_the_generator_gives_it_back_in_its_finally(self):
         streams = limits.StreamLeases(1, 0, clock=Clock())
         lease = streams.open('key:k1')
@@ -211,6 +278,31 @@ def metric(reason, kind):
 
 
 class StreamRouteTests(unittest.TestCase):
+    def test_internal_mcp_get_shares_activity_slots_and_releases_on_disconnect(self):
+        from memory_platform.mcp import AuthenticatedMCP
+
+        async def run():
+            app, auth = stream_app(streams_per_credential=1)
+            process = app.state.limits
+            seen = []
+
+            async def transport(scope, receive, send):
+                seen.append(process.streams.size())
+                self.assertEqual(await receive(), {'type': 'http.disconnect'})
+
+            middleware = AuthenticatedMCP(transport, auth, process)
+            scope = {'type': 'http', 'method': 'GET', 'path': '/mcp/', 'headers': [(b'authorization', b'Bearer stream-one')]}
+            receive, send = AsyncMock(return_value={'type': 'http.disconnect'}), AsyncMock()
+            held = process.streams.open('key:k1')
+            await middleware(scope, receive, send)
+            self.assertEqual(seen, [])
+            self.assertEqual(send.await_args_list[0].args[0]['status'], 429)
+            held.release()
+            await middleware(scope, receive, send)
+            self.assertEqual(seen, [1])
+            self.assertEqual(process.streams.size(), 0)
+
+        asyncio.run(run())
     def test_the_activity_stream_takes_a_lease_and_gives_it_back_when_it_ends(self):
         app, _ = stream_app(streams_per_credential=4, streams_max=50)
         streams = app.state.limits.streams
@@ -271,11 +363,61 @@ class StreamRouteTests(unittest.TestCase):
 
 
 class RefusalMetricsTests(unittest.TestCase):
+    def test_each_code_gets_its_own_log_slot_and_stream_refusals_are_logged(self):
+        app, _ = stream_app(streams_per_credential=1)
+        process = app.state.limits
+        process.clock = Clock()
+        actor = {'id': 'user', 'key_id': 'key'}
+        with patch.object(limits, 'log_event') as event:
+            process.refused(actor, 'stream', 'rate_limited')
+            lease = process.open_stream(actor)
+            rejected(self, lambda: process.open_stream(actor))
+            rejected(self, lambda: process.open_stream(actor))
+            lease.release()
+        self.assertEqual([call.kwargs['code'] for call in event.call_args_list], ['rate_limited', 'too_many_streams'])
+
+    def test_refusal_and_invalid_override_log_caches_are_bounded(self):
+        app, _ = stream_app()
+        process = app.state.limits
+        process.clock = Clock()
+        with patch.object(limits, 'MAX_BUCKETS', 2), patch.object(limits, 'log_event') as event:
+            for key in ('first', 'second', 'third', 'first'):
+                actor = {'key_id': key, 'key_limits': {'invalid': 1}}
+                process.refused(actor, 'read', 'rate_limited')
+                self.assertIsNone(process.key_limits(actor))
+        self.assertEqual([call.args[0] for call in event.call_args_list].count('limit_rejected'), 4)
+        self.assertEqual([call.args[0] for call in event.call_args_list].count('key_limits_invalid'), 4)
+        self.assertEqual((len(process._refusals), len(process._warned)), (2, 2))
+
+    def test_domain_errors_outside_the_limit_codes_do_not_count(self):
+        app, _ = stream_app()
+        before = set(observability.LIMIT_REJECTIONS._metrics)
+        app.state.store.list_projects.side_effect = MemoryError('synthetic_non_limit', 'Test', 400)
+        with TestClient(app, base_url=BASE) as client:
+            self.assertEqual(client.get('/v1/projects', headers=headers('k1')).status_code, 400)
+        self.assertEqual(set(observability.LIMIT_REJECTIONS._metrics), before)
+
+    def test_lifespan_flushes_pending_counts_when_it_exits_with_an_error(self):
+        app, _ = stream_app(mount_mcp=False)
+
+        async def fail():
+            async with app.router.lifespan_context(app):
+                raise RuntimeError('inside lifespan')
+
+        with patch.object(app.state.limits, 'close') as close:
+            with self.assertRaisesRegex(RuntimeError, 'inside lifespan'):
+                asyncio.run(fail())
+            close.assert_called_once()
+
+    def test_limit_settings_disallow_bool_even_if_its_number_is_in_range(self):
+        with self.assertRaises(ValueError):
+            Settings('unused', rate_limit_burst=True)
     """CA-21: every refusal of a limit is counted by class and reason, with no label of a key or a user; the log line has the id of the key, never its token."""
 
     def test_the_refusals_are_counted_by_class_and_reason_only(self):
         app, auth = stream_app(rate_limit_per_minute=60, rate_limit_burst=1, rate_limit_identity_per_minute=60, rate_limit_identity_burst=1, streams_per_credential=1,
                                write_quota_per_day=1)
+        app.state.limits.clock = app.state.limits.rate.clock = app.state.limits.streams.clock = Clock()
         before = {(reason, kind): metric(reason, kind) for reason, kind in (('rate_limited', 'read'), ('rate_limited', 'identity'), ('too_many_streams', 'stream'),
                                                                             ('login_busy', 'exempt'), ('rate_limited', 'exempt'))}
         auth.login.side_effect = MemoryError('login_busy', 'Too many password checks at once; retry shortly', 503, retry_after=1)
@@ -304,6 +446,7 @@ class RefusalMetricsTests(unittest.TestCase):
 
     def test_the_log_line_of_a_refusal_has_the_id_of_the_key_and_never_its_token_once_a_minute(self):
         app, _ = stream_app(rate_limit_per_minute=60, rate_limit_burst=1)
+        app.state.limits.clock = app.state.limits.rate.clock = Clock()
         lines, handler = [], logging.Handler(logging.INFO)
         handler.emit = lambda record: lines.append(observability.JsonFormatter().format(record))
         observability.LOGGER.addHandler(handler)
