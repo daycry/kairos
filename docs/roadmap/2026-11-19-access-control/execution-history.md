@@ -4881,7 +4881,7 @@ Mínimo de 2.037 en los cuatro sitios (`69f69af`): tres pruebas nuevas en el ser
 
 `ledger-lint` devolvió 0 incoherencias con aviso de tamaño. `scope-check --base main` salió 0. El diff de `kairos-mcp.json`, Compose y `schema.sql` frente a `22dc504` está vacío, igual que el de `design.md`, la plantilla de `ollama-proxy` y `web/nginx.conf`. Los bloques archivados conservan sus bytes y los commits conservan los fines de línea de cada archivo (`operations.md` y `privacy.py` en CRLF). El contrato no tiene literales nuevos con forma de clave de proveedor: los casos nuevos usan valores `synthetic-…`.
 
-Codex no participó. Claude Opus 5.5 trabajó de 03:58 a 06:35 del 11 de diciembre.
+Codex no participó. Claude Opus 5.5 trabajó de 03:58 a 06:17 del 11 de diciembre.
 
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
