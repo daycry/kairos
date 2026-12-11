@@ -8,7 +8,7 @@ Kairos aún no tiene versiones etiquetadas. Todo lo que sigue está en la secci�
 
 ### Cambiado — Esperas en el cliente y el portal (`access-control`, hito B, fase 11)
 
-- El cliente Kairos conserva en disco la captura limitada, pausa todos los envíos de la credencial hasta el plazo y mantiene el contador de intentos. `kairos status` muestra el código y el plazo. El portal explica la espera y vuelve a abrir los flujos limitados tras `Retry-After`.
+- El cliente Kairos conserva la cola de capturas y sus contadores de intentos tras un 429. La cuota de escritura aplaza el envío y permite admitir nuevas capturas en disco y seguir leyendo. El límite de tasa pausa lecturas y escrituras. Al cerrar, el dispatcher conserva la captura ya redactada que espera estado remoto para volver a comprobar la política y registra los demás descartes de admisión por límite como `limit_shutdown`. El portal conserva las lecturas durante una espera de cuota y vuelve a abrir los flujos limitados tras `Retry-After`.
 - **Nota para la Iniciativa 7 (custom-agents).** Respeta `Retry-After` con `rate_limited`, `quota_exceeded` y `too_many_streams`. A través de `kairos-mcp`, reconoce el texto fijo completo del error de herramienta y lee su `retry_after`. Mantén en cola la operación con sus identificadores hasta el plazo. Ambos contratos MCP conservan su forma. [Guía de integración](docs/integration.md#reintentar-tras-un-429).
 
 ### Añadido — Límites por credencial (`access-control`, hito B, fase 10)

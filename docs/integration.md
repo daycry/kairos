@@ -109,7 +109,9 @@ En HTTP, usa `Retry-After` en segundos y `error.code`. A través de `kairos-mcp`
 | `Daily write quota exceeded [code=quota_exceeded retry_after=N]` | Conserva las escrituras hasta las 00:00 UTC, según el plazo recibido. Las lecturas siguen disponibles |
 | `Too many activity streams [code=too_many_streams retry_after=N]` | Espera antes de abrir otro flujo. Si estabas siguiendo actividad, conserva el último cursor para reanudarla |
 
-El cliente Kairos usa un mínimo de un segundo y un máximo de 24 horas más un segundo de margen. Pospone todos los envíos de la cola de la credencial sin consumir intentos. Tras el plazo concilia con `event_status` y repite la misma captura solo si el servidor confirma que está ausente. Conserva los identificadores y el cuerpo original al reintentar publicaciones o capturas. [Valores y límites por defecto](configuration.md) · [Diagnóstico operativo](operations.md#diagnosticar-los-429-de-trabajo).
+El cliente Kairos usa un mínimo de un segundo y un máximo de 24 horas más un segundo de margen. `rate_limited` pausa el cubo compartido de lecturas y escrituras. Con `quota_exceeded`, el cliente sigue consultando `capture_policy` y `event_status`, admite capturas en disco y sirve la inyección de memoria mediante `context`. El envío espera sin consumir intentos. Tras el plazo, el cliente concilia las entregas inciertas con `event_status` y repite la misma captura si el servidor confirma que está ausente. Conserva los identificadores y el cuerpo original al reintentar publicaciones o capturas.
+
+El portal aplica `quota_exceeded` a las escrituras y conserva las lecturas que usan `POST`, como búsqueda y contexto. Los 429 de identidad e inicio de sesión tienen esperas propias. El cierre de sesión puede enviarse durante una espera activa. [Valores y límites por defecto](configuration.md) · [Diagnóstico operativo](operations.md#diagnosticar-los-429-de-trabajo).
 
 ### Migración: el MCP interno queda en desuso y se retira en la 0.5.0
 

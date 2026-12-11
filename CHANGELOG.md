@@ -8,7 +8,7 @@ Kairos has no tagged releases yet. Everything below sits in the 0.4.1 section, p
 
 ### Changed — Client and portal cooldowns (`access-control`, milestone B, phase 11)
 
-- The Kairos client keeps a rate-limited capture on disk, pauses all sends for that credential until the retry deadline and preserves its attempt count. `kairos status` shows the limit code and deadline. The portal shows the reason for the wait and reopens limited activity streams after `Retry-After`.
+- The Kairos client keeps queued captures and their attempt counts across a 429. A write quota pauses delivery while new captures are admitted to disk and reads continue. A rate limit pauses reads and writes. On shutdown the dispatcher keeps redacted captures awaiting remote status for a fresh policy check and records other rate-limited admission drops as `limit_shutdown`. The portal keeps reads available during a write-quota wait and reopens limited activity streams after `Retry-After`.
 - **Note for Initiative 7 (custom-agents).** For `rate_limited`, `quota_exceeded` and `too_many_streams`, respect `Retry-After`. Through `kairos-mcp`, match the full fixed tool error text and read its `retry_after`. Keep the operation and its IDs queued until then. Both MCP contracts retain the same shape. [Integration guide](docs/integration.md#reintentar-tras-un-429).
 
 ### Added — Limits per credential (`access-control`, milestone B, phase 10)
