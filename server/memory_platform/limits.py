@@ -9,8 +9,13 @@ The login is blocked by the IP of the client only, never by the name (P-05: a bl
 an IP within `LOGIN.window` seconds (MEMORY_LOGIN_MAX_FAILURES, MEMORY_LOGIN_WINDOW; 10 in 15 minutes) answer 429 `rate_limited` until the oldest of the failures that make
 the block leaves the window. IPv6 uses a prefix bucket. Only failures are kept in `login_attempts` (`auth.Auth.login`); the failures of a name are published (`login_user_failures`), they block nothing.
 """
+import asyncio
+from collections import OrderedDict
+from datetime import datetime, time as day_start, timedelta, timezone
 from ipaddress import IPv6Address, IPv6Network
 import math
+import threading
+import time
 from dataclasses import dataclass
 
 from .config import (
@@ -21,10 +26,588 @@ from .config import (
     check_login_failures,
     check_login_ipv6_prefix,
 )
+from starlette.responses import StreamingResponse
+
 from .errors import MemoryError
+from .observability import log_event, log_failure
 
 # The fixed message of each code. The number of seconds goes at the end, in the brackets, and is the one of the header.
-MESSAGES = {'rate_limited': 'Rate limit exceeded', 'too_many_attempts': 'Too many password changes'}
+MESSAGES = {'rate_limited': 'Rate limit exceeded', 'too_many_attempts': 'Too many password changes', 'quota_exceeded': 'Daily write quota exceeded',
+            'too_many_streams': 'Too many activity streams'}
+# The refusals counted in `/metrics` (`kairos_limit_rejections`, by class of operation and reason; CA-21) and logged as `limit_rejected`.
+LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams', 'login_busy')
+
+# ---- the classes of the operations (DC-3, T-54) ----
+# Every operation of the application (its `operation_id`) and every tool of the internal MCP has ONE class, written here by hand: never derived from the HTTP method (`POST /v1/search`
+# and `POST /v1/context` read; `DELETE .../documents/{id}` writes). `test_limits.RouteClassTableTests` walks the application and the MCP: an operation or a tool without a class, or a
+# name here that no longer exists, is red.
+#   exempt    no bucket, no quota: the health probes, `/metrics`, the login (it has its own block by IP, CA-13) and the logout.
+#   identity  `GET /v1/auth/me`, the validation of `kairos-mcp`: a bucket of its own per credential (MEMORY_RATE_LIMIT_AUTH_ME_*), so it never spends the bucket of the work (DC-3).
+#   read      the bucket of the credential.
+#   write     the bucket of the credential and, for a key, its daily quota of writes (CA-18).
+#   stream    the bucket of the credential and a lease of a stream (CA-19).
+CLASSES = ('exempt', 'identity', 'read', 'write', 'stream')
+ROUTE_CLASSES = {
+    'memory_liveness': 'exempt', 'memory_readiness': 'exempt', 'memory_metrics': 'exempt', 'memory_login': 'exempt', 'memory_logout': 'exempt',
+    'memory_identity': 'identity',
+    'memory_activity': 'stream',
+    # reads (some of them POST: a query in a body)
+    'memory_own_sessions': 'read', 'memory_projects': 'read', 'memory_get_policy': 'read', 'kairos_capture_policy': 'read', 'memory_keys': 'read',
+    'kairos_work_state_read': 'read', 'kairos_team_work_read': 'read', 'kairos_team_search': 'read', 'kairos_team_brief': 'read', 'kairos_get_observations': 'read',
+    'kairos_observation_search': 'read', 'kairos_observation_context': 'read', 'kairos_tool_uses': 'read', 'kairos_corpora': 'read', 'kairos_corpus': 'read',
+    'kairos_query_corpus': 'read', 'kairos_corpus_answer_status': 'read', 'memory_users': 'read', 'memory_user_sessions': 'read', 'memory_event_receipt': 'read',
+    'kairos_event_status': 'read', 'memory_job': 'read', 'memory_document_status': 'read', 'memory_document_manifest': 'read', 'memory_search': 'read', 'memory_details': 'read',
+    'memory_context': 'read', 'memory_graph': 'read', 'memory_timeline': 'read', 'memory_sessions': 'read', 'memory_notes': 'read', 'memory_jobs': 'read', 'memory_history': 'read',
+    'kairos_observations': 'read', 'kairos_rules': 'read', 'kairos_activity_log': 'read', 'memory_stats': 'read',
+    # writes: they store something (memory, documents, work, corpora, jobs) or change who may do what
+    'memory_ingest_event': 'write', 'kairos_observation_add': 'write', 'kairos_observation_event': 'write', 'memory_publish_document': 'write', 'memory_delete_document': 'write',
+    'kairos_work_state_write': 'write', 'kairos_team_work_write': 'write', 'kairos_build_corpus': 'write', 'kairos_prime_corpus': 'write', 'kairos_rebuild_corpus': 'write',
+    'kairos_corpus_answer': 'write', 'memory_retry_job': 'write', 'memory_create_project': 'write', 'memory_put_policy': 'write', 'memory_create_key': 'write',
+    'memory_rotate_key': 'write', 'memory_revoke_key': 'write', 'memory_create_user': 'write', 'memory_update_user': 'write', 'memory_replace_grants': 'write',
+    'memory_revoke_user_sessions': 'write', 'memory_revoke_other_sessions': 'write', 'memory_change_password': 'write',
+}
+# The tools of the internal MCP: the class of the route that does the same work (the MCP is not a cheaper door to it).
+MCP_TOOL_CLASSES = {
+    'projects': 'read', 'capture_policy': 'read', 'event_status': 'read', 'document_status': 'read', 'document_manifest': 'read', 'search': 'read', 'details': 'read',
+    'context': 'read', 'timeline': 'read', 'work_state_read': 'read', 'list_corpora': 'read', 'query_corpus': 'read', 'get_observations': 'read', 'observation_search': 'read',
+    'observation_context': 'read', 'observation_generation_status': 'read', 'important_workflow': 'read', 'get_tool_uses': 'read', 'team_work_read': 'read', 'team_search': 'read',
+    'team_brief': 'read', 'corpus_answer_status': 'read',
+    'remember': 'write', 'publish_document': 'write', 'revoke_document': 'write', 'work_state_write': 'write', 'build_corpus': 'write', 'rebuild_corpus': 'write',
+    'prime_corpus': 'write', 'reprime_corpus': 'write', 'observation_add': 'write', 'observation_record_event': 'write', 'team_work_write': 'write', 'corpus_answer': 'write',
+}
+# A request of the internal MCP that calls no tool (`initialize`, `tools/list`, a notification, `ping`) spends the bucket like a read.
+MCP_PROTOCOL_CLASS = 'read'
+
+
+def unclassified(operations, tools=()):
+    """(operations and tools without a class, names of the tables that are not among them): what the walk of the tables reports."""
+    operations, tools = set(operations), set(tools)
+    missing = sorted(operations - set(ROUTE_CLASSES)) + sorted(tools - set(MCP_TOOL_CLASSES))
+    stale = sorted(set(ROUTE_CLASSES) - operations) + sorted(set(MCP_TOOL_CLASSES) - tools)
+    return missing, stale
+
+
+# The 429 each class may answer, published in the OpenAPI of every operation that does not declare its own (additive: the body is the error envelope of the API, `Error`).
+LIMIT_CODES = {
+    'rate_limited': 'rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)',
+    'quota_exceeded': 'quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on',
+    'too_many_streams': 'too_many_streams: too many activity streams open for the credential or in total (MEMORY_STREAMS_*)',
+}
+CLASS_CODES = {'identity': ('rate_limited',), 'read': ('rate_limited',), 'write': ('rate_limited', 'quota_exceeded'), 'stream': ('rate_limited', 'too_many_streams')}
+
+
+def limit_response(kind):
+    """The OpenAPI response 429 of an operation of class `kind`, or None for `exempt`."""
+    codes = CLASS_CODES.get(kind)
+    if not codes:
+        return None
+    return {'description': '. '.join(LIMIT_CODES[code] for code in codes),
+            'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}},
+            'content': {'application/json': {'schema': {'$ref': '#/components/schemas/Error'}}}}
+
+
+def route_class(operation_id):
+    """The class of an operation; one that is not in the table (only a route added outside `create_app`, the walk keeps the table complete) is charged as a read."""
+    return ROUTE_CLASSES.get(operation_id, 'read')
+
+
+def mcp_class(message):
+    """The class of one request of the internal MCP from its JSON-RPC body (already parsed, or None): the tool of a `tools/call`, else MCP_PROTOCOL_CLASS. A tool that does not exist
+    is charged as a read (the MCP answers it with an error of its own)."""
+    if isinstance(message, dict) and message.get('method') == 'tools/call' and isinstance(message.get('params'), dict):
+        name = message['params'].get('name')
+        if isinstance(name, str):
+            return MCP_TOOL_CLASSES.get(name, MCP_PROTOCOL_CLASS)
+    return MCP_PROTOCOL_CLASS
+
+
+def credential_of(actor):
+    """The identifier the limits count by: the key, or the web session; an actor without either (a test double, the operator) by its id."""
+    if actor.get('key_id'):
+        return 'key:' + str(actor['key_id'])
+    if actor.get('session_id'):
+        return 'session:' + str(actor['session_id'])
+    return 'actor:' + str(actor.get('id'))
+
+
+# ---- the bucket of tokens per credential (CA-17, T-55) ----
+# In memory of the process (design.md O2: one replica of `memory-api`). Each credential has the bucket of the work (classes read, write and stream) and the bucket of `identity`; each
+# starts full (the burst) and gets back `per_minute` tokens a minute, never above the burst. A request takes one token; without one it is 429 `rate_limited` with the seconds until the
+# next token, rounded up. Remove refilled buckets before evicting an in-use bucket in LRU order. The refill index advances with the clock, so a full map of live buckets does not
+# require a scan. Only an authenticated request reaches `charge`.
+MAX_BUCKETS = 10000
+SWEEP_EVERY = 60.0
+
+
+class RateLimiter:
+    def __init__(self, per_minute, burst, identity_per_minute=0, identity_burst=0, *, clock=time.monotonic, max_entries=MAX_BUCKETS):
+        self.limits = {'work': (per_minute, burst), 'identity': (identity_per_minute, identity_burst)}
+        self.clock = clock
+        self.max_entries = max_entries
+        self._buckets = OrderedDict()  # (credential, bucket) -> [tokens, time of the tokens, per_minute, burst]
+        self._lock = threading.Lock()
+        self._swept = None
+        self._refill_cursor = 0
+        self._refills = {}  # bit length -> {bucket name: refill deadline in monotonic nanoseconds}
+
+    def _values(self, bucket, overrides):
+        per_minute, burst = self.limits[bucket]
+        if bucket == 'work' and overrides:
+            per_minute, burst = overrides.get('rate_per_minute', per_minute), overrides.get('rate_burst', burst)
+        return per_minute, burst
+
+    @staticmethod
+    def _level(entry, now):
+        tokens, stamp, per_minute, burst = entry
+        return min(float(burst), tokens + max(0.0, now - stamp) * per_minute / 60.0)
+
+    @staticmethod
+    def _refill_deadline(entry):
+        tokens, stamp, per_minute, burst = entry
+        return math.ceil((stamp + (burst - tokens) * 60.0 / per_minute) * 1_000_000_000)
+
+    def _remove_refill(self, name, entry):
+        group = (self._refill_deadline(entry) ^ self._refill_cursor).bit_length()
+        del self._refills[group][name]
+
+    def _sweep(self, now):
+        cutoff = int(now * 1_000_000_000)
+        if cutoff > self._refill_cursor:
+            # Higher groups keep the same prefix; lower groups are wholly due. A future deadline in the changed group moves
+            # to a strictly lower group. Each deadline moves at most the number of bits in a monotonic timestamp.
+            changed = (cutoff ^ self._refill_cursor).bit_length()
+            self._refill_cursor = cutoff
+            for group in range(changed + 1):
+                for name, deadline in self._refills.pop(group, {}).items():
+                    if deadline <= cutoff:
+                        del self._buckets[name]
+                    else:
+                        earlier = (deadline ^ cutoff).bit_length()
+                        self._refills.setdefault(earlier, {})[name] = deadline
+        self._swept = now
+
+    def charge(self, credential, bucket='work', overrides=None):
+        """Take one token of the bucket of `credential`, or raise 429 `rate_limited`. A bucket whose rate or burst is 0 is off: nothing is kept."""
+        per_minute, burst = self._values(bucket, overrides)
+        if not per_minute or not burst:
+            return
+        name = (credential, bucket)
+        with self._lock:
+            now = self.clock()
+            if self._swept is None or now - self._swept >= SWEEP_EVERY:
+                self._sweep(now)
+            entry = self._buckets.get(name)
+            if entry is None:
+                if len(self._buckets) >= self.max_entries:
+                    self._sweep(now)
+                    while len(self._buckets) >= self.max_entries:
+                        oldest, expired = self._buckets.popitem(last=False)
+                        self._remove_refill(oldest, expired)
+                tokens = float(burst)
+            else:
+                self._remove_refill(name, entry)
+                entry[2:] = [per_minute, burst]  # an override changed since: the bucket refills at the new rate and up to the new burst from now on
+                tokens = self._level(entry, now)
+                self._buckets.move_to_end(name)
+            admitted = tokens >= 1
+            updated = self._buckets[name] = [tokens - admitted, now, per_minute, burst]
+            deadline = self._refill_deadline(updated)
+            self._refills.setdefault((deadline ^ self._refill_cursor).bit_length(), {})[name] = deadline
+            if admitted:
+                return
+        raise too_many('rate_limited', (1 - tokens) * 60.0 / per_minute)
+
+    def tokens(self, credential, bucket='work'):
+        """Whole tokens left in a bucket right now (tests), or None when the credential has none."""
+        with self._lock:
+            entry = self._buckets.get((credential, bucket))
+            return None if entry is None else math.floor(self._level(entry, self.clock()))
+
+    def size(self):
+        with self._lock:
+            return len(self._buckets)
+
+
+# ---- the daily quota of writes per key (CA-18, D-03, T-56) ----
+# A counter per key rotation family, backed by the original key's row. Charge before running a write and persist on a full batch, quota exhaustion,
+# the periodic flush or shutdown. Saved counters can be evicted immediately; a pending count keeps its slot until saved or its UTC day ends.
+QUOTA_SAVE_EVERY = 60.0
+QUOTA_SAVE_RETRY = 5.0
+QUOTA_SAVE_WAIT = 0.1  # auth.save_write_quota budgets 50 ms for the pool and 50 ms for the row lock
+QUOTA_SAVE_LOG_EVERY = 60.0
+QUOTA_EVICTION_CANDIDATES = 4
+MAX_QUOTAS = 10000
+
+
+def utc_day(moment):
+    return moment.astimezone(timezone.utc).date()
+
+
+def until_midnight(moment):
+    moment = moment.astimezone(timezone.utc)
+    return (datetime.combine(moment.date() + timedelta(days=1), day_start(0), tzinfo=timezone.utc) - moment).total_seconds()
+
+
+class QuotaCounter:
+    def __init__(self, per_day, batch, *, save=None, wall=None, clock=time.monotonic, max_entries=MAX_QUOTAS):
+        self.per_day, self.batch, self.save = per_day, batch, save
+        self.wall = wall or (lambda: datetime.now(timezone.utc))
+        self.clock = clock
+        self.max_entries = max_entries
+        self._counts = {}  # key id -> [day, used, saved, time of the last save, earliest next attempt, a save in flight]
+        self._lock = threading.Lock()
+        self._clean = OrderedDict()  # key ids with no writes to save, in LRU order
+        self._dirty = OrderedDict()  # key ids with writes to save, in LRU order
+        self._deferred_logs = OrderedDict()  # family id -> last warning, including across UTC rollover
+        self._day = None
+
+    def _rollover(self, today):
+        if self._day != today:
+            self._counts.clear()
+            self._clean.clear()
+            self._dirty.clear()
+            self._day = today
+
+    def _write(self, key_id, day, used, entry):
+        finished = entry[5]
+        try:
+            if self.save is not None:
+                self.save(key_id, day, used)
+        except Exception as exc:
+            with self._lock:
+                now = self.clock()
+                entry[4], entry[5] = now + QUOTA_SAVE_RETRY, None
+                last = self._deferred_logs.get(key_id)
+                warn = last is None or now - last >= QUOTA_SAVE_LOG_EVERY
+                if warn:
+                    self._deferred_logs[key_id] = now
+                    self._deferred_logs.move_to_end(key_id)
+                    if len(self._deferred_logs) > MAX_QUOTAS:
+                        self._deferred_logs.popitem(last=False)
+            if warn:
+                log_failure('quota_save_deferred', exc, 'warning', key_id=key_id)
+        else:
+            with self._lock:
+                entry[5] = None
+                if self._counts.get(key_id) is entry and entry[0] == day:
+                    entry[2], entry[3] = max(entry[2], used), self.clock()
+                    if entry[1] == entry[2]:
+                        self._dirty.pop(key_id, None)
+                        self._clean[key_id] = None
+        finally:
+            finished.set()
+
+    def _reserve_save(self, key_id, entry, now, *, force=False):
+        if entry[1] > entry[2] and not entry[5] and (force or now >= entry[4]):
+            entry[5] = threading.Event()
+            return key_id, entry[0], entry[1], entry
+        return None
+
+    def charge(self, key_id, stored=None, overrides=None):
+        """Count one write of the family. Zero disables its quota. A full table with unsaved counts defers new families."""
+        quota = overrides['write_quota_per_day'] if overrides and 'write_quota_per_day' in overrides else self.per_day
+        if not quota:
+            return
+
+        candidates_left = QUOTA_EVICTION_CANDIDATES
+        wait_deadline = None
+        while True:
+            wait = None
+            eviction = None
+            with self._lock:
+                moment = self.wall()
+                today = utc_day(moment)
+                self._rollover(today)
+                now = self.clock()
+                entry = self._counts.get(key_id)
+                if entry is None and len(self._counts) >= self.max_entries:
+                    if self._clean:
+                        oldest, _ = self._clean.popitem(last=False)
+                        del self._counts[oldest]
+                    else:
+                        while candidates_left and eviction is None:
+                            oldest = next(iter(self._dirty))
+                            candidates_left -= 1
+                            eviction = self._reserve_save(oldest, self._counts[oldest], now)
+                            # Leave unavailable families in the map and give other families a turn under pressure.
+                            self._dirty.move_to_end(oldest)
+                        if eviction is None:
+                            raise too_many('rate_limited', QUOTA_SAVE_RETRY)
+                if entry is not None or len(self._counts) < self.max_entries:
+                    if entry is None:
+                        day, used = stored or (None, 0)
+                        base = int(used or 0) if day == today else 0
+                        entry = self._counts[key_id] = [today, base, base, now, now, None]
+                        self._clean[key_id] = None
+                    if entry[5] and (entry[1] - entry[2] >= self.batch or entry[1] + 1 >= quota):
+                        wait = entry[5]
+                    else:
+                        refused = entry[1] >= quota
+                        if not refused:
+                            entry[1] += 1
+                            self._clean.pop(key_id, None)
+                            self._dirty[key_id] = None
+                        lru = self._dirty if entry[1] > entry[2] else self._clean
+                        lru.move_to_end(key_id)
+                        due = (entry[1] - entry[2] >= self.batch or entry[1] >= quota or now - entry[3] >= QUOTA_SAVE_EVERY)
+                        snapshot = self._reserve_save(key_id, entry, now) if due else None
+                        break
+            if wait is not None:
+                started = time.monotonic()
+                if wait_deadline is None:
+                    wait_deadline = started + QUOTA_SAVE_WAIT
+                remaining = wait_deadline - started
+                if remaining <= 0 or not wait.wait(remaining):
+                    raise too_many('rate_limited', QUOTA_SAVE_WAIT)
+            else:
+                self._write(*eviction)
+        if snapshot:
+            self._write(*snapshot)
+        if refused:
+            raise too_many('quota_exceeded', until_midnight(moment))
+
+    def flush(self, *, force=False):
+        """Persist due counts, including those of idle keys. Shutdown makes one final attempt."""
+        with self._lock:
+            self._rollover(utc_day(self.wall()))
+            keys = tuple(self._dirty)
+        for key in keys:
+            with self._lock:
+                entry = self._counts.get(key)
+                now = self.clock()
+                due = entry and (force or entry[4] > entry[3] or entry[1] - entry[2] >= self.batch or now - entry[3] >= QUOTA_SAVE_EVERY)
+                snapshot = self._reserve_save(key, entry, now, force=force) if due else None
+            if snapshot:
+                self._write(*snapshot)
+
+    def close(self):
+        self.flush(force=True)
+
+    def used(self, key_id):
+        with self._lock:
+            entry = self._counts.get(key_id)
+            return None if entry is None else entry[1]
+
+    def size(self):
+        with self._lock:
+            return len(self._counts)
+
+
+# ---- the limits of one key (CA-18, T-57; design.md §7) ----
+# `api_keys.limits` is NULL (the global values) or an object with some of these names, each a whole number from 0 to its highest (0 switches that limit off for the key). Only
+# `admin set-key-limits` writes it (`store_access.set_key_limits`, which refuses any other shape with 422 `invalid_key_limits`); there is no route of `/v1` and no control in the
+# portal for it (a declared exception, decision 9.2). A value that is already in the database and is not of this shape (written by hand) is ignored: the key authenticates and
+# gets the global values, and `key_limits_invalid` is logged with the id of the key, at most once every KEY_LIMITS_WARN_EVERY seconds per key.
+KEY_LIMITS = {'rate_per_minute': 1_000_000, 'rate_burst': 1_000_000, 'write_quota_per_day': 2_147_483_647, 'streams_per_credential': 10_000}
+KEY_LIMITS_WARN_EVERY = 300.0
+REFUSAL_LOG_EVERY = 60.0
+
+
+def check_key_limits(value):
+    """None, or the limits of a key as a new dict of the closed shape; ValueError for anything else (an empty object too: «no limits of its own» is None)."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not value:
+        raise ValueError('The limits of a key are an object with at least one of: ' + ', '.join(KEY_LIMITS))
+    checked = {}
+    for name, number in value.items():
+        if name not in KEY_LIMITS:
+            raise ValueError('Unknown limit of a key: use ' + ', '.join(KEY_LIMITS))
+        if type(number) is not int or not 0 <= number <= KEY_LIMITS[name]:
+            raise ValueError('%s must be a whole number between 0 and %d' % (name, KEY_LIMITS[name]))
+        checked[name] = number
+    return checked
+
+
+# ---- the streams of activity (CA-19, T-58) ----
+# Each open stream of `GET /v1/activity` holds a lease in memory that expires STREAM_LEASE seconds after it was taken: the 25 s a stream lasts at most (`activity.py`) and a margin.
+# It is given back in the `finally` of the generator of the stream (`leased`) and when the response ends (`LeasedStreamingResponse`), also when the client cuts the connection; a
+# lease that is lost anyway expires by itself. A credential holds at most `per_credential` leases (MEMORY_STREAMS_PER_CREDENTIAL, or `streams_per_credential` of its key) and the
+# process at most `maximum` (MEMORY_STREAMS_MAX); above either, 429 `too_many_streams` with the seconds until the oldest lease that blocks expires. 0 switches a cap off. Every
+# lease has the same lifetime, so the leases in order of taking are in order of expiry: expiring them costs the ones that expired.
+STREAM_LEASE = 30.0
+
+
+class Lease:
+    """One slot of a stream; `release` gives it back, once (a second call does nothing)."""
+
+    def __init__(self, owner=None, ident=None, expiry=None):
+        self.owner, self.ident, self.expiry = owner, ident, expiry
+
+    def remaining(self):
+        return STREAM_LEASE if self.owner is None else max(0.0, self.expiry - self.owner.clock())
+
+    def release(self):
+        owner, ident, self.owner, self.ident = self.owner, self.ident, None, None
+        if owner is not None:
+            owner._release(ident)
+
+
+class StreamLeases:
+    def __init__(self, per_credential, maximum, *, clock=time.monotonic, lease=STREAM_LEASE):
+        self.per_credential, self.maximum, self.lease = per_credential, maximum, lease
+        self.clock = clock
+        self._leases = OrderedDict()  # lease id -> (credential, expiry), in order of taking
+        self._count = {}  # credential -> leases held
+        self._next = 0
+        self._lock = threading.Lock()
+
+    def _drop(self, ident):
+        credential, _ = self._leases.pop(ident)
+        left = self._count[credential] - 1
+        if left:
+            self._count[credential] = left
+        else:
+            del self._count[credential]
+
+    def _release(self, ident):
+        with self._lock:
+            if ident in self._leases:
+                self._drop(ident)
+
+    def open(self, credential, overrides=None):
+        """A lease for one more stream of `credential`, or 429 `too_many_streams`."""
+        per_credential = overrides['streams_per_credential'] if overrides and 'streams_per_credential' in overrides else self.per_credential
+        if not per_credential and not self.maximum:
+            return Lease()
+        with self._lock:
+            now = self.clock()
+            while self._leases:
+                ident, (_, expiry) = next(iter(self._leases.items()))
+                if expiry > now:
+                    break
+                self._drop(ident)
+            wait = None
+            if per_credential and self._count.get(credential, 0) >= per_credential:
+                wait = next(expiry for owner, expiry in self._leases.values() if owner == credential) - now
+            elif self.maximum and len(self._leases) >= self.maximum:
+                wait = next(iter(self._leases.values()))[1] - now
+            else:
+                self._next += 1
+                expiry = now + self.lease
+                self._leases[self._next] = (credential, expiry)
+                self._count[credential] = self._count.get(credential, 0) + 1
+                return Lease(self, self._next, expiry)
+        raise too_many('too_many_streams', wait)
+
+    def size(self):
+        with self._lock:
+            return len(self._leases)
+
+
+async def leased(stream, lease):
+    """The chunks of `stream`; the lease goes back when it ends, fails or is closed (the `finally` of the generator)."""
+    try:
+        async for chunk in stream:
+            yield chunk
+    finally:
+        lease.release()
+        close = getattr(stream, 'aclose', None)
+        if close is not None:
+            await close()
+
+
+class LeasedStreamingResponse(StreamingResponse):
+    """A streaming response that gives its lease back when it ends, whatever the way: the body ran out, it failed, the client went away (a disconnect that cancels it, or
+    an `OSError` of the server's send) or the task was cancelled. It also closes its body, so the `finally` of a generator runs now and not when it is collected."""
+
+    def __init__(self, content, lease, **options):
+        super().__init__(content, **options)
+        self.lease = lease
+
+    async def __call__(self, scope, receive, send):
+        deadline = asyncio.timeout(self.lease.remaining())
+        try:
+            async with deadline:
+                await super().__call__(scope, receive, send)
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+        finally:
+            self.lease.release()
+            close = getattr(self.body_iterator, 'aclose', None)
+            if close is not None:
+                try:
+                    await close()
+                except Exception as exc:  # a body that fails while closing must not hide why the response ended
+                    log_failure('activity_stream_close_failed', exc, 'warning')
+
+
+class Limits:
+    """The limits of one application (`create_app` makes one and keeps it in `app.state.limits`): `/v1` (`identity()`) and the internal MCP (`AuthenticatedMCP`) charge the same one,
+    so a credential has a single bucket and a key a single quota for both."""
+
+    def __init__(self, settings, *, clock=time.monotonic, save=None, wall=None):
+        self.rate = RateLimiter(settings.rate_limit_per_minute, settings.rate_limit_burst, settings.rate_limit_identity_per_minute,
+                                settings.rate_limit_identity_burst, clock=clock)
+        self.quota = QuotaCounter(settings.write_quota_per_day, settings.write_quota_batch, save=save, wall=wall, clock=clock)
+        self.streams = StreamLeases(settings.streams_per_credential, settings.streams_max, clock=clock)
+        self.clock = clock
+        self._warned = OrderedDict()  # key id -> clock of its last `key_limits_invalid` (bounded like the buckets)
+        self._warned_lock = threading.Lock()
+        self._refusals = OrderedDict()  # (credential, code) -> clock of its last `limit_rejected` (bounded like the buckets)
+
+    def refused(self, actor, kind, code):
+        """The log line of a refusal (CA-21): the code, the class and the id of the key (of the user for a session), never a token; one per credential and code every
+        REFUSAL_LOG_EVERY seconds, so that a client hammering a limit does not fill the log. The count is `/metrics` (`kairos_limit_rejections`), kept by the boundary."""
+        name, now = (credential_of(actor), code), self.clock()
+        with self._warned_lock:
+            last = self._refusals.get(name)
+            if last is not None and now - last < REFUSAL_LOG_EVERY:
+                return
+            self._refusals[name] = now
+            self._refusals.move_to_end(name)
+            while len(self._refusals) > MAX_BUCKETS:
+                self._refusals.popitem(last=False)
+        who = {'key_id': str(actor['key_id'])} if actor.get('key_id') else {'user_id': actor.get('id')}
+        log_event('limit_rejected', 'info', code=code, kind=kind, **who)
+
+    def open_stream(self, actor):
+        """A lease for one activity stream of the actor, or 429 `too_many_streams`."""
+        try:
+            return self.streams.open(credential_of(actor), self.key_limits(actor))
+        except MemoryError as exc:
+            self.refused(actor, 'stream', exc.code)
+            raise
+
+    def key_limits(self, actor):
+        """The limits of the key of the request, or None (the global values): a session, a key without limits of its own, or one whose stored value is malformed (logged)."""
+        value = actor.get('key_limits')
+        if value is None or not actor.get('key_id'):
+            return None
+        try:
+            return check_key_limits(value)
+        except ValueError:
+            key_id, now = str(actor['key_id']), self.clock()
+            with self._warned_lock:
+                last = self._warned.get(key_id)
+                due = last is None or now - last >= KEY_LIMITS_WARN_EVERY
+                if due:
+                    self._warned[key_id] = now
+                    self._warned.move_to_end(key_id)
+                    while len(self._warned) > MAX_BUCKETS:
+                        self._warned.popitem(last=False)
+            if due:
+                log_event('key_limits_invalid', 'warning', key_id=key_id)  # the id of the key only; the request goes on with the global values
+            return None
+
+    def admit(self, actor, kind):
+        """Charge one request of class `kind` of an authenticated actor: nothing for `exempt`, the bucket of `identity` for `identity`, the bucket of the work for the rest, and
+        a write of a key to its daily quota. May write the count of the quota (`QuotaCounter`): call it off the event loop."""
+        if kind == 'exempt':
+            return
+        overrides = self.key_limits(actor)
+        try:
+            self.rate.charge(credential_of(actor), 'identity' if kind == 'identity' else 'work', overrides)
+            if kind == 'write' and actor.get('key_id'):
+                stored = actor.get('key_quota') or {}
+                self.quota.charge(str(stored.get('root') or actor['key_id']), (stored.get('day'), stored.get('used') or 0), overrides)
+        except MemoryError as exc:
+            self.refused(actor, kind, exc.code)
+            raise
+
+    def close(self):
+        self.quota.close()
 
 
 def too_many(code, retry_after):

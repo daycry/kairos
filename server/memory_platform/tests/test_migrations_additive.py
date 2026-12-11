@@ -475,6 +475,32 @@ class AccessSchemaTests(unittest.TestCase):
         self.assertEqual(auth.authenticate_session('old-session')['id'], 'u1')
         self.assertEqual(auth.login('ana', 'synthetic-password-123', '192.0.2.9')['actor']['id'], 'u1')
 
+    def test_quota_family_migration_combines_today_once_for_an_existing_rotation_chain(self):
+        from memory_platform.auth import Auth, token_hash
+
+        self.seed_release_041()
+        store = Store(self.dsn)
+        schema = Path(__file__).parents[1].joinpath('schema.sql').read_text(encoding='utf-8')
+        before, separator, _ = schema.partition('DO $quota_family$')
+        self.assertTrue(separator)
+        token = 'mp_rotation-fixture'
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute(before)
+            c.execute("UPDATE memory.api_keys SET replaced_by='k2',write_quota_used=2,write_quota_day=(now() AT TIME ZONE 'UTC')::date-1 WHERE id='k1'")
+            c.execute("""INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,replaced_by,write_quota_day,write_quota_used)
+                         SELECT 'k2',actor_id,name,%s,prefix,project_ids,scopes,'k3',(now() AT TIME ZONE 'UTC')::date,3 FROM memory.api_keys WHERE id='k1'
+                         UNION ALL
+                         SELECT 'k3',actor_id,name,%s,prefix,project_ids,scopes,NULL,(now() AT TIME ZONE 'UTC')::date,70 FROM memory.api_keys WHERE id='k1'""",
+                      (token_hash('mp_prior-rotation-fixture'), token_hash(token)))
+            today = c.execute("SELECT (now() AT TIME ZONE 'UTC')::date").fetchone()[0]
+        for _ in range(2):
+            store.migrate()
+            with self.psycopg.connect(self.dsn) as c:
+                self.assertEqual(c.execute('SELECT id,quota_root_id,write_quota_used FROM memory.api_keys ORDER BY id').fetchall(),
+                                 [('k1', None, 73), ('k2', 'k1', 3), ('k3', 'k1', 70)])
+            self.assertEqual(Auth(store, record_use=False).authenticate_bearer(token)['key_quota'],
+                             {'root': 'k1', 'day': today, 'used': 73})
+
     INDEX_DEFINITIONS = {('login_attempts', 'login_attempt_ip_time'): 'CREATE INDEX login_attempt_ip_time ON memory.login_attempts USING btree (client_ip, happened_at)',
                          ('web_sessions', 'web_session_actor'): 'CREATE INDEX web_session_actor ON memory.web_sessions USING btree (actor_id) WHERE (revoked_at IS NULL)'}
 
@@ -490,7 +516,7 @@ class AccessSchemaTests(unittest.TestCase):
         return catalog
 
     def test_the_upgrade_adds_exactly_what_dc6_lists_to_every_table_of_the_schema(self):
-        """EQUALITY, not "contains" (fix1 of the review of phase 2, gap 5): the catalog after version 13 is the one before plus the seven columns, the two indexes and the version of DC-6.
+        """Check the exact catalog delta of DC-6 and the additive quota-family column.
         No other table, column, index, constraint, function, trigger or extension appears, changes or disappears, in ANY table of `memory`."""
         import copy
         self.seed_release_041()
@@ -507,10 +533,11 @@ class AccessSchemaTests(unittest.TestCase):
         for key, definition in self.INDEX_DEFINITIONS.items():
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
-        expected['versions'] = before['versions'] | {13, 14}  # version 14 only updates data
+        expected['columns'][('api_keys', 'quota_root_id')] = ('text', 'YES', None)
+        expected['versions'] = before['versions'] | {13, 14, 15}  # version 14 only updates data
         for kind in expected:
             self.assertEqual(after[kind], expected[kind], kind)  # one assertion per kind so the failure names what is extra or missing
-        self.assertEqual(len(after['columns']) - len(before['columns']), 7)
+        self.assertEqual(len(after['columns']) - len(before['columns']), 8)
         self.assertEqual(len(after['indexes']) - len(before['indexes']), 2)
         self.assertEqual(after['constraints'], before['constraints'], 'no constraint is added or changed')
         self.assertEqual(after['tables'], before['tables'], 'no table is added')

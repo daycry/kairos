@@ -5017,6 +5017,230 @@ Codex no participó. Claude Opus 5.5 trabajó de 09:45 a 13:35 del 11 de diciemb
 
 Nota del orquestador (2026-12-11): el implementador no edita este registro; el orquestador insertó esta sección tal como la dejó (`scratchpad\fix8\history_fix8.md`) y registró el intento 8 en el ledger.
 
+## Fase 10 — ejecución
+
+Implementación de T-54 a T-59 en `feat/access-control`, sobre `9b0f6d5`. Las pruebas dirigidas sin base de datos corrieron en el anfitrión (venv con las dependencias de `requirements.txt` y `pglast` 7.24). Las que necesitan base usaron un PostgreSQL 16.2 efímero en Ubuntu/WSL, con puerto y socket privados y `TZ=UTC`. Los mutantes se aplicaron sobre copias del árbol fuera del checkout. La suite completa corrió una vez en el target `test` de Docker.
+
+### T-54 · Clases de operación
+
+`limits.ROUTE_CLASSES` clasifica a mano las 67 operaciones de la aplicación y `limits.MCP_TOOL_CLASSES` las 34 herramientas del MCP interno. Las clases son `exempt`, `identity`, `read`, `write` y `stream`. Son exentas `/health/*`, `/metrics`, el inicio y el cierre de sesión. `identity` es solo `GET /v1/auth/me` y `stream` solo `GET /v1/activity`. `/metrics` gana `operation_id='memory_metrics'`, fuera del contrato publicado. Una ruta añadida fuera de `create_app` y sin clase se cobra como lectura. El recorrido falla si una operación o herramienta no tiene clase, o si la tabla nombra una que ya no existe.
+
+RED: 5 errores y 1 fallo, porque no existían las tablas. Verde: 6 OK. Mutantes muertos (6/6): retirar una clase de ruta o de herramienta, añadir un nombre que no existe, clasificar `memory_search` como escritura, sacar `memory_identity` de su clase y quitar el `operation_id` de `/metrics`.
+
+**Ampliación (T-42) sin hacer.** El límite de CPU/bytes por petición y la repetición del perfil de T-35 no se hicieron. Repetir el perfil exige levantar la pila con Compose y el brief solo admite `docker compose config`. Siguen vigentes el tope de cuerpo (`MEMORY_MAX_BODY_BYTES`, 413) y la cota de CPU de la redacción (10 s, CA-27). Por credencial, ambos quedan acotados por la tasa. Decide el orquestador.
+
+### T-55 · Cubo de fichas
+
+`limits.RateLimiter` mantiene un cubo en memoria por credencial (`key:<id>` o `session:<id>`) y un cubo aparte para `identity`. Arranca lleno, se repone a `per_minute/60` fichas por segundo hasta la ráfaga, y sin ficha responde 429 `rate_limited` con `Retry-After` en segundos enteros redondeados hacia arriba. Se cobra en `identity()` justo después de autenticar, de modo que un 401 no deja estado, y en `AuthenticatedMCP`, por petición y según la clase de la herramienta de `tools/call`. El MCP interno responde su 429 con `Retry-After` y el cuerpo de error de la API. Hay un solo cobro por petición: las herramientas llaman al store, nunca a `/v1`.
+
+Memoria acotada: cada 60 s se purgan los cubos llenos. Con 10.000 entradas se purga primero y después sale el menos usado recientemente. El OpenAPI añade el 429 a cada operación no exenta, con `Retry-After` y `Error`. Las variables son `MEMORY_RATE_LIMIT_PER_MINUTE` (160), `_BURST` (60), `_AUTH_ME_PER_MINUTE` (12) y `_AUTH_ME_BURST` (12).
+
+Decisiones:
+- `Settings()` construido en código deja los límites a 0. El servicio los lee del entorno (`limit_settings`), donde los valores por defecto son los medidos. Una pasada de la suite en WSL mostró centenares de pruebas que encadenan más de 60 peticiones por clave.
+- `IDENTITY` en el nombre de la variable activaba el detector de claves privadas de `test_backup_service` (`identit`). Por eso las variables se llaman `AUTH_ME`.
+- `test_contract_additive` esperaba `/v1/users` sin 429. Ahora espera `rate_limited` y `quota_exceeded`, y que no aparezca `too_many_attempts`.
+
+RED: 17 errores. Verde: 25 OK. Mutantes muertos (14/14): cobrar antes de autenticar, doble cobro en el MCP, no purgar, no expulsar, `identity` en el cubo de trabajo, cobrar los exentos, `Retry-After` truncado, MCP sin cabecera, sin cerrojo, MCP sin cobro, `/v1` sin cobro, ruta sin clase gratis, reposición sin tope y anulación ignorada.
+
+Dos supervivientes se corrigieron:
+- El cerrojo ahora se prueba con cambio de hilo forzado (`sys.setswitchinterval`).
+- El tope de la ráfaga quedaba enmascarado por la purga. Se quitó un `min` redundante y se añadió un caso dentro de la ventana de purga.
+
+Coste en una ruta de lectura caliente (`GET /v1/projects`, store doble): `admit` cuesta 2,8 µs con 10 cubos y 3,3 µs con 10.000. La petición completa por `TestClient` tarda unos 10 ms (mediana de 5 × 1.500), sin diferencia medible entre límites activos y desactivados (ruido de ±0,7 ms).
+
+### T-56 · Cuota diaria
+
+`limits.QuotaCounter` cuenta por clave en memoria a partir de `write_quota_day` y `write_quota_used`, que `_describe` lee con la fila de la clave. `auth.save_write_quota` guarda en transacción propia, con `lock_timeout` de 50 ms y espera de pool de 0,05 s, en cuatro casos: lote de 32 lleno, cuota alcanzada, un minuto desde el último guardado (en la escritura siguiente) y apagado (lifespan, antes de cerrar el pool). El UPDATE nunca baja la cuenta de un día ni vuelve a un día anterior (`GREATEST` y guarda de día) y escribe también `last_used_at`. Un guardado fallido no tumba la petición: registra `quota_save_deferred` con el `key_id` y se reintenta a los 5 s.
+
+El día es UTC y `Retry-After` llega hasta las 00:00 UTC. Se cobra al admitir, por `/v1` y por `AuthenticatedMCP` fuera del bucle de eventos; las sesiones no tienen cuota. Memoria acotada: salen primero las cuentas ya guardadas y las expulsadas se guardan antes. `test_auth_cache` lista `save_write_quota` entre las transacciones revisadas. Las variables son `MEMORY_WRITE_QUOTA_PER_DAY` (9.000) y `MEMORY_WRITE_QUOTA_BATCH` (32, de 1 a 10.000).
+
+Reinicio con PostgreSQL: con cuota 50 y lote 32, la clave agotada sigue en 429 y la que llevaba 40 conserva 32, es decir, pierde 8 (menos de un lote). Tras una parada ordenada no se pierde nada. Un `FOR SHARE` sobre la fila no tumba la petición: el guardado se aplaza y entra en la escritura siguiente al reintento.
+
+RED: 15 errores. Verde: 19 OK (117 junto a los módulos vecinos con PostgreSQL). Mutantes muertos: 17/17 en el anfitrión y 5/5 de SQL y base en WSL.
+- Anfitrión: sin cambio de día, día local, sin guardado al agotar, sin lote, sin minuto, base ignorada, fallo que tumba la petición, `close` vacío, sin guardado al apagar, doble cobro MCP, cuota en lecturas, sin cerrojo, reintento ignorado, sesiones contadas, sin tope, expulsión sin guardar y `Retry-After` truncado.
+- WSL: cuenta que baja, día que retrocede, base ignorada tras reiniciar, `_describe` sin cuota y `lock_timeout` largo.
+- La prueba de concurrencia comprueba con `OwnedLock` que la cuenta solo se lee y cambia bajo el cerrojo; sin esa comprobación, el mutante sin cerrojo sobrevivía con el GIL.
+
+### T-57 · `admin set-key-limits`
+
+`limits.check_key_limits` cierra la forma: un objeto con algunos de `rate_per_minute` (hasta 1.000.000), `rate_burst` (1.000.000), `write_quota_per_day` (2^31−1) y `streams_per_credential` (10.000), con enteros ≥ 0, sin booleanos ni vacío. `store_access.set_key_limits` es el único escritor (UPDATE sin lectura y `_access_changed`, con auditoría `key.limits_set` o `key.limits_cleared` sin actor). `admin set-key-limits` admite `--key-id`, un flag por nombre o `--clear` (excluyentes), y cada llamada sustituye el objeto. Si la base ya contiene un valor mal formado, la clave se autentica, usa los límites globales y se registra `key_limits_invalid`, como mucho una vez cada 5 minutos por clave. Ninguna ruta de `/v1` la expone. `store_surface.json` se regeneró.
+
+RED: no existían `set_key_limits` ni `check_key_limits`, y un `limits` mal formado tumbaba la petición (`ValueError: could not convert string to float`). Verde: 34 OK con PostgreSQL. Mutantes muertos (14/14):
+- 8 en el anfitrión: nombre desconocido, booleano, negativo, sin tope, objeto vacío, valor mal formado que lanza, aviso sin acotar y límites aplicados a sesiones.
+- 6 con PostgreSQL: el store no valida, sin auditoría, `--clear` ignorado, sin `rowcount`, valor mal formado que lanza y flags combinados.
+
+### T-58 · Flujos y métricas
+
+`limits.StreamLeases` da una concesión de 30 s por flujo (25 s más margen). Los topes son `MEMORY_STREAMS_PER_CREDENTIAL` (4) y `MEMORY_STREAMS_MAX` (50). Por encima, 429 `too_many_streams` con `Retry-After` hasta que caduca la concesión más antigua que bloquea. La concesión se devuelve en el `finally` del generador (`limits.leased`) y al terminar la respuesta (`LeasedStreamingResponse`), también cuando el cliente se desconecta (ASGI 2.0) o falla el envío (ASGI 2.4); la respuesta además cierra su cuerpo. La ruta toma la concesión después de comprobar el origen y el cursor, y la suelta si falla la primera página.
+
+`/metrics` añade `kairos_limit_rejections_total{class, reason}` con los motivos `rate_limited`, `quota_exceeded`, `too_many_streams` y `login_busy`. Lo cuenta la frontera: `domain_error` y `AuthenticatedMCP`. El log `limit_rejected` lleva `code`, `kind` (campo nuevo de `FIELDS`) y `key_id`, o `user_id` en las sesiones. Sale como mucho una vez por minuto por credencial y motivo, y nunca incluye el token.
+
+RED: 14 errores y 1 fallo, porque no existían `StreamLeases` ni los ajustes y el log no tenía `limit_rejected`. Verde: 14 OK; 233 OK con PostgreSQL junto a `test_api`, `test_portal_collections`, `test_revocation_matrix`, `test_metrics`, `test_observability`, `test_mcp*`, `test_compose_limits` y `test_backup_service`. Mutantes muertos (15/15): sin tope por credencial, sin tope global, sin caducidad, generador que no devuelve, respuesta que no devuelve, ruta sin concesión, ruta que no suelta si falla la primera página, `Retry-After` de la más nueva, sin métrica en `/v1`, sin métrica en el MCP, log sin límite de frecuencia, log sin `key_id`, sin cerrojo, anulación ignorada y `login_busy` sin contar. Hay un mutante equivalente: liberar dos veces la misma concesión, porque `Lease` olvida su id y `_release` comprueba que siga existiendo.
+
+### T-59 · Cierre
+
+Inmediatamente antes de la suite, `docker ps --filter label=com.docker.compose.project=kairos-acc-a -q` salió vacío. Se ejecutó una sola vez, en primer plano, el build `kairos-test:i4p10`, con registro en `%TEMP%\kairos-i4p10-suite.txt`. Pasó a la primera, en 1.618 s.
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2108}
+```
+
+El mínimo queda en 2108 en el workflow (con su comentario de historia), en la prueba del workflow, en operaciones y en el README. `test_ci_workflow`: 48 OK. `test_contract_additive`: 21 OK. `scripts/tests`: 252 OK, 1 omitida como en fases anteriores. Con `PYTHONUTF8=1`, `test_rehearse_access_control` falla en este Windows en castellano: `tasklist` escribe en cp850 y el decodificador UTF-8 deja `stdout` a `None`. Sin la variable, la suite pasa, y el fichero no se ha tocado en esta fase. `scripts/export-contracts.py` reproduce byte a byte el contrato MCP (`git diff --ignore-cr-at-eol --exit-code` sale 0). El OpenAPI solo gana el 429 de cada operación no exenta (commit de T-55). `docker compose config -q` sale 0. `schema.sql` no cambia: las columnas `limits`, `write_quota_day` y `write_quota_used` ya venían de la migración 13. No hubo cambios en el cliente ni en `mcp/`. El ledger no se archivó: queda en 244.989 B, por debajo del tope de lectura.
+
+Nota del orquestador (2026-12-11): sección insertada tal como la dejó el implementador (`scratchpad/p10/history_p10.md`). Decisión delegada (`/goal`): la ampliación de T-42 en T-54 queda cubierta en lo que toca al límite por petición por el tope de cuerpo (413) y la cota de CPU de CA-27; repetir el perfil de T-35 con los límites activos pasa al ensayo aislado del hito B (T-67).
+
+## Fix1 de la revisión de la fase 10
+
+T-60, intento 1. Código y pruebas en `5c173bd`, documentación operativa en `2d0452f` y notas de versión en `6b993f0`. La tabla de correcciones y la medida pendiente del portal en T-67 quedaron en `76fa97b`.
+
+| Fila | Rojo observado o evidencia de la declaración |
+|---|---|
+| 1 | Un POST MCP con un nombre de herramienta no textual dio 503. El UTF-8 inválido dio 500 en el transporte. La sonda de la lente C observó `RecursionError` sin cobro con anidamiento profundo. Se confirmó el error JSON-RPC y el cobro como lectura por forma. |
+| 2 | En PostgreSQL aislado, la sucesora devolvió `key_limits=None` tras rotar. Durante el arreglo, un guardado de la sucesora cambió el último uso de la original. La prueba cubre tres generaciones en gracia, consumo pendiente, consumo persistido, último uso y reinicio del contador. |
+| 3 | M3 y M3b hicieron fallar el test de topes y de expulsión de entradas de ambos registros de log. |
+| 4 | M25 expulsó el cubo antiguo en uso aunque había otro repuesto. |
+| 5 | M1 dejó admitir peticiones en el cubo de identidad tras desactivar la tasa de trabajo. |
+| 6 | Con el guardado fallando, una clave nueva entró en el mapa lleno y se perdió la cuenta pendiente. Faltaba el reintento de la clave inactiva. Con un guardado sano en vuelo, una segunda escritura pasó cuando el lote era de uno. |
+| 7 | La medición base con ambas tablas llenas dio 15,65 ms por credencial nueva en tasa y 4,56 ms en cuota. La lente D había medido 15 y 3,7 ms. |
+| 8 | La lectura de corpus escribía en `agent_corpus_queries` con presupuesto por sesión de corpus y sin constar en los manuales. TDD n/a por declaración. |
+| 9 | La revisión no encontró una medida del tráfico de pestañas del portal ni tratamiento de 429. Quedaron en T-67 y fase 11, respectivamente. TDD n/a por declaración. |
+| 10 | Inicio de sesión emitía credenciales separadas con sus propios cubos y cupos. Faltaba declarar ese alcance y el tope global compartido. TDD n/a por declaración. |
+| 11 | Un envío bloqueado seguía vivo tras vencer la concesión. El GET MCP llegaba al transporte incluso con su cupo ocupado. |
+| 12 | El siguiente GET devolvía 429 tras fallar CSRF en REST o MCP. Con el cambio devuelve 200 y conserva el cubo. |
+| 13 | La lente B obtuvo rojo con 1,05 s de retardo y reloj real. Con `Clock` inyectado pasaron ambos casos de la sonda. Los rojos de M2, M4, M5, M7–M14 y M29 quedaron cubiertos. |
+| 14 | La lente D midió el análisis adicional y la decisión aceptó el coste bajo `MEMORY_MAX_BODY_BYTES`. TDD n/a por declaración. |
+
+**Cuota.** La migración aditiva 15 mantiene un identificador de familia estable desde la clave original. Reúne los consumos persistidos del día UTC de cadenas anteriores. La sucesora copia límites y cuota persistida al rotar y lee el contador canónico. Los guardados están serializados por familia. Con PostgreSQL disponible queda hasta un lote en memoria. Tras un fallo se conserva el pendiente del día y se reintenta aunque la clave esté inactiva. El tope de 10.000 familias protege la memoria y al agotarse aplica el código existente `quota_exceeded` con `Retry-After` corto para familias nuevas. No se retira una cuenta del día con escrituras pendientes.
+
+**Mutantes.** El ejecutor de B define 18. Muertos M1–M5, M3b, M7–M14, M20, M25 y M29. M6 es equivalente. Una sola escritura de cuota puede estar en vuelo por entrada y el valor del snapshot siempre es mayor que el último guardado. Un cambio de día deja el snapshot sobre otra entrada. Las sustituciones M5, M7 y M13 se ajustaron a los nuevos bloques para conservar el mismo defecto. El material carece de M15–M19, M21–M24 y M26–M28.
+
+**Coste.** `t60a1_D/bench.py` con 10.000 entradas por mapa. Primera ejecución sobre el fix, 9,5 μs (tasa) y 27,5 μs (cuota). La repetición con el código final bajo carga dio 25,1 μs y 92,1 μs, respectivamente, con admisiones de 17,23 a 49,72 μs. La medición final sin otras pruebas propias en ejecución dio 11,5 μs (tasa), 28,6 μs (cuota) y 11,79–18,51 μs por admisión. La expulsión local es O(1) amortizada. El benchmark de cuota usa un escritor simulado y excluye la latencia de PostgreSQL.
+
+**Verificación.** Pasaron 83 pruebas dirigidas de límites en el anfitrión, con cinco omitidas por requerir base de datos. En PostgreSQL aislado de WSL, con zona UTC como la suite Docker, pasaron 57 pruebas dirigidas de cuota, migración, administración y claves. `test_contract_additive` pasó 21 pruebas. `scripts/export-contracts.py` mantuvo las dos copias del MCP y el diff contractual salió 0. `python -m unittest discover -s scripts/tests` pasó 252 pruebas ejecutadas con una omitida, sin `PYTHONUTF8`. `ledger-lint` dio 0 incoherencias con 253.549 B (+1.597 B). `scope-check --base main` salió 0.
+
+**Suite Docker y mínimo.** Pendientes de que terminen los ensayos y aparezca `MEMORY_TEST_RESULT` en la suite del otro implementador. El servidor de producción no se usó para las pruebas.
+
+**Cierre del fix1 (Claude).** Codex se cortó durante la suite sin informe; Claude auditó las 14 filas contra las decisiones y cerró el fix1. El ejecutor de la lente B, sobre el código de `ee8a067` y con los stubs de `psycopg`, mató M1–M5, M3b, M7–M14, M20, M25 y M29; M5, M7 y M13 se reescribieron sobre los bloques nuevos (reserva del guardado, hueco libre por LRU y `finally` con el barrido periódico). M6 es equivalente: solo hay un guardado en vuelo por entrada, la instantánea siempre supera lo guardado y un cambio de día deja la instantánea sobre otra entrada. Ocho mutantes más sobre el código nuevo de Codex: vivieron cuatro. X1 (sin capturar `RecursionError` en el MCP) vivía porque 1100 corchetes no llegan al límite de recursión del parser en C. X3 (el GET del MCP sin plazo con el cliente callado), X6 (la cuota por clave y no por familia) y X8 (sin barrido periódico en la aplicación) no tenían prueba. `054eb8d` sube la forma a 20.000 niveles, que comprueba `RecursionError`, y añade las tres pruebas. Rojo observado: los cuatro mutantes mueren. Las demás filas se confirmaron como estaban; la sonda `slow_ci.py` de la lente B pasa con 1,05 s de retardo.
+
+**Oráculo de CPU.** El primer intento de suite de Codex falló en `double_quoted_elements` con razón 6,0015 frente a 6 (muestras 3,18, 7,79, 6,00, 2,54 y 6,28) con el anfitrión cargado. `301762d` conserva la cota. Si la mediana la supera, se mide una vez más con 9 muestras (11 en el cliente), y solo esa segunda mediana decide. Cuatro pruebas del servidor y una del cliente fijan los casos: dentro de la cota (una medida), un pico y luego calma (pasa), un cuadrático (falla las dos) y una segunda medida que decide sola. Rojo: sin el reintento, el pico falla en ambos lenguajes; un reintento que nunca falla deja pasar el cuadrático. Con CPU real, un escaneo cuadrático dio razones de 10,5 a 19,25 y falló las dos medidas; el saneador real dio de 3,12 a 4,38 y pasó a la primera.
+
+**Suite y comprobaciones.** Suite Docker (`kairos-test:i4p10fix1`, 1350 s): `MEMORY_TEST_RESULT {"database": "PostgreSQL", "errors": 0, "failures": 0, "passed": true, "skipped": 0, "tests": 2139}`. El mínimo sube a 2139 en `2b3bdba`. Cliente `npm test` dos veces: 825 pruebas, `fail 0`. Scripts: 252 pruebas OK, una omitida. `test_contract_additive`: 21 OK. Contrato MCP sin diferencias. `schema.sql` sin cambios desde `ee8a067`. El cambio de `docs/configuration.md` (mensaje fijo de `quota_exceeded`) quedó en `90ad762`.
+
+## Arreglo posterior de la fase 9 (custom-agents)
+
+T-53, arreglo posterior al cierre de la fase 9, 2026-12-11. Origen: dos fugas de redacción que reportó la Iniciativa 7 (custom-agents) al comparar con su redacción, confirmadas por el orquestador sobre `2a74c23` (el código de privacidad de `d949cc7` es idéntico). Commits `a24d937` (código, contrato y pruebas) y `e498bef` (documentación y CHANGELOG). Sin push.
+
+| Fuga | Corrección y evidencia |
+| --- | --- |
+| 1. `-D<nombre>=valor` sin punto | `_flag_names`/`flagNames` quitan la `D` de un flag de un guion cuando el nombre tiene punto (como antes) **o** cuando el resto es un nombre de secreto (`secret_name(name[1:])`/`secretName(name.slice(1))`). Si el resto no es de secreto se conserva la regla anterior sobre el nombre entero, así que no se pierde ninguna redacción (`-Dpublic_key=` sigue como en `2a74c23`). `-Dpassword=`, `-Dtoken=`, `java -Dtoken=… -jar`, `["java","-Dpassword=…"]` se redactan; `-Ddemo.mode=fixture`, `-Dmode=`, `-Dtokens=`, `-Dkey=`, `-Xmx512m`, `-ea`, `-Dfile.encoding=UTF-8` se conservan. Un valor con comilla sin cerrar (`"-Dpasswd='`) da 422 `invalid_secret_assignment`, como ya daban `-Ddb.passwd='` y `--passwd='` en `2a74c23`. |
+| 2. argv de curl con envoltorio | Tras `sudo`/`env` (también con ruta) los elementos hasta el primer `curl` se saltan: opciones (`-E`, `--preserve-env`), sus valores (`-u root`) y asignaciones (`A=1`). En JSON decodificado (`_curl_argument_start`/`curlArgumentStart`: un envoltorio activa `wrapped` y lo que no es `curl` ya no corta la lista) y en listas en crudo con comillas simples, dobles o mezcladas, con o sin espacios, dentro de texto o de otro JSON (`_CURL_ARGV`/`command`: primer elemento envoltorio con ruta opcional y después elementos entre comillas `[^"'\r\n]*` con cuantificador perezoso hasta `curl`). La credencial se redacta con la regla vigente de la forma en texto: tras el primer `:`; sin `:` no se toca (`["sudo","-E","curl","-u","alice"]`). |
+
+**TDD.** 21 casos nuevos en `docs/contracts/redaction-cases.json` (los ejecutan las dos suites): 13 de redacción (`flag-java-property-simple-*`, `curl-argv-wrapper-option*`, `curl-argv-env-*`) y 7 de no redacción (`public-flag-java-property-simple`, `public-flag-short-without-property`, `curl-argv-wrapper-without-password`, `-without-curl`, `-without-credential`, `curl-argv-not-wrapped`, `curl-argv-wrapper-placeholder`), más `curl-argv-wrapper-option-beside-marker` (JSON con un marcador literal, que no cae al escaneo en crudo y obliga a la ruta decodificada; añadido tras ver que el mutante de la ruta decodificada solo moría con el caso con espacios). Rojo observado antes del arreglo en los dos lados con los 20 primeros: servidor `FAILED (failures=11)` en `test_shared_redaction_cases` (`flag-java-property-simple-password`, `-after-java`, `-argv`, `curl-argv-wrapper-option`, `-spaced`, `-value`, `curl-argv-env-assignment`, `-in-object`, `-single-quotes`, `-in-text`, `curl-argv-env-path-single-quotes`: `False != True`); cliente, los mismos 11 con `✖`. `-Dapi_key` y `-DclientSecret` ya se redactaban (el nombre entero `Dapi_key`/`Dclient_Secret` termina en sufijo de secreto) y quedan como regresión. `curl-argv-wrapper-option-beside-marker` da `False` en `2a74c23`. Los 7 errores locales de `test_redaction_cases` son de entorno (`psycopg` no instalado en el anfitrión) y existían antes.
+
+**Mutantes** (`scratchpad\p9post\mutants.py`, contrato en cada lado): 10, 8 mueren.
+
+| Mutante | Resultado |
+| --- | --- |
+| `py/js-D-simple-name` (solo nombres con punto) | muere: 3 casos `flag-java-property-simple-*` (y en el cliente la prueba de CPU, que comprueba que `java_properties` redacta) |
+| `py/js-decoded-wrapper-options` (`elif not wrapped` → `else`) | muere: `curl-argv-wrapper-option-spaced`, `curl-argv-wrapper-option-beside-marker` |
+| `py/js-raw-wrapper-items` (sin elementos tras el envoltorio) | muere: `-single-quotes`, `-in-text`, `curl-argv-env-path-single-quotes` (y la prueba de CPU en el cliente) |
+| `py/js-raw-wrapper-path` (envoltorio en crudo sin ruta) | muere: `curl-argv-env-path-single-quotes` |
+| `py/js-D-always-strip` (quitar siempre la `D`) | sobrevive: solo cambia nombres cuyo resto está en la lista de metadatos públicos (`-Dpublic_key=`, `-Dcache_key=`), que `2a74c23` redactaba por el nombre entero; no abre ninguna fuga de las dos formas y el fuzz lo detectaría como redacción perdida. No se fija en el contrato porque sería fijar un falso positivo. |
+
+**Semántica (fuzz frente a `2a74c23`).** Corpus nuevo `gen_p9post.py` (semillas 1 y 2, 40.000 entradas: propiedades `-D` con nombres de secreto y públicos, con y sin punto, guiones y separadores variados, y listas argv con envoltorios, opciones, valores, asignaciones, rutas, comillas mezcladas, espacios, saltos, dentro de texto y de JSON) más los 41 corpus de `fix8\fz` (generadores de `fix8` y `lensC_t53a8`, 193.629 entradas). 233.629 entradas por lado; texto, idempotencia, `redact_log` y `has_sensitive` en el servidor, texto e idempotencia en el cliente.
+
+- Los 41 corpus anteriores: salida idéntica a `2a74c23` en servidor y cliente.
+- Corpus nuevo: 2.603 textos cambian en cada lado (servidor y cliente, mismos índices); todos contienen una de las dos formas (argv con envoltorio 1.899, propiedad `-D` 547, ambas 157); 0 marcadores perdidos y 0 `has_sensitive` de verdadero a falso. `has_sensitive` pasa de falso a verdadero en 2.422; 8 textos pasan a 422 `invalid_secret_assignment` (`-D<secreto>=` seguido de una comilla sin cerrar, como la forma con punto en `2a74c23`), uno de ellos antes con redacción parcial; `redact_log` da el marcador en esos 8.
+- Divergencias servidor/cliente: 1.028 en `2a74c23` y 1.028 en el trabajo, las mismas entradas; 0 nuevas, 0 cambiadas.
+- Idempotencia: 0 salidas inestables en servidor y cliente.
+
+**Coste.** Formas nuevas en el oráculo de CPU de los dos lados (`test_wrapped_curl_argv_and_java_properties_scale_with_document_size` en `test_privacy_cost.py`; `wrapped curl argv lists and Java properties scale with process CPU` en `redaction-cases.test.mjs`): `argv_wrapper_chain` (con y sin `curl`), `argv_wrapper_bracket_items` (elementos con `[` que podrían abrir otra lista), `argv_wrapper_starts`, `argv_wrapper_paths`, `argv_json_wrapper_chain`, `java_properties` y `java_property_near_misses`, de 16 KB a 64 KB, con la cota 8 del servidor y la mediana 6 del cliente; en verde. La lista en crudo es lineal: los elementos no contienen comillas ni saltos, así que una lista que empieza en un `[` dentro de un elemento falla en su primer elemento (sería el separador `, `), y el emparejado de comillas es determinista. La regla `-D` añade una clasificación de nombre (≤ 128 caracteres) por flag.
+
+**Suites.** Servidor, una vez al final sobre `ee8a067` con el árbol limpio (incluye ya los commits de T-60 fix1): `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2132}` (`%TEMP%\kairos-i4p9post-suite.txt`). Este arreglo añade 1 prueba al servidor (la de coste; los casos del contrato son subpruebas); las otras 23 sobre 2108 son de T-60 fix1. Cliente: `npm test` dos veces, `tests 824`, `pass 824`, `fail 0` las dos. Scripts: `python -m unittest discover -s scripts/tests`, `Ran 252 tests`, `OK (skipped=1)`; una primera ejecución, en paralelo con el fuzz y con el otro implementador escribiendo en el árbol, dio `FAILED (failures=1)` y la repetición quedó en verde. Locales: `test_privacy_cost` y `test_redaction_cases` (76 pruebas) sin fallos; los 7 errores son `psycopg` ausente en el anfitrión.
+
+**Comprobaciones.** `scope-check --base main`: exit 0, 0 fuera de alcance, sin avisos. `docs/contracts/kairos-mcp.json` sin diferencias con `main`; `schema.sql` sin cambios en estos commits. Fines de línea: cada commit da el mismo `--stat` con y sin `--ignore-cr-at-eol` y `privacy.py` sigue en CRLF (1547/1547). `grep` de prefijos de proveedor sobre `redaction-cases.json`: vacío.
+
+**Desviaciones.** (1) El mínimo de pruebas (2108) no se sube: el recuento nuevo (2132) es casi todo de T-60 fix1 y uno de los cuatro sitios, `docs/operations.md`, es de su implementador; queda para quien cierre la fase 10 (2132, o 2109 si se cuenta solo este arreglo). (2) Un caso más de los pedidos (`curl-argv-wrapper-option-beside-marker`), para matar el mutante de la ruta decodificada. (3) La regla argv salta cualquier elemento tras el envoltorio, no solo opciones y asignaciones (`["sudo","rm","curl","-u","a:b"]` también se redacta): es la forma más simple de cubrir los valores de opción (`-u root`) y es tan permisiva como la forma en texto, que reconoce `curl` en cualquier punto de la línea. (4) El caso `["curl","-u","usuario"]` sin `:` se fija con envoltorio (`curl-argv-wrapper-without-password`); sin envoltorio ya lo cubría la regla vigente.
+
+Nota del orquestador (2026-12-11): sección insertada tal como la dejó el implementador (`scratchpad/p9post/history_p9post.md`). Mínimo de pruebas: lo fija el cierre del fix1 de T-60 (2139), que incluye estas pruebas. Hash comunicado a custom-agents: `a24d937`.
+
+## Fix2 de la revisión de la fase 10
+
+T-60, intento 2, en `feat/access-control` sobre `69da58d`. Cuota en `5e74828`, pruebas de tasa, flujos y migración en `3b3bf21`, documentación en `4ebffe3` y alcance en `5847522`.
+
+| Fila | Rojo observado o evidencia de la declaración |
+| --- | --- |
+| 1 | El caso de dos plazos en el grupo que cambia dio `KeyError` con R4 y admitió la petición del cubo aún activo con R5. La prueba pasa con el índice original. |
+| 2 | La revisión de T-56 encontró fuera de Archivos `schema.sql` y `test_migrations_additive.py`, sin declaración de la versión 15. TDD n/a para el ledger. |
+| 3 | T-63 ya tenía el criterio de espera de `Retry-After` sin ráfagas. Faltaba declarar todo `web/src/`. TDD n/a para el ledger. |
+| 4 | La lectura de los manuales encontró ausentes las referencias de T-35, el comando de migración, el dimensionamiento combinado y las notas del 429 y del GET MCP. TDD n/a para documentación. |
+| 5 | Q1 perdió el pendiente del nuevo día, Q2 perdió la escritura posterior a la instantánea, Q11 dio `KeyError` al expulsar tras medianoche y Q3 alcanzó 3 con solo 2 escrituras persistidas. |
+| 6 | Q14 y F2 guardaron un sublote reciente, F1 cortó el barrido antes del guardado final, S1 tragó un `TimeoutError` del transporte y S4 abrió una concesión pese al rechazo de tasa. Con las mutaciones PostgreSQL, Q13 devolvió la sucesora como raíz y quitar la asignación del día dejó la raíz en ayer. Concesión de prueba de 50 ms y espera externa de 2 s (40×). |
+| 7 | Con la primera familia bloqueada y otras guardables, la admisión falló. Con el mapa saturado, REST y MCP devolvieron `quota_exceeded` con `Retry-After: 5`. El fix prueba hasta cuatro candidatas y conserva las pendientes. |
+| 8 | Dos familias con 12 intentos cada una produjeron 24 avisos antes de un minuto. El fix aplica una ventana de 60 s por familia con un registro acotado a 10.000 familias recientes. |
+| 9 | Con el vencimiento simulado, la escritura entró. El fix comparte un plazo de espera de 100 ms entre los guardados por los que se espera y devuelve 429 `rate_limited` con `Retry-After: 1`. |
+| 10 | La concesión sin topes conservaba 30 s y faltaba declararlo. Un test comprueba el plazo con los dos topes en cero. TDD n/a para la declaración. |
+
+**Mutantes.** El ejecutor de la lente B mata R4, R5, Q1, Q2, Q3, Q11, Q14, F1, F2, S1 y S4. Q13 y la omisión de asignar el día de la raíz también dieron rojo en un PostgreSQL 16.2 efímero en WSL, por socket privado. La prueba de migración pasó con el esquema original y está en la suite de Docker. Q7 y B5 son equivalentes y sobrevivieron: el lote ya dispara el intento en la admisión y el SDK devuelve el mismo error JSON-RPC de sintaxis. Se acepta O1 por decisión del orquestador, ya que solo endurece el oráculo.
+
+**Verificación.** Anfitrión: 121 pruebas de límites y contratos, 5 omitidas por PostgreSQL. `test_contract_additive`: 21 OK. La exportación reprodujo los contratos y el diff de ambas copias MCP salió 0. `scope-check --base main` salió 0 y `ledger-lint` encontró 0 incoherencias con 253.102 B (+1.506 B). Las estadísticas de diff de cada commit coinciden con y sin `--ignore-cr-at-eol`. `schema.sql` conserva la migración 15 existente.
+
+**Docker y mínimo.** Los dos filtros de proyectos salieron vacíos antes del build. Build único `kairos-test:i4p10fix2`, 1.163,4 s de reloj. Registro en `%TEMP%\kairos-i4p10fix2-suite.txt`.
+
+```text
+MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2153}
+```
+
+El mínimo se fija en 2153 en los cuatro sitios. Scripts, sin `PYTHONUTF8=1`: `Ran 252 tests`, `OK (skipped=1)` en solitario. El ensayo previo en paralelo falló en el umbral temporal del proceso nieto de Windows (5,71 s frente a 4 s)..
+
+**Desviaciones declaradas.** La migración 15 es aditiva y mantiene en una sola fila la cuota de las claves rotadas. La desviación de la spec y de DC-6 queda en T-56. Su anotación en `review.md` y en la PR corresponde al cierre de fase. El tratamiento del 429 del portal queda en T-63. Reloj de `usage-meter`: 42 min hasta el cierre de pruebas.
+
+**Medición de `usage-meter`**
+
+```json
+{
+  "artefacto": "2026-11-19-access-control/T-60-fix2",
+  "inicio": "2026-12-11T19:01:36.966Z",
+  "fin": "2026-12-11T19:43:48.863Z",
+  "fuente": "medido",
+  "tokens_reales": {
+    "entrada": 83078,
+    "salida": 41417,
+    "cache_creacion": 0,
+    "cache_lectura": 16741376,
+    "respuestas": 98
+  },
+  "eur": null,
+  "horas_ia": 0.41,
+  "duracion": "25m",
+  "duracion_reloj": "42m",
+  "ratio_usado": 300000,
+  "ratio_origen": "default no calibrado (300000)",
+  "tokens_procedencia": "transcript",
+  "tokens_cobertura": "completa",
+  "tokens_atribucion": "sesion",
+  "transcripts_leidos": 1,
+  "transcripts_subagente": 0,
+  "transcripts_con_error": 0,
+  "coste_procedencia": "sin_coste",
+  "coste_cobertura": "sin_coste",
+  "coste_sin_precio": [],
+  "tarifa_verificada_el": null,
+  "medicion_persistida": true,
+  "fuente_id": "src-d2abaa7e0e11400dcf88b76d09c0ccf298790b07c237cd1a2c2021454f19a4a5",
+  "ventana_id": "win-eea53ad209744d82b260697b649c9273",
+  "revision_medicion": 1,
+  "avisos": [
+    "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+    "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+    "CALIBRATION: fila marcada (estimado); fuera de la mediana",
+    "precioTokens no fiable (0/ausente/viejo) → eur=null; ejecuta la skill rates-verify"
+  ]
+}
+```
+
+**Revisión corta del fix2 y pasada de pruebas.** Las lentes B, C y D sobre `69da58d..62d8bca` dejaron cuatro Minor y cero Critical o Important. En `84a41e7`, la expulsión salta la familia más antigua tras fallar su guardado periódico y admite la nueva guardando la siguiente candidata (N17 devolvió `rate_limited`). Dos guardados seguidos comparten 100 ms y la escritura que agota ese plazo recibe 429 sin cargo (N6 la admitió). El registro `quota_save_deferred` conserva las 10.000 familias avisadas más recientemente (N13 suprimió el aviso de la más antigua y N14 volvió a avisar de la más reciente). Se observaron los cuatro rojos y los tres casos pasaron con el código original. `7f8a1f2` documenta los hasta cuatro guardados síncronos con el mapa lleno de pendientes y el 429 tras 100 ms de espera con un guardado en vuelo. Los dos filtros de Docker salieron vacíos y el único build `kairos-test:i4p10fix3` en primer plano produjo `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2156}`. El mínimo se fijó en 2156 en los cuatro sitios (`1c9ed93`).
+
 ## Reescritura del historial de la fase 8 (2026-12-10)
 
 GitHub rechazó el push porque su protección de secretos tomó por claves de Stripe reales los casos sintéticos de `docs/contracts/redaction-cases.json`. Con el OK del usuario se reescribieron los 26 commits locales `614db9b..`, todavía sin publicar, con `git filter-branch --tree-filter`. Solo cambió ese fichero: el `_` y el `-` de los prefijos de proveedor quedaron escapados como `\u005f` y `\u002d`. El contenido decodificado es idéntico y las dos suites del contrato pasan. Las secciones vivas de este fichero y de `tasks.md` ya citan los SHA nuevos. Los bloques archivados conservan sus bytes, y con ellos los SHA antiguos: esta tabla los traduce.
@@ -5791,3 +6015,94 @@ Lentes C y D (Opus 5.5) solo sobre el cierre de campo reescrito, `e0c94d7..380fd
 | S2 | Minor | El oráculo de CPU deja pasar un término n^1,5 de peso moderado (mutantes `J6_loop8` en el cliente, `S3` en el servidor); sin coste superlineal real en el código: 24 formas lineales hasta 1 MB, CA-27 0,64 s servidor y 203 ms cliente | aceptado (regresión hipotética; la cota absoluta CA-27 sigue protegiendo) | `redaction-cases.test.mjs:246-247,273-281`; `test_privacy_cost.py:538`; `short8_D\oracle_n15.txt` (D) |
 
 Sin divergencias nuevas servidor/cliente, inestables ni errores nuevos en 116 casos adversariales y 9.000 textos de fuzz; frente a `22dc504` el cierre no deja ver nada nuevo.
+
+## Archivado 2026-12-11 — Revisión de dos lentes — intento 1: fase 10 (T-60) — 5 Important: cuerpos MCP malformados sin cobrar, rotación que pierde límites y cuota, topes y purga del limitador y separación de DC-3 sin prueba (bytes sin cambios)
+
+SHA-256 del bloque: `a207c146f2c8ed903aa20e208a9b4896b9ddfc595a571901f633033f00027d62`.
+
+## Revisión de dos lentes — intento 1: fase 10 (T-60) — 5 Important: cuerpos MCP malformados sin cobrar, rotación que pierde límites y cuota, topes y purga del limitador y separación de DC-3 sin prueba
+
+Lentes A+B+C+D (Opus 5.5) sobre `9b0f6d5..d949cc7` (27 ficheros; implementador Claude). Sin Critical. A y D: 0 Important.
+
+- **Criterios:** T-54 a T-59 y CA-17 a CA-21 cumplidos con evidencia (A); las cinco desviaciones del implementador son aceptables (A).
+- **Coste:** `admit` 3–7 µs, contención por GIL despreciable frente a la autenticación, flujos 8 µs (D).
+- **Material:** `scratchpad\t60a1_A\`, `t60a1_B\`, `t60a1_C\`, `t60a1_D\`.
+
+| # | Grado | Gap | Tarea | Corrección | Evidencia |
+|---|---|---|---|---|---|
+| 1 | Important | En el `/mcp` interno el análisis del cuerpo y `mcp_class` van antes de `admit` y solo capturan `MemoryError`: `params.name` no hashable (`TypeError`) o JSON muy anidado (`RecursionError`) dan 503 sin cobrar, sin límite, y una línea `unhandled_exception` por petición. CWE-755/770 | T-55 | corregido (fix1, 5c173bd; 054eb8d). El MCP cobra los cuerpos inválidos como lectura y devuelve el error JSON-RPC. La auditoría profundizó la forma anidada hasta `RecursionError`. | `limits.py:116-117`; `mcp.py:230-237`; `t60a1_C\probe_mcp_uncharged.txt` (C) |
+| 2 | Important | `rotate_key` no copia `limits`, `write_quota_day` ni `write_quota_used`: la clave nueva pierde la anulación del operador (rompe CA-18) y empieza la cuota del día en 0; encadenar rotaciones multiplica la cuota | T-56, T-57 | corregido (fix1, 5c173bd; 054eb8d). La sucesora hereda los límites y comparte la cuota del día con toda la cadena. La auditoría añadió la prueba de familia sin PostgreSQL. | `store_access.py:336-339`; `schema.sql:280-281` (C) |
+| 3 | Important | Sin prueba los topes de `_refusals` y `_warned` (memoria del limitador): mutantes M3 y M3b vivos | T-57, T-58 | corregido (fix1, 5c173bd). Las pruebas detectan la pérdida de cualquiera de los dos topes de log. | `limits.py:472-473,500-501` (B) |
+| 4 | Important | Sin prueba la purga de cubos llenos antes de expulsar con el mapa lleno: M25 vivo expulsa un cubo en uso y regala la ráfaga entera | T-55 | corregido (fix1, 5c173bd). La prueba exige purgar un cubo repuesto antes de expulsar uno en uso. | `limits.py:178-179`; `t60a1_B\probe\evict.py` (B) |
+| 5 | Important | Sin prueba la separación de DC-3 en las anulaciones por clave: M1 (`bucket == 'work' and overrides` → `overrides`) vivo; `rate_per_minute=0` apagaría también el cubo `identity` | T-55, T-57 | corregido (fix1, 5c173bd). La prueba verifica que desactivar la tasa de trabajo conserva el cubo de identidad. | `limits.py:152` (B) |
+| 6 | Minor | Cuota sin guardar sin tope: con el guardado fallando, lo pendiente crece (200/200 a 160/min); una clave inactiva no reintenta hasta el apagado; un contador expulsado cuyo guardado falla pierde todo; la documentación promete «como mucho un lote» sin condición | T-56 | corregido (fix1, 5c173bd; 054eb8d). Se conservan los pendientes del día, se reintenta aunque la clave esté inactiva y se documenta la cota. La auditoría probó el barrido periódico de la aplicación. | `limits.py:240-256,274-275,288-294`; `configuration.md:85-86`; CHANGELOG (A, B, C) |
+| 7 | Minor | Expulsión O(n) bajo el cerrojo con el mapa de cubos o de cuotas lleno (15 ms y 3,7 ms por credencial nueva); `QuotaCounter` no purga entradas de días pasados | T-55, T-56 | corregido (fix1, 5c173bd). LRU amortizada O(1), purga de cubos repuestos y de cuentas vencidas. | `limits.py:178-181,235-246` (D) |
+| 8 | Minor | `query_corpus` (ruta y herramienta) clasificado `read` aunque inserta en `agent_corpus_queries`; acotado pero no declarado | T-54 | declarado (fix1, 2d0452f). La lectura de corpus conserva una caché de escritura acotada por sesión. | `limits.py:57,71`; `agent_store.py:377` (A) |
+| 9 | Minor | Las sesiones del portal comparten cubo entre pestañas con 160/60 y 12/12 sin medir el portal; el web no trata el 429 | T-55, T-67 | declarado (fix1, 2d0452f). Los 429 del portal pasan a fase 11 y la medida de pestañas a T-67. | `memory-portal.ts:253,451-455` (A) |
+| 10 | Minor | Cambiar de sesión esquiva el cubo (login exento, sin máximo de sesiones) y ~13 sesiones ocupan los 50 huecos globales de flujo; riesgo no declarado | T-55, T-58 | declarado (fix1, 2d0452f). Cada sesión tiene sus límites y comparte el tope global de flujos. | `auth.py:123-177`; `limits.py:399-402` (C) |
+| 11 | Minor | Un flujo puede sobrevivir a su concesión si el cliente lee despacio (hipótesis); el GET de flujo del `/mcp` interno se cobra como `read` sin concesión | T-58 | corregido (fix1, 5c173bd; 054eb8d). El plazo cubre envíos bloqueados y el GET SSE del MCP toma una concesión. La auditoría probó el fin del GET del MCP con el cliente callado. | `activity.py:38-60`; `limits.py:349` (C, A) |
+| 12 | Minor | Los cambios de acceso cuentan como escritura: quien robe una clave puede agotarla y el dueño no puede rotarla ni revocarla con ella hasta las 00:00 UTC (le quedan portal y `memory-admin`); se cobra antes de la comprobación CSRF | T-54, T-56 | corregido (fix1, 5c173bd). El cobro viene tras CSRF y las vías de emergencia quedan documentadas. | `limits.py:64-66`; `app.py` `identity` (C, D) |
+| 13 | Minor | Pruebas: `RefusalMetricsTests` usa el reloj real (falla con 1 s de retardo); sin prueba la deduplicación del log por código (M4), el log de rechazo de flujo (M29), que la métrica cuente solo códigos de límite (M12), el guardado al fallar el lifespan (M13), el orden de expulsión de cuotas guardadas (M7) y guardas defensivas (M2, M5, M6, M8–M11, M14) | T-55, T-56, T-58 | corregido (fix1, 5c173bd). El reloj está inyectado y las guardas quedan comprobadas con los mutantes disponibles. | `test_limits_streams.py:188-202,276-317`; `t60a1_B\probe\slow_ci.py` (B) |
+| 14 | Minor | El `json.loads` del cuerpo MCP corre en el bucle de eventos antes del cobro, además del parseo del transporte (26–36 ms con 256 KiB adversariales) | T-55 | declarado (fix1, 2d0452f). El análisis JSON adicional del MCP queda acotado por el tamaño máximo del cuerpo. | `mcp.py:234` (D) |
+
+**Decisiones** (delegación del usuario, `/goal`, 2026-12-11):
+
+- **Fila 1.** Ningún cuerpo deja de cobrarse: cualquier error al analizar el cuerpo o al clasificar (`params.name` no texto, JSON inválido o demasiado anidado, `params` no dict) se trata como `read`, se cobra y deja que el transporte devuelva su error JSON-RPC; nunca 503 ni `unhandled_exception`. Prueba por forma.
+- **Fila 2.** `rotate_key` copia `limits` y la cuota del día (`write_quota_day`, `write_quota_used`) a la clave nueva; la clave antigua y la nueva comparten la cuenta del día durante la gracia (un solo contador por familia de rotación o suma al guardar, a elegir con prueba de que encadenar rotaciones no multiplica la cuota). Documentado.
+- **Filas 3 a 5 y 13.** Una prueba que mate cada mutante nombrado (o justificación de equivalencia); `RefusalMetricsTests` con `Clock` inyectado.
+- **Filas 6 y 7.** Expulsión O(1) amortizada (orden LRU) en cubos y cuotas, expulsando antes lo ya guardado y lo de días pasados; un contador con escrituras sin guardar no se descarta: se guarda antes (si falla, se conserva y se reintenta en el siguiente ciclo periódico, también para claves inactivas). La documentación dice la cota real (un lote si el guardado funciona; si la base no responde, lo pendiente se reintenta y se declara).
+- **Fila 8.** Se mantiene `read` y se declara (crecimiento acotado por sesión).
+- **Fila 9.** Se declara; el manejo del 429 en el portal y los clientes es la fase 11 (T-61 a T-64) y la medida del portal pasa a T-67.
+- **Fila 10.** Se declara como límite de la granularidad por credencial (decisión de diseño), con el tope global de flujos como protección.
+- **Fila 11.** El flujo termina por su plazo aunque el cliente lea despacio (comprobación de tiempo independiente del consumo o concesión renovada mientras vive); el GET de flujo del `/mcp` interno pasa a clase `stream` con concesión si el transporte lo permite; si no, se declara.
+- **Fila 12.** Se mantiene la clase `write` para los cambios de acceso y se documentan las vías de emergencia; el cobro pasa después de la comprobación CSRF.
+- **Fila 14.** Aceptado (un parseo extra por petición admitida, acotado por `MEMORY_MAX_BODY_BYTES`).
+
+## Archivado 2026-12-11 — Revisión de dos lentes — intento 2: fase 10 (fix1, T-60) — 1 Important: índice de recarga del limitador sin prueba de su invariante (bytes sin cambios; incluye la revisión corta B+C+D que cerró la fase 10)
+
+SHA-256 del bloque: `d9430584497faf2c81f6b09494993f2f5a924a7d06c38a78e6a7c432c4467f35`.
+
+## Revisión de dos lentes — intento 2: fase 10 (fix1, T-60) — 1 Important: índice de recarga del limitador sin prueba de su invariante
+
+Lentes A+B+C+D (Opus 5.5) sobre `f9ea050..c5c418b` (fix1: Codex `2d0452f`..`ee8a067`, cortado por el filtro de OpenAI durante la suite; cerrado por Claude `90ad762`..`c5c418b`). Sin Critical. A, C y D: 0 Important.
+
+- **Filas del intento 1:** 1 a 7 y 10 a 14 corregidas o declaradas según la decisión; la 9 solo a medias (fila 3 de aquí) (A, B).
+- **Coste:** expulsión de cubos 15 ms → 4 µs y de cuotas 3,7 ms → 10 µs; `admit` 4–10 µs; el oráculo que vuelve a medir sigue fallando con razón 16 (B, D).
+- **Fuzz:** índice de recarga y cuotas (150 + 100 semillas, fallos de guardado, cambio de día) sin violar invariantes ni superar la cuota (C).
+- **Material:** `scratchpad\t60a2_A\`, `t60a2_B\`, `t60a2_C\`, `t60a2_D\`.
+
+| # | Grado | Gap | Tarea | Corrección | Evidencia |
+|---|---|---|---|---|---|
+| 1 | Important | El índice de recarga O(1) del fix1 no tiene prueba de su invariante: R5 (`deadline <= cutoff` → `True`) borra cubos no llenos y regala la ráfaga (12/30 semillas); R4 (no recolocar plazos no vencidos) da `KeyError` → 500 en `identity()` y MCP (3,6 % de cargos) | T-55 | corregido (fix2, 3b3bf21). El barrido conserva y reubica el plazo de un cubo aún activo. | `limits.py:173-186`; `t60a2_B\probe_rate_oracle.py`, `probe_r4.py` (B) |
+| 2 | Minor | La migración 15 (`quota_root_id`) crea una versión de esquema en el hito B contra `spec.md:117,393` y la lista de columnas de DC-6, sin declarar; `schema.sql` y `test_migrations_additive.py` no están en los Archivos | T-56, T-57 | declarado (fix2, 5847522). T-56 recoge los archivos y la desviación de la spec y de DC-6. | `schema.sql:303-327` (A) |
+| 3 | Minor | El 429 del portal no lo recoge ninguna tarea de la fase 11 | T-55, T-61..T-64 | corregido (fix2, 5847522). T-63 recoge el criterio del 429 y el alcance `web/src/`. | `tasks.md` fase 11 (A) |
+| 4 | Minor | Documentación: el fix1 quitó de `configuration.md` «Configurable en `.env`», la procedencia de T-35 y otros datos de la cuota; «aplica la migración sin tráfico» no dice `--stop-services-before-migrate`; los CHANGELOG no dicen el 429 con el mapa lleno ni que `GET /mcp/` gasta cupo de flujos y se corta a los 30 s; `MEMORY_STREAMS_MAX` se dimensiona solo con pestañas del portal | T-56, T-58 | corregido (fix2, 4ebffe3). Los manuales y ambos CHANGELOG recogen cuotas, capacidad y flujos. | `configuration.md:81-84`; `operations.md:455`; CHANGELOG (A, D) |
+| 5 | Minor | Guardas de carrera de `QuotaCounter` sin prueba, con efecto real: Q1 (sin `is entry`), Q2 (sin `entry[1]==entry[2]`), Q11 (sin `_dirty.clear()`, `KeyError` tras medianoche), Q3 (sin guardar al agotar) | T-56 | corregido (fix2, 5e74828). Las pruebas cubren guardados concurrentes, medianoche y agotamiento. | `limits.py:264,279,281,325`; `t60a2_B\probe_q*.py` (B) |
+| 6 | Minor | Sin prueba negativa de `due` en `flush` (Q14, F2: 12× más transacciones) ni del orden y cierre (S4 concesión antes de `admit`, S1 tragar cualquier `TimeoutError`, F1 `cancel` en vez de `await`); la prueba de la migración 15 siembra la raíz con el día de hoy; `test_a_blocked_send_cannot_outlive_the_lease` con 10 ms en 100 ms | T-56, T-58 | corregido (fix2, 3b3bf21; 5e74828). Quedan probados el barrido, el cierre, el orden de admisión y la migración. | `limits.py:356,502`; `app.py:213,222`; `mcp.py:250-252`; `test_limits_streams.py:148,162` (B) |
+| 7 | Minor | Con el mapa de cuotas lleno de cuentas pendientes, la expulsión solo intenta guardar la familia más antigua; si falla, las nuevas reciben 429 aunque otras se podrían guardar; y ese 429 es `quota_exceeded` («Daily write quota exceeded») sin haber agotado nada | T-56 | corregido (fix2, 5e74828). Se prueban hasta cuatro familias y el mapa saturado devuelve `rate_limited`. | `limits.py:278-288,313-318`; `t60a2_C\probe_evict_stuck.py` (A, B, C) |
+| 8 | Minor | `quota_save_deferred` sin límite de frecuencia: con la base caída, 1.000 familias dan 12.000 líneas por minuto. CWE-779 | T-56 | corregido (fix2, 5e74828). Se limita `quota_save_deferred` a un aviso por familia y minuto. | `limits.py:275`; `t60a2_C\probe_logflood.py` (C) |
+| 9 | Minor | La espera de `QuotaCounter.charge` (`Event.wait()` sin plazo) no da turno justo: con tasa alta, máximo 6,2 s y un hilo ocupado; sin documentar | T-56 | corregido (fix2, 5e74828). El plazo de espera de 100 ms devuelve `rate_limited` al vencer. | `limits.py:295-309`; `t60a2_D\starve.out` (D) |
+| 10 | Minor | Con los flujos desactivados, `Lease()` devuelve 30 s y el GET del MCP interno se corta igualmente a los 30 s; sin declarar | T-58 | declarado (fix2, 4ebffe3). El corte de `GET /mcp/` es de 30 s incluso con ambos topes desactivados. | `limits.py:416` (B) |
+
+**Decisiones** (delegación del usuario, `/goal`, 2026-12-11):
+
+- **Filas 1, 5 y 6.** Una prueba que mate cada mutante nombrado (R4, R5, Q1, Q2, Q3, Q11, Q14, F1, F2, S1, S4; la de la migración con raíz de ayer y sucesoras de hoy); el plazo de la prueba de flujo con margen ≥ 10× frente a su `wait_for`. O1 se acepta (solo puede ser más estricto).
+- **Fila 2.** Se mantiene la migración 15 (aditiva, con prueba; mejor que sumar al guardar) y se declara como desviación de la spec y de DC-6 en este ledger, en `review.md` al cerrar la fase y en las notas de la PR; `schema.sql` y `test_migrations_additive.py` pasan a los Archivos de T-56.
+- **Fila 3.** El trato del 429 en el portal (espera con `Retry-After`, sin reintentos en ráfaga) se añade como criterio a T-63 con `web/src/` en sus Archivos.
+- **Fila 4.** Se restaura la información quitada y se completan `operations.md` y los CHANGELOG.
+- **Filas 7 y 8.** La expulsión intenta guardar varias familias pendientes (acotado) antes de rechazar; el rechazo por capacidad usa `rate_limited` (temporal, con `Retry-After`), no `quota_exceeded`; `quota_save_deferred` como mucho una línea por minuto y familia, como `key_last_used_deferred`.
+- **Fila 9.** La espera tiene plazo (el del guardado) y, si vence, la petición recibe 429 `rate_limited` con `Retry-After`; se documenta el tope por clave (lote ÷ latencia del guardado).
+- **Fila 10.** Se mantiene el corte a los 30 s (flujos acotados) y se declara.
+
+### Revisión corta B+C+D del fix2 (2026-12-11) — 0 Critical, 0 Important: se cierra la fase 10
+
+Lentes B, C y D (Opus 5.5) solo sobre `69da58d..62d8bca` (fix2, Codex). Las tres: «cerrar la fase 10». Material: `scratchpad\t60s3_B\`, `t60s3_C\`, `t60s3_D\`.
+
+| # | Grado | Gap | Corrección | Evidencia |
+|---|---|---|---|---|
+| S1 | Minor | Sin prueba de que la expulsión salte una candidata no reservable (N17 vivo) | corregido (fix3, `84a41e7`) | `limits.py:328` (B) |
+| S2 | Minor | Sin prueba de que el plazo de 100 ms se comparta entre esperas (N6 vivo) | corregido (fix3, `84a41e7`) | `limits.py:357-358` (B) |
+| S3 | Minor | Sin prueba del tope de 10.000 familias del registro de `quota_save_deferred` (N13, N14 vivos) | corregido (fix3, `84a41e7`) | `limits.py:285-286` (B) |
+| S4 | Minor | Con el mapa lleno de cuentas pendientes y la base caída, hasta cuatro guardados síncronos por escritura nueva antes del 429; con guardados de más de 100 ms, `rate_limited` en el borde de lote | declarado (fix3, `7f8a1f2`) | `limits.py:328-335,363` (C, D) |
+
+Fix3 (Codex, `84a41e7`..`761458c`): los cuatro mutantes mueren; servidor 2156 pruebas, 0 fallos; mínimo 2156 en los cuatro sitios.

@@ -130,7 +130,9 @@ class ContractAdditiveTests(unittest.TestCase):
 
     def test_password_routes_document_the_429_codes_and_retry_after(self):
         paths = self.exported['memory-platform.openapi.json']['paths']
-        self.assertNotIn('429', paths['/v1/users']['post']['responses'])
+        # T-55: the creation of a user is a write, so it gains the 429 of the limits (the bucket of the credential and the quota of a key), not the ones of the password routes
+        created = paths['/v1/users']['post']['responses']['429']['description']
+        self.assertTrue('rate_limited' in created and 'quota_exceeded' in created and 'too_many_attempts' not in created, created)
         for route in ('/v1/auth/login', '/v1/auth/password'):
             with self.subTest(route=route):
                 responses = paths[route]['post']['responses']

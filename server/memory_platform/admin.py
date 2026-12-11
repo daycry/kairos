@@ -18,6 +18,7 @@ from .backup import BackupError, check_keep, create_backup, encrypted_name, encr
 from .chunking import chunk_text, embedding_text
 from .config import (Settings, backup_destination, backup_interval_seconds, backup_keep, backup_recipients_file, backup_remote_keep, backup_require_encryption, retention_windows)
 from .errors import MemoryError
+from .limits import KEY_LIMITS
 from .offsite import CycleError, parse_destination, record_failure, run_cycle, run_loop
 from .store import Store
 from .store_vectors import CURRENT_RESOURCE
@@ -353,6 +354,15 @@ def password_from_file(path):
     return text
 
 
+def whole_number(highest):
+    """An argparse type: a whole number from 0 to `highest` (a limit of `set-key-limits`)."""
+    def parse(text):
+        if not text.isascii() or not text.isdigit() or int(text) > highest:
+            raise argparse.ArgumentTypeError(f'a whole number between 0 and {highest}')
+        return int(text)
+    return parse
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Manage only the isolated memory platform database')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -369,6 +379,12 @@ def main(argv=None):
     for name, verb in (('disable-user', 'Disable --username: every session of the user is closed and its API keys stop working while it is disabled; never the last active administrator'),
                        ('enable-user', 'Enable --username again: the API keys that were not revoked work again, the sessions closed by disable-user do not')):
         commands.add_parser(name, help=verb).add_argument('--username', required=True)
+    key_limits = commands.add_parser('set-key-limits', help='Give one API key limits of its own (CA-18), replacing the ones it had: the names given; the others take the global values. '
+                                     '0 switches a limit off for the key. --clear takes the key back to the global values. There is no route of /v1 for it')
+    key_limits.add_argument('--key-id', required=True)
+    for name, highest in KEY_LIMITS.items():
+        key_limits.add_argument('--' + name.replace('_', '-'), dest=name, type=whole_number(highest), metavar='N', help=f'0 to {highest}')
+    key_limits.add_argument('--clear', action='store_true')
     backfill = commands.add_parser('backfill-chunks', help='Queue embed jobs for current resources without fragments (idempotent, resumable)')
     backfill.add_argument('--batch', type=int, default=200, help='Jobs queued per transaction (1..5000)')
     backfill.add_argument('--max-jobs', type=int, default=None, help='Stop after queueing this many jobs; run again to continue')
@@ -539,6 +555,15 @@ def main(argv=None):
         except MemoryError as error:
             raise SystemExit(f"{args.command.replace('-', '_')}_failed: {error.code}") from None
         print(json.dumps({'status': 'user_disabled' if result['disabled'] else 'user_enabled', **result}, sort_keys=True))
+    elif args.command == 'set-key-limits':
+        given = {name: getattr(args, name) for name in KEY_LIMITS if getattr(args, name) is not None}
+        if args.clear == bool(given):
+            parser.error('set-key-limits takes --clear or at least one limit, not both')
+        try:
+            result = store.set_key_limits(args.key_id, None if args.clear else given)
+        except MemoryError as error:
+            raise SystemExit(f'set_key_limits_failed: {error.code}') from None
+        print(json.dumps({'status': 'key_limits_cleared' if result['limits'] is None else 'key_limits_set', **result}, sort_keys=True))
     elif args.command == 'inspect':
         print(json.dumps({'tables': inspect_store(store)}, sort_keys=True))
     elif args.command == 'content-manifest':
