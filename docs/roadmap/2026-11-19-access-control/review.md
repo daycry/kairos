@@ -358,3 +358,41 @@ La Iniciativa 7 (custom-agents) reportó dos fugas al comparar su redacción con
 ### Límites declarados
 
 En `docs/configuration.md`: prefijos de cadena no listados y apóstrofos de prosa, U+2028/U+2029 y espacio duro, versión de Unicode por runtime, tabulador como una columna y `\r` solo, comilla a mitad de valor que cierra el campo, `#valor` entre un nombre y sus elementos, token pegado a `\uXXXX`, `h1:` sin pimienta.
+
+## Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (T-54 a T-60)
+
+- **Fecha**: 2026-12-11.
+- **Lentes**: A, B, C y D en Opus 5.5 en los intentos 1 y 2; revisión corta B+C+D del fix2. Mutantes y sondas en el anfitrión con stubs de psycopg; la suite completa en contenedores aislados con PostgreSQL efímero.
+- **Rango**: `9b0f6d5..761458c` (T-54 a T-59 de Claude; fix1 de Codex, cortado por el filtro de contenido de OpenAI durante la suite y cerrado por Claude; fix2 y fix3 de Codex).
+- **Veredicto**: cerrada. Intento 1: 5 Important; intento 2: 1 Important; la revisión corta del fix2 no dejó Critical ni Important y sus 4 Minor se cerraron en el fix3.
+- **Evidencia**:
+  - **Suites:** servidor 2156 pruebas, 0 fallos, errores y omitidas, con el mínimo 2156 en los cuatro sitios; cliente 825 ×2; `scripts/tests` 252 OK (1 omitida); `scope-check.py --base main` exit 0; contrato MCP sin cambios; OpenAPI solo aditivo (429 en las operaciones no exentas).
+  - **Límites:** 67 operaciones y 34 herramientas del MCP interno clasificadas (`exempt`, `identity`, `read`, `write`, `stream`); cubo por credencial compartido por `/v1` y el MCP interno, cubo propio para `/v1/auth/me`; cuota diaria por familia de rotación guardada por lotes; concesiones de flujo con plazo, también para el GET del `/mcp` interno; métrica `kairos_limit_rejections_total{class, reason}` sin identificadores.
+  - **Coste:** `admit` 4–10 µs; expulsión O(1) amortizada (cubos 15 ms → 4 µs, cuotas 3,7 ms → 10 µs con el mapa lleno); sobrecoste en lectura caliente dentro del ruido.
+  - **Mutantes:** los de las lentes B (M1–M29, R4, R5, Q1–Q14, F1, F2, S1, S4, N6, N13, N14, N17) y los X1–X8 del cierre del fix1 mueren, salvo los equivalentes justificados (M6, Q7, B5, O1).
+
+| Intento | Diff | Critical / Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `9b0f6d5..d949cc7` | 0 / 5 | Cuerpos MCP malformados sin cobrar; la rotación perdía límites y cuota; topes, purga y separación de DC-3 sin prueba | Fix1 (Codex, cerrado por Claude) |
+| 2 | `f9ea050..c5c418b` | 0 / 1 | Índice de recarga del limitador sin prueba de su invariante | Fix2 (Codex) |
+| Corta B+C+D | `69da58d..62d8bca` | 0 / 0 | Tres pruebas que faltaban y el coste de los guardados con la base caída (Minor) | Fix3 (Codex); cerrada |
+
+### Decisiones delegadas del usuario (`/goal`, 2026-12-11)
+
+- **Valores:** los de T-35 (tasa 160/min y ráfaga 60; `/v1/auth/me` 12/12; cuota 9.000/día, lote 32; flujos 4 por credencial y 50 en total); `0` desactiva cada límite.
+- **Cobro:** solo tras autenticar y tras la comprobación CSRF; un único cubo por credencial para `/v1` y el MCP interno; los cambios de acceso cuentan como escritura (vías de emergencia: portal y `memory-admin`).
+- **Cuota:** compartida por la familia de rotación; si el guardado falla, la petición no falla y se reintenta; con el mapa lleno o la espera vencida, 429 `rate_limited` (temporal), no `quota_exceeded`.
+- **Ampliación de T-42:** el límite por petición lo cubren el tope de cuerpo (413) y la cota de CPU (CA-27); repetir el perfil de T-35 con los límites activos pasa a T-67.
+
+### Desviaciones declaradas
+
+- **Migración 15** (`quota_root_id`, aditiva, con prueba): crea una versión de esquema en el hito B, contra `spec.md` (sin versión nueva en el hito B) y la lista de columnas de DC-6. Se mantiene porque reúne la cuota de las claves rotadas en una sola fila; se aplica con `--stop-services-before-migrate`.
+
+### Límites declarados
+
+En `docs/configuration.md` y `docs/operations.md`: granularidad por credencial (cambiar de sesión da otro cubo), `query_corpus` como lectura, corte a 30 s del GET del MCP interno aunque los flujos estén desactivados, hasta cuatro guardados síncronos antes del 429 con la base caída, tope por clave de lote ÷ latencia del guardado.
+
+### Diferido a otras tareas
+
+- **T-63:** el portal trata el 429 esperando `Retry-After`.
+- **T-67:** perfil de T-35 con los límites activos y medida del portal.

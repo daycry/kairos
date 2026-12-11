@@ -64,7 +64,7 @@ test-plan: test-plan.md
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 8 | 8 | 100% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 6 | 6 | 100% | 0 / 42.0h | 4.11 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 5 | 5 | 100% | 0 / 34.8h | 0.86 / 3.6h | 0 / 0.9h | 0 / 893 k |
-| Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
+| Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 0 | 7 | 0% | 0 / 35.7h | 0 / 3.7h | 0 / 0.9h | 0 / 916 k |
@@ -1738,13 +1738,14 @@ Mínimo 1915 tras la reapertura de T-37.
 
 ## Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03)
 
-**Estado**: en-revision · **Hito**: B · **Estimado**: 60.0h (50h base, de ellas 25h de revisión adversarial) · **Real**: — · **Coste est.**: 3.000 € · **Tokens est.**: 1540 k
+**Estado**: completado · **Hito**: B · **Estimado**: 60.0h (50h base, de ellas 25h de revisión adversarial) · **Real**: — · **Coste est.**: 3.000 € · **Tokens est.**: 1540 k
 
 ### T-54 — `limits.py`: clases de ruta y recorrido que exige una clase por operación (DC-3)
 
 - **Descripción**: Tabla cerrada `operation_id → clase` en `limits.py`: `exempt` (`/health/*`, `/metrics`, login y logout), `identity` (`GET /v1/auth/me`), `read`, `write` y `stream`. No se clasifica por método HTTP: `/v1/search` y `/v1/context` son `POST` de lectura. Un test recorre las rutas de la aplicación y las herramientas del MCP interno y falla si alguna no tiene clase. Fuente: CA-17, CA-20; DC-3.
 - **Changelog**: Interno: cada operación queda clasificada para los límites.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 3h · real —
 - **Tiempo IA (ejec.)**: est. 0.31h · real 0.09h
 - **Supervisión**: est. 0.08h · real —
@@ -1767,7 +1768,8 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Cubo de fichas en memoria por identificador de credencial (`key_id` o `session_id`), con `MEMORY_RATE_LIMIT_*` (valores de T-35; `0` desactiva) y cubo propio para la clase `identity`. Se cobra después de autenticar, desde `identity()` (`app.py:159-170`) y `AuthenticatedMCP` (`mcp.py:187-211`); una petición sin credencial válida recibe 401 antes y no crea estado. Mensaje fijo `Rate limit exceeded [code=rate_limited retry_after=N]`. Reloj inyectado. Fuente: CA-17; S-08; DC-2; DC-3.
 - **Changelog**: Límite de tasa por credencial, activo por defecto: al superarlo, 429 `rate_limited` con `Retry-After`; `0` lo desactiva.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 6h · real —
 - **Tiempo IA (ejec.)**: est. 0.62h · real 0.76h
 - **Supervisión**: est. 0.15h · real —
@@ -1797,7 +1799,8 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Contador en memoria que parte de `write_quota_day` y `write_quota_used` y se guarda en transacción corta propia, con `lock_timeout` corto, en los cuatro casos del diseño (lote lleno, de tamaño fijado en T-35; cuota alcanzada; un minuto; apagado). `MEMORY_WRITE_QUOTA_PER_DAY`; día UTC; 429 `quota_exceeded` con `Retry-After` hasta las 00:00 UTC. Las escrituras del MCP interno cobran en `stored()`. Integra el `last_used_at` de T-19. Fuente: CA-18; D-03; design.md §«Cuota en O1 y O2».
 - **Changelog**: Cuota diaria de escrituras por clave: al agotarla, las escrituras reciben 429 `quota_exceeded` y las lecturas siguen.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 6.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.67h · real 0.37h
 - **Supervisión**: est. 0.17h · real —
@@ -1826,7 +1829,8 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Definir y validar la forma de `limits` (`jsonb` con tasa, ráfaga, cuota diaria y flujos; `NULL` = valores globales) y el comando `admin set-key-limits`, única vía para fijar la anulación por clave: sin control en el portal ni ruta en `/v1` (excepción declarada). Coste extra de la aclaración 2 del 2026-11-20. Fuente: CA-18; decisión 9.2; design.md §7.
 - **Changelog**: Nuevo `admin set-key-limits`: el operador fija límites propios para una clave, por ejemplo la de la sonda.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 3h · real —
 - **Tiempo IA (ejec.)**: est. 0.31h · real 0.25h
 - **Supervisión**: est. 0.08h · real —
@@ -1853,7 +1857,8 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Concesiones en memoria por flujo, con `MEMORY_STREAMS_PER_CREDENTIAL` y `MEMORY_STREAMS_MAX` (provisional 4 y 50, a confirmar con T-35), que caducan a los 25 s que dura un flujo más un margen; el hueco se libera en el `finally` del generador y al terminar la respuesta. 429 `too_many_streams` con `Retry-After` hasta que caduque la concesión más antigua de la credencial. `/metrics` publica los rechazos por motivo (`rate_limited`, `quota_exceeded`, `too_many_streams`, `login_busy`), sin etiqueta por clave; el evento de log lleva `key_id`, nunca el token. Fuente: CA-19, CA-21; S-08; design.md §«Flujos en O1 y O2».
 - **Changelog**: Tope de flujos de actividad abiertos por credencial y global (429 `too_many_streams`); `/metrics` cuenta los rechazos por límite, por motivo.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 6h · real —
 - **Tiempo IA (ejec.)**: est. 0.62h · real 0.18h
 - **Supervisión**: est. 0.15h · real —
@@ -1879,7 +1884,8 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Protocolo de cierre de fase (cabecera) con las suites: servidor, contratos.
 - **Changelog**: Interno: cierre de fase.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real 0.08h
 - **Supervisión**: est. 0.01h · real —
@@ -1905,7 +1911,8 @@ Mínimo 1915 tras la reapertura de T-37.
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 1,0 × la implementación. Superficie: agotamiento de memoria del limitador, exenciones suplantables, doble cobro entre `/v1` y el MCP interno, cuota perdida en reinicios y fugas de huecos de flujo.
 - **Changelog**: Interno: revisión adversarial de la fase.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 25h · real —
 - **Tiempo IA (ejec.)**: est. 2.57h · real —
 - **Supervisión**: est. 0.64h · real —
@@ -1919,12 +1926,12 @@ Mínimo 1915 tras la reapertura de T-37.
   - `python3 "$SHAREDKIT/scope-check.py" docs/roadmap/2026-11-19-access-control` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
+- [x] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
 
 **Subtareas**
-- [ ] Lentes A y B; corregir y repetir hasta cero abiertos
+- [x] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: Intento 1: 5 Important → fix1 (Codex; auditado y cerrado por Claude: 054eb8d, 301762d). Intento 2: 1 Important → fix2.
+**Notas**: Intento 1: 5 Important → fix1 (Codex; auditado y cerrado por Claude: 054eb8d, 301762d). Intento 2: 1 Important → fix2 (Codex). Revisión corta B+C+D del fix2: 0 Critical, 0 Important, 4 Minor cerrados en fix3 (Codex) → fase cerrada. [Resumen de la fase en review.md](review.md#fase-10--límites-en-el-servidor-clases-tasa-cuota-y-flujos-t-54-a-t-60).
 
 **Notas**: RED: R4, R5, Q1, Q2, Q3, Q11, Q14, F1, F2, S1 y S4 fallaron en sus pruebas dirigidas. La capacidad devolvía `quota_exceeded`, el aviso se repetía cada 5 s y el vencimiento permitía la escritura. Detalle por fila en [execution-history.md](execution-history.md#fix2-de-la-revisión-de-la-fase-10).
 
@@ -3114,38 +3121,6 @@ Mínimo 1915 tras la reapertura de T-37.
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
 
-## Revisión de dos lentes — intento 2: fase 10 (fix1, T-60) — 1 Important: índice de recarga del limitador sin prueba de su invariante
-
-Lentes A+B+C+D (Opus 5.5) sobre `f9ea050..c5c418b` (fix1: Codex `2d0452f`..`ee8a067`, cortado por el filtro de OpenAI durante la suite; cerrado por Claude `90ad762`..`c5c418b`). Sin Critical. A, C y D: 0 Important.
-
-- **Filas del intento 1:** 1 a 7 y 10 a 14 corregidas o declaradas según la decisión; la 9 solo a medias (fila 3 de aquí) (A, B).
-- **Coste:** expulsión de cubos 15 ms → 4 µs y de cuotas 3,7 ms → 10 µs; `admit` 4–10 µs; el oráculo que vuelve a medir sigue fallando con razón 16 (B, D).
-- **Fuzz:** índice de recarga y cuotas (150 + 100 semillas, fallos de guardado, cambio de día) sin violar invariantes ni superar la cuota (C).
-- **Material:** `scratchpad\t60a2_A\`, `t60a2_B\`, `t60a2_C\`, `t60a2_D\`.
-
-| # | Grado | Gap | Tarea | Corrección | Evidencia |
-|---|---|---|---|---|---|
-| 1 | Important | El índice de recarga O(1) del fix1 no tiene prueba de su invariante: R5 (`deadline <= cutoff` → `True`) borra cubos no llenos y regala la ráfaga (12/30 semillas); R4 (no recolocar plazos no vencidos) da `KeyError` → 500 en `identity()` y MCP (3,6 % de cargos) | T-55 | corregido (fix2, 3b3bf21). El barrido conserva y reubica el plazo de un cubo aún activo. | `limits.py:173-186`; `t60a2_B\probe_rate_oracle.py`, `probe_r4.py` (B) |
-| 2 | Minor | La migración 15 (`quota_root_id`) crea una versión de esquema en el hito B contra `spec.md:117,393` y la lista de columnas de DC-6, sin declarar; `schema.sql` y `test_migrations_additive.py` no están en los Archivos | T-56, T-57 | declarado (fix2, 5847522). T-56 recoge los archivos y la desviación de la spec y de DC-6. | `schema.sql:303-327` (A) |
-| 3 | Minor | El 429 del portal no lo recoge ninguna tarea de la fase 11 | T-55, T-61..T-64 | corregido (fix2, 5847522). T-63 recoge el criterio del 429 y el alcance `web/src/`. | `tasks.md` fase 11 (A) |
-| 4 | Minor | Documentación: el fix1 quitó de `configuration.md` «Configurable en `.env`», la procedencia de T-35 y otros datos de la cuota; «aplica la migración sin tráfico» no dice `--stop-services-before-migrate`; los CHANGELOG no dicen el 429 con el mapa lleno ni que `GET /mcp/` gasta cupo de flujos y se corta a los 30 s; `MEMORY_STREAMS_MAX` se dimensiona solo con pestañas del portal | T-56, T-58 | corregido (fix2, 4ebffe3). Los manuales y ambos CHANGELOG recogen cuotas, capacidad y flujos. | `configuration.md:81-84`; `operations.md:455`; CHANGELOG (A, D) |
-| 5 | Minor | Guardas de carrera de `QuotaCounter` sin prueba, con efecto real: Q1 (sin `is entry`), Q2 (sin `entry[1]==entry[2]`), Q11 (sin `_dirty.clear()`, `KeyError` tras medianoche), Q3 (sin guardar al agotar) | T-56 | corregido (fix2, 5e74828). Las pruebas cubren guardados concurrentes, medianoche y agotamiento. | `limits.py:264,279,281,325`; `t60a2_B\probe_q*.py` (B) |
-| 6 | Minor | Sin prueba negativa de `due` en `flush` (Q14, F2: 12× más transacciones) ni del orden y cierre (S4 concesión antes de `admit`, S1 tragar cualquier `TimeoutError`, F1 `cancel` en vez de `await`); la prueba de la migración 15 siembra la raíz con el día de hoy; `test_a_blocked_send_cannot_outlive_the_lease` con 10 ms en 100 ms | T-56, T-58 | corregido (fix2, 3b3bf21; 5e74828). Quedan probados el barrido, el cierre, el orden de admisión y la migración. | `limits.py:356,502`; `app.py:213,222`; `mcp.py:250-252`; `test_limits_streams.py:148,162` (B) |
-| 7 | Minor | Con el mapa de cuotas lleno de cuentas pendientes, la expulsión solo intenta guardar la familia más antigua; si falla, las nuevas reciben 429 aunque otras se podrían guardar; y ese 429 es `quota_exceeded` («Daily write quota exceeded») sin haber agotado nada | T-56 | corregido (fix2, 5e74828). Se prueban hasta cuatro familias y el mapa saturado devuelve `rate_limited`. | `limits.py:278-288,313-318`; `t60a2_C\probe_evict_stuck.py` (A, B, C) |
-| 8 | Minor | `quota_save_deferred` sin límite de frecuencia: con la base caída, 1.000 familias dan 12.000 líneas por minuto. CWE-779 | T-56 | corregido (fix2, 5e74828). Se limita `quota_save_deferred` a un aviso por familia y minuto. | `limits.py:275`; `t60a2_C\probe_logflood.py` (C) |
-| 9 | Minor | La espera de `QuotaCounter.charge` (`Event.wait()` sin plazo) no da turno justo: con tasa alta, máximo 6,2 s y un hilo ocupado; sin documentar | T-56 | corregido (fix2, 5e74828). El plazo de espera de 100 ms devuelve `rate_limited` al vencer. | `limits.py:295-309`; `t60a2_D\starve.out` (D) |
-| 10 | Minor | Con los flujos desactivados, `Lease()` devuelve 30 s y el GET del MCP interno se corta igualmente a los 30 s; sin declarar | T-58 | declarado (fix2, 4ebffe3). El corte de `GET /mcp/` es de 30 s incluso con ambos topes desactivados. | `limits.py:416` (B) |
-
-**Decisiones** (delegación del usuario, `/goal`, 2026-12-11):
-
-- **Filas 1, 5 y 6.** Una prueba que mate cada mutante nombrado (R4, R5, Q1, Q2, Q3, Q11, Q14, F1, F2, S1, S4; la de la migración con raíz de ayer y sucesoras de hoy); el plazo de la prueba de flujo con margen ≥ 10× frente a su `wait_for`. O1 se acepta (solo puede ser más estricto).
-- **Fila 2.** Se mantiene la migración 15 (aditiva, con prueba; mejor que sumar al guardar) y se declara como desviación de la spec y de DC-6 en este ledger, en `review.md` al cerrar la fase y en las notas de la PR; `schema.sql` y `test_migrations_additive.py` pasan a los Archivos de T-56.
-- **Fila 3.** El trato del 429 en el portal (espera con `Retry-After`, sin reintentos en ráfaga) se añade como criterio a T-63 con `web/src/` en sus Archivos.
-- **Fila 4.** Se restaura la información quitada y se completan `operations.md` y los CHANGELOG.
-- **Filas 7 y 8.** La expulsión intenta guardar varias familias pendientes (acotado) antes de rechazar; el rechazo por capacidad usa `rate_limited` (temporal, con `Retry-After`), no `quota_exceeded`; `quota_save_deferred` como mucho una línea por minuto y familia, como `key_last_used_deferred`.
-- **Fila 9.** La espera tiene plazo (el del guardado) y, si vence, la petición recibe 429 `rate_limited` con `Retry-After`; se documenta el tope por clave (lote ÷ latencia del guardado).
-- **Fila 10.** Se mantiene el corte a los 30 s (flujos acotados) y se declara.
-
 ## Historial archivado
 
 - 2026-12-11 · «Índice del historial archivado de las fases 1 a 8 (31 entradas)» → [execution-history.md](execution-history.md) · SHA-256 `8493ddd31434d8332f2a802f15e2c6b26d09d78fe31a92afa770c8a690d216da`
@@ -3158,3 +3133,4 @@ Lentes A+B+C+D (Opus 5.5) sobre `f9ea050..c5c418b` (fix1: Codex `2d0452f`..`ee8a
 - 2026-12-11 · «Revisión de dos lentes — intento 7: fase 9 (fix6, ciclo 2, T-53) — 1 Critical y 6 Important: secuencias YAML de varias líneas en claro, comillas con prefijo o en llamadas, cuadrático en la detección YAML, mutantes del escáner sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `dcafb19cb2d07b6437b2f01664cfefbb182b0f44d083512b543965f3155d8117`
 - 2026-12-11 · «Revisión de dos lentes — intento 8: fase 9 (fix7, ciclo 2, T-53) — 1 Critical y 7 Important: campo de log con elementos entre comillas en claro, viñetas tras un nombre a mitad de línea, cierre de campo n^1,5, mutantes y cachés sin prueba» y revisión corta C+D (fase 9 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `7f5f733cfa4f9abc9b15f6abee1db022f0de54b99efcffc68b524cf569b6bc8e`
 - 2026-12-11 · «Revisión de dos lentes — intento 1: fase 10 (T-60) — 5 Important: cuerpos MCP malformados sin cobrar, rotación que pierde límites y cuota, topes y purga del limitador y separación de DC-3 sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `a207c146f2c8ed903aa20e208a9b4896b9ddfc595a571901f633033f00027d62`
+- 2026-12-11 · «Revisión de dos lentes — intento 2: fase 10 (fix1, T-60) — 1 Important: índice de recarga del limitador sin prueba de su invariante» y revisión corta B+C+D (fase 10 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `d9430584497faf2c81f6b09494993f2f5a924a7d06c38a78e6a7c432c4467f35`
