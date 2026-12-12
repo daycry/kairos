@@ -396,3 +396,30 @@ En `docs/configuration.md` y `docs/operations.md`: granularidad por credencial (
 
 - **T-63:** el portal trata el 429 esperando `Retry-After`.
 - **T-67:** perfil de T-35 con los límites activos y medida del portal.
+
+## Fase 11 — Límites en `kairos-mcp`, en el cliente y en el portal (T-61 a T-66)
+
+- **Fecha**: 2026-12-12.
+- **Lentes**: A, B y C en Opus 5.5 en el intento 1 (la C se añadió porque la superficie incluye texto capturado que imita un mensaje de límite); revisión corta B+C del fix1. Mutantes y sondas en el anfitrión con `node --test` sobre copias; la suite del servidor en contenedores aislados con PostgreSQL efímero.
+- **Rango**: `619aa09..8f0fb3f` (T-61 a T-65, fix1 y fix2, todo de Codex).
+- **Veredicto**: cerrada. Intento 1: 1 Critical y 6 Important; la revisión corta del fix1 dejó 2 Important (pruebas que faltaban), cerrados en el fix2.
+- **Evidencia**:
+  - **Suites:** servidor 2159 pruebas, 0 fallos (tras el último commit de código del servidor), con el mínimo 2159 en los cuatro sitios; cliente 846 ×2 (y 846 en la verificación del orquestador); portal 74 y build; `kairos-mcp` 142; `scripts/tests` 252; contratos MCP sin cambios; `scope-check.py --base main` exit 0.
+  - **Comportamiento:** el cliente reconoce solo los tres mensajes completos y acota el plazo a 1–86 401 s; `rate_limited` pausa todas las herramientas y `quota_exceeded` solo las de escritura (lista exportada de `MCP_TOOL_CLASSES`); un 429 no gasta intentos; al cerrar se conservan las capturas ya redactadas y autorizadas, que se revalidan al reabrir, y el resto se cuenta como `limit_shutdown`; el portal espera `Retry-After` por clase de llamada, también al arrancar y al reabrir el flujo de actividad.
+  - **Mutantes:** mueren los nombrados por las lentes B (C1–C5, C11, D1, D2, D5, D7, D8, D10, D12, W1–W19 salvo equivalentes, B17, B29–B34, B37, B44, B46) y los 14 de D1–D3; el oráculo de CPU del cliente repite una vez con 11 muestras y sigue fallando con un cuadrático (111–227×).
+
+| Intento | Diff | Critical / Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `619aa09..4e9c635` | 1 / 6 | Con la cuota agotada el cliente bloqueaba también las lecturas de admisión y perdía capturas (regresión de CA-20); faltaban pruebas de la cola y del portal | Fix1 (Codex) |
+| Corta B+C | `4e9c635..af559ef` | 0 / 2 | Sin prueba de que el cierre no guarde capturas con autorización caducada | Fix2 (Codex); cerrada |
+
+### Decisiones delegadas del usuario (`/goal`, 2026-12-11)
+
+- **D1:** `rate_limited` pausa todo (el servidor comparte cubo de lecturas y escrituras); `quota_exceeded` solo las escrituras.
+- **D2:** al reabrir, el plazo persistido se acota a now + 86 401 s.
+- **D3:** al cerrar se persisten en `admission_pending` solo las capturas ya redactadas y autorizadas; al reabrir se revalidan política y estado; lo demás se descarta como `limit_shutdown`, contado.
+- **Lente C añadida** al par A+B del plan.
+
+### Diferido a otras tareas
+
+- **T-67:** ensayo aislado del hito B con el perfil de T-35 y los límites activos.

@@ -65,7 +65,7 @@ test-plan: test-plan.md
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 6 | 6 | 100% | 0 / 42.0h | 4.11 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 5 | 5 | 100% | 0 / 34.8h | 0.86 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
-| Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 5 | 6 | 83.3% | 0 / 38.4h | 1.09 / 3.9h | 0 / 1.0h | 0 / 986 k |
+| Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 6 | 6 | 100% | 0 / 38.4h | 2.99 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 0 | 7 | 0% | 0 / 35.7h | 0 / 3.7h | 0 / 0.9h | 0 / 916 k |
 | Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 0 | 6 | 0% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
@@ -1939,7 +1939,7 @@ Mínimo 1915 tras la reapertura de T-37.
 
 ## Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03)
 
-**Estado**: en-progreso · **Hito**: B · **Estimado**: 38.4h (32h base, de ellas 16h de revisión adversarial) · **Real**: 1.09h IA (77 min de reloj) · **Coste est.**: 1.920 € · **Tokens est.**: 986 k
+**Estado**: completado · **Hito**: B · **Estimado**: 38.4h (32h base, de ellas 16h de revisión adversarial) · **Real**: 2.99h IA · **Coste est.**: 1.920 € · **Tokens est.**: 986 k
 
 ### T-61 — El 429 a través de `kairos-mcp` y en `MCPTransport.call` (CA-20)
 
@@ -2092,9 +2092,10 @@ RED: `test_chain_limits.ChainLimitTests::preserve logging` falló con el fixture
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 1,0 × la implementación. Superficie: texto capturado que imita un mensaje de límite, capturas perdidas o duplicadas, colas que no se reanudan y cambios accidentales del contrato MCP.
 - **Changelog**: Interno: revisión adversarial de la fase.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-12
 - **Tiempo humano**: est. 16h · real —
-- **Tiempo IA (ejec.)**: est. 1.64h · real —
+- **Tiempo IA (ejec.)**: est. 1.64h · real 1.90h
 - **Supervisión**: est. 0.41h · real —
 - **Previsión IA**: 453 k in / 39 k out tok · ⚠️ verificar €
 - **Dependencias**: T-65
@@ -2106,10 +2107,12 @@ RED: `test_chain_limits.ChainLimitTests::preserve logging` falló con el fixture
   - `python3 "$SHAREDKIT/scope-check.py" docs/roadmap/2026-11-19-access-control` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
+- [x] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
 
 **Subtareas**
-- [ ] Lentes A y B; corregir y repetir hasta cero abiertos
+- [x] Lentes A y B; corregir y repetir hasta cero abiertos
+
+Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisión corta B+C del fix1: 2 Important (pruebas) → fix2 (Codex); los diez mutantes mueren y el cliente da 846 pruebas en verde → fase cerrada. [Resumen de la fase en review.md](review.md#fase-11--límites-en-kairos-mcp-en-el-cliente-y-en-el-portal-t-61-a-t-66).
 
 ---
 
@@ -3144,45 +3147,6 @@ RED: `test_chain_limits.ChainLimitTests::preserve logging` falló con el fixture
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
 
-## Revisión de dos lentes — intento 1: fase 11 (T-66) — 2026-12-11
-
-Lentes A, B y C sobre `619aa09..4e9c635`. Resúmenes en `scratchpad\t66a1_lensA.md`, `t66a1_lensB.md` y `t66a1_lensC.md`. Sondas y mutantes en `t66a1_A\`, `t66a1_B\tools\`, `t66a1_B\repo\client\tests\probe_b.test.mjs` y `t66a1_C\client\tests\probe_c.test.mjs`.
-
-| # | Grado | Gap | Evidencia | Corrección |
-|---|---|---|---|---|
-| 1 | Critical | `quota_exceeded` bloquea todas las herramientas. La admisión pierde capturas a partir del tope de 64 y al cerrar. Regresión de CA-18, CA-20, T-62 y T-63 | `dispatcher.mjs:79-81,105-107,125,129-133,153,166`, `lifecycle.mjs:110-113`. A/C observaron 1 fila y 70 descartes, frente a 71 filas y 0 descartes al pausar escrituras | `d3e1804` y `15d51b8`. `dispatcher.test.mjs` verifica 71 filas y 0 descartes tras cerrar y reabrir, con pausa de 43 200 s y envío al vencer incluso con un sondeo 1 ms antes. `test_chain_limits.py` verifica la entrega a medianoche |
-| 2 | Important | La cuota impide `context()` hasta 24 h, contra DC-4 y la guía de integración | `dispatcher.mjs:214` vía `:80`, `docs/integration.md:109` | `d3e1804`. `dispatcher.test.mjs` verifica contexto durante cuota y rechazo durante `rate_limited`, también con esperas concurrentes |
-| 3 | Important | Faltaba probar la reanudación del lote tras un 429 de `event_status`. D7 pierde la captura actual y D8 descarta dos | `dispatcher.mjs:166-167`, sonda B | `d3e1804`. `dispatcher.test.mjs` entrega las tres capturas y vacía las admisiones luego del plazo. D7 y D8 fallan |
-| 4 | Important | Faltaba un 429 HTTP con un código ajeno a límites. C5 convierte un 429 de proxy con `capture_not_authorized` en descarte permanente | `client/lib/mcp.mjs:94`, `probe_c5.mjs` | `d3e1804`. `mcp.test.mjs` exige `rate_limited` con el plazo del encabezado. C5 falla |
-| 5 | Important | Faltaba probar la separación de esperas de cuota, actividad, identidad e inicio de sesión, y la excepción del cierre de sesión | `memory-api.ts:47-51,63`. W5–W8 y W14 sobrevivían | `5212001`. `memory-api.test.mjs` cubre esas rutas y las lecturas por POST. W5–W8 y W14 fallan |
-| 6 | Important | Faltaba probar el parseo web del 429, incluido el rango 1–86 401 s, las fechas HTTP y el código desconocido | `memory-api.ts:78-81`. W2–W4 y W11 sobrevivían | `5212001`. `memory-api.test.mjs` comprueba cada caso. W2–W4 y W11 fallan |
-| 7 | Important | Faltaba el 429 de `/v1/auth/me` al arrancar. La espera debe conservar el control de reintento | `memory-portal.ts:138`. W16 sobrevivía | `5212001`. `memory-portal.test.mjs` verifica espera, botón, plazo y reanudación sin pantalla de login. W16 falla |
-| 8 | Minor | Tras retroceder el reloj, `limitWait` podía recuperar un plazo superior a 86 401 s | `outbox.mjs:229-238`, `dispatcher.mjs:60` | `d3e1804`. `dispatcher.test.mjs` retrocede el reloj y verifica el plazo visible y el envío efectivo. Los dos mutantes de reapertura fallan |
-| 9 | Minor | Faltaba probar la espera monotónica del cliente y el portal, el borrado en `clearSession` y el texto de espera | D2, W9, W10 y W17 (B) | `d3e1804` y `5212001`. `dispatcher.test.mjs`, `memory-api.test.mjs` y `memory-portal.test.mjs` cubren las cuatro condiciones |
-| 10 | Minor | Las capturas aparcadas en memoria se descartaban como `ipc_busy` al cerrar | `lifecycle.mjs:110-113` | `d3e1804` y `e2f2850`. `dispatcher.test.mjs` prueba persistencia y revalidación; `lifecycle.test.mjs` comprueba motivo, contador y registro de cierre |
-
-**Decisiones** (delegación del usuario, `/goal`, 2026-12-11).
-
-- **D1.** `rate_limited` pausa el cubo de trabajo y `quota_exceeded` solo las escrituras. La lista instalada de herramientas de escritura se exporta de `MCP_TOOL_CLASSES` en `limits.py` y se contrasta en la prueba del servidor. El cliente sigue admitiendo capturas en disco y leyendo durante la cuota.
-- **D2.** Al reabrir, se aplica `min(next_attempt_at, now + 86 401 s)` al plazo de las filas y a la pausa que restaura el dispatcher.
-- **D3.** Un 429 de `event_status` puede llegar después del consentimiento y de la redacción local. El cierre conserva esa captura en `admission_pending`. Antes de enviar, el siguiente proceso comprueba de nuevo la política y el estado remoto. La espera nacida en `capture_policy` o las entradas del lote que aún no pasaron la redacción no tienen un cuerpo apto para persistir. El cierre las cuenta como `limit_shutdown` y registra fecha y total en la cola privada, también con el daemon desacoplado.
-
-T-66 sigue pendiente de cierre por el orquestador.
-
-## Revisión corta — intento 2: fase 11 (T-66) — 2026-12-12
-
-Lentes B y C sobre `4e9c635..af559ef`. Resúmenes `scratchpad/t66s2_lensB.md` y `t66s2_lensC.md`. Sondas y mutantes en `t66s2_B/` y `t66s2_C/`.
-
-| # | Grado | Gap | Evidencia | Corrección |
-|---|---|---|---|---|
-| 1 | Important | Sin prueba de la recarga local y del modo autorizado al cerrar. Un aparcado `full` podía llegar a `sources/` tras bajar a `summary` con B29/M1 o B30/M2 | `dispatcher.mjs:158-160`, P3 y PC2 | `74780ef` comprueba que no quedan fuentes ni filas tras el cambio local. B29 y B30 en rojo |
-| 2 | Important | Sin prueba del borrado del aparcado obsoleto al reanudar con autorización nueva. B37 conserva el `full` anterior como `admission_pending` | `dispatcher.mjs:205`, P5 | `74780ef` cierra tras reautorizar en `summary` con `event_status` en vuelo y reabre sin filas ni fuentes. B37 en rojo |
-| 3 | Minor | Sin prueba de `capture_legacy_receipt_unverifiable` como descarte permanente. B17 repite `event_status` | `dispatcher.mjs:20`, P4 | `74780ef` comprueba retiro, limpieza y un único sondeo. B17 en rojo |
-| 4 | Minor | Sin prueba de las ramas del recuento e informe `limit_shutdown` | `dispatcher.mjs:151,166-167`, `lifecycle.mjs:111,114` | `74780ef` y `675ec4d` verifican recuento con aparcado y pausa vencida, y el informe con tasa activa frente al cierre sin límite. B31–B34, B44 y B46 en rojo |
-| 5 | Minor (hipótesis confirmada) | El import JSON con atributos puede emitir un aviso en hooks desde el mínimo de Node | `dispatcher.mjs:8`, Node 20.12.0 emitió `ExperimentalWarning` en el hook | `441574e` carga el mismo JSON con `createRequire`. En Node 20.12.0 desaparece el aviso y se conserva la salida del hook |
-
-T-66 sigue pendiente de cierre por el orquestador.
-
 ## Historial archivado
 
 - 2026-12-11 · «Índice del historial archivado de las fases 1 a 8 (31 entradas)» → [execution-history.md](execution-history.md) · SHA-256 `8493ddd31434d8332f2a802f15e2c6b26d09d78fe31a92afa770c8a690d216da`
@@ -3196,3 +3160,4 @@ T-66 sigue pendiente de cierre por el orquestador.
 - 2026-12-11 · «Revisión de dos lentes — intento 8: fase 9 (fix7, ciclo 2, T-53) — 1 Critical y 7 Important: campo de log con elementos entre comillas en claro, viñetas tras un nombre a mitad de línea, cierre de campo n^1,5, mutantes y cachés sin prueba» y revisión corta C+D (fase 9 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `7f5f733cfa4f9abc9b15f6abee1db022f0de54b99efcffc68b524cf569b6bc8e`
 - 2026-12-11 · «Revisión de dos lentes — intento 1: fase 10 (T-60) — 5 Important: cuerpos MCP malformados sin cobrar, rotación que pierde límites y cuota, topes y purga del limitador y separación de DC-3 sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `a207c146f2c8ed903aa20e208a9b4896b9ddfc595a571901f633033f00027d62`
 - 2026-12-11 · «Revisión de dos lentes — intento 2: fase 10 (fix1, T-60) — 1 Important: índice de recarga del limitador sin prueba de su invariante» y revisión corta B+C+D (fase 10 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `d9430584497faf2c81f6b09494993f2f5a924a7d06c38a78e6a7c432c4467f35`
+- 2026-12-12 · «Revisión de dos lentes — intento 1: fase 11 (T-66) — 2026-12-11» y revisión corta B+C (fase 11 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `b8c94883fe94eedf1dd76ca15f6c37aa0eef45ab23666ec6afc98a788926132a`
