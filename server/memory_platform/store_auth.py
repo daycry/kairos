@@ -339,7 +339,15 @@ class AuthMixin:
             _, issuer = self._active(c, actor)
             if issuer and issuer['expires_at'] and (expires['at'] is None or expires['at'] > issuer['expires_at']):
                 raise MemoryError('invalid_key_expiry', 'A key must expire no later than its issuing key', 422)
-            c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s)', (kid, actor['id'], data['name'], token_hash(token), token[:10], canonical(data['project_ids']), canonical(data['scopes']), expires['at']))
+            values = (kid, actor['id'], data['name'], token_hash(token), token[:10], canonical(data['project_ids']), canonical(data['scopes']), expires['at'])
+            if issuer:
+                # A key issued by a key (fix1 of T-68, H4): the limits of the issuer and its quota family, as a rotation (`store_access.rotate_key`), so a key cannot escape
+                # `admin set-key-limits` or a spent quota by issuing another. A key issued by a session starts a family of its own (docs/operations.md).
+                c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at,limits,quota_root_id,write_quota_day,write_quota_used) '
+                          'SELECT %s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::timestamptz,issuer.limits,root.id,root.write_quota_day,root.write_quota_used FROM memory.api_keys issuer '
+                          'JOIN memory.api_keys root ON root.id=COALESCE(issuer.quota_root_id,issuer.id) WHERE issuer.id=%s', (*values, issuer['id']))
+            else:
+                c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s)', values)
             invalidate_auth(c)
             self._audit(c, actor, 'key.created', resource_id=kid)
             audit_issuance_credential(self._audit, c, actor, 'key.created', kid)
