@@ -6469,3 +6469,15 @@ Lentes B y C sobre `4e9c635..af559ef`. Resúmenes `scratchpad/t66s2_lensB.md` y 
 **Suites.** `python -m unittest discover -s scripts/tests`: 268 pruebas OK, 1 omitida. En `client/`, `npm test` dio 846 de 847: falló «sanitizer scales with document size», una prueba de proporción de CPU que corrió a la vez que la suite de Python. Aislada, `node --test tests/capture.test.mjs` dio 26 de 26. `node --test tests/lifecycle.test.mjs`: 43 de 43.
 
 **Pendiente.** Repetir la etapa `b` con Docker. Lo lanza el orquestador.
+
+**Minor de la revisión corta de `abfa455` (2026-12-14), `c3d4ae3`.** (1) Carrera en la caché: `installationSettings()` guardaba los bytes leídos antes de `loadInstallation`; si el manifiesto cambiaba entre las dos lecturas y volvía después a esos bytes, el dispatcher se quedaba con los ajustes de la versión intermedia. Ahora guarda el `manifest` que devuelve `loadInstallation`. RED con `abfa455`: `the dispatcher kept capturing after the user turned capture off` (`summary` frente a `off`). (2) Siembra del daemon: una prueba arranca `main(['daemon', …])` y comprueba que la primera captura por IPC no repite la verificación; mata M7 (2257 `lstat` frente a 2210). (3) Cambio del manifiesto de la misma longitud (`project_id` `alpha` → `bravo`) da `capture_binding_changed`; mata M5. Con `lifecycle.test.mjs` (46) mueren M5, M7 y el mutante de la carrera; `npm test` en `client/` 850/850 dos veces.
+
+## Fase 12 — T-67 (ejecución 2)
+
+Copia limpia `git archive 923ba7a` (incluye el arreglo del dispatcher `abfa455`), Windows con Docker Desktop y Node v23.8.0, lanzada por el orquestador con el OK del usuario a las 11:13 tras terminar la suite de la fase 13 (sin solaparse). `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` → exit 0, pasos `preflight`, `secret_directory`, `deploy`, `fixtures`, `request_profile`, `profile_fixtures`, `probe_provision`, `hooks`, `reindex`, `memory_probe`, `publication`, `key_limits`, `quota`, `redaction`, `portal_tabs`. Resumen del informe:
+
+```json
+{"capture_kept_under_429": true, "cleanup": "complete", "hook_diagnostics": {}, "key_limits": {"k1": 429, "k2": 200, "retry_after": 60}, "limits_isolated": true, "portal_tabs": {"12/12": {"http_200": 12, "http_429": 4}, "160/60": {"http_200": 64, "http_429": 16}, "streams": {"open": 4, "too_many_streams": 2}, "tabs": 16}, "redaction": {"cases": 7, "client_captures": 7, "raw_captures": 7}, "scenario_failures": {}, "seconds": {"deploy": 264.019, "fixtures": 0.88, "key_limits": 6.536, "portal_tabs": 4.146, "quota": 23.165, "redaction": 9.515, "request_profile": 91.214, "secret_directory": 0.584}, "secrets_dir_rejected": true, "secrets_not_stored": true}
+```
+
+El perfil de T-35 no tuvo fallos ni 429 reales; los `rate_limited` de los cubos del perfil son la simulación de publicaciones seguidas (ver ejecución 1). Después de la retirada, `docker ps -a --filter label=com.docker.compose.project=kairos-acc-b` salió vacío.

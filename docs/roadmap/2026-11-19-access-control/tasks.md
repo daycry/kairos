@@ -66,7 +66,7 @@ test-plan: test-plan.md
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 5 | 5 | 100% | 0 / 34.8h | 0.86 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 6 | 6 | 100% | 0 / 38.4h | 2.99 / 3.9h | 0 / 1.0h | 0 / 986 k |
-| Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
+| Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 1 | 4 | 25% | 0 / 9.6h | 1.6 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 4 | 7 | 57% | 0 / 35.7h | 1.65 / 3.7h | 0 / 0.9h | 0 / 916 k |
 | Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 0 | 6 | 0% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
 | Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 0 | 9 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
@@ -2124,9 +2124,10 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 
 - **Descripción**: Etapa `b` de `scripts/rehearse-access-control.py` en `kairos-acc-b`: K1 recibe 429 mientras K2 sigue en 200; una captura limitada por una cuota agotada se entrega al levantarse el límite; las siete cadenas de S-01 no llegan a la base ni a los logs de los contenedores; el despliegue rechaza un directorio de secretos dentro del repo. Fuente: CA-17, CA-20, CA-23, CA-31.
 - **Changelog**: En Windows, el dispatcher del cliente ya no se bloquea segundos al revisar la instalación: los hooks y `kairos status` dejan de fallar con `dispatcher_unavailable`.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-14
 - **Tiempo humano**: est. 2h · real —
-- **Tiempo IA (ejec.)**: est. 0.21h · real —
+- **Tiempo IA (ejec.)**: est. 0.21h · real 1.60h
 - **Supervisión**: est. 0.05h · real —
 - **Previsión IA**: 57 k in / 5 k out tok · ⚠️ verificar €
 - **Dependencias**: T-66
@@ -2139,22 +2140,23 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
   - `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` → `limits_isolated`, `capture_kept_under_429`, `secrets_not_stored` y `secrets_dir_rejected`
 
 **Criterios de aceptación**
-- [ ] Perfil de T-35 repetido con los límites de la fase 10 activos (tasa, cuota, flujos): ninguna cadena medida recibe 429 (ampliación de T-42 diferida desde T-54)
-- [ ] Medir recargas y flujos de varias pestañas de una sesión del portal y registrar los 429 de los cubos 160/60 y 12/12.
-- [ ] Las cuatro marcas quedan en `Notas`
-- [ ] Un solo proyecto `kairos-acc-b`, retirado al acabar; nada `knowledge-graphs-*`
-- [ ] El cliente del ensayo es el del árbol, con su cola en un directorio temporal
+- [x] Perfil de T-35 repetido con los límites de la fase 10 activos (tasa, cuota, flujos): ninguna cadena medida recibe 429 (ampliación de T-42 diferida desde T-54)
+- [x] Medir recargas y flujos de varias pestañas de una sesión del portal y registrar los 429 de los cubos 160/60 y 12/12.
+- [x] Las cuatro marcas quedan en `Notas`
+- [x] Un solo proyecto `kairos-acc-b`, retirado al acabar; nada `knowledge-graphs-*`
+- [x] El cliente del ensayo es el del árbol, con su cola en un directorio temporal
 
 **Subtareas**
 - [x] Etapa `b` y su prueba con dobles
-- [ ] Ejecutar en primer plano
-- [ ] Retirar el proyecto
+- [x] Ejecutar en primer plano
+- [x] Retirar el proyecto
 
-**Notas**: código y dobles listos (2026-12-14); el ensayo real espera el OK del usuario. Comando: `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` (en primer plano; necesita Docker y Node; retira `kairos-acc-b` también si falla). RED: `MilestoneBTests` (la CLI rechazaba la etapa b), redacción con recibos sin `redacted` y marcadores cruzados, `privacy-deliver` con exit 1, `quota-hold` sin seis 429 seguidos (`KeyError: 'limited'`, CA-20) y `measure_deployed` con la clase de error de otra copia del módulo. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-código). **Ejecución 1** (2026-12-14, `5ae625f`): `hooks` falló (`dispatcher status did not happen within 12 s`) y la retirada salió completa. Causa raíz en el cliente: el dispatcher repetía la verificación completa de la instalación en cada tick, admisión y contexto, y en Windows eso son de 1,5 a 7 s síncronos que bloquean el IPC. Arreglo `abfa455`: cachea los ajustes por los bytes del manifiesto. Reproducido y verde sin Docker contra un MCP falso. El `rate_limited: 3` de `publication` es la simulación de tres publicaciones seguidas, no un 429 real (las rutas no tienen 429). Falta repetir el ensayo. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-ejecución-1).
+**Notas**: código y dobles listos (2026-12-14); el ensayo real espera el OK del usuario. Comando: `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` (en primer plano; necesita Docker y Node; retira `kairos-acc-b` también si falla). RED: `MilestoneBTests` (la CLI rechazaba la etapa b), redacción con recibos sin `redacted` y marcadores cruzados, `privacy-deliver` con exit 1, `quota-hold` sin seis 429 seguidos (`KeyError: 'limited'`, CA-20) y `measure_deployed` con la clase de error de otra copia del módulo. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-código). **Ejecución 1** (2026-12-14, `5ae625f`): `hooks` falló (`dispatcher status did not happen within 12 s`) y la retirada salió completa. Causa raíz en el cliente: el dispatcher repetía la verificación completa de la instalación en cada tick, admisión y contexto, y en Windows eso son de 1,5 a 7 s síncronos que bloquean el IPC. Arreglo `abfa455`: cachea los ajustes por los bytes del manifiesto. Reproducido y verde sin Docker contra un MCP falso. El `rate_limited: 3` de `publication` es la simulación de tres publicaciones seguidas, no un 429 real (las rutas no tienen 429). Repetido en la ejecución 2. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-ejecución-1).
 
 
 RED: `client/tests/lifecycle.test.mjs::the dispatcher rereads its settings without verifying the whole installation on every tick` falló con AssertionError: five refreshes made 11135 lstat calls; one verification makes 2210 · 2026-12-14.
 Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda el manifiesto que verificó `loadInstallation` (RED: «the dispatcher keeps the settings of the manifest it verified…» falló con `actual: 'summary', expected: 'off'`); pruebas nuevas para la siembra del daemon desde `cli.mjs` y un cambio de `project_id` de la misma longitud; mueren M5, M7 y el mutante de la carrera; `npm test` 850/850 dos veces.
+**Ejecución 2** (2026-12-14, copia limpia de `923ba7a`, 11:13): exit 0, los 15 pasos; marcas `secrets_dir_rejected`, `limits_isolated` (K1 429 con `Retry-After: 60`, K2 200), `capture_kept_under_429` y `secrets_not_stored` (7/7 cadenas); perfil de T-35 sin fallos ni 429 reales y `hook_diagnostics` vacío; portal con 16 pestañas: 160/60 → 64×200 y 16×429, 12/12 → 12×200 y 4×429, flujos 4 abiertos y 2 `too_many_streams`; retirada completa y sin recursos `kairos-acc-b` ni `knowledge-graphs-*` tocados. [Evidencia](execution-history.md#fase-12--t-67-ejecución-2).
 
 ### T-68 — Revisión del diff completo del hito B
 
