@@ -1747,6 +1747,17 @@
     {"id": "named-negative-public-setenv", "input": "setenv('LANG', 'C.UTF-8')", "must_remove": [], "must_keep": [], "expect": "setenv('LANG', 'C.UTF-8')"},
     {"id": "named-negative-public-xml-setting", "input": "<add key=\"AppName\" value=\"Kairos\"/>", "must_remove": [], "must_keep": [], "expect": "<add key=\"AppName\" value=\"Kairos\"/>"},
     {"id": "named-negative-no-break-space-public-name", "input": "HOST\u00a0=\u00a0db.internal", "must_remove": [], "must_keep": [], "expect": "HOST\u00a0=\u00a0db.internal"},
-    {"id": "named-negative-fullwidth-colon-prose", "input": "Nota\uff1arevisa el despliegue", "must_remove": [], "must_keep": [], "expect": "Nota\uff1arevisa el despliegue"}
+    {"id": "named-negative-fullwidth-colon-prose", "input": "Nota\uff1arevisa el despliegue", "must_remove": [], "must_keep": [], "expect": "Nota\uff1arevisa el despliegue"},
+    {"id": "named-pgp-unclosed-private-key-block", "input": "before -----BEGIN PGP \u0050RIVATE KEY BLOCK-----\nsynthetic-pgp-open\nno end marker", "must_remove": [], "must_keep": [], "error": "invalid_private_key_block"},
+    {"id": "named-env-python-setdefault", "input": "os.environ.setdefault('DB_PASS', 'synthetic-env-j')", "must_remove": ["synthetic-env-j"], "must_keep": [], "expect": "os.environ.setdefault('DB_PASS', '[REDACTED]')"},
+    {"id": "named-env-python-putenv", "input": "os.putenv('API_TOKEN', 'synthetic-env-k')", "must_remove": ["synthetic-env-k"], "must_keep": [], "expect": "os.putenv('API_TOKEN', '[REDACTED]')"},
+    {"id": "named-env-rust-set-var", "input": "env::set_var(\"SECRET_KEY\", \"synthetic-env-l\");", "must_remove": ["synthetic-env-l"], "must_keep": [], "expect": "env::set_var(\"SECRET_KEY\", \"[REDACTED]\");"},
+    {"id": "named-unicode-fullwidth-equals-basic", "input": "authorization\uff1dBasic QWxwaGE6YmV0YQ== tail", "must_remove": ["QWxwaGE6YmV0YQ=="], "must_keep": ["tail"], "expect": "authorization\uff1d[REDACTED] tail"},
+    {"id": "named-negative-set-inside-word", "input": "Please reset API_TOKEN rotation today", "must_remove": [], "must_keep": [], "expect": "Please reset API_TOKEN rotation today"},
+    {"id": "named-negative-setter-inside-word", "input": "chart.subset_var('token', 'label')", "must_remove": [], "must_keep": [], "expect": "chart.subset_var('token', 'label')"},
+    {"id": "named-negative-self-closing-element", "input": "<password /> stays outside </password>", "must_remove": [], "must_keep": [], "expect": "<password /> stays outside </password>"},
+    {"id": "named-negative-placeholder-element", "input": "<password>${DB_PASSWORD}</password>", "must_remove": [], "must_keep": [], "expect": "<password>${DB_PASSWORD}</password>"},
+    {"id": "named-negative-element-other-closing-tag", "input": "<password>see the vault</p>", "must_remove": [], "must_keep": [], "expect": "<password>see the vault</p>"},
+    {"id": "named-negative-xml-attribute-suffix", "input": "<field typename=\"password\" value=\"string\"/>", "must_remove": [], "must_keep": [], "expect": "<field typename=\"password\" value=\"string\"/>"}
   ]
 }
