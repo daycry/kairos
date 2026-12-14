@@ -67,13 +67,13 @@ test-plan: test-plan.md
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 6 | 6 | 100% | 0 / 38.4h | 2.99 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 0 | 7 | 0% | 0 / 35.7h | 0 / 3.7h | 0 / 0.9h | 0 / 916 k |
+| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 1 | 7 | 14% | 0 / 35.7h | 0.25 / 3.7h | 0 / 0.9h | 0 / 916 k |
 | Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 0 | 6 | 0% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
 | Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 0 | 9 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **65** | **106** | **61.3%** | **0 / 616.2h** | **39.47 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **66** | **106** | **62.3%** | **0 / 616.2h** | **39.72 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -2229,13 +2229,13 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 
 ## Fase 13 — Capacidades del servidor y base del portal (C-05, C-08)
 
-**Estado**: borrador · **Hito**: C · **Estimado**: 35.7h (29.75h base, de ellas 11.75h de revisión adversarial) · **Real**: — · **Coste est.**: 1.785 € · **Tokens est.**: 916 k
+**Estado**: en-progreso · **Hito**: C · **Estimado**: 35.7h (29.75h base, de ellas 11.75h de revisión adversarial) · **Real**: — · **Coste est.**: 1.785 € · **Tokens est.**: 916 k
 
 ### T-71 — Arnés de Chromium: ejecutarlo tal cual y anotar su estado (R-06)
 
 - **Descripción**: Primera tarea del portal: construir las etiquetas locales `kairos-web:native-test` y `kairos-test:native` y ejecutar `Dockerfile.e2e` sin cambios (su última evidencia es del 2026-11-06). Anotar los comandos exactos y el estado; reparar lo mínimo para volver a verde. Fuente: R-06; DC-9.
 - **Changelog**: Interno: arnés de navegador real recuperado.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 2h · real —
 - **Tiempo IA (ejec.)**: est. 0.21h · real —
 - **Supervisión**: est. 0.05h · real —
@@ -2259,7 +2259,7 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 
 - **Descripción**: El resolvedor calcula `capabilities` y `/v1/auth/me` las publica: acciones de instancia (`users.list`, `users.manage`, `projects.create`, `account.password`, `account.sessions`) y, por proyecto, los permisos que la credencial puede delegar. Una tabla cerrada capacidad → rutas en la prueba comprueba que una capacidad ausente implica 403 y que toda ruta de administración figura bajo alguna capacidad. Sustituye al `is_admin` que presupuestó la evaluación (1,5 h); las otras 5 h son coste extra de O2. Fuente: CA-38 (b); design.md §O2 y §6; D-05, D-06.
 - **Changelog**: `/v1/auth/me` publica `capabilities`: las acciones que la credencial puede ejecutar y los permisos que puede delegar por proyecto.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 6.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.67h · real —
 - **Supervisión**: est. 0.17h · real —
@@ -2285,7 +2285,7 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 
 - **Descripción**: Tests de servidor: deshabilitar y rehabilitar, sustituir permisos, listar o cerrar sesiones ajenas y listar usuarios responden 403 a una sesión que no es de administrador global y a cualquier clave. Toda acción con sesión que cambia estado exige origen permitido y token CSRF. `POST /v1/users` conserva la delegación: `test_api_limits.py:147-149` sigue pasando sin tocarlo. Fuente: CA-42; decisión 6.
 - **Changelog**: Interno: pruebas de autorización de las rutas de administración nuevas.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 0.41h · real —
 - **Supervisión**: est. 0.10h · real —
@@ -2311,30 +2311,33 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 
 - **Descripción**: Sacar las clases `Element`, `Input` y `Select` y la API de fixture de `web/tests/memory-portal.test.mjs` a `web/tests/boundary-dom.mjs`, para que los tests de los módulos nuevos las compartan. Sin cambio de casos. Coste extra de O2. Fuente: design.md §O2 «Portal en módulos»; DC-9.
 - **Changelog**: Interno: los tests del portal comparten un mismo DOM de pruebas.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-14
 - **Tiempo humano**: est. 3h · real —
-- **Tiempo IA (ejec.)**: est. 0.31h · real —
+- **Tiempo IA (ejec.)**: est. 0.31h · real 0.25h
 - **Supervisión**: est. 0.08h · real —
 - **Previsión IA**: 85 k in / 7 k out tok · ⚠️ verificar €
 - **Dependencias**: ninguna
 - **Tipo**: frontend
-- **Archivos**: `web/tests/boundary-dom.mjs`, `web/tests/memory-portal.test.mjs`, `web/tests/corpus-panel.test.mjs`
-- **Cubre (tests)**: —
+- **Archivos**: `web/tests/boundary-dom.mjs`, `web/tests/memory-portal.test.mjs`, `web/tests/corpus-panel.test.mjs`, `web/tests/boundary-dom.test.mjs` (añadido con nota: prueba lo nuevo del DOM)
+- **Cubre (tests)**: `boundary-dom.test.mjs`
 - **Verificación**: `cd web && npm run typecheck && npm test` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Los 65 casos actuales del portal pasan sin cambiar ninguna aserción
-- [ ] El DOM compartido cubre lo que necesitan los paneles nuevos: diálogo de confirmación, casillas por permiso y campos de contraseña
+- [x] Los 65 casos actuales del portal pasan sin cambiar ninguna aserción
+- [x] El DOM compartido cubre lo que necesitan los paneles nuevos: diálogo de confirmación, casillas por permiso y campos de contraseña
 
 **Subtareas**
-- [ ] Extraer el DOM y la API de fixture
-- [ ] Suite del portal en verde
+- [x] Extraer el DOM y la API de fixture
+- [x] Suite del portal en verde
+
+**Notas**: TDD n/a en la extracción (refactor; los 40 casos de `memory-portal` y `corpus-panel` pasan sin tocar aserciones; la suite web tenía 74). Lo nuevo (casillas, contraseña, diálogo, selectores) tiene 4 casos; escritos tras el código, su rojo es de mutantes: 5/5 mueren (sin conmutar, sin `disabled`, botón fuera del diálogo, sin `change`, sin foco). `npm test` 78/78, `typecheck` limpio.
 
 ### T-75 — Portal: métodos de `memory-api.ts` y tipos de las rutas nuevas
 
 - **Descripción**: Métodos de cliente para contraseña, usuarios (deshabilitar, permisos, sesiones), sesiones propias y claves (caducidad, rotación), y tipo `Actor` con `capabilities` y `key`. Solo operaciones presentes en `memory-platform.openapi.json`. Fuente: CA-43; P-02.
 - **Changelog**: Interno: el cliente HTTP del portal conoce las rutas nuevas de acceso.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 2h · real —
 - **Tiempo IA (ejec.)**: est. 0.21h · real —
 - **Supervisión**: est. 0.05h · real —
@@ -2357,7 +2360,7 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 
 - **Descripción**: Protocolo de cierre de fase (cabecera) con las suites: servidor, portal, contratos.
 - **Changelog**: Interno: cierre de fase.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Supervisión**: est. 0.01h · real —

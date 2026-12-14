@@ -1,35 +1,19 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {stripTypeScriptTypes} from 'node:module';
 import vm from 'node:vm';
 import test from 'node:test';
 import {webcrypto} from 'node:crypto';
+import {createDom,moduleLoader,fixtureApi} from './boundary-dom.mjs';
 
-const tree = n => [n,...n.children.flatMap(tree)];
 const tick = async () => {for(let i=0;i<10;i++)await new Promise(resolve=>setImmediate(resolve));};
 const saved = (primed=true) => ({name:'Árbol: "uno,dos" 🌳',version:2,count:3,primed,session_id:primed?'session-real':null,hash:'source-generation-hash'});
 const answer = (id,status='completed') => ({request_id:id,status,session_id:'session-real',generation:2,model:'configured-model',reserved_token_units:240,
   result:{answer:'Respuesta: <img src=x onerror=alert(1)> "sí", árbol 🌳',citations:[{ref:'episodic:alpha:source:2',quote:'Cita: <script>texto</script>, "área" 🌳'}]}});
 async function panel({projects=[{id:'alpha',title:'Proyecto Ágil'}],writable=true,category='',handler}={}){
-  class Element extends EventTarget{
-    constructor(tag){super();this.tagName=tag;this.children=[];this.attributes={};this.value='';this.text='';this.disabled=false;this.hidden=false;}
-    append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n);if(this.tagName==='select'&&this.children.length===1)this.value=n.value;}}
-    replaceChildren(...nodes){this.children=[];this.text='';if(this.tagName==='select')this.value='';this.append(...nodes);}
-    set textContent(v){this.text=String(v);this.children=[];}get textContent(){return this.text+this.children.map(n=>n.textContent).join(' ');}
-    set innerHTML(_){throw Error('Untrusted corpus text cannot become HTML');}
-    setAttribute(k,v){this.attributes[k]=v;}
-    focus(options){this.focused=true;this.focusOptions=options;}
-    scrollIntoView(options){this.scrolled=true;this.scrollOptions=options;}
-  }
-  const document={createElement:tag=>new Element(tag)};const context=vm.createContext({document,crypto:webcrypto,AbortController,console});const cache=new Map();
-  async function load(url){if(cache.has(String(url)))return cache.get(String(url));const code=stripTypeScriptTypes(await readFile(url,'utf8'),{mode:'strip'});
-    const m=new vm.SourceTextModule(code,{context,identifier:String(url)});cache.set(String(url),m);await m.link(s=>load(new URL(s,url)));return m;}
-  const m=await load(new URL('../src/corpus-panel.ts',import.meta.url));await m.evaluate();const target=new Element('main');const controller=new AbortController();const calls=[];
+  const {document}=createDom();const context=vm.createContext({document,crypto:webcrypto,AbortController,console});
+  const m=await moduleLoader(context)(new URL('../src/corpus-panel.ts',import.meta.url));await m.evaluate();const target=document.createElement('main');const controller=new AbortController();const calls=[];
   const api={async request(path,method='GET',body,signal){calls.push({path,method,body:body&&JSON.parse(JSON.stringify(body)),signal});const custom=await handler?.(path,method,body);return custom===undefined?{items:[saved()]}:custom;}};
   m.namespace.mountCorpusPanel({target,api,projects,signal:controller.signal,writable,category});await tick();
-  const find=fn=>tree(target).find(fn);const named=name=>find(n=>n.name===name);
-  const click=async label=>{const n=find(n=>n.tagName==='button'&&n.textContent===label);assert.ok(n,'missing '+label);n.dispatchEvent(new Event('click'));await tick();return n;};
-  const submit=async name=>{let n=named(name);assert.ok(n,'missing '+name);while(n.tagName!=='form')n=n.parent;n.dispatchEvent(new Event('submit',{cancelable:true}));await tick();};
+  const {find,named,click,submit}=fixtureApi(target,{settle:tick});
   return{target,calls,controller,find,named,click,submit};
 }
 

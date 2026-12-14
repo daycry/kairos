@@ -1,15 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import { activityFixture } from './activity-fixture.mjs';
+import { all, tick, createDom, moduleLoader, fixtureApi } from './boundary-dom.mjs';
 
 // Execute the actual portal and API. This boundary DOM verifies wiring, data
 // safety and asynchronous transitions; browser layout/keyboard QA is separate.
-const all = node => [node, ...(node.children ?? []).flatMap(all)];
-const tick = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
 async function waitFor(check) {
   const deadline = Date.now() + 3000;
   while (!check()) { if (Date.now() > deadline) throw new Error('Expected asynchronous UI state was not reached'); await new Promise(resolve => setTimeout(resolve, 10)); }
@@ -31,40 +29,8 @@ function clock() {
   };
 }
 async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'publish', 'validate'], route = '?view=search', handler, time } = {}) {
-  let document;
-  class Element extends EventTarget {
-    constructor(tag = 'div') {
-      super(); this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = {}; this.value = ''; this.text = ''; this.checked = false;
-      this.className = ''; this.disabled = false; this.hidden = false;
-      this.classList = { toggle: name => { const parts = new Set(this.className.split(' ')); const active = !parts.has(name); if (active) parts.add(name); else parts.delete(name); this.className = [...parts].join(' '); return active; }, remove: name => { this.className = this.className.split(' ').filter(p => p !== name).join(' '); } };
-    }
-    set innerHTML(_) { throw new Error('Captured HTML must never be inserted'); }
-    set textContent(value) { this.text = String(value); this.children = []; }
-    get textContent() { return this.text + this.children.map(c => c.textContent).join(' '); }
-    get childNodes() { return this.children; }
-    get firstElementChild() { return this.children[0]; }
-    get isConnected() { return this === document?.body || !!this.parent?.isConnected; }
-    append(...nodes) { nodes.forEach(n => { n.parent = this; this.children.push(n); if (this.tagName === 'select' && this.children.length === 1) this.value = n.value; }); }
-    prepend(...nodes) { nodes.forEach(n => n.parent = this); this.children.unshift(...nodes); }
-    insertBefore(node, reference) { node.parent = this; const index = this.children.indexOf(reference); if (index < 0) this.children.push(node); else this.children.splice(index, 0, node); }
-    replaceChildren(...nodes) { this.children.forEach(n => n.parent = undefined); this.children = []; this.text = ''; this.append(...nodes); }
-    setAttribute(name, value) { this.attributes[name] = value; }
-    getAttribute(name) { return this.attributes[name]; }
-    focus() { document.activeElement = this; }
-    select() { this.focus(); }
-    showModal() { this.open = true; this.focus(); }
-    close() { this.open = false; this.dispatchEvent(new Event('close')); }
-    remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); this.parent = undefined; }
-    reportValidity() { return true; }
-    querySelectorAll(selector) { return all(this).slice(1).filter(node => selector === 'button' ? node.tagName === 'button' : selector === '[data-view]' ? !!node.dataset.view : selector === 'dialog' ? node.tagName === 'dialog' : false); }
-  }
-  class Input extends Element { constructor() { super('input'); } }
-  class Textarea extends Element { constructor() { super('textarea'); } }
-  class Select extends Element { constructor() { super('select'); } }
-  const body = new Element('body'); const mount = new Element(); mount.id = 'memory-app'; body.append(mount);
-  document = { body, activeElement: null, createElement: tag => tag === 'input' ? new Input() : tag === 'textarea' ? new Textarea() : tag === 'select' ? new Select() : new Element(tag),
-    querySelector: selector => selector === '#memory-app' ? mount : selector === '.layout' ? all(body).find(n => n.className === 'layout') : null,
-    querySelectorAll: selector => all(body).filter(n => selector === 'dialog' && n.tagName === 'dialog') };
+  const { document, body, globals } = createDom();
+  const mount = document.createElement('div'); mount.id = 'memory-app'; body.append(mount);
   const calls = []; const location = { search: route, pathname: '/portal.html', origin: 'http://localhost:5173' };
   const streams = [];
   const actor = { id: 'ana-id', username: 'Ana', scopes, project_ids: ['alpha'] };
@@ -80,22 +46,13 @@ async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'pu
     return new Response(JSON.stringify({ items: [] }));
   };
   const context = vm.createContext({ document, window: { addEventListener() {} }, location, history: { pushState(_a, _b, url) { location.search = url.includes('?') ? `?${url.split('?')[1]}` : ''; } },
-    HTMLElement: Element, HTMLInputElement: Input, HTMLTextAreaElement: Textarea, HTMLSelectElement: Select,
+    ...globals,
     Event, EventTarget, setTimeout, clearTimeout, fetch, Response, URL, URLSearchParams, AbortController, DOMException, Intl, crypto: webcrypto, TextEncoder, TextDecoder,
     ...(time ? { Date: time.Date, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout } : {}),
     navigator: { clipboard: { async writeText() {} } }, confirm: () => true, console });
-  const cache = new Map();
-  async function load(url) {
-    if (cache.has(String(url))) return cache.get(String(url));
-    const code = String(url).endsWith('.css') ? '' : stripTypeScriptTypes(await readFile(url, 'utf8'), { mode: 'strip' });
-    const mod = new vm.SourceTextModule(code, { context, identifier: String(url) }); cache.set(String(url), mod);
-    await mod.link(specifier => load(new URL(specifier, url))); return mod;
-  }
+  const load = moduleLoader(context);
   await (await load(new URL('../src/memory-portal.ts', import.meta.url))).evaluate(); await tick();
-  const find = predicate => all(body).find(predicate);
-  const named = name => find(node => node.name === name);
-  const click = async label => { const b = find(n => n.tagName === 'button' && n.textContent === label); assert.ok(b, `missing button ${label}`); b.dispatchEvent(new Event('click')); if (b.type === 'submit') { let form = b.parent; while (form && form.tagName !== 'form') form = form.parent; form?.dispatchEvent(new Event('submit', { cancelable: true })); } await tick(); return b; };
-  const submit = async fieldName => { const input = named(fieldName); assert.ok(input); let form = input.parent; while (form.tagName !== 'form') form = form.parent; form.dispatchEvent(new Event('submit', { cancelable: true })); await tick(); };
+  const { find, named, click, submit } = fixtureApi(body);
   return { body, mount, calls, named, find, click, submit, context, document, streams };
 }
 
