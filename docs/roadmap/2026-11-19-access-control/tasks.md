@@ -2037,7 +2037,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - [x] Prueba en rojo y cálculo en el resolvedor
 - [x] Tabla capacidad → rutas, recorrido por perfil y mutante
 
-**Notas**: `capabilities = {actions, delegate}` en `/v1/auth/me`, junto a `actor` y `key`; `AuthMixin._capabilities` solo pregunta a `_global_admin`, `_visible_projects` y `_delegate` (sin SQL propio). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `13ec5f112093`.
+**Notas**: `capabilities = {actions, delegate}` en `/v1/auth/me`, junto a `actor` y `key`; `AuthMixin._capabilities` solo pregunta a `_global_admin`, `_visible_projects` y `_delegate` (sin SQL propio). Fix1 de T-77: `delegate` (altas) y `delegate_keys` (claves); una clave con caducidad tiene `delegate` vacío. Desviación de design §5 (D4): el cálculo va en el resolvedor (`store_auth`), según el ADR candidato, no en `store_access.py`, que sigue en Archivos sin tocarse y no hace falta. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `13ec5f112093`.
 
 
 RED: `test_capabilities (10 casos)` falló con KeyError capabilities y $ref en /v1/auth/me; Store sin _capabilities · 2026-12-14.
@@ -2151,7 +2151,7 @@ RED: `memory-api.test.mjs (3 casos de acceso)` falló con TypeError: api.changeP
 **Subtareas**
 - [x] Suites, mínimo y archivo de las notas de la fase
 
-**Notas**: TDD n/a. `kairos-test:i4p13`: 2175, 0 fallos, errores y omitidos (el 1.er intento, 3 errores de dobles de `Store`, fix `e53bf52`). Mínimo 2159 → 2175 en los cuatro sitios. Web 81/81 y `vite build`; cliente 847; MCP 142 (anfitrión); scripts 268 (1 omitida). [Detalle](execution-history.md#fase-13--ejecución).
+**Notas**: TDD n/a. `kairos-test:i4p13`: 2175, 0 fallos, errores y omitidos (el 1.er intento, 3 errores de dobles de `Store`, fix `e53bf52`). Mínimo 2159 → 2175 en los cuatro sitios. Web 81/81 y `vite build`; cliente 847; MCP 142 (anfitrión); scripts 268 (1 omitida). Desviación (D4, fix1 de T-77): `docker build -f web/Dockerfile.test .` no se ejecutó, se sustituyó por `npm test`, `typecheck` y `vite build` en el anfitrión; lo ejecuta el orquestador al cerrar. [Detalle](execution-history.md#fase-13--ejecución).
 
 ### T-77 — Revisión adversarial de la fase (dos lentes)
 
@@ -2922,6 +2922,20 @@ RED: `memory-api.test.mjs (3 casos de acceso)` falló con TypeError: api.changeP
 **Subtareas**
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
+
+## Revisión de dos lentes — intento 1: fase 13 (T-77) — 2026-12-14
+
+| # | Grado | Gap | Evidencia | Corrección |
+|---|---|---|---|---|
+| 1 | Important | Clave con caducidad: `delegate` le publica `{'p1': ['admin','read']}`, pero `POST /v1/users` le da 403; ningún perfil caduca (S12 vivo) | `store_auth.py:153-179` y `:274-275`; `test_capabilities.py:67,108,144` | `86ded4b`: `delegate` (altas) y `delegate_keys` (claves), aditivo en OpenAPI, `operations.md` y CHANGELOG; 2 perfiles con caducidad (con y sin `admin`); la delegación se prueba por ruta. S12 muere (sonda) |
+| 2 | Minor | `access_routes` por cuatro prefijos: `PUT /v1/projects/{id}/members` no pone la tabla en rojo (S11 vivo) | `test_capabilities.py:49` | `86ded4b`: rutas de acceso = rutas de la app fuera de `NOT_ACCESS` (lista revisada por `operation_id`); S11 muere en 3 rutas nuevas |
+| 3 | Minor | Prueba de 401 de caracterización; «revoked» sin probar | `test_capabilities.py:192-195` | `86ded4b`: sesión revocada en el servidor y clave revocada, con 200 antes y 401 sin `capabilities` después |
+| 4 | Minor | `userSessions` sin desenvolver `.items` (W1 vivo); tipos sin contraste con el OpenAPI; a `IssuedKey` le falta `previous_expires_at` | `memory-api.ts:131`; `memory-types.ts:4,6,19` | `c510a9d`: W1 muere; prueba tipos ↔ OpenAPI (`Action`, `Capabilities`, `Auth`, `IssuedKey` ⊇ `KeyRotated`), 4/4 mutantes mueren |
+| 5 | Minor | DOM: sobreviven B1, B3, B7, B2, B4, B6 y B9 | `boundary-dom.mjs:67,111,115` | `c510a9d`: los 7 mueren (14/15 del lote de la lente B; W6, código previo, fuera) |
+| 6 | Minor | T-76 sustituyó `web/Dockerfile.test` sin anotarlo | T-76 | Nota en T-76 (D4) |
+| 7 | Minor | design §5 pone el cálculo en `store_access.py`; se hizo en `store_auth` sin declararlo | `design.md:365`; `store_auth.py:153` | Nota en T-72 (D4) |
+
+**Decisiones** (orquestador, decisión delegada del usuario, `/goal`, 2026-12-14). D1: lo publicado coincide con lo que permite el servidor en cada perfil; forma aditiva elegida: separar `delegate` (alta) y `delegate_keys` (clave nueva); `create_user` sigue rechazando claves con caducidad. D2: rutas de acceso derivadas de la tabla de rutas de la app. D3: pruebas para W1, B1-B4, B6, B7 y B9; «revoked» probado; `previous_expires_at` y contraste de tipos. D4: desviaciones anotadas en T-72 y T-76. Pendiente: suite del servidor con PostgreSQL (la ejecuta el orquestador). Detalle: [execution-history.md](execution-history.md#fix1-de-la-revisión-de-la-fase-13).
 
 ## Historial archivado
 
