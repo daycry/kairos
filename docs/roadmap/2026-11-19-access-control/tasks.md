@@ -67,7 +67,7 @@ test-plan: test-plan.md
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 6 | 6 | 100% | 0 / 38.4h | 2.99 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 1 | 4 | 25% | 0 / 9.6h | 1.6 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 5 | 7 | 71% | 0 / 35.7h | 2.05 / 3.7h | 0 / 0.9h | 0 / 916 k |
+| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 6 | 7 | 86% | 0 / 35.7h | 3.35 / 3.7h | 0 / 0.9h | 0 / 916 k |
 | Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 0 | 6 | 0% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
 | Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 0 | 9 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
@@ -1988,27 +1988,30 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 
 - **Descripción**: Primera tarea del portal: construir las etiquetas locales `kairos-web:native-test` y `kairos-test:native` y ejecutar `Dockerfile.e2e` sin cambios (su última evidencia es del 2026-11-06). Anotar los comandos exactos y el estado; reparar lo mínimo para volver a verde. Fuente: R-06; DC-9.
 - **Changelog**: Interno: arnés de navegador real recuperado.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-14
 - **Tiempo humano**: est. 2h · real —
-- **Tiempo IA (ejec.)**: est. 0.21h · real —
+- **Tiempo IA (ejec.)**: est. 0.21h · real 1.3h
 - **Supervisión**: est. 0.05h · real —
 - **Previsión IA**: 57 k in / 5 k out tok · ⚠️ verificar €
 - **Dependencias**: ninguna
 - **Tipo**: test
-- **Archivos**: `server/memory_platform/Dockerfile.e2e`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/e2e_fixture.py`, `server/memory_platform/tests/test_e2e_fixture.py`
-- **Cubre (tests)**: E2E-01, E2E-02, E2E-03, E2E-04
+- **Archivos**: `server/memory_platform/Dockerfile.e2e`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/e2e_fixture.py`, `server/memory_platform/tests/test_e2e_fixture.py`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md` (añadidos con nota: el arreglo suma una prueba al servidor y el mínimo sube en los cuatro sitios)
+- **Cubre (tests)**: E2E-01, E2E-02, E2E-03, E2E-04, `test_e2e_fixture`
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .` → exit 0 con los casos existentes (Docker local)
 
 **Criterios de aceptación**
 - [x] Los comandos de construcción de las dos etiquetas quedan en `Notas`; los reutilizan T-81 y T-90
-- [ ] Los casos actuales pasan, o cada fallo queda explicado y reparado
+- [x] Los casos actuales pasan, o cada fallo queda explicado y reparado
 
 **Subtareas**
-- [ ] Construir las etiquetas
+- [x] Construir las etiquetas
 - [x] Ejecutar tal cual y anotar el estado
-- [ ] Reparar lo mínimo
+- [x] Reparar lo mínimo
 
-**Notas**: bloqueada (2026-12-14). Comandos: `docker build -f web/Dockerfile --target test -t kairos-web:native-test .` (hecho, exit 0), `docker build -f server/memory_platform/Dockerfile --target test -t kairos-test:native .` y `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .`. Tal cual, sin red: exit 1 (Chromium y Playwright no están en caché; no se descargaron). `kairos-test:native` (2026-11-04) tapa el código de `/app/server`: reconstruirla. Falta el OK para la descarga. [Detalle](execution-history.md#fase-13--ejecución).
+**Notas**: Comandos: `docker build -f server/memory_platform/Dockerfile --target test -t kairos-test:native .`, `docker build -f web/Dockerfile --target test -t kairos-web:native-test .` y `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .` (con red, con el OK del usuario del 2026-12-14). Primera pasada: 19/20, falla A06 por `corpus_answer_disabled` (403): el fixture no activaba `corpus_answer_enabled`, apagado por defecto desde D-4. Arreglo en `5eadd9e`. Segunda pasada: exit 0, 20/20 y manual 28/28. Suite 2177 y mínimo 2175 → 2177. [Detalle](execution-history.md#fase-13--ejecución): el párrafo lo pega el orquestador, porque el guardrail impide al implementer escribir en el historial.
+
+RED: `test_e2e_fixture.test_the_portal_api_answers_a_corpus_question_with_the_synthetic_provider` falló con 403 corpus_answer_disabled · 2026-12-14.
 
 ### T-72 — `capabilities` en `/v1/auth/me` y su test acción → ruta (O2)
 
