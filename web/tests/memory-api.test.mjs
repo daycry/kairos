@@ -95,7 +95,11 @@ test('only the limit codes wait: the password change waits on its own route and 
   await api.request('/v1/projects');
   await api.authenticate().catch(() => {});
   // Unknown codes, and too_many_attempts outside identity, are errors without a wait.
-  await assert.rejects(api.request('/v1/jobs'), { status: 429, code: 'unexpected_code', retryAt: 50_000 });
+  // An unknown limit code keeps the generic message of a 429, not the one of any failure.
+  await assert.rejects(api.request('/v1/jobs'), {
+    status: 429, code: 'unexpected_code', retryAt: 50_000,
+    message: 'El servidor ha rechazado la petición por un límite. Puedes volver a intentarlo más tarde.',
+  });
   await api.request('/v1/jobs');
   await assert.rejects(api.request('/v1/keys', 'POST', {}), { status: 429, code: 'too_many_attempts', retryAt: 60_000 });
   await api.request('/v1/keys', 'POST', {});
