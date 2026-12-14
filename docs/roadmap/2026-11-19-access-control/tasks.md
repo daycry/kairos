@@ -2118,20 +2118,20 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 
 ## Fase 12 — Cierre del hito B: clientes acotados y secretos fuera
 
-**Estado**: borrador · **Hito**: B · **Estimado**: 9.6h (8h base) · **Real**: — · **Coste est.**: 480 € · **Tokens est.**: 873 k
+**Estado**: en-progreso · **Hito**: B · **Estimado**: 9.6h (8h base) · **Real**: — · **Coste est.**: 480 € · **Tokens est.**: 873 k
 
 ### T-67 — Ensayo aislado del hito B: límites por clave, captura sin pérdida y secretos fuera
 
 - **Descripción**: Etapa `b` de `scripts/rehearse-access-control.py` en `kairos-acc-b`: K1 recibe 429 mientras K2 sigue en 200; una captura limitada por una cuota agotada se entrega al levantarse el límite; las siete cadenas de S-01 no llegan a la base ni a los logs de los contenedores; el despliegue rechaza un directorio de secretos dentro del repo. Fuente: CA-17, CA-20, CA-23, CA-31.
 - **Changelog**: Interno: ensayo aislado del hito B (límites, cola del cliente y redacción).
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 2h · real —
 - **Tiempo IA (ejec.)**: est. 0.21h · real —
 - **Supervisión**: est. 0.05h · real —
 - **Previsión IA**: 57 k in / 5 k out tok · ⚠️ verificar €
 - **Dependencias**: T-66
 - **Tipo**: devops
-- **Archivos**: `scripts/rehearse-access-control.py`, `scripts/tests/test_rehearse_access_control.py`
+- **Archivos**: `scripts/rehearse-access-control.py`, `scripts/tests/test_rehearse_access_control.py`, `scripts/rehearse-access-capture.mjs` (añadido con nota: conduce el dispatcher y la cola del árbol), `scripts/measure-request-profile.py` (añadido con nota: el perfil de T-35 se mide sobre el despliegue de la etapa)
 - **Cubre (tests)**: —
 - **Verificación**:
   - `python -m unittest discover -s scripts/tests -p test_rehearse_access_control.py` → `OK`
@@ -2145,9 +2145,11 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 - [ ] El cliente del ensayo es el del árbol, con su cola en un directorio temporal
 
 **Subtareas**
-- [ ] Etapa `b` y su prueba con dobles
+- [x] Etapa `b` y su prueba con dobles
 - [ ] Ejecutar en primer plano
 - [ ] Retirar el proyecto
+
+**Notas**: código y dobles listos (2026-12-14); el ensayo real espera el OK del usuario. Comando: `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` (en primer plano; necesita Docker y Node; retira `kairos-acc-b` también si falla). RED: `MilestoneBTests` (la CLI rechazaba la etapa b), redacción con recibos sin `redacted` y marcadores cruzados, `privacy-deliver` con exit 1, `quota-hold` sin seis 429 seguidos (`KeyError: 'limited'`, CA-20) y `measure_deployed` con la clase de error de otra copia del módulo. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-código).
 
 ### T-68 — Revisión del diff completo del hito B
 

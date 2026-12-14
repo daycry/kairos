@@ -6423,3 +6423,27 @@ Lentes B y C sobre `4e9c635..af559ef`. Resúmenes `scratchpad/t66s2_lensB.md` y 
 | 3 | Minor | Sin prueba de `capture_legacy_receipt_unverifiable` como descarte permanente. B17 repite `event_status` | `dispatcher.mjs:20`, P4 | `74780ef` comprueba retiro, limpieza y un único sondeo. B17 en rojo |
 | 4 | Minor | Sin prueba de las ramas del recuento e informe `limit_shutdown` | `dispatcher.mjs:151,166-167`, `lifecycle.mjs:111,114` | `74780ef` y `675ec4d` verifican recuento con aparcado y pausa vencida, y el informe con tasa activa frente al cierre sin límite. B31–B34, B44 y B46 en rojo |
 | 5 | Minor (hipótesis confirmada) | El import JSON con atributos puede emitir un aviso en hooks desde el mínimo de Node | `dispatcher.mjs:8`, Node 20.12.0 emitió `ExperimentalWarning` en el hook | `441574e` carga el mismo JSON con `createRequire`. En Node 20.12.0 desaparece el aviso y se conserva la salida del hook |
+
+## Fase 12 — T-67 (código)
+
+2026-12-14. Etapa `b` de `scripts/rehearse-access-control.py` y sus pruebas con dobles, sin Docker ni red. El ensayo real queda pendiente del OK del usuario.
+
+**Pasos de la etapa** (`kairos-acc-b`, secretos en un temporal fuera del repo, retirada en `finally`):
+
+1. `secret_directory`: `deploy-memory.py --dry-run` con el directorio dentro de `.private/`. Exige exit 2, stdout vacío y `secrets_dir_unsafe` → `secrets_dir_rejected`.
+2. `deploy` y `fixtures`: proyecto `access-rehearsal` en modo `summary`.
+3. `request_profile`: lee en `memory-api` los ocho límites de la fase 10 y exige sus valores por defecto. Repite el perfil de T-35 sobre el mismo despliegue y falla si algún escenario falla o registra un 429.
+4. `key_limits`: K1 con tasa 1/1 recibe 429 `rate_limited`. K2 recibe 200 dentro del plazo, y health y login también responden → `limits_isolated`.
+5. `quota`: clave con cuota diaria 1. El cliente del árbol (cola en el temporal) recibe seis 429 `quota_exceeded` seguidos. No gasta intentos, no escribe en la base y difiere la entrega. Después de `--clear`, entrega una sola vez → `capture_kept_under_429`.
+6. `redaction`: las siete cadenas de S-01 se generan en tiempo de ejecución. Se revisan la salida del cliente, la cola, la respuesta del servidor (`redacted`), la base (filas y `pg_dump`) y los logs → `secrets_not_stored`.
+7. `portal_tabs`: con una sola sesión, mantiene abiertos cuatro streams y recibe dos `too_many_streams`. Luego hace 16 recargas en paralelo y cuenta los 200 y 429 de los cubos 160/60 y 12/12.
+
+**Rojos**
+
+- `MilestoneBTests`: la CLI rechazaba la etapa `b` (10 pruebas, 41 errores).
+- Redacción: aceptaba recibos sin `redacted` y marcadores de otra fila.
+- `privacy-deliver`: salía con exit 1 tras dos ciclos.
+- `quota-hold`: faltaban los seis 429 consecutivos de CA-20 (`KeyError: 'limited'`).
+- `measure_deployed`: lanzaba el `RehearsalError` de otra copia del módulo, que `main` no reconocía. Ahora devuelve los escenarios fallidos y la etapa los convierte en su propio error.
+
+**Suites**: `python -m unittest discover -s scripts/tests` → 268 pruebas OK, 1 omitida (POSIX). En WSL (Ubuntu), `test_rehearse_access_control` → 42 OK, 1 omitida (sin Node; esa prueba pasa en Windows).
