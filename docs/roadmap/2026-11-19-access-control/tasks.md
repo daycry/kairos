@@ -2937,6 +2937,19 @@ RED: `memory-api.test.mjs (3 casos de acceso)` falló con TypeError: api.changeP
 
 **Decisiones** (orquestador, decisión delegada del usuario, `/goal`, 2026-12-14). D1: lo publicado coincide con lo que permite el servidor en cada perfil; forma aditiva elegida: separar `delegate` (alta) y `delegate_keys` (clave nueva); `create_user` sigue rechazando claves con caducidad. D2: rutas de acceso derivadas de la tabla de rutas de la app. D3: pruebas para W1, B1-B4, B6, B7 y B9; «revoked» probado; `previous_expires_at` y contraste de tipos. D4: desviaciones anotadas en T-72 y T-76. Pendiente: suite del servidor con PostgreSQL (la ejecuta el orquestador). Detalle: [execution-history.md](execution-history.md#fix1-de-la-revisión-de-la-fase-13).
 
+## Revisión corta — intento 2: fase 13 (T-77) — 2026-12-14
+
+Lentes B y C sobre el fix1: sin Critical ni Important.
+
+| # | Grado | Gap | Corrección |
+|---|---|---|---|
+| 1 | Minor | Ruta de acceso movida a `NOT_ACCESS` y quitada de su tabla (N2 vivo) | `6a54b7b`: guardas por ruta (`/v1/users`, `/v1/keys`, `/v1/auth`) y por escritor de las tablas de acceso; excepciones explícitas, hoy ninguna. N2, N2p y N2w mueren |
+| 2 | Minor | `operation_id` repetido sin prueba (N3 vivo) | `6a54b7b`: unicidad; N3 muere |
+| 3 | Minor | Tipos ↔ OpenAPI solo por nombre y opcionalidad (T1, T3, T4 vivos) | `5b6a206`: tipo básico por campo, `Actor` y `KeyIdentity`, `IssuedKey` = `KeyRotated` campo a campo; 10/10 mutantes mueren |
+| 4 | Nota | Tope de caducidad de `delegate_keys` sin documentar (422) | `42039a8`: `operations.md` y descripción aditiva en OpenAPI |
+
+Detalle: [execution-history.md](execution-history.md#fix1-de-la-revisión-de-la-fase-13).
+
 ## Historial archivado
 
 - 2026-12-11 · «Índice del historial archivado de las fases 1 a 8 (31 entradas)» → [execution-history.md](execution-history.md) · SHA-256 `8493ddd31434d8332f2a802f15e2c6b26d09d78fe31a92afa770c8a690d216da`
