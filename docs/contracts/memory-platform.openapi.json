@@ -141,6 +141,7 @@
               },
               "type": "array"
             },
+            "description": "Per project id, the permissions the credential may hand on to a new key (`POST /v1/keys`). A key with an expiry may issue keys, but each must expire no later than it: a new key without `expires_at`, or with a later one, is 422 `invalid_key_expiry`.",
             "title": "Delegate Keys",
             "type": "object"
           }

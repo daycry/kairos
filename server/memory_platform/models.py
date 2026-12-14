@@ -121,7 +121,10 @@ class Capabilities(Model):
     with an expiry, which may issue keys but never users). The portal shows controls from it; each route still decides."""
     actions: list[Literal['account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage']]
     delegate: dict[str, list[PERMISSION]]
-    delegate_keys: dict[str, list[PERMISSION]]
+    # fix2 of the review of phase 13: an expiring key may issue keys, but each no later than itself (else 422 `invalid_key_expiry`, store_auth.create_key).
+    delegate_keys: Annotated[dict[str, list[PERMISSION]], Field(description='Per project id, the permissions the credential may hand on to a new key (`POST /v1/keys`). '
+                             'A key with an expiry may issue keys, but each must expire no later than it: a new key without `expires_at`, or with a later one, is 422 '
+                             '`invalid_key_expiry`.')]
 
 class KeyIdentity(Model):
     """The key a request was made with (DC-7): never the token."""
