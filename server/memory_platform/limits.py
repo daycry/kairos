@@ -186,11 +186,13 @@ class RateLimiter:
                         self._refills.setdefault(earlier, {})[name] = deadline
         self._swept = now
 
-    def charge(self, credential, bucket='work', overrides=None):
-        """Take one token of the bucket of `credential`, or raise 429 `rate_limited`. A bucket whose rate or burst is 0 is off: nothing is kept."""
+    def charge(self, credential, bucket='work', overrides=None, cost=1):
+        """Take `cost` tokens (at most the burst, so a full bucket always admits a request) of the bucket of `credential`, or raise 429 `rate_limited` with the seconds until
+        there are that many. A bucket whose rate or burst is 0 is off: nothing is kept."""
         per_minute, burst = self._values(bucket, overrides)
         if not per_minute or not burst:
             return
+        cost = max(1, min(cost, burst))
         name = (credential, bucket)
         with self._lock:
             now = self.clock()
@@ -209,13 +211,13 @@ class RateLimiter:
                 entry[2:] = [per_minute, burst]  # an override changed since: the bucket refills at the new rate and up to the new burst from now on
                 tokens = self._level(entry, now)
                 self._buckets.move_to_end(name)
-            admitted = tokens >= 1
-            updated = self._buckets[name] = [tokens - admitted, now, per_minute, burst]
+            admitted = tokens >= cost
+            updated = self._buckets[name] = [tokens - cost if admitted else tokens, now, per_minute, burst]
             deadline = self._refill_deadline(updated)
             self._refills.setdefault((deadline ^ self._refill_cursor).bit_length(), {})[name] = deadline
             if admitted:
                 return
-        raise too_many('rate_limited', (1 - tokens) * 60.0 / per_minute)
+        raise too_many('rate_limited', (cost - tokens) * 60.0 / per_minute)
 
     def tokens(self, credential, bucket='work'):
         """Whole tokens left in a bucket right now (tests), or None when the credential has none."""
@@ -365,6 +367,20 @@ class QuotaCounter:
             self._write(*snapshot)
         if refused:
             raise too_many('quota_exceeded', until_midnight(moment))
+        return key_id, today
+
+    def refund(self, key_id, day):
+        """Give back one write counted by `charge` on `day` (fix1 of T-68, H12: a write that the redaction refused stores nothing). Nothing once the UTC day changed. A count
+        already saved stays in the database (the save keeps the larger number): after a restart the family may count one refunded write per refund made since its last save."""
+        with self._lock:
+            entry = self._counts.get(key_id)
+            if entry is None or entry[0] != day or entry[1] <= 0:
+                return
+            entry[1] -= 1
+            entry[2] = min(entry[2], entry[1])
+            if entry[1] == entry[2]:
+                self._dirty.pop(key_id, None)
+                self._clean[key_id] = None
 
     def flush(self, *, force=False):
         """Persist due counts, including those of idle keys. Shutdown makes one final attempt."""
@@ -533,6 +549,40 @@ class LeasedStreamingResponse(StreamingResponse):
                     log_failure('activity_stream_close_failed', exc, 'warning')
 
 
+# ---- the requests with a large body (fix1 of T-68, H1) ----
+# The redaction of a body runs in the thread of a sync route and holds the GIL, so with one process a few large bodies at once leave the other requests, the event loop and the
+# health probes without CPU (T-68: 44 writes of 262,144 bytes kept a no-op route waiting 49.6 s). At most `slots` requests with a body of LARGE_BODY_BYTES or more run at once
+# (MEMORY_LARGE_BODY_CONCURRENCY; 0 switches the gate off). One more waits on the event loop, without a thread of the pool, up to LARGE_BODY_WAIT seconds, and is then refused
+# with 429 `rate_limited` and LARGE_BODY_RETRY seconds (the code a client already obeys). `BodyLimit` (app.py) holds the slot for the whole request, `/v1` and the internal MCP.
+LARGE_BODY_BYTES = 32768
+LARGE_BODY_WAIT = 1.0
+LARGE_BODY_RETRY = 2
+# The codes of a write that the redaction refused (`privacy.py`, `store_ingest.py`, `store_documents.py`): nothing was stored, so its write goes back to the quota (`Limits.refund`).
+REDACTION_REFUSALS = frozenset(('sensitive_source_requires_review', 'capture_tree_too_large', 'invalid_private_block', 'invalid_private_key_block', 'invalid_secret_assignment'))
+
+
+class LargeBodyGate:
+    def __init__(self, slots, *, threshold=LARGE_BODY_BYTES, wait=LARGE_BODY_WAIT):
+        self.slots, self.threshold, self.wait = slots, threshold, wait
+        self._loop = self._semaphore = None
+
+    def applies(self, size):
+        return bool(self.slots) and size >= self.threshold
+
+    async def acquire(self):
+        """A slot (the callable that gives it back), or 429 `rate_limited` after LARGE_BODY_WAIT seconds. The semaphore belongs to the running loop (a test client runs one per client)."""
+        loop = asyncio.get_running_loop()
+        if self._loop is not loop:
+            self._loop, self._semaphore = loop, asyncio.Semaphore(self.slots)
+        semaphore = self._semaphore
+        try:
+            async with asyncio.timeout(self.wait):
+                await semaphore.acquire()
+        except TimeoutError:
+            raise too_many('rate_limited', LARGE_BODY_RETRY) from None
+        return semaphore.release
+
+
 class Limits:
     """The limits of one application (`create_app` makes one and keeps it in `app.state.limits`): `/v1` (`identity()`) and the internal MCP (`AuthenticatedMCP`) charge the same one,
     so a credential has a single bucket and a key a single quota for both."""
@@ -542,6 +592,8 @@ class Limits:
                                 settings.rate_limit_identity_burst, clock=clock)
         self.quota = QuotaCounter(settings.write_quota_per_day, settings.write_quota_batch, save=save, wall=wall, clock=clock)
         self.streams = StreamLeases(settings.streams_per_credential, settings.streams_max, clock=clock)
+        self.write_block = getattr(settings, 'rate_limit_write_block_bytes', 0)
+        self.large_bodies = LargeBodyGate(getattr(settings, 'large_body_concurrency', 0))
         self.clock = clock
         self._warned = OrderedDict()  # key id -> clock of its last `key_limits_invalid` (bounded like the buckets)
         self._warned_lock = threading.Lock()
@@ -591,20 +643,35 @@ class Limits:
                 log_event('key_limits_invalid', 'warning', key_id=key_id)  # the id of the key only; the request goes on with the global values
             return None
 
-    def admit(self, actor, kind):
-        """Charge one request of class `kind` of an authenticated actor: nothing for `exempt`, the bucket of `identity` for `identity`, the bucket of the work for the rest, and
-        a write of a key to its daily quota. May write the count of the quota (`QuotaCounter`): call it off the event loop."""
+    def cost(self, kind, size):
+        """Tokens a request of class `kind` with a body of `size` bytes takes from the bucket: one, and for a write one more per whole MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES of
+        body (fix1 of T-68, H1: the redaction of a write costs CPU in proportion to its body; a block of 0 charges one token for every request)."""
+        if kind != 'write' or not self.write_block or not size:
+            return 1
+        return 1 + int(size) // self.write_block
+
+    def admit(self, actor, kind, size=0):
+        """Charge one request of class `kind` of an authenticated actor, whose body has `size` bytes: nothing for `exempt`, the bucket of `identity` for `identity`, the bucket
+        of the work for the rest (`cost` tokens), and a write of a key to its daily quota. Returns what `refund` gives back (the family and the day of the quota charged), or
+        None. May write the count of the quota (`QuotaCounter`): call it off the event loop."""
         if kind == 'exempt':
-            return
+            return None
         overrides = self.key_limits(actor)
         try:
-            self.rate.charge(credential_of(actor), 'identity' if kind == 'identity' else 'work', overrides)
+            self.rate.charge(credential_of(actor), 'identity' if kind == 'identity' else 'work', overrides, self.cost(kind, size))
             if kind == 'write' and actor.get('key_id'):
                 stored = actor.get('key_quota') or {}
-                self.quota.charge(str(stored.get('root') or actor['key_id']), (stored.get('day'), stored.get('used') or 0), overrides)
+                return self.quota.charge(str(stored.get('root') or actor['key_id']), (stored.get('day'), stored.get('used') or 0), overrides)
         except MemoryError as exc:
             self.refused(actor, kind, exc.code)
             raise
+        return None
+
+    def refund(self, charged, code):
+        """Give back the write of the quota that `admit` charged (`charged`) when the request ended in `code`, one of REDACTION_REFUSALS: the redaction refused it and nothing
+        was stored (fix1 of T-68, H12). The token of the bucket is not given back: the work of the redaction was done."""
+        if charged and code in REDACTION_REFUSALS:
+            self.quota.refund(*charged)
 
     def close(self):
         self.quota.close()

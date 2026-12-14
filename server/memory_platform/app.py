@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 import ipaddress
 import time
@@ -80,6 +81,7 @@ SERVER_OPTIONS = {'host': '0.0.0.0', 'port': 8790, 'log_config': None, 'access_l
 
 
 MAX_FORWARDED_HOPS = 16
+HEALTH_THREADS = 2  # the executor of `/health/ready` (fix1 of T-68, H1): the healthcheck asks every few seconds and gives up at 3 s
 
 
 def _address(text):
@@ -122,9 +124,15 @@ def client_address(peer, forwarded, trusted):
     return str(hop) if forwarded else peer
 
 
+BODY_BYTES = 'kairos.body_bytes'  # the key of the ASGI scope where `BodyLimit` leaves the size of the body: the cost of a write (`limits.Limits.cost`)
+
+
 class BodyLimit:
-    def __init__(self, app, maximum):
-        self.app, self.maximum = app, maximum
+    """413 `body_too_large` above `maximum`, before anything else; then the size of the body in the scope and, for a large one, a slot of `gate` (`limits.LargeBodyGate`) held
+    for the whole request, or its 429 `rate_limited`."""
+
+    def __init__(self, app, maximum, gate=None):
+        self.app, self.maximum, self.gate = app, maximum, gate
 
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http':
@@ -148,7 +156,21 @@ class BodyLimit:
                 sent = True
                 return {'type': 'http.request', 'body': bytes(body), 'more_body': False}
             return await receive()
-        await self.app(scope, replay, send)
+        scope[BODY_BYTES] = len(body)
+        if self.gate is None or not self.gate.applies(len(body)):
+            return await self.app(scope, replay, send)
+        try:
+            release = await self.gate.acquire()
+        except MemoryError as exc:
+            observability.LIMIT_REJECTIONS.labels('write', exc.code).inc()  # a body this large only fits a write (the routes that read take bounded bodies)
+            request_id = scope.get('state', {}).get('request_id') or str(uuid.uuid4())
+            response = JSONResponse({'error': {'code': exc.code, 'message': exc.message, 'retry_after': exc.retry_after}, 'request_id': request_id}, status_code=429,
+                                    headers={'Retry-After': str(exc.retry_after), 'X-Request-ID': request_id})
+            return await response(scope, receive, send)
+        try:
+            await self.app(scope, replay, send)
+        finally:
+            release()
 
 
 def canonical_id(value):
@@ -243,7 +265,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def client_ip(request):
         """The IP of the client of this request (`client_address`): the one of the login block, of the slot of the gate and of the sessions."""
         return client_address(request.client.host if request.client else '', request.headers.getlist('x-forwarded-for'), proxies)
-    app.add_middleware(BodyLimit, maximum=settings.max_body_bytes)
+    app.add_middleware(BodyLimit, maximum=settings.max_body_bytes, gate=app.state.limits.large_bodies)
 
     @app.middleware('http')
     async def request_identity(request, call_next):
@@ -282,6 +304,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     @app.exception_handler(MemoryError)
     async def domain_error(request, exc):
+        app.state.limits.refund(getattr(request.state, 'quota_charged', None), exc.code)  # a write the redaction refused gives its write back to the quota (H12)
         if exc.code in limits.LIMIT_REASONS:  # CA-21: by class of the operation and reason, never by key or user
             observability.LIMIT_REJECTIONS.labels(limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)), exc.code).inc()
         return error(request, exc.code, exc.message, exc.status_code, getattr(exc, 'retry_after', None))
@@ -315,18 +338,22 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
             actor = auth.authenticate_session(request.cookies.get(COOKIE))
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
             auth.require_csrf(actor, request.headers.get('x-csrf-token'), request.headers.get('origin'))
-        app.state.limits.admit(actor, limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)))
+        request.state.quota_charged = app.state.limits.admit(actor, limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)), request.scope.get(BODY_BYTES, 0))
         return actor
 
+    # The health probes never wait for a thread of the pool of the sync routes (fix1 of T-68, H1: with that pool busy the healthcheck gave up at 3 s): `live` answers on the event
+    # loop and `ready` runs its read on a small executor of its own.
+    health_executor = ThreadPoolExecutor(HEALTH_THREADS, thread_name_prefix='health')
+
     @app.get('/health/live', operation_id='memory_liveness')
-    def live():
+    async def live():
         return {'status': 'live'}
 
     @app.get('/health/ready', operation_id='memory_readiness')
-    def ready():
+    async def ready():
         # Short plazos of its own (`ready_probe`): the healthcheck client gives up at 3 s. A pool whose every connection is in use (after it handed out one before) is a busy service, not a dead database: ready; one that never did is not ready.
         try:
-            if ready_probe(store) == 'saturated':
+            if await asyncio.get_running_loop().run_in_executor(health_executor, ready_probe, store) == 'saturated':
                 observability.log_event('readiness_pool_saturated', 'warning')
         except Exception as exc:
             observability.log_failure('readiness_failed', exc, 'warning')
