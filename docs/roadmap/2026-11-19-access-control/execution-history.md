@@ -6606,6 +6606,55 @@ Corrección del intento 1 de T-77 (lentes A, B y C: 1 Important y 6 Minor) en `f
 
 **Cierre de la fase 13 (orquestador, 2026-12-14).** Suite completa sobre `36f4639` (incluye el fix1, el fix2 y T-71): `MEMORY_TEST_RESULT` 2180 pruebas, 0 fallos, errores y omitidas; el mínimo sube de 2177 a 2180 en los cuatro sitios. `docker build -f web/Dockerfile.test .` dio exit 1: las dos pruebas del fix1 que contrastan el portal con el OpenAPI leen `../../docs/contracts/memory-platform.openapi.json`, que la imagen no copiaba (ENOENT). Se copia ese fichero en `/docs/contracts/` y el build pasa: 83/83 y `vite build`.
 
+## Fix1 de la revisión del hito B (T-68)
+
+**T-68 fix1, implementer Y (2026-12-14).**
+
+- **H5/D5, `f72276f`.** Los dos motores de redacción reconocen ahora:
+  - las asignaciones indexadas (`os.environ['N'] =`, `process.env["N"] =`, `ENV['N'] =`);
+  - las llamadas `setenv`, `putenv`, `set_var`, `SetEnvironmentVariable` y `setdefault` con el nombre y el valor entre comillas;
+  - `set`/`setenv NOMBRE valor` al empezar una orden, con el nombre en mayúsculas;
+  - `<add key|name="N" value="v"/>` y `<N>v</N>`;
+  - el espacio duro U+00A0 junto al separador, y `＝` y `：`;
+  - los bloques `PGP PRIVATE KEY BLOCK`.
+
+  El contrato compartido suma 17 casos positivos y 12 negativos. El caso `assignment-space-u00a0` pasa a redactar.
+  - RED: los 17 positivos fallaban en el servidor (17 FAIL) y en el cliente (`not ok` 641 a 657).
+  - Verde: cliente 695/695 en `redaction-cases` y 880/880 en `npm test`. En el servidor, `test_redaction_cases` y `test_privacy` dan OK, y con `test_redaction_routes`, 96 tests y 24 omitidos con stubs.
+  - Oráculos de CPU: se añaden 11 familias `named_*` en los dos lados. `test_privacy_cost` da 30 OK (188 s), y `capture.test.mjs` 26/26.
+  - Un mutante cuadrático de `_XML_ELEMENT` (`[\s\S]*` en el lookahead) muere con ratios de 13,3, 14,5 y 16,7, por encima de 8.
+
+  Fuera de alcance, y declarado en `configuration.md`: otros espacios Unicode, `set` en minúsculas, el valor en una variable, los nombres con comillas escapadas en texto crudo y el XML con hijos o CDATA. Sigue sin cubrirse `http -a usuario:contraseña` (HTTPie), que no estaba en D5.
+- **H6/D6, `63d17ca`.** El portal conserva el código de un 429 desconocido, que se muestra como error con su plazo y sin espera.
+  - `/v1/auth/password` espera en su propia ruta, igual que `me` y `login`.
+  - `too_many_attempts` solo espera en las rutas de identidad.
+  - RED: la prueba nueva fallaba con `rate_limited !== too_many_attempts`, y la de códigos desconocidos con `rate_limited !== unexpected_code`.
+  - Web: 84/84 pruebas, con typecheck y build en verde.
+- **H11/D8, `209c939`.** Prueba nueva: durante una espera de admisión, `tick` no lee ni cambia la cola. El mutante C9 aplicado a mano la hace fallar (`pending` se llama 1 vez y se esperaba 0).
+- **H7, H9 y H10/D7, commit de documentación.**
+  - `configuration.md` dice ahora «hasta 2 publicaciones seguidas».
+  - La nota de la ejecución 2 de T-67 declara que no incluía `c3d4ae3`.
+  - El arreglo del dispatcher en Windows entra en los dos CHANGELOG, en «Corregido/Fixed», fase 12.
+
+#### T-68 fix1, implementer X (H1/D1, H2/D2, H3/D3, H4/D4, H12/D9) · 2026-12-14
+
+- **H1/D1 (`88b17af`).** Una escritura gasta una ficha más una por cada bloque entero de `MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES` (32768) de cuerpo, con la ráfaga como tope, de modo que un cubo lleno siempre admite la escritura más grande. `BodyLimit` deja el tamaño en el scope (`kairos.body_bytes`) para `/v1` y para el `/mcp` interno. `limits.LargeBodyGate` admite `MEMORY_LARGE_BODY_CONCURRENCY` (1) peticiones con cuerpo de 32 KiB o más a la vez. La siguiente espera en el bucle hasta 1 s, sin hilo, y recibe 429 `rate_limited` con `Retry-After: 2`; cuenta en `kairos_limit_rejections{class="write"}`. No hay código nuevo. `/health/live` es `async def` y `/health/ready` lee en un ejecutor propio de dos hilos. Las dos variables están en `LIMIT_SETTINGS`, en `docs/configuration.md` y en el Compose: solo se añadieron dos líneas, porque la prueba existente exige que cada límite llegue a `memory-api`.
+- **Medidas D1.** Sonda `scratchpad\t68f1_X\probe_srv.py` + `probe_cli.py` (adaptación de `t68a1_D\probe_sat.py`): `create_app` real bajo uvicorn, un proceso, store doble cuya ingesta redacta como `store_ingest`. La clave A manda a la vez su ráfaga de 60 escrituras de 262.144 bytes (`distinct_names`) y luego escribe 30 s con 8 hilos que respetan `Retry-After`. La clave B lee cada 0,4 s y una sonda pide `/health/live` cada 0,2 s.
+
+  | Ráfaga | Lecturas de B, p95 / máx. | `/health/live`, p95 / máx. | Parada máx. del bucle |
+  |---|---|---|---|
+  | Antes (HEAD `dcf31ef`) | 40,2 s / 44,7 s | 25,8 s / 39,1 s | 10.820 ms |
+  | Después, 1 hueco (por defecto) | 0,77 s / 1,32 s | 0,50 s / 1,13 s | 401 ms |
+  | Después, 2 huecos | 3,5 s / 5,6 s | 1,7 s / 4,0 s | 1.720 ms |
+
+  En la fase sostenida, antes daba 2,17 s / 1,77 s / 716 ms; con 1 hueco, 0,30 s / 0,25 s / 394 ms. Con 1 hueco se cumple la condición (p95 < 1 s y bucle < 500 ms); con 2 no, porque el GIL deja el bucle sin turno. La recogida de basura no explica las paradas: la más larga duró 4 ms. Ninguna llamada C pasa de 60 ms. El anfitrión era compartido con el otro implementer; las cifras varían de una ejecución a otra.
+- **H12/D9 a (`88b17af`).** `admit` devuelve la familia y el día cobrados. Un 422 de `limits.REDACTION_REFUSALS` (`sensitive_source_requires_review`, `capture_tree_too_large`, `invalid_private_block`, `invalid_private_key_block` y `invalid_secret_assignment`) devuelve la escritura. En `/v1` lo hace el manejador de `MemoryError`; en el MCP interno, `safe`, mediante el ContextVar `_refund`, una sola vez. La ficha del cubo no vuelve. Si la cuenta ya estaba guardada, la devolución queda en memoria.
+- **H4/D4 (`90f3d05`).** `create_key` con una clave emisora inserta `issuer.limits` y su familia (`quota_root_id`), igual que la rotación. Con una sesión o con `bootstrap`, la inserción no cambia. El límite conocido (una sesión emite sin máximo, con H12 c) está en `operations.md`.
+- **H2/D2 y H3/D3 (`88542f0`).** Comentario de `schema.sql:262` (14 y 15 existen), nota en T-53 y en T-51, sección «Rechazos de la redacción» de `integration.md`. El cliente trata `capture_tree_too_large` como descarte permanente: el mensaje de `remember` está en `CAPTURE_TEXT_REFUSALS`, se convierte en `invalid_capture_text` y entra en `PERMANENT_DISCARDS` (`dispatcher.test.mjs:471`). El OpenAPI no cambia, porque no publica los 422 de dominio de esas rutas: añadirlo solo para un código rompería el 422 «Validation Error» actual. La frase de «Coordinación» del plan la bloqueó el guardarraíl; el texto está en `scratchpad\t68f1_X_plan_coordination.md`.
+- **H12 b y d.** Están en `operations.md` (cuota y 429 de trabajo) y en `integration.md`.
+- **TDD.** Los 11 tests de `test_limits_cost.py` se ejecutaron sobre los ficheros de HEAD: 5 fallos de aserción (salud, devolución y 422 que gasta cuota) y 8 errores de API ausente. Los mutantes de la puerta (sin `release`), el tope por ráfaga, la devolución en MCP, la devolución en `/v1`, la marca guardada y el tamaño en `identity` mueren los 6. El test de D4 (`test_limits_quota`) solo corre con PostgreSQL: su rojo y su verde quedan para la suite con base.
+- **Pendiente para la suite con PostgreSQL.** `QuotaPersistenceTests.test_fix1_t68_…`. `test_auth_cache` necesita `pglast`, que no está instalado en local, y revisa el SQL nuevo de `create_key`.
+
 ## Archivado 2026-12-14 — Fases 1 a 6 del hito A (bytes sin cambios)
 
 SHA-256 del bloque: `58a85bfdc887e44bed3c5835fddac46825c10f1819b06b73aec062ed57a0b36b`.
