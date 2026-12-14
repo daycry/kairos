@@ -67,13 +67,13 @@ test-plan: test-plan.md
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 6 | 6 | 100% | 0 / 38.4h | 2.99 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 1 | 4 | 25% | 0 / 9.6h | 1.6 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 4 | 7 | 57% | 0 / 35.7h | 1.65 / 3.7h | 0 / 0.9h | 0 / 916 k |
+| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 5 | 7 | 71% | 0 / 35.7h | 2.05 / 3.7h | 0 / 0.9h | 0 / 916 k |
 | Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 0 | 6 | 0% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
 | Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 0 | 9 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **69** | **106** | **65.1%** | **0 / 616.2h** | **41.12 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **70** | **106** | **66.0%** | **0 / 616.2h** | **41.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1732,7 +1732,7 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [x] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2. Intento 4 (ciclo 2): 5 Important → fix4. Intento 5: 5 Important → fix5. Intento 6: 7 Important → fix6. Intento 7: 1 Critical y 6 Important → fix7. Intento 8: 1 Critical y 7 Important → fix8. Revisión corta C+D del fix8 (criterio de parada del usuario): 0 Critical, 0 Important, 2 Minor (uno declarado, uno sobre el alcance del oráculo) → fase cerrada. Arreglo posterior (custom-agents, 2026-12-11): `-D<nombre>=valor` sin punto y argv de curl en JSON, `a24d937`/`e498bef`. [Resumen de la fase en review.md](review.md#fase-9--redacción-en-todas-las-rutas-y-de-extremo-a-extremo-t-49-a-t-53).
+**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `735957d9be5c`.
 
 ---
 
@@ -1791,9 +1791,9 @@ Mínimo 1915 tras la reapertura de T-37.
 - [x] Cubo con reloj inyectado
 - [x] Enganche en `/v1` y en el MCP interno
 
-**Notas**: Revisión fase 2, intento 2, gap 7 (diferido aquí y a T-27): la tasa por credencial es el límite por actor que acota a un admin de proyecto que encadena `POST /v1/users` autorizados; se cobra en `identity()`, antes de que la ruta tome el hueco de la compuerta de T-08, así que el 429 llega sin ocupar hueco ni derivar.
+**Notas**: Revisión fase 2, intento 2, gap 7 (diferido aquí y a T-27): la tasa por credencial es el límite por actor que acota a un admin de proyecto que encadena `POST /v1/users` autorizados; se cobra en `identity()`, antes de que la ruta tome el hueco de la compuerta de T-08, así que el 429 llega sin ocupar hueco ni derivar. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `a435c1ed7900`.
 
-**Notas**: Decisiones: (1) `Settings()` construido en código deja los límites a 0; el servicio los lee del entorno con los valores medidos (las pruebas encadenan cientos de peticiones por clave). (2) Variables `MEMORY_RATE_LIMIT_AUTH_ME_*`: `IDENTITY` choca con el detector de claves privadas de `test_backup_service`. (3) El MCP interno cobra en `AuthenticatedMCP` por petición, no en `stored()`: las herramientas de `agent_tools` y `extended_tools` no pasan por `stored()`. (4) `test_contract_additive` esperaba `/v1/users` sin 429. Detalle en `execution-history.md`.
+**Notas**: Decisiones: (1) `Settings()` construido en código deja los límites a 0; el servicio los lee del entorno con los valores medidos (las pruebas encadenan cientos de peticiones por clave). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `04f3e55ccb52`.
 
 ### T-56 — Cuota diaria de escrituras por clave, en `api_keys` y con escritura agrupada (CA-18)
 
@@ -1821,7 +1821,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - [x] Contador y escritura agrupada
 - [x] Cobro en `/v1` y en `stored()`
 
-**Notas**: Lote 32: una caída pierde como mucho 31 escrituras por clave. Se cobra al admitir. El MCP interno cobra en `AuthenticatedMCP` (fuera del bucle de eventos), no en `stored()`. El guardado también escribe `last_used_at`. `test_auth_cache` lista `save_write_quota` como transacción revisada.
+**Notas**: Lote 32: una caída pierde como mucho 31 escrituras por clave. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `ef09b9432150`.
 
 **Notas**: La migración aditiva 15 (`quota_root_id`) desvía `spec.md` (sin versión de esquema nueva en el hito B) y amplía la lista de columnas de DC-6.
 
@@ -1851,7 +1851,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - [x] Validación de la forma
 - [x] Subcomando sobre el store
 
-**Notas**: Cada fix en `admin.py` suma un intento de revisión completo (R-08). Forma: `rate_per_minute`, `rate_burst`, `write_quota_per_day` y `streams_per_credential`, enteros ≥ 0 con tope; cada llamada sustituye el objeto. `store_surface.json` regenerado; `set_key_limits` entra en la lista revisada de `test_auth_cache`. Mutantes 14/14 muertos (8 en el anfitrión, 6 con PostgreSQL).
+**Notas**: Cada fix en `admin.py` suma un intento de revisión completo (R-08). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `a579b418ce19`.
 
 ### T-58 — Tope de flujos por credencial y global, y métricas de los rechazos (CA-19, CA-21)
 
@@ -1878,7 +1878,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - [x] Pruebas en rojo y concesiones con caducidad
 - [x] Contadores y evento
 
-**Notas**: Concesión de 30 s. `kairos_limit_rejections_total{class, reason}`; log `limit_rejected` (una vez por minuto, credencial y motivo). Los dos CHANGELOG llevan la nota a la Iniciativa 7.
+**Notas**: Concesión de 30 s. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `4428bfc44ae4`.
 
 ### T-59 — Cierre de fase: suites y subida del mínimo
 
@@ -1905,7 +1905,7 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [x] Suites, mínimo y archivo de las notas de la fase
 
-**Notas**: Sin archivar: el ledger queda por debajo del tope de lectura. El detalle de la fase, para `execution-history.md`, está en `scratchpad/p10/history_p10.md`.
+**Notas**: Sin archivar: el ledger queda por debajo del tope de lectura. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `e913781d7cf7`.
 
 ### T-60 — Revisión adversarial de la fase (dos lentes)
 
@@ -1931,9 +1931,9 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [x] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: Intento 1: 5 Important → fix1 (Codex; auditado y cerrado por Claude: 054eb8d, 301762d). Intento 2: 1 Important → fix2 (Codex). Revisión corta B+C+D del fix2: 0 Critical, 0 Important, 4 Minor cerrados en fix3 (Codex) → fase cerrada. [Resumen de la fase en review.md](review.md#fase-10--límites-en-el-servidor-clases-tasa-cuota-y-flujos-t-54-a-t-60).
+**Notas**: Intento 1: 5 Important → fix1 (Codex; auditado y cerrado por Claude: 054eb8d, 301762d). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `b0f87605e3dc`.
 
-**Notas**: RED: R4, R5, Q1, Q2, Q3, Q11, Q14, F1, F2, S1 y S4 fallaron en sus pruebas dirigidas. La capacidad devolvía `quota_exceeded`, el aviso se repetía cada 5 s y el vencimiento permitía la escritura. Detalle por fila en [execution-history.md](execution-history.md#fix2-de-la-revisión-de-la-fase-10).
+**Notas**: RED: R4, R5, Q1, Q2, Q3, Q11, Q14, F1, F2, S1 y S4 fallaron en sus pruebas dirigidas. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `6bc18e7a1def`.
 
 ---
 
@@ -2151,7 +2151,7 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 - [x] Ejecutar en primer plano
 - [x] Retirar el proyecto
 
-**Notas**: código y dobles listos (2026-12-14); el ensayo real espera el OK del usuario. Comando: `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` (en primer plano; necesita Docker y Node; retira `kairos-acc-b` también si falla). RED: `MilestoneBTests` (la CLI rechazaba la etapa b), redacción con recibos sin `redacted` y marcadores cruzados, `privacy-deliver` con exit 1, `quota-hold` sin seis 429 seguidos (`KeyError: 'limited'`, CA-20) y `measure_deployed` con la clase de error de otra copia del módulo. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-código). **Ejecución 1** (2026-12-14, `5ae625f`): `hooks` falló (`dispatcher status did not happen within 12 s`) y la retirada salió completa. Causa raíz en el cliente: el dispatcher repetía la verificación completa de la instalación en cada tick, admisión y contexto, y en Windows eso son de 1,5 a 7 s síncronos que bloquean el IPC. Arreglo `abfa455`: cachea los ajustes por los bytes del manifiesto. Reproducido y verde sin Docker contra un MCP falso. El `rate_limited: 3` de `publication` es la simulación de tres publicaciones seguidas, no un 429 real (las rutas no tienen 429). Repetido en la ejecución 2. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-ejecución-1).
+**Notas**: código y dobles listos (2026-12-14); el ensayo real espera el OK del usuario. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `48f7e019ea66`.
 
 
 RED: `client/tests/lifecycle.test.mjs::the dispatcher rereads its settings without verifying the whole installation on every tick` falló con AssertionError: five refreshes made 11135 lstat calls; one verification makes 2210 · 2026-12-14.
@@ -2262,7 +2262,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - [x] Ejecutar tal cual y anotar el estado
 - [ ] Reparar lo mínimo
 
-**Notas**: bloqueada (2026-12-14). Comandos: `docker build -f web/Dockerfile --target test -t kairos-web:native-test .` (hecho, exit 0), `docker build -f server/memory_platform/Dockerfile --target test -t kairos-test:native .` y `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .`. Tal cual, sin red: exit 1, la capa de Chromium y Playwright no está en caché (`apt-get install chromium` sin resolver `deb.debian.org`). No se descargó navegador (instrucción del orquestador). Además, `kairos-test:native` es del 2026-11-04 (`PYTHONPATH=/app`, código en `/app/memory_platform`): tapa el código copiado en `/app/server` y hay que reconstruirlo. Falta el OK para descargar Chromium y Playwright.
+**Notas**: bloqueada (2026-12-14). Comandos: `docker build -f web/Dockerfile --target test -t kairos-web:native-test .` (hecho, exit 0), `docker build -f server/memory_platform/Dockerfile --target test -t kairos-test:native .` y `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .`. Tal cual, sin red: exit 1 (Chromium y Playwright no están en caché; no se descargaron). `kairos-test:native` (2026-11-04) tapa el código de `/app/server`: reconstruirla. Falta el OK para la descarga. [Detalle](execution-history.md#fase-13--ejecución).
 
 ### T-72 — `capabilities` en `/v1/auth/me` y su test acción → ruta (O2)
 
@@ -2276,7 +2276,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - **Previsión IA**: 184 k in / 16 k out tok · ⚠️ verificar €
 - **Dependencias**: ninguna
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/store_surface.json` (añadido con nota: dos métodos nuevos de `Store`), `docs/operations.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (añadidos con nota: comportamiento visible), `tests/test_limits.py`, `tests/test_limits_streams.py`, `tests/test_passwords.py` (añadidos con nota: sus dobles de `Store` responden a `capabilities`)
+- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/store_surface.json` (añadido con nota: dos métodos nuevos de `Store`), `docs/operations.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (añadidos con nota: comportamiento visible), `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_limits_streams.py`, `server/memory_platform/tests/test_passwords.py` (añadidos con nota: sus dobles de `Store` responden a `capabilities`)
 - **Cubre (tests)**: `test_capabilities`, `test_auth_cache`
 - **Verificación**:
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_capabilities|test_auth_cache|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
@@ -2291,7 +2291,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - [x] Prueba en rojo y cálculo en el resolvedor
 - [x] Tabla capacidad → rutas, recorrido por perfil y mutante
 
-**Notas**: `capabilities = {actions, delegate}` en `/v1/auth/me`, junto a `actor` y `key`; `AuthMixin._capabilities` solo pregunta a `_global_admin`, `_visible_projects` y `_delegate` (sin SQL propio). Seis perfiles; la clave de un usuario sin `admin` no existe (no puede emitirla). Verde dirigido 64/64; mutantes 6/6 muertos. [Detalle](execution-history.md#fase-13--ejecución).
+**Notas**: `capabilities = {actions, delegate}` en `/v1/auth/me`, junto a `actor` y `key`; `AuthMixin._capabilities` solo pregunta a `_global_admin`, `_visible_projects` y `_delegate` (sin SQL propio). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `13ec5f112093`.
 
 
 RED: `test_capabilities (10 casos)` falló con KeyError capabilities y $ref en /v1/auth/me; Store sin _capabilities · 2026-12-14.
@@ -2321,7 +2321,7 @@ RED: `test_capabilities (10 casos)` falló con KeyError capabilities y $ref en /
 - [x] Matriz de perfiles
 - [x] Casos de CSRF y origen
 
-**Notas**: añadido con nota (fix1 de la revisión de la fase 3, gap 10, decisión del usuario 2026-11-26): la ruta `GET /v1/users/{id}/sessions` (listar sesiones ajenas, CA-42) ya existe. Es solo para el administrador global con sesión (403 a una clave y a un no administrador) y tiene sus pruebas en `test_access_sessions.py`. La matriz de esta tarea la incluye como una ruta más de administración. Hecho (2026-12-14): TDD n/a, pruebas de caracterización (el comportamiento ya existía); su rojo son mutantes, 6/6 muertos (clave como administrador, CSRF sin origen o sin comparar, PATCH sin CSRF, lista y sesiones ajenas abiertas). `test_access_authz` + `test_api_limits`: 30 OK.
+**Notas**: añadido con nota (fix1 de la revisión de la fase 3, gap 10, decisión del usuario 2026-11-26): la ruta `GET /v1/users/{id}/sessions` (listar sesiones ajenas, CA-42) ya existe. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `85b697ec0633`.
 
 ### T-74 — DOM de frontera compartido entre los tests del portal (O2)
 
@@ -2347,7 +2347,7 @@ RED: `test_capabilities (10 casos)` falló con KeyError capabilities y $ref en /
 - [x] Extraer el DOM y la API de fixture
 - [x] Suite del portal en verde
 
-**Notas**: TDD n/a en la extracción (refactor; los 40 casos de `memory-portal` y `corpus-panel` pasan sin tocar aserciones; la suite web tenía 74). Lo nuevo (casillas, contraseña, diálogo, selectores) tiene 4 casos; escritos tras el código, su rojo es de mutantes: 5/5 mueren (sin conmutar, sin `disabled`, botón fuera del diálogo, sin `change`, sin foco). `npm test` 78/78, `typecheck` limpio.
+**Notas**: TDD n/a en la extracción (refactor; los 40 casos de `memory-portal` y `corpus-panel` pasan sin tocar aserciones; la suite web tenía 74). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `4a2ce647b2bd`.
 
 ### T-75 — Portal: métodos de `memory-api.ts` y tipos de las rutas nuevas
 
@@ -2373,7 +2373,7 @@ RED: `test_capabilities (10 casos)` falló con KeyError capabilities y $ref en /
 - [x] Pruebas en rojo
 - [x] Métodos y tipos
 
-**Notas**: 13 métodos (contraseña, sesiones propias, usuarios, claves); ids con `encodeURIComponent`. `capabilities` y `key` van en `Auth` (la respuesta de `/v1/auth/me`), no dentro de `Actor`, como en el servidor. Una prueba comprueba que cada llamada está en el OpenAPI exportado. `npm test` 81/81, `typecheck` limpio; mutantes 5/5 muertos (sin codificar el id, gracia siempre enviada, ruta fuera del contrato, campo de contraseña mal nombrado, lista sin `items`).
+**Notas**: 13 métodos (contraseña, sesiones propias, usuarios, claves); ids con `encodeURIComponent`. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `a04da6c68a6d`.
 
 
 RED: `memory-api.test.mjs (3 casos de acceso)` falló con TypeError: api.changePassword is not a function · 2026-12-14.
@@ -2382,9 +2382,10 @@ RED: `memory-api.test.mjs (3 casos de acceso)` falló con TypeError: api.changeP
 
 - **Descripción**: Protocolo de cierre de fase (cabecera) con las suites: servidor, portal, contratos.
 - **Changelog**: Interno: cierre de fase.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-14
 - **Tiempo humano**: est. 0.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.05h · real —
+- **Tiempo IA (ejec.)**: est. 0.05h · real 0.4h
 - **Supervisión**: est. 0.01h · real —
 - **Previsión IA**: 14 k in / 1 k out tok · ⚠️ verificar €
 - **Dependencias**: T-75
@@ -2399,10 +2400,12 @@ RED: `memory-api.test.mjs (3 casos de acceso)` falló con TypeError: api.changeP
   - `docker build -f web/Dockerfile.test .` → exit 0 (equivalente local de la CI del portal)
 
 **Criterios de aceptación**
-- [ ] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
+- [x] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
 
 **Subtareas**
-- [ ] Suites, mínimo y archivo de las notas de la fase
+- [x] Suites, mínimo y archivo de las notas de la fase
+
+**Notas**: TDD n/a. `kairos-test:i4p13`: 2175, 0 fallos, errores y omitidos (el 1.er intento, 3 errores de dobles de `Store`, fix `e53bf52`). Mínimo 2159 → 2175 en los cuatro sitios. Web 81/81 y `vite build`; cliente 847; MCP 142 (anfitrión); scripts 268 (1 omitida). [Detalle](execution-history.md#fase-13--ejecución).
 
 ### T-77 — Revisión adversarial de la fase (dos lentes)
 

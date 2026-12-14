@@ -6481,3 +6481,105 @@ Copia limpia `git archive 923ba7a` (incluye el arreglo del dispatcher `abfa455`)
 ```
 
 El perfil de T-35 no tuvo fallos ni 429 reales; los `rate_limited` de los cubos del perfil son la simulación de publicaciones seguidas (ver ejecución 1). Después de la retirada, `docker ps -a --filter label=com.docker.compose.project=kairos-acc-b` salió vacío.
+
+## Archivado 2026-12-14 — T-53 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `735957d9be5c0a7aa57d4a0dde0a986a47a894e204fec8586cd382efeb133ee4`.
+
+**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2. Intento 4 (ciclo 2): 5 Important → fix4. Intento 5: 5 Important → fix5. Intento 6: 7 Important → fix6. Intento 7: 1 Critical y 6 Important → fix7. Intento 8: 1 Critical y 7 Important → fix8. Revisión corta C+D del fix8 (criterio de parada del usuario): 0 Critical, 0 Important, 2 Minor (uno declarado, uno sobre el alcance del oráculo) → fase cerrada. Arreglo posterior (custom-agents, 2026-12-11): `-D<nombre>=valor` sin punto y argv de curl en JSON, `a24d937`/`e498bef`. [Resumen de la fase en review.md](review.md#fase-9--redacción-en-todas-las-rutas-y-de-extremo-a-extremo-t-49-a-t-53).
+
+## Archivado 2026-12-14 — T-55 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `a435c1ed7900365540745da54b0452cd28753563a9f5b0786d662264d29325ca`.
+
+**Notas**: Revisión fase 2, intento 2, gap 7 (diferido aquí y a T-27): la tasa por credencial es el límite por actor que acota a un admin de proyecto que encadena `POST /v1/users` autorizados; se cobra en `identity()`, antes de que la ruta tome el hueco de la compuerta de T-08, así que el 429 llega sin ocupar hueco ni derivar.
+
+## Archivado 2026-12-14 — T-55 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `04f3e55ccb52576be414a1245a82c9b7d2b46057c641d3e47579d1fc0d3f3a63`.
+
+**Notas**: Decisiones: (1) `Settings()` construido en código deja los límites a 0; el servicio los lee del entorno con los valores medidos (las pruebas encadenan cientos de peticiones por clave). (2) Variables `MEMORY_RATE_LIMIT_AUTH_ME_*`: `IDENTITY` choca con el detector de claves privadas de `test_backup_service`. (3) El MCP interno cobra en `AuthenticatedMCP` por petición, no en `stored()`: las herramientas de `agent_tools` y `extended_tools` no pasan por `stored()`. (4) `test_contract_additive` esperaba `/v1/users` sin 429. Detalle en `execution-history.md`.
+
+## Archivado 2026-12-14 — T-56 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `ef09b943215009b5761ce0dc05f4dd9628e74f2f03d85ab6a55eedda7248ccb2`.
+
+**Notas**: Lote 32: una caída pierde como mucho 31 escrituras por clave. Se cobra al admitir. El MCP interno cobra en `AuthenticatedMCP` (fuera del bucle de eventos), no en `stored()`. El guardado también escribe `last_used_at`. `test_auth_cache` lista `save_write_quota` como transacción revisada.
+
+## Archivado 2026-12-14 — T-57 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `a579b418ce19846558a8f76cf581adddaab02c03a995956e866960846c87f8c0`.
+
+**Notas**: Cada fix en `admin.py` suma un intento de revisión completo (R-08). Forma: `rate_per_minute`, `rate_burst`, `write_quota_per_day` y `streams_per_credential`, enteros ≥ 0 con tope; cada llamada sustituye el objeto. `store_surface.json` regenerado; `set_key_limits` entra en la lista revisada de `test_auth_cache`. Mutantes 14/14 muertos (8 en el anfitrión, 6 con PostgreSQL).
+
+## Archivado 2026-12-14 — T-58 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `4428bfc44ae4aaa02e1e102b96aab8d8991ae78108d2dfc8aa1db9e5fdf65815`.
+
+**Notas**: Concesión de 30 s. `kairos_limit_rejections_total{class, reason}`; log `limit_rejected` (una vez por minuto, credencial y motivo). Los dos CHANGELOG llevan la nota a la Iniciativa 7.
+
+## Archivado 2026-12-14 — T-59 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `e913781d7cf79bce1a535bcc5bec098145fdaaa95752aebaef852031d2f8dfb6`.
+
+**Notas**: Sin archivar: el ledger queda por debajo del tope de lectura. El detalle de la fase, para `execution-history.md`, está en `scratchpad/p10/history_p10.md`.
+
+## Archivado 2026-12-14 — T-60 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `b0f87605e3dc102471e226684325703731d9f93dff1997a48131c64b87129749`.
+
+**Notas**: Intento 1: 5 Important → fix1 (Codex; auditado y cerrado por Claude: 054eb8d, 301762d). Intento 2: 1 Important → fix2 (Codex). Revisión corta B+C+D del fix2: 0 Critical, 0 Important, 4 Minor cerrados en fix3 (Codex) → fase cerrada. [Resumen de la fase en review.md](review.md#fase-10--límites-en-el-servidor-clases-tasa-cuota-y-flujos-t-54-a-t-60).
+
+## Archivado 2026-12-14 — T-60 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `6bc18e7a1def31bd10ce2082495b52b631750418e933d2364f22c378a8be9b73`.
+
+**Notas**: RED: R4, R5, Q1, Q2, Q3, Q11, Q14, F1, F2, S1 y S4 fallaron en sus pruebas dirigidas. La capacidad devolvía `quota_exceeded`, el aviso se repetía cada 5 s y el vencimiento permitía la escritura. Detalle por fila en [execution-history.md](execution-history.md#fix2-de-la-revisión-de-la-fase-10).
+
+## Archivado 2026-12-14 — T-67 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `48f7e019ea66b3260b50976f26da70d32367ba56965225f23c95121557ef0972`.
+
+**Notas**: código y dobles listos (2026-12-14); el ensayo real espera el OK del usuario. Comando: `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` (en primer plano; necesita Docker y Node; retira `kairos-acc-b` también si falla). RED: `MilestoneBTests` (la CLI rechazaba la etapa b), redacción con recibos sin `redacted` y marcadores cruzados, `privacy-deliver` con exit 1, `quota-hold` sin seis 429 seguidos (`KeyError: 'limited'`, CA-20) y `measure_deployed` con la clase de error de otra copia del módulo. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-código). **Ejecución 1** (2026-12-14, `5ae625f`): `hooks` falló (`dispatcher status did not happen within 12 s`) y la retirada salió completa. Causa raíz en el cliente: el dispatcher repetía la verificación completa de la instalación en cada tick, admisión y contexto, y en Windows eso son de 1,5 a 7 s síncronos que bloquean el IPC. Arreglo `abfa455`: cachea los ajustes por los bytes del manifiesto. Reproducido y verde sin Docker contra un MCP falso. El `rate_limited: 3` de `publication` es la simulación de tres publicaciones seguidas, no un 429 real (las rutas no tienen 429). Repetido en la ejecución 2. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-ejecución-1).
+
+## Archivado 2026-12-14 — T-72 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `13ec5f1120936cf930d3677bcc4fc3a3d37ed060a904d18d7002a7abf8d2911a`.
+
+**Notas**: `capabilities = {actions, delegate}` en `/v1/auth/me`, junto a `actor` y `key`; `AuthMixin._capabilities` solo pregunta a `_global_admin`, `_visible_projects` y `_delegate` (sin SQL propio). Seis perfiles; la clave de un usuario sin `admin` no existe (no puede emitirla). Verde dirigido 64/64; mutantes 6/6 muertos. [Detalle](execution-history.md#fase-13--ejecución).
+
+## Archivado 2026-12-14 — T-73 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `85b697ec0633a3115903cd55f50a068f168d72a46de174f57f3ddbbffe7df6cc`.
+
+**Notas**: añadido con nota (fix1 de la revisión de la fase 3, gap 10, decisión del usuario 2026-11-26): la ruta `GET /v1/users/{id}/sessions` (listar sesiones ajenas, CA-42) ya existe. Es solo para el administrador global con sesión (403 a una clave y a un no administrador) y tiene sus pruebas en `test_access_sessions.py`. La matriz de esta tarea la incluye como una ruta más de administración. Hecho (2026-12-14): TDD n/a, pruebas de caracterización (el comportamiento ya existía); su rojo son mutantes, 6/6 muertos (clave como administrador, CSRF sin origen o sin comparar, PATCH sin CSRF, lista y sesiones ajenas abiertas). `test_access_authz` + `test_api_limits`: 30 OK.
+
+## Archivado 2026-12-14 — T-74 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `4a2ce647b2bd02b5f8d8bd5c31bae484a65408e078c0161dc7b95546f74afd3f`.
+
+**Notas**: TDD n/a en la extracción (refactor; los 40 casos de `memory-portal` y `corpus-panel` pasan sin tocar aserciones; la suite web tenía 74). Lo nuevo (casillas, contraseña, diálogo, selectores) tiene 4 casos; escritos tras el código, su rojo es de mutantes: 5/5 mueren (sin conmutar, sin `disabled`, botón fuera del diálogo, sin `change`, sin foco). `npm test` 78/78, `typecheck` limpio.
+
+## Archivado 2026-12-14 — T-75 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `a04da6c68a6ddfc98ff9d23ead6add733228060305d08016a17abcd736fda053`.
+
+**Notas**: 13 métodos (contraseña, sesiones propias, usuarios, claves); ids con `encodeURIComponent`. `capabilities` y `key` van en `Auth` (la respuesta de `/v1/auth/me`), no dentro de `Actor`, como en el servidor. Una prueba comprueba que cada llamada está en el OpenAPI exportado. `npm test` 81/81, `typecheck` limpio; mutantes 5/5 muertos (sin codificar el id, gracia siempre enviada, ruta fuera del contrato, campo de contraseña mal nombrado, lista sin `items`).
+
+## Fase 13 — ejecución
+
+Implementación de T-71 a T-76 en `feat/access-control-p11` (Claude Opus como implementer), sobre `5ae625f`. Commits: `300c02b` (T-74), `90842ed` (T-72), `ea23ee6` (T-75), `116eea2` (T-73 y estado de T-71), `e53bf52` (dobles de `Store` para la suite, T-72) y el de cierre de T-76.
+
+**Cómo se observaron los rojos del servidor.** No hay PostgreSQL en el anfitrión. Las pruebas dirigidas corrieron en un `docker build --network=none` sin etiqueta, desde `kairos-test:i4p11fix1`, con el árbol copiado encima y `run_postgres` limitado por nombre de prueba. Los mutantes se aplicaron dentro de esa imagen (sustitución literal antes de ejecutar), nunca en el árbol de trabajo.
+
+**T-74.** `web/tests/boundary-dom.mjs` reúne `Element`, `Input`, `Textarea`, `Select`, el documento, el cargador de módulos y la API de fixture (`find`, `named`, `click`, `submit`, `fill`, `check`, `boxes`, `dialog`, `confirm`). `memory-portal.test.mjs` (CRLF conservado) y `corpus-panel.test.mjs` lo usan sin cambiar aserciones. Los 30 + 10 casos pasan; la suite web tenía 74 (no 65). `boundary-dom.test.mjs` (4 casos) cubre casillas, contraseña, diálogo y selectores. Mutantes muertos 5/5: sin conmutar la casilla, sin respetar `disabled`, botón buscado fuera del diálogo, sin evento `change`, `showModal` sin foco.
+
+**T-72.** RED: `test_capabilities` falló con `KeyError: 'capabilities'` y `KeyError: '$ref'` (10 pruebas, 11 errores y 1 fallo). Diseño: `/v1/auth/me` devuelve `capabilities = {actions, delegate}` junto a `actor`, `csrf_token` y `key`. `AuthMixin._capabilities` (resolvedor) pregunta a `_global_admin` (acciones de usuarios y proyectos), mira el tipo de credencial (acciones de cuenta, como `change_password` y las rutas de sesiones) y, por proyecto visible (`_visible_projects`), prueba `_delegate` permiso a permiso; no ejecuta SQL propio (lo fija `test_auth_cache`). OpenAPI: `responses={200: Identity}` sin filtrar la respuesta; `Capabilities`, `KeyIdentity` e `Identity` son esquemas nuevos y `test_contract_additive` pasa. La clave de un usuario sin `admin` no existe (no puede emitirla), así que el sexto perfil es una clave de solo lectura de un administrador de proyecto. Verde dirigido: 64 pruebas OK (`test_capabilities`, `RevocationTableTests`, `ResolverBoundaryTests`, `test_store_surface`, `test_contract_additive`). Mutantes muertos 6/6: acciones de administración para cualquiera, acciones de cuenta para claves, delegación sin `_delegate`, `/me` sin `capabilities`, SQL propio en `_capabilities` y `_global_admin` abierto a claves.
+
+**T-73.** Pruebas de caracterización: la autorización ya existía. `test_access_authz` + `test_api_limits` (sin tocar): 30 OK. Mutantes muertos 6/6: clave del administrador como administrador global, CSRF sin comprobar el origen, token CSRF sin comparar, PATCH sin CSRF, lista de usuarios con `_active` y sesiones ajenas con `_active`.
+
+**T-75.** RED: `TypeError: api.changePassword is not a function`. 13 métodos en `MemoryApi`; `capabilities` y `key` en `Auth`. Mutantes muertos 5/5.
+
+**T-71.** `kairos-web:native-test` reconstruida (exit 0). `Dockerfile.e2e --target checks` tal cual y con `--network=none`: exit 1 en `apt-get install chromium` (la capa no está en caché). No se descargó navegador. `kairos-test:native` (2026-11-04) usa `PYTHONPATH=/app` y el código en `/app/memory_platform`: tapa el código que `Dockerfile.e2e` copia en `/app/server`, así que hay que reconstruirla antes del arnés. Queda abierta a la espera del OK para descargar Chromium y Playwright.
+
+**T-76.** Primer intento de la suite (10:37-11:13): 2175 pruebas, 3 errores (`RecursionError`): los dobles `Mock()` de `Store` en `test_limits`, `test_limits_streams` y `test_passwords` devolvían un `Mock` como `capabilities` y su serialización no terminaba. Se les da `capabilities` (`e53bf52`); las 19 pruebas de esas clases pasan en dirigido. Segundo intento (11:21:32-11:46:32), `docker build -f server/memory_platform/Dockerfile --target test --progress=plain -t kairos-test:i4p13 .`, exit 0: `MEMORY_TEST_RESULT {"database": "PostgreSQL", "database_version": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)", "environment": "isolated-container-build", "errors": 0, "failures": 0, "llm_chat_calls": 0, "passed": true, "skipped": 0, "tests": 2175}`. Los tres filtros de Compose (`kairos-ca20`, `kairos-acc-a`, `kairos-acc-b`) salieron vacíos antes de cada build. Mínimo 2159 → 2175 en `ci.yml`, `test_ci_workflow.py` (`MIN_FLOOR`), `docs/operations.md` y `README.md`; `test_ci_workflow` OK. Otras suites: cliente `npm test` 847/847; web `npm run typecheck` limpio, `npm test` 81/81 y `npm run build` (vite) correcto; `kairos-mcp` 142 OK en el anfitrión (Python 3.13, venv con `requirements.txt`; no en su imagen Docker para no solaparse con el ensayo de T-67); `python -m unittest discover -s scripts/tests` 268 OK (1 omitida, POSIX). `scripts/export-contracts.py` y `git diff --ignore-cr-at-eol --exit-code` de los dos `kairos-mcp.json`: sin cambios. El equivalente local de la CI del portal (`web/Dockerfile.test`) no se construyó: Docker se reservó para la suite; lo cubren `npm test`, `typecheck` y `build` en el anfitrión.
