@@ -10,11 +10,11 @@ const limited = (code, seconds) => new Response(JSON.stringify({ error: { code }
   status: 429, headers: { 'Retry-After': seconds },
 });
 
-test('HTTP 429 parses bounded delta seconds and falls back for unknown codes and nonnumeric headers', async t => {
+test('HTTP 429 parses bounded delta seconds, keeps unknown codes and falls back for nonnumeric headers', async t => {
   t.mock.method(Date, 'now', () => 10_000);
   for (const [retryAfter, code, seconds, expectedCode = code] of [
     ['999999', 'quota_exceeded', 86401], ['0', 'rate_limited', 1], ['-2', 'rate_limited', 1],
-    ['Wed, 21 Oct 2037 07:28:00 GMT', 'too_many_streams', 1], ['later', 'unexpected_code', 1, 'rate_limited'],
+    ['Wed, 21 Oct 2037 07:28:00 GMT', 'too_many_streams', 1], ['later', 'unexpected_code', 1],
   ]) {
     const api = new MemoryApi(async () => limited(code, retryAfter));
     await assert.rejects(api.request('/v1/projects'), {
@@ -76,6 +76,35 @@ test('auth me, login and work have independent waits, and logout can always reac
   }
   await api.logout();
   assert.deepEqual(calls, ['me', 'login', 'projects', 'logout']);
+});
+
+test('only the limit codes wait: the password change waits on its own route and other 429s never block work', async t => {
+  t.mock.method(Date, 'now', () => 10_000);
+  const calls = [];
+  const replies = { password: limited('too_many_attempts', '30'), jobs: limited('unexpected_code', '40'), keys: limited('too_many_attempts', '50') };
+  const api = new MemoryApi(async url => {
+    const route = url.split('/').at(-1);
+    calls.push(route);
+    const reply = replies[route];
+    delete replies[route];
+    return reply ?? json({ items: [] });
+  });
+  // A refused password change (successful changes, or failures of the user or IP) waits on that route only.
+  await assert.rejects(api.changePassword('old', 'new'), { status: 429, code: 'too_many_attempts', retryAt: 40_000 });
+  await assert.rejects(api.changePassword('old', 'new'), { code: 'too_many_attempts', retryAt: 40_000 });
+  await api.request('/v1/projects');
+  await api.authenticate().catch(() => {});
+  // Unknown codes, and too_many_attempts outside identity, are errors without a wait.
+  await assert.rejects(api.request('/v1/jobs'), { status: 429, code: 'unexpected_code', retryAt: 50_000 });
+  await api.request('/v1/jobs');
+  await assert.rejects(api.request('/v1/keys', 'POST', {}), { status: 429, code: 'too_many_attempts', retryAt: 60_000 });
+  await api.request('/v1/keys', 'POST', {});
+  await api.request('/v1/events', 'POST', {});
+  assert.deepEqual(calls, ['password', 'projects', 'me', 'jobs', 'jobs', 'keys', 'keys', 'events']);
+
+  const limitedPassword = new MemoryApi(async url => url.endsWith('/password') ? limited('rate_limited', '30') : json({ items: [] }));
+  await assert.rejects(limitedPassword.changePassword('old', 'new'), { code: 'rate_limited', retryAt: 40_000 });
+  await limitedPassword.request('/v1/projects');
 });
 
 test('a later short response preserves the current wait until clearSession', async t => {

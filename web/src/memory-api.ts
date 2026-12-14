@@ -13,6 +13,7 @@ const messages: Record<string, string> = {
   rate_limited: 'Se alcanzó el límite de peticiones.',
   quota_exceeded: 'Se agotó la cuota diaria de escrituras.',
   too_many_streams: 'Se alcanzó el límite de flujos de actividad abiertos.',
+  too_many_attempts: 'Demasiados intentos seguidos. Espera antes de volver a intentarlo.',
 };
 
 export class MemoryApiError extends Error {
@@ -24,6 +25,7 @@ export class MemoryApiError extends Error {
     const fallback = status === 401 ? messages.unauthorized : status === 403 ? messages.forbidden
       : status === 409 ? messages.conflict : status === 422 || status === 400 ? messages.validation_error
       : status === 503 ? 'El servicio no está disponible. Puedes volver a intentarlo.'
+      : status === 429 ? 'El servidor ha rechazado la petición por un límite. Puedes volver a intentarlo más tarde.'
       : status === 0 ? 'No se pudo confirmar la respuesta del servidor. Comprueba la conexión y vuelve a intentar.'
       : 'No se pudo completar la solicitud. Puedes volver a intentarlo.';
     super(messages[code] ?? fallback);
@@ -35,6 +37,8 @@ export class MemoryApiError extends Error {
 
 const QUOTA_EXEMPT_POSTS = new Set(['/v1/auth/login', '/v1/search', '/v1/context', '/v1/details', '/v1/graph', '/v1/timeline']);
 const PROJECT_READ_POST = /^\/v1\/projects\/[^/]+\/(?:observations\/get|corpora\/.+\/query)$/;
+/** Identity routes wait on their own: a refused login or password change never blocks the work of the portal. */
+const IDENTITY_ROUTES = new Set(['/v1/auth/me', '/v1/auth/login', '/v1/auth/password']);
 
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
@@ -47,7 +51,7 @@ export class MemoryApi {
   private async send(path: string, method: string, accept: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     if (!path.startsWith('/v1/')) throw new Error('Unsupported API route');
     const route = path.split('?')[0];
-    const bucket = route === '/v1/auth/me' || route === '/v1/auth/login' ? route : 'work';
+    const bucket = IDENTITY_ROUTES.has(route) ? route : 'work';
     const writes = method !== 'GET' && !(method === 'POST' && (QUOTA_EXEMPT_POSTS.has(route) || PROJECT_READ_POST.test(route)));
     const wait = route === '/v1/auth/logout' ? undefined : [
       this.waits.get(bucket),
@@ -64,8 +68,10 @@ export class MemoryApi {
         body: body === undefined ? undefined : JSON.stringify(body), signal });
       if (response.status !== 429) return response;
       const detail = this.responseError(response, await response.json().catch(() => undefined));
-      const key = detail.code === 'too_many_streams' ? 'streams' : detail.code === 'quota_exceeded' ? 'quota' : bucket;
-      if (detail.retryAt! >= (this.waits.get(key)?.retryAt ?? 0)) this.waits.set(key, detail);
+      // Only the three limit codes wait, plus too_many_attempts on an identity route. Any other 429 is an error without a wait.
+      const key = detail.code === 'too_many_streams' ? 'streams' : detail.code === 'quota_exceeded' ? 'quota'
+        : detail.code === 'rate_limited' || (detail.code === 'too_many_attempts' && bucket !== 'work') ? bucket : undefined;
+      if (key && detail.retryAt! >= (this.waits.get(key)?.retryAt ?? 0)) this.waits.set(key, detail);
       throw detail;
     } catch (error) {
       if (error instanceof MemoryApiError || signal?.aborted || error instanceof Error && error.name === 'AbortError') throw error;
@@ -76,10 +82,9 @@ export class MemoryApi {
     const envelope = data && typeof data === 'object' ? data as Record<string, unknown> : {};
     const detail = envelope.error && typeof envelope.error === 'object' ? envelope.error as Record<string, unknown> : envelope;
     const requestId = detail.request_id ?? envelope.request_id ?? response.headers.get('X-Request-ID');
-    let code = typeof detail.code === 'string' ? detail.code : 'request_failed';
+    const code = typeof detail.code === 'string' ? detail.code : 'request_failed';
     let retryAt;
     if (response.status === 429) {
-      if (!['rate_limited', 'quota_exceeded', 'too_many_streams'].includes(code)) code = 'rate_limited';
       const header = response.headers.get('Retry-After') ?? '';
       const seconds = /^\d+$/.test(header) ? Number(header) : 1;
       retryAt = Date.now() + Math.min(86401, Math.max(1, seconds)) * 1000;
