@@ -8,7 +8,7 @@ Kairos has no tagged releases yet. Everything below sits in the 0.4.1 section, p
 
 ### Added — Credential capabilities (`access-control`, milestone C, phase 13)
 
-- `GET /v1/auth/me` publishes `capabilities`: the actions the credential may run (`users.list`, `users.manage`, `projects.create`, `account.password`, `account.sessions`) and, per project, the permissions it may delegate. The server computes them with the same checks its routes apply; a key never receives the user or account actions.
+- `GET /v1/auth/me` publishes `capabilities`: the actions the credential may run (`users.list`, `users.manage`, `projects.create`, `account.password`, `account.sessions`) and, per project, the permissions it may delegate to a new user (`delegate`) and to a new key (`delegate_keys`; an expiring key delegates keys but no users). The server computes them with the same checks its routes apply; a key never receives the user or account actions.
 - **Note for Initiative 7 (custom-agents).** `capabilities` is a new optional field of `/v1/auth/me` (additive in the OpenAPI). Use it to decide what to show, not to authorize: the server still answers 403. The MCP contract does not change.
 
 ### Changed — Client and portal cooldowns (`access-control`, milestone B, phase 11)

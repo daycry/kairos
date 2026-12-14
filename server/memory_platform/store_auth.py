@@ -16,7 +16,7 @@ from .store_common import as_dict, canonical, new_id, clean
 # The closed vocabulary of the instance actions `capabilities` publishes (T-72, design.md O2). Each one names the routes it opens (the table of
 # `tests/test_capabilities.py`): `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `projects.create`
 # POST /v1/projects; `account.password` POST /v1/auth/password; `account.sessions` the sessions of the caller. Per project, `delegate` adds the
-# permissions the credential may hand on to a new user or key (`_delegate`).
+# permissions the credential may hand on to a new user and `delegate_keys` those it may hand on to a new key (`_delegate`).
 GLOBAL_ADMIN_ACTIONS = ('projects.create', 'users.list', 'users.manage')
 SESSION_ACTIONS = ('account.password', 'account.sessions')
 
@@ -154,8 +154,10 @@ class AuthMixin:
         """What the credential may do, asked to the resolver itself (no SQL of its own: it cannot drift from what the routes check). The instance actions:
         those of the global administrator when `_global_admin` admits it (a session, never a key), and the account ones for a session (the check of
         `change_password` and of the session routes). Per visible project, each permission that `_delegate` admits alone (`admin` there and the
-        permission, bounded by the projects and permissions of a key). A capability published here opens nothing: each route still asks the resolver."""
-        self._active(c, actor)
+        permission, bounded by the projects and permissions of a key): `delegate_keys` for a new key (`create_key`), and `delegate` for a new user
+        (`create_user`), the same map except for a key with an expiry, which `create_user` refuses whatever it delegates (fix1 of the review of phase 13,
+        D1). A capability published here opens nothing: each route still asks the resolver."""
+        _, key = self._active(c, actor)
         actions = set()
         try:
             self._global_admin(c, actor)
@@ -176,7 +178,9 @@ class AuthMixin:
                 allowed.append(scope)
             if allowed:
                 delegate[project['id']] = allowed
-        return {'actions': sorted(actions), 'delegate': delegate}
+        # The rule of `create_user` (`may_create`): an expiring key may issue keys (no later than itself) but never users.
+        users = {} if key and key['expires_at'] is not None else delegate
+        return {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate}
 
     def capabilities(self, actor):
         """`GET /v1/auth/me` (T-72): the capabilities of the caller, in a transaction of its own."""

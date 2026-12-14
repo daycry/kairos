@@ -117,9 +117,11 @@ class ProjectGrant(Model):
 
 class Capabilities(Model):
     """`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);
-    `delegate`: per project id, the permissions it may hand on to a new user or key. The portal shows controls from it; each route still decides."""
+    `delegate`: per project id, the permissions it may hand on to a new user; `delegate_keys`: those it may hand on to a new key (the same map, except for a key
+    with an expiry, which may issue keys but never users). The portal shows controls from it; each route still decides."""
     actions: list[Literal['account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage']]
     delegate: dict[str, list[PERMISSION]]
+    delegate_keys: dict[str, list[PERMISSION]]
 
 class KeyIdentity(Model):
     """The key a request was made with (DC-7): never the token."""

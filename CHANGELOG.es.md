@@ -8,7 +8,7 @@ Kairos aún no tiene versiones etiquetadas. Todo lo que sigue está en la secci�
 
 ### Añadido — Capacidades de cada credencial (`access-control`, hito C, fase 13)
 
-- `GET /v1/auth/me` publica `capabilities`: las acciones que la credencial puede ejecutar (`users.list`, `users.manage`, `projects.create`, `account.password`, `account.sessions`) y, por proyecto, los permisos que puede delegar. Las calcula el servidor con las mismas comprobaciones que aplican sus rutas; una clave nunca recibe las acciones de usuarios ni de cuenta.
+- `GET /v1/auth/me` publica `capabilities`: las acciones que la credencial puede ejecutar (`users.list`, `users.manage`, `projects.create`, `account.password`, `account.sessions`) y, por proyecto, los permisos que puede delegar en un alta (`delegate`) y en una clave nueva (`delegate_keys`; una clave con caducidad delega claves, no altas). Las calcula el servidor con las mismas comprobaciones que aplican sus rutas; una clave nunca recibe las acciones de usuarios ni de cuenta.
 - **Nota para la Iniciativa 7 (custom-agents).** `capabilities` es un campo nuevo y opcional de `/v1/auth/me` (aditivo en el OpenAPI). Sirve para decidir qué mostrar, no para autorizar: el servidor sigue respondiendo 403. El contrato MCP no cambia.
 
 ### Cambiado — Esperas en el cliente y el portal (`access-control`, hito B, fase 11)

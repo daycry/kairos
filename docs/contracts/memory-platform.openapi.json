@@ -94,7 +94,7 @@
       },
       "Capabilities": {
         "additionalProperties": false,
-        "description": "`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);\n`delegate`: per project id, the permissions it may hand on to a new user or key. The portal shows controls from it; each route still decides.",
+        "description": "`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);\n`delegate`: per project id, the permissions it may hand on to a new user; `delegate_keys`: those it may hand on to a new key (the same map, except for a key\nwith an expiry, which may issue keys but never users). The portal shows controls from it; each route still decides.",
         "properties": {
           "actions": {
             "items": {
@@ -126,11 +126,29 @@
             },
             "title": "Delegate",
             "type": "object"
+          },
+          "delegate_keys": {
+            "additionalProperties": {
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "admin",
+                  "publish",
+                  "validate"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Delegate Keys",
+            "type": "object"
           }
         },
         "required": [
           "actions",
-          "delegate"
+          "delegate",
+          "delegate_keys"
         ],
         "title": "Capabilities",
         "type": "object"
