@@ -553,12 +553,24 @@ class LeasedStreamingResponse(StreamingResponse):
 # The redaction of a body runs in the thread of a sync route and holds the GIL, so with one process a few large bodies at once leave the other requests, the event loop and the
 # health probes without CPU (T-68: 44 writes of 262,144 bytes kept a no-op route waiting 49.6 s). At most `slots` requests with a body of LARGE_BODY_BYTES or more run at once
 # (MEMORY_LARGE_BODY_CONCURRENCY; 0 switches the gate off). One more waits on the event loop, without a thread of the pool, up to LARGE_BODY_WAIT seconds, and is then refused
-# with 429 `rate_limited` and LARGE_BODY_RETRY seconds (the code a client already obeys). `BodyLimit` (app.py) holds the slot for the whole request, `/v1` and the internal MCP.
+# with 429 `rate_limited` and LARGE_BODY_RETRY seconds (the code a client already obeys).
+# Fix2 of T-68 (J1): only a write takes a slot, and only once it is proven. The slot is taken where the request is charged, after the credential and the CSRF (`identity()` of
+# app.py, `AuthenticatedMCP` of mcp.py), for a method that changes state (STATE_CHANGING) of an operation of class `write`, and it is held for the work of that request only and
+# given back in a `finally`. A request without a credential, a read, a stream or a health probe never waits for it nor holds it, whatever the size of its body.
 LARGE_BODY_BYTES = 32768
 LARGE_BODY_WAIT = 1.0
 LARGE_BODY_RETRY = 2
+STATE_CHANGING = frozenset(('POST', 'PUT', 'PATCH', 'DELETE'))
 # The codes of a write that the redaction refused (`privacy.py`, `store_ingest.py`, `store_documents.py`): nothing was stored, so its write goes back to the quota (`Limits.refund`).
-REDACTION_REFUSALS = frozenset(('sensitive_source_requires_review', 'capture_tree_too_large', 'invalid_private_block', 'invalid_private_key_block', 'invalid_secret_assignment'))
+# `invalid_capture_text` is raised by `privacy.py` only (a test keeps it so): the redaction could not scan the text. `invalid_agent_input` also answers bounds and shapes, so only
+# the one the redaction raised (a secret in `work-state`, `team-work` or a corpus, `agent_store.refused`) carries the mark `redaction` and is given back (fix2 of T-68, J5).
+REDACTION_REFUSALS = frozenset(('sensitive_source_requires_review', 'capture_tree_too_large', 'invalid_private_block', 'invalid_private_key_block', 'invalid_secret_assignment',
+                                'invalid_capture_text'))
+
+
+def redaction_refusal(error):
+    """Whether a refusal (a `MemoryError`, or its code alone) is one of the redaction: a code of REDACTION_REFUSALS, or an error marked `redaction` where it was raised."""
+    return getattr(error, 'code', error) in REDACTION_REFUSALS or getattr(error, 'redaction', False) is True
 
 
 class LargeBodyGate:
@@ -566,8 +578,9 @@ class LargeBodyGate:
         self.slots, self.threshold, self.wait = slots, threshold, wait
         self._loop = self._semaphore = None
 
-    def applies(self, size):
-        return bool(self.slots) and size >= self.threshold
+    def applies(self, method, kind, size):
+        """Whether a request takes a slot: a method that changes state, of class `write`, with a body of `threshold` bytes or more, and the gate on."""
+        return bool(self.slots) and method in STATE_CHANGING and kind == 'write' and size >= self.threshold
 
     async def acquire(self):
         """A slot (the callable that gives it back), or 429 `rate_limited` after LARGE_BODY_WAIT seconds. The semaphore belongs to the running loop (a test client runs one per client)."""
@@ -667,10 +680,10 @@ class Limits:
             raise
         return None
 
-    def refund(self, charged, code):
-        """Give back the write of the quota that `admit` charged (`charged`) when the request ended in `code`, one of REDACTION_REFUSALS: the redaction refused it and nothing
-        was stored (fix1 of T-68, H12). The token of the bucket is not given back: the work of the redaction was done."""
-        if charged and code in REDACTION_REFUSALS:
+    def refund(self, charged, refusal):
+        """Give back the write of the quota that `admit` charged (`charged`) when the request ended in `refusal` (the `MemoryError`, or its code) and `redaction_refusal` says
+        the redaction refused it: nothing was stored (fix1 of T-68, H12; fix2, J5). The token of the bucket is not given back: the work of the redaction was done."""
+        if charged and redaction_refusal(refusal):
             self.quota.refund(*charged)
 
     def close(self):

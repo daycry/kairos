@@ -57,6 +57,14 @@ def invalid(message):
     raise MemoryError('invalid_agent_input', message, 422)
 
 
+def refused(message):
+    """The redaction refused the text (it holds a secret): the same `invalid_agent_input`, marked `redaction` where it is raised so that its write goes back to the quota
+    (`limits.redaction_refusal`; fix2 of T-68, J5). The public code and message do not change."""
+    error = MemoryError('invalid_agent_input', message, 422)
+    error.redaction = True
+    raise error
+
+
 def text(value, label, maximum=200, empty=False):
     try:
         size = len(value.encode('utf-8')) if isinstance(value, str) else maximum+1
@@ -65,7 +73,7 @@ def text(value, label, maximum=200, empty=False):
     if not isinstance(value, str) or (not empty and not value.strip()) or size > maximum or '\x00' in value:
         invalid(label+' must be bounded UTF-8 text')
     if has_sensitive(value):
-        invalid(label+' requires privacy review')
+        refused(label+' requires privacy review')
     return value
 
 
@@ -90,7 +98,7 @@ def fields(value):
         if isinstance(item, str):
             text(item, 'field value', 8000, empty=True)
             if _secret_member(key, item) or _entropy_member(key, item):
-                invalid('field value requires privacy review')
+                refused('field value requires privacy review')
         if isinstance(item, (int, float)) and (abs(item) > 1e100 or not math.isfinite(item)):
             invalid('Work numbers must be finite and bounded')
         if isinstance(item, (int, float)) and _secret_member(key, item):

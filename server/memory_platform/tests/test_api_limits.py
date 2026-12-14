@@ -198,6 +198,7 @@ class ReadinessTests(unittest.TestCase):
         with FaultProxy() as proxy:
             store = Store(proxy.dsn())
             with TestClient(create_app(Settings(store.dsn), store=store, auth=Mock(), retrieval=Mock())) as client:
+                client.app.state.readiness.ttl = 0  # every request reads (fix2 of T-68, J6: otherwise the answer before the cut is kept READY_CACHE seconds)
                 self.assertEqual(client.get('/health/ready').status_code, 200)
                 proxy.cut()
                 down = client.get('/health/ready')

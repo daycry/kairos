@@ -22,10 +22,10 @@ class Refund:
     def __init__(self, owner, charged):
         self.owner, self.charged = owner, charged
 
-    def __call__(self, code):
-        if code in limits.REDACTION_REFUSALS and self.charged:
+    def __call__(self, error):
+        if limits.redaction_refusal(error) and self.charged:
             charged, self.charged = self.charged, None
-            self.owner.refund(charged, code)
+            self.owner.refund(charged, error)
 
 
 ProjectID = Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]
@@ -64,7 +64,7 @@ def create_mcp(retrieval, allowed_origins=(), store=None, settings=None):
             return await operation
         except MemoryError as exc:
             if refund := _refund.get():
-                refund(exc.code)
+                refund(exc)
             raise ValueError(exc.message) from None
         except Exception as exc:
             failure = public_store_failure(exc)  # a plazo of the database (`store_busy`, `store_timeout`) says so, with its fixed message; anything else stays generic
@@ -237,6 +237,14 @@ class AuthenticatedMCP:
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http':
             return await self.app(scope, receive, send)
+        slot = []  # the slot of the large-body gate this request took, if any: given back whatever the way the request ends (fix2 of T-68, J1/J3)
+        try:
+            return await self.serve(scope, receive, send, slot)
+        finally:
+            for release in slot:
+                release()
+
+    async def serve(self, scope, receive, send, slot):
         request = Request(scope)
         operation = 'stream' if request.method == 'GET' else limits.MCP_PROTOCOL_CLASS
         lease = charged = None
@@ -262,6 +270,8 @@ class AuthenticatedMCP:
                         pass  # the transport reports JSON syntax errors
                     except (ValueError, RecursionError):
                         receive = self.protocol_error_body(receive)
+                if self.limits.large_bodies.applies(request.method, operation, size):
+                    slot.append(await self.limits.large_bodies.acquire())  # proven and charged here, as at `/v1` (`identity()`), never before (fix2 of T-68, J1)
                 charged = await asyncio.to_thread(self.limits.admit, value, operation, size)  # a write may save the count of the quota: off the event loop
                 if operation == 'stream':
                     lease = self.limits.open_stream(value)
