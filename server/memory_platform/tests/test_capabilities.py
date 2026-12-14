@@ -6,11 +6,18 @@ The portal shows controls only from it; the server still decides each request. T
 403 on every one of them, for every profile; a present one is not; every access route of the API (every route of the application that is not on the reviewed list
 of project data) is under some capability or on the reviewed list of routes that need none; and a capability published by mistake opens nothing.
 """
+import ast
+import collections
+import inspect
+import re
+import textwrap
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.routing import APIRoute
 
+import memory_platform
 from memory_platform import store_auth
 from memory_platform.app import create_app
 from memory_platform.auth import SCOPES
@@ -61,6 +68,13 @@ NOT_ACCESS = {
         'kairos_work_state_write'),
 }
 NOT_ACCESS_IDS = {operation for operations in NOT_ACCESS.values() for operation in operations}
+# Two guards of `NOT_ACCESS` that do not trust the two lists (fix2 of the review of phase 13, mutant N2: an access route moved to `NOT_ACCESS` and taken out of its table).
+# By path: no operation of `NOT_ACCESS` lives under the paths of users, keys or the identity. By code: no endpoint of `NOT_ACCESS` calls a writer of the access tables.
+# An exception of either goes here, one by one and with its reason (none today).
+ACCESS_PATHS = ('/v1/users', '/v1/keys', '/v1/auth')
+ACCESS_PATH_EXCEPTIONS = {}
+ACCESS_TABLES = re.compile(r'\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+memory\.(?:actors|api_keys|web_sessions|project_grants)\b', re.IGNORECASE)
+ACCESS_WRITER_EXCEPTIONS = {}
 
 
 def application():
@@ -84,6 +98,40 @@ def unmapped(app):
     mapped = {route for routes in ACTION_ROUTES.values() for route in routes} | set(DELEGATE_ROUTES) | set(NO_CAPABILITY)
     operations = {route.operation_id for route in app.routes if isinstance(route, APIRoute)}
     return sorted(access_routes(app) - mapped), sorted(mapped - access_routes(app)) + sorted(NOT_ACCESS_IDS - operations)
+
+
+def called_names(tree):
+    """The names a piece of code calls, as `name(...)` or `something.name(...)`."""
+    return {node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
+            for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, (ast.Attribute, ast.Name))}
+
+
+def access_writers():
+    """The names of the functions of the package that write `actors`, `api_keys`, `web_sessions` or `project_grants`: those with such SQL (inline or in a constant of
+    their module) and, transitively, those that call one of them. Only module functions and methods of classes, read from the source: no database needed."""
+    direct, calls = set(), {}
+    for path in sorted(Path(memory_platform.__file__).parent.glob('*.py')):
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        constants = {target.id for node in tree.body if isinstance(node, ast.Assign) for target in node.targets if isinstance(target, ast.Name)
+                     and any(isinstance(part, ast.Constant) and isinstance(part.value, str) and ACCESS_TABLES.search(part.value) for part in ast.walk(node.value))}
+        functions = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        functions += [item for node in tree.body if isinstance(node, ast.ClassDef) for item in node.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for function in functions:
+            calls.setdefault(function.name, set()).update(called_names(function))
+            if any(isinstance(node, ast.Constant) and isinstance(node.value, str) and ACCESS_TABLES.search(node.value) or isinstance(node, ast.Name) and node.id in constants
+                   for node in ast.walk(function)):
+                direct.add(function.name)
+    writers = set(direct)
+    while True:
+        more = {name for name, called in calls.items() if called & writers} - writers
+        if not more:
+            return writers
+        writers |= more
+
+
+def endpoint_writers(route, writers):
+    """The writers of the access tables that the endpoint of a route calls."""
+    return sorted(called_names(ast.parse(textwrap.dedent(inspect.getsource(route.endpoint)))) & writers)
 
 
 class CapabilitiesFixture(UsersFixture):
@@ -279,6 +327,27 @@ class CapabilityTableTests(unittest.TestCase):
         app = application()
         app.router.routes = [route for route in app.router.routes if getattr(route, 'operation_id', None) not in ('memory_search', 'memory_rotate_key')]
         self.assertEqual(unmapped(app), ([], [('POST', '/v1/keys/{key_id}/rotate'), 'memory_search']))
+
+    def test_the_operation_ids_of_the_application_are_unique(self):
+        # `NOT_ACCESS` names operations: a new access route that reused the id of one of them would leave every table unseen (mutant N3 of the review of phase 13).
+        counted = collections.Counter(route.operation_id for route in self.app.routes if isinstance(route, APIRoute))
+        self.assertEqual(sorted(operation for operation, count in counted.items() if count > 1), [])
+
+    def test_no_route_of_the_reviewed_list_of_project_data_is_under_the_paths_of_access(self):
+        found = sorted((route.operation_id, route.path) for route in self.app.routes if isinstance(route, APIRoute) and route.operation_id in NOT_ACCESS_IDS
+                       and route.operation_id not in ACCESS_PATH_EXCEPTIONS and any(route.path == root or route.path.startswith(root + '/') for root in ACCESS_PATHS))
+        self.assertEqual(found, [], 'an access route on the reviewed list of project data: put it back in its table (or, with its reason, in ACCESS_PATH_EXCEPTIONS)')
+
+    def test_no_route_of_the_reviewed_list_of_project_data_writes_the_access_tables(self):
+        writers = access_writers()
+        routes = {route.operation_id: route for route in self.app.routes if isinstance(route, APIRoute)}
+        # The detector sees the writers of the access routes, so an empty answer below means something (one per table).
+        for operation, writer in (('memory_replace_grants', 'replace_grants'), ('memory_create_user', 'create_user'), ('memory_rotate_key', 'rotate_key'),
+                                  ('memory_revoke_other_sessions', 'revoke_other_sessions')):
+            self.assertIn(writer, endpoint_writers(routes[operation], writers), operation)
+        found = {operation: endpoint_writers(routes[operation], writers) for operation in sorted(NOT_ACCESS_IDS - set(ACCESS_WRITER_EXCEPTIONS)) if operation in routes}
+        self.assertEqual({operation: called for operation, called in found.items() if called}, {},
+                         'a route of the reviewed list of project data writes actors, api_keys, web_sessions or project_grants: it is an access route')
 
     def test_capabilities_are_an_optional_field_of_the_identity_in_the_openapi(self):
         schema = self.app.openapi()
