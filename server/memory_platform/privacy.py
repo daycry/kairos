@@ -86,28 +86,38 @@ _FLAG_ASSIGNMENT = re.compile(
 _DEFAULT_ASSIGNMENT = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*:-(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})=')
 _NAME_QUOTES = frozenset(('"', "'"))
 _HEX_CHARS = frozenset('0123456789abcdefABCDEF')
-# A no-break space can surround the separator, and the full-width equals
-# sign and colon (U+FF1D, U+FF1A) act as a plain equals sign.
+# A no-break space (U+00A0, U+202F) or an ideographic space (U+3000) can
+# surround the separator. The full-width equals sign and colon (U+FF1D,
+# U+FF1A) and the small equals sign (U+FE66) act as a plain equals sign, and
+# += appends a value as = assigns it.
 _ASSIGNMENT_SEPARATOR = re.compile(
-    r'''[A-Za-z0-9_.'"-][ \t\r\n\f\v\u00a0]*(=>|[=:\uff1d\uff1a])[ \t\r\n\f\v\u00a0]*''')
-_WIDE_SEPARATORS = {'\uff1d': '=', '\uff1a': '='}
+    r'''[A-Za-z0-9_.'"-][ \t\r\n\f\v\u00a0\u202f\u3000]*(?:\+(?==))?(=>|[=:\uff1d\uff1a\ufe66])'''
+    r'''[ \t\r\n\f\v\u00a0\u202f\u3000]*''')
+_WIDE_SEPARATORS = {'\uff1d': '=', '\uff1a': '=', '\ufe66': '='}
 # Named forms without a separator after the name. Each one yields the same
 # tuple as an assignment, so the value rules (quotes, placeholders) still apply.
 _FORM_NAME = r'(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})'
-# os.environ['NAME'] = v, process.env["NAME"] = v, ENV['NAME'] = v.
+# os.environ['NAME'] = v, process.env["NAME"] = v, ENV['NAME'] = v, and += v.
 _INDEXED_ASSIGNMENT = re.compile(
-    r'''\[[ \t]*(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*\][ \t]*=(?![=~])[ \t]*''')
-# setenv('NAME', 'v'), os.Setenv, putenv, env::set_var, SetEnvironmentVariable, setdefault.
+    r'''\[[ \t]*(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*\][ \t]*\+?=(?![=~])[ \t]*''')
+# setenv('NAME', 'v'), os.Setenv, putenv, env::set_var, SetEnvironmentVariable,
+# setdefault and System.setProperty.
 _SETTER_CALL = re.compile(
-    r'''(?<![A-Za-z0-9_])(?:setenv|putenv|set_var|SetEnvironmentVariable|setdefault)[ \t]*\([ \t]*'''
+    r'''(?<![A-Za-z0-9_])(?:setenv|putenv|set_var|SetEnvironmentVariable|setdefault|setProperty)[ \t]*\([ \t]*'''
     r'''(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*,[ \t]*(?=["'])''',
     re.IGNORECASE | re.ASCII,
 )
-# set NAME v (cmd, fish with flags) and setenv NAME v (csh) at the start of a
-# command. Only upper-case environment names, so prose keeps its words.
+# set NAME v (cmd, fish with short or long flags) and setenv NAME v (csh) at
+# the start of a command. Only upper-case environment names, so prose keeps its words.
 _SHELL_SET = re.compile(
-    r'(?:^|(?<=[\r\n;&|(]))[ \t]*(?:set|setenv)(?:[ \t]+-[A-Za-z]+)*[ \t]+'
+    r'(?:^|(?<=[\r\n;&|(]))[ \t]*(?:set|setenv)(?:[ \t]+--?[A-Za-z][A-Za-z-]*)*[ \t]+'
     r'(?P<name>[A-Z_][A-Z0-9_]{2,127})[ \t]+(?=[^ \t\r\n=])'
+)
+# Set-Item -Path Env:NAME -Value v and New-Item Env:NAME v (PowerShell).
+_ENV_ITEM = re.compile(
+    r'''(?<![A-Za-z0-9_-])(?:Set|New)-Item[ \t]+(?:-(?:Path|LiteralPath)[ \t]+)?(?P<quote>["']?)Env:'''
+    + _FORM_NAME + r'''(?P=quote)[ \t]+(?:-Value[ \t]+)?(?=[^ \t\r\n])''',
+    re.IGNORECASE | re.ASCII,
 )
 # <add key="NAME" value="v"/> and <param name="NAME" value="v"/>.
 _XML_SETTING = re.compile(
@@ -115,9 +125,20 @@ _XML_SETTING = re.compile(
     + r'''(?P=quote)[ \t\r\n]+value[ \t\r\n]*=[ \t\r\n]*(?=["'])''',
     re.IGNORECASE | re.ASCII,
 )
-# <NAME>v</NAME>: an element whose text runs straight to its own closing tag.
+# <NAME>v</NAME> and <ns:NAME>v</ns:NAME>: an element whose text runs straight
+# to its own closing tag.
 _XML_ELEMENT = re.compile(
-    r'<' + _FORM_NAME + r'(?:[ \t\r\n][^<>]*)?(?<!/)>(?=[^<]*</(?P=name)[ \t\r\n]*>)')
+    r'<(?P<prefix>(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}:)?)' + _FORM_NAME
+    + r'(?:[ \t\r\n][^<>]*)?(?<!/)>(?=[^<]*</(?P=prefix)(?P=name)[ \t\r\n]*>)')
+# <property name="NAME">v</property>, <entry key="NAME">v</entry> and
+# <add value="v" key="NAME"/>: a start tag with attributes, read one tag at a time.
+_XML_START_TAG = re.compile(r'<(?P<tag>[A-Za-z_][A-Za-z0-9_.:-]{0,127})[ \t\r\n](?P<attributes>[^<>]*)>')
+_XML_KEY_ATTRIBUTE = re.compile(
+    r'''(?<![A-Za-z0-9_:.-])(?:key|name)[ \t\r\n]*=[ \t\r\n]*(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)''',
+    re.IGNORECASE | re.ASCII,
+)
+_XML_VALUE_ATTRIBUTE = re.compile(r'''(?<![A-Za-z0-9_:.-])value[ \t\r\n]*=[ \t\r\n]*(?=["'])''', re.IGNORECASE | re.ASCII)
+_XML_CLOSE_END = re.compile(r'[ \t\r\n]*>')
 _NAMED_SECRET_SUFFIX = re.compile(r'_(?:key|pass)\Z', re.IGNORECASE | re.ASCII)
 _NON_SECRET_KEYS = frozenset(name + '_key' for name in (
     'public', 'cache', 'partition', 'foreign', 'idempotency', 'primary',
@@ -132,6 +153,7 @@ _ASSIGNMENT_PLACEHOLDER = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 _ASSIGNMENT_QUOTE = re.compile(r"""(\\*)(["'])""")
+_PLACEHOLDER_OPEN = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*')
 _ASSIGNMENT_END = re.compile(r"""[ \t\r\n\f\v;,)&}\]"']""")
 _QUOTED_NAME_AHEAD = re.compile(
     r'''["'](?:[A-Za-z0-9_.-]|\\+u[0-9a-fA-F]{4}){3,128}\\*["'][ \t\r\n\f\v]*(?:=>|[=:])'''
@@ -353,12 +375,42 @@ def _named_forms(text):
         for match in _SHELL_SET.finditer(text):
             forms.append((match.start('name'), match.start('name'), match.end('name'),
                           match.end(), '=', None))
+    if ':' in text:
+        for match in _ENV_ITEM.finditer(text):
+            forms.append((match.start('name'), match.start('name'), match.end('name'),
+                          match.end(), '=', None))
     if '</' in text:
         for match in _XML_ELEMENT.finditer(text):
             forms.append((match.start(), match.start('name'), match.end('name'),
                           match.end(), '>', None))
+    if '<' in text and '=' in text:
+        forms.extend(_xml_attribute_forms(text))
     forms.sort(key=itemgetter(0))
     return forms
+
+
+def _xml_attribute_forms(text):
+    """The text of an element named by its key or name attribute, and a value attribute before that key."""
+    for tag in _XML_START_TAG.finditer(text):
+        offset = tag.start('attributes')
+        # Tags do not overlap, so each attribute list is read once.
+        attributes = tag['attributes']
+        value = closed = None
+        for attribute in _XML_KEY_ATTRIBUTE.finditer(attributes):
+            name_start, name_end = attribute.start('name') + offset, attribute.end('name') + offset
+            if closed is None:
+                value = _XML_VALUE_ATTRIBUTE.search(attributes, 0, attribute.start())
+                following = text.find('<', tag.end())
+                name = tag['tag']
+                closed = bool(not attributes.endswith('/') and following >= 0
+                              and text.startswith('/', following + 1) and text.startswith(name, following + 2)
+                              and _XML_CLOSE_END.match(text, following + 2 + len(name)))
+            if value is not None and value.start() < attribute.start():
+                # The value comes first, so it is read as the value of the key after it.
+                yield value.start() + offset, name_start, name_end, value.end() + offset, '=', None
+            if closed:
+                # After the tag, so a value attribute before the key is read first.
+                yield tag.end() - 1, name_start, name_end, tag.end(), '>', None
 
 
 def _is_json_member(text, match_start, name_start, name_end, separator):
@@ -740,10 +792,9 @@ def _assignments(text):
         pass_name = _PASS_SUFFIX.search(normalized)
         end = begin
         replacement = REDACTED
-        if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
-            continue
         if separator == '>':
-            # The text of an XML element with a secret name, up to its closing tag.
+            # The text of an XML element with a secret name, up to its closing
+            # tag. Only a placeholder for the whole text keeps it.
             end = text.find('<', begin)
             value = text[begin:end]
             if (value.strip(_ASCII_SPACE) and not _SAFE_VALUE.fullmatch(value)
@@ -751,6 +802,8 @@ def _assignments(text):
                 parts.extend([text[position:begin], REDACTED])
                 position = end
                 changed = True
+            continue
+        if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
             continue
         basic_password = None
         if separator in ':=' and name.lower() == 'authorization':
@@ -847,8 +900,15 @@ def _assignments(text):
                 end = scalar.end()
                 replacement = '"' + REDACTED + '"'
             else:
-                stop = _ASSIGNMENT_END.search(text, basic_password if basic_password is not None else begin)
-                end = stop.start() if stop else len(text)
+                search = basic_password if basic_password is not None else begin
+                while True:
+                    stop = _ASSIGNMENT_END.search(text, search)
+                    end = stop.start() if stop else len(text)
+                    # The closing brace of a ${NAME} placeholder inside the value does not end it.
+                    opener = text.rfind('${', search, end) if stop and stop[0] == '}' else -1
+                    if opener < 0 or not _PLACEHOLDER_OPEN.fullmatch(text, opener, end):
+                        break
+                    search = end + 1
                 if stop and stop[0] in _NAME_QUOTES:
                     if _QUOTED_NAME_AHEAD.match(text, end):
                         key_start = _backslash_start(text, end)
