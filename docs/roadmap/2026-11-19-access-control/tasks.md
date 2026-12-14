@@ -67,13 +67,13 @@ test-plan: test-plan.md
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 6 | 6 | 100% | 0 / 38.4h | 2.99 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 3 | 7 | 43% | 0 / 35.7h | 1.35 / 3.7h | 0 / 0.9h | 0 / 916 k |
+| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 4 | 7 | 57% | 0 / 35.7h | 1.65 / 3.7h | 0 / 0.9h | 0 / 916 k |
 | Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 0 | 6 | 0% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
 | Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 0 | 9 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **68** | **106** | **64.2%** | **0 / 616.2h** | **40.82 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **69** | **106** | **65.1%** | **0 / 616.2h** | **41.12 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -2251,13 +2251,15 @@ RED: `client/tests/lifecycle.test.mjs::the dispatcher rereads its settings witho
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .` → exit 0 con los casos existentes (Docker local)
 
 **Criterios de aceptación**
-- [ ] Los comandos de construcción de las dos etiquetas quedan en `Notas`; los reutilizan T-81 y T-90
+- [x] Los comandos de construcción de las dos etiquetas quedan en `Notas`; los reutilizan T-81 y T-90
 - [ ] Los casos actuales pasan, o cada fallo queda explicado y reparado
 
 **Subtareas**
 - [ ] Construir las etiquetas
-- [ ] Ejecutar tal cual y anotar el estado
+- [x] Ejecutar tal cual y anotar el estado
 - [ ] Reparar lo mínimo
+
+**Notas**: bloqueada (2026-12-14). Comandos: `docker build -f web/Dockerfile --target test -t kairos-web:native-test .` (hecho, exit 0), `docker build -f server/memory_platform/Dockerfile --target test -t kairos-test:native .` y `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .`. Tal cual, sin red: exit 1, la capa de Chromium y Playwright no está en caché (`apt-get install chromium` sin resolver `deb.debian.org`). No se descargó navegador (instrucción del orquestador). Además, `kairos-test:native` es del 2026-11-04 (`PYTHONPATH=/app`, código en `/app/memory_platform`): tapa el código copiado en `/app/server` y hay que reconstruirlo. Falta el OK para descargar Chromium y Playwright.
 
 ### T-72 — `capabilities` en `/v1/auth/me` y su test acción → ruta (O2)
 
@@ -2295,27 +2297,28 @@ RED: `test_capabilities (10 casos)` falló con KeyError capabilities y $ref en /
 
 - **Descripción**: Tests de servidor: deshabilitar y rehabilitar, sustituir permisos, listar o cerrar sesiones ajenas y listar usuarios responden 403 a una sesión que no es de administrador global y a cualquier clave. Toda acción con sesión que cambia estado exige origen permitido y token CSRF. `POST /v1/users` conserva la delegación: `test_api_limits.py:147-149` sigue pasando sin tocarlo. Fuente: CA-42; decisión 6.
 - **Changelog**: Interno: pruebas de autorización de las rutas de administración nuevas.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-14
 - **Tiempo humano**: est. 4h · real —
-- **Tiempo IA (ejec.)**: est. 0.41h · real —
+- **Tiempo IA (ejec.)**: est. 0.41h · real 0.3h
 - **Supervisión**: est. 0.10h · real —
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: T-72
 - **Tipo**: test
 - **Archivos**: `server/memory_platform/tests/test_access_authz.py`
-- **Cubre (tests)**: E2E-04
+- **Cubre (tests)**: `test_access_authz` (E2E-04 en navegador, pendiente de T-71)
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_access_authz|test_api_limits|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
 
 **Criterios de aceptación**
-- [ ] Matriz ruta × perfil (administrador global, administrador de proyecto, usuario y clave) con 403 donde corresponde
-- [ ] Cada ruta que cambia estado con sesión falla sin CSRF o con un origen no permitido
-- [ ] `test_api_limits.py` no se modifica
+- [x] Matriz ruta × perfil (administrador global, administrador de proyecto, usuario y clave) con 403 donde corresponde
+- [x] Cada ruta que cambia estado con sesión falla sin CSRF o con un origen no permitido
+- [x] `test_api_limits.py` no se modifica
 
 **Subtareas**
-- [ ] Matriz de perfiles
-- [ ] Casos de CSRF y origen
+- [x] Matriz de perfiles
+- [x] Casos de CSRF y origen
 
-**Notas**: añadido con nota (fix1 de la revisión de la fase 3, gap 10, decisión del usuario 2026-11-26): la ruta `GET /v1/users/{id}/sessions` (listar sesiones ajenas, CA-42) ya existe. Es solo para el administrador global con sesión (403 a una clave y a un no administrador) y tiene sus pruebas en `test_access_sessions.py`. La matriz de esta tarea la incluye como una ruta más de administración.
+**Notas**: añadido con nota (fix1 de la revisión de la fase 3, gap 10, decisión del usuario 2026-11-26): la ruta `GET /v1/users/{id}/sessions` (listar sesiones ajenas, CA-42) ya existe. Es solo para el administrador global con sesión (403 a una clave y a un no administrador) y tiene sus pruebas en `test_access_sessions.py`. La matriz de esta tarea la incluye como una ruta más de administración. Hecho (2026-12-14): TDD n/a, pruebas de caracterización (el comportamiento ya existía); su rojo son mutantes, 6/6 muertos (clave como administrador, CSRF sin origen o sin comparar, PATCH sin CSRF, lista y sesiones ajenas abiertas). `test_access_authz` + `test_api_limits`: 30 OK.
 
 ### T-74 — DOM de frontera compartido entre los tests del portal (O2)
 
