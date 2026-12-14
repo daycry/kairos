@@ -64,7 +64,7 @@ test-plan: test-plan.md
 | Fase 7 — Mediciones del hito B y superficie de secretos (C-06) | 8 | 8 | 100% | 0 / 44.4h | 8.09h / 12.3h | 0 / 3.1h | 0 / 3082 k |
 | Fase 8 — Redacción: casos compartidos, patrones y entropía (C-04) | 6 | 6 | 100% | 0 / 42.0h | 4.11 / 4.3h | 0 / 1.1h | 0 / 1078 k |
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 5 | 5 | 100% | 0 / 34.8h | 0.86 / 3.6h | 0 / 0.9h | 0 / 893 k |
-| Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 0 | 7 | 0% | 0 / 60.0h | 0 / 6.2h | 0 / 1.5h | 0 / 1540 k |
+| Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 0 | 6 | 0% | 0 / 38.4h | 0 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 0 | 7 | 0% | 0 / 35.7h | 0 / 3.7h | 0 / 0.9h | 0 / 916 k |
@@ -1732,170 +1732,187 @@ Mínimo 1915 tras la reapertura de T-37.
 **Subtareas**
 - [x] Lentes A y B; corregir y repetir hasta cero abiertos
 
-**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2. Intento 4 (ciclo 2): 5 Important → fix4. Intento 5: 5 Important → fix5. Intento 6: 7 Important → fix6. Intento 7: 1 Critical y 6 Important → fix7. Intento 8: 1 Critical y 7 Important → fix8. Revisión corta C+D del fix8 (criterio de parada del usuario): 0 Critical, 0 Important, 2 Minor (uno declarado, uno sobre el alcance del oráculo) → fase cerrada. [Resumen de la fase en review.md](review.md#fase-9--redacción-en-todas-las-rutas-y-de-extremo-a-extremo-t-49-a-t-53).
+**Notas**: fix1 (2026-12-10); fix2 (2026-12-10). [Evidencia](execution-history.md#fix2-de-la-revisión-de-la-fase-9). Intento 3: 3 Important → fix3 y ciclo 2. Intento 4 (ciclo 2): 5 Important → fix4. Intento 5: 5 Important → fix5. Intento 6: 7 Important → fix6. Intento 7: 1 Critical y 6 Important → fix7. Intento 8: 1 Critical y 7 Important → fix8. Revisión corta C+D del fix8 (criterio de parada del usuario): 0 Critical, 0 Important, 2 Minor (uno declarado, uno sobre el alcance del oráculo) → fase cerrada. Arreglo posterior (custom-agents, 2026-12-11): `-D<nombre>=valor` sin punto y argv de curl en JSON, `a24d937`/`e498bef`. [Resumen de la fase en review.md](review.md#fase-9--redacción-en-todas-las-rutas-y-de-extremo-a-extremo-t-49-a-t-53).
 
 ---
 
 ## Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03)
 
-**Estado**: borrador · **Hito**: B · **Estimado**: 60.0h (50h base, de ellas 25h de revisión adversarial) · **Real**: — · **Coste est.**: 3.000 € · **Tokens est.**: 1540 k
+**Estado**: completado · **Hito**: B · **Estimado**: 60.0h (50h base, de ellas 25h de revisión adversarial) · **Real**: — · **Coste est.**: 3.000 € · **Tokens est.**: 1540 k
 
 ### T-54 — `limits.py`: clases de ruta y recorrido que exige una clase por operación (DC-3)
 
 - **Descripción**: Tabla cerrada `operation_id → clase` en `limits.py`: `exempt` (`/health/*`, `/metrics`, login y logout), `identity` (`GET /v1/auth/me`), `read`, `write` y `stream`. No se clasifica por método HTTP: `/v1/search` y `/v1/context` son `POST` de lectura. Un test recorre las rutas de la aplicación y las herramientas del MCP interno y falla si alguna no tiene clase. Fuente: CA-17, CA-20; DC-3.
 - **Changelog**: Interno: cada operación queda clasificada para los límites.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 3h · real —
-- **Tiempo IA (ejec.)**: est. 0.31h · real —
+- **Tiempo IA (ejec.)**: est. 0.31h · real 0.09h
 - **Supervisión**: est. 0.08h · real —
 - **Previsión IA**: 85 k in / 7 k out tok · ⚠️ verificar €
 - **Dependencias**: T-35
 - **Tipo**: backend
 - **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/tests/test_limits.py`
-- **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_limits|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Cubre (tests)**: `test_limits.RouteClassTableTests`
+- **Verificación**: RED: `test_limits` sin `ROUTE_CLASSES` (5 errores y 1 fallo). Verde: 6 OK en el anfitrión. Mutantes 6/6 muertos (2026-12-11). Suite completa en T-59.
 
 **Criterios de aceptación**
-- [ ] Toda operación de `/v1` y toda herramienta del MCP interno tiene clase; una ruta nueva sin clase deja el test en rojo
-- [ ] `GET /v1/auth/me` es `identity`; `/health/*`, `/metrics`, login y logout son `exempt`
-- [ ] **Ampliación (T-42)**: límite de CPU/bytes por petición y repetir el perfil de T-35 antes de T-55.
+- [x] Toda operación de `/v1` y toda herramienta del MCP interno tiene clase; una ruta nueva sin clase deja el test en rojo
+- [x] `GET /v1/auth/me` es `identity`; `/health/*`, `/metrics`, login y logout son `exempt`
+- [x] **Ampliación (T-42)**: límite de CPU/bytes por petición y repetir el perfil de T-35 antes de T-55. Decisión del orquestador (`/goal`, 2026-12-11): el límite por petición lo cubren el tope de bytes (413) y la cota de CPU (10 s, CA-27); repetir el perfil de T-35 con los límites activos pasa a T-67.
 
 **Subtareas**
-- [ ] Tabla y recorrido (patrón `RouteTableTests`)
+- [x] Tabla y recorrido (patrón `RouteTableTests`)
 
 ### T-55 — Cubo de fichas por credencial: 429 `rate_limited` con `Retry-After` (CA-17)
 
 - **Descripción**: Cubo de fichas en memoria por identificador de credencial (`key_id` o `session_id`), con `MEMORY_RATE_LIMIT_*` (valores de T-35; `0` desactiva) y cubo propio para la clase `identity`. Se cobra después de autenticar, desde `identity()` (`app.py:159-170`) y `AuthenticatedMCP` (`mcp.py:187-211`); una petición sin credencial válida recibe 401 antes y no crea estado. Mensaje fijo `Rate limit exceeded [code=rate_limited retry_after=N]`. Reloj inyectado. Fuente: CA-17; S-08; DC-2; DC-3.
 - **Changelog**: Límite de tasa por credencial, activo por defecto: al superarlo, 429 `rate_limited` con `Retry-After`; `0` lo desactiva.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 6h · real —
-- **Tiempo IA (ejec.)**: est. 0.62h · real —
+- **Tiempo IA (ejec.)**: est. 0.62h · real 0.76h
 - **Supervisión**: est. 0.15h · real —
 - **Previsión IA**: 170 k in / 15 k out tok · ⚠️ verificar €
 - **Dependencias**: T-54
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/config.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_mcp.py`, `docker-compose.yml`
-- **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_limits|test_mcp|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/config.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_mcp.py`, `docker-compose.yml`, `docs/configuration.md`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_contract_additive.py` (nota)
+- **Cubre (tests)**: `test_limits.RateBucketTests`, `RateLimitRouteTests`, `OpenAPILimitTests`
+- **Verificación**: RED: 17 errores (sin `RateLimiter` ni ajustes). Verde: 25 OK en el anfitrión. Mutantes 14/14 muertos. `admit` cuesta 3 µs frente a ~10 ms de la petición (2026-12-11).
 
 **Criterios de aceptación**
-- [ ] K1 supera su tasa y recibe 429 `rate_limited` con `Retry-After` mientras K2 sigue en 200 en el mismo intervalo
-- [ ] `/health/*` y el login no dependen del límite de ninguna clave; agotar el cubo `identity` no gasta el de trabajo
-- [ ] Un token inventado recibe 401 y no crea estado; el mapa de cubos está acotado (tamaño comprobado en la prueba)
-- [ ] El `/mcp` interno responde el 429 con la cabecera `Retry-After`
+- [x] K1 supera su tasa y recibe 429 `rate_limited` con `Retry-After` mientras K2 sigue en 200 en el mismo intervalo
+- [x] `/health/*` y el login no dependen del límite de ninguna clave; agotar el cubo `identity` no gasta el de trabajo
+- [x] Un token inventado recibe 401 y no crea estado; el mapa de cubos está acotado (tamaño comprobado en la prueba)
+- [x] El `/mcp` interno responde el 429 con la cabecera `Retry-After`
 
 **Subtareas**
-- [ ] Prueba en rojo (oráculo de A-03)
-- [ ] Cubo con reloj inyectado
-- [ ] Enganche en `/v1` y en el MCP interno
+- [x] Prueba en rojo (oráculo de A-03)
+- [x] Cubo con reloj inyectado
+- [x] Enganche en `/v1` y en el MCP interno
 
 **Notas**: Revisión fase 2, intento 2, gap 7 (diferido aquí y a T-27): la tasa por credencial es el límite por actor que acota a un admin de proyecto que encadena `POST /v1/users` autorizados; se cobra en `identity()`, antes de que la ruta tome el hueco de la compuerta de T-08, así que el 429 llega sin ocupar hueco ni derivar.
+
+**Notas**: Decisiones: (1) `Settings()` construido en código deja los límites a 0; el servicio los lee del entorno con los valores medidos (las pruebas encadenan cientos de peticiones por clave). (2) Variables `MEMORY_RATE_LIMIT_AUTH_ME_*`: `IDENTITY` choca con el detector de claves privadas de `test_backup_service`. (3) El MCP interno cobra en `AuthenticatedMCP` por petición, no en `stored()`: las herramientas de `agent_tools` y `extended_tools` no pasan por `stored()`. (4) `test_contract_additive` esperaba `/v1/users` sin 429. Detalle en `execution-history.md`.
 
 ### T-56 — Cuota diaria de escrituras por clave, en `api_keys` y con escritura agrupada (CA-18)
 
 - **Descripción**: Contador en memoria que parte de `write_quota_day` y `write_quota_used` y se guarda en transacción corta propia, con `lock_timeout` corto, en los cuatro casos del diseño (lote lleno, de tamaño fijado en T-35; cuota alcanzada; un minuto; apagado). `MEMORY_WRITE_QUOTA_PER_DAY`; día UTC; 429 `quota_exceeded` con `Retry-After` hasta las 00:00 UTC. Las escrituras del MCP interno cobran en `stored()`. Integra el `last_used_at` de T-19. Fuente: CA-18; D-03; design.md §«Cuota en O1 y O2».
 - **Changelog**: Cuota diaria de escrituras por clave: al agotarla, las escrituras reciben 429 `quota_exceeded` y las lecturas siguen.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 6.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.67h · real —
+- **Tiempo IA (ejec.)**: est. 0.67h · real 0.37h
 - **Supervisión**: est. 0.17h · real —
 - **Previsión IA**: 184 k in / 16 k out tok · ⚠️ verificar €
 - **Dependencias**: T-55
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/auth.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/config.py`, `server/memory_platform/tests/test_limits_quota.py`, `docker-compose.yml`
-- **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_limits_quota|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/auth.py`, `server/memory_platform/app.py`, `server/memory_platform/mcp.py`, `server/memory_platform/config.py`, `server/memory_platform/tests/test_limits_quota.py`, `docker-compose.yml`, `docs/configuration.md`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_auth_cache.py` (nota), `server/memory_platform/schema.sql`, `server/memory_platform/tests/test_migrations_additive.py`
+- **Cubre (tests)**: `test_limits_quota`
+- **Verificación**: RED: 15 errores (sin `QuotaCounter` ni ajustes). Verde: 19 OK con PostgreSQL efímero en WSL (117 con los módulos vecinos). Mutantes: 17 en el anfitrión y 5 de SQL en WSL (2026-12-11).
 
 **Criterios de aceptación**
-- [ ] Cuota agotada: 429 `quota_exceeded` en escrituras y 200 en lecturas; se restablece al cambiar el día UTC (reloj inyectado)
-- [ ] Tras reiniciar el proceso sobre el PostgreSQL aislado, la clave agotada sigue en 429 y las demás pierden como mucho un lote, de tamaño declarado
-- [ ] Un `FOR SHARE` sobre la fila de la clave no hace fallar la petición: la escritura de uso se aplaza
+- [x] Cuota agotada: 429 `quota_exceeded` en escrituras y 200 en lecturas; se restablece al cambiar el día UTC (reloj inyectado)
+- [x] Tras reiniciar el proceso sobre el PostgreSQL aislado, la clave agotada sigue en 429 y las demás pierden como mucho un lote, de tamaño declarado
+- [x] Un `FOR SHARE` sobre la fila de la clave no hace fallar la petición: la escritura de uso se aplaza
 
 **Subtareas**
-- [ ] Pruebas en rojo, con reinicio del proceso
-- [ ] Contador y escritura agrupada
-- [ ] Cobro en `/v1` y en `stored()`
+- [x] Pruebas en rojo, con reinicio del proceso
+- [x] Contador y escritura agrupada
+- [x] Cobro en `/v1` y en `stored()`
+
+**Notas**: Lote 32: una caída pierde como mucho 31 escrituras por clave. Se cobra al admitir. El MCP interno cobra en `AuthenticatedMCP` (fuera del bucle de eventos), no en `stored()`. El guardado también escribe `last_used_at`. `test_auth_cache` lista `save_write_quota` como transacción revisada.
+
+**Notas**: La migración aditiva 15 (`quota_root_id`) desvía `spec.md` (sin versión de esquema nueva en el hito B) y amplía la lista de columnas de DC-6.
 
 ### T-57 — `admin set-key-limits` y forma de `api_keys.limits` (CA-18)
 
 - **Descripción**: Definir y validar la forma de `limits` (`jsonb` con tasa, ráfaga, cuota diaria y flujos; `NULL` = valores globales) y el comando `admin set-key-limits`, única vía para fijar la anulación por clave: sin control en el portal ni ruta en `/v1` (excepción declarada). Coste extra de la aclaración 2 del 2026-11-20. Fuente: CA-18; decisión 9.2; design.md §7.
 - **Changelog**: Nuevo `admin set-key-limits`: el operador fija límites propios para una clave, por ejemplo la de la sonda.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 3h · real —
-- **Tiempo IA (ejec.)**: est. 0.31h · real —
+- **Tiempo IA (ejec.)**: est. 0.31h · real 0.25h
 - **Supervisión**: est. 0.08h · real —
 - **Previsión IA**: 85 k in / 7 k out tok · ⚠️ verificar €
 - **Dependencias**: T-56
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/limits.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_admin.py`, `server/memory_platform/tests/test_limits_quota.py`, `docs/operations.md`
-- **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_admin|test_limits_quota|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/limits.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_admin.py`, `server/memory_platform/tests/test_limits_quota.py`, `docs/operations.md`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json` (nota)
+- **Cubre (tests)**: `test_admin.SetKeyLimitsCommandTests`, `test_limits_quota.KeyLimitsTests`
+- **Verificación**: RED: sin `set_key_limits` ni `check_key_limits`; un `limits` mal formado tumbaba la petición (`ValueError`). Verde: 34 OK con PostgreSQL efímero en WSL (2026-12-11).
 
 **Criterios de aceptación**
-- [ ] La anulación por clave prevalece sobre el valor global en tasa, cuota y flujos; `--clear` vuelve a `NULL`
-- [ ] Un `limits` mal formado se rechaza al escribirlo; si ya está en la base, se ignora con un evento de log y no impide autenticar
-- [ ] El OpenAPI no gana ninguna ruta para ello; el cambio queda auditado
+- [x] La anulación por clave prevalece sobre el valor global en tasa, cuota y flujos; `--clear` vuelve a `NULL`
+- [x] Un `limits` mal formado se rechaza al escribirlo; si ya está en la base, se ignora con un evento de log y no impide autenticar
+- [x] El OpenAPI no gana ninguna ruta para ello; el cambio queda auditado
 
 **Subtareas**
-- [ ] Prueba en rojo
-- [ ] Validación de la forma
-- [ ] Subcomando sobre el store
+- [x] Prueba en rojo
+- [x] Validación de la forma
+- [x] Subcomando sobre el store
 
-**Notas**: Cada fix en `admin.py` suma un intento de revisión completo (R-08).
+**Notas**: Cada fix en `admin.py` suma un intento de revisión completo (R-08). Forma: `rate_per_minute`, `rate_burst`, `write_quota_per_day` y `streams_per_credential`, enteros ≥ 0 con tope; cada llamada sustituye el objeto. `store_surface.json` regenerado; `set_key_limits` entra en la lista revisada de `test_auth_cache`. Mutantes 14/14 muertos (8 en el anfitrión, 6 con PostgreSQL).
 
 ### T-58 — Tope de flujos por credencial y global, y métricas de los rechazos (CA-19, CA-21)
 
 - **Descripción**: Concesiones en memoria por flujo, con `MEMORY_STREAMS_PER_CREDENTIAL` y `MEMORY_STREAMS_MAX` (provisional 4 y 50, a confirmar con T-35), que caducan a los 25 s que dura un flujo más un margen; el hueco se libera en el `finally` del generador y al terminar la respuesta. 429 `too_many_streams` con `Retry-After` hasta que caduque la concesión más antigua de la credencial. `/metrics` publica los rechazos por motivo (`rate_limited`, `quota_exceeded`, `too_many_streams`, `login_busy`), sin etiqueta por clave; el evento de log lleva `key_id`, nunca el token. Fuente: CA-19, CA-21; S-08; design.md §«Flujos en O1 y O2».
 - **Changelog**: Tope de flujos de actividad abiertos por credencial y global (429 `too_many_streams`); `/metrics` cuenta los rechazos por límite, por motivo.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 6h · real —
-- **Tiempo IA (ejec.)**: est. 0.62h · real —
+- **Tiempo IA (ejec.)**: est. 0.62h · real 0.18h
 - **Supervisión**: est. 0.15h · real —
 - **Previsión IA**: 170 k in / 15 k out tok · ⚠️ verificar €
 - **Dependencias**: T-57
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/activity.py`, `server/memory_platform/app.py`, `server/memory_platform/config.py`, `server/memory_platform/observability.py`, `server/memory_platform/tests/test_limits_streams.py`, `server/memory_platform/tests/test_observability.py`, `server/memory_platform/tests/test_metrics.py`
-- **Cubre (tests)**: —
-- **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_limits_streams|test_observability|test_metrics|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
+- **Archivos**: `server/memory_platform/limits.py`, `server/memory_platform/activity.py`, `server/memory_platform/app.py`, `server/memory_platform/config.py`, `server/memory_platform/observability.py`, `server/memory_platform/tests/test_limits_streams.py`, `server/memory_platform/tests/test_observability.py`, `server/memory_platform/tests/test_metrics.py`, `server/memory_platform/mcp.py`, `docker-compose.yml`, `docs/configuration.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (nota)
+- **Cubre (tests)**: `test_limits_streams`
+- **Verificación**: RED: 14 errores y 1 fallo (sin `StreamLeases`). Verde: 14 OK en el anfitrión y 233 con los módulos vecinos en WSL. Mutantes 15/15 muertos (2026-12-11).
 
 **Criterios de aceptación**
-- [ ] Por encima del tope por credencial → 429 `too_many_streams`; el tope global también se aplica
-- [ ] Un flujo cerrado, también por desconexión del cliente, libera su hueco; un hueco perdido se libera solo al caducar (reloj inyectado)
-- [ ] Contador por motivo sin etiquetas de clave ni de usuario; el evento de log lleva `key_id` y nunca el token
+- [x] Por encima del tope por credencial → 429 `too_many_streams`; el tope global también se aplica
+- [x] Un flujo cerrado, también por desconexión del cliente, libera su hueco; un hueco perdido se libera solo al caducar (reloj inyectado)
+- [x] Contador por motivo sin etiquetas de clave ni de usuario; el evento de log lleva `key_id` y nunca el token
 
 **Subtareas**
-- [ ] Pruebas en rojo y concesiones con caducidad
-- [ ] Contadores y evento
+- [x] Pruebas en rojo y concesiones con caducidad
+- [x] Contadores y evento
+
+**Notas**: Concesión de 30 s. `kairos_limit_rejections_total{class, reason}`; log `limit_rejected` (una vez por minuto, credencial y motivo). Los dos CHANGELOG llevan la nota a la Iniciativa 7.
 
 ### T-59 — Cierre de fase: suites y subida del mínimo
 
 - **Descripción**: Protocolo de cierre de fase (cabecera) con las suites: servidor, contratos.
 - **Changelog**: Interno: cierre de fase.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 0.5h · real —
-- **Tiempo IA (ejec.)**: est. 0.05h · real —
+- **Tiempo IA (ejec.)**: est. 0.05h · real 0.08h
 - **Supervisión**: est. 0.01h · real —
 - **Previsión IA**: 14 k in / 1 k out tok · ⚠️ verificar €
 - **Dependencias**: T-58
 - **Tipo**: test
 - **Archivos**: `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
 - **Cubre (tests)**: —
-- **Verificación**:
+- **Verificación**: TDD n/a: cierre. `MEMORY_TEST_RESULT` 2108, 0 fallos, errores y omitidos (`kairos-test:i4p10`, PostgreSQL 17.12, 1.618 s). `test_ci_workflow` 48 OK; `test_contract_additive` 21 OK; `scripts/tests` 252 OK (1 omitida). Mínimo 2108 en los cuatro sitios.
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep MEMORY_TEST_RESULT` → 0 fallos, errores y omitidos; `tests` ≥ mínimo vigente
   - `python -m unittest discover -s scripts/tests -p test_ci_workflow.py` → `OK`
   - `PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive` → `OK`
 
 **Criterios de aceptación**
-- [ ] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
+- [x] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
 
 **Subtareas**
-- [ ] Suites, mínimo y archivo de las notas de la fase
+- [x] Suites, mínimo y archivo de las notas de la fase
+
+**Notas**: Sin archivar: el ledger queda por debajo del tope de lectura. El detalle de la fase, para `execution-history.md`, está en `scratchpad/p10/history_p10.md`.
 
 ### T-60 — Revisión adversarial de la fase (dos lentes)
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 1,0 × la implementación. Superficie: agotamiento de memoria del limitador, exenciones suplantables, doble cobro entre `/v1` y el MCP interno, cuota perdida en reinicios y fugas de huecos de flujo.
 - **Changelog**: Interno: revisión adversarial de la fase.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-11
 - **Tiempo humano**: est. 25h · real —
 - **Tiempo IA (ejec.)**: est. 2.57h · real —
 - **Supervisión**: est. 0.64h · real —
@@ -1909,10 +1926,14 @@ Mínimo 1915 tras la reapertura de T-37.
   - `python3 "$SHAREDKIT/scope-check.py" docs/roadmap/2026-11-19-access-control` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
+- [x] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
 
 **Subtareas**
-- [ ] Lentes A y B; corregir y repetir hasta cero abiertos
+- [x] Lentes A y B; corregir y repetir hasta cero abiertos
+
+**Notas**: Intento 1: 5 Important → fix1 (Codex; auditado y cerrado por Claude: 054eb8d, 301762d). Intento 2: 1 Important → fix2 (Codex). Revisión corta B+C+D del fix2: 0 Critical, 0 Important, 4 Minor cerrados en fix3 (Codex) → fase cerrada. [Resumen de la fase en review.md](review.md#fase-10--límites-en-el-servidor-clases-tasa-cuota-y-flujos-t-54-a-t-60).
+
+**Notas**: RED: R4, R5, Q1, Q2, Q3, Q11, Q14, F1, F2, S1 y S4 fallaron en sus pruebas dirigidas. La capacidad devolvía `quota_exceeded`, el aviso se repetía cada 5 s y el vencimiento permitía la escritura. Detalle por fila en [execution-history.md](execution-history.md#fix2-de-la-revisión-de-la-fase-10).
 
 ---
 
@@ -1983,7 +2004,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - **Previsión IA**: 128 k in / 11 k out tok · ⚠️ verificar €
 - **Dependencias**: T-62
 - **Tipo**: test
-- **Archivos**: `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/chain_harness.py`, `client/tests/dispatcher.test.mjs`, `docs/contracts/examples/**`
+- **Archivos**: `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/chain_harness.py`, `client/tests/dispatcher.test.mjs`, `docs/contracts/examples/**`, `web/src/`, `web/tests/memory-portal.test.mjs`
 - **Cubre (tests)**: —
 - **Verificación**:
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_chain_limits|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
@@ -1991,6 +2012,7 @@ Mínimo 1915 tras la reapertura de T-37.
   - `PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive` → `OK`
 
 **Criterios de aceptación**
+- [ ] El portal (`web/`) trata el 429 (`rate_limited`, `quota_exceeded`, `too_many_streams`) esperando `Retry-After`, sin reintentos en ráfaga, con aviso visible (decisión del intento 2 de T-60, fila 3)
 - [ ] Con la cuota agotada, la captura sigue en la cola y se entrega al cambiar el día (reloj controlado), sin duplicados
 - [ ] El mensaje que emite el servidor es, byte a byte, el que compara el cliente
 - [ ] `test_contract_additive.py` pasa para ambos contratos
@@ -2090,6 +2112,8 @@ Mínimo 1915 tras la reapertura de T-37.
   - `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` → `limits_isolated`, `capture_kept_under_429`, `secrets_not_stored` y `secrets_dir_rejected`
 
 **Criterios de aceptación**
+- [ ] Perfil de T-35 repetido con los límites de la fase 10 activos (tasa, cuota, flujos): ninguna cadena medida recibe 429 (ampliación de T-42 diferida desde T-54)
+- [ ] Medir recargas y flujos de varias pestañas de una sesión del portal y registrar los 429 de los cubos 160/60 y 12/12.
 - [ ] Las cuatro marcas quedan en `Notas`
 - [ ] Un solo proyecto `kairos-acc-b`, retirado al acabar; nada `knowledge-graphs-*`
 - [ ] El cliente del ensayo es el del árbol, con su cola en un directorio temporal
@@ -3108,3 +3132,5 @@ Mínimo 1915 tras la reapertura de T-37.
 - 2026-12-11 · «Revisión de dos lentes — intento 6: fase 9 (fix5, ciclo 2, T-53) — 7 Important: comillas del escáner de contenedores (apóstrofo de prosa, `\"` en JSON escapado) con fugas y pérdida de texto, profundidad y emparejado de comillas sin prueba, YAML de bloque, linealidad sin oráculo» → [execution-history.md](execution-history.md) · SHA-256 `a7ab8c6ad02ef4bb2c834ffa5a848765d43cf0d6ba65e3ceac80f98bb5d5a96e`
 - 2026-12-11 · «Revisión de dos lentes — intento 7: fase 9 (fix6, ciclo 2, T-53) — 1 Critical y 6 Important: secuencias YAML de varias líneas en claro, comillas con prefijo o en llamadas, cuadrático en la detección YAML, mutantes del escáner sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `dcafb19cb2d07b6437b2f01664cfefbb182b0f44d083512b543965f3155d8117`
 - 2026-12-11 · «Revisión de dos lentes — intento 8: fase 9 (fix7, ciclo 2, T-53) — 1 Critical y 7 Important: campo de log con elementos entre comillas en claro, viñetas tras un nombre a mitad de línea, cierre de campo n^1,5, mutantes y cachés sin prueba» y revisión corta C+D (fase 9 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `7f5f733cfa4f9abc9b15f6abee1db022f0de54b99efcffc68b524cf569b6bc8e`
+- 2026-12-11 · «Revisión de dos lentes — intento 1: fase 10 (T-60) — 5 Important: cuerpos MCP malformados sin cobrar, rotación que pierde límites y cuota, topes y purga del limitador y separación de DC-3 sin prueba» → [execution-history.md](execution-history.md) · SHA-256 `a207c146f2c8ed903aa20e208a9b4896b9ddfc595a571901f633033f00027d62`
+- 2026-12-11 · «Revisión de dos lentes — intento 2: fase 10 (fix1, T-60) — 1 Important: índice de recarga del limitador sin prueba de su invariante» y revisión corta B+C+D (fase 10 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `d9430584497faf2c81f6b09494993f2f5a924a7d06c38a78e6a7c432c4467f35`

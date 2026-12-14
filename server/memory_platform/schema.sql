@@ -300,3 +300,30 @@ BEGIN
     INSERT INTO memory.schema_versions(version) VALUES (14) ON CONFLICT (version) DO NOTHING;
 END
 $loginattemptdigests$;
+
+-- A rotation family shares a daily quota, including while its old credentials are in grace.
+DO $quota_family$
+BEGIN
+    IF EXISTS (SELECT 1 FROM memory.schema_versions WHERE version = 15) THEN
+        RETURN;
+    END IF;
+    ALTER TABLE memory.api_keys ADD COLUMN IF NOT EXISTS quota_root_id text;
+    -- Existing rotations had independent counts. Combine the current day's usage before switching to the shared row.
+    WITH RECURSIVE family AS (
+        SELECT key.id, key.replaced_by, key.id AS root, key.write_quota_day, key.write_quota_used
+        FROM memory.api_keys key
+        WHERE key.replaced_by IS NOT NULL AND NOT EXISTS (SELECT 1 FROM memory.api_keys parent WHERE parent.replaced_by = key.id)
+        UNION ALL
+        SELECT child.id, child.replaced_by, family.root, child.write_quota_day, child.write_quota_used
+        FROM family JOIN memory.api_keys child ON child.id = family.replaced_by
+    ), descendants AS (
+        UPDATE memory.api_keys key SET quota_root_id = family.root FROM family WHERE key.id = family.id AND family.id <> family.root
+    ), counts AS (
+        SELECT root, write_quota_day, LEAST(sum(write_quota_used), 2147483647)::integer AS used
+        FROM family WHERE write_quota_day = (statement_timestamp() AT TIME ZONE 'UTC')::date GROUP BY root, write_quota_day
+    )
+    UPDATE memory.api_keys key SET write_quota_day = counts.write_quota_day, write_quota_used = counts.used
+    FROM counts WHERE key.id = counts.root;
+    INSERT INTO memory.schema_versions(version) VALUES (15) ON CONFLICT (version) DO NOTHING;
+END
+$quota_family$;

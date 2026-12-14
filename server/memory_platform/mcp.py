@@ -1,6 +1,7 @@
 """Single authenticated MCP boundary for memory, approved documents and recall."""
 import asyncio
 from contextlib import asynccontextmanager
+import json
 from contextvars import ContextVar
 from typing import Annotated
 from uuid import UUID
@@ -8,7 +9,8 @@ from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from .errors import MemoryError, Unauthorized, public_store_failure
-from .observability import enforce_logging, log_event, log_failure
+from .observability import LIMIT_REJECTIONS, enforce_logging, log_event, log_failure
+from . import limits
 from . import models as m
 from .agent_tools import untrusted
 
@@ -185,13 +187,46 @@ def create_mcp(retrieval, allowed_origins=(), store=None, settings=None):
 
 
 class AuthenticatedMCP:
-    def __init__(self, app, auth):
-        self.app, self.auth = app, auth
+    """Authenticates every request of the internal MCP and, once the credential is proven, charges it to the limits of the application (CA-17): the class of the tool of a
+    `tools/call` (`limits.MCP_TOOL_CLASSES`), stream for GET and read for the rest of the protocol. One charge per HTTP request, here and only here: the tools call the store directly, never `/v1`, so
+    the work of a tool is not charged a second time. A refusal of a limit is a 429 with `Retry-After`, the body of the API's errors."""
+
+    def __init__(self, app, auth, limits=None):
+        self.app, self.auth, self.limits = app, auth, limits
+
+    async def body(self, receive):
+        """The whole body (`BodyLimit` already bounded it) and a `receive` that hands it over again."""
+        chunks, more = [], True
+        while more:
+            event = await receive()
+            if event['type'] != 'http.request':
+                return None, receive
+            chunks.append(event.get('body', b''))
+            more = event.get('more_body', False)
+        body, sent = b''.join(chunks), False
+
+        async def replay():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {'type': 'http.request', 'body': body, 'more_body': False}
+            return await receive()
+        return body, replay
+
+    @staticmethod
+    def protocol_error_body(receive):
+        """Give the SDK a JSON syntax error for input its parser cannot report as one."""
+        async def replay():
+            event = await receive()
+            return {**event, 'body': b'{'} if event['type'] == 'http.request' else event
+        return replay
 
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http':
             return await self.app(scope, receive, send)
         request = Request(scope)
+        operation = 'stream' if request.method == 'GET' else limits.MCP_PROTOCOL_CLASS
+        lease = None
         try:
             header = request.headers.get('authorization', '')
             if header:
@@ -203,13 +238,43 @@ class AuthenticatedMCP:
                 value = await asyncio.to_thread(self.auth.authenticate_session, request.cookies.get('memory_session'))
             if request.method not in ('GET', 'HEAD', 'OPTIONS'):
                 await asyncio.to_thread(self.auth.require_csrf, value, request.headers.get('x-csrf-token'), request.headers.get('origin'))
+            if self.limits is not None:
+                if request.method == 'POST':
+                    body, receive = await self.body(receive)
+                    try:
+                        operation = limits.mcp_class(json.loads(body)) if body else operation
+                    except json.JSONDecodeError:
+                        pass  # the transport reports JSON syntax errors
+                    except (ValueError, RecursionError):
+                        receive = self.protocol_error_body(receive)
+                await asyncio.to_thread(self.limits.admit, value, operation)  # a write may save the count of the quota: off the event loop
+                if operation == 'stream':
+                    lease = self.limits.open_stream(value)
         except MemoryError as exc:
-            response = JSONResponse({'error': {'code': exc.code, 'message': exc.message}, 'request_id': scope.get('state', {}).get('request_id', '')}, status_code=exc.status_code)
+            if exc.code in limits.LIMIT_REASONS:
+                LIMIT_REJECTIONS.labels(operation, exc.code).inc()
+            error, headers = {'code': exc.code, 'message': exc.message}, {}
+            if getattr(exc, 'retry_after', None):
+                error['retry_after'] = int(exc.retry_after)
+                headers['Retry-After'] = str(error['retry_after'])
+            response = JSONResponse({'error': error, 'request_id': scope.get('state', {}).get('request_id', '')}, status_code=exc.status_code, headers=headers)
             return await response(scope, receive, send)
         token = _actor.set(value)
         try:
-            await self.app(scope, receive, send)
+            if lease is None:
+                await self.app(scope, receive, send)
+            else:
+                async def receive_stream():
+                    # The SDK's SSE transport listens for disconnect and then closes its stateless session.
+                    try:
+                        return await asyncio.wait_for(receive(), lease.remaining())
+                    except TimeoutError:
+                        return {'type': 'http.disconnect'}
+
+                await self.app(scope, receive_stream, send)
         finally:
+            if lease is not None:
+                lease.release()
             _actor.reset(token)
 
 
@@ -236,7 +301,7 @@ class LegacyNotice:
         await self.app(scope, receive, marked)
 
 
-def mount_mcp(app, auth, retrieval, store=None):
+def mount_mcp(app, auth, retrieval, store=None, limits=None):
     server = create_mcp(retrieval, auth.allowed_origins if isinstance(getattr(auth, 'allowed_origins', None), (list, tuple, set, frozenset)) else (), store, getattr(app.state, 'settings', None))
     transport = server.streamable_http_app()
     previous = app.router.lifespan_context
@@ -246,5 +311,5 @@ def mount_mcp(app, auth, retrieval, store=None):
             async with server.session_manager.run():
                 yield
     app.router.lifespan_context = lifespan
-    app.mount('/mcp', LegacyNotice(AuthenticatedMCP(transport, auth)))
+    app.mount('/mcp', LegacyNotice(AuthenticatedMCP(transport, auth, limits)))
     app.state.mcp = server

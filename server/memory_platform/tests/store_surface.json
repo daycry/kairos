@@ -368,6 +368,11 @@
       "kind": "function",
       "signature": "(self, actor, project_ids, vector, model, limit=20, categories=None, tags=None, *, deadline=None)"
     },
+    "set_key_limits": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, key_id, value)"
+    },
     "set_password": {
       "contextmanager": false,
       "kind": "function",

@@ -30,6 +30,20 @@ LAST_USED_POOL_WAIT = 0.05
 # creation past it is 422 `invalid_key_expiry`; a rotation gives the new key at most this expiry.
 KEY_EXPIRY_MAX = '9999-12-31T00:00:00+00:00'
 TOUCH_KEY = "UPDATE memory.api_keys SET last_used_at=clock_timestamp() WHERE id=%s AND (last_used_at IS NULL OR last_used_at<=clock_timestamp()-interval '1 minute')"
+# The count of the daily quota of writes of a key (CA-18; `limits.QuotaCounter` decides when): never lowered within a day and never taken back to an earlier day, whatever the order in
+# which two saves arrive. A family save may be for a successor, so only a standalone key records use here. Authentication records use of the actual credential.
+QUOTA_SAVE = ("UPDATE memory.api_keys SET write_quota_used=CASE WHEN write_quota_day=%(day)s THEN GREATEST(write_quota_used, %(used)s) ELSE %(used)s END, "
+              "write_quota_day=%(day)s, last_used_at=CASE WHEN replaced_by IS NULL THEN clock_timestamp() ELSE last_used_at END "
+              "WHERE id=%(id)s AND (write_quota_day IS NULL OR write_quota_day<=%(day)s)")
+
+
+def save_write_quota(store, key_id, day, used):
+    """Save the count in a short transaction of its own, using the same timeouts as a key's last use (DC-7): LAST_USED_POOL_WAIT and LAST_USED_LOCK_TIMEOUT
+    (a `FOR SHARE` held on the row by `extended_store.py` or `corpus_answers.py`), or it raises and `limits.QuotaCounter` tries again later; the request goes on."""
+    with connection_wait(LAST_USED_POOL_WAIT), store.transaction() as c:
+        c.execute("SELECT set_config('lock_timeout', %s, true)", (LAST_USED_LOCK_TIMEOUT,))
+        c.execute(QUOTA_SAVE, {'id': key_id, 'day': day, 'used': used})
+        invalidate_auth(c)  # nothing was resolved in this transaction; every writer of `api_keys` ends like this
 
 
 def lock_attempts(c, username, client_ip):

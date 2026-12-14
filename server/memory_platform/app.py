@@ -8,12 +8,13 @@ import time
 import uuid
 from fastapi import FastAPI, Request, Depends, Query
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.routing import APIRoute
+from fastapi.responses import JSONResponse, Response
 from psycopg import errors as pg_errors
 from . import models as m
 from . import observability
 from . import schemas
-from .auth import Auth, login_name_digest
+from .auth import Auth, login_name_digest, save_write_quota
 from . import limits, passwords
 from .config import Settings, trusted_proxies
 from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure
@@ -197,6 +198,31 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         from .retrieval import Retrieval
         retrieval = Retrieval(store, settings)
     app = FastAPI(title='Kairos', docs_url=None, redoc_url=None)
+    counted_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def save_counts(application):
+        quota = application.state.limits.quota
+        stop = asyncio.Event()
+
+        async def flush_counts():
+            while not stop.is_set():
+                try:
+                    await asyncio.wait_for(stop.wait(), limits.QUOTA_SAVE_RETRY)
+                except TimeoutError:
+                    await asyncio.to_thread(quota.flush)
+
+        try:
+            async with counted_lifespan(application):
+                flusher = asyncio.create_task(flush_counts())
+                try:
+                    yield
+                finally:
+                    stop.set()
+                    await flusher
+        finally:
+            await asyncio.to_thread(application.state.limits.close)
+    app.router.lifespan_context = save_counts
     if owned_pool:
         previous_lifespan = app.router.lifespan_context
 
@@ -210,6 +236,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         app.router.lifespan_context = lifespan
     app.state.store, app.state.auth, app.state.retrieval = store, auth, retrieval
     app.state.settings = settings
+    # The limits of this process (DC-2, DC-3; CA-17): `identity()` below and the internal MCP charge the same object, one bucket per credential for both doors.
+    app.state.limits = limits.Limits(settings, save=lambda key_id, day, used: save_write_quota(store, key_id, day, used))
     proxies = trusted_proxies(getattr(settings, 'trusted_proxies', ()) or ())
 
     def client_ip(request):
@@ -254,6 +282,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     @app.exception_handler(MemoryError)
     async def domain_error(request, exc):
+        if exc.code in limits.LIMIT_REASONS:  # CA-21: by class of the operation and reason, never by key or user
+            observability.LIMIT_REJECTIONS.labels(limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)), exc.code).inc()
         return error(request, exc.code, exc.message, exc.status_code, getattr(exc, 'retry_after', None))
 
     async def store_failure(request, exc):
@@ -285,6 +315,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
             actor = auth.authenticate_session(request.cookies.get(COOKIE))
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
             auth.require_csrf(actor, request.headers.get('x-csrf-token'), request.headers.get('origin'))
+        app.state.limits.admit(actor, limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)))
         return actor
 
     @app.get('/health/live', operation_id='memory_liveness')
@@ -308,14 +339,14 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     # Not part of the published API contract (include_in_schema=False). A single uvicorn process serves it, so the default in-process registry is enough.
     if settings.metrics_mode == 'internal':
-        @app.get('/metrics', include_in_schema=False)
+        @app.get('/metrics', include_in_schema=False, operation_id='memory_metrics')
         def metrics_internal(request: Request):
             # nginx and the host proxy never route /metrics; a request that still carries proxy headers is treated as public.
             if any(header in request.headers for header in PROXY_HEADERS):
                 return error(request, 'not_found', 'Not found', 404)
             return metrics_response()
     elif settings.metrics_mode == 'admin':
-        @app.get('/metrics', include_in_schema=False)
+        @app.get('/metrics', include_in_schema=False, operation_id='memory_metrics')
         def metrics_admin(actor=Depends(identity)):
             with store.transaction() as c:
                 store._global_admin(c, actor)  # the resolver decides, not the `is_admin` that travels in the actor dictionary
@@ -648,10 +679,16 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         anchor = request.headers.get('last-event-id') or cursor
         if anchor and len(anchor) > 4000:
             raise MemoryError('invalid_cursor', 'Activity cursor exceeds its supported bound', 400)
-        first = await asyncio.to_thread(store.list_activity, actor, project_id, cursor=anchor, limit=50)
-        return StreamingResponse(stream_activity(request, store, actor, project_id, first,
-                                                 duration=activity_duration, poll_interval=activity_poll_interval, initial_cursor=anchor),
-                                 media_type='text/event-stream', headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
+        # CA-19: a lease of a stream (429 `too_many_streams` above the caps), given back by the generator and by the end of the response, also when the client goes away
+        lease = app.state.limits.open_stream(actor)
+        try:
+            first = await asyncio.to_thread(store.list_activity, actor, project_id, cursor=anchor, limit=50)
+        except BaseException:
+            lease.release()
+            raise
+        stream = stream_activity(request, store, actor, project_id, first, duration=activity_duration, poll_interval=activity_poll_interval, initial_cursor=anchor)
+        return limits.LeasedStreamingResponse(limits.leased(stream, lease), lease, media_type='text/event-stream',
+                                              headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 
     @app.get('/v1/stats', operation_id='memory_stats')
     def stats(project_id: str, actor=Depends(identity)):
@@ -661,9 +698,15 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def retry(job_id: str, actor=Depends(identity)):
         return store.retry_job(actor, job_id)
 
+    # The 429 of the limits in the OpenAPI of every operation that is not exempt and does not declare its own (additive; a new dict per route, the declared ones are shared constants).
+    for route in app.routes:
+        if isinstance(route, APIRoute) and 429 not in route.responses and '429' not in route.responses:
+            refused = limits.limit_response(limits.route_class(route.operation_id))
+            if refused:
+                route.responses = {**route.responses, 429: refused}
     if settings.mount_mcp:  # MEMORY_MOUNT_MCP=0: nothing is mounted and every `/mcp` route is the plain 404
         from .mcp import mount_mcp
-        mount_mcp(app, auth, retrieval, store)
+        mount_mcp(app, auth, retrieval, store, app.state.limits)
     return app
 
 
