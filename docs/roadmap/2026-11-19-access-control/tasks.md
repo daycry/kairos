@@ -1902,7 +1902,7 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 
 RED: `client/tests/lifecycle.test.mjs::the dispatcher rereads its settings without verifying the whole installation on every tick` falló con AssertionError: five refreshes made 11135 lstat calls; one verification makes 2210 · 2026-12-14.
 Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda el manifiesto que verificó `loadInstallation` (RED: «the dispatcher keeps the settings of the manifest it verified…» falló con `actual: 'summary', expected: 'off'`); pruebas nuevas para la siembra del daemon desde `cli.mjs` y un cambio de `project_id` de la misma longitud; mueren M5, M7 y el mutante de la carrera; `npm test` 850/850 dos veces.
-**Ejecución 2** (2026-12-14, copia limpia de `923ba7a`, 11:13): exit 0, los 15 pasos; marcas `secrets_dir_rejected`, `limits_isolated` (K1 429 con `Retry-After: 60`, K2 200), `capture_kept_under_429` y `secrets_not_stored` (7/7 cadenas); perfil de T-35 sin fallos ni 429 reales y `hook_diagnostics` vacío; portal con 16 pestañas: 160/60 → 64×200 y 16×429, 12/12 → 12×200 y 4×429, flujos 4 abiertos y 2 `too_many_streams`; retirada completa y sin recursos `kairos-acc-b` ni `knowledge-graphs-*` tocados. [Evidencia](execution-history.md#fase-12--t-67-ejecución-2).
+**Ejecución 2** (2026-12-14, copia limpia de `923ba7a`, 11:13; no incluye `c3d4ae3`, la caché de bytes del manifiesto, cubierta por sus pruebas unitarias): exit 0, los 15 pasos; marcas `secrets_dir_rejected`, `limits_isolated` (K1 429 con `Retry-After: 60`, K2 200), `capture_kept_under_429` y `secrets_not_stored` (7/7 cadenas); perfil de T-35 sin fallos ni 429 reales y `hook_diagnostics` vacío; portal con 16 pestañas: 160/60 → 64×200 y 16×429, 12/12 → 12×200 y 4×429, flujos 4 abiertos y 2 `too_many_streams`; retirada completa y sin recursos `kairos-acc-b` ni `knowledge-graphs-*` tocados. [Evidencia](execution-history.md#fase-12--t-67-ejecución-2).
 
 ### T-68 — Revisión del diff completo del hito B
 
@@ -1915,7 +1915,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - **Previsión IA**: 690 k in / 60 k out tok · ⚠️ verificar €
 - **Dependencias**: T-67
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/measure_redaction.py`, `server/memory_platform/tests/test_privacy_cost.py`, `client/tests/measure-redaction.mjs`, `client/tests/capture.test.mjs`, `web/src/memory-api.ts`, `web/tests/memory-api.test.mjs`, `client/tests/dispatcher.test.mjs`, `docs/configuration.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (añadidos con nota: fix1 Y, D5 a D8)
 - **Cubre (tests)**: —
 - **Verificación**:
   - `git diff --stat main...HEAD` → rango y recuento de ficheros iguales a los que cita `review.md`
@@ -1930,6 +1930,12 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 **Subtareas**
 - [ ] Lentes completas sobre el diff entero
 - [ ] Corregir la clase entera y revisar cada fix
+
+**Notas**: correcciones del fix1.
+- fix1 Y, H5/D5 `f72276f`: entorno (`os.environ[...] =`, `setenv(`, `SetEnvironmentVariable(`, `set`/`setenv NOMBRE v`), XML (`<add key value>`, `<NOMBRE>v</NOMBRE>`), U+00A0, `＝`, `：` y PGP en los dos motores; 17 casos positivos y 12 negativos en el contrato (`assignment-space-u00a0` pasa a redactar). RED: los 17 fallan en servidor y cliente · 2026-12-14. Mutante cuadrático de `_XML_ELEMENT`: ratio 13,3 a 16,7 > 8, muere. Oráculos de CPU verdes (30 servidor, 26 cliente). Fuera, declarado en `configuration.md`: otros espacios Unicode, `set` en minúsculas, valor en variable, XML con hijos o CDATA.
+- fix1 Y, H6/D6 `63d17ca`: el portal ya no convierte un 429 desconocido en `rate_limited`; `/v1/auth/password` espera en su ruta y `too_many_attempts` fuera de identidad no espera. RED: «only the limit codes wait…» falló con `rate_limited !== too_many_attempts` · 2026-12-14. `npm test` web 84/84, typecheck y build.
+- fix1 Y, H7, H9 y H10/D7: «hasta 2 publicaciones seguidas» en `configuration.md`; nota de T-67 sin `c3d4ae3`; arreglo del dispatcher en Windows en los dos CHANGELOG. TDD n/a: documentación.
+- fix1 Y, H11/D8 `209c939`: «during an admission wait tick returns before it reads or changes the queue»; mata C9 (con el mutante, `pending` se llama 1 vez, se esperaba 0). Cliente `npm test` 880/880.
 
 ### T-69 — Comprobaciones de cierre y notas de cambio del hito B
 
