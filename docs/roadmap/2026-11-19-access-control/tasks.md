@@ -2154,6 +2154,7 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 
 
 RED: `client/tests/lifecycle.test.mjs::the dispatcher rereads its settings without verifying the whole installation on every tick` falló con AssertionError: five refreshes made 11135 lstat calls; one verification makes 2210 · 2026-12-14.
+Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda el manifiesto que verificó `loadInstallation` (RED: «the dispatcher keeps the settings of the manifest it verified…» falló con `actual: 'summary', expected: 'off'`); pruebas nuevas para la siembra del daemon desde `cli.mjs` y un cambio de `project_id` de la misma longitud; mueren M5, M7 y el mutante de la carrera; `npm test` 850/850 dos veces.
 
 ### T-68 — Revisión del diff completo del hito B
 
