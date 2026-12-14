@@ -67,7 +67,7 @@ test-plan: test-plan.md
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 6 | 6 | 100% | 0 / 38.4h | 2.99 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 1 | 4 | 25% | 0 / 9.6h | 1.6 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 6 | 7 | 86% | 0 / 35.7h | 3.35 / 3.7h | 0 / 0.9h | 0 / 916 k |
+| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 7 | 7 | 100% | 0 / 35.7h | 5.75 / 3.7h | 0 / 0.9h | 0 / 916 k |
 | Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 0 | 6 | 0% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
 | Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 0 | 9 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
@@ -1982,7 +1982,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 
 ## Fase 13 — Capacidades del servidor y base del portal (C-05, C-08)
 
-**Estado**: en-progreso · **Hito**: C · **Estimado**: 35.7h (29.75h base, de ellas 11.75h de revisión adversarial) · **Real**: — · **Coste est.**: 1.785 € · **Tokens est.**: 916 k
+**Estado**: completado · **Hito**: C · **Estimado**: 35.7h (29.75h base, de ellas 11.75h de revisión adversarial) · **Real**: 5.75h IA · **Coste est.**: 1.785 € · **Tokens est.**: 916 k
 
 ### T-71 — Arnés de Chromium: ejecutarlo tal cual y anotar su estado (R-06)
 
@@ -2160,24 +2160,27 @@ RED: `memory-api.test.mjs (3 casos de acceso)` falló con TypeError: api.changeP
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 1,0 × en la autorización y 0,5 × en el resto la implementación. Superficie: capacidades que no coinciden con lo que el servidor comprueba, rutas de administración accesibles con una clave o sin CSRF, y regresión de la delegación del alta.
 - **Changelog**: Interno: revisión adversarial de la fase.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-14
 - **Tiempo humano**: est. 11.75h · real —
-- **Tiempo IA (ejec.)**: est. 1.21h · real —
+- **Tiempo IA (ejec.)**: est. 1.21h · real 2.40h
 - **Supervisión**: est. 0.30h · real —
 - **Previsión IA**: 333 k in / 29 k out tok · ⚠️ verificar €
 - **Dependencias**: T-76
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `web/Dockerfile.test` (añadido con nota: la imagen no copiaba el contrato que leen las pruebas de tipos del fix1), `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md` (mínimo 2180)
 - **Cubre (tests)**: —
 - **Verificación**:
   - lectura: `review.md` de la fase sin Critical ni Important abiertos y con una fila por intento
   - `python3 "$SHAREDKIT/scope-check.py" docs/roadmap/2026-11-19-access-control` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
+- [x] Sin Critical ni Important abiertos; cada control nuevo con su mutante comprobado y cada fix con su revisión completa
 
 **Subtareas**
-- [ ] Lentes A y B; corregir y repetir hasta cero abiertos
+- [x] Lentes A y B; corregir y repetir hasta cero abiertos
+
+Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clave con caducidad) y 6 Minor → fix1. Revisión corta B+C: 0 Critical/Important, 3 Minor → fix2. Cierre: servidor 2180 pruebas y 0 fallos sobre `36f4639`; `web/Dockerfile.test` no copiaba `docs/contracts/memory-platform.openapi.json` (2 pruebas en rojo, ENOENT), corregido y 83/83 → fase cerrada. [Resumen en review.md](review.md#fase-13--capacidades-del-servidor-y-base-del-portal-t-71-a-t-77).
 
 ---
 
@@ -2926,33 +2929,6 @@ RED: `memory-api.test.mjs (3 casos de acceso)` falló con TypeError: api.changeP
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
 
-## Revisión de dos lentes — intento 1: fase 13 (T-77) — 2026-12-14
-
-| # | Grado | Gap | Evidencia | Corrección |
-|---|---|---|---|---|
-| 1 | Important | Clave con caducidad: `delegate` le publica `{'p1': ['admin','read']}`, pero `POST /v1/users` le da 403; ningún perfil caduca (S12 vivo) | `store_auth.py:153-179` y `:274-275`; `test_capabilities.py:67,108,144` | `86ded4b`: `delegate` (altas) y `delegate_keys` (claves), aditivo en OpenAPI, `operations.md` y CHANGELOG; 2 perfiles con caducidad (con y sin `admin`); la delegación se prueba por ruta. S12 muere (sonda) |
-| 2 | Minor | `access_routes` por cuatro prefijos: `PUT /v1/projects/{id}/members` no pone la tabla en rojo (S11 vivo) | `test_capabilities.py:49` | `86ded4b`: rutas de acceso = rutas de la app fuera de `NOT_ACCESS` (lista revisada por `operation_id`); S11 muere en 3 rutas nuevas |
-| 3 | Minor | Prueba de 401 de caracterización; «revoked» sin probar | `test_capabilities.py:192-195` | `86ded4b`: sesión revocada en el servidor y clave revocada, con 200 antes y 401 sin `capabilities` después |
-| 4 | Minor | `userSessions` sin desenvolver `.items` (W1 vivo); tipos sin contraste con el OpenAPI; a `IssuedKey` le falta `previous_expires_at` | `memory-api.ts:131`; `memory-types.ts:4,6,19` | `c510a9d`: W1 muere; prueba tipos ↔ OpenAPI (`Action`, `Capabilities`, `Auth`, `IssuedKey` ⊇ `KeyRotated`), 4/4 mutantes mueren |
-| 5 | Minor | DOM: sobreviven B1, B3, B7, B2, B4, B6 y B9 | `boundary-dom.mjs:67,111,115` | `c510a9d`: los 7 mueren (14/15 del lote de la lente B; W6, código previo, fuera) |
-| 6 | Minor | T-76 sustituyó `web/Dockerfile.test` sin anotarlo | T-76 | Nota en T-76 (D4) |
-| 7 | Minor | design §5 pone el cálculo en `store_access.py`; se hizo en `store_auth` sin declararlo | `design.md:365`; `store_auth.py:153` | Nota en T-72 (D4) |
-
-**Decisiones** (orquestador, decisión delegada del usuario, `/goal`, 2026-12-14). D1: lo publicado coincide con lo que permite el servidor en cada perfil; forma aditiva elegida: separar `delegate` (alta) y `delegate_keys` (clave nueva); `create_user` sigue rechazando claves con caducidad. D2: rutas de acceso derivadas de la tabla de rutas de la app. D3: pruebas para W1, B1-B4, B6, B7 y B9; «revoked» probado; `previous_expires_at` y contraste de tipos. D4: desviaciones anotadas en T-72 y T-76. Pendiente: suite del servidor con PostgreSQL (la ejecuta el orquestador). Detalle: [execution-history.md](execution-history.md#fix1-de-la-revisión-de-la-fase-13).
-
-## Revisión corta — intento 2: fase 13 (T-77) — 2026-12-14
-
-Lentes B y C sobre el fix1: sin Critical ni Important.
-
-| # | Grado | Gap | Corrección |
-|---|---|---|---|
-| 1 | Minor | Ruta de acceso movida a `NOT_ACCESS` y quitada de su tabla (N2 vivo) | `6a54b7b`: guardas por ruta (`/v1/users`, `/v1/keys`, `/v1/auth`) y por escritor de las tablas de acceso; excepciones explícitas, hoy ninguna. N2, N2p y N2w mueren |
-| 2 | Minor | `operation_id` repetido sin prueba (N3 vivo) | `6a54b7b`: unicidad; N3 muere |
-| 3 | Minor | Tipos ↔ OpenAPI solo por nombre y opcionalidad (T1, T3, T4 vivos) | `5b6a206`: tipo básico por campo, `Actor` y `KeyIdentity`, `IssuedKey` = `KeyRotated` campo a campo; 10/10 mutantes mueren |
-| 4 | Nota | Tope de caducidad de `delegate_keys` sin documentar (422) | `42039a8`: `operations.md` y descripción aditiva en OpenAPI |
-
-Detalle: [execution-history.md](execution-history.md#fix1-de-la-revisión-de-la-fase-13).
-
 ## Historial archivado
 
 - 2026-12-11 · «Índice del historial archivado de las fases 1 a 8 (31 entradas)» → [execution-history.md](execution-history.md) · SHA-256 `8493ddd31434d8332f2a802f15e2c6b26d09d78fe31a92afa770c8a690d216da`
@@ -2968,3 +2944,4 @@ Detalle: [execution-history.md](execution-history.md#fix1-de-la-revisión-de-la-
 - 2026-12-11 · «Revisión de dos lentes — intento 2: fase 10 (fix1, T-60) — 1 Important: índice de recarga del limitador sin prueba de su invariante» y revisión corta B+C+D (fase 10 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `d9430584497faf2c81f6b09494993f2f5a924a7d06c38a78e6a7c432c4467f35`
 - 2026-12-12 · «Revisión de dos lentes — intento 1: fase 11 (T-66) — 2026-12-11» y revisión corta B+C (fase 11 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `b8c94883fe94eedf1dd76ca15f6c37aa0eef45ab23666ec6afc98a788926132a`
 - 2026-12-14 · «Fases 1 a 6 del hito A» (texto completo de las tareas T-01 a T-32; quedan en el ledger estado, tiempos, criterios y subtareas) → [execution-history.md](execution-history.md) · SHA-256 `58a85bfdc887e44bed3c5835fddac46825c10f1819b06b73aec062ed57a0b36b`
+- 2026-12-14 · «Revisión de dos lentes — intento 1: fase 13 (T-77) — 2026-12-14» y revisión corta B+C (fase 13 cerrada; resumen en [review.md](review.md)) → [execution-history.md](execution-history.md) · SHA-256 `421d06c1190678f6ccc1fe159b90258038c8d30c784f72cb03b7a6c730e0bee1`

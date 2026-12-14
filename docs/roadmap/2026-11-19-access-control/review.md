@@ -423,3 +423,25 @@ En `docs/configuration.md` y `docs/operations.md`: granularidad por credencial (
 ### Diferido a otras tareas
 
 - **T-67:** ensayo aislado del hito B con el perfil de T-35 y los límites activos.
+
+## Fase 13 — Capacidades del servidor y base del portal (T-71 a T-77)
+
+- **Fecha**: 2026-12-14.
+- **Lentes**: A, B y C en Opus 5.5 en el intento 1; revisión corta B+C del fix1. Implementación y arreglos con el implementer de Claude (Opus), por indicación del usuario («no uses codex hasta que no te avise»).
+- **Rango**: `300c02b..36f4639` más la corrección de `web/Dockerfile.test` en el cierre (sin contar los commits de T-67).
+- **Veredicto**: cerrada. Intento 1: 1 Important y 6 Minor; la revisión corta del fix1 dejó 3 Minor, cerrados en el fix2.
+- **Evidencia**:
+  - **Suites:** servidor 2180 pruebas, 0 fallos (mínimo 2180 en los cuatro sitios); portal 83/83 en `web/Dockerfile.test` y build; cliente 847; `kairos-mcp` 142; scripts 268; arnés de Chromium 20/20 y manual 28/28 (T-71, con la descarga autorizada por el usuario); contrato MCP sin cambios; OpenAPI solo aditivo.
+  - **Comportamiento:** `/v1/auth/me` publica `capabilities` (`actions`, `delegate` para altas y `delegate_keys` para claves) calculadas por el resolvedor con las mismas guardas que las rutas; una clave con caducidad no anuncia altas. La tabla capacidad → ruta cubre todas las rutas de la app salvo una lista revisada, protegida por ruta, por escritor de tablas de acceso y por `operation_id` único.
+  - **Mutantes:** mueren los de las lentes B (S11, S12, W1–W5, B1–B9 salvo equivalentes, N1–N3, T1–T10) y los de la regla de caducidad duplicada (X1, X3–X8).
+
+| Intento | Diff | Critical / Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | fase 13 hasta `5a67cb8` | 0 / 1 | Delegación anunciada a una clave con caducidad que el servidor deniega | Fix1 (Opus) |
+| Corta B+C | `86ded4b..45d2142` | 0 / 0 | Guardas estructurales de la lista de rutas y tipos del portal (Minor) | Fix2 (Opus); cerrada |
+
+### Decisiones delegadas del usuario (`/goal`, 2026-12-14)
+
+- **D1:** `delegate` (altas) y `delegate_keys` (claves) por separado; la regla de `create_user` no cambia.
+- **D2:** la tabla toma las rutas de la app, no prefijos fijos.
+- **Archivo del ledger:** el texto completo de las tareas del hito A (fases 1 a 6) pasa a `execution-history.md` con su SHA-256; quedan estado, tiempos, criterios y subtareas.
