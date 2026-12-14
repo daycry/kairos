@@ -1427,6 +1427,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - [x] Manual
 
 **Notas**: [Fase 9 en execution-history.md](execution-history.md#fase-9--ejecución).
+- Desviación del primer criterio (fix1 de T-68): `capture_tree_too_large` (422, fix de T-53) es nuevo en `/v1`; se mantiene por aditivo y preciso. Ver `integration.md`.
 
 
 ### T-52 — Cierre de fase: suites y subida del mínimo
@@ -1479,6 +1480,7 @@ Mínimo 1915 tras la reapertura de T-37.
 - [x] Lentes A y B; corregir y repetir hasta cero abiertos
 
 **Notas**: fix1 (2026-12-10); fix2 (2026-12-10). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `735957d9be5c`.
+- Desviación (fix1 de T-68): `3b39f75` creó la versión 14, no prevista, y reescribe `login_attempts.username` como resumen. Motivo: privacidad; `UPDATE` idempotente, sin borrar columnas.
 
 ---
 
@@ -1915,7 +1917,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - **Previsión IA**: 690 k in / 60 k out tok · ⚠️ verificar €
 - **Dependencias**: T-67
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/measure_redaction.py`, `server/memory_platform/tests/test_privacy_cost.py`, `client/tests/measure-redaction.mjs`, `client/tests/capture.test.mjs`, `web/src/memory-api.ts`, `web/tests/memory-api.test.mjs`, `client/tests/dispatcher.test.mjs`, `docs/configuration.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (añadidos con nota: fix1 Y, D5 a D8)
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/measure_redaction.py`, `server/memory_platform/tests/test_privacy_cost.py`, `client/tests/measure-redaction.mjs`, `client/tests/capture.test.mjs`, `web/src/memory-api.ts`, `web/tests/memory-api.test.mjs`, `client/tests/dispatcher.test.mjs`, `docs/configuration.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (añadidos con nota: fix1 Y, D5 a D8), `server/memory_platform/tests/test_limits_cost.py` (fix1 X, D1 y D9)
 - **Cubre (tests)**: —
 - **Verificación**:
   - `git diff --stat main...HEAD` → rango y recuento de ficheros iguales a los que cita `review.md`
@@ -1936,6 +1938,10 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - fix1 Y, H6/D6 `63d17ca`: el portal ya no convierte un 429 desconocido en `rate_limited`; `/v1/auth/password` espera en su ruta y `too_many_attempts` fuera de identidad no espera. RED: «only the limit codes wait…» falló con `rate_limited !== too_many_attempts` · 2026-12-14. `npm test` web 84/84, typecheck y build.
 - fix1 Y, H7, H9 y H10/D7: «hasta 2 publicaciones seguidas» en `configuration.md`; nota de T-67 sin `c3d4ae3`; arreglo del dispatcher en Windows en los dos CHANGELOG. TDD n/a: documentación.
 - fix1 Y, H11/D8 `209c939`: «during an admission wait tick returns before it reads or changes the queue»; mata C9 (con el mutante, `pending` se llama 1 vez, se esperaba 0). Cliente `npm test` 880/880.
+- fix1 X, H1/D1 `88b17af`: escritura = 1 ficha + 1 por 32 KiB; 1 cuerpo ≥ 32 KiB a la vez (429 `rate_limited`, `Retry-After: 2`); salud fuera del pool. Sonda real: lecturas de otra clave p95 40 s → 0,77 s, `/health/live` 26 → 0,50 s, bucle 10,8 → 0,40 s (con 2 huecos 3,5/1,7/1,7 s). RED: 11 de 11 en `test_limits_cost` sobre HEAD · 2026-12-14; 6 mutantes muertos.
+- fix1 X, H12/D9 a `88b17af`: la cuota vuelve en los 422 de la redacción, `/v1` y MCP (mismo RED). b y d en `operations.md`/`integration.md`.
+- fix1 X, H4/D4 `90f3d05`: la clave emitida por clave hereda `limits` y `quota_root_id`. Test solo PostgreSQL: rojo/verde pendientes de la suite con base.
+- fix1 X, H2/D2 y H3/D3 `88542f0`: `schema.sql`, notas de T-51 y T-53, `integration.md`. «Coordinación» del plan: guardarraíl, texto para el orquestador. OpenAPI sin cambio: no publica los 422 de dominio.
 
 ### T-69 — Comprobaciones de cierre y notas de cambio del hito B
 
