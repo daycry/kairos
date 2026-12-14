@@ -1,4 +1,4 @@
-"""T-31 acceptance checks with Docker and the portal replaced by doubles."""
+"""T-31 and T-67 acceptance checks with Docker and the portal replaced by doubles."""
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from io import BytesIO, StringIO
@@ -6,6 +6,7 @@ import os
 import json
 from pathlib import Path
 import runpy
+import shutil
 import signal
 import socket
 import subprocess
@@ -538,9 +539,7 @@ with socket.create_connection(('127.0.0.1', int(sys.argv[1]))) as conn:
         self.assertFalse(fixture.resources)
 
     def test_future_stages_are_rejected_before_deployment(self):
-        for stage, task, phase in (('b', 'T-67', '12'), ('all', 'T-103', '18')):
-            with self.subTest(stage=stage):
-                self.assert_refused(PROJECT, stage, (task, phase))
+        self.assert_refused(PROJECT, 'all', ('T-103', '18'))
 
     def test_installed_projects_and_missing_stub_are_rejected_before_docker(self):
         for project in ('knowledge-graphs', 'knowledge-graphs-fixture', 'knowledge-graphs_other', 'quizzical_lederberg'):
@@ -557,6 +556,391 @@ with socket.create_connection(('127.0.0.1', int(sys.argv[1]))) as conn:
         self.assertNotEqual(stopped.exception.code, 0)
         for fragment in fragments:
             self.assertIn(fragment, err.getvalue())
+
+
+class MilestoneBTests(unittest.TestCase):
+    project = 'kairos-acc-b'
+    marks = ('secrets_dir_rejected', 'limits_isolated', 'capture_kept_under_429', 'secrets_not_stored')
+    actions = ('check_secrets_directory', 'deploy', 'setup_b', 'verify_request_profile', 'verify_key_limits',
+               'verify_quota', 'verify_redaction', 'verify_portal_tabs')
+
+    def setUp(self):
+        self.access = SimpleNamespace(**runpy.run_path(str(SCRIPT)))
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+
+    def runner(self):
+        return self.access.AccessRehearsal(SimpleNamespace(project_name=self.project, stage='b', embed_stub=True),
+                                          root=self.root, run=Mock(side_effect=AssertionError('Docker was reached')))
+
+    def run_with_actions(self, failure=None):
+        runner = self.runner()
+        runner.run_command = Mock(return_value=(0, '', ''))
+        runner.remaining = Mock(return_value=[])
+        runner.select_ports = Mock(return_value=(54321, 54322))
+        runner.check_subnet = Mock()
+        actions = Mock()
+        for name in self.actions:
+            setattr(runner, name, getattr(actions, name))
+        if failure:
+            getattr(actions, failure).side_effect = self.access.RehearsalError('fixture failure')
+        cleanup = runner.cleanup
+        runner.cleanup = actions.cleanup
+        actions.cleanup.side_effect = cleanup
+        with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()), \
+                patch.dict(self.access.main.__globals__, {'AccessRehearsal': Mock(return_value=runner)}):
+            code = self.access.main(['--project-name', self.project, '--embed-stub', '--stage', 'b'])
+        self.assertFalse(runner.private.exists())
+        self.assertFalse(runner.work.exists())
+        return code, json.loads(out.getvalue()), [call[0] for call in actions.mock_calls]
+
+    def test_stage_b_steps_emit_four_marks_and_retire_the_project(self):
+        code, report, actions = self.run_with_actions()
+        self.assertEqual((code, report['stage'], report['project'], report['cleanup']), (0, 'b', self.project, 'complete'))
+        self.assertEqual(actions, [*self.actions, 'cleanup'])
+        self.assertTrue(all(report[mark] is True for mark in self.marks))
+
+    def test_cleanup_runs_on_every_failed_step_and_failed_marks_stay_false(self):
+        for index, failure in enumerate(self.actions):
+            with self.subTest(failure=failure):
+                code, report, actions = self.run_with_actions(failure)
+                self.assertEqual((code, report['cleanup']), (1, 'complete'))
+                self.assertEqual(actions, [*self.actions[:index + 1], 'cleanup'])
+                mark_steps = (0, 4, 5, 6)
+                self.assertEqual([report[mark] for mark in self.marks], [step < index for step in mark_steps])
+
+    def test_mismatched_names_and_missing_stub_never_reach_docker(self):
+        for stage, project, stub in (('b', PROJECT, True), ('a', self.project, True), ('b', self.project, False),
+                                     ('b', 'knowledge-graphs-example', True), ('b', 'knowledge-graphs_example', True)):
+            with self.subTest(stage=stage, project=project), self.assertRaises(self.access.RehearsalError):
+                self.access.AccessRehearsal(SimpleNamespace(stage=stage, project_name=project, embed_stub=stub),
+                                            root=self.root, run=Mock(side_effect=AssertionError('Docker was reached')))
+
+    def test_foreign_names_are_never_removed_even_in_a_label_listing(self):
+        runner = self.runner()
+        label = 'label=com.docker.compose.project=' + self.project
+        owned = 'kairos-deploy-migrate-0123456789'
+        runner.run_command = Mock(return_value=(0, '\n'.join((owned, 'knowledge-graphs-api', 'knowledge-graphs_db',
+                                                               'ca-routing-api', 'quizzical_lederberg')), ''))
+        runner.remove_one_off_containers()
+        calls = [call.args[0] for call in runner.run_command.call_args_list]
+        self.assertIn(label, calls[0])
+        self.assertEqual(calls[1:], [['docker', 'rm', '--force', '--volumes', owned]])
+
+    def test_unsafe_secrets_probe_requires_the_specific_preflight_error(self):
+        runner = self.runner()
+        runner.api_port, runner.web_port = 54321, 54322
+        for result in ((0, '{}', ''), (2, '', 'other failure'), (2, '{"phases": []}', 'secrets_dir_unsafe: invalid')):
+            with self.subTest(result=result), self.assertRaisesRegex(self.access.RehearsalError, 'secrets_dir_unsafe'):
+                runner.run_command = Mock(return_value=result)
+                runner.check_secrets_directory()
+        runner.run_command = Mock(return_value=(2, '', 'deployment: error: secrets_dir_unsafe: invalid'))
+        runner.check_secrets_directory()
+        command = runner.run_command.call_args.args[0]
+        self.assertIn('--dry-run', command)
+        self.assertEqual(command[command.index('--project-name') + 1], self.project)
+        self.assertTrue(Path(command[command.index('--secret-dir') + 1]).is_relative_to(self.root))
+
+    def test_key_isolation_requires_a_real_429_and_an_unaffected_key_health_and_login(self):
+        limited = (429, b'{"error":{"code":"rate_limited","retry_after":60}}', {'Retry-After': '60'})
+        ok = (200, b'{}', {})
+        for bad_index, replacement in ((0, limited), (1, ok), (1, (429, b'{}', {})), (2, limited),
+                                       (3, limited), (4, limited), (5, limited), (None, None)):
+            with self.subTest(bad_index=bad_index, replacement=replacement):
+                runner = self.runner()
+                runner.b_key = Mock(side_effect=[{'id': 'first', 'token': 'k1'}, {'id': 'second', 'token': 'k2'}])
+                runner.key_limits = Mock()
+                runner.web = Mock()
+                runner.admin_password = 'synthetic-password'
+                runner.api_origin = 'http://127.0.0.1:54321'
+                runner.web_origin = 'http://127.0.0.1:54322'
+                runner.portal_factory = Mock(return_value=runner.web)
+                responses = [ok, limited, ok, ok, ok, ok]
+                if bad_index is not None:
+                    responses[bad_index] = replacement
+                runner.web.exchange_response.side_effect = responses
+                if bad_index is None:
+                    runner.verify_key_limits()
+                    self.assertEqual(runner.web.exchange_response.call_count, 6)
+                    self.assertEqual([c.kwargs.get('bearer') for c in runner.web.exchange_response.call_args_list[:3]], ['k1', 'k1', 'k2'])
+                else:
+                    with self.assertRaises(self.access.RehearsalError):
+                        runner.verify_key_limits()
+
+    def test_profile_requires_all_four_workloads_and_zero_real_429s(self):
+        profile = {name: {'routes': {'GET /v1/projects 200': 1}} for name in ('hooks', 'reindex', 'memory_probe', 'publication')}
+        for missing in profile:
+            with self.subTest(missing=missing), self.assertRaisesRegex(self.access.RehearsalError, 'profile'):
+                self.access.require_clean_profile({k: v for k, v in profile.items() if k != missing})
+        for name in profile:
+            with self.subTest(limited=name), self.assertRaisesRegex(self.access.RehearsalError, '429'):
+                self.access.require_clean_profile({**profile, name: {'routes': {'GET /v1/auth/me 429': 1}}})
+        self.access.require_clean_profile(profile)
+
+    def test_profile_checks_the_live_limits_before_measuring(self):
+        runner = self.runner()
+        limits = self.access.B_LIMITS
+        runner.compose_run = Mock(side_effect=[json.dumps(limits | {'streams_max': 0}), json.dumps(limits)])
+        module = Mock(RehearsalError=type('ProfileError', (Exception,), {}))
+        module.measure_deployed.return_value = {}
+        with patch.object(self.access.ops, 'load', return_value=module):
+            with self.assertRaisesRegex(self.access.RehearsalError, 'phase 10'):
+                runner.verify_request_profile()
+            module.measure_deployed.assert_not_called()
+            module.measure_deployed.side_effect = lambda active: active.report.update(scenarios={
+                name: {'routes': {'POST /v1/events 202': 1}} for name in ('hooks', 'reindex', 'memory_probe', 'publication')})
+            for failure, message in ((dict(side_effect=module.RehearsalError('no fixture')), 'T-35 profile: no fixture'),
+                                     (dict(side_effect=None, return_value={'reindex': 'x', 'hooks': 'y'}), 'failed: hooks, reindex')):
+                runner.compose_run.side_effect = [json.dumps(limits)]
+                with patch.object(module, 'measure_deployed', **failure), \
+                        self.assertRaisesRegex(self.access.RehearsalError, message):
+                    runner.verify_request_profile()
+            runner.compose_run.side_effect = [json.dumps(limits)]
+            runner.verify_request_profile()
+        module.measure_deployed.assert_called_once_with(runner)
+        self.assertEqual(runner.report['phase_10_limits'], limits)
+
+    def test_profile_reuses_the_stage_b_deployment_and_fails_on_any_scenario_failure(self):
+        profile = self.access.ops.load('kairos_stage_b_profile_test', 'measure-request-profile.py')
+        runner = self.runner()
+        runner.work, runner.web_origin, runner.web_port = self.root / 'work', 'http://127.0.0.1:54322', 54322
+        runner.portal_factory = Mock()
+        seen = []
+
+        def scenarios(active):
+            seen.append((active.project, active.work, active.web_origin, active.report is runner.report,
+                         active.steps is runner.steps, active.run_command is runner.run_command))
+            return failures
+
+        for failures in ({'hooks': 'fixture failure'}, {}):
+            with self.subTest(failures=failures), patch.object(profile.Profile, 'measure_scenarios', scenarios):
+                self.assertEqual(profile.measure_deployed(runner), failures)
+        self.assertEqual(seen, [(self.project, runner.work, runner.web_origin, True, True, True)] * 2)
+        runner.portal_factory.assert_called_with(runner.web_origin)
+
+    def test_tree_client_failures_never_echo_its_output(self):
+        runner = self.runner()
+        runner.work, runner.web_origin = self.root, 'http://127.0.0.1:54322'
+        canary = 'synthetic-canary-' + os.urandom(8).hex()
+        failures = (subprocess.TimeoutExpired('node', 60), OSError('no node'),
+                    SimpleNamespace(returncode=1, stdout=canary, stderr=''),
+                    SimpleNamespace(returncode=0, stdout='{}', stderr=canary))
+        for outcome in failures:
+            effect = {'side_effect': outcome} if isinstance(outcome, BaseException) else {'return_value': outcome}
+            with self.subTest(outcome=type(outcome).__name__), patch.object(subprocess, 'run', **effect), \
+                    self.assertRaisesRegex(self.access.RehearsalError, 'tree client') as raised:
+                runner.capture_client('privacy-deliver', {'token': 'synthetic'})
+            self.assertNotIn(canary, str(raised.exception))
+        with patch.object(subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=canary, stderr='')), \
+                self.assertRaisesRegex(self.access.RehearsalError, 'leaked in client') as raised:
+            runner.capture_client('privacy-deliver', {'token': 'synthetic'}, needles=[canary])
+        self.assertNotIn(canary, str(raised.exception))
+
+    def test_quota_requires_written_pending_row_and_matching_delivery_after_release(self):
+        event_id = '00000000-0000-4000-8000-000000000001'
+        held = dict(event_id=event_id, phase='unknown', code='quota_exceeded', limited=6, attempts=0, failures=0,
+                    wait_ms=60000, deferred=True)
+        delivered = dict(event_id=event_id, phase='accepted', attempts=1, status='accepted')
+        for changed_hold, changed_delivery, count in (({'code': 'rate_limited'}, {}, '1'), ({'attempts': 1}, {}, '1'), ({'limited': 5}, {}, '1'),
+                ({'failures': 1}, {}, '1'), ({'phase': 'failed'}, {}, '1'), ({'wait_ms': 0}, {}, '1'),
+                ({'deferred': False}, {}, '1'), ({}, {'event_id': 'other'}, '1'), ({}, {'status': 'duplicate'}, '1'),
+                ({}, {'phase': 'unknown'}, '1'), ({}, {}, '0'), ({}, {}, '1')):
+            with self.subTest(hold=changed_hold, delivery=changed_delivery, count=count):
+                runner = self.runner()
+                runner.b_key = Mock(return_value={'id': 'quota-key', 'token': 'synthetic'})
+                runner.key_limits, runner.web = Mock(), Mock()
+                runner.web.exchange_response.side_effect = [(202, b'{}', {}),
+                    (429, b'{"error":{"code":"quota_exceeded","retry_after":60}}', {'Retry-After': '60'})]
+                runner.capture_client = Mock(side_effect=[held | changed_hold, delivered | changed_delivery])
+                runner.psql = Mock(side_effect=['0', count])
+                if changed_hold or changed_delivery or count != '1':
+                    with self.assertRaises(self.access.RehearsalError):
+                        runner.verify_quota()
+                else:
+                    runner.verify_quota()
+                    self.assertEqual([entry.args[1:] for entry in runner.key_limits.call_args_list], [('--write-quota-per-day', '1'), ('--clear',)])
+                    self.assertEqual([entry.args[0] for entry in runner.capture_client.call_args_list], ['quota-hold', 'quota-deliver'])
+                    self.assertEqual(runner.capture_client.call_args_list[0].kwargs, {'limited': 6})
+
+    def test_every_secret_is_checked_in_each_output(self):
+        runner = self.runner()
+        cases = self.access.redaction_cases()
+        self.assertEqual(len(cases), 7)
+        for output in ('client', 'queue', 'server', 'database', 'logs'):
+            for name, (_, needles) in cases.items():
+                with self.subTest(output=output, case=name), self.assertRaisesRegex(self.access.RehearsalError, output) as error:
+                    runner.require_redacted(cases, {output: needles[-1]})
+                self.assertNotIn(needles[-1], str(error.exception))
+        runner.require_redacted(cases, {'client': '[REDACTED]', 'database': 'public fixture'})
+
+    def test_redaction_requires_persisted_evidence_for_both_paths_and_clean_container_logs(self):
+        for fault in ('missing_row', 'misbound_rows', 'queue_leak', 'client_missing', 'bad_receipt', 'database_leak', 'logs_leak', None):
+            with self.subTest(fault=fault):
+                runner = self.runner()
+                runner.work = self.root / str(fault)
+                outbox = runner.work / 'privacy' / 'outbox'
+                outbox.mkdir(parents=True)
+                runner.web, runner.b_key = Mock(), Mock(return_value={'token': 'synthetic'})
+                cases = {f'case-{i}': (f'secret body {i}', (f'body {i}',)) for i in range(7)}
+                ids = [f'00000000-0000-4000-8000-{i:012d}' for i in range(7)]
+                stored = {}
+
+                def capture(mode, key, **data):
+                    if mode == 'privacy-hold':
+                        for event_id, capture_text in zip(ids, data['captures']):
+                            stored[event_id] = {'payload': {'content': capture_text.split(' ', 1)[0] + ' [REDACTED]'}}
+                        queue = json.dumps(stored)
+                        (outbox / 'queued.json').write_text(queue + ('body 2' if fault == 'queue_leak' else ''), encoding='utf-8')
+                    return {'event_ids': ids[:-1] if fault == 'client_missing' and mode == 'privacy-deliver' else ids}
+
+                def accept(path, event, bearer):
+                    event_id = event['event_id']
+                    if fault != 'missing_row' or len(stored) != 7:
+                        stored[event_id] = {'payload': {'content': event['payload']['content'].split(' ', 1)[0] + ' [REDACTED]'}}
+                    return 202, json.dumps({'event_id': event_id, 'redacted': fault != 'bad_receipt'}).encode(), {}
+
+                def database(_):
+                    if fault == 'misbound_rows':
+                        stored[ids[0]], stored[ids[1]] = stored[ids[1]], stored[ids[0]]
+                    return json.dumps(stored)
+
+                runner.capture_client = Mock(side_effect=capture)
+                runner.web.exchange_response.side_effect = accept
+                runner.psql = Mock(side_effect=database)
+                runner.compose_run = Mock(side_effect=['database body 3' if fault == 'database_leak' else 'isolated dump',
+                                                       'logs body 4' if fault == 'logs_leak' else 'isolated logs'])
+                with patch.dict(runner.verify_redaction.__globals__, {'redaction_cases': lambda: cases}):
+                    if fault is None:
+                        runner.verify_redaction()
+                        self.assertEqual(runner.report['redaction'], dict(cases=7, client_captures=7, raw_captures=7))
+                    else:
+                        with self.assertRaises(self.access.RehearsalError):
+                            runner.verify_redaction()
+
+    def test_portal_holds_streams_from_one_session_and_measures_reload_responses(self):
+        for fault in ('wrong_stream_reason', 'too_many_open', None):
+            with self.subTest(fault=fault):
+                runner = self.runner()
+                runner.web = Mock()
+                opened = []
+                active = set()
+
+                @contextmanager
+                def stream(path):
+                    index = len(opened)
+                    opened.append(path)
+                    if index < 4 or fault == 'too_many_open':
+                        active.add(index)
+                        try:
+                            yield SimpleNamespace(code=200, headers={'Content-Type': 'text/event-stream; charset=utf-8'})
+                        finally:
+                            active.remove(index)
+                    else:
+                        self.assertEqual(len(active), 4)
+                        code = 'rate_limited' if fault == 'wrong_stream_reason' else 'too_many_streams'
+                        body = BytesIO(json.dumps({'error': {'code': code, 'retry_after': 5}}).encode())
+                        yield SimpleNamespace(code=429, headers={'Retry-After': '5'}, read=body.read)
+
+                def reload(path):
+                    self.assertEqual(len(active), 4)
+                    if path.endswith('/auth/me'):
+                        return 429, b'{"error":{"code":"rate_limited","retry_after":5}}', {'Retry-After': '5'}
+                    return 200, b'{}', {}
+
+                runner.web.open_response.side_effect = stream
+                runner.web.exchange_response.side_effect = reload
+                if fault:
+                    with self.assertRaises(self.access.RehearsalError):
+                        runner.verify_portal_tabs()
+                else:
+                    runner.verify_portal_tabs()
+                    self.assertEqual(runner.report['portal_tabs'], {'tabs': 16, 'streams': {'open': 4, 'too_many_streams': 2},
+                                     '160/60': {'http_200': 80, 'http_429': 0}, '12/12': {'http_200': 0, 'http_429': 16}})
+                self.assertFalse(active)
+
+    def test_portal_counts_both_buckets_separately_and_rejects_bad_tab_responses(self):
+        runner = self.runner()
+        ok = (200, b'{}', {})
+        rate = (429, b'{"error":{"code":"rate_limited","retry_after":5}}', {'Retry-After': '5'})
+        self.assertEqual(runner.tab_result('160/60', rate), 'rate_limited')
+        self.assertEqual(runner.tab_result('12/12', rate), 'rate_limited')
+        self.assertEqual(runner.tab_result('160/60', ok), 'ok')
+        for response in ((401, b'{}', {}), (429, b'{}', {}), (429, rate[1], {})):
+            with self.subTest(response=response), self.assertRaises(self.access.RehearsalError):
+                runner.tab_result('12/12', response)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js for the tree dispatcher and outbox')
+    def test_tree_capture_driver_reopens_and_delivers_with_fake_mcp(self):
+        # Replace fetch before importing the tree's MCP client. The fixture never opens a socket.
+        shim = self.root / 'fake-mcp.mjs'
+        shim.write_text('''
+import fs from 'node:fs';
+const receipts = new Map();
+globalThis.fetch = async (url, options) => {
+  if (url !== 'http://127.0.0.1:55321/mcp/') throw new Error('unexpected URL');
+  const { id, method, params } = JSON.parse(options.body);
+  if (id === undefined) return new Response(null, {status: 202});
+  const args = params?.arguments;
+  let result;
+  if (method === 'initialize') result = {protocolVersion: '2025-03-26'};
+  else if (params.name === 'capture_policy') result = {structuredContent: {
+    capture_allowed: true, capture_mode: 'summary', project_id: 'access-rehearsal',
+  }};
+  else if (params.name === 'event_status') {
+    const receipt = receipts.get(args.event_id);
+    result = {structuredContent: receipt ? {found: true, receipt, jobs: [], complete: true} : {
+      found: false, project_id: args.project_id, event_id: args.event_id,
+    }};
+  } else if (params.name === 'remember') {
+    fs.appendFileSync(process.env.ACCESS_CAPTURE_TEST_LOG, process.env.ACCESS_CAPTURE_TEST_MODE + '\\n');
+    if (process.env.ACCESS_CAPTURE_TEST_MODE === 'quota-hold') {
+      result = {isError: true, content: [{type: 'text',
+        text: 'Error executing tool remember: Daily write quota exceeded [code=quota_exceeded retry_after=60]'}]};
+    } else {
+      const { event_id, item_id, capture } = args.event;
+      const receipt = {event_id, item_id, version: 1, status: 'accepted', jobs: [], capture_hash: capture.fingerprint};
+      receipts.set(event_id, receipt);
+      result = {structuredContent: receipt};
+    }
+  } else throw new Error('unexpected MCP call');
+  return Response.json({jsonrpc: '2.0', id, result});
+};
+''', encoding='utf-8')
+        work = self.root / 'kairos-access-fixture'
+        cases = self.access.redaction_cases()
+        captures = [f'public-case-{i} {value}' for i, (value, _) in enumerate(cases.values())]
+        driver = ROOT / 'scripts/rehearse-access-capture.mjs'
+        remembered = self.root / 'remembered.log'
+        for scenario in ('quota', 'privacy'):
+            folder = work / scenario
+            folder.mkdir(parents=True)
+            key = folder / 'client.key'
+            key.write_text('synthetic-fixture-key-material', encoding='utf-8')
+            key.chmod(0o600)
+            observations = []
+            for action in ('hold', 'deliver'):
+                mode = f'{scenario}-{action}'
+                result = subprocess.run(['node', '--import', shim.as_uri(), str(driver)],
+                                        input=json.dumps(dict(mode=mode, root=str(folder), url='http://127.0.0.1:55321',
+                                                              project='access-rehearsal', captures=captures, limited=6)),
+                                        env=dict(os.environ, ACCESS_CAPTURE_TEST_MODE=mode, ACCESS_CAPTURE_TEST_LOG=str(remembered)),
+                                        capture_output=True, encoding='utf-8', timeout=20)
+                self.assertEqual(result.returncode, 0, mode)
+                observations.append(json.loads(result.stdout))
+                if mode == 'privacy-hold':
+                    disk = '\n'.join(p.read_text(encoding='utf-8') for p in (folder / 'outbox' / 'sources').glob('*.json'))
+                    self.assertTrue(all(f'public-case-{i}' in disk for i in range(7)))
+                    self.assertTrue(all(value not in disk for _, needles in cases.values() for value in needles))
+            held, delivered = observations
+            if scenario == 'quota':
+                self.assertTrue(held['deferred'])
+                self.assertEqual((held['limited'], held['attempts'], held['failures'], held['wait_ms']), (6, 0, 0, 60000))
+                self.assertEqual(remembered.read_text(encoding='utf-8').count('quota-hold'), 6)
+                self.assertEqual(delivered, dict(event_id=held['event_id'], phase='accepted', attempts=1, status='accepted'))
+            else:
+                self.assertEqual(len(set(held['event_ids'])), 7)
+                self.assertEqual(delivered, held)
 
 
 if __name__ == '__main__':

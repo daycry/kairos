@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Rehearse milestone A with a disposable Compose deployment and embedding stub."""
+"""Rehearse access-control milestones with a disposable Compose deployment and embedding stub."""
 import argparse
-from contextlib import contextmanager, suppress
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from ipaddress import ip_network
@@ -21,10 +23,12 @@ import time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request
+from uuid import UUID, uuid4
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = 'kairos-acc-a'
+STAGE_PROJECTS = {'a': PROJECT, 'b': 'kairos-acc-b'}
 DATA_PROJECT, TEST_USER = 'access-rehearsal', 'access-rehearsal'
 IP_A, IP_B = '198.51.100.31', '203.0.113.31'  # TEST-NET-2 and TEST-NET-3
 LOGIN = '/v1/auth/login'
@@ -33,7 +37,12 @@ DEPLOYMENT_STOP_GRACE = 60
 EXPIRY_LEAD_SECONDS = 8.0
 MCP_PROJECTS = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                 'params': {'name': 'projects', 'arguments': {}}}
-FUTURE_STAGES = {'b': 'T-67 (phase 12)', 'all': 'T-103 (phase 18)'}
+FUTURE_STAGES = {'all': 'T-103 (phase 18)'}
+B_MARKS = ('limits_isolated', 'capture_kept_under_429', 'secrets_not_stored', 'secrets_dir_rejected')
+B_LIMITS = dict(rate_limit_per_minute=160, rate_limit_burst=60, rate_limit_identity_per_minute=12,
+                rate_limit_identity_burst=12, write_quota_per_day=9000, write_quota_batch=32,
+                streams_per_credential=4, streams_max=50)
+QUOTA_LIMITED_TICKS = 6  # one more than the client's five delivery attempts
 
 spec = importlib.util.spec_from_file_location('kairos_access_ops', ROOT / 'scripts/rehearse-reliable-operations.py')
 ops = importlib.util.module_from_spec(spec)
@@ -46,7 +55,8 @@ bootstrap_password = ops.bootstrap_password
 class Portal(deployment.Portal):
     """Keep the deployment verifier's cookies and loopback transport, and expose Retry-After."""
 
-    def exchange_response(self, path, value=None, method=None, bearer=None, host=None):
+    @contextmanager
+    def open_response(self, path, value=None, method=None, bearer=None, host=None):
         data = json.dumps(value).encode() if value is not None else None
         headers = dict(self.headers)
         if data is not None:
@@ -63,6 +73,10 @@ class Portal(deployment.Portal):
         except OSError:
             raise RehearsalError(f'Could not reach {path} in the isolated deployment') from None
         with response:
+            yield response
+
+    def exchange_response(self, path, value=None, method=None, bearer=None, host=None):
+        with self.open_response(path, value, method, bearer, host) as response:
             body = response.read(4_194_305)
             if len(body) > 4_194_304:
                 raise RehearsalError(f'Response from {path} exceeded the rehearsal limit')
@@ -138,24 +152,64 @@ def expect(label, status, wanted):
         raise RehearsalError(f'{label}: expected HTTP {wanted}, received {status}')
 
 
+def require_limit(label, response, code):
+    status, body, headers = response
+    expect(label, status, 429)
+    try:
+        detail = json.loads(body)['error']
+        retry = headers.get('Retry-After', '')
+        if (detail['code'] == code and re.fullmatch(r'[1-9][0-9]{0,4}', retry)
+                and type(detail['retry_after']) is int and detail['retry_after'] == int(retry)):
+            return int(retry)
+    except (ValueError, KeyError, TypeError):
+        pass
+    raise RehearsalError(f'{label}: expected {code} with a matching positive Retry-After')
+
+
+def require_clean_profile(scenarios):
+    for name in ('hooks', 'reindex', 'memory_probe', 'publication'):
+        routes = scenarios.get(name, {}).get('routes')
+        if not routes or sum(routes.values()) <= 0:
+            raise RehearsalError(f'T-35 profile has no access records for {name}')
+        if any(route.endswith(' 429') and count for route, count in routes.items()):
+            raise RehearsalError(f'T-35 profile recorded HTTP 429 for {name}')
+
+
+def redaction_cases():
+    # Keep every fixture unique and retain its body as a canary for partial leaks.
+    prefixes = {'secret-key': 'SECRET_KEY=', 'db-pass': 'DB_PASS=', 'sk-live': 'sk_' + 'live_',
+                'glpat': 'gl' + 'pat-', 'hf': 'h' + 'f_', 'curl-short-user': 'curl -u fixture:', 'mp': 'm' + 'p_'}
+    cases = {}
+    for name, prefix in prefixes.items():
+        value = secrets.token_hex(24)
+        tail = ' https://example.invalid/' if name == 'curl-short-user' else ''
+        cases[name] = (prefix + value + tail, (value,))
+    return cases
+
+
 class AccessRehearsal(ops.OperationsRehearsal):
     def __init__(self, args, root=ROOT, run=None, portal=Portal):
         # Restore and operations initialise a different project and fixture.
         if args.stage in FUTURE_STAGES:
             raise RehearsalError(f'Stage {args.stage} arrives in {FUTURE_STAGES[args.stage]}')
-        if args.project_name != PROJECT:
-            raise RehearsalError(f'--project-name must be {PROJECT} for stage a')
+        project = STAGE_PROJECTS.get(args.stage)
+        if project is None or args.project_name != project:
+            raise RehearsalError(f'--project-name must match stage {args.stage} ({project})')
         if not args.embed_stub:
             raise RehearsalError('--embed-stub is required')
         self.root, self.project = Path(root).resolve(), args.project_name
+        self.stage = args.stage
         self.private = self.root / '.private' / f'rehearsal-{self.project}'
         self.run_command = run or self.subprocess_run
         self.portal_factory = portal
         self.work = None
         self.steps = []
-        self.report = dict(project=self.project, stage='a', steps=self.steps,
-                           revoked_everywhere=False, login_not_blocked_across_clients=False,
-                           stream_closed_on_revoke=False, expired_everywhere=False, disabled_everywhere=False)
+        self.report = dict(project=self.project, stage=self.stage, steps=self.steps)
+        marks = B_MARKS if self.stage == 'b' else ('revoked_everywhere', 'login_not_blocked_across_clients',
+                                                  'stream_closed_on_revoke', 'expired_everywhere', 'disabled_everywhere')
+        self.report.update(dict.fromkeys(marks, False))
+        self.names = []
+        self.clock, self.sleep = time.monotonic, time.sleep
 
     def step(self, name):
         self.steps.append(name)
@@ -213,11 +267,24 @@ class AccessRehearsal(ops.OperationsRehearsal):
                          if name == self.project or name.startswith((self.project + '-', self.project + '_')))
         return sorted(set(found).union(self.image_references()))
 
+    def deploy_command(self, mode, secret_dir):
+        return [sys.executable, str(self.root / 'scripts/deploy-memory.py'), mode, '--fresh',
+                '--project-name', self.project, '--secret-dir', str(secret_dir),
+                '--api-port', str(self.api_port), '--web-port', str(self.web_port),
+                '--embed-stub', '--no-verify-backup']
+
     def deploy(self):
-        self.run([sys.executable, str(self.root / 'scripts/deploy-memory.py'), '--apply', '--fresh',
-                  '--project-name', self.project, '--secret-dir', str(self.work / 'secrets'),
-                  '--api-port', str(self.api_port), '--web-port', str(self.web_port),
-                  '--embed-stub', '--no-verify-backup'], timeout=ops.restore_module.DEPLOY_TIMEOUT)
+        self.run(self.deploy_command('--apply', self.work / 'secrets'), timeout=ops.restore_module.DEPLOY_TIMEOUT)
+
+    def run(self, command, timeout=ops.restore_module.STEP_TIMEOUT, environment=None, check=True):
+        if getattr(self, 'stage', None) != 'b':
+            return super().run(command, timeout, environment, check)
+        # A failing command may contain a canary in its output. Keep the report safe even on regressions.
+        code, out, _ = self.run_command(command, timeout=timeout, environment=environment)
+        self.last_code = code
+        if check and code:
+            raise RehearsalError(f'{self.steps[-1] if self.steps else "preflight"}: an isolated command exited {code}')
+        return out
 
     def subprocess_run(self, command, timeout=ops.restore_module.STEP_TIMEOUT, environment=None):
         if command[0] != sys.executable or Path(command[1]).name != 'deploy-memory.py':
@@ -407,11 +474,212 @@ class AccessRehearsal(ops.OperationsRehearsal):
         login['client_b_recorded_ip'] = current[0]
         self.report['login_not_blocked_across_clients'] = True
 
+    def check_secrets_directory(self):
+        command = self.deploy_command('--dry-run', self.private / 'unsafe-secrets')
+        code, out, err = self.run_command(command, timeout=30)
+        if code != 2 or out.strip() or not re.search(r'error: secrets_dir_unsafe:', err):
+            raise RehearsalError('The deployment did not reject the in-repository path with secrets_dir_unsafe')
+
+    def setup_b(self):
+        if not shutil.which('node'):
+            raise RehearsalError('Node.js is required for the tree client')
+        self.admin_password = bootstrap_password(self.work / 'secrets' / 'bootstrap_password')
+        self.web = self.portal_factory(self.web_origin)
+        self.web.login(self.admin_password)
+        self.web.request('/v1/projects', {'id': DATA_PROJECT, 'title': 'Milestone B rehearsal'})
+        self.web.request(f'/v1/projects/{DATA_PROJECT}/policy', {'capture_mode': 'summary', 'temporal_projection': False}, method='PUT')
+
+    def verify_request_profile(self):
+        command = ('from memory_platform.config import Settings; import json; '
+                   's = Settings.from_env(); print(json.dumps({k: getattr(s, k) for k in ' + repr(tuple(B_LIMITS)) + '}))')
+        effective = self.json(self.compose_run('exec', '-T', 'memory-api', 'python', '-c', command))
+        if effective != B_LIMITS:
+            raise RehearsalError('T-35 profile requires the eight phase 10 limits at their defaults')
+        self.report['phase_10_limits'] = effective
+        profile = ops.load('kairos_stage_b_profile', 'measure-request-profile.py')
+        try:
+            failures = profile.measure_deployed(self)
+        except profile.RehearsalError as error:
+            # The profile module loads its own copy of this script, and so its own error class.
+            raise RehearsalError(f'T-35 profile: {error}') from None
+        if failures:
+            raise RehearsalError('T-35 profile scenarios failed: ' + ', '.join(sorted(failures)))
+        require_clean_profile(self.report['scenarios'])
+
+    def b_key(self, name, *scopes):
+        return self.web.request('/v1/keys', {'name': name, 'project_ids': [DATA_PROJECT], 'scopes': list(scopes)})
+
+    def key_limits(self, key, *arguments):
+        output = self.compose_run('run', '--rm', '--no-deps', '-T', '--name', self.container('key-limits'),
+                                  'memory-admin', 'set-key-limits', '--key-id', key['id'], *arguments)
+        result = self.json(output.strip().splitlines()[-1] if output.strip() else '')
+        wanted = 'key_limits_cleared' if arguments == ('--clear',) else 'key_limits_set'
+        if result.get('status') != wanted or result.get('key_id') != key['id']:
+            raise RehearsalError('The isolated operator did not confirm the requested key limit change')
+
+    def verify_key_limits(self):
+        k1, k2 = (self.b_key(name, 'read') for name in ('K1', 'K2'))
+        self.key_limits(k1, '--rate-per-minute', '1', '--rate-burst', '1')
+        read = '/v1/projects'
+        expect('K1 before its burst is spent', self.web.exchange_response(read, bearer=k1['token'])[0], 200)
+        started = self.clock()
+        retry = require_limit('K1 after its burst is spent', self.web.exchange_response(read, bearer=k1['token']), 'rate_limited')
+        expect('K2 while K1 is limited', self.web.exchange_response(read, bearer=k2['token'])[0], 200)
+        if self.clock() - started >= retry:
+            raise RehearsalError('K2 did not answer inside the K1 retry window')
+        api = self.portal_factory(self.api_origin)
+        for path in ('/health/live', '/health/ready'):
+            expect(path, api.exchange_response(path)[0], 200)
+        login = self.portal_factory(self.web_origin)
+        expect('Portal login while K1 is limited', login.exchange_response(LOGIN, {'username': 'admin', 'password': self.admin_password})[0], 200)
+        self.report['key_limits'] = {'k1': 429, 'k2': 200, 'retry_after': retry}
+
+    @staticmethod
+    def raw_event(content):
+        return {'event_id': str(uuid4()), 'item_id': str(uuid4()), 'project_id': DATA_PROJECT,
+                'session_id': 'milestone-b', 'agent_id': 'rehearsal', 'event_type': 'note', 'version': 1,
+                'occurred_at': datetime.now(timezone.utc).isoformat(), 'generate': False,
+                'payload': {'title': 'Synthetic rehearsal note', 'content': content, 'source': {'uri': 'fixture://milestone-b'}}}
+
+    def capture_client(self, mode, key, **data):
+        folder = self.work / ('quota' if mode.startswith('quota-') else 'privacy')
+        folder.mkdir(exist_ok=True)
+        key_file = folder / 'client.key'
+        if mode.endswith('-hold'):
+            with os.fdopen(os.open(key_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w', encoding='utf-8') as stream:
+                stream.write(key['token'] + '\n')
+        try:
+            child = subprocess.run(['node', str(self.root / 'scripts/rehearse-access-capture.mjs')], cwd=self.root,
+                                   input=json.dumps(dict(mode=mode, root=str(folder), url=self.web_origin, project=DATA_PROJECT, **data)),
+                                   capture_output=True, encoding='utf-8', timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            raise RehearsalError(f'The tree client could not run or timed out during {mode}') from None
+        if child.returncode or child.stderr:
+            raise RehearsalError(f'The tree client failed during {mode} (exit {child.returncode})')
+        if 'needles' in data:
+            self.require_redacted({'S-01': ('', data['needles'])}, {'client': child.stdout})
+        return self.json(child.stdout)
+
+    def verify_quota(self):
+        key = self.b_key('quota', 'read', 'write')
+        self.key_limits(key, '--write-quota-per-day', '1')
+        expect('First quota write', self.web.exchange_response('/v1/events', self.raw_event('Quota seed'), bearer=key['token'])[0], 202)
+        started = self.clock()
+        retry = require_limit('Exhausted quota', self.web.exchange_response('/v1/events', self.raw_event('Quota witness'),
+                                                              bearer=key['token']), 'quota_exceeded')
+        held = self.capture_client('quota-hold', key, limited=QUOTA_LIMITED_TICKS)
+        wait_ms = held.get('wait_ms', 0)
+        # Both the direct request and the tree client get the remaining seconds to the same UTC boundary.
+        elapsed = self.clock() - started
+        # CA-20: more than five consecutive 429s must neither spend attempts nor fail the capture.
+        if (held.get('phase') != 'unknown' or held.get('code') != 'quota_exceeded'
+                or held.get('limited') != QUOTA_LIMITED_TICKS or held.get('attempts') != 0 or held.get('failures') != 0 or held.get('deferred') is not True
+                or not max(1000, (retry - elapsed - 1) * 1000) <= wait_ms <= (retry + 1) * 1000):
+            raise RehearsalError('The client did not persist the quota wait without spending a delivery attempt')
+        event_id = str(UUID(held['event_id']))
+        count = f"SELECT count(*) FROM memory.events WHERE id='{event_id}'"
+        if self.psql(count).strip() != '0':
+            raise RehearsalError('The queued capture was written during the quota wait')
+        self.key_limits(key, '--clear')
+        delivered = self.capture_client('quota-deliver', key)
+        if (delivered != dict(event_id=event_id, phase='accepted', attempts=1, status='accepted')
+                or self.psql(count).strip() != '1'):
+            raise RehearsalError('The queued capture was not delivered exactly once after the quota limit was lifted')
+        self.report['quota_capture'] = {'retry_after': retry, 'queued_wait_ms': wait_ms, 'deliveries': 1}
+
+    @staticmethod
+    def require_redacted(cases, outputs):
+        for output, text in outputs.items():
+            for name, (_, needles) in cases.items():
+                if any(needle in text for needle in needles):
+                    raise RehearsalError(f'S-01 {name} leaked in {output}')
+
+    def verify_redaction(self):
+        cases = redaction_cases()
+        key = self.b_key('privacy', 'read', 'write')
+        markers = {name: f'public-{name}-{uuid4().hex}' for name in cases}
+        captures = [f'{markers[name]} {value}' for name, (value, _) in cases.items()]
+        needles = [needle for _, values in cases.values() for needle in values]
+        held = self.capture_client('privacy-hold', key, captures=captures, needles=needles)
+        outbox = self.work / 'privacy' / 'outbox'
+        queue = '\n'.join(path.read_text(encoding='utf-8') for path in outbox.rglob('*') if path.is_file())
+        self.require_redacted(cases, {'queue': queue})
+        client_ids = held.get('event_ids', [])
+        if len(set(client_ids)) != len(cases) or not all(marker in queue for marker in markers.values()):
+            raise RehearsalError('The client queue did not contain all seven redacted captures')
+        if self.capture_client('privacy-deliver', key, needles=needles).get('event_ids') != client_ids:
+            raise RehearsalError('The tree client did not deliver all seven redacted captures')
+        raw_ids = []
+        for content in captures:
+            raw = self.raw_event(content)
+            status, body, _ = self.web.exchange_response('/v1/events', raw, bearer=key['token'])
+            self.require_redacted(cases, {'server': body.decode('utf-8', errors='replace')})
+            expect('Server-side S-01 capture', status, 202)
+            receipt = self.json(body)
+            if receipt.get('event_id') != raw['event_id'] or receipt.get('redacted') is not True:
+                raise RehearsalError('The server did not acknowledge redaction of the raw S-01 capture')
+            raw_ids.append(raw['event_id'])
+        ids = ','.join("'" + str(UUID(event_id)) + "'" for event_id in client_ids + raw_ids)
+        bodies = self.psql(f"SELECT COALESCE(json_object_agg(id, body), '{{}}'::json) FROM memory.events WHERE id IN ({ids})")
+        self.require_redacted(cases, {'database': bodies})
+        rows = self.json(bodies)
+        for marker, client_id, raw_id in zip(markers.values(), client_ids, raw_ids):
+            if any(marker not in rows.get(event_id, {}).get('payload', {}).get('content', '') for event_id in (client_id, raw_id)):
+                raise RehearsalError('The database did not preserve the public part of both S-01 capture paths')
+        dump = self.compose_run('exec', '-T', 'memory-postgres', 'pg_dump', '-U', 'memory', '-d', 'agent_memory', '--data-only')
+        logs = self.compose_run('logs', '--no-color')
+        if not dump.strip() or not logs.strip():
+            raise RehearsalError('The isolated database dump and container logs must be available')
+        self.require_redacted(cases, {'database': dump, 'logs': logs})
+        self.report['redaction'] = {'cases': len(cases), 'client_captures': len(client_ids), 'raw_captures': len(raw_ids)}
+
+    @staticmethod
+    def tab_result(bucket, response):
+        if response[0] == 429:
+            require_limit(f'Portal bucket {bucket}', response, 'rate_limited')
+            return 'rate_limited'
+        expect(f'Portal bucket {bucket}', response[0], 200)
+        return 'ok'
+
+    def verify_portal_tabs(self):
+        tab_count = 16
+        routes = ('/v1/projects', '/v1/keys', '/v1/auth/sessions', f'/v1/projects/{DATA_PROJECT}/policy',
+                  f'/v1/projects/{DATA_PROJECT}/capture-policy')
+        prefix = '/memory-api'
+        # Every simulated tab uses the same cookie jar. Hold the streams open together before the reload burst.
+        streams = Counter()
+        stream_path = f'{prefix}/v1/activity?project_id={DATA_PROJECT}'
+        stream_cap = B_LIMITS['streams_per_credential']
+        with ExitStack() as opened:
+            for _ in range(stream_cap + 2):
+                with ExitStack() as opening:
+                    response = opening.enter_context(self.web.open_response(stream_path))
+                    if response.code == 200 and response.headers.get('Content-Type', '').startswith('text/event-stream'):
+                        streams['open'] += 1
+                        opened.enter_context(opening.pop_all())
+                    else:
+                        require_limit('Portal activity tabs', (response.code, response.read(4096), response.headers), 'too_many_streams')
+                        streams['too_many_streams'] += 1
+            if streams['open'] != stream_cap or streams['too_many_streams'] != 2:
+                raise RehearsalError('Portal activity tabs did not enforce the shared session stream cap')
+
+            def reload_tab(_):
+                checks = [('12/12', self.tab_result('12/12', self.web.exchange_response(prefix + '/v1/auth/me')))]
+                for path in routes:
+                    checks.append(('160/60', self.tab_result('160/60', self.web.exchange_response(prefix + path))))
+                return checks
+
+            with ThreadPoolExecutor(max_workers=8) as executor:
+                counts = Counter(pair for tab in executor.map(reload_tab, range(tab_count)) for pair in tab)
+        self.report['portal_tabs'] = {'tabs': tab_count, 'streams': dict(streams), **{
+            bucket: {'http_200': counts[bucket, 'ok'], 'http_429': counts[bucket, 'rate_limited']}
+            for bucket in ('160/60', '12/12')}}
+
     def remove_one_off_containers(self):
         label = 'label=com.docker.compose.project=' + self.project
         command = ['docker', 'ps', '-a', '--filter', label, '--format', '{{.Names}}']
         for name in self.run(command).split():
-            if name != self.project and not name.startswith((self.project + '-', self.project + '_')):
+            if re.fullmatch(r'kairos-deploy-[a-z0-9-]+-[a-f0-9]{10}', name):
                 self.run(['docker', 'rm', '--force', '--volumes', name], check=False)
 
     def cleanup(self):
@@ -454,14 +722,26 @@ class AccessRehearsal(ops.OperationsRehearsal):
             with deployment.ignoring_signals():
                 self.private.mkdir(parents=True, exist_ok=False)
                 reserved = True
-                self.work = Path(tempfile.mkdtemp(prefix='kairos-access-'))
-            for name, action, arguments in (('deploy', self.deploy, ()),
-                                            ('revocation', self.revoke_access, (password,)),
-                                            ('login', self.verify_login, (password,))):
+                self.work = Path(tempfile.mkdtemp(prefix='kairos-access-')).resolve()
+            if self.stage == 'b':
+                deployment.validate_secret_dir(self.work / 'secrets', self.root)
+                steps = (('secret_directory', self.check_secrets_directory, (), 'secrets_dir_rejected'),
+                         ('deploy', self.deploy, (), None), ('fixtures', self.setup_b, (), None),
+                         ('request_profile', self.verify_request_profile, (), None),
+                         ('key_limits', self.verify_key_limits, (), 'limits_isolated'),
+                         ('quota', self.verify_quota, (), 'capture_kept_under_429'),
+                         ('redaction', self.verify_redaction, (), 'secrets_not_stored'),
+                         ('portal_tabs', self.verify_portal_tabs, (), None))
+            else:
+                steps = (('deploy', self.deploy, (), None), ('revocation', self.revoke_access, (password,), None),
+                         ('login', self.verify_login, (password,), None))
+            for name, action, arguments, mark in steps:
                 self.step(name)
                 start = time.monotonic()
                 try:
                     action(*arguments)
+                    if mark:
+                        self.report[mark] = True
                 finally:
                     timings[name] = round(time.monotonic() - start, 3)
         finally:
@@ -477,7 +757,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-name', required=True)
     parser.add_argument('--embed-stub', action='store_true')
-    parser.add_argument('--stage', choices=('a', *FUTURE_STAGES), default='a')
+    parser.add_argument('--stage', choices=(*STAGE_PROJECTS, *FUTURE_STAGES), default='a')
     try:
         rehearsal = AccessRehearsal(parser.parse_args(argv))
     except RehearsalError as error:
