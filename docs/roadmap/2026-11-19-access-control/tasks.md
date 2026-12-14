@@ -67,13 +67,13 @@ test-plan: test-plan.md
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 6 | 6 | 100% | 0 / 38.4h | 2.99 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 0 | 4 | 0% | 0 / 9.6h | 0 / 3.5h | 0 / 0.9h | 0 / 873 k |
-| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 2 | 7 | 29% | 0 / 35.7h | 1.15 / 3.7h | 0 / 0.9h | 0 / 916 k |
+| Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 3 | 7 | 43% | 0 / 35.7h | 1.35 / 3.7h | 0 / 0.9h | 0 / 916 k |
 | Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 0 | 6 | 0% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
 | Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 0 | 9 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **67** | **106** | **63.2%** | **0 / 616.2h** | **40.62 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **68** | **106** | **64.2%** | **0 / 616.2h** | **40.82 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -2123,7 +2123,7 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 ### T-67 — Ensayo aislado del hito B: límites por clave, captura sin pérdida y secretos fuera
 
 - **Descripción**: Etapa `b` de `scripts/rehearse-access-control.py` en `kairos-acc-b`: K1 recibe 429 mientras K2 sigue en 200; una captura limitada por una cuota agotada se entrega al levantarse el límite; las siete cadenas de S-01 no llegan a la base ni a los logs de los contenedores; el despliegue rechaza un directorio de secretos dentro del repo. Fuente: CA-17, CA-20, CA-23, CA-31.
-- **Changelog**: Interno: ensayo aislado del hito B (límites, cola del cliente y redacción).
+- **Changelog**: En Windows, el dispatcher del cliente ya no se bloquea segundos al revisar la instalación: los hooks y `kairos status` dejan de fallar con `dispatcher_unavailable`.
 - **Estado**: en-progreso
 - **Tiempo humano**: est. 2h · real —
 - **Tiempo IA (ejec.)**: est. 0.21h · real —
@@ -2131,10 +2131,11 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 - **Previsión IA**: 57 k in / 5 k out tok · ⚠️ verificar €
 - **Dependencias**: T-66
 - **Tipo**: devops
-- **Archivos**: `scripts/rehearse-access-control.py`, `scripts/tests/test_rehearse_access_control.py`, `scripts/rehearse-access-capture.mjs` (añadido con nota: conduce el dispatcher y la cola del árbol), `scripts/measure-request-profile.py` (añadido con nota: el perfil de T-35 se mide sobre el despliegue de la etapa)
+- **Archivos**: `scripts/rehearse-access-control.py`, `scripts/tests/test_rehearse_access_control.py`, `scripts/rehearse-access-capture.mjs` (añadido con nota: conduce el dispatcher y la cola del árbol), `scripts/measure-request-profile.py` (añadido con nota: el perfil de T-35 se mide sobre el despliegue de la etapa), `client/lib/lifecycle.mjs`, `client/lib/install.mjs`, `client/lib/cli.mjs`, `client/tests/lifecycle.test.mjs` (añadidos con nota: causa raíz del fallo de `hooks` en la ejecución 1, el dispatcher bloqueado al verificar la instalación)
 - **Cubre (tests)**: —
 - **Verificación**:
   - `python -m unittest discover -s scripts/tests -p test_rehearse_access_control.py` → `OK`
+  - `npm test` en `client/` → 0 fallos (incluye la regresión del dispatcher de la ejecución 1)
   - `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` → `limits_isolated`, `capture_kept_under_429`, `secrets_not_stored` y `secrets_dir_rejected`
 
 **Criterios de aceptación**
@@ -2149,7 +2150,7 @@ Intento 1 (lentes A, B y C): 1 Critical y 6 Important → fix1 (Codex). Revisió
 - [ ] Ejecutar en primer plano
 - [ ] Retirar el proyecto
 
-**Notas**: código y dobles listos (2026-12-14); el ensayo real espera el OK del usuario. Comando: `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` (en primer plano; necesita Docker y Node; retira `kairos-acc-b` también si falla). RED: `MilestoneBTests` (la CLI rechazaba la etapa b), redacción con recibos sin `redacted` y marcadores cruzados, `privacy-deliver` con exit 1, `quota-hold` sin seis 429 seguidos (`KeyError: 'limited'`, CA-20) y `measure_deployed` con la clase de error de otra copia del módulo. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-código).
+**Notas**: código y dobles listos (2026-12-14); el ensayo real espera el OK del usuario. Comando: `python scripts/rehearse-access-control.py --project-name kairos-acc-b --embed-stub --stage b` (en primer plano; necesita Docker y Node; retira `kairos-acc-b` también si falla). RED: `MilestoneBTests` (la CLI rechazaba la etapa b), redacción con recibos sin `redacted` y marcadores cruzados, `privacy-deliver` con exit 1, `quota-hold` sin seis 429 seguidos (`KeyError: 'limited'`, CA-20) y `measure_deployed` con la clase de error de otra copia del módulo. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-código). **Ejecución 1** (2026-12-14, `5ae625f`): `hooks` falló (`dispatcher status did not happen within 12 s`) y la retirada salió completa. Causa raíz en el cliente: el dispatcher repetía la verificación completa de la instalación en cada tick, admisión y contexto, y en Windows eso son de 1,5 a 7 s síncronos que bloquean el IPC. Arreglo `abfa455`: cachea los ajustes por los bytes del manifiesto. Reproducido y verde sin Docker contra un MCP falso. El `rate_limited: 3` de `publication` es la simulación de tres publicaciones seguidas, no un 429 real (las rutas no tienen 429). Falta repetir el ensayo. Detalle en [execution-history.md](execution-history.md#fase-12--t-67-ejecución-1).
 
 
 RED: `client/tests/lifecycle.test.mjs::the dispatcher rereads its settings without verifying the whole installation on every tick` falló con AssertionError: five refreshes made 11135 lstat calls; one verification makes 2210 · 2026-12-14.
@@ -2346,24 +2347,27 @@ RED: `test_capabilities (10 casos)` falló con KeyError capabilities y $ref en /
 
 - **Descripción**: Métodos de cliente para contraseña, usuarios (deshabilitar, permisos, sesiones), sesiones propias y claves (caducidad, rotación), y tipo `Actor` con `capabilities` y `key`. Solo operaciones presentes en `memory-platform.openapi.json`. Fuente: CA-43; P-02.
 - **Changelog**: Interno: el cliente HTTP del portal conoce las rutas nuevas de acceso.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-14
 - **Tiempo humano**: est. 2h · real —
-- **Tiempo IA (ejec.)**: est. 0.21h · real —
+- **Tiempo IA (ejec.)**: est. 0.21h · real 0.2h
 - **Supervisión**: est. 0.05h · real —
 - **Previsión IA**: 57 k in / 5 k out tok · ⚠️ verificar €
 - **Dependencias**: T-72
 - **Tipo**: frontend
 - **Archivos**: `web/src/memory-api.ts`, `web/src/memory-types.ts`, `web/tests/memory-api.test.mjs`
-- **Cubre (tests)**: E2E-01, E2E-02, E2E-03
+- **Cubre (tests)**: `memory-api.test.mjs` (3 casos de acceso); E2E-01 a E2E-03 en el navegador, pendientes (T-71)
 - **Verificación**: `cd web && npm run typecheck && npm test` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Cada método llama a su ruta `/v1` con el cuerpo y el CSRF esperados
-- [ ] `npm run typecheck` sin errores
+- [x] Cada método llama a su ruta `/v1` con el cuerpo y el CSRF esperados
+- [x] `npm run typecheck` sin errores
 
 **Subtareas**
-- [ ] Pruebas en rojo
-- [ ] Métodos y tipos
+- [x] Pruebas en rojo
+- [x] Métodos y tipos
+
+**Notas**: 13 métodos (contraseña, sesiones propias, usuarios, claves); ids con `encodeURIComponent`. `capabilities` y `key` van en `Auth` (la respuesta de `/v1/auth/me`), no dentro de `Actor`, como en el servidor. Una prueba comprueba que cada llamada está en el OpenAPI exportado. `npm test` 81/81, `typecheck` limpio; mutantes 5/5 muertos (sin codificar el id, gracia siempre enviada, ruta fuera del contrato, campo de contraseña mal nombrado, lista sin `items`).
 
 
 RED: `memory-api.test.mjs (3 casos de acceso)` falló con TypeError: api.changePassword is not a function · 2026-12-14.

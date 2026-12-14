@@ -1,4 +1,4 @@
-import type { Auth, MemoryEvent, Payload, Receipt } from './memory-types.ts';
+import type { ApiKey, Auth, IssuedKey, KeyInput, MemoryEvent, Payload, ProjectGrant, Receipt, User, UserGrants, UserInput, UserState, WebSession } from './memory-types.ts';
 
 const messages: Record<string, string> = {
   unauthorized: 'La sesión ha caducado. Vuelve a entrar.',
@@ -116,6 +116,27 @@ export class MemoryApi {
     return result;
   }
   async logout(): Promise<void> { await this.request('/v1/auth/logout', 'POST'); this.clearSession(); }
+
+  // Access (T-75, CA-43): one method per operation of memory-platform.openapi.json. Ids go encoded; the server decides each call
+  // (a control shown from `capabilities` can still get 403), and the CSRF token of the session travels with every change.
+  changePassword(current: string, next: string): Promise<{ changed: boolean }> {
+    return this.request('/v1/auth/password', 'POST', { current_password: current, new_password: next });
+  }
+  async ownSessions(): Promise<WebSession[]> { return (await this.request<{ items: WebSession[] }>('/v1/auth/sessions')).items; }
+  revokeOtherSessions(): Promise<{ revoked: number }> { return this.request('/v1/auth/sessions/revoke-others', 'POST'); }
+  async users(): Promise<User[]> { return (await this.request<{ items: User[] }>('/v1/users')).items; }
+  createUser(user: UserInput): Promise<User> { return this.request('/v1/users', 'POST', user); }
+  setUserDisabled(userId: string, disabled: boolean): Promise<UserState> { return this.request(`/v1/users/${encodeURIComponent(userId)}`, 'PATCH', { disabled }); }
+  replaceGrants(userId: string, grants: ProjectGrant[]): Promise<UserGrants> { return this.request(`/v1/users/${encodeURIComponent(userId)}/grants`, 'PUT', { grants }); }
+  async userSessions(userId: string): Promise<WebSession[]> { return (await this.request<{ items: WebSession[] }>(`/v1/users/${encodeURIComponent(userId)}/sessions`)).items; }
+  revokeUserSessions(userId: string): Promise<{ id: string; revoked: number }> { return this.request(`/v1/users/${encodeURIComponent(userId)}/sessions/revoke`, 'POST'); }
+  async keys(): Promise<ApiKey[]> { return (await this.request<{ items: ApiKey[] }>('/v1/keys')).items; }
+  createKey(key: KeyInput): Promise<IssuedKey> { return this.request('/v1/keys', 'POST', key); }
+  /** Without `graceSeconds` the old key keeps working for the server's grace (24 h); 0 stops it at once. */
+  rotateKey(keyId: string, graceSeconds?: number): Promise<IssuedKey> {
+    return this.request(`/v1/keys/${encodeURIComponent(keyId)}/rotate`, 'POST', graceSeconds === undefined ? undefined : { grace_seconds: graceSeconds });
+  }
+  revokeKey(keyId: string): Promise<{ id: string; revoked: boolean }> { return this.request(`/v1/keys/${encodeURIComponent(keyId)}`, 'DELETE'); }
 }
 
 /** One line is one value: commas, quotes, Unicode and internal spaces are data. */

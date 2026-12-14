@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, mergePages, createEvent, lines, safeHttpUrl } from '../src/memory-api.ts';
 import { activityFixture } from './activity-fixture.mjs';
 
@@ -229,4 +230,71 @@ test('paged merge deduplicates by collection/project identity and retains the ne
   const merged = mergePages(first, [{ project_id: 'alpha', item_id: 'same', version: 1, title: 'old' }, { project_id: 'alpha', item_id: 'new', version: 1 }], 'notes');
   assert.equal(merged.length, 3); assert.equal(merged[0].title, 'current');
   assert.equal(mergePages([{ project_id: 'alpha', event_id: 'e1' }], [{ project_id: 'alpha', event_id: 'e1' }, { project_id: 'alpha', event_id: 'e2' }], 'history').length, 2);
+});
+
+// T-75 (CA-43, P-02): the access routes of the portal. Each method calls its /v1 operation with the body and the CSRF token
+// of the session, and every operation it calls is in the exported contract (docs/contracts/memory-platform.openapi.json).
+const accessCalls = async () => {
+  const calls = [];
+  const api = new MemoryApi(async (url, options) => {
+    calls.push({ url: url.replace('/memory-api', ''), method: options.method, csrf: options.headers['X-CSRF-Token'], body: options.body === undefined ? undefined : JSON.parse(options.body) });
+    return json(url.endsWith('/me') ? auth : { items: [] });
+  });
+  await api.authenticate();
+  calls.length = 0;
+  await api.changePassword('synthetic-old-123', 'synthetic-new-456');
+  await api.ownSessions();
+  await api.revokeOtherSessions();
+  await api.users();
+  await api.createUser({ username: 'bea', password: 'synthetic-password-123', project_ids: ['alpha'], scopes: ['read'] });
+  await api.setUserDisabled('user/1', true);
+  await api.replaceGrants('user/1', [{ project_id: 'alpha', permissions: ['read', 'write'] }]);
+  await api.userSessions('user/1');
+  await api.revokeUserSessions('user/1');
+  await api.keys();
+  await api.createKey({ name: 'agente', project_ids: ['alpha'], scopes: ['read'], expires_at: '2027-01-01T00:00:00Z' });
+  await api.createKey({ name: 'sin caducidad', project_ids: ['alpha'], scopes: ['read'] });
+  await api.rotateKey('key/1');
+  await api.rotateKey('key/1', 0);
+  await api.revokeKey('key/1');
+  return calls;
+};
+
+test('each access method calls its /v1 route with its body and the CSRF token of the session', async () => {
+  const calls = await accessCalls();
+  assert.deepEqual(calls.map(c => [c.method, c.url, c.body]), [
+    ['POST', '/v1/auth/password', { current_password: 'synthetic-old-123', new_password: 'synthetic-new-456' }],
+    ['GET', '/v1/auth/sessions', undefined],
+    ['POST', '/v1/auth/sessions/revoke-others', undefined],
+    ['GET', '/v1/users', undefined],
+    ['POST', '/v1/users', { username: 'bea', password: 'synthetic-password-123', project_ids: ['alpha'], scopes: ['read'] }],
+    ['PATCH', '/v1/users/user%2F1', { disabled: true }],
+    ['PUT', '/v1/users/user%2F1/grants', { grants: [{ project_id: 'alpha', permissions: ['read', 'write'] }] }],
+    ['GET', '/v1/users/user%2F1/sessions', undefined],
+    ['POST', '/v1/users/user%2F1/sessions/revoke', undefined],
+    ['GET', '/v1/keys', undefined],
+    ['POST', '/v1/keys', { name: 'agente', project_ids: ['alpha'], scopes: ['read'], expires_at: '2027-01-01T00:00:00Z' }],
+    ['POST', '/v1/keys', { name: 'sin caducidad', project_ids: ['alpha'], scopes: ['read'] }],
+    ['POST', '/v1/keys/key%2F1/rotate', undefined],
+    ['POST', '/v1/keys/key%2F1/rotate', { grace_seconds: 0 }],
+    ['DELETE', '/v1/keys/key%2F1', undefined],
+  ]);
+  for (const call of calls) assert.equal(call.csrf, call.method === 'GET' ? undefined : auth.csrf_token, `${call.method} ${call.url}`);
+});
+
+test('the access methods only call operations of the exported contract', async () => {
+  const contract = JSON.parse(await readFile(new URL('../../docs/contracts/memory-platform.openapi.json', import.meta.url), 'utf8'));
+  const operations = Object.entries(contract.paths).flatMap(([path, methods]) => Object.keys(methods).map(method => [method.toUpperCase(), new RegExp('^' + path.replace(/\{[^}]+\}/g, '[^/]+') + '$')]));
+  for (const call of await accessCalls()) {
+    assert.ok(operations.some(([method, pattern]) => method === call.method && pattern.test(call.url)), `${call.method} ${call.url} is not in memory-platform.openapi.json`);
+  }
+});
+
+test('the identity carries the capabilities and the key the server publishes, and lists unwrap their items', async () => {
+  const identity = { ...auth, capabilities: { actions: ['account.password', 'account.sessions'], delegate: { alpha: ['admin', 'read'] } }, key: { id: 'k1', name: 'agente', prefix: 'mp_abc', expires_at: null } };
+  const api = new MemoryApi(async url => json(url.endsWith('/me') ? identity : url.endsWith('/sessions') ? { items: [{ id: 's1', expires_at: '2027-01-01T00:00:00Z', current: true }] } : { items: [{ id: 'u1' }] }));
+  assert.deepEqual(await api.authenticate(), identity);
+  assert.deepEqual(await api.ownSessions(), [{ id: 's1', expires_at: '2027-01-01T00:00:00Z', current: true }]);
+  assert.deepEqual(await api.users(), [{ id: 'u1' }]);
+  assert.deepEqual(await api.keys(), [{ id: 'u1' }]);
 });
