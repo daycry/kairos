@@ -7779,3 +7779,45 @@ Lentes B y C sobre el fix1: sin Critical ni Important.
 | 4 | Nota | Tope de caducidad de `delegate_keys` sin documentar (422) | `42039a8`: `operations.md` y descripción aditiva en OpenAPI |
 
 Detalle: [execution-history.md](execution-history.md#fix1-de-la-revisión-de-la-fase-13).
+
+## Fix2 de la revisión del hito B (T-68)
+
+**T-68 fix2, implementer Y (E4: J4, J10, J11, J12) · 2026-12-14.**
+
+- **J12** (`08c12ff`): «only the limit codes wait…» fija ahora el mensaje genérico del 429 con un código desconocido. El mutante P11 (sin la línea del mensaje) muere, porque el mensaje cae en «No se pudo completar la solicitud». Web `npm test`: 84/84.
+- **J4 y J10** (`9b33038`): 11 casos compartidos:
+  - `setdefault`, `os.putenv` y `env::set_var` en positivo;
+  - en negativo, `reset API_TOKEN …` y `subset_var(…)`, la etiqueta autocerrada `<password />`, `<password>${DB_PASSWORD}</password>`, el cierre `</p>`, `typename="password"` y `authorization＝Basic …`;
+  - un bloque PGP sin cerrar, que da `invalid_private_key_block` en los dos motores.
+
+  En el cliente mueren R1-R4, R7, R8, R10, R12, R14, R17 y R18. En el servidor mueren SR1-SR5 y SR7, y también SR10-SR12 (`putenv`, `set_var` y la frontera izquierda del setter). Todos se ejecutaron en una copia en `scratchpad\ymut` con `scratchpad\y_mut.py`.
+- **J11** (`6a13203`): los dos motores reconocen ahora estas formas:
+  - `<property name="…password">v</property>` y `<entry key="…">v</entry>`: una etiqueta de inicio con un atributo `key`/`name` de nombre sensible, leída etiqueta a etiqueta;
+  - `<add value="v" key="DB_PASS"/>`, con `value` antes de `key`;
+  - `<ns:password>v</ns:password>`;
+  - `System.setProperty(…)`;
+  - `set --export` y las opciones largas de fish;
+  - `Set-Item`/`New-Item … Env:NOMBRE [-Value] v`;
+  - `+=`, tanto indexado como en una asignación;
+  - U+202F y U+3000 alrededor del separador, y U+FE66 como `=`;
+  - `${PW} v` en un elemento XML, que se conserva solo si el marcador ocupa todo el texto;
+  - un `${NOMBRE}` dentro de un valor sin comillas. Su `}` ya no corta el valor: antes, `DB_PASS=${X}valor` dejaba `}valor` en claro, y lo mismo pasaba con `set SECRET_KEY ${X}valor`. Es un hallazgo propio, de la misma clase que el caso `${PW} v`.
+
+  El contrato gana 30 casos: 19 positivos y 11 negativos.
+  - **RED:** los 17 positivos de la primera tanda fallaron en el servidor (`FAILED (failures=17)`) y en el cliente (17 ✖).
+  - **Mutantes:** los 26 del código nuevo (N1-N13 en cada motor) mueren. N4 y N12 sobrevivían, y los mataron dos casos más: `authorization﹦Basic …` y `</other>`.
+  - **Cambio de expectativa:** `placeholder-requires-ascii-delimiter` (`password=${SAFE} note`) se redacta ahora entero. La expectativa anterior dejaba en claro `} note`, que es la misma fuga.
+  - **Declarado** en `configuration.md`:
+    - `Set`/`SET`;
+    - los nombres en minúsculas;
+    - `CDATA`, comentarios e hijos;
+    - el XML con comillas escapadas dentro de una cadena;
+    - los prefijos compuestos `<a:b:password>`;
+    - un `value` entre dos `key`;
+    - `-Value` antes de `-Path`;
+    - `ENV.store` y `__setitem__`;
+    - U+0085, U+2000-U+200A y U+FEFF.
+- **Oráculos de CPU:**
+  - Se añadieron 17 muestras nuevas a `NAMED_FORM_STRESS`/`namedFormStress`.
+  - **Servidor:** `test_privacy_cost` da 30 OK en 354 s. Las proporciones de 64 KiB frente a 16 KiB de las muestras nuevas van de 2,9 a 5,1; hubo un pico aislado de 7,15 que al repetir dio 3,67. El límite es 8.
+  - **Cliente:** ``npm test` 920/921; la que falló, «sanitizer scales with document size», exigía que la muestra de U+202F ocupara 16384 bytes, y esa muestra no es ASCII. La muestra se quitó del cliente y se dejó en el servidor, y al repetirla pasó (88 s). Servidor tras la última muestra: «sanitizer scales» OK en 82 s. Web: `npm test` 84/84 y build con typecheck OK`.

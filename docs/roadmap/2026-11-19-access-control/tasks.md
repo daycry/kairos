@@ -1942,6 +1942,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - fix1 X, H12/D9 a `88b17af`: la cuota vuelve en los 422 de la redacción, `/v1` y MCP (mismo RED). b y d en `operations.md`/`integration.md`.
 - fix1 X, H4/D4 `90f3d05`: la clave emitida por clave hereda `limits` y `quota_root_id`. Test solo PostgreSQL: rojo/verde pendientes de la suite con base.
 - fix1 X, H2/D2 y H3/D3 `88542f0`: `schema.sql`, notas de T-51 y T-53, `integration.md`. «Coordinación» del plan: guardarraíl, texto para el orquestador. OpenAPI sin cambio: no publica los 422 de dominio.
+- fix2 Y, J12 `08c12ff` (mata P11); J4/J10 `9b33038` (11 casos; mueren R1-R18 y SR1-SR12 citados); J11 `6a13203`: formas cercanas en los dos motores, `${X}v` ya no deja `}v`, 32 casos (RED 17/17 en ambos), 26 mutantes muertos, oráculos de CPU verdes. Detalle: historial.
 
 ### T-69 — Comprobaciones de cierre y notas de cambio del hito B
 
