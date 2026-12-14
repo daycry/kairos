@@ -6,7 +6,7 @@ export type Action = 'account.password' | 'account.sessions' | 'projects.create'
  *  `delegate` per project for a new user, `delegate_keys` for a new key (an expiring key issues keys, never users). */
 export interface Capabilities { actions: Action[]; delegate: Record<string, Scope[]>; delegate_keys: Record<string, Scope[]> }
 /** The key a bearer request was made with; never the token. */
-export interface KeyIdentity { id: string; name: string; prefix: string; expires_at: string | null }
+export interface KeyIdentity { id: string; name: string; prefix: string; expires_at?: string | null }
 export interface Auth { actor: Actor; csrf_token: string; capabilities?: Capabilities; key?: KeyIdentity }
 export interface WebSession { id: string; created_at?: string | null; expires_at: string; client_ip?: string | null; current: boolean }
 export interface ProjectGrant { project_id: string; permissions: Scope[] }

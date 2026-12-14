@@ -301,15 +301,38 @@ test('the identity carries the capabilities and the key the server publishes, an
   assert.deepEqual(await api.keys(), [{ id: 'u1' }]);
 });
 
-// The types of the identity follow the exported contract (fix1 of the review of phase 13): `Action` is the enum of `Capabilities.actions`, `Capabilities` and
-// `Auth` (the `Identity` of `/v1/auth/me`) have its properties, optional exactly where the contract does not require them, and `IssuedKey` carries every
-// property of a rotated key (`KeyRotated`).
-const typeFields = (source, name) => {
-  const body = new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(source);
-  assert.ok(body, `interface ${name} in memory-types.ts`);
-  return Object.fromEntries(body[1].split(';').map(field => field.trim()).filter(Boolean).map(field => { const [, key, optional] = /^(\w+)(\??):/.exec(field); return [key, optional === '?']; }));
+// The types of the identity follow the exported contract (fix1 and fix2 of the review of phase 13): `Action` is the enum of `Capabilities.actions`; `Capabilities`,
+// `Auth` (the `Identity` of `/v1/auth/me`), `Actor` and `KeyIdentity` have its properties, each of its basic type (string, number, boolean, array of, map of or
+// the named schema; `null` aside) and optional exactly where the contract does not require it; and `IssuedKey` is `KeyRotated` field by field, except that the
+// fields of the rotation are optional, because a key just made (`POST /v1/keys`, a response without a schema) has none.
+const ROTATION_ONLY = ['previous_expires_at', 'previous_id'];
+const tsKind = (types, text) => {
+  const type = text.replace(/\s*\|\s*null\b/g, '').trim();
+  const record = /^Record<string,\s*(.+)>$/.exec(type);
+  const alias = new RegExp(`export type ${type} = ([^;]*);`).exec(types);
+  if (type.endsWith('[]')) return `array<${tsKind(types, type.slice(0, -2))}>`;
+  if (record) return `map<${tsKind(types, record[1])}>`;
+  if (/^'[^']*'(\s*\|\s*'[^']*')*$/.test(type)) return 'string';
+  return alias ? tsKind(types, alias[1]) : type;
 };
-const fieldsOf = schema => Object.fromEntries(Object.keys(schema.properties).map(key => [key, !(schema.required ?? []).includes(key)]));
+const schemaKind = schema => {
+  const options = (schema.anyOf ?? [schema]).filter(option => option.type !== 'null');
+  assert.equal(options.length, 1, JSON.stringify(schema));
+  const [one] = options;
+  if (one.$ref) return one.$ref.split('/').at(-1);
+  if (one.type === 'array') return `array<${schemaKind(one.items)}>`;
+  if (one.type === 'object' && one.additionalProperties) return `map<${schemaKind(one.additionalProperties)}>`;
+  return one.type === 'integer' ? 'number' : one.type;
+};
+const typeFields = (types, name) => {
+  const body = new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(types);
+  assert.ok(body, `interface ${name} in memory-types.ts`);
+  return Object.fromEntries(body[1].split(';').map(field => field.trim()).filter(Boolean).map(field => {
+    const [, key, optional, type] = /^(\w+)(\??):\s*(.+)$/.exec(field);
+    return [key, { optional: optional === '?', type: tsKind(types, type) }];
+  }));
+};
+const fieldsOf = schema => Object.fromEntries(Object.entries(schema.properties).map(([key, property]) => [key, { optional: !(schema.required ?? []).includes(key), type: schemaKind(property) }]));
 
 test('the identity types of the portal follow the exported contract', async () => {
   const contract = JSON.parse(await readFile(new URL('../../docs/contracts/memory-platform.openapi.json', import.meta.url), 'utf8'));
@@ -319,8 +342,13 @@ test('the identity types of the portal follow the exported contract', async () =
   const action = /export type Action = ([^;]*);/.exec(types);
   assert.ok(action, 'type Action in memory-types.ts');
   assert.deepEqual([...action[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort(), [...schemas.Capabilities.properties.actions.items.enum].sort());
-  assert.deepEqual(typeFields(types, 'Capabilities'), fieldsOf(schemas.Capabilities));
-  assert.deepEqual(typeFields(types, 'Auth'), fieldsOf(schemas[identity]));
-  const issued = typeFields(types, 'IssuedKey');
-  for (const key of Object.keys(schemas.KeyRotated.properties)) assert.ok(key in issued, `IssuedKey lacks ${key} of KeyRotated`);
+  for (const [type, schema] of [['Capabilities', 'Capabilities'], ['Auth', identity], ['Actor', 'Actor'], ['KeyIdentity', 'KeyIdentity']]) {
+    assert.deepEqual(typeFields(types, type), fieldsOf(schemas[schema]), `${type} against ${schema}`);
+  }
+  const rotated = fieldsOf(schemas.KeyRotated);
+  for (const key of ROTATION_ONLY) {
+    assert.equal(rotated[key].optional, false, `${key} is a field of every rotation`);
+    rotated[key] = { ...rotated[key], optional: true };
+  }
+  assert.deepEqual(typeFields(types, 'IssuedKey'), rotated, 'IssuedKey against KeyRotated');
 });
