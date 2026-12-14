@@ -7,6 +7,7 @@ import copy
 from collections import Counter
 from bisect import bisect_left
 from heapq import merge
+from operator import itemgetter
 import re
 import json
 from math import log2
@@ -18,8 +19,8 @@ PRIVATE='[PRIVADO]'
 REDACTED='[REDACTADO]'
 _CANDIDATE=re.compile(r'<[ \t\r\n\f\v]*(?:/[ \t\r\n\f\v]*)?private\b',re.IGNORECASE | re.ASCII)
 _TAG=re.compile(r'<[ \t\r\n\f\v]*(?:(/)[ \t\r\n\f\v]*)?private[ \t\r\n\f\v]*>',re.IGNORECASE | re.ASCII)
-_PEM_BEGIN=re.compile(r'-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----')
-_PEM_END=re.compile(r'-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----')
+_PEM_BEGIN=re.compile(r'-----BEGIN (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----')
+_PEM_END=re.compile(r'-----END (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----')
 _SCHEME_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 _SCHEME_CHARS = frozenset(_SCHEME_LETTERS + '0123456789+.-')
 _DSN_USERINFO = re.compile(r'''[^ \t\r\n\f\v/@"'<>]*''')
@@ -85,7 +86,38 @@ _FLAG_ASSIGNMENT = re.compile(
 _DEFAULT_ASSIGNMENT = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*:-(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})=')
 _NAME_QUOTES = frozenset(('"', "'"))
 _HEX_CHARS = frozenset('0123456789abcdefABCDEF')
-_ASSIGNMENT_SEPARATOR = re.compile(r'''[A-Za-z0-9_.'"-][ \t\r\n\f\v]*(=>|[=:])[ \t\r\n\f\v]*''')
+# A no-break space can surround the separator, and the full-width equals
+# sign and colon (U+FF1D, U+FF1A) act as a plain equals sign.
+_ASSIGNMENT_SEPARATOR = re.compile(
+    r'''[A-Za-z0-9_.'"-][ \t\r\n\f\v\u00a0]*(=>|[=:\uff1d\uff1a])[ \t\r\n\f\v\u00a0]*''')
+_WIDE_SEPARATORS = {'\uff1d': '=', '\uff1a': '='}
+# Named forms without a separator after the name. Each one yields the same
+# tuple as an assignment, so the value rules (quotes, placeholders) still apply.
+_FORM_NAME = r'(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})'
+# os.environ['NAME'] = v, process.env["NAME"] = v, ENV['NAME'] = v.
+_INDEXED_ASSIGNMENT = re.compile(
+    r'''\[[ \t]*(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*\][ \t]*=(?![=~])[ \t]*''')
+# setenv('NAME', 'v'), os.Setenv, putenv, env::set_var, SetEnvironmentVariable, setdefault.
+_SETTER_CALL = re.compile(
+    r'''(?<![A-Za-z0-9_])(?:setenv|putenv|set_var|SetEnvironmentVariable|setdefault)[ \t]*\([ \t]*'''
+    r'''(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*,[ \t]*(?=["'])''',
+    re.IGNORECASE | re.ASCII,
+)
+# set NAME v (cmd, fish with flags) and setenv NAME v (csh) at the start of a
+# command. Only upper-case environment names, so prose keeps its words.
+_SHELL_SET = re.compile(
+    r'(?:^|(?<=[\r\n;&|(]))[ \t]*(?:set|setenv)(?:[ \t]+-[A-Za-z]+)*[ \t]+'
+    r'(?P<name>[A-Z_][A-Z0-9_]{2,127})[ \t]+(?=[^ \t\r\n=])'
+)
+# <add key="NAME" value="v"/> and <param name="NAME" value="v"/>.
+_XML_SETTING = re.compile(
+    r'''(?<![A-Za-z0-9_:.-])(?:key|name)[ \t\r\n]*=[ \t\r\n]*(?P<quote>["'])''' + _FORM_NAME
+    + r'''(?P=quote)[ \t\r\n]+value[ \t\r\n]*=[ \t\r\n]*(?=["'])''',
+    re.IGNORECASE | re.ASCII,
+)
+# <NAME>v</NAME>: an element whose text runs straight to its own closing tag.
+_XML_ELEMENT = re.compile(
+    r'<' + _FORM_NAME + r'(?:[ \t\r\n][^<>]*)?(?<!/)>(?=[^<]*</(?P=name)[ \t\r\n]*>)')
 _NAMED_SECRET_SUFFIX = re.compile(r'_(?:key|pass)\Z', re.IGNORECASE | re.ASCII)
 _NON_SECRET_KEYS = frozenset(name + '_key' for name in (
     'public', 'cache', 'partition', 'foreign', 'idempotency', 'primary',
@@ -299,7 +331,34 @@ def _assignment_names(text):
             match_start = _backslash_start(text, name_start - 1)
             if match_start and text[match_start - 1] in _NAME_CHARS:
                 match_start += 1
-        yield match_start, name_start, end, separator.end(), separator[1], normalized
+        yield (match_start, name_start, end, separator.end(),
+               _WIDE_SEPARATORS.get(separator[1], separator[1]), normalized)
+
+
+def _named_forms(text):
+    """Names whose value follows a call, an index, a shell command or XML."""
+    forms = []
+    patterns = []
+    if '[' in text:
+        patterns.append((_INDEXED_ASSIGNMENT, '='))
+    if '(' in text:
+        patterns.append((_SETTER_CALL, '='))
+    if '=' in text:
+        patterns.append((_XML_SETTING, '='))
+    for pattern, separator in patterns:
+        for match in pattern.finditer(text):
+            forms.append((match.start('quote'), match.start('name'), match.end('name'),
+                          match.end(), separator, None))
+    if 'set' in text:
+        for match in _SHELL_SET.finditer(text):
+            forms.append((match.start('name'), match.start('name'), match.end('name'),
+                          match.end(), '=', None))
+    if '</' in text:
+        for match in _XML_ELEMENT.finditer(text):
+            forms.append((match.start(), match.start('name'), match.end('name'),
+                          match.end(), '>', None))
+    forms.sort(key=itemgetter(0))
+    return forms
 
 
 def _is_json_member(text, match_start, name_start, name_end, separator):
@@ -662,6 +721,9 @@ def _assignments(text):
     names = _assignment_names(text)
     if '-' in text:
         names = merge(names, _flag_names(text, _FLAG_ASSIGNMENT), _flag_names(text, _DEFAULT_ASSIGNMENT))
+    forms = _named_forms(text)
+    if forms:
+        names = merge(names, forms, key=itemgetter(0))
     for match_start, name_start, name_end, begin, separator, normalized in names:
         # Even the shortest secret names (pwd and dsn) need three raw characters.
         if match_start < position or name_end - name_start < 3:
@@ -679,6 +741,16 @@ def _assignments(text):
         end = begin
         replacement = REDACTED
         if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
+            continue
+        if separator == '>':
+            # The text of an XML element with a secret name, up to its closing tag.
+            end = text.find('<', begin)
+            value = text[begin:end]
+            if (value.strip(_ASCII_SPACE) and not _SAFE_VALUE.fullmatch(value)
+                    and not (pass_name and value.lower() in ('true', 'false'))):
+                parts.extend([text[position:begin], REDACTED])
+                position = end
+                changed = True
             continue
         basic_password = None
         if separator in ':=' and name.lower() == 'authorization':

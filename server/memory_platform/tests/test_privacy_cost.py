@@ -11,7 +11,7 @@ from memory_platform.privacy import (
     _assignments, _curl_password_spans, _prefix_spans, _sanitize_text, has_sensitive, sanitize_payload,
 )
 from memory_platform.tests.measure_redaction import (
-    CURRENT_COST_SAMPLES, ESCAPED_NAME_STRESS, PHASE_8_PATTERN_STRESS, TEXT_ERRORS, TEXT_STRESS,
+    CURRENT_COST_SAMPLES, ESCAPED_NAME_STRESS, NAMED_FORM_STRESS, PHASE_8_PATTERN_STRESS, TEXT_ERRORS, TEXT_STRESS,
     cost_input, distinct_names, filled,
 )
 
@@ -615,7 +615,7 @@ class PrivacyCostTests(unittest.TestCase):
             'private_candidate_near_miss', 'dotted_names',
             'bearer_jwt_fallback', 'provider_long', 'openai_long',
         )
-        samples = {**CURRENT_COST_SAMPLES, **PHASE_8_PATTERN_STRESS, **ESCAPED_NAME_STRESS,
+        samples = {**CURRENT_COST_SAMPLES, **PHASE_8_PATTERN_STRESS, **ESCAPED_NAME_STRESS, **NAMED_FORM_STRESS,
                    **{name: TEXT_STRESS[name] for name in stress_families}}
         for name, sample in samples.items():
             with self.subTest(family=name):
