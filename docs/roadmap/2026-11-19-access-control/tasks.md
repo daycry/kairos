@@ -2274,7 +2274,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - **Previsión IA**: 184 k in / 16 k out tok · ⚠️ verificar €
 - **Dependencias**: ninguna
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/store_surface.json` (añadido con nota: dos métodos nuevos de `Store`), `docs/operations.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (añadidos con nota: comportamiento visible)
+- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/store_surface.json` (añadido con nota: dos métodos nuevos de `Store`), `docs/operations.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (añadidos con nota: comportamiento visible), `tests/test_limits.py`, `tests/test_limits_streams.py`, `tests/test_passwords.py` (añadidos con nota: sus dobles de `Store` responden a `capabilities`)
 - **Cubre (tests)**: `test_capabilities`, `test_auth_cache`
 - **Verificación**:
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_capabilities|test_auth_cache|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos

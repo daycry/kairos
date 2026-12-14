@@ -277,6 +277,7 @@ def stream_app(**settings):
     auth.authenticate_session.side_effect = Unauthorized()
     store = Mock()
     store.list_activity.return_value = {'items': [], 'next_cursor': None, 'has_more': False}
+    store.capabilities.return_value = {'actions': [], 'delegate': {}}  # what `/v1/auth/me` publishes (T-72)
     store.list_projects.return_value = []
     app = create_app(Settings('unused', **settings), store=store, auth=auth, retrieval=Mock(search=AsyncMock(return_value={'items': [], 'backends': {}, 'partial': False})),
                      activity_duration=0.05, activity_poll_interval=0.01)

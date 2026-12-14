@@ -339,6 +339,7 @@ def limited_app(**settings):
     store = Mock()
     store.list_projects.return_value = []
     store.ingest_event.return_value = {'status': 'accepted'}
+    store.capabilities.return_value = {'actions': [], 'delegate': {}}  # what `/v1/auth/me` publishes (T-72)
     retrieval = Mock(search=AsyncMock(return_value={'items': [], 'backends': {}, 'partial': False}))
     app = create_app(Settings('unused', **settings), store=store, auth=auth, retrieval=retrieval)
     clock = Clock()

@@ -654,6 +654,7 @@ class LoginPoolTests(unittest.TestCase):
         conn.execute.side_effect = lambda sql, *args: Mock(fetchone=lambda: {'id': 'attempt'} if sql.startswith('INSERT') else None)
         store = Mock()
         store.transaction.side_effect = lambda: contextlib.nullcontext(conn)
+        store.capabilities.return_value = {'actions': [], 'delegate': {}}  # what `/v1/auth/me` publishes (T-72)
         auth = Auth(store, (origin,))
         deriving, release = threading.Event(), threading.Event()
 
