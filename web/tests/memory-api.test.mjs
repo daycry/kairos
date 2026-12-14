@@ -291,10 +291,36 @@ test('the access methods only call operations of the exported contract', async (
 });
 
 test('the identity carries the capabilities and the key the server publishes, and lists unwrap their items', async () => {
-  const identity = { ...auth, capabilities: { actions: ['account.password', 'account.sessions'], delegate: { alpha: ['admin', 'read'] } }, key: { id: 'k1', name: 'agente', prefix: 'mp_abc', expires_at: null } };
-  const api = new MemoryApi(async url => json(url.endsWith('/me') ? identity : url.endsWith('/sessions') ? { items: [{ id: 's1', expires_at: '2027-01-01T00:00:00Z', current: true }] } : { items: [{ id: 'u1' }] }));
+  const identity = { ...auth, capabilities: { actions: [], delegate: {}, delegate_keys: { alpha: ['admin', 'read'] } }, key: { id: 'k1', name: 'agente', prefix: 'mp_abc', expires_at: '2027-01-01T00:00:00Z' } };
+  const sessions = { '/memory-api/v1/auth/sessions': [{ id: 's1', expires_at: '2027-01-01T00:00:00Z', current: true }], '/memory-api/v1/users/u%2F1/sessions': [{ id: 's2', expires_at: '2027-01-02T00:00:00Z', current: false }] };
+  const api = new MemoryApi(async url => json(url.endsWith('/me') ? identity : url in sessions ? { items: sessions[url] } : { items: [{ id: 'u1' }] }));
   assert.deepEqual(await api.authenticate(), identity);
   assert.deepEqual(await api.ownSessions(), [{ id: 's1', expires_at: '2027-01-01T00:00:00Z', current: true }]);
+  assert.deepEqual(await api.userSessions('u/1'), [{ id: 's2', expires_at: '2027-01-02T00:00:00Z', current: false }]);
   assert.deepEqual(await api.users(), [{ id: 'u1' }]);
   assert.deepEqual(await api.keys(), [{ id: 'u1' }]);
+});
+
+// The types of the identity follow the exported contract (fix1 of the review of phase 13): `Action` is the enum of `Capabilities.actions`, `Capabilities` and
+// `Auth` (the `Identity` of `/v1/auth/me`) have its properties, optional exactly where the contract does not require them, and `IssuedKey` carries every
+// property of a rotated key (`KeyRotated`).
+const typeFields = (source, name) => {
+  const body = new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(source);
+  assert.ok(body, `interface ${name} in memory-types.ts`);
+  return Object.fromEntries(body[1].split(';').map(field => field.trim()).filter(Boolean).map(field => { const [, key, optional] = /^(\w+)(\??):/.exec(field); return [key, optional === '?']; }));
+};
+const fieldsOf = schema => Object.fromEntries(Object.keys(schema.properties).map(key => [key, !(schema.required ?? []).includes(key)]));
+
+test('the identity types of the portal follow the exported contract', async () => {
+  const contract = JSON.parse(await readFile(new URL('../../docs/contracts/memory-platform.openapi.json', import.meta.url), 'utf8'));
+  const types = await readFile(new URL('../src/memory-types.ts', import.meta.url), 'utf8');
+  const schemas = contract.components.schemas;
+  const identity = contract.paths['/v1/auth/me'].get.responses['200'].content['application/json'].schema.$ref.split('/').at(-1);
+  const action = /export type Action = ([^;]*);/.exec(types);
+  assert.ok(action, 'type Action in memory-types.ts');
+  assert.deepEqual([...action[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort(), [...schemas.Capabilities.properties.actions.items.enum].sort());
+  assert.deepEqual(typeFields(types, 'Capabilities'), fieldsOf(schemas.Capabilities));
+  assert.deepEqual(typeFields(types, 'Auth'), fieldsOf(schemas[identity]));
+  const issued = typeFields(types, 'IssuedKey');
+  for (const key of Object.keys(schemas.KeyRotated.properties)) assert.ok(key in issued, `IssuedKey lacks ${key} of KeyRotated`);
 });

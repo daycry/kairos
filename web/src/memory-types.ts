@@ -2,8 +2,9 @@ export type Scope = 'read' | 'write' | 'admin' | 'publish' | 'validate';
 export type Layer = 'episodic' | 'documental' | 'temporal';
 export interface Actor { id: string; username?: string; scopes: Scope[]; project_ids: string[] }
 export type Action = 'account.password' | 'account.sessions' | 'projects.create' | 'users.list' | 'users.manage';
-/** What the credential may do, computed by the server (`GET /v1/auth/me`): the portal shows controls from it; each route still decides. */
-export interface Capabilities { actions: Action[]; delegate: Record<string, Scope[]> }
+/** What the credential may do, computed by the server (`GET /v1/auth/me`): the portal shows controls from it; each route still decides.
+ *  `delegate` per project for a new user, `delegate_keys` for a new key (an expiring key issues keys, never users). */
+export interface Capabilities { actions: Action[]; delegate: Record<string, Scope[]>; delegate_keys: Record<string, Scope[]> }
 /** The key a bearer request was made with; never the token. */
 export interface KeyIdentity { id: string; name: string; prefix: string; expires_at: string | null }
 export interface Auth { actor: Actor; csrf_token: string; capabilities?: Capabilities; key?: KeyIdentity }
@@ -16,7 +17,7 @@ export interface UserGrants { id: string; username: string; grants: ProjectGrant
 export interface KeyInput { name: string; project_ids: string[]; scopes: Scope[]; expires_at?: string }
 export interface ApiKey { id: string; name: string; prefix?: string; project_ids: string[]; scopes: Scope[]; revoked_at?: string | null; created_at?: string | null; expires_at?: string | null; last_used_at?: string | null }
 /** A key just made or rotated: the token is shown once and never stored. */
-export interface IssuedKey { id: string; name: string; token: string; project_ids: string[]; scopes: Scope[]; expires_at?: string | null; previous_id?: string }
+export interface IssuedKey { id: string; name: string; token: string; project_ids: string[]; scopes: Scope[]; expires_at?: string | null; previous_id?: string; previous_expires_at?: string | null }
 export interface Project { id: string; title: string; categories?: string[]; capture_mode?: string; counts?: { notes: number; documents: number; sessions: number; jobs: number } }
 export interface Policy { capture_mode: 'off' | 'summary' | 'full'; temporal_projection: boolean }
 export interface Source { uri: string; label?: string; sha256?: string }

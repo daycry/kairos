@@ -19,9 +19,14 @@ function accessForm() {
 
 test('a check box per permission toggles on click, says so with change, and a disabled one stays', async () => {
   const { boxes, events, app } = accessForm();
+  let typed = 0; boxes[1].addEventListener('input', () => typed++);
   await app.check('permission', 'write');
   assert.deepEqual(boxes.map(b => b.checked), [false, true, false]);
   assert.deepEqual(events, [{ changed: 'write', checked: true }]);
+  assert.equal(typed, 1, 'a click on a box says so with input too, as in a browser');
+  await app.check('permission', 'write');
+  assert.equal(boxes[1].checked, true, 'ticking a ticked box leaves it ticked');
+  assert.deepEqual(events, [{ changed: 'write', checked: true }], 'and clicks nothing');
   await app.check('permission', 'write', false);
   assert.equal(boxes[1].checked, false);
   boxes[2].disabled = true; boxes[2].click();
@@ -61,12 +66,38 @@ test('a confirmation dialog is answered only by a button inside it and closing i
   assert.equal(app.dialog(), undefined);
 });
 
+test('a submit button of a form inside the dialog sends that form, and a radio stays checked on a second click', async () => {
+  const { document, body } = createDom();
+  const app = fixtureApi(body);
+  const dialog = document.createElement('dialog');
+  const form = document.createElement('form');
+  const save = document.createElement('button'); save.type = 'submit'; save.textContent = 'Guardar';
+  form.append(save); dialog.append(form); body.append(dialog);
+  const sent = [];
+  form.addEventListener('submit', event => { event.preventDefault(); sent.push('submit'); dialog.close('saved'); });
+  dialog.showModal();
+  await app.confirm('Guardar');
+  assert.deepEqual(sent, ['submit']);
+  assert.equal(dialog.returnValue, 'saved');
+  const radio = document.createElement('input'); radio.type = 'radio'; body.append(radio);
+  radio.click(); radio.click();
+  assert.equal(radio.checked, true, 'a radio is checked by a click, never unchecked');
+});
+
 test('the shared document finds by id, class, data attribute, name and tag, and never takes HTML', () => {
   const { document, body } = createDom();
   const node = document.createElement('section'); node.id = 'users'; node.className = 'panel access'; node.dataset.view = 'users'; node.name = 'grants';
   body.append(node);
   for (const selector of ['#users', '.access', '[data-view]', '[name="grants"]', 'section']) assert.equal(document.querySelector(selector), node, selector);
   assert.equal(document.querySelector('.missing'), null);
+  node.dataset.userId = 'u1';
+  assert.equal(document.querySelector('[data-user-id]'), node, 'a data attribute with a dash is its camelCase dataset key');
+  assert.equal(node.querySelector('section'), null, 'an element does not find itself');
+  const select = document.createElement('select'); const option = document.createElement('option'); option.value = 'alpha';
+  select.append(option);
+  assert.equal(select.value, 'alpha');
+  select.replaceChildren();
+  assert.equal(select.value, '', 'a select emptied has no value');
   assert.equal(node.closest('body'), body);
   assert.throws(() => { node.innerHTML = '<b>x</b>'; }, /never be inserted/);
   assert.equal(all(body).length, 2);
