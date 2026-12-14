@@ -113,6 +113,10 @@ El cliente Kairos usa un mínimo de un segundo y un máximo de 24 horas más un 
 
 El portal aplica `quota_exceeded` a las escrituras y conserva las lecturas que usan `POST`, como búsqueda y contexto. Los 429 de identidad e inicio de sesión tienen esperas propias. El cierre de sesión puede enviarse durante una espera activa. [Valores y límites por defecto](configuration.md) · [Diagnóstico operativo](operations.md#diagnosticar-los-429-de-trabajo).
 
+### Rechazos de la redacción
+
+Una escritura con texto que la redacción no puede escanear recibe 422 y no se reintenta: `invalid_capture_text` (entero de más de 4.300 dígitos, más de 16 niveles o el presupuesto de 4× agotado) o `capture_tree_too_large` (texto JSON que supera el límite de recursión del analizador del servidor). `capture_tree_too_large` es un código nuevo de `/v1` (ingesta, documentos, `work-state`, `team-work` y entradas de corpus) y se aparta de CA-26, que pedía conservar los códigos: se mantiene porque dice la causa exacta y el cambio es aditivo. Trátalo como descarte permanente, igual que `invalid_capture_text`. A través de `kairos-mcp`, `remember` lo devuelve como `Error executing tool remember: Serialized privacy input is too deeply nested` y el cliente Kairos lo descarta como `invalid_capture_text`, sin reintentarlo. [Tabla de rutas](operations.md#redacción-en-rutas-de-escritura).
+
 ### Migración: el MCP interno queda en desuso y se retira en la 0.5.0
 
 Desde la 0.4.0 la entrada MCP de la web (`/mcp/` del puerto `5173`, la que usa `kairos mcp`) la sirve kairos-mcp, no el servidor. Un cliente que usa esa dirección no cambia nada (el puente stdio del CLI sigue funcionando) pero ve las diferencias de la lista de arriba: solo `Authorization: Bearer` (sin sesión del portal), `structuredContent` en las 12 herramientas básicas, 401 sin `X-Request-ID` y el trato de las llamadas que no llegan a `/v1`.

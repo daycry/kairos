@@ -132,8 +132,8 @@ def credential_of(actor):
 
 # ---- the bucket of tokens per credential (CA-17, T-55) ----
 # In memory of the process (design.md O2: one replica of `memory-api`). Each credential has the bucket of the work (classes read, write and stream) and the bucket of `identity`; each
-# starts full (the burst) and gets back `per_minute` tokens a minute, never above the burst. A request takes one token; without one it is 429 `rate_limited` with the seconds until the
-# next token, rounded up. Remove refilled buckets before evicting an in-use bucket in LRU order. The refill index advances with the clock, so a full map of live buckets does not
+# starts full (the burst) and gets back `per_minute` tokens a minute, never above the burst. A request takes one token, a write one more per block of its body (`Limits.cost`);
+# without them it is 429 `rate_limited` with the seconds until there are enough, rounded up. Remove refilled buckets before evicting an in-use bucket in LRU order. The refill index advances with the clock, so a full map of live buckets does not
 # require a scan. Only an authenticated request reaches `charge`.
 MAX_BUCKETS = 10000
 SWEEP_EVERY = 60.0

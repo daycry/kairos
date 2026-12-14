@@ -259,7 +259,7 @@ END
 $queueindexes$;
 
 -- access-columns (schema version 13)
--- Everything the three milestones of the access-control initiative need from the database, added once and never reopened (there is no version 14 for it):
+-- What the access-control initiative first needed from the database. Version 13 is not reopened; later fixes added version 14 (login attempt digests, see review.md) and version 15 (quota families):
 -- `api_keys` gets the last use, the successor of a rotated key, per-key limits, and the daily write quota; `web_sessions` gets its creation time and the client address
 -- (the list of sessions); two indexes serve the per-IP login count and the closing of every session of a user. Additive only: no table, no row and no existing column is
 -- touched, an old key keeps `expires_at` NULL ("no expiry") and a previous release ignores the new columns. `created_at` has a volatile default, so the first run
