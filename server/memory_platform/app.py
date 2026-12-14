@@ -361,10 +361,12 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         response.set_cookie(COOKIE, result['session_token'], max_age=settings.session_ttl, httponly=True, secure=settings.cookie_secure, samesite='strict', path='/')
         return response
 
-    @app.get('/v1/auth/me', operation_id='memory_identity')
+    @app.get('/v1/auth/me', operation_id='memory_identity', responses={200: {'model': m.Identity}})
     def me(actor=Depends(identity)):
         # A key also says which one it is and when it expires (DC-7: `kairos doctor` keeps it, without the key): `key: {id, name, prefix, expires_at}`; a session has no `key`.
-        found = {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else ''}
+        # `capabilities` (T-72): what the credential may do, computed by the resolver (`store.capabilities`); the portal shows controls from it, each route still decides.
+        found = {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else '',
+                 'capabilities': store.capabilities(actor)}
         if actor.get('credential_type') == 'bearer' and actor.get('key'):
             found['key'] = actor['key']
         return found

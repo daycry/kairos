@@ -115,6 +115,26 @@ class ProjectGrant(Model):
     project_id: Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]
     permissions: Annotated[list[PERMISSION], Field(min_length=1, max_length=5)]
 
+class Capabilities(Model):
+    """`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);
+    `delegate`: per project id, the permissions it may hand on to a new user or key. The portal shows controls from it; each route still decides."""
+    actions: list[Literal['account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage']]
+    delegate: dict[str, list[PERMISSION]]
+
+class KeyIdentity(Model):
+    """The key a request was made with (DC-7): never the token."""
+    id: str
+    name: str
+    prefix: str
+    expires_at: str | None = None
+
+class Identity(Model):
+    """`GET /v1/auth/me`: the actor, a fresh CSRF token for a session (empty for a key), the key of a bearer request and the capabilities (both optional)."""
+    actor: Actor
+    csrf_token: str
+    key: KeyIdentity | None = None
+    capabilities: Capabilities | None = None
+
 class GrantsInput(Model):
     """`PUT /v1/users/{id}/grants`: every permission per project the user keeps; a project left out is taken away, an empty list takes every project away."""
     grants: Annotated[list[ProjectGrant], Field(max_length=100)]

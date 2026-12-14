@@ -6,6 +6,11 @@ Kairos aún no tiene versiones etiquetadas. Todo lo que sigue está en la secci�
 
 ## [Sin publicar]
 
+### Añadido — Capacidades de cada credencial (`access-control`, hito C, fase 13)
+
+- `GET /v1/auth/me` publica `capabilities`: las acciones que la credencial puede ejecutar (`users.list`, `users.manage`, `projects.create`, `account.password`, `account.sessions`) y, por proyecto, los permisos que puede delegar. Las calcula el servidor con las mismas comprobaciones que aplican sus rutas; una clave nunca recibe las acciones de usuarios ni de cuenta.
+- **Nota para la Iniciativa 7 (custom-agents).** `capabilities` es un campo nuevo y opcional de `/v1/auth/me` (aditivo en el OpenAPI). Sirve para decidir qué mostrar, no para autorizar: el servidor sigue respondiendo 403. El contrato MCP no cambia.
+
 ### Cambiado — Esperas en el cliente y el portal (`access-control`, hito B, fase 11)
 
 - El cliente Kairos conserva la cola de capturas y sus contadores de intentos tras un 429. La cuota de escritura aplaza el envío y permite admitir nuevas capturas en disco y seguir leyendo. El límite de tasa pausa lecturas y escrituras. Al cerrar, el dispatcher conserva la captura ya redactada que espera estado remoto para volver a comprobar la política y registra los demás descartes de admisión por límite como `limit_shutdown`. El portal conserva las lecturas durante una espera de cuota y vuelve a abrir los flujos limitados tras `Retry-After`.

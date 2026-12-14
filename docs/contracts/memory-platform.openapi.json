@@ -1,6 +1,57 @@
 {
   "components": {
     "schemas": {
+      "Actor": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "project_ids": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Project Ids",
+            "type": "array"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "read",
+                "write",
+                "admin",
+                "publish",
+                "validate"
+              ],
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Scopes",
+            "type": "array"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "id",
+          "scopes",
+          "project_ids"
+        ],
+        "title": "Actor",
+        "type": "object"
+      },
       "AutomaticCapture": {
         "additionalProperties": false,
         "properties": {
@@ -39,6 +90,49 @@
           "fingerprint"
         ],
         "title": "AutomaticCapture",
+        "type": "object"
+      },
+      "Capabilities": {
+        "additionalProperties": false,
+        "description": "`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);\n`delegate`: per project id, the permissions it may hand on to a new user or key. The portal shows controls from it; each route still decides.",
+        "properties": {
+          "actions": {
+            "items": {
+              "enum": [
+                "account.password",
+                "account.sessions",
+                "projects.create",
+                "users.list",
+                "users.manage"
+              ],
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "delegate": {
+            "additionalProperties": {
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "admin",
+                  "publish",
+                  "validate"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Delegate",
+            "type": "object"
+          }
+        },
+        "required": [
+          "actions",
+          "delegate"
+        ],
+        "title": "Capabilities",
         "type": "object"
       },
       "CapturePolicy": {
@@ -907,6 +1001,81 @@
           "version"
         ],
         "title": "Hit",
+        "type": "object"
+      },
+      "Identity": {
+        "additionalProperties": false,
+        "description": "`GET /v1/auth/me`: the actor, a fresh CSRF token for a session (empty for a key), the key of a bearer request and the capabilities (both optional).",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "capabilities": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Capabilities"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "csrf_token": {
+            "title": "Csrf Token",
+            "type": "string"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeyIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "actor",
+          "csrf_token"
+        ],
+        "title": "Identity",
+        "type": "object"
+      },
+      "KeyIdentity": {
+        "additionalProperties": false,
+        "description": "The key a request was made with (DC-7): never the token.",
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "prefix": {
+            "title": "Prefix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prefix"
+        ],
+        "title": "KeyIdentity",
         "type": "object"
       },
       "KeyInput": {
@@ -2341,7 +2510,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Identity"
+                }
               }
             },
             "description": "Successful Response"

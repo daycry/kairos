@@ -6,6 +6,11 @@ Kairos has no tagged releases yet. Everything below sits in the 0.4.1 section, p
 
 ## [Unreleased]
 
+### Added — Credential capabilities (`access-control`, milestone C, phase 13)
+
+- `GET /v1/auth/me` publishes `capabilities`: the actions the credential may run (`users.list`, `users.manage`, `projects.create`, `account.password`, `account.sessions`) and, per project, the permissions it may delegate. The server computes them with the same checks its routes apply; a key never receives the user or account actions.
+- **Note for Initiative 7 (custom-agents).** `capabilities` is a new optional field of `/v1/auth/me` (additive in the OpenAPI). Use it to decide what to show, not to authorize: the server still answers 403. The MCP contract does not change.
+
 ### Changed — Client and portal cooldowns (`access-control`, milestone B, phase 11)
 
 - The Kairos client keeps queued captures and their attempt counts across a 429. A write quota pauses delivery while new captures are admitted to disk and reads continue. A rate limit pauses reads and writes. On shutdown the dispatcher keeps redacted captures awaiting remote status for a fresh policy check and records other rate-limited admission drops as `limit_shutdown`. The portal keeps reads available during a write-quota wait and reopens limited activity streams after `Retry-After`.

@@ -33,6 +33,11 @@
       "kind": "function",
       "signature": "(self, c, actor, action, project_id=None, resource_id=None)"
     },
+    "_capabilities": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor)"
+    },
     "_current_job": {
       "contextmanager": false,
       "kind": "function",
@@ -122,6 +127,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, username, password)"
+    },
+    "capabilities": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor)"
     },
     "capture_policy": {
       "contextmanager": false,

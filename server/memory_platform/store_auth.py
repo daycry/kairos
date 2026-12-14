@@ -13,6 +13,13 @@ from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
 from .auth_scope import _cached, _identity, invalidate_auth
 from .store_common import as_dict, canonical, new_id, clean
 
+# The closed vocabulary of the instance actions `capabilities` publishes (T-72, design.md O2). Each one names the routes it opens (the table of
+# `tests/test_capabilities.py`): `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `projects.create`
+# POST /v1/projects; `account.password` POST /v1/auth/password; `account.sessions` the sessions of the caller. Per project, `delegate` adds the
+# permissions the credential may hand on to a new user or key (`_delegate`).
+GLOBAL_ADMIN_ACTIONS = ('projects.create', 'users.list', 'users.manage')
+SESSION_ACTIONS = ('account.password', 'account.sessions')
+
 
 def _require_public_metadata(*values):
     try:
@@ -142,6 +149,40 @@ class AuthMixin:
         if not row['is_admin'] and actor.get('credential_type') != 'session' and not c.execute("SELECT 1 FROM memory.project_grants WHERE actor_id=%s AND permission='admin' LIMIT 1", (actor['id'],)).fetchone():
             raise Forbidden()
         return key, bool(row['is_admin']) and not key
+
+    def _capabilities(self, c, actor):
+        """What the credential may do, asked to the resolver itself (no SQL of its own: it cannot drift from what the routes check). The instance actions:
+        those of the global administrator when `_global_admin` admits it (a session, never a key), and the account ones for a session (the check of
+        `change_password` and of the session routes). Per visible project, each permission that `_delegate` admits alone (`admin` there and the
+        permission, bounded by the projects and permissions of a key). A capability published here opens nothing: each route still asks the resolver."""
+        self._active(c, actor)
+        actions = set()
+        try:
+            self._global_admin(c, actor)
+        except Forbidden:
+            pass
+        else:
+            actions.update(GLOBAL_ADMIN_ACTIONS)
+        if actor.get('credential_type') == 'session':
+            actions.update(SESSION_ACTIONS)
+        delegate = {}
+        for project in self._visible_projects(c, actor):
+            allowed = []
+            for scope in sorted(SCOPES):
+                try:
+                    self._delegate(c, actor, [project['id']], [scope])
+                except (Forbidden, NotFound):
+                    continue
+                allowed.append(scope)
+            if allowed:
+                delegate[project['id']] = allowed
+        return {'actions': sorted(actions), 'delegate': delegate}
+
+    def capabilities(self, actor):
+        """`GET /v1/auth/me` (T-72): the capabilities of the caller, in a transaction of its own."""
+        with self.transaction() as c:
+            self._active(c, actor)
+            return self._capabilities(c, actor)
 
     def require_permission(self, actor, project_id, permission):
         with self.transaction() as c:
