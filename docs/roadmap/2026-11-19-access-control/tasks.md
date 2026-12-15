@@ -2767,7 +2767,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Previsión IA**: 184 k in / 16 k out tok · ⚠️ verificar €
 - **Dependencias**: T-96
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `docs/identity.md`, `server/memory_platform/tests/test_identity_guide.py`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `docs/identity.md`, `server/memory_platform/tests/test_identity_guide.py`, `scripts/build-handbook.py`, `server/memory_platform/tests/check_handbook.py`
 - **Cubre (tests)**: —
 - **Verificación**:
   - lectura: `review.md` de la fase sin Critical ni Important abiertos y con una fila por intento
@@ -2781,7 +2781,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ---
 
-**Evidencia local · 2026-12-15** GPT-6.3 Astra revisó la correspondencia funcional entre procedimientos, directorio y pruebas. Los cambios del inventario y los ejemplos se han cotejado con el portal y la comprobación de paridad. En el seguimiento de ac61442 se corrigieron la ruta de rotación y los argumentos de las dos operaciones MCP. La prueba local con ficheros sintéticos falló antes y pasó después. Astra 6.3 confirmó ambas correcciones. La revisión funcional no acredita las mutaciones exigidas por el protocolo.
+**Evidencia local · 2026-12-15** GPT-6.3 Astra revisó la correspondencia funcional entre procedimientos, directorio y pruebas. Los cambios del inventario y los ejemplos se han cotejado con el portal y la comprobación de paridad. En el seguimiento de ac61442 se corrigieron la ruta de rotación y los argumentos de las dos operaciones MCP. La prueba local con ficheros sintéticos falló antes y pasó después. Astra 6.3 confirmó ambas correcciones. El manual incluye ahora la guía en la navegación y el ZIP. Chromium pasó las 30 comprobaciones y abrió la guía desde el índice en ambos tamaños. La revisión funcional no acredita las mutaciones exigidas por el protocolo.
 
 ## Fase 17 — Revisión del hito C y revisión de seguridad (C-07)
 
