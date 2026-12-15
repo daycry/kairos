@@ -29,7 +29,7 @@ En la rama de acceso, [CI del hito B](https://github.com/daycry/kairos/actions/r
 
 En el primer commit del [PR #11](https://github.com/daycry/kairos/pull/11), las 923 pruebas lanzadas por `npm test` pasaron. La ejecución posterior del empaquetado falló dos veces en la medición de CPU de captura. El lanzador en proceso compartía la máquina virtual de JavaScript entre archivos y solo importaba siete de las nueve suites. Faltaban las del contrato de redacción y el diagnóstico de la cola.
 
-La verificación del paquete en el repositorio ejecuta cada archivo en su propio proceso, en serie. Una prueba coteja los archivos descubiertos con la lista de `npm test`. Se mantienen los umbrales de tiempo y de coste relativo. El contenedor que solo monta el cliente informa de la ausencia del contrato externo. La CI del repositorio incluye ese contrato.
+La verificación del paquete en el repositorio ejecuta cada archivo en su propio proceso, con el paralelismo normal de Node. La primera verificación aislada en serie pasó en GitHub, pero superó los 15 minutos en Windows. Se mantiene el plazo original de 15 minutos para el conjunto. Una prueba coteja los archivos descubiertos con la lista de `npm test`. Se mantienen los umbrales de tiempo y de coste relativo. El contenedor que solo monta el cliente informa de la ausencia del contrato externo. La CI del repositorio incluye ese contrato.
 
 ## Límite del cambio
 
