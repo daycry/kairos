@@ -139,13 +139,17 @@ class IdentityGuide(pw.Fixture):
         self.assertEqual(api.post(endpoint, json=document, headers=integration).status_code, 202)
         self.assertEqual(api.get(endpoint + '/' + document['document_id'], headers=machine).status_code, 200)
 
+        configured_path = equipo_ruta
         # guide 4
         anterior_id = equipo_id
-        equipo_id, equipo_ruta = guardar(titular.post(f"/v1/keys/{anterior_id}/rotate",
-                                                      json={"grace_seconds": 0}))
+        equipo_id, nueva_ruta = guardar(titular.post(f"/v1/keys/{anterior_id}/rotate",
+                                                     json={"grace_seconds": 0}))
+        equipo_ruta = nueva_ruta.replace(equipo_ruta)
         # end guide
         self.assertEqual(status(machine), 401)
-        successor = bearer(equipo_ruta)
+        self.assertEqual(equipo_ruta, configured_path)
+        self.assertFalse(nueva_ruta.exists())
+        successor = bearer(configured_path)
         self.assertEqual(status(successor), 200)
 
         # A separate laptop is lost. The owner ends the other browser session and retains this one.

@@ -87,7 +87,7 @@ equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["read", "write"])
 integracion_id, integracion_ruta = emitir(titular, "custom-agents", ["read", "publish", "validate"])
 ```
 
-Comprueba la conexión MCP con `projects` y `capture_policy` para `project_id` igual a `p1`. El proyecto debe figurar en la lista y la política debe devolver `capture_allowed: false` porque la clave de publicación carece de `write`. Consulta el [contrato de integración](integration.md) para probar la publicación.
+Para comprobar la conexión MCP, llama a `projects` con `{}` y después a `capture_policy` con `{"project_id":"p1"}`. El proyecto debe figurar en la lista y la política debe devolver `capture_allowed: false` porque la clave de publicación carece de `write`. Consulta el [contrato de integración](integration.md) para probar la publicación.
 
 ## 4. Rotación
 
@@ -97,11 +97,12 @@ Comprueba la conexión MCP con `projects` y `capture_policy` para `project_id` i
 
 ```python
 anterior_id = equipo_id
-equipo_id, equipo_ruta = guardar(titular.post(f"/v1/keys/{anterior_id}/rotate",
-                                              json={"grace_seconds": 0}))
+equipo_id, nueva_ruta = guardar(titular.post(f"/v1/keys/{anterior_id}/rotate",
+                                             json={"grace_seconds": 0}))
+equipo_ruta = nueva_ruta.replace(equipo_ruta)
 ```
 
-Comprueba la conexión con el fichero nuevo. Si concediste gracia, revoca el identificador anterior cuando termine el cambio. Conserva los dos identificadores mientras ambos estén activos.
+La última línea sustituye el fichero del paso 2 en el mismo directorio privado. Conserva la ruta configurada en el cliente para mantener su cola local. Si la sustitución falla, conserva el fichero nuevo y completa el cambio antes de continuar. Comprueba la conexión desde el cliente instalado. Si concediste gracia, revoca el identificador anterior cuando termine el cambio. Conserva los dos identificadores mientras ambos estén activos.
 
 ## 5. Baja de máquina
 

@@ -2767,7 +2767,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Previsión IA**: 184 k in / 16 k out tok · ⚠️ verificar €
 - **Dependencias**: T-96
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `docs/identity.md`, `server/memory_platform/tests/test_identity_guide.py`
 - **Cubre (tests)**: —
 - **Verificación**:
   - lectura: `review.md` de la fase sin Critical ni Important abiertos y con una fila por intento
@@ -2781,7 +2781,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ---
 
-**Evidencia local · 2026-12-15** GPT-6.3 Astra revisó la correspondencia funcional entre procedimientos, directorio y pruebas. Los cambios del inventario y los ejemplos se han cotejado con el portal y la comprobación de paridad. La revisión funcional no acredita las mutaciones exigidas por el protocolo.
+**Evidencia local · 2026-12-15** GPT-6.3 Astra revisó la correspondencia funcional entre procedimientos, directorio y pruebas. Los cambios del inventario y los ejemplos se han cotejado con el portal y la comprobación de paridad. En el seguimiento de ac61442 se corrigieron la ruta de rotación y los argumentos de las dos operaciones MCP. La prueba local con ficheros sintéticos falló antes y pasó después. Astra 6.3 confirmó ambas correcciones. La revisión funcional no acredita las mutaciones exigidas por el protocolo.
 
 ## Fase 17 — Revisión del hito C y revisión de seguridad (C-07)
 
@@ -2827,7 +2827,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Previsión IA**: 227 k in / 20 k out tok · ⚠️ verificar €
 - **Dependencias**: T-98
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `docs/architecture.md`
 - **Cubre (tests)**: —
 - **Verificación**:
   - `git diff --stat c858fa5...HEAD` → el rango y el recuento de ficheros coinciden con los que cita `review.md`
@@ -2842,6 +2842,8 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - [ ] Despachar la revisión con contexto fresco
 - [ ] Registrar hallazgos con severidad y evidencia
 - [ ] Validar la nota de extensibilidad
+
+**Evidencia parcial · 2026-12-15** Astra 6.3 contrastó la nota de T-95 con las interfaces actuales y confirmó las dos precisiones de arquitectura. El dictamen documental favorable consta en review.md. La validación de CA-38(c) por la revisión de CA-34 sigue pendiente.
 
 ### T-100 — Fixes de la revisión de seguridad, revisados como código nuevo (CA-35)
 
@@ -2919,7 +2921,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ---
 
-**Evidencia local · 2026-12-15** La [CI de #10](https://github.com/daycry/kairos/actions/runs/49577903660) sobre 8ef7db0 registró MEMORY_TEST_RESULT con 2212 pruebas en PostgreSQL 17.12, 0 fallos, 0 errores y 0 omitidas. Mínimo de 2212 en CI, su guarda, README y operaciones. También pasaron cliente (922), MCP (142), portal (119), contratos y scripts (274). Pendiente la comprobación posterior a T-99 a T-101.
+**Evidencia local · 2026-12-15** La [CI de #10](https://github.com/daycry/kairos/actions/runs/49577903660) sobre 8ef7db0 registró MEMORY_TEST_RESULT con 2212 pruebas en PostgreSQL 17.12, 0 fallos, 0 errores y 0 omitidas. Mínimo de 2212 en CI, su guarda, README y operaciones. También pasaron cliente (922), MCP (142), portal (119), contratos y scripts (274). La [CI de ac61442](https://github.com/daycry/kairos/actions/runs/49623287300) confirmó 2212 pruebas de PostgreSQL sin errores, fallos ni omisiones, 924 del cliente, 123 del portal, 142 de MCP, 21 de contratos y 274 de scripts. Pendiente la comprobación posterior a T-99 a T-101.
 
 ## Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR
 
@@ -3010,7 +3012,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - [ ] Actualizar manuales, spec e índice
 - [ ] Ejecutar las comprobaciones finales
 
-**Evidencia local · 2026-12-15** Repaso de los 43 criterios en review.md, con referencias a cada tarea. Los manuales y ambos CHANGELOG reflejan la versión local. Faltan la revisión independiente, la validación del ensayo final y el cierre de la spec. Restaurados los campos Archivos originales de T-01 a T-32 desde execution-history.md para el cotejo de alcance. La actualización de retrieval-quality ya formaba parte de 6a0706f.
+**Evidencia local · 2026-12-15** Repaso de los 43 criterios en review.md, con referencias a cada tarea. Los manuales y ambos CHANGELOG reflejan la versión local. Faltan la revisión independiente, la validación del ensayo final y el cierre de la spec. Restaurados los campos Archivos originales de T-01 a T-32 desde execution-history.md para el cotejo de alcance. La actualización de retrieval-quality ya formaba parte de 6a0706f. Comparación de c858fa5 a ac61442 sin pérdidas en las 58 operaciones OpenAPI originales, con 9 nuevas y las mismas 34 herramientas MCP. Los 24 recorridos de Chromium pasaron al repetir E2E-04 con la nueva expectativa de inventario.
 
 ### T-106 — Pull request del hito C (solo con OK del usuario)
 

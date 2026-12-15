@@ -542,3 +542,16 @@ Los cuatro primeros casos de interfaz fallaron antes de la primera corrección. 
 Las revisiones funcionales no sustituyen los pasos que exigen evidencia de las mutaciones de controles, la revisión independiente de CA-34 y la validación del ensayo final. El registro mantiene esos pasos abiertos.
 
 En la primera repetición con Chromium pasaron 23 de 24 recorridos. E2E-04 aún esperaba cero pestañas para un usuario sin delegación. La prueba ahora exige una sola pestaña «Mis claves», comprueba el inventario personal vacío y verifica que los formularios de alta siguen ausentes antes y después de abrirlo.
+
+### Seguimiento de T-97 y de la nota de extensibilidad
+
+La comparación de `d18231e...ac61442` comprende 64 archivos del hito C. El rango de la iniciativa `c858fa5...ac61442` comprende 186 archivos. Los dictámenes de Astra 6.3 que siguen se limitan a la guía y la documentación de arquitectura.
+
+| Comprobación | Resultado |
+|---|---|
+| Ocho procedimientos de identidad | Se cotejaron los diez bloques de Python y el comando POSIX con `test_identity_guide.py`. El procedimiento de portátil perdido se ejecuta en una máquina distinta y constituye una alternativa a la baja normal. |
+| Ruta de rotación | Antes, el ejemplo de la guía dejaba el fichero original sin actualizar. Una prueba local con dos ficheros sintéticos reprodujo el fallo. Ahora el ejemplo sustituye el fichero en su ruta original. La prueba comprueba esa ruta, la ausencia de copia temporal y la lectura desde el destino configurado. La repetición local pasó. |
+| Argumentos MCP | La guía distingue `projects` con un objeto vacío de `capture_policy` con el proyecto. El revisor confirmó esta corrección y la de rotación. |
+| Ampliaciones de T-95 | Se cotejaron las tres propuestas con el resolvedor, las operaciones de cuenta, las capacidades y los límites. Se documentó la necesidad de ampliar el vocabulario de acciones en el modelo, OpenAPI, los tipos y las pruebas. También se aclaró cómo mantener la vista de sesiones si la contraseña la gestiona un proveedor externo. El revisor confirmó ambas precisiones. |
+
+E2E-04 pasó tras el ajuste del inventario. El resultado final en `ac61442` fue de 24 recorridos correctos en Chromium con PostgreSQL y FastAPI aislados. La [CI de ese commit](https://github.com/daycry/kairos/actions/runs/49623287300) pasó las seis comprobaciones. La validación de CA-34 y la revisión completa de T-97 continúan pendientes.
