@@ -368,7 +368,7 @@ test('a stale project URL cannot query an unauthorized observation scope', async
 test('operations combine state and local search across pages without changing the request', async () => {
   const page = (items, next_cursor = null) => ({ items, next_cursor, has_more: !!next_cursor });
   const app = await portal({ route: '?view=operations', handler: path => !path.startsWith('/v1/jobs?') ? undefined :
-    path.includes('cursor=next') ? page([{ id: 'later', state: 'failed', destination: 'índice' }]) :
+    path.includes('cursor=next') ? page([{ id: 'later', item_id: 'memory-74', state: 'failed', destination: 'índice' }]) :
       page([{ id: 'ok-1', state: 'succeeded', destination: 'índice' }, { id: 'queued', state: 'pending' },
         { id: 'older', state: 'unknown', destination: 'modelo' }, { id: 'bad-1', state: 'failed', destination: 'índice' }], 'next') });
   const state = app.named('job-state');
@@ -385,6 +385,9 @@ test('operations combine state and local search across pages without changing th
   await app.click('Cargar más');
   assert.match(app.mount.textContent, /2 elementos visibles · 5 cargados/);
   assert.match(app.mount.textContent, /Operación: later/);
+  filter.value = 'memory-74'; filter.dispatchEvent(new Event('input'));
+  assert.match(app.mount.textContent, /Operación: later/);
+  assert.match(app.mount.textContent, /1 elementos visibles · 5 cargados/);
   change('active');
   assert.match(app.mount.textContent, /Ningún elemento coincide/);
   filter.value = ''; filter.dispatchEvent(new Event('input'));

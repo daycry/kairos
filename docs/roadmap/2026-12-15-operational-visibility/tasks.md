@@ -67,3 +67,7 @@
 - [x] El paquete temporal pasa la suite del cliente y el arranque offline sin publicar.
 
 **Notas**: 24 recorridos de Chromium 156 con FastAPI y PostgreSQL desechables, incluidos los cambios de filtros en Mi trabajo y Operaciones. El manual superó 28 comprobaciones en escritorio y móvil. El cliente pasó `release:check` con Node 22, pruebas y arranque de npx offline. El SHA-256 del paquete local probado antes del ajuste del ejecutor en el PR #11 fue `64a50d184deaa8a53fde5840e649eb899c260ad27fa933cb1be1e36eb72c1c15`. No se ha publicado.
+
+### Seguimiento de revisión funcional del PR #11
+
+Astra 6.3 confirmó la resolución de los dos hallazgos tras integrar el PR #10. Operaciones encuentra el identificador de elemento en la segunda página con el filtro de estado activo. Una tarea confirmada conserva su botón bloqueado mientras una recarga lenta o desactualizada muestre la misma revisión. Las dos regresiones fallaron antes de corregirlas. Después pasaron las 43 pruebas de las dos suites afectadas, las 127 del portal completo, TypeScript y las tres comprobaciones de paridad de la API.

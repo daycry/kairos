@@ -442,7 +442,7 @@ function matchesJob(row: Row, group: string, needle: string): boolean {
   if (group === 'verified' && state !== 'succeeded' && state !== 'success') return false;
   if (!needle) return true;
   const values = [state, statuses[state], row.destination ?? row.backend ?? row.target,
-    row.kind ?? row.type ?? row.operation, row.id ?? row.job_id, row.project_id,
+    row.kind ?? row.type ?? row.operation, row.id ?? row.job_id, row.item_id, row.project_id,
     row.error_code ?? row.last_error_code, row.version, row.attempts];
   return values.some(value => searchText(text(value)).includes(needle));
 }

@@ -150,3 +150,30 @@ test('filtering during an uncertain completion preserves the request across redr
   assert.deepEqual(posts[0].body, posts[1].body);
   rejectWrite(new Error('Lost response')); await tick();
 });
+
+test('a successful completion stays locked while a delayed or stale reload redraws the same version', async () => {
+  let reads = 0;
+  let release;
+  const app = await fixture({ handler: (_, method) => {
+    if (method === 'GET' && ++reads === 2) return new Promise(resolve => { release = resolve; });
+    if (method === 'GET' && reads === 3) {
+      const newer = sample();
+      newer.lists[0].version++;
+      newer.lists[0].state.tasks['Conservar nota:uno,dos'].status = 'done';
+      return newer;
+    }
+  } });
+  await app.click('Completar');
+  const input = app.find(node => node.attributes['aria-label'] === 'Buscar trabajo');
+  function filter(query) { input.value = query; input.dispatchEvent(new Event('input')); }
+  for (const step of ['loading', 'same-version']) {
+    if (step === 'same-version') { release(sample()); await tick(); }
+    filter('absent'); filter('conservar');
+    const button = app.find(node => node.tagName === 'button' && node.className === 'button quiet');
+    assert.equal(button.disabled, true);
+    button.dispatchEvent(new Event('click')); await tick();
+    assert.equal(app.calls.filter(c => c.method === 'POST').length, 1);
+  }
+  await app.click('Actualizar trabajo');
+  assert.match(app.target.textContent, /2 de 2 tareas finalizadas/);
+});

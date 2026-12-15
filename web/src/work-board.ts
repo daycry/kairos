@@ -47,20 +47,23 @@ export function mountWorkBoard(options: {
   toolbar.append(search, choose, visibility, refresh); target.replaceChildren(toolbar, access, summary, errors, cards);
 
   // Redrawing a filtered list must not allow a second request for the same revision.
-  // Only an in-flight or uncertain operation needs to survive a redraw.
-  const confirmations = new Map<string, HTMLButtonElement>();
+  // The write can succeed before a refresh sees the newer revision. Keep the
+  // original button until a current response replaces that list version.
+  const confirmations = new Map<string, {
+    button: HTMLButtonElement; projectId: string; visibility: string; list: string; version: number;
+  }>();
   function completionButton(project: Project, list: string, version: number, task: string): HTMLButtonElement {
     const path = `/v1/projects/${encodeURIComponent(project.id)}/${visibility.value === 'team' ? 'team-work' : 'work-state'}`;
     const key = JSON.stringify([path, list, version, task]);
     const current = confirmations.get(key);
-    if (current) return current;
+    if (current) return current.button;
     const done = element('button', 'button quiet', 'Completar'); done.type = 'button';
     let requestId: string | undefined;
     done.addEventListener('click', async () => {
       if (done.disabled || signal.aborted) return;
       requestId ??= crypto.randomUUID();
       done.disabled = true;
-      confirmations.set(key, done);
+      confirmations.set(key, { button: done, projectId: project.id, visibility: visibility.value, list, version });
       try {
         await api.request(path, 'POST', {
           list, fields: { task, status: 'done' }, request_id: requestId, expected_version: version,
@@ -72,7 +75,7 @@ export function mountWorkBoard(options: {
         announce(error instanceof MemoryApiError ? error.message : 'No se pudo confirmar la actualización. Reintenta la misma operación.');
         return;
       }
-      confirmations.delete(key);
+      done.textContent = 'Guardada';
       if (signal.aborted) return;
       announce('Tarea guardada como finalizada.');
       await reload();
@@ -154,6 +157,13 @@ export function mountWorkBoard(options: {
     }));
     if (signal.aborted || current !== generation) return;
     entries = results.flat().sort((a, b) => b.list.updated_at.localeCompare(a.list.updated_at));
+    for (const [key, pending] of confirmations) {
+      if (pending.visibility !== visibility.value) continue;
+      const projectRows = results[projects.findIndex(p => p.id === pending.projectId)];
+      if (projectRows && !projectRows.some(({ list }) => list.list === pending.list && list.version === pending.version)) {
+        confirmations.delete(key);
+      }
+    }
     render(); refresh.disabled = false; cards.setAttribute('aria-busy', 'false');
   }
   if (writable && projects.some(p => p.capture_mode !== 'off')) {
