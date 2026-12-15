@@ -424,6 +424,16 @@ En `docs/configuration.md` y `docs/operations.md`: granularidad por credencial (
 
 - **T-67:** ensayo aislado del hito B con el perfil de T-35 y los límites activos.
 
+## Hito B — revisión funcional del PR #9 (T-68)
+
+Se revisó el rango `619aa09..433805e` de la rama B con GPT-6.3 Astra en contexto fresco. El diff inicial contiene 78 archivos, 6968 inserciones y 835 eliminaciones. Las comprobaciones de esta sección cubren el comportamiento funcional y la compatibilidad. Queda abierta la parte del protocolo de T-68 que requiere comprobar los controles mediante mutaciones.
+
+| Intento | Resultado | Evidencia |
+|---|---|---|
+| 1 | Se pidieron cambios. El dispatcher podía conservar el código anterior durante una actualización local de la misma versión. La vuelta atrás podía encontrar estados que el lector antiguo desconoce. | `client/lib/install.mjs`, `client/lib/outbox.mjs`. Las dos pruebas de cambio de inventario y de contenido fallaron antes del arreglo. |
+| 2 | La revisión confirmó la corrección del instalador. Se pidió precisar el efecto de las entradas históricas del diario. | `replacesRuntime` compara versión, inventario, hashes y archivos al planificar y al aplicar. La reinstalación idéntica sigue permitida. |
+| 3 | Dictamen funcional favorable sobre las correcciones. | `client/README.md` documenta el punto de control necesario antes de volver atrás. El conjunto dirigido de Node pasó con 0 fallos y 0 omisiones. Incluyó siete versiones anteriores y dos casos de reemplazo en la misma versión. |
+
 ## Fase 13 — Capacidades del servidor y base del portal (T-71 a T-77)
 
 - **Fecha**: 2026-12-14.
