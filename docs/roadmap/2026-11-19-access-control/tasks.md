@@ -66,14 +66,14 @@ test-plan: test-plan.md
 | Fase 9 — Redacción en todas las rutas y de extremo a extremo (C-04) | 5 | 5 | 100% | 0 / 34.8h | 0.86 / 3.6h | 0 / 0.9h | 0 / 893 k |
 | Fase 10 — Límites en el servidor: clases, tasa, cuota y flujos (C-03) | 7 | 7 | 100% | 0 / 60.0h | 1.73 / 6.2h | 0 / 1.5h | 0 / 1540 k |
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 6 | 6 | 100% | 0 / 38.4h | 2.99 / 3.9h | 0 / 1.0h | 0 / 986 k |
-| Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 1 | 4 | 25% | 0 / 9.6h | 1.6 / 3.5h | 0 / 0.9h | 0 / 873 k |
+| Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 3 | 4 | 75% | 0 / 9.6h | 1.6 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 7 | 7 | 100% | 0 / 35.7h | 5.75 / 3.7h | 0 / 0.9h | 0 / 916 k |
-| Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 4 | 6 | 67% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
-| Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 7 | 9 | 78% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
-| Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 3 | 5 | 60% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
+| Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 5 | 6 | 83% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
+| Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 8 | 9 | 89% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
+| Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 4 | 5 | 80% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 1 | 4 | 25% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **89** | **106** | **84.0%** | **0 / 616.2h** | **41.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **94** | **106** | **88.7%** | **0 / 616.2h** | **41.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1987,7 +1987,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 
 - **Descripción**: Comprobar migraciones solo aditivas (la versión 13 no se reabre), diff aditivo de ambos contratos, `kairos-mcp.json` sin cambios, ningún ensayo ni prueba contra recursos `knowledge-graphs-*` y suites con 0 fallos y 0 omitidos. Escribir las entradas del hito en los dos CHANGELOG, bajo «Sin publicar», y repasar la frase «Coordinación» del plan: los tres 429 con sus mensajes fijos y valores por defecto, rechazos nuevos por redacción, `key_file_too_open`, `secrets_dir_unsafe` y el Compose sin `./secrets`, con la nota a la Iniciativa 7. Fuente: CA-10, CA-37.
 - **Changelog**: Interno: comprobaciones de cierre y notas de cambio del hito B.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 1.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.15h · real —
 - **Supervisión**: est. 0.04h · real —
@@ -1999,21 +1999,21 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `332bc8482e02`.
 
 **Criterios de aceptación**
-- [ ] `test_migrations_additive.py` y `test_contract_additive.py` pasan; mismas herramientas MCP
+- [x] `test_migrations_additive.py` y `test_contract_additive.py` pasan; mismas herramientas MCP
 - [x] CA-16 a CA-27 y CA-31 a CA-33 tienen evidencia en `Notas` de su tarea
 - [x] Mismas entradas en los dos idiomas; no cambia la versión ni se publica nada
 
 **Subtareas**
-- [ ] Comprobaciones, de una en una
+- [x] Comprobaciones, de una en una
 - [x] CHANGELOG y «Coordinación»
 
-**Evidencia local · 2026-12-15** Sin cambios en kairos-mcp.json frente a main. Contratos regenerados sin red y cotejados con 34 herramientas. Los CHANGELOG recogen los tres límites y el tratamiento del 422. Las notas de las fases 7 a 11 cubren CA-16 a CA-27 y CA-31 a CA-33. Índice en review.md. Queda la confirmación de la suite completa.
+**Evidencia local · 2026-12-15** La [CI de #9](https://github.com/daycry/kairos/actions/runs/49577546753) sobre 433805e pasó los seis controles. MEMORY_TEST_RESULT con 2207 pruebas PostgreSQL, 0 errores, 0 fallos y 0 omitidas. Incluye 22 pruebas de migraciones y 21 de contratos. Se conservan las 34 herramientas MCP. Los dos CHANGELOG recogen los límites, las reglas de privacidad y los errores de configuración. Referencias de CA-16 a CA-27 y CA-31 a CA-33 en review.md y en las notas de las fases 7 a 11. El control de T-68 sigue abierto.
 
 ### T-70 — Pull request del hito B (solo con OK del usuario)
 
-- **Descripción**: Abrir el PR del hito B desde `feat/access-control`, solo con el OK expreso del usuario; la tarea no se cierra hasta que el PR exista. Sin merges ni publicación. Fuente: evaluación (un PR por hito).
+- **Descripción**: Abrir el PR del hito B desde `codex/access-control-b`, solo con el OK expreso del usuario; la tarea no se cierra hasta que el PR exista. Sin merges ni publicación. Fuente: evaluación (un PR por hito).
 - **Changelog**: Interno: PR del hito B.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Supervisión**: est. 0.01h · real —
@@ -2022,11 +2022,11 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - **Tipo**: devops
 - **Archivos**: `docs/roadmap/2026-11-19-access-control/tasks.md`
 - **Cubre (tests)**: —
-- **Verificación**: `gh pr view --json number,state,headRefName` → PR abierto desde `feat/access-control` (`state: OPEN`)
+- **Verificación**: `gh pr view --json number,state,headRefName` → PR abierto desde `codex/access-control-b` (`state: OPEN`)
 
 **Criterios de aceptación**
 - [x] OK expreso del usuario anotado en `Notas`
-- [ ] El PR enlaza el ledger y lista los hallazgos S-01, S-08, S-10 y S-11 cerrados con su evidencia; CI en verde o equivalente local anotado
+- [x] El PR enlaza el ledger y lista los hallazgos S-01, S-08, S-10 y S-11 cerrados con su evidencia; CI en verde o equivalente local anotado
 
 **Subtareas**
 - [x] Pedir el OK y abrir el PR
@@ -2034,7 +2034,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 
 ---
 
-**Evidencia local · 2026-12-15** El usuario autorizó ambos PR el 15 de diciembre. Abierto el [PR #9](https://github.com/daycry/kairos/pull/9) como borrador sobre main. Se limita la aprobación a la apertura. Quedan la validación del cambio completo y la revisión.
+**Evidencia local · 2026-12-15** El usuario autorizó ambos PR el 15 de diciembre. El [PR #9](https://github.com/daycry/kairos/pull/9) está abierto como borrador de codex/access-control-b a main con la evidencia de S-01, S-08, S-10 y S-11 y los seis controles de [CI de #9](https://github.com/daycry/kairos/actions/runs/49577546753) en verde. #7 y #8 ya habían integrado la parte anterior. La revisión de T-68 sigue pendiente antes de la fusión.
 
 ## Fase 13 — Capacidades del servidor y base del portal (C-05, C-08)
 
@@ -2356,7 +2356,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 - **Descripción**: Protocolo de cierre de fase (cabecera) con las suites: servidor, portal.
 - **Changelog**: Interno: cierre de fase.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Supervisión**: est. 0.01h · real —
@@ -2372,12 +2372,12 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
   - `docker build -f web/Dockerfile.test .` → exit 0 (equivalente local de la CI del portal)
 
 **Criterios de aceptación**
-- [ ] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
+- [x] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
 
 **Subtareas**
-- [ ] Suites, mínimo y archivo de las notas de la fase
+- [x] Suites, mínimo y archivo de las notas de la fase
 
-**Evidencia local · 2026-12-15** 119 pruebas de portal en verde. Suite del servidor en ejecución.
+**Evidencia local · 2026-12-15** La [CI de #10](https://github.com/daycry/kairos/actions/runs/49577903660) sobre 8ef7db0 registró MEMORY_TEST_RESULT con 2212 pruebas en PostgreSQL 17.12, 0 fallos, 0 errores y 0 omitidas. Mínimo de 2212 en CI, su guarda, README y operaciones. TypeScript y 119 pruebas de portal en verde en local y en CI. Compilación y nginx verificados en Docker. Se aplicó ledger-archive.py al registro.
 
 ### T-83 — Revisión adversarial de la fase (dos lentes)
 
@@ -2599,7 +2599,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 - **Descripción**: Protocolo de cierre de fase (cabecera) con las suites: servidor, portal, contratos.
 - **Changelog**: Interno: cierre de fase.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Supervisión**: est. 0.01h · real —
@@ -2616,10 +2616,12 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
   - `docker build -f web/Dockerfile.test .` → exit 0 (equivalente local de la CI del portal)
 
 **Criterios de aceptación**
-- [ ] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
+- [x] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
 
 **Subtareas**
-- [ ] Suites, mínimo y archivo de las notas de la fase
+- [x] Suites, mínimo y archivo de las notas de la fase
+
+**Evidencia local · 2026-12-15** La [CI de #10](https://github.com/daycry/kairos/actions/runs/49577903660) sobre 8ef7db0 registró MEMORY_TEST_RESULT con 2212 pruebas en PostgreSQL 17.12, 0 fallos, 0 errores y 0 omitidas. Mínimo de 2212 en CI, su guarda, README y operaciones. 119 pruebas de portal, 21 de contratos y 274 de scripts en CI. Los contratos exportados coinciden. El cotejo de las 46 operaciones pasó también en local. Notas revisadas con ledger-archive.py.
 
 ### T-92 — Revisión adversarial de la fase (dos lentes)
 
@@ -2733,7 +2735,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 - **Descripción**: Protocolo de cierre de fase (cabecera) con las suites: servidor.
 - **Changelog**: Interno: cierre de fase.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Supervisión**: est. 0.01h · real —
@@ -2747,10 +2749,12 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
   - `python -m unittest discover -s scripts/tests -p test_ci_workflow.py` → `OK`
 
 **Criterios de aceptación**
-- [ ] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
+- [x] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
 
 **Subtareas**
-- [ ] Suites, mínimo y archivo de las notas de la fase
+- [x] Suites, mínimo y archivo de las notas de la fase
+
+**Evidencia local · 2026-12-15** La [CI de #10](https://github.com/daycry/kairos/actions/runs/49577903660) sobre 8ef7db0 registró MEMORY_TEST_RESULT con 2212 pruebas en PostgreSQL 17.12, 0 fallos, 0 errores y 0 omitidas. Mínimo de 2212 en CI, su guarda, README y operaciones. La suite incluye los dos casos de la guía y la actualización desde 0.4.1. Las 51 comprobaciones locales de CI y paridad pasaron. Notas revisadas con ledger-archive.py.
 
 ### T-97 — Revisión adversarial de la fase (dos lentes)
 
@@ -2779,7 +2783,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ## Fase 17 — Revisión del hito C y revisión de seguridad (C-07)
 
-**Estado**: borrador · **Hito**: C · **Estimado**: 27.0h (22.5h base) · **Real**: — · **Coste est.**: 1.350 € · **Tokens est.**: 1320 k
+**Estado**: en-progreso · **Hito**: C · **Estimado**: 27.0h (22.5h base) · **Real**: — · **Coste est.**: 1.350 € · **Tokens est.**: 1320 k
 
 ### T-98 — Revisión del diff completo del hito C
 
@@ -2892,7 +2896,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 - **Descripción**: Protocolo de cierre de fase (cabecera) con las suites: servidor, cliente, portal, `kairos-mcp`, contratos.
 - **Changelog**: Interno: cierre de fase.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Supervisión**: est. 0.01h · real —
@@ -2904,12 +2908,14 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `fb97fcd29e71`.
 
 **Criterios de aceptación**
-- [ ] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
+- [x] Suites con 0 fallos y 0 omitidos; el mínimo iguala el recuento observado en los cuatro sitios y el equivalente local queda anotado
 
 **Subtareas**
 - [ ] Suites, mínimo y archivo de las notas de la fase
 
 ---
+
+**Evidencia local · 2026-12-15** La [CI de #10](https://github.com/daycry/kairos/actions/runs/49577903660) sobre 8ef7db0 registró MEMORY_TEST_RESULT con 2212 pruebas en PostgreSQL 17.12, 0 fallos, 0 errores y 0 omitidas. Mínimo de 2212 en CI, su guarda, README y operaciones. También pasaron cliente (922), MCP (142), portal (119), contratos y scripts (274). Pendiente la comprobación posterior a T-99 a T-101.
 
 ## Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR
 
@@ -2943,7 +2949,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - [ ] Ejecutar en primer plano
 - [ ] Retirar el proyecto
 
-**Evidencia local · 2026-12-15** Etapa all implementada para kairos-acc-c con proveedor simulado. 44 pruebas del arnés correctas y una específica de POSIX omitida en Windows. El ensayo completo y la revisión independiente siguen pendientes.
+**Evidencia local · 2026-12-15** Etapa all implementada para kairos-acc-c con proveedor simulado. 44 pruebas del arnés correctas en Windows. La prueba exclusiva de POSIX quedó cubierta por las 274 pruebas de scripts de la CI Linux del PR #10. El ensayo completo y la revisión independiente siguen pendientes.
 
 ### T-104 — Versión 0.4.2 de servidor, MCP y cliente y CHANGELOG
 
@@ -3004,7 +3010,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ### T-106 — Pull request del hito C (solo con OK del usuario)
 
-- **Descripción**: Abrir el PR del hito C desde `feat/access-control`, solo con el OK expreso del usuario; la tarea no se cierra hasta que el PR exista. Sin merges ni publicación. Fuente: evaluación (un PR por hito).
+- **Descripción**: Abrir el PR del hito C desde `codex/access-control-c`, solo con el OK expreso del usuario; la tarea no se cierra hasta que el PR exista. Sin merges ni publicación. Fuente: evaluación (un PR por hito).
 - **Changelog**: Interno: PR del hito C.
 - **Estado**: en-progreso
 - **Tiempo humano**: est. 0.5h · real —
@@ -3015,17 +3021,17 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Tipo**: devops
 - **Archivos**: `docs/roadmap/2026-11-19-access-control/tasks.md`
 - **Cubre (tests)**: —
-- **Verificación**: `gh pr view --json number,state,headRefName` → PR abierto desde `feat/access-control` (`state: OPEN`)
+- **Verificación**: `gh pr view --json number,state,headRefName` → PR abierto desde `codex/access-control-c` (`state: OPEN`)
 
 **Criterios de aceptación**
 - [x] OK expreso del usuario anotado en `Notas`
 - [ ] El PR enlaza el ledger y lista el criterio de cierre 1 del plan director y el ensayo de cierre con su evidencia; CI en verde o equivalente local anotado
 
 **Subtareas**
-- [ ] Pedir el OK y abrir el PR
-- [ ] Anotar el número en `Notas`
+- [x] Pedir el OK y abrir el PR
+- [x] Anotar el número en `Notas`
 
-**Evidencia local · 2026-12-15** El usuario autorizó expresamente los dos PR el 15 de diciembre. Se presentan como borradores hasta completar las verificaciones pendientes.
+**Evidencia local · 2026-12-15** El usuario autorizó ambos PR el 15 de diciembre. Abierto el [PR #10](https://github.com/daycry/kairos/pull/10) como borrador de codex/access-control-c sobre codex/access-control-b para separar su diff del #9. Sigue pendiente incorporar la evidencia del ensayo T-103 antes de cerrar esta tarea.
 
 ## Historial archivado
 

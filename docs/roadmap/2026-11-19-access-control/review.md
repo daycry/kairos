@@ -448,7 +448,7 @@ En `docs/configuration.md` y `docs/operations.md`: granularidad por credencial (
 
 ## Hito B — diff completo (T-68, en revisión)
 
-El rango de la rama desde la base común hasta el inicio de esta sesión es `75c96383..e9331e5`. Incluye los hitos A y B y la fase 13. El historial de T-68 conserva los dos ciclos anteriores y las correcciones hasta `e9331e5`. La revisión del 15 de diciembre cubre la integración funcional de esos cambios. Quedan pendientes las comprobaciones independientes del plan sobre el conjunto del diff.
+El rango desde la referencia local de main hasta el inicio de esta sesión es `75c96383..e9331e5`. Incluye los hitos A y B y la fase 13. El historial de T-68 conserva los dos ciclos anteriores y las correcciones hasta `e9331e5`. La revisión del 15 de diciembre cubre la integración funcional de esos cambios. Quedan pendientes las comprobaciones independientes del plan sobre el conjunto del diff.
 
 | Área revisada | Resultado del 15 de diciembre de 2026 | Evidencia |
 |---|---|---|
@@ -500,3 +500,16 @@ Las referencias corresponden a [las tareas](tasks.md) y a [las notas de ejecuci�
 | CA-38 | T-02, T-03 y T-72 a T-73 cubren el resolvedor y las capacidades. T-95 contiene la nota de extensibilidad pendiente de validación independiente en T-99. |
 | CA-39 a CA-42 | T-78 a T-81 y T-84 a T-90. Pasaron los cuatro recorridos del portal en Chromium. |
 | CA-43 | T-88. La tabla de la guía concuerda con las 46 operaciones detectadas en TypeScript y OpenAPI. |
+
+### Resultados de integración del 15 de diciembre
+
+Los dos PR se abrieron como borradores con autorización expresa. La fusión en main está autorizada cuando pasen las revisiones y la CI. Al actualizar las referencias se confirmó que origin/main ya incluía #7 y #8. La base común de #9 con origin/main era `619aa09`. Los seis controles de cada uno pasaron en GitHub Actions, incluida la evaluación de búsqueda. El segundo PR tiene el primero como base.
+
+| Revisión comprobada | PostgreSQL 17.12 | Migraciones | Compatibilidad de contratos |
+|---|---:|---:|---:|
+| [#9 · 433805e](https://github.com/daycry/kairos/actions/runs/49577546753) | 2207 | 22 | 21 |
+| [#10 · 8ef7db0](https://github.com/daycry/kairos/actions/runs/49577903660) | 2212 | 22 | 21 |
+
+Las dos últimas columnas son subconjuntos de la suite del servidor. Ambas ejecuciones terminaron sin fallos, errores ni omisiones. En el #10 también pasaron las 922 pruebas del cliente, las 142 de MCP, las 119 del portal y las 274 de scripts en Linux. La ejecución de Windows omitió una prueba de procesos exclusiva de POSIX, cubierta en Linux.
+
+Quedan abiertas las revisiones de T-68, T-83, T-92, T-97 y T-98, la revisión independiente y sus comprobaciones posteriores (T-99 a T-102), el ensayo de T-103 y el cierre de T-105 y T-106. La apertura de los borradores no acredita esos pasos.
