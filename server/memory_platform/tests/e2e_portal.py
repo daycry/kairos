@@ -726,7 +726,13 @@ def delegation_flow(page, other, _client):
     activate(other.locator('[data-view=settings]'))
     expect(button(other, 'Salir')).to_be_visible()
     expect(other.get_by_text('Configuración administrada', exact=True)).to_be_visible()
-    expect(other.locator('[data-section], #create-user, #create-key')).to_have_count(0)
+    expect(other.locator('[data-section]')).to_have_count(1)
+    inventory = other.locator('[data-section=keys]')
+    expect(inventory).to_have_text('Mis claves')
+    expect(other.locator('#create-user, #create-key')).to_have_count(0)
+    activate(inventory)
+    expect(other.get_by_text('Sin claves emitidas.', exact=True)).to_be_visible()
+    expect(other.locator('#create-user, #create-key')).to_have_count(0)
     snapshot(other, 'E2E-04-non-admin')
 
 
