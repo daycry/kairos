@@ -1,0 +1,90 @@
+import { MemoryApiError } from './memory-api.ts';
+import type { WebSession } from './memory-types.ts';
+
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+export function button(text: string, action?: () => void, className = 'button'): HTMLButtonElement {
+  const b = el('button', className, text); b.type = 'button'; if (action) b.addEventListener('click', action); return b;
+}
+
+export function date(value: unknown): string {
+  const raw = typeof value === 'string' || typeof value === 'number' ? String(value) : ''; const d = new Date(raw); return raw && !Number.isNaN(d.getTime()) ? new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' }).format(d) : 'Fecha no disponible';
+}
+
+export function formatError(error: unknown): string {
+  if (error instanceof MemoryApiError) {
+    const remaining = Math.ceil(((error.retryAt ?? 0) - Date.now()) / 1000);
+    const wait = remaining > 0 ? ` Vuelve a intentarlo en ${remaining} s.` : '';
+    return `${error.message}${wait}${error.requestId ? ` Referencia: ${error.requestId}.` : ''}`;
+  }
+  return error instanceof Error && !(error instanceof TypeError) ? error.message : 'No se pudo completar la acción. Vuelve a intentarlo.';
+}
+
+export function panel(title: string, description?: string): HTMLElement {
+  const p = el('section', 'panel'); p.append(el('h2', '', title)); if (description) p.append(el('p', 'muted', description)); return p;
+}
+export function field(form: HTMLElement, label: string, options: { name: string; value?: string; type?: string; required?: boolean; max?: number; hint?: string; multiline?: boolean; choices?: [string, string][] } ): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement {
+  const wrapper = el('div', 'field'); const id = `field-${crypto.randomUUID()}`; const lab = el('label', '', label); lab.htmlFor = id;
+  const input = options.choices ? el('select') : options.multiline ? el('textarea') : el('input'); input.id = id; input.name = options.name;
+  if (input instanceof HTMLInputElement) input.type = options.type ?? 'text';
+  if (input instanceof HTMLSelectElement) for (const [value, labelText] of options.choices!) { const option = el('option', '', labelText); option.value = value; input.append(option); }
+  input.value = options.value ?? ''; input.required = !!options.required;
+  if (options.max && !(input instanceof HTMLSelectElement)) input.maxLength = options.max;
+  if (input instanceof HTMLTextAreaElement) input.rows = 4;
+  wrapper.append(lab, input);
+  if (options.hint) { const hint = el('p', 'hint', options.hint); hint.id = `${id}-hint`; input.setAttribute('aria-describedby', hint.id); wrapper.append(hint); }
+  form.append(wrapper); return input;
+}
+export function check(parent: HTMLElement, label: string, checked = false): HTMLInputElement {
+  const lab = el('label', 'check'); const input = el('input'); input.type = 'checkbox'; input.checked = checked; lab.append(input, el('span', '', label)); parent.append(lab); return input;
+}
+export function submitButton(form: HTMLFormElement, label: string): HTMLButtonElement { const b = button(label); b.type = 'submit'; form.append(b); return b; }
+export function formError(form: HTMLElement): HTMLElement { const p = el('p', 'form-status'); p.setAttribute('role', 'status'); form.append(p); return p; }
+
+export function dialog(title: string, subtitle?: string): { dialog: HTMLDialogElement; body: HTMLElement; status: HTMLElement } {
+  const d = el('dialog', 'dialog'); const top = el('header', 'dialog-heading'); const heading = el('h2', '', title); heading.id = `dialog-${crypto.randomUUID()}`; d.setAttribute('aria-labelledby', heading.id);
+  top.append(heading, button('Cerrar', () => { const event = new Event('cancel', { cancelable: true }); if (d.dispatchEvent(event)) d.close(); }, 'button quiet')); const body = el('div', 'dialog-body'); if (subtitle) body.append(el('p', 'muted', subtitle)); const status = el('p', 'form-status'); status.setAttribute('role', 'status');
+  d.append(top, body, status); document.body.append(d); const trigger = document.activeElement as HTMLElement | null;
+  d.addEventListener('close', () => { d.remove(); trigger?.focus(); }, { once: true }); d.showModal(); return { dialog: d, body, status };
+}
+
+export function fieldError(input: HTMLElement, error: HTMLElement): (message?: string) => void {
+  if (!error.id) error.id = 'error-' + crypto.randomUUID();
+  input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), error.id].filter(Boolean).join(' '));
+  return (message = '') => {
+    error.textContent = message;
+    if (message) {
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+    } else input.removeAttribute('aria-invalid');
+  };
+}
+
+export function panelDialog(signal: AbortSignal, title: string, subtitle?: string) {
+  const view = dialog(title, subtitle);
+  const close = () => view.dialog.close();
+  signal.addEventListener('abort', close, { once: true });
+  view.dialog.addEventListener('close', () => signal.removeEventListener('abort', close), { once: true });
+  return view;
+}
+
+export function confirmAction(signal: AbortSignal, title: string, description: string, action: () => void): void {
+  const { dialog: d, body } = panelDialog(signal, title, description);
+  body.append(button('Confirmar', () => { d.close(); if (!signal.aborted) action(); }, 'button danger'));
+}
+
+export function sessionRows(target: HTMLElement, sessions: WebSession[]): void {
+  target.replaceChildren();
+  if (!sessions.length) target.append(el('p', 'hint', 'Sin sesiones activas.'));
+  for (const session of sessions) {
+    const row = el('article', 'session-row');
+    row.append(el('h3', '', session.current ? 'Sesión actual' : 'Sesión activa'),
+      el('p', 'hint', 'IP: ' + (session.client_ip || 'No disponible')),
+      el('p', 'hint', 'Inicio: ' + date(session.created_at)), el('p', 'hint', 'Caducidad: ' + date(session.expires_at)));
+    target.append(row);
+  }
+}

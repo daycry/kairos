@@ -445,3 +445,58 @@ En `docs/configuration.md` y `docs/operations.md`: granularidad por credencial (
 - **D1:** `delegate` (altas) y `delegate_keys` (claves) por separado; la regla de `create_user` no cambia.
 - **D2:** la tabla toma las rutas de la app, no prefijos fijos.
 - **Archivo del ledger:** el texto completo de las tareas del hito A (fases 1 a 6) pasa a `execution-history.md` con su SHA-256; quedan estado, tiempos, criterios y subtareas.
+
+## Hito B — diff completo (T-68, en revisión)
+
+El rango de la rama desde la base común hasta el inicio de esta sesión es `75c96383..e9331e5`. Incluye los hitos A y B y la fase 13. El historial de T-68 conserva los dos ciclos anteriores y las correcciones hasta `e9331e5`. La revisión del 15 de diciembre cubre la integración funcional de esos cambios. Quedan pendientes las comprobaciones independientes del plan sobre el conjunto del diff.
+
+| Área revisada | Resultado del 15 de diciembre de 2026 | Evidencia |
+|---|---|---|
+| Contrato de integración | Las 34 herramientas mantienen sus nombres y esquemas. La exportación del servidor coincide con el contrato MCP versionado al normalizar los espacios de las descripciones. | `scripts/export-contracts.py`, `docs/contracts/kairos-mcp.json`, 142 pruebas de MCP en Docker |
+| Reintentos y cobro | Aclarado que la espera de un cuerpo grande ocurre antes del cobro. Se conserva la distinción entre 429, 422 de privacidad y los demás errores de validación. | `docs/integration.md`, `client/tests/dispatcher.test.mjs`, `server/memory_platform/tests/test_limits_cost.py` |
+| Actualización | Se mantienen las migraciones existentes 13, 14 y 15 sin cambios en esta sesión. El cliente admite actualizar desde 0.4.1. Los dos CHANGELOG recogen los errores de configuración y los límites por defecto. | `client/tests/lifecycle.test.mjs`, `server/memory_platform/tests/test_migrations_additive.py` |
+
+## Hito C — revisión funcional del portal y de la guía
+
+La revisión de GPT-6.3 Astra se hizo sobre los cambios locales a partir de `e9331e5`. Un revisor distinto del autor de los paneles comprobó el montaje, la delegación, el ciclo de vida de los formularios, la integración con nginx y la correspondencia con el manual. Las evidencias son locales. No se ha certificado el cierre de la revisión independiente de seguridad ni el de las pruebas de mutación de las fases.
+
+| Problema observado | Corrección y comprobación |
+|---|---|
+| Los permisos agregados del directorio pierden la asignación original al proyecto. | El directorio administrativo usa `GET /v1/users/directory` y expone estado y permisos por proyecto en una consulta. La respuesta por defecto conserva sus cuatro campos. `GrantsTests.test_portal_directory_preserves_exact_permissions_and_empty_accounts` comprueba la lectura inicial, la retirada completa y la deshabilitación. |
+| La dirección que copiaba el portal dirigía el cliente al MCP interno en desuso. | Se copia el origen y se muestran `/mcp/` y `/v1`. El test del portal comprueba la dirección frente a las rutas de `web/nginx.conf`. |
+| Dos proyectos con igual título resultaban indistinguibles. | Las casillas muestran título e identificador. Se comprueba la intersección de permisos disponibles al seleccionar varios proyectos. |
+| Se podía perder la clave recién emitida al cambiar de pestaña durante una rotación. | El panel avisa y bloquea sus pestañas durante la emisión. Al terminar la sesión descarta una respuesta pendiente. La cobertura de creación, rotación y cierre de sesión está en `web/tests/access-panel.test.mjs`. |
+| La lista de altas delegadas se perdía al cambiar de pestaña. | La lista dura hasta salir de Configuración o recargar y no realiza una consulta al directorio general. |
+| La documentación del instalador aún ejecutaba el diagnóstico de 0.2.0. | Las instrucciones de instalación y `doctor` apuntan al runtime 0.4.2. Se mantiene la fecha de la evidencia histórica. |
+
+Las pruebas del portal comparan los tres perfiles, las confirmaciones y los mensajes por campo. La comprobación de paridad recorre el árbol sintáctico de TypeScript y coteja 46 pares de método y ruta con OpenAPI y con la guía. Se verificaron también dos discrepancias deliberadas en memoria, retirando una operación y añadiendo una llamada desconocida.
+
+### Correcciones tras la primera ejecución del servidor
+
+- La guarda de arquitectura detectó una lectura de `api_keys` en `AuthMixin.create_key`. Se reprodujo sobre `e9331e5` y sobre el código del portal. Ahora `_delegate` resuelve los límites y la cuota de la familia solo cuando se emite una clave. Se mantienen las listas de lectura y escritura permitidas. Las 29 pruebas de `ResolverBoundaryTests` pasaron de forma aislada con pglast 7.24. Se añadió una prueba de tres generaciones para distinguir los límites del emisor del contador de la raíz.
+- El cotejo histórico de OpenAPI exige idénticos parámetros para cada operación anterior. La nueva consulta se publica por separado en `GET /v1/users/directory`. La ruta original conserva los parámetros, cuerpo y respuesta anteriores. El portal ha pasado de nuevo 119 pruebas y TypeScript. Las 3 pruebas de paridad pasaron con la nueva ruta.
+- La prueba de identidad partía de un proyecto recién creado con captura desactivada. El fixture de la guía activa resúmenes en el proyecto de prueba y conserva desactivada la captura del segundo proyecto. El servidor mantiene su configuración inicial.
+
+### Comprobación del portal en Chromium
+
+El 15 de diciembre se ejecutó el portal compilado con Chromium 156, PostgreSQL y FastAPI en un contenedor desechable sin red externa. Pasaron los 24 escenarios, incluidos `E2E-01-global-users`, `E2E-02-my-account`, `E2E-03-agent-keys` y `E2E-04-delegated-users`. Los cuatro recorridos usan el teclado. El manual superó las 28 comprobaciones a 1280 y 375 píxeles sin peticiones externas ni errores del navegador. Se validó la interfaz con datos sintéticos. El ensayo final de Compose sigue pendiente.
+
+### Índice de evidencias de los 43 criterios
+
+Las referencias corresponden a [las tareas](tasks.md) y a [las notas de ejecución](execution-history.md). El hito A y las mediciones del B tienen evidencia histórica. Las comprobaciones de esta sesión son locales. Los criterios pendientes mantienen abierta la iniciativa.
+
+| Criterio | Evidencia y estado |
+|---|---|
+| CA-01 a CA-05 | T-09 y T-10 cubren la contraseña. T-13 a T-16 cubren las cuentas, los permisos y las sesiones. T-81 y T-90 vuelven a comprobar los recorridos del portal. |
+| CA-06 a CA-08 | T-19 a T-21 documentan la caducidad, la rotación y el diagnóstico del cliente. T-81 prueba las operaciones de las claves en Chromium. |
+| CA-09 y CA-10 | T-01 y T-06 a T-08 recogen la medición, el esquema y el coste de inicio de sesión. T-94 comprueba la actualización desde 0.4.1. |
+| CA-11 a CA-15 | T-22, T-26 a T-28, T-31 y T-33 contienen la evidencia del hito A. Sigue pendiente repetir el ensayo de cierre en T-103. |
+| CA-16 a CA-21 | T-35 mide el perfil. T-55 a T-58 cubren la tasa, las cuotas, los flujos y la observabilidad. T-61 a T-63 y T-67 cubren el transporte y la cola. |
+| CA-22 a CA-27 | T-36 y T-37 contienen las mediciones previas. T-43 a T-46 y T-49 a T-51 recogen el corpus compartido, los patrones, la tabla de rutas y el contrato. |
+| CA-28 a CA-30 | T-93 y T-94 contrastan la guía con el servidor y las operaciones MCP de la integración. |
+| CA-31 a CA-33 | T-38 a T-40 y T-67 contienen las comprobaciones del despliegue y de los ficheros locales. |
+| CA-34 a CA-36 | Pendientes de T-99 a T-101. Falta la revisión independiente y la evidencia de las correcciones y mutaciones que exige el plan. |
+| CA-37 | T-69, T-82, T-91, T-96, T-102 y T-105. Las comprobaciones parciales quedan registradas en cada tarea. Falta el cierre global. |
+| CA-38 | T-02, T-03 y T-72 a T-73 cubren el resolvedor y las capacidades. T-95 contiene la nota de extensibilidad pendiente de validación independiente en T-99. |
+| CA-39 a CA-42 | T-78 a T-81 y T-84 a T-90. Pasaron los cuatro recorridos del portal en Chromium. |
+| CA-43 | T-88. La tabla de la guía concuerda con las 46 operaciones detectadas en TypeScript y OpenAPI. |

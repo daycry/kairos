@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
-import { activityFixture } from './activity-fixture.mjs';
-import { all, tick, createDom, moduleLoader, fixtureApi } from './boundary-dom.mjs';
+import { all, tick } from './boundary-dom.mjs';
+import { portal, session } from './portal-fixture.mjs';
 
 // Execute the actual portal and API. This boundary DOM verifies wiring, data
 // safety and asynchronous transitions; browser layout/keyboard QA is separate.
@@ -28,34 +27,6 @@ function clock() {
     },
   };
 }
-async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'publish', 'validate'], route = '?view=search', handler, time } = {}) {
-  const { document, body, globals } = createDom();
-  const mount = document.createElement('div'); mount.id = 'memory-app'; body.append(mount);
-  const calls = []; const location = { search: route, pathname: '/portal.html', origin: 'http://localhost:5173' };
-  const streams = [];
-  const actor = { id: 'ana-id', username: 'Ana', scopes, project_ids: ['alpha'] };
-  const fetch = async (url, options) => {
-    const path = url.replace('/memory-api', ''); const body = options.body ? JSON.parse(options.body) : undefined; calls.push({ path, options, body });
-    const custom = await handler?.(path, body, options); if (custom !== undefined) return custom instanceof Response ? custom : new Response(JSON.stringify(custom));
-    if (path.startsWith('/v1/activity?')) {
-      const source = activityFixture(url, options); streams.push(source); return source.response;
-    }
-    if (path === '/v1/auth/me' || path === '/v1/auth/login') return new Response(JSON.stringify(loggedIn || path.endsWith('login') ? { actor, csrf_token: 'csrf' } : { error: { code: 'unauthorized' } }), { status: loggedIn || path.endsWith('login') ? 200 : 401 });
-    if (path === '/v1/projects') return new Response(JSON.stringify({ projects: [{ id: 'alpha', title: 'Proyecto Ágil 🚀', categories: ['Diseño / API'], capture_mode: 'summary' }] }));
-    if (path.endsWith('/policy')) return new Response(JSON.stringify({ capture_mode: 'summary', temporal_projection: false }));
-    return new Response(JSON.stringify({ items: [] }));
-  };
-  const context = vm.createContext({ document, window: { addEventListener() {} }, location, history: { pushState(_a, _b, url) { location.search = url.includes('?') ? `?${url.split('?')[1]}` : ''; } },
-    ...globals,
-    Event, EventTarget, setTimeout, clearTimeout, fetch, Response, URL, URLSearchParams, AbortController, DOMException, Intl, crypto: webcrypto, TextEncoder, TextDecoder,
-    ...(time ? { Date: time.Date, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout } : {}),
-    navigator: { clipboard: { async writeText() {} } }, confirm: () => true, console });
-  const load = moduleLoader(context);
-  await (await load(new URL('../src/memory-portal.ts', import.meta.url))).evaluate(); await tick();
-  const { find, named, click, submit } = fixtureApi(body);
-  return { body, mount, calls, named, find, click, submit, context, document, streams };
-}
-
 test('a rate-limited search shows the reason and waits to offer another request', async () => {
   const time = clock();
   let requests = 0;
@@ -214,7 +185,7 @@ test('lost event response locks the draft and retries the original body with no 
 });
 
 test('read-only users see no mutation control and cannot open admin settings', async () => {
-  const app = await portal({ scopes: ['read'] });
+  const app = await portal({ scopes: ['read'], capabilities: session });
   assert.equal(app.find(n => n.textContent === '＋ Nueva memoria'), undefined);
   await app.click('⚙ Configuración');
   assert.match(app.mount.textContent, /Configuración administrada/); assert.equal(app.calls.some(c => c.path === '/v1/keys'), false);
@@ -236,7 +207,12 @@ test('context preflight sends bounded common scope and makes missing validation 
 test('single gateway onboarding creates scoped key once and clears one-time secret on close', async () => {
   const app = await portal({ route: '?view=settings&project=alpha', handler: (path, body, options) => path === '/v1/keys' ? options.method === 'POST' ? { id: 'key-1', token: 'mp_ONE_TIME_SECRET', project_ids: body.project_ids, scopes: body.scopes } : { items: [] } : undefined });
   await app.click('Claves para agentes'); assert.match(app.mount.textContent, /una sola dirección/);
-  assert.equal(app.named('agent-endpoint').value, 'http://localhost:5173/memory-api');
+  assert.equal(app.named('agent-endpoint').value, 'http://localhost:5173');
+  assert.match(app.mount.textContent, /\/mcp\/.*\/v1/);
+  let copied;
+  app.context.navigator.clipboard.writeText = async value => { copied = value; };
+  await app.click('Copiar dirección');
+  assert.equal(copied, 'http://localhost:5173');
   app.named('name').value = 'Agente de pruebas'; await app.submit('name');
   const keyRequest = app.calls.find(c => c.path === '/v1/keys' && c.options.method === 'POST');
   assert.deepEqual(keyRequest.body, { name: 'Agente de pruebas', project_ids: ['alpha'], scopes: ['read'] });

@@ -48,7 +48,7 @@ Kairos no reentrena modelos: «aprender» significa conservar una experiencia qu
 | Clientes nativos (Claude Code, Codex, OpenCode) | ✅ Aceptados el 2026-11-06 | Lectura, contexto y captura técnica de resúmenes, en las versiones registradas |
 | Funciones ampliadas (observaciones, equipo, corpus, análisis local) | ✅ Implementadas y probadas | Backend 480/480 (suite actual, PostgreSQL aislado), web 65/65, UI en Chromium 20/20 |
 | Calidad de recuperación (pgvector, búsqueda léxica es/en, fragmentos, degradación, logs y métricas) | ✅ Implementada y probada en entornos aislados · ⏳ **sin desplegar** | La instalación local sigue en la versión del 2026-11-09; el despliegue real requiere autorización y se ensayó en un proyecto Compose aislado |
-| Paquete `@daycry/kairos` 0.2.0 | ⏳ Preparado, sin publicar | El tarball revisado pasa `release:check`; la publicación en npm está pendiente |
+| Paquete `@daycry/kairos` 0.4.2 | ⏳ Sin publicar | [Generar el paquete desde el código local](docs/install.md) |
 
 El detalle y las evidencias de cada iniciativa están en [`docs/roadmap/`](docs/roadmap/).
 
@@ -157,7 +157,7 @@ Guía completa: [servidor desde cero](docs/server-install.md) y [configuración]
 
 ## Conectar un agente
 
-El instalador `@daycry/kairos` (versión 0.4.1) configura Claude Code, Codex y OpenCode. La 0.4.1 no está publicada en npm y el repositorio no incluye ningún tarball (`client/artifacts/` está en `.gitignore`): desde un clon, genera primero el tarball local y luego instálalo:
+El instalador `@daycry/kairos` (versión 0.4.2) configura Claude Code, Codex y OpenCode. La 0.4.2 no está publicada en npm y el repositorio no incluye ningún tarball (`client/artifacts/` está en `.gitignore`): desde un clon, genera primero el tarball local y luego instálalo:
 
 ```powershell
 # Generar el tarball (no publica nada)
@@ -166,7 +166,7 @@ npm pack --ignore-scripts --offline --pack-destination ./artifacts
 cd ../..
 
 # Previsualizar (no modifica nada)
-npx --offline --yes --package ./client/artifacts/daycry-kairos-0.4.1.tgz kairos install `
+npx --offline --yes --package ./client/artifacts/daycry-kairos-0.4.2.tgz kairos install `
   --client all --root C:/laragon/www/mi-proyecto --url http://127.0.0.1:5173 `
   --project mi-proyecto --key-file C:/Private/kairos-agent.key --opencode-version 2 --dry-run
 
@@ -179,13 +179,13 @@ npx --offline --yes --package ./client/artifacts/daycry-kairos-0.4.1.tgz kairos 
 | Codex | `.codex/config.toml` → `[mcp_servers.kairos]` |
 | OpenCode 1 / 2 | `opencode.json` → `mcp.kairos` / `mcp.servers.kairos` |
 
-- El runtime queda copiado en `.kairos/runtime/0.2.0/`; la clave nunca se escribe en la configuración, solo su ruta.
+- El runtime queda copiado en `.kairos/runtime/0.4.2/`; la clave nunca se escribe en la configuración, solo su ruta.
 - La captura automática (`--capture`), el contexto (`--context`) y el análisis local de código (`--code-analysis`) están **desactivados** por defecto y se activan de forma explícita.
 - Comprobación posterior, desde el proyecto consumidor:
 
 ```powershell
-node .kairos/runtime/0.2.0/bin/kairos.mjs doctor --root .           # archivos, hashes y configuración local
-node .kairos/runtime/0.2.0/bin/kairos.mjs doctor --root . --online  # además: MCP, herramientas y proyectos
+node .kairos/runtime/0.4.2/bin/kairos.mjs doctor --root .           # archivos, hashes y configuración local
+node .kairos/runtime/0.4.2/bin/kairos.mjs doctor --root . --online  # además: MCP, herramientas y proyectos
 ```
 
 Guía completa: [instalación de clientes](docs/install.md) e [integración con custom-agents](docs/integration.md).
@@ -220,7 +220,7 @@ Contratos: [`docs/contracts/kairos-mcp.json`](docs/contracts/kairos-mcp.json) y 
 └── docs/                     Manuales, contratos, capturas y roadmap con evidencias
 ```
 
-Los tres componentes (servidor, kairos-mcp y cliente) comparten la versión 0.4.1 y nada de esto está publicado. Cada uno tiene su Dockerfile (o su paquete) y la orden de pruebas que ejecuta la CI:
+Los tres componentes (servidor, kairos-mcp y cliente) comparten la versión 0.4.2 y nada de esto está publicado. Cada uno tiene su Dockerfile (o su paquete) y la orden de pruebas que ejecuta la CI:
 
 | Componente | Carpeta y versión | Dockerfile o paquete | Pruebas |
 |---|---|---|---|
@@ -243,13 +243,13 @@ Los tres componentes (servidor, kairos-mcp y cliente) comparten la versión 0.4.
 
 **Problema frecuente:** si el despliegue se para en `start` y el contenedor `ollama` aparece `unhealthy` con `502 Bad Gateway`, el servidor Ollama del equipo no está en marcha. Arráncalo, comprueba `http://127.0.0.1:11434/api/version` y repite `--apply`. La copia y la migración ya aplicadas no se repiten de forma destructiva.
 
-Copias, restauración aislada, claves e incidencias: [operación y recuperación](docs/operations.md).
+Para gestionar personas, máquinas, integraciones y claves, consulta la [guía de identidad](docs/identity.md). Para copias, restauración aislada e incidencias, consulta [operación y recuperación](docs/operations.md).
 
 ## Pruebas y verificación
 
 | Ámbito | Cómo se verifica |
 |---|---|
-| Backend | Suite completa contra PostgreSQL aislado (2180 pruebas) |
+| Backend | Suite completa contra PostgreSQL aislado (2212 pruebas) |
 | Calidad de recuperación | Puerta `retrieval-eval` (recall@5, MRR y no regresión por subconjunto sobre un conjunto sintético congelado), con embeddings simulados en la suite y con un Ollama desechable en la medida con el modelo real |
 | Web | Pruebas unitarias (65), TypeScript y build de producción con Vite |
 | Interfaz | Navegación real en Chromium con Playwright (20 escenarios), escritorio y móvil |

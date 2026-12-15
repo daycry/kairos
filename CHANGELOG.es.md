@@ -1,10 +1,18 @@
 # Registro de cambios
 
-Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger cerrado de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
+Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-Kairos aún no tiene versiones etiquetadas. Todo lo que sigue está en la sección 0.4.1, preparada el 2026-11-19, y no se ha publicado nada. Los tres componentes (servidor, kairos-mcp y el CLI `@daycry/kairos`) están en la 0.4.1: el CLI no está en npm ni hay imágenes en ningún registro. La 0.5.0 queda reservada para retirar el MCP interno.
+La versión local de servidor, kairos-mcp y el CLI `@daycry/kairos` es la 0.4.2. No se ha publicado el paquete ni las imágenes. La 0.5.0 queda reservada para retirar el MCP interno.
 
 ## [Sin publicar]
+
+## [0.4.2] - 2026-12-15
+
+### Añadido — Gestión de acceso en el portal (`access-control`, hito C)
+
+- «Mi cuenta» permite cambiar la contraseña y cerrar las demás sesiones. «Claves para agentes» muestra caducidad y último uso, y permite rotar con un plazo de gracia.
+- «Usuarios» permite administrar cuentas, sesiones y permisos por proyecto. El alta delegada se limita a los proyectos y permisos ofrecidos por el servidor. [Guía de identidad](docs/identity.md).
+- **Iniciativa 7 (custom-agents).** El listado de usuarios de administración con `GET /v1/users/directory` incorpora `disabled` y `grants`. Para editar permisos utiliza el desglose por proyecto. La unión `scopes` solo sirve como resumen. Las 34 herramientas MCP mantienen su contrato.
 
 ### Añadido — Capacidades de cada credencial (`access-control`, hito C, fase 13)
 

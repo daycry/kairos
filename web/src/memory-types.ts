@@ -12,6 +12,7 @@ export interface WebSession { id: string; created_at?: string | null; expires_at
 export interface ProjectGrant { project_id: string; permissions: Scope[] }
 export interface UserInput { username: string; password: string; project_ids: string[]; scopes: Scope[] }
 export interface User { id: string; username: string; project_ids: string[]; scopes: Scope[] }
+export interface ListedUser extends User { disabled: boolean; grants: ProjectGrant[] }
 export interface UserState { id: string; username: string; disabled: boolean; sessions_revoked: number }
 export interface UserGrants { id: string; username: string; grants: ProjectGrant[] }
 export interface KeyInput { name: string; project_ids: string[]; scopes: Scope[]; expires_at?: string }

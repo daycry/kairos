@@ -453,7 +453,11 @@ class AccessSchemaTests(unittest.TestCase):
             ])
 
     def test_upgrade_from_release_041_keeps_users_sessions_and_keys_valid(self):
+        from memory_platform.app import create_app
         from memory_platform.auth import Auth
+        from memory_platform.config import Settings
+        from memory_platform.tests.chain_harness import ChainClient
+        from memory_platform.tests.test_identity_guide import health
         self.seed_release_041()
         store = Store(self.dsn)
         with self.psycopg.connect(self.dsn) as c:
@@ -474,6 +478,9 @@ class AccessSchemaTests(unittest.TestCase):
         self.assertEqual(auth.authenticate_bearer('mp_old-key')['id'], 'u1')
         self.assertEqual(auth.authenticate_session('old-session')['id'], 'u1')
         self.assertEqual(auth.login('ana', 'synthetic-password-123', '192.0.2.9')['actor']['id'], 'u1')
+        # A pre-13 client can still send exactly the same Bearer through the separate MCP service.
+        with ChainClient(create_app(Settings(self.dsn, mount_mcp=False), store=store)) as api:
+            health(self, api, {'Authorization': 'Bearer mp_old-key'}, 'p1')
 
     def test_quota_family_migration_combines_today_once_for_an_existing_rotation_chain(self):
         from memory_platform.auth import Auth, token_hash

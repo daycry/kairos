@@ -409,6 +409,8 @@ Para fallos de modelo, revisa disponibilidad del servidor, sesión de nube si co
 
 ## Claves y acceso
 
+La [guía de identidad](identity.md) cubre el alta, la baja, la recuperación y las equivalencias de consola. En el portal, un administrador general puede revisar las sesiones de otra cuenta desde **Configuración → Usuarios**. Para retirar permisos, abre **Editar permisos** y comprueba el conjunto completo antes de guardar. La API sustituye todos los permisos de esa persona en una operación.
+
 Las claves se muestran una vez al crearlas (`POST /v1/keys`) y al rotarlas. La lista (`GET /v1/keys`) nunca las muestra: da el id, el nombre, el `prefix` (los diez primeros caracteres), proyectos, permisos, `created_at`, `revoked_at`, `expires_at` y `last_used_at`. Con su sesión, el dueño puede listar y revocar sus claves aunque hayan desaparecido sus permisos sobre el proyecto. El inventario muestra los ids de proyecto guardados en la clave.
 
 **Caducidad.** Una clave nueva no caduca salvo que se pida: `expires_at` (fecha con zona horaria) en el cuerpo de `POST /v1/keys`. Una fecha ya pasada, o posterior a `9999-12-31T00:00:00Z` (la última que el servicio puede devolver en cualquier zona horaria), se rechaza con 422 `invalid_key_expiry`, después de comprobar que quien llama puede emitir esa clave (si no puede, 403). Una clave con caducidad que emita otra debe indicar una fecha igual o anterior a la suya. Omitirla o pedir una posterior devuelve 422 `invalid_key_expiry`. Una clave con caducidad recibe 403 `forbidden` al intentar dar de alta a un usuario con `POST /v1/users`. Las claves creadas antes de la versión 13 del esquema conservan «sin caducidad». Al vencer, la clave recibe 401 en la petición siguiente, igual que una revocada: el servidor no distingue una clave caducada de una inválida, y `kairos doctor` lo hace con lo que guardó en su última comprobación (ver el [cliente](../client/README.md#comprobar)). `GET /v1/auth/me` con una clave devuelve además `key: {id, name, prefix, expires_at}`.
@@ -594,7 +596,7 @@ El workflow `.github/workflows/ci.yml` se ejecuta en cada pull request, en cada 
 
 | Trabajo | Qué comprueba | Comando local equivalente | Tiempo en CI | Tiempo local |
 |---|---|---|---|---|
-| `server` | Suite completa del backend (2180 pruebas) contra PostgreSQL aislado | `docker build --target test -f server/memory_platform/Dockerfile -t kairos-test:ci .` | 2 min 7 s (medido con 1203 pruebas) | 8 min 41 s (primera construcción) |
+| `server` | Suite completa del backend (2212 pruebas) contra PostgreSQL aislado | `docker build --target test -f server/memory_platform/Dockerfile -t kairos-test:ci .` | 2 min 7 s (medido con 1203 pruebas) | 8 min 41 s (primera construcción) |
 | `retrieval-eval` | Puerta de calidad con embeddings simulados: recall@5 ≥ 0,80, MRR ≥ 0,60 y las metas de abstención | `docker build --target retrieval-eval -f server/memory_platform/Dockerfile -t kairos-eval:ci .` | 2 min 42 s | 1 min 58 s |
 | `client` | Pruebas y comprobación de publicación del instalador (sin publicar) | en `client`: `npm test` y `npm run release:check` | 30 s | 2 min 12 s (solo `npm test`) |
 | `web` | `typecheck`, pruebas y build del portal, y la etapa `test` de la imagen web | en `web`: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`; y `docker build --target test -f web/Dockerfile -t kairos-web-test:ci .` | 43 s | no medido |

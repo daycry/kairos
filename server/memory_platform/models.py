@@ -149,6 +149,18 @@ class UserGrants(Model):
     username: str
     grants: list[ProjectGrant]
 
+class UserDirectoryEntry(Model):
+    """Administrative view. Use grants for editing, since scopes is the union across all projects."""
+    id: str
+    username: str
+    project_ids: list[str]
+    scopes: list[PERMISSION]
+    disabled: bool
+    grants: list[ProjectGrant]
+
+class UserDirectory(Model):
+    items: list[UserDirectoryEntry]
+
 class KeyRotation(Model):
     """`POST /v1/keys/{id}/rotate`: how long the old key keeps working, in seconds (86400 by default, 0 = it stops on the next request, at most seven days). Every field is optional and so
     is the body itself, so that it may grow."""

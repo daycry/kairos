@@ -3,7 +3,7 @@
 // fields, tick boxes, click buttons, submit forms and answer a confirmation dialog. Layout, focus order and the
 // keyboard are checked in a real Chromium (server/memory_platform/tests/e2e_portal.py), not here.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
 
@@ -81,12 +81,29 @@ export function createDom() {
 /** Loads a TypeScript module of `web/src` (types stripped; CSS imports are empty) and everything it imports into `context`. */
 export function moduleLoader(context) {
   const cache = new Map();
-  return async function load(url) {
+  const pending = new Set();
+  async function load(url) {
     if (cache.has(String(url))) return cache.get(String(url));
-    const code = String(url).endsWith('.css') ? '' : stripTypeScriptTypes(await readFile(url, 'utf8'), { mode: 'strip' });
-    const mod = new vm.SourceTextModule(code, { context, identifier: String(url) }); cache.set(String(url), mod);
+    // Publish each module before any await. The entry point and the shared UI
+    // both import memory-api, and instanceof must see a single MemoryApiError.
+    const code = String(url).endsWith('.css') ? '' : stripTypeScriptTypes(readFileSync(url, 'utf8'), { mode: 'strip' });
+    const mod = new vm.SourceTextModule(code, { context, identifier: String(url),
+      importModuleDynamically(specifier) {
+        const ready = load(new URL(specifier, url)).then(async dep => { await dep.evaluate(); return dep; });
+        pending.add(ready);
+        return ready;
+      },
+    }); cache.set(String(url), mod);
     await mod.link(specifier => load(new URL(specifier, url))); return mod;
+  }
+  load.settle = async () => {
+    await tick();
+    while (pending.size) {
+      const imports = [...pending]; pending.clear();
+      await Promise.all(imports); await tick();
+    }
   };
+  return load;
 }
 
 /** What a test does to the tree under `root`. `settle` is awaited after each action (the asynchronous work a click or a submit starts). */

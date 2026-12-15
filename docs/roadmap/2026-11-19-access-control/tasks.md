@@ -68,12 +68,12 @@ test-plan: test-plan.md
 | Fase 11 — Límites en `kairos-mcp` y en el cliente (C-03) | 6 | 6 | 100% | 0 / 38.4h | 2.99 / 3.9h | 0 / 1.0h | 0 / 986 k |
 | Fase 12 — Cierre del hito B: clientes acotados y secretos fuera | 1 | 4 | 25% | 0 / 9.6h | 1.6 / 3.5h | 0 / 0.9h | 0 / 873 k |
 | Fase 13 — Capacidades del servidor y base del portal (C-05, C-08) | 7 | 7 | 100% | 0 / 35.7h | 5.75 / 3.7h | 0 / 0.9h | 0 / 916 k |
-| Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 0 | 6 | 0% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
-| Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 0 | 9 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
-| Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
+| Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08) | 4 | 6 | 67% | 0 / 42.3h | 0 / 4.3h | 0 / 1.1h | 0 / 1086 k |
+| Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 7 | 9 | 78% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
+| Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 3 | 5 | 60% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
-| Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **74** | **106** | **69.8%** | **0 / 616.2h** | **41.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 1 | 4 | 25% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
+| **TOTAL** | **89** | **106** | **84.0%** | **0 / 616.2h** | **41.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -94,6 +94,7 @@ test-plan: test-plan.md
 - **Previsión IA**: 1104 k in / 96 k out tok · ⚠️ verificar €
 - **Dependencias**: ninguna
 - **Tipo**: devops
+- **Archivos**: `scripts/measure-scrypt.py`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md` (tabla «Valores medidos»), `docs/roadmap/2026-11-19-access-control/execution-history.md` (JSON de la medición; fichero nuevo del historial, añadido con nota), `scripts/tests/test_measure_scrypt.py` (fichero nuevo del fix1, gap 9, añadido con nota)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -119,6 +120,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: ninguna
 - **Tipo**: test
+- **Archivos**: `server/memory_platform/tests/test_auth_cache.py`, `server/requirements-test.txt` (fichero nuevo del fix8: `pglast`, solo etapa `test`), `server/memory_platform/Dockerfile` (fix8, una línea `pip install` en la etapa `test`), `docs/roadmap/2026-11-19-access-control/design.md` (nota DC-1)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -143,6 +145,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 99 k in / 9 k out tok · ⚠️ verificar €
 - **Dependencias**: T-02
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_auth.py`, `server/memory_platform/auth.py`, `server/memory_platform/app.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_auth.py`, `server/memory_platform/tests/test_metrics.py`, `server/memory_platform/tests/store_surface.json`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -168,6 +171,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 14 k in / 1 k out tok · ⚠️ verificar €
 - **Dependencias**: T-03
 - **Tipo**: test
+- **Archivos**: `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -189,6 +193,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: T-04
 - **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -216,6 +221,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 85 k in / 7 k out tok · ⚠️ verificar €
 - **Dependencias**: T-05
 - **Tipo**: db
+- **Archivos**: `server/memory_platform/schema.sql`, `server/memory_platform/tests/test_migrations_additive.py`, `server/memory_platform/tests/schema_history.py`, `server/memory_platform/tests/test_queue_indexes.py` (añadido con nota: ajuste del recuento de índices a los de `jobs`)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -241,6 +247,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 71 k in / 6 k out tok · ⚠️ verificar €
 - **Dependencias**: T-01, T-06
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/passwords.py`, `server/memory_platform/auth.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/tests/test_passwords.py`, `server/memory_platform/tests/test_auth.py`, `server/memory_platform/tests/__init__.py` (añadido con nota: la suite corre a n=2^14)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -266,6 +273,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 71 k in / 6 k out tok · ⚠️ verificar €
 - **Dependencias**: T-07
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/passwords.py`, `server/memory_platform/auth.py`, `server/memory_platform/app.py`, `server/memory_platform/config.py`, `server/memory_platform/errors.py`, `server/memory_platform/tests/test_passwords.py`, `docker-compose.yml`, `docs/configuration.md` (añadido con nota: fila de `MEMORY_LOGIN_CONCURRENCY`), `docs/roadmap/2026-11-19-access-control/design.md` (añadido con nota: orden de las tres rutas que derivan y límite de tiempo declarado en DC-5, revisión fase 2, intento 1, commit 6fe2ef5)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -291,6 +299,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 142 k in / 12 k out tok · ⚠️ verificar €
 - **Dependencias**: T-08
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/store.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/auth.py`, `server/memory_platform/tests/test_access_password.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json`, `docs/contracts/memory-platform.openapi.json`, `docs/roadmap/2026-11-19-access-control/design.md` (añadido con nota: recuento acotado por la clave primaria y su límite en DC-5, revisión fase 2, intento 2, hueco 2, commit 66c948e)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -316,6 +325,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 43 k in / 4 k out tok · ⚠️ verificar €
 - **Dependencias**: T-09
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_admin.py`, `server/memory_platform/tests/test_auth_cache.py` (añadido con nota: `NOT_REQUEST_PATHS`), `server/memory_platform/tests/store_surface.json` (añadido con nota: método nuevo del store), `server/memory_platform/store_auth.py` (añadido con nota: bloqueo de `create_key`, revisión fase 2 intento 2, hueco 1), `docs/operations.md` (añadido con nota: lectura del fichero de secreto de `bootstrap`, hueco 5), `scripts/deploy-memory.py`, `scripts/accept-native-clients.py`, `scripts/rehearse-reliable-operations.py`, `scripts/tests/test_bootstrap_password_file.py`, `scripts/tests/test_rehearse_reliable_operations.py` (añadidos con nota: lectores de `secrets/bootstrap_password` con la regla de `password_from_file`, revisión fase 2 intento 3, gaps 1 y 2, fix3)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -340,6 +350,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 14 k in / 1 k out tok · ⚠️ verificar €
 - **Dependencias**: T-10
 - **Tipo**: test
+- **Archivos**: `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -361,6 +372,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 425 k in / 37 k out tok · ⚠️ verificar €
 - **Dependencias**: T-11
 - **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -388,6 +400,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 156 k in / 14 k out tok · ⚠️ verificar €
 - **Dependencias**: T-12
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/admin.py`, `server/memory_platform/tests/test_access_users.py`, `server/memory_platform/tests/test_admin.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/store_auth.py` (añadido con nota: fix1 de la fase 3, gap 1, bloqueo del delegante en `create_user`)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -412,6 +425,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 85 k in / 7 k out tok · ⚠️ verificar €
 - **Dependencias**: T-13
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/tests/test_access_users.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/store_surface.json` (añadido con nota: método nuevo `replace_grants` en la superficie de `Store`), `docs/operations.md` (añadido con nota: fix1 de la fase 3, formato de `grants.replaced`)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -436,6 +450,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: T-14
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/auth.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/tests/test_access_sessions.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/store_surface.json` (añadido con nota: tres métodos nuevos en la superficie de `Store`)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -461,6 +476,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 57 k in / 5 k out tok · ⚠️ verificar €
 - **Dependencias**: T-15
 - **Tipo**: backend
+- **Archivos**: `docs/contracts/memory-platform.openapi.json`, `scripts/export-contracts.py`, `server/memory_platform/tests/test_contract_additive.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/app.py` (añadido con nota: `operationId` duplicado de `GET /v1/auth/sessions` corregido y una línea en blanco de más), `server/memory_platform/tests/test_access_users.py` y `server/memory_platform/tests/test_access_sessions.py` (añadidos con nota: solo líneas en blanco de más que dejaron las ediciones de la fase, commit 65a1919)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -485,6 +501,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 14 k in / 1 k out tok · ⚠️ verificar €
 - **Dependencias**: T-16
 - **Tipo**: test
+- **Archivos**: `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`, `docs/roadmap/2026-11-09-retrieval-quality/spec.md` (añadido con nota: lo cambió el commit 6a0706f del orquestador, «Roadmap index: retrieval-quality marked implemented», hecho en esta rama durante la fase; ninguna tarea de la fase lo toca, se declara para que `scope-check --base main` lo cuente)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -506,6 +523,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 425 k in / 37 k out tok · ⚠️ verificar €
 - **Dependencias**: T-17
 - **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -533,6 +551,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 128 k in / 11 k out tok · ⚠️ verificar €
 - **Dependencias**: T-18
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_auth.py`, `server/memory_platform/auth.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/tests/test_access_keys.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/store_pool.py`, `server/memory_platform/probe.py`, `server/memory_platform/tests/test_probe_provisioning.py` (añadidos con nota: fix1 de la revisión de la fase 4, gaps 8 y 9: la espera corta de conexión de `last_used_at` y la comprobación de la sonda que no es un uso), `server/memory_platform/observability.py` (añadido con nota: fix2, intento 2, fila 2: `key_id` en el vocabulario cerrado de campos del log)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -557,6 +576,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 128 k in / 11 k out tok · ⚠️ verificar €
 - **Dependencias**: T-19
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/tests/test_access_keys.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/store_surface.json` (añadido con nota: el método nuevo `rotate_key` en la superficie de `Store`)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -582,6 +602,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 85 k in / 7 k out tok · ⚠️ verificar €
 - **Dependencias**: T-20
 - **Tipo**: client
+- **Archivos**: `client/lib/mcp.mjs`, `client/lib/lifecycle-config.mjs`, `client/tests/mcp.test.mjs`, `client/README.md`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -607,6 +628,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 170 k in / 15 k out tok · ⚠️ verificar €
 - **Dependencias**: T-21
 - **Tipo**: test
+- **Archivos**: `server/memory_platform/tests/test_revocation_matrix.py`, `server/memory_platform/tests/nginx_portal_probe.py`, `server/memory_platform/tests/chain_harness.py`, `server/memory_platform/tests/test_nginx_portal.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/auth.py`, `server/memory_platform/tests/test_access_users.py` (añadidos con nota: revocar la clave o cerrar la sesión con que se hace un alta en curso no la detiene; revisión de la fase 3, intento 2, gap 1)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -633,6 +655,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 43 k in / 4 k out tok · ⚠️ verificar €
 - **Dependencias**: T-22
 - **Tipo**: docs
+- **Archivos**: `docs/configuration.md`, `docs/operations.md`, `client/README.md`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -655,6 +678,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 14 k in / 1 k out tok · ⚠️ verificar €
 - **Dependencias**: T-23
 - **Tipo**: test
+- **Archivos**: `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -676,6 +700,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 567 k in / 49 k out tok · ⚠️ verificar €
 - **Dependencias**: T-24
 - **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -703,6 +728,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 184 k in / 16 k out tok · ⚠️ verificar €
 - **Dependencias**: T-25
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/auth.py`, `server/memory_platform/limits.py`, `server/memory_platform/passwords.py`, `server/memory_platform/app.py`, `server/memory_platform/config.py`, `server/memory_platform/observability.py`, `server/memory_platform/tests/test_login_limits.py`, `server/memory_platform/tests/test_auth.py`, `server/memory_platform/tests/test_auth_race.py`, `server/memory_platform/tests/test_observability.py`, `server/memory_platform/tests/test_prune_tables.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_access_password.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_contract_additive.py` (añadidos con nota: 429 de `POST /v1/auth/password` sin `Retry-After` (revisión fase 2, intento 2, gap 6; intento 3, gap 5); 404 y esquema `Error` en el OpenAPI (revisión fase 3, intento 2); `server/memory_platform/models.py` añadido con nota en T-26: el esquema `Error` declara su sobre con el modelo nuevo `ErrorBody`), `docs/configuration.md`, `server/memory_platform/tests/test_client_ip.py` y `docs/operations.md` (añadidos con nota en T-26: cubos, auditoría y 503 de la revisión de fase 5), `server/memory_platform/tests/test_auth_cache.py` (añadido con nota en T-26: excepción de la transacción compensatoria)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -730,6 +756,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 156 k in / 14 k out tok · ⚠️ verificar €
 - **Dependencias**: T-26
 - **Tipo**: backend
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/auth.py`, `server/memory_platform/config.py`, `web/nginx.conf`, `docker-compose.yml`, `server/memory_platform/tests/test_client_ip.py`, `server/memory_platform/tests/test_nginx_routes.py`, `server/memory_platform/tests/test_compose_limits.py`, `docs/configuration.md`, `docs/operations.md`, `server/memory_platform/tests/test_nginx_portal.py` (añadido con nota en T-27: fijaba el texto exacto de `location = /health/ready`, que ahora lleva la cabecera), `scripts/deploy-memory.py`, `server/memory_platform/tests/test_deploy.py`, `server/memory_platform/tests/test_deploy_isolation.py` y `server/memory_platform/tests/nginx_portal_probe.py` (añadidos con nota en T-27: actualización, ensayo aislado y sonda de nginx), `scripts/diagnose-deployment.py`, `server/memory_platform/Caddyfile.example` y `docs/server-install.md` (añadidos con nota en T-27 por las filas 6 y 7 del fix3), `server/memory_platform/tests/test_deploy_rollback.py` (añadido con nota en T-27 por la comprobación previa de la fila 5)
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -756,6 +783,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 156 k in / 14 k out tok · ⚠️ verificar €
 - **Dependencias**: T-27
 - **Tipo**: test
+- **Archivos**: `server/memory_platform/tests/test_login_proxy.py`, `server/memory_platform/tests/nginx_portal_probe.py`, `server/memory_platform/tests/test_nginx_portal.py`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -781,6 +809,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 14 k in / 1 k out tok · ⚠️ verificar €
 - **Dependencias**: T-28
 - **Tipo**: test
+- **Archivos**: `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -802,6 +831,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 510 k in / 44 k out tok · ⚠️ verificar €
 - **Dependencias**: T-29
 - **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -829,6 +859,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 57 k in / 5 k out tok · ⚠️ verificar €
 - **Dependencias**: T-30
 - **Tipo**: devops
+- **Archivos**: `scripts/rehearse-access-control.py`, `scripts/tests/test_rehearse_access_control.py`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -853,6 +884,7 @@ Texto completo archivado en [execution-history.md](execution-history.md#archivad
 - **Previsión IA**: 690 k in / 60 k out tok · ⚠️ verificar €
 - **Dependencias**: T-31
 - **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `scripts/tests/test_deploy_access_rollback.py`, `scripts/tests/test_accept_native_clients.py`, `scripts/tests/test_rehearsal_three_components.py` (fix1); fix2 y fix3 añadidos con nota: `server/memory_platform/passwords.py`, `server/memory_platform/tests/test_passwords.py`, `server/memory_platform/tests/test_access_keys.py`, `scripts/deploy-memory.py`, `scripts/rehearse-access-control.py`, `scripts/tests/test_rehearse_access_control.py`, `docs/operations.md`, `docs/configuration.md`, `README.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`
 - **Verificación**: archivada con el texto completo de la tarea (enlace al final del bloque)
 
 **Criterios de aceptación**
@@ -1720,6 +1752,8 @@ RED: `client/tests/mcp.test.mjs::MCP tool limits` falló con mcp_tool_rejected e
 
 RED: `client/tests/mcp.test.mjs::MCP HTTP 429` falló con mcp_http_error en vez de quota_exceeded y retryAfter · 2026-12-11.
 
+**Notas**: CA-20. Transporte. Resultados en [la ejecución de la fase 11](execution-history.md#fase-11--ejecución), T-61.
+
 ### T-62 — Cola del cliente: un 429 es una espera y no un intento (CA-20)
 
 - **Descripción**: `Dispatcher.tick` trata el error de límite aparte: devuelve `attempts` a su valor anterior, no suma `failures`, fija `next_attempt_at` con el plazo y detiene todos los envíos hasta entonces, porque el límite es de la clave y no de la captura. Una captura limitada nunca pasa a `failed`. Fuente: CA-20; DC-4; R-04.
@@ -1755,6 +1789,8 @@ RED: `client/tests/dispatcher.test.mjs::429 holds` falló con las dos capturas p
 
 RED: `client/tests/dispatcher.test.mjs::admission 429` falló con admission_pending 0 en vez de 1 · 2026-12-11.
 
+**Notas**: CA-20. Cola y hook. Resultados en [la ejecución de la fase 11](execution-history.md#fase-11--ejecución), T-62.
+
 ### T-63 — Pruebas de extremo a extremo del 429: cuota agotada, cadena `kairos-mcp` y contratos (CA-20)
 
 - **Descripción**: Cola del cliente con una cuota diaria agotada (plazo de horas) y con una tasa superada, a través de la cadena servidor → `kairos-mcp` en proceso (`chain_harness.py`); una sola fuente de los tres mensajes para las pruebas del servidor y del cliente; `test_contract_additive.py` para ambos contratos. Fuente: CA-20.
@@ -1786,6 +1822,8 @@ RED: `web/tests/memory-portal.test.mjs::rate-limited search y quota-exceeded sub
 
 
 RED: `web/tests/memory-portal.test.mjs::stream 429` falló con el flujo no exponia el codigo HTTP ni Retry-After · 2026-12-11.
+
+**Notas**: CA-20. Cadena, mensajes y portal. Resultados en [la ejecución de la fase 11](execution-history.md#fase-11--ejecución), T-63.
 
 ### T-64 — Documentar los límites y avisar a la Iniciativa 7
 
@@ -1910,14 +1948,14 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 
 - **Descripción**: Lentes completas sobre el diff entero del hito (`git diff main...HEAD`; con el hito A ya fusionado, solo lo posterior a su fusión), no fase a fase: interacciones entre fases, alcance declarado, restricciones duras y deuda aceptada. Partida propia de ≥ 2 h IA. Cada fix se revisa como código nuevo. Fuente: retro de la Iniciativa 3; CA-35.
 - **Changelog**: Interno: revisión del diff completo del hito B.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 2.50h · real —
 - **Supervisión**: est. 0.62h · real —
 - **Previsión IA**: 690 k in / 60 k out tok · ⚠️ verificar €
 - **Dependencias**: T-67
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/measure_redaction.py`, `server/memory_platform/tests/test_privacy_cost.py`, `client/tests/measure-redaction.mjs`, `client/tests/capture.test.mjs`, `web/src/memory-api.ts`, `web/tests/memory-api.test.mjs`, `client/tests/dispatcher.test.mjs`, `docs/configuration.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (añadidos con nota: fix1 Y, D5 a D8), `server/memory_platform/tests/test_limits_cost.py` (fix1 X, D1 y D9), `server/memory_platform/tests/test_api_limits.py` (fix2 X, J6: caché de `/health/ready`)
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/measure_redaction.py`, `server/memory_platform/tests/test_privacy_cost.py`, `client/tests/measure-redaction.mjs`, `client/tests/capture.test.mjs`, `web/src/memory-api.ts`, `web/tests/memory-api.test.mjs`, `client/tests/dispatcher.test.mjs`, `docs/configuration.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (añadidos con nota: fix1 Y, D5 a D8), `server/memory_platform/tests/test_limits_cost.py` (fix1 X, D1 y D9), `server/memory_platform/tests/test_api_limits.py` (fix2 X, J6: caché de `/health/ready`), `server/memory_platform/store_auth.py`, `server/memory_platform/tests/test_limits_quota.py`, `server/memory_platform/tests/store_surface.json`
 - **Cubre (tests)**: —
 - **Verificación**:
   - `git diff --stat main...HEAD` → rango y recuento de ficheros iguales a los que cita `review.md`
@@ -1943,11 +1981,13 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - fix2 X `793e033`, `f60094c`: J1/J6/J7 hueco tras credencial y CSRF solo para escrituras ≥ 32 KiB, en `finally`; `/health/ready` de vuelo único, caché 1 s; sondas C: víctima 202 en todo. J2/J3/J8 watchdog, sin cuelgues (3×25 OK), constantes fijadas. J5/J9 vuelve la cuota de `invalid_capture_text` y del `invalid_agent_input` marcado `redaction`. J13-J15 RED, CHANGELOG, márgenes < 32 KiB (T-35 ≤ 631 B). RED: 27 mutantes muertos · 2026-12-14. D1 con carga ajena: historial.
 - fix2 Y, J12 `08c12ff` (mata P11); J4/J10 `9b33038` (11 casos; mueren R1-R18 y SR1-SR12 citados); J11 `6a13203`: formas cercanas en los dos motores, `${X}v` ya no deja `}v`, 32 casos (RED 17/17 en ambos), 26 mutantes muertos, oráculos de CPU verdes. Detalle: historial.
 
+**Evidencia local · 2026-12-15** La repetición de 72 pruebas del servidor pasó con la consulta de herencia de límites en _delegate y la prueba de tres generaciones. La lectura de api_keys fuera del resolvedor se había reproducido en e9331e5. Se mantienen las guardas. Pendiente el protocolo completo de revisión.
+
 ### T-69 — Comprobaciones de cierre y notas de cambio del hito B
 
 - **Descripción**: Comprobar migraciones solo aditivas (la versión 13 no se reabre), diff aditivo de ambos contratos, `kairos-mcp.json` sin cambios, ningún ensayo ni prueba contra recursos `knowledge-graphs-*` y suites con 0 fallos y 0 omitidos. Escribir las entradas del hito en los dos CHANGELOG, bajo «Sin publicar», y repasar la frase «Coordinación» del plan: los tres 429 con sus mensajes fijos y valores por defecto, rechazos nuevos por redacción, `key_file_too_open`, `secrets_dir_unsafe` y el Compose sin `./secrets`, con la nota a la Iniciativa 7. Fuente: CA-10, CA-37.
 - **Changelog**: Interno: comprobaciones de cierre y notas de cambio del hito B.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 1.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.15h · real —
 - **Supervisión**: est. 0.04h · real —
@@ -1960,12 +2000,14 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 
 **Criterios de aceptación**
 - [ ] `test_migrations_additive.py` y `test_contract_additive.py` pasan; mismas herramientas MCP
-- [ ] CA-16 a CA-27 y CA-31 a CA-33 tienen evidencia en `Notas` de su tarea
-- [ ] Mismas entradas en los dos idiomas; no cambia la versión ni se publica nada
+- [x] CA-16 a CA-27 y CA-31 a CA-33 tienen evidencia en `Notas` de su tarea
+- [x] Mismas entradas en los dos idiomas; no cambia la versión ni se publica nada
 
 **Subtareas**
 - [ ] Comprobaciones, de una en una
-- [ ] CHANGELOG y «Coordinación»
+- [x] CHANGELOG y «Coordinación»
+
+**Evidencia local · 2026-12-15** Sin cambios en kairos-mcp.json frente a main. Contratos regenerados sin red y cotejados con 34 herramientas. Los CHANGELOG recogen los tres límites y el tratamiento del 422. Las notas de las fases 7 a 11 cubren CA-16 a CA-27 y CA-31 a CA-33. Índice en review.md. Queda la confirmación de la suite completa.
 
 ### T-70 — Pull request del hito B (solo con OK del usuario)
 
@@ -1987,12 +2029,12 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - [ ] El PR enlaza el ledger y lista los hallazgos S-01, S-08, S-10 y S-11 cerrados con su evidencia; CI en verde o equivalente local anotado
 
 **Subtareas**
-- [ ] Pedir el OK y abrir el PR
-- [ ] Anotar el número en `Notas`
+- [x] Pedir el OK y abrir el PR
+- [x] Anotar el número en `Notas`
 
 ---
 
-**Evidencia local · 2026-12-15** El usuario autorizó expresamente los dos PR el 15 de diciembre. Se presentan como borradores hasta completar las verificaciones pendientes.
+**Evidencia local · 2026-12-15** El usuario autorizó ambos PR el 15 de diciembre. Abierto el [PR #9](https://github.com/daycry/kairos/pull/9) como borrador sobre main. Se limita la aprobación a la apertura. Quedan la validación del cambio completo y la revisión.
 
 ## Fase 13 — Capacidades del servidor y base del portal (C-05, C-08)
 
@@ -2023,7 +2065,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - [x] Ejecutar tal cual y anotar el estado
 - [x] Reparar lo mínimo
 
-**Notas**: Comandos: `docker build -f server/memory_platform/Dockerfile --target test -t kairos-test:native .`, `docker build -f web/Dockerfile --target test -t kairos-web:native-test .` y `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .` (con red, con el OK del usuario del 2026-12-14). Primera pasada: 19/20, falla A06 por `corpus_answer_disabled` (403): el fixture no activaba `corpus_answer_enabled`, apagado por defecto desde D-4. Arreglo en `5eadd9e`. Segunda pasada: exit 0, 20/20 y manual 28/28. Suite 2177 y mínimo 2175 → 2177. [Detalle](execution-history.md#fase-13--ejecución): el párrafo lo pega el orquestador, porque el guardrail impide al implementer escribir en el historial.
+**Notas**: Comandos: `docker build -f server/memory_platform/Dockerfile --target test -t kairos-test:native .`, `docker build -f web/Dockerfile --target test -t kairos-web:native-test .` y `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .` (con red, con el OK del usuario del 2026-12-14). Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `06778577ec59`.
 
 RED: `test_e2e_fixture.test_the_portal_api_answers_a_corpus_question_with_the_synthetic_provider` falló con 403 corpus_answer_disabled · 2026-12-14.
 
@@ -2200,37 +2242,39 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ## Fase 14 — Portal: «Mi cuenta» y «Claves para agentes» (C-08)
 
-**Estado**: borrador · **Hito**: C · **Estimado**: 42.3h (35.25h base, de ellas 12.25h de revisión adversarial) · **Real**: — · **Coste est.**: 2.115 € · **Tokens est.**: 1086 k
+**Estado**: en-progreso · **Hito**: C · **Estimado**: 42.3h (35.25h base, de ellas 12.25h de revisión adversarial) · **Real**: — · **Coste est.**: 2.115 € · **Tokens est.**: 1086 k
 
 ### T-78 — «Mi cuenta»: vista `account`, cambio de contraseña y sesiones (CA-40)
 
 - **Descripción**: Crear `web/src/account-panel.ts`, cargado como `corpus-panel.ts` (`memory-portal.ts:228`), con la vista `account` y su entrada junto a «Salir», visible para cualquier sesión con `account.password`; no vive en `settingsView`. Formulario de cambio de contraseña con los errores junto al campo y los campos vacíos tras enviar. Lista de sesiones propias (creación, caducidad, IP y cuál es la actual) y cierre de las demás con el diálogo de confirmación existente (`memory-portal.ts:693-696`). Fuente: CA-40, CA-05; DC-8; D-06.
 - **Changelog**: El portal tiene una sección «Mi cuenta» para cambiar la contraseña y cerrar las demás sesiones.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 7h · real —
 - **Tiempo IA (ejec.)**: est. 0.72h · real —
 - **Supervisión**: est. 0.18h · real —
 - **Previsión IA**: 198 k in / 17 k out tok · ⚠️ verificar €
 - **Dependencias**: T-77
 - **Tipo**: frontend
-- **Archivos**: `web/src/account-panel.ts`, `web/src/memory-portal.ts`, `web/tests/account-panel.test.mjs`
+- **Archivos**: `web/src/account-panel.ts`, `web/src/memory-portal.ts`, `web/tests/account-panel.test.mjs`, `web/src/portal-ui.ts`
 - **Cubre (tests)**: E2E-02, M-01
 - **Verificación**: `cd web && npm run typecheck && npm test` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Cualquier sesión ve «Mi cuenta», también sin el permiso `admin` en ningún proyecto; el panel se pinta solo según `capabilities`
-- [ ] Contraseña actual incorrecta y nueva demasiado corta se muestran junto a su campo; los campos de contraseña quedan vacíos tras enviar, con éxito o con error
-- [ ] La lista de sesiones se actualiza sin recargar; cerrar pide confirmación y la sesión actual no se cierra desde ahí
+- [x] Cualquier sesión ve «Mi cuenta», también sin el permiso `admin` en ningún proyecto; el panel se pinta solo según `capabilities`
+- [x] Contraseña actual incorrecta y nueva demasiado corta se muestran junto a su campo; los campos de contraseña quedan vacíos tras enviar, con éxito o con error
+- [x] La lista de sesiones se actualiza sin recargar; cerrar pide confirmación y la sesión actual no se cierra desde ahí
 
 **Subtareas**
-- [ ] Pruebas de DOM en rojo
-- [ ] Módulo, montaje, formulario y sesiones
+- [x] Pruebas de DOM en rojo
+- [x] Módulo, montaje, formulario y sesiones
+
+**Evidencia local · 2026-12-15** TypeScript y 119 pruebas de web en verde. account-panel.test.mjs cubre sesiones, cambio, mensajes por campo y limpieza.
 
 ### T-79 — «Claves para agentes» en `access-panel.ts`: caducidad, último uso y rotación (CA-41)
 
 - **Descripción**: Crear `web/src/access-panel.ts` con la pestaña «Claves para agentes», que sale de `accessSettings` (`memory-portal.ts:641-670`): caducidad opcional al crear, columnas de caducidad («sin caducidad» o la fecha) y de último uso, y rotación con gracia. Revocar y rotar sin gracia piden confirmación. La clave nueva se muestra una sola vez. Fuente: CA-41; DC-8; design.md §O2.
 - **Changelog**: La pestaña «Claves para agentes» permite crear claves con caducidad, ver su último uso y rotarlas.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 7h · real —
 - **Tiempo IA (ejec.)**: est. 0.72h · real —
 - **Supervisión**: est. 0.18h · real —
@@ -2242,44 +2286,48 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Verificación**: `cd web && npm run typecheck && npm test` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] La lista muestra «sin caducidad» o la fecha, y el último uso
-- [ ] La clave creada o rotada se muestra una sola vez y desaparece del DOM al cerrar el aviso
-- [ ] Crear, listar y revocar claves se comportan como antes para quien ya los usaba
+- [x] La lista muestra «sin caducidad» o la fecha, y el último uso
+- [x] La clave creada o rotada se muestra una sola vez y desaparece del DOM al cerrar el aviso
+- [x] Crear, listar y revocar claves se comportan como antes para quien ya los usaba
 
 **Subtareas**
-- [ ] Pruebas en rojo
-- [ ] Mover la pestaña al módulo
-- [ ] Caducidad, último uso y rotación
+- [x] Pruebas en rojo
+- [x] Mover la pestaña al módulo
+- [x] Caducidad, último uso y rotación
+
+**Evidencia local · 2026-12-15** Creación, fecha local, último uso, rotación y revocación en access-panel.test.mjs. Se impide cambiar de pestaña durante la emisión y se descarta la respuesta si termina la sesión. TypeScript y 119 pruebas de web en verde.
 
 ### T-80 — Tests de DOM de frontera de «Mi cuenta» y «Claves para agentes» (CA-40, CA-41)
 
 - **Descripción**: Unos doce casos sobre el DOM compartido: controles por perfil, ruta y cuerpo de cada acción, errores junto al campo, campos vacíos tras enviar y lista actualizada. Fuente: CA-40, CA-41; DC-9.
 - **Changelog**: Interno: pruebas de DOM de las secciones «Mi cuenta» y «Claves para agentes».
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 0.41h · real —
 - **Supervisión**: est. 0.10h · real —
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: T-79
 - **Tipo**: test
-- **Archivos**: `web/tests/account-panel.test.mjs`, `web/tests/access-panel.test.mjs`, `web/tests/boundary-dom.mjs`
+- **Archivos**: `web/tests/account-panel.test.mjs`, `web/tests/access-panel.test.mjs`, `web/tests/boundary-dom.mjs`, `web/tests/portal-fixture.mjs`
 - **Cubre (tests)**: E2E-02, E2E-03
 - **Verificación**:
   - `cd web && npm run typecheck && npm test` → `fail 0`
   - `docker build -f web/Dockerfile.test .` → exit 0 (equivalente local de la CI del portal)
 
 **Criterios de aceptación**
-- [ ] CA-40 y CA-41 cubiertos en el nivel de DOM de frontera, con sus casos de error; equivalente local anotado si la CI no se ejecuta
+- [x] CA-40 y CA-41 cubiertos en el nivel de DOM de frontera, con sus casos de error; equivalente local anotado si la CI no se ejecuta
 
 **Subtareas**
-- [ ] Casos por perfil
-- [ ] Casos de error y de lista
+- [x] Casos por perfil
+- [x] Casos de error y de lista
+
+**Evidencia local · 2026-12-15** Equivalente local de CI en web, tsc --noEmit y node --experimental-strip-types --experimental-vm-modules --test tests/*.test.mjs. 119 pruebas, sin fallos ni omisiones.
 
 ### T-81 — Chromium real: siembra del fixture y flujos de «Mi cuenta» y «Claves» (CA-40, CA-41)
 
 - **Descripción**: `e2e_fixture.py` siembra usuarios, permisos y claves para los cuatro flujos, y `test_e2e_fixture.py` lo comprueba en la CI. Flujos de Chromium contra API y base de fixture: cambio de contraseña con el 401 real de una segunda sesión, cierre de sesiones, creación con y sin caducidad y rotación. Solo Docker local; el resultado se anota en el ledger. Fuente: CA-40, CA-41; DC-9.
 - **Changelog**: Interno: flujos de navegador real de «Mi cuenta» y «Claves para agentes».
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 4.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.46h · real —
 - **Supervisión**: est. 0.12h · real —
@@ -2293,20 +2341,22 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_e2e_fixture|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
 
 **Criterios de aceptación**
-- [ ] Los dos flujos pasan en Chromium con sesión y CSRF reales
-- [ ] `test_e2e_fixture.py` pasa en la suite del servidor
-- [ ] La salida queda en `Notas`
+- [x] Los dos flujos pasan en Chromium con sesión y CSRF reales
+- [x] `test_e2e_fixture.py` pasa en la suite del servidor
+- [x] La salida queda en `Notas`
 
 **Subtareas**
-- [ ] Sembrar el fixture
-- [ ] Flujo de CA-40
-- [ ] Flujo de CA-41
+- [x] Sembrar el fixture
+- [x] Flujo de CA-40
+- [x] Flujo de CA-41
+
+**Evidencia local · 2026-12-15** CA-40 y CA-41. Chromium 156, FastAPI y PostgreSQL aislados, 24 casos correctos y 0 fallos. Pasaron E2E-02-my-account y E2E-03-agent-keys con navegación por teclado. Las tres pruebas de test_e2e_fixture.py dieron ok.
 
 ### T-82 — Cierre de fase: suites y subida del mínimo
 
 - **Descripción**: Protocolo de cierre de fase (cabecera) con las suites: servidor, portal.
 - **Changelog**: Interno: cierre de fase.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Supervisión**: est. 0.01h · real —
@@ -2327,11 +2377,13 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 **Subtareas**
 - [ ] Suites, mínimo y archivo de las notas de la fase
 
+**Evidencia local · 2026-12-15** 119 pruebas de portal en verde. Suite del servidor en ejecución.
+
 ### T-83 — Revisión adversarial de la fase (dos lentes)
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 1,0 × en la entrada de «Mi cuenta» y 0,5 × en el resto la implementación. Superficie: secretos que permanecen en el DOM (contraseñas, clave recién emitida), acciones sin confirmación y controles que el portal decide por su cuenta.
 - **Changelog**: Interno: revisión adversarial de la fase.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 12.25h · real —
 - **Tiempo IA (ejec.)**: est. 1.26h · real —
 - **Supervisión**: est. 0.31h · real —
@@ -2352,15 +2404,17 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ---
 
+**Evidencia local · 2026-12-15** Revisión funcional del portal por GPT-6.3 Astra en review.md. Queda el protocolo completo de revisión.
+
 ## Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08)
 
-**Estado**: borrador · **Hito**: C · **Estimado**: 54.6h (45.5h base, de ellas 17.5h de revisión adversarial) · **Real**: — · **Coste est.**: 2.730 € · **Tokens est.**: 1401 k
+**Estado**: en-progreso · **Hito**: C · **Estimado**: 54.6h (45.5h base, de ellas 17.5h de revisión adversarial) · **Real**: — · **Coste est.**: 2.730 € · **Tokens est.**: 1401 k
 
 ### T-84 — «Usuarios»: deshabilitar, rehabilitar y cerrar sesiones (CA-39)
 
 - **Descripción**: Pestaña «Usuarios» en `access-panel.ts` para quien tiene `users.manage`: estado de cada usuario, deshabilitar y rehabilitar, y cerrar todas sus sesiones, con confirmación antes de deshabilitar o cerrar. La lista refleja cada acción sin recargar. Fuente: CA-39; DC-8.
 - **Changelog**: La pestaña «Usuarios» permite deshabilitar y rehabilitar usuarios y cerrar sus sesiones.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 5h · real —
 - **Tiempo IA (ejec.)**: est. 0.51h · real —
 - **Supervisión**: est. 0.13h · real —
@@ -2372,43 +2426,47 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Verificación**: `cd web && npm run typecheck && npm test` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Cada acción se refleja en la lista sin recargar y pide confirmación antes de deshabilitar o cerrar sesiones
-- [ ] No se ofrece deshabilitarse a uno mismo; el 409 del servidor se muestra como un error legible
+- [x] Cada acción se refleja en la lista sin recargar y pide confirmación antes de deshabilitar o cerrar sesiones
+- [x] No se ofrece deshabilitarse a uno mismo; el 409 del servidor se muestra como un error legible
 
 **Subtareas**
-- [ ] Pruebas en rojo (oráculo de A-08)
-- [ ] Lista con estado
-- [ ] Acciones con confirmación
+- [x] Pruebas en rojo (oráculo de A-08)
+- [x] Lista con estado
+- [x] Acciones con confirmación
+
+**Evidencia local · 2026-12-15** La cuenta propia no ofrece deshabilitar. Los tests de DOM comprueban confirmaciones, cambios de estado y 409. 119 pruebas web en verde.
 
 ### T-85 — «Usuarios»: editor de permisos por proyecto (CA-39)
 
 - **Descripción**: Editor que muestra los permisos por proyecto de un usuario y los sustituye con `PUT /v1/users/{id}/grants`. Ofrece solo proyectos y permisos existentes y muestra el resultado sin recargar. Fuente: CA-39, CA-04.
 - **Changelog**: Un administrador edita desde el portal los permisos por proyecto de cada usuario.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 5.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.56h · real —
 - **Supervisión**: est. 0.14h · real —
 - **Previsión IA**: 156 k in / 14 k out tok · ⚠️ verificar €
 - **Dependencias**: T-84
 - **Tipo**: frontend
-- **Archivos**: `web/src/access-panel.ts`, `web/tests/access-panel.test.mjs`
+- **Archivos**: `web/src/access-panel.ts`, `web/tests/access-panel.test.mjs`, `server/memory_platform/store_auth.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/tests/test_access_users.py`, `docs/contracts/memory-platform.openapi.json`, `web/src/memory-types.ts`, `web/src/memory-api.ts`, `server/memory_platform/limits.py`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_capabilities.py`
 - **Cubre (tests)**: E2E-01, M-01
 - **Verificación**: `cd web && npm run typecheck && npm test` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] El cuerpo enviado es la sustitución completa, no un parche parcial
-- [ ] Cancelar no cambia nada; un 422 se muestra junto al editor
+- [x] El cuerpo enviado es la sustitución completa, no un parche parcial
+- [x] Cancelar no cambia nada; un 422 se muestra junto al editor
 
 **Subtareas**
-- [ ] Pruebas en rojo
-- [ ] Editor por proyecto
-- [ ] Envío y refresco
+- [x] Pruebas en rojo
+- [x] Editor por proyecto
+- [x] Envío y refresco
+
+**Evidencia local · 2026-12-15** La consulta GET /v1/users/directory expone estado y desglose de permisos a administración general. Se mantiene la firma histórica de GET /v1/users. TypeScript, 119 pruebas web y las 3 pruebas de paridad en verde.
 
 ### T-86 — Alta delegada según `capabilities` y `memory-portal.ts` como mero montaje (CA-42)
 
 - **Descripción**: El administrador de proyecto ve «Usuarios» solo con el panel «Crear usuario», que ofrece los proyectos y permisos que puede delegar, tomados de `capabilities`. Tras el alta ve una confirmación y la lista de las altas de esa visita, en memoria (DC-8). `memory-portal.ts` solo monta los dos módulos y deja de decidir con `scopes.includes('admin')`. `GET /v1/users` no cambia. Fuente: CA-42; CA-38 (b); DC-8; D-05.
 - **Changelog**: Un administrador de proyecto da de alta personas para sus proyectos desde el portal; el resto de la administración solo la ve el administrador general.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 3h · real —
 - **Tiempo IA (ejec.)**: est. 0.31h · real —
 - **Supervisión**: est. 0.08h · real —
@@ -2420,20 +2478,22 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Verificación**: `cd web && npm run typecheck && npm test` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] El administrador de proyecto ve el alta y ningún control de administración nuevo; un usuario sin `admin` en ningún proyecto no ve ningún control de administración
-- [ ] `memory-portal.ts` no decide por `scopes` ni por `is_admin` (búsqueda en el test)
-- [ ] La lista de altas de la visita se pierde al recargar y no llama a `GET /v1/users`
+- [x] El administrador de proyecto ve el alta y ningún control de administración nuevo; un usuario sin `admin` en ningún proyecto no ve ningún control de administración
+- [x] `memory-portal.ts` no decide por `scopes` ni por `is_admin` (búsqueda en el test)
+- [x] La lista de altas de la visita se pierde al recargar y no llama a `GET /v1/users`
 
 **Subtareas**
-- [ ] Pruebas en rojo por perfil
-- [ ] Panel de alta delegada
-- [ ] Retirar las decisiones por `scopes`
+- [x] Pruebas en rojo por perfil
+- [x] Panel de alta delegada
+- [x] Retirar las decisiones por `scopes`
+
+**Evidencia local · 2026-12-15** La vista obtiene las capacidades después de iniciar sesión y al crear un proyecto. La delegación filtra por permisos comunes y conserva las altas solo durante la visita a Configuración. El delegado no consulta el directorio.
 
 ### T-87 — Tests de DOM de frontera de «Usuarios»: perfiles × controles (CA-39, CA-42)
 
 - **Descripción**: Unos trece casos: qué controles ve cada perfil (administrador global, administrador de proyecto y usuario sin administración), cada acción llama a su ruta con su cuerpo, confirmaciones y lista actualizada. Fuente: CA-39, CA-42; DC-9.
 - **Changelog**: Interno: pruebas de DOM de la pestaña «Usuarios» por perfil.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 0.41h · real —
 - **Supervisión**: est. 0.10h · real —
@@ -2447,69 +2507,75 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
   - `docker build -f web/Dockerfile.test .` → exit 0 (equivalente local de la CI del portal)
 
 **Criterios de aceptación**
-- [ ] CA-39 y CA-42 cubiertos en el nivel de DOM de frontera, con los tres perfiles; equivalente local anotado si la CI no se ejecuta
+- [x] CA-39 y CA-42 cubiertos en el nivel de DOM de frontera, con los tres perfiles; equivalente local anotado si la CI no se ejecuta
 
 **Subtareas**
-- [ ] Matriz de perfiles
-- [ ] Casos de acción y confirmación
+- [x] Matriz de perfiles
+- [x] Casos de acción y confirmación
+
+**Evidencia local · 2026-12-15** Tres perfiles, confirmaciones, actualización de listas y delegación verificados con DOM. 119 pruebas web en verde.
 
 ### T-88 — Tabla de paridad portal ↔ `/v1` ↔ `admin` y su test (CA-43)
 
 - **Descripción**: Crear `docs/identity.md` con la tabla de paridad: cada acción del portal con su operación de `/v1`, su capacidad y, donde exista, su comando `admin`, más la excepción declarada de `admin set-key-limits`. Un test, en el host, comprueba que el portal solo llama a operaciones presentes en `memory-platform.openapi.json` y que ninguna acción de la tabla carece de operación. Fuente: CA-43; P-02.
 - **Changelog**: La guía de identidad incluye la tabla de equivalencias entre cada acción del portal, su operación de `/v1` y su comando `admin`.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 0.41h · real —
 - **Supervisión**: est. 0.10h · real —
 - **Previsión IA**: 113 k in / 10 k out tok · ⚠️ verificar €
 - **Dependencias**: T-87
 - **Tipo**: test
-- **Archivos**: `docs/identity.md`, `docs/index.md`, `scripts/tests/test_portal_parity.py`, `.github/workflows/ci.yml`
+- **Archivos**: `docs/identity.md`, `docs/index.md`, `scripts/tests/test_portal_parity.py`, `.github/workflows/ci.yml`, `web/tests/portal-operations.mjs`
 - **Cubre (tests)**: —
 - **Verificación**: `python -m unittest discover -s scripts/tests -p test_portal_parity.py` → `OK`
 
 **Criterios de aceptación**
-- [ ] Toda llamada del portal a `/v1` corresponde a una operación del OpenAPI
-- [ ] Quitar una ruta del OpenAPI o añadir una llamada sin operación deja el test en rojo
-- [ ] La tabla lleva la columna de capacidad y la excepción de `admin set-key-limits`
+- [x] Toda llamada del portal a `/v1` corresponde a una operación del OpenAPI
+- [x] Quitar una ruta del OpenAPI o añadir una llamada sin operación deja el test en rojo
+- [x] La tabla lleva la columna de capacidad y la excepción de `admin set-key-limits`
 
 **Subtareas**
-- [ ] Tabla de paridad
-- [ ] Test en `scripts/tests/` (lee `web/src/` y `docs/contracts/`)
-- [ ] Paso de CI con su equivalente local
+- [x] Tabla de paridad
+- [x] Test en `scripts/tests/` (lee `web/src/` y `docs/contracts/`)
+- [x] Paso de CI con su equivalente local
 
 **Notas**: El test vive en `scripts/tests/` porque las imágenes de test del portal y del servidor no contienen a la vez `web/src/` y `docs/contracts/`.
+
+**Evidencia local · 2026-12-15** 3/3 pruebas de test_portal_parity.py. Se enumeran las operaciones desde el AST de TypeScript. El cotejo falla si falta PUT de permisos o aparece un DELETE sin contrato. La CI instala el analizador fijado en web/package-lock.json. Medición parcial de sesión win-a99c28616feb45fe9b350d07d02eced1 compartida con trabajo concurrente, sin imputar a una tarea concreta.
 
 ### T-89 — Estilos, accesibilidad y manual de las tres secciones del portal
 
 - **Descripción**: Estilos de «Mi cuenta», «Claves para agentes» y «Usuarios» con los patrones existentes; accesibilidad básica (etiquetas asociadas, foco visible, errores con `aria-describedby` y diálogo de confirmación navegable con teclado) y la sección del portal en `docs/manual.md`. Fuente: CA-39, CA-40, CA-41; CA-37.
 - **Changelog**: El manual describe las secciones «Mi cuenta», «Usuarios» y «Claves para agentes» del portal, que se usan también con teclado.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 3.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.36h · real —
 - **Supervisión**: est. 0.09h · real —
 - **Previsión IA**: 99 k in / 9 k out tok · ⚠️ verificar €
 - **Dependencias**: T-88
 - **Tipo**: frontend
-- **Archivos**: `web/src/memory-portal.css`, `web/src/access-panel.ts`, `web/src/account-panel.ts`, `docs/manual.md`
+- **Archivos**: `web/src/memory-portal.css`, `web/src/access-panel.ts`, `web/src/account-panel.ts`, `docs/manual.md`, `server/memory_platform/tests/e2e_portal.py`
 - **Cubre (tests)**: M-01
 - **Verificación**:
   - `cd web && npm run typecheck && npm test` → `fail 0`
   - lectura: `docs/manual.md` describe las tres secciones con los nombres de control reales y quién ve cada una
 
 **Criterios de aceptación**
-- [ ] Cada campo tiene etiqueta y cada error se asocia a su campo; las tres secciones se recorren solo con teclado
-- [ ] `docs/manual.md` describe las tres secciones y quién ve cada una
+- [x] Cada campo tiene etiqueta y cada error se asocia a su campo; las tres secciones se recorren solo con teclado
+- [x] `docs/manual.md` describe las tres secciones y quién ve cada una
 
 **Subtareas**
-- [ ] Estilos y etiquetas
-- [ ] Manual
+- [x] Estilos y etiquetas
+- [x] Manual
+
+**Evidencia local · 2026-12-15** 119 pruebas de portal y comprobación de tipos correctas. Los cuatro recorridos E2E-01 a E2E-04 se completaron por teclado. El manual pasó 28 comprobaciones en Chromium a 1280 y 375 px sin errores del navegador ni peticiones externas.
 
 ### T-90 — Chromium real: flujos de «Usuarios» y de la delegación (CA-39, CA-42)
 
 - **Descripción**: Flujos de Chromium. Como administrador global: alta, cambio de permisos, deshabilitar (con el 401 real de la sesión del usuario afectado), rehabilitar y cerrar sesiones. Como administrador de proyecto: alta delegada sin ver los controles nuevos y 403 al llamar a sus rutas a mano. Solo Docker local. Fuente: CA-39, CA-42; DC-9.
 - **Changelog**: Interno: flujos de navegador real de «Usuarios» y de la delegación del alta.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 2.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.26h · real —
 - **Supervisión**: est. 0.06h · real —
@@ -2521,11 +2587,13 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .` → exit 0 con los flujos nuevos (Docker local; etiquetas según T-71)
 
 **Criterios de aceptación**
-- [ ] Los dos flujos pasan en Chromium con sesión y CSRF reales; la salida queda en `Notas`
+- [x] Los dos flujos pasan en Chromium con sesión y CSRF reales; la salida queda en `Notas`
 
 **Subtareas**
-- [ ] Flujo de CA-39
-- [ ] Flujo de CA-42
+- [x] Flujo de CA-39
+- [x] Flujo de CA-42
+
+**Evidencia local · 2026-12-15** CA-39 y CA-42. Chromium 156, FastAPI y PostgreSQL aislados, 24 casos correctos y 0 fallos. Pasaron E2E-01-global-users y E2E-04-delegated-users con los perfiles del fixture.
 
 ### T-91 — Cierre de fase: suites y subida del mínimo
 
@@ -2557,7 +2625,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 1,0 × en la delegación y la paridad y 0,5 × en el resto la implementación. Superficie: controles de administración visibles o accionables por quien no debe, decisiones de permiso en el portal, inyección de HTML con nombres de usuario o de clave y llamadas a rutas fuera del OpenAPI.
 - **Changelog**: Interno: revisión adversarial de la fase.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 17.5h · real —
 - **Tiempo IA (ejec.)**: est. 1.80h · real —
 - **Supervisión**: est. 0.45h · real —
@@ -2578,15 +2646,17 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ---
 
+**Evidencia local · 2026-12-15** Correcciones tras la revisión funcional de las tres vistas en review.md.
+
 ## Fase 16 — Identidad: guía probada y extensibilidad (C-05)
 
-**Estado**: borrador · **Hito**: C · **Estimado**: 23.4h (19.5h base, de ellas 6.5h de revisión adversarial) · **Real**: — · **Coste est.**: 1.170 € · **Tokens est.**: 601 k
+**Estado**: en-progreso · **Hito**: C · **Estimado**: 23.4h (19.5h base, de ellas 6.5h de revisión adversarial) · **Real**: — · **Coste est.**: 1.170 € · **Tokens est.**: 601 k
 
 ### T-93 — Guía de identidad: modelo y ocho procedimientos de alta y baja (CA-28)
 
 - **Descripción**: Completar `docs/identity.md` con el modelo (un usuario por persona, una clave por máquina y otra por integración, permisos mínimos por proyecto) y pasos ejecutables, por el portal y por API o comando, para: alta de persona, de máquina y de integración, rotación, baja de máquina, baja de persona, portátil perdido y recuperación del administrador. Fuente: CA-28; A-05.
 - **Changelog**: Nueva guía de identidad: cómo dar de alta y de baja personas, máquinas e integraciones, por el portal, por API o por comando.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 5h · real —
 - **Tiempo IA (ejec.)**: est. 0.51h · real —
 - **Supervisión**: est. 0.13h · real —
@@ -2598,19 +2668,21 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Verificación**: lectura: ocho procedimientos, cada uno con su vía de portal y su vía de API o comando, y comandos que existen con esas opciones
 
 **Criterios de aceptación**
-- [ ] Los ocho procedimientos tienen pasos copiables por las dos vías
-- [ ] Cada paso de portal cita un control real y cada comando, una opción real
+- [x] Los ocho procedimientos tienen pasos copiables por las dos vías
+- [x] Cada paso de portal cita un control real y cada comando, una opción real
 
 **Subtareas**
-- [ ] Redactar el modelo
-- [ ] Redactar los ocho procedimientos
-- [ ] Enlazar desde el índice
+- [x] Redactar el modelo
+- [x] Redactar los ocho procedimientos
+- [x] Enlazar desde el índice
+
+**Evidencia local · 2026-12-15** Guía enlazada desde el índice. Sus diez fragmentos Python y el comando de recuperación se cotejan con test_identity_guide.py. El cotejo local detectó una modificación del comando.
 
 ### T-94 — Test que sigue la guía de principio a fin y compatibilidad de claves (CA-29, CA-30)
 
 - **Descripción**: Sobre un servidor de pruebas recién inicializado, un test ejecuta los pasos de la guía: usuario, clave de máquina sobre un proyecto y clave de integración con `read`, `publish` y `validate`. Cada clave hace lo suyo, ninguna alcanza otro proyecto (404) ni ejerce un permiso que no tiene (403), y tras las bajas todas reciben 401. La clave de integración supera la comprobación `health` de custom-agents (`projects` y `capture_policy`) y una clave emitida en 0.4.1 sigue valiendo. Fuente: CA-29, CA-30.
 - **Changelog**: Interno: una prueba ejecuta la guía de identidad de principio a fin.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 5h · real —
 - **Tiempo IA (ejec.)**: est. 0.51h · real —
 - **Supervisión**: est. 0.13h · real —
@@ -2622,19 +2694,21 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Verificación**: `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_identity_guide|test_migrations_additive|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
 
 **Criterios de aceptación**
-- [ ] Cada clave hace lo suyo; 404 fuera de su proyecto, 403 sin el permiso y 401 tras las bajas
-- [ ] Cambiar un comando de la guía sin cambiar el test, o al revés, lo deja en rojo
-- [ ] La clave de integración obtiene `projects` y `capture_policy`; una clave de 0.4.1 autentica igual tras la migración 13
+- [x] Cada clave hace lo suyo; 404 fuera de su proyecto, 403 sin el permiso y 401 tras las bajas
+- [x] Cambiar un comando de la guía sin cambiar el test, o al revés, lo deja en rojo
+- [x] La clave de integración obtiene `projects` y `capture_policy`; una clave de 0.4.1 autentica igual tras la migración 13
 
 **Subtareas**
-- [ ] Prueba en rojo (oráculo de A-05) y cotejo guía ↔ test
-- [ ] Casos de `health` y de clave anterior
+- [x] Prueba en rojo (oráculo de A-05) y cotejo guía ↔ test
+- [x] Casos de `health` y de clave anterior
+
+**Evidencia local · 2026-12-15** La prueba ejecutó los pasos de la guía contra PostgreSQL aislado y MCP. También pasó el caso de migración desde 0.4.1. Resultado de la repetición dirigida del servidor tras los ajustes, 72 pruebas, sin fallos, errores ni omisiones.
 
 ### T-95 — Nota de extensibilidad en `docs/architecture.md` (CA-38 c)
 
 - **Descripción**: Nota de diseño a partir de DC-1: cómo se añadirían roles o grupos, inicio de sesión único y operaciones en bloque solo con tablas o columnas nuevas, sin cambiar el significado de las actuales, y qué cambia en el resolvedor y en `capabilities`. Describe además las tres costuras de O2 (`store_access.py`, `capabilities` y `limits.py`) y la hipótesis de una sola réplica. Fuente: CA-38 (c); P-01; DC-1.
 - **Changelog**: `docs/architecture.md` explica el modelo de acceso y cómo ampliarlo con roles, grupos o inicio de sesión único sin romper lo existente.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 2.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.26h · real —
 - **Supervisión**: est. 0.06h · real —
@@ -2646,12 +2720,14 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Verificación**: lectura: tres ampliaciones, cada una con sus tablas nuevas y lo que cambia en el código; ninguna cambia el significado de una columna actual
 
 **Criterios de aceptación**
-- [ ] Las tres ampliaciones quedan descritas solo con tablas o columnas nuevas
-- [ ] La nota cita ficheros y funciones reales del resolvedor
+- [x] Las tres ampliaciones quedan descritas solo con tablas o columnas nuevas
+- [x] La nota cita ficheros y funciones reales del resolvedor
 
 **Subtareas**
-- [ ] Redactar la nota
-- [ ] Cotejar con el código
+- [x] Redactar la nota
+- [x] Cotejar con el código
+
+**Evidencia local · 2026-12-15** docs/architecture.md identifica las funciones reales de resolución, los mapas de capacidades y los cambios aditivos de roles, grupos, identidad federada y trabajo en bloque.
 
 ### T-96 — Cierre de fase: suites y subida del mínimo
 
@@ -2837,20 +2913,20 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ## Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR
 
-**Estado**: borrador · **Hito**: C · **Estimado**: 11.4h (9.5h base) · **Real**: — · **Coste est.**: 570 € · **Tokens est.**: 293 k
+**Estado**: en-progreso · **Hito**: C · **Estimado**: 11.4h (9.5h base) · **Real**: — · **Coste est.**: 570 € · **Tokens est.**: 293 k
 
 ### T-103 — Ensayo aislado de cierre: los tres criterios del plan director
 
 - **Descripción**: Etapa `all` de `scripts/rehearse-access-control.py` en un proyecto Compose desechable `kairos-acc-c`, con el portal incluido: (1) una clave revocada deja de funcionar en `/v1`, en los dos `/mcp` y en el portal; (2) diez fallos de login de un cliente no bloquean a otro; (3) la revisión de seguridad no tiene hallazgos altos abiertos (lectura de `review.md`). Fuente: CA-11, CA-13, CA-34; criterios de cierre 1, 2 y 3 del plan director.
 - **Changelog**: Interno: ensayo aislado de cierre de la iniciativa.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 3h · real —
 - **Tiempo IA (ejec.)**: est. 0.31h · real —
 - **Supervisión**: est. 0.08h · real —
 - **Previsión IA**: 85 k in / 7 k out tok · ⚠️ verificar €
 - **Dependencias**: T-102
 - **Tipo**: devops
-- **Archivos**: `scripts/rehearse-access-control.py`, `scripts/tests/test_rehearse_access_control.py`
+- **Archivos**: `scripts/rehearse-access-control.py`, `scripts/tests/test_rehearse_access_control.py`, `scripts/measure-request-profile.py`
 - **Cubre (tests)**: —
 - **Verificación**:
   - `python -m unittest discover -s scripts/tests -p test_rehearse_access_control.py` → `OK`
@@ -2863,22 +2939,24 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - [ ] Proyecto retirado al acabar (`docker ps -a --filter name=kairos-acc` vacío); nada `knowledge-graphs-*`
 
 **Subtareas**
-- [ ] Etapa `all` con el portal
+- [x] Etapa `all` con el portal
 - [ ] Ejecutar en primer plano
 - [ ] Retirar el proyecto
+
+**Evidencia local · 2026-12-15** Etapa all implementada para kairos-acc-c con proveedor simulado. 44 pruebas del arnés correctas y una específica de POSIX omitida en Windows. El ensayo completo y la revisión independiente siguen pendientes.
 
 ### T-104 — Versión 0.4.2 de servidor, MCP y cliente y CHANGELOG
 
 - **Descripción**: Subir a 0.4.2 `server/VERSION`, `mcp/VERSION`, `client/package.json` y `VERSION` de `client/lib/config.mjs` (con `COMPATIBLE_VERSIONS`), y cerrar la sección `[0.4.2]` en `CHANGELOG.md` y `CHANGELOG.es.md` con los tres hitos y las notas para la Iniciativa 7. La 0.5.0 sigue reservada. Nada se publica. Fuente: P-10; CA-37.
 - **Changelog**: Versión 0.4.2 de servidor, MCP y cliente.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 3h · real —
 - **Tiempo IA (ejec.)**: est. 0.31h · real —
 - **Supervisión**: est. 0.08h · real —
 - **Previsión IA**: 85 k in / 7 k out tok · ⚠️ verificar €
 - **Dependencias**: T-103
 - **Tipo**: docs
-- **Archivos**: `server/VERSION`, `mcp/VERSION`, `client/package.json`, `client/lib/config.mjs`, `server/memory_platform/tests/test_versions.py`, `mcp/tests/test_health.py`, `CHANGELOG.md`, `CHANGELOG.es.md`, `README.md`, `client/README.md`, `mcp/README.md`, `docs/install.md`, `docs/release-cli.md`
+- **Archivos**: `server/VERSION`, `mcp/VERSION`, `client/package.json`, `client/lib/config.mjs`, `server/memory_platform/tests/test_versions.py`, `mcp/tests/test_health.py`, `CHANGELOG.md`, `CHANGELOG.es.md`, `README.md`, `client/README.md`, `mcp/README.md`, `docs/install.md`, `docs/release-cli.md`, `client/tests/lifecycle.test.mjs`, `docs/code-analysis.md`, `docs/integration.md`, `client/tests/release-check.mjs`
 - **Cubre (tests)**: —
 - **Verificación**:
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep -E "test_versions|MEMORY_TEST_RESULT"` → nombradas en `ok`; 0 fallos y 0 omitidos
@@ -2886,45 +2964,49 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
   - `docker build -f mcp/Dockerfile -t kairos-mcp:acc mcp/ && docker run --rm kairos-mcp:acc python -m unittest discover -s tests` → `OK`
 
 **Criterios de aceptación**
-- [ ] Los cuatro sitios dicen 0.4.2 y `test_versions.py` lo exige
-- [ ] Ambos CHANGELOG cierran `[0.4.2]` con los tres hitos y la nota a la Iniciativa 7
-- [ ] Sin `npm publish` ni `docker push`
+- [x] Los cuatro sitios dicen 0.4.2 y `test_versions.py` lo exige
+- [x] Ambos CHANGELOG cierran `[0.4.2]` con los tres hitos y la nota a la Iniciativa 7
+- [x] Sin `npm publish` ni `docker push`
 
 **Subtareas**
-- [ ] Prueba de versión en rojo
-- [ ] Subir versiones
-- [ ] Cerrar la sección de los CHANGELOG
+- [x] Prueba de versión en rojo
+- [x] Subir versiones
+- [x] Cerrar la sección de los CHANGELOG
+
+**Evidencia local · 2026-12-15** Los tres componentes y el runtime declaran 0.4.2. Pruebas en local con Node 22, 922/922 del cliente. El control offline release:check pasó dos veces, incluida la documentación definitiva. SHA-256 del paquete temporal final 8f513e3b226a482009e9b3f138dac342e23d4e4a4f41b7455bfab3f92d7b59d2. MCP 142/142 y comprobaciones de versión en el conjunto dirigido 72/72. Sin publicación.
 
 ### T-105 — Comprobaciones finales (CA-37), manuales y estado del ledger
 
 - **Descripción**: Migraciones solo aditivas; diff aditivo de `memory-platform.openapi.json` y `kairos-mcp.json` frente a su base, con las mismas herramientas MCP; ninguna prueba contra recursos `knowledge-graphs-*`; nada publicado; suites de servidor, MCP, cliente y portal con 0 fallos y 0 omitidos; manuales al día. Repasar los 43 CA contra sus evidencias; la spec pasa a `implementada`, el plan y el ledger a `completado` y el índice se actualiza. Fuente: CA-37; todos los CA.
 - **Changelog**: Los manuales de configuración, operación y arquitectura reflejan el control de acceso y la privacidad de la 0.4.2.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 3h · real —
 - **Tiempo IA (ejec.)**: est. 0.31h · real —
 - **Supervisión**: est. 0.08h · real —
 - **Previsión IA**: 85 k in / 7 k out tok · ⚠️ verificar €
 - **Dependencias**: T-104
 - **Tipo**: docs
-- **Archivos**: `docs/configuration.md`, `docs/operations.md`, `docs/architecture.md`, `docs/roadmap/README.md`, `docs/roadmap/2026-11-19-access-control/spec.md`, `docs/roadmap/2026-11-19-access-control/evaluation.md`, `docs/roadmap/2026-11-19-access-control/design.md`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`, `docs/roadmap/2026-11-19-access-control/tasks.md`, `docs/roadmap/2026-11-19-access-control/test-plan.md`
+- **Archivos**: `docs/configuration.md`, `docs/operations.md`, `docs/architecture.md`, `docs/roadmap/README.md`, `docs/roadmap/2026-11-19-access-control/spec.md`, `docs/roadmap/2026-11-19-access-control/evaluation.md`, `docs/roadmap/2026-11-19-access-control/design.md`, `docs/roadmap/2026-11-19-access-control/improvement-plan.md`, `docs/roadmap/2026-11-19-access-control/tasks.md`, `docs/roadmap/2026-11-19-access-control/test-plan.md`, `docs/roadmap/2026-11-09-retrieval-quality/spec.md`
 - **Cubre (tests)**: —
 - **Verificación**: `python3 "$SHAREDKIT/ledger-lint.py" docs/roadmap/2026-11-19-access-control/tasks.md` → exit 0 · `python3 "$SHAREDKIT/scope-check.py" docs/roadmap/2026-11-19-access-control` → exit 0 · `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `73367716009c`.
 
 **Criterios de aceptación**
 - [ ] Los 43 CA tienen evidencia en `Notas` de su tarea; los verificados solo en local lo dicen
-- [ ] `docs/configuration.md`, `docs/operations.md`, `docs/architecture.md` y los CHANGELOG reflejan lo implementado
+- [x] `docs/configuration.md`, `docs/operations.md`, `docs/architecture.md` y los CHANGELOG reflejan lo implementado
 - [ ] La spec pasa a `implementada` y el índice del roadmap refleja el cierre
 
 **Subtareas**
-- [ ] Repasar los 43 CA
+- [x] Repasar los 43 CA
 - [ ] Actualizar manuales, spec e índice
 - [ ] Ejecutar las comprobaciones finales
+
+**Evidencia local · 2026-12-15** Repaso de los 43 criterios en review.md, con referencias a cada tarea. Los manuales y ambos CHANGELOG reflejan la versión local. Faltan la revisión independiente, la validación del ensayo final y el cierre de la spec. Restaurados los campos Archivos originales de T-01 a T-32 desde execution-history.md para el cotejo de alcance. La actualización de retrieval-quality ya formaba parte de 6a0706f.
 
 ### T-106 — Pull request del hito C (solo con OK del usuario)
 
 - **Descripción**: Abrir el PR del hito C desde `feat/access-control`, solo con el OK expreso del usuario; la tarea no se cierra hasta que el PR exista. Sin merges ni publicación. Fuente: evaluación (un PR por hito).
 - **Changelog**: Interno: PR del hito C.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Supervisión**: est. 0.01h · real —
@@ -2936,12 +3018,14 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Verificación**: `gh pr view --json number,state,headRefName` → PR abierto desde `feat/access-control` (`state: OPEN`)
 
 **Criterios de aceptación**
-- [ ] OK expreso del usuario anotado en `Notas`
+- [x] OK expreso del usuario anotado en `Notas`
 - [ ] El PR enlaza el ledger y lista el criterio de cierre 1 del plan director y el ensayo de cierre con su evidencia; CI en verde o equivalente local anotado
 
 **Subtareas**
 - [ ] Pedir el OK y abrir el PR
 - [ ] Anotar el número en `Notas`
+
+**Evidencia local · 2026-12-15** El usuario autorizó expresamente los dos PR el 15 de diciembre. Se presentan como borradores hasta completar las verificaciones pendientes.
 
 ## Historial archivado
 

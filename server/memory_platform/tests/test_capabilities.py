@@ -32,7 +32,7 @@ ALL_SCOPES = sorted(SCOPES)
 ISSUER_EXPIRY, CHILD_EXPIRY = '2999-01-01T00:00:00+00:00', '2998-01-01T00:00:00+00:00'
 # The closed table capability -> routes. `{user_id}` is another user (the target), never the caller.
 ACTION_ROUTES = {
-    'users.list': [('GET', '/v1/users')],
+    'users.list': [('GET', '/v1/users'), ('GET', '/v1/users/directory')],
     'users.manage': [('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/users/{user_id}/sessions'), ('POST', '/v1/users/{user_id}/sessions/revoke')],
     'projects.create': [('POST', '/v1/projects')],
     'account.sessions': [('GET', '/v1/auth/sessions'), ('POST', '/v1/auth/sessions/revoke-others')],

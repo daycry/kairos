@@ -41,6 +41,14 @@ Después del acceso, Kairos carga los proyectos autorizados. No ver un proyecto 
 
 Algunas acciones no aparecen si tu cuenta carece de su permiso. No intentes solventarlo usando una clave de administrador en todos los agentes; pide el permiso mínimo necesario para tu tarea.
 
+## Mi cuenta
+
+Cualquier persona que entre al portal con usuario y contraseña puede abrir **Mi cuenta** junto a **Salir**, incluso sin proyectos asignados. Escribe la contraseña actual y la nueva, de 12 a 1024 caracteres, y pulsa **Cambiar contraseña**. Ambos campos se vacían tras enviar. Si hay un error, revisa el aviso bajo el campo correspondiente y vuelve a rellenar los dos.
+
+En **Sesiones del portal** aparecen la IP, la fecha de inicio y la caducidad de cada sesión activa. **Sesión actual** identifica este navegador. Al cambiar la contraseña se cierran las demás sesiones. Para hacerlo sin cambiarla, pulsa **Cerrar las demás sesiones** y **Confirmar**. **Actualizar lista** permite comprobar los cambios.
+
+Puedes recorrer los controles con el tabulador y volver con Mayús + Tab. Usa la barra espaciadora para marcar casillas, Intro para activar un botón y Esc o **Cerrar** para salir de un diálogo sin confirmar.
+
 ## Revisar Mi trabajo
 
 Abre **Mi trabajo** desde el menú. Las tarjetas muestran las listas que tu identidad ha guardado en los proyectos seleccionados. No son una simulación de agentes conectados. La fecha corresponde a la última actualización persistida y la versión permite detectar cambios concurrentes.
@@ -235,9 +243,25 @@ En **Configuración → Proyectos y políticas**, un administrador crea el ident
 
 Activar la política permite recibir eventos; no instala capturadores en los clientes. La opción de conservar hechos y relaciones se aplica a nuevos eventos y no demuestra que se hayan reconstruido todos los anteriores. Cambiar la política no aprueba notas ni borra el contenido previo.
 
-En **Claves para agentes**, crea una clave por integración con sus proyectos y permisos mínimos. Se muestra una sola vez. Guárdala en un fichero privado fuera del repositorio consumidor y configura el instalador con su ruta. Revocar una clave corta su acceso sin borrar la memoria que envió.
+### Claves para agentes
 
-En **Usuarios**, crea accesos humanos con proyectos y permisos. La contraseña inicial debe cumplir la validación del formulario. Administración no es necesaria para consultar ni para que un agente publique en proyectos concretos.
+Quien puede emitir claves ve **Configuración → Claves para agentes**. Selecciona solo los proyectos y permisos necesarios para cada integración. **Caducidad (hora local)** es opcional. Si la dejas vacía, la clave se crea sin caducidad.
+
+En **Conectar un agente**, **Copiar dirección** copia el origen de la plataforma, por ejemplo `https://kairos.example`. Usa `/mcp/` para el cliente MCP y `/v1` para la API HTTP, ambos en la raíz de ese origen. El prefijo `/memory-api` corresponde a la ruta de compatibilidad.
+
+Al pulsar **Crear clave** o **Rotar** se muestra la nueva clave una sola vez. Usa **Copiar clave** y guárdala en un fichero privado fuera del repositorio consumidor antes de pulsar **Cerrar**. Configura el instalador con la ruta del fichero. La lista muestra el prefijo, la caducidad y el último uso de cada clave.
+
+Para sustituir una clave, indica la **Gracia en segundos** y pulsa **Rotar**. El valor inicial es 86400 (24 horas) y el máximo, 604800 (7 días). La anterior sigue funcionando durante ese plazo, como mucho hasta su propia caducidad. Actualiza el agente dentro de ese intervalo. Con cero segundos, **Confirmar** corta el acceso anterior al instante. **Revocar** también exige confirmación y conserva la memoria enviada.
+
+### Usuarios
+
+En **Configuración → Usuarios**, un administrador de proyecto puede **Crear usuario** con nombre, contraseña inicial y los permisos comunes a los proyectos seleccionados. Solo puede delegar los que le ofrece el formulario. **Altas de esta visita** conserva los nombres al cambiar de pestaña dentro de **Configuración**. La lista se vacía al salir de esa vista o recargar la página. Las cuentas creadas se conservan.
+
+El administrador general también ve **Usuarios de la instancia** y el estado de cada cuenta.
+
+- **Editar permisos** muestra las casillas de cada proyecto. **Guardar permisos** sustituye toda la asignación del usuario. Desmarcar todas las casillas de un proyecto retira su acceso. **Cerrar** descarta los cambios pendientes.
+- **Ver sesiones** muestra las sesiones activas. **Cerrar sesiones** y **Confirmar** obligan a iniciar sesión de nuevo en todos los navegadores, incluido el actual si seleccionas tu propia cuenta.
+- **Deshabilitar** y **Confirmar** cierran las sesiones y bloquean el acceso. No puedes deshabilitar tu propia cuenta ni al último administrador activo. **Rehabilitar** permite volver a entrar.
 
 | Permiso | Capacidad |
 |---|---|
@@ -279,4 +303,4 @@ El contexto y los listados están acotados. Un mapa es una instantánea, no una 
 
 ## Fuentes de este manual
 
-La interfaz descrita procede de [memory-portal.ts](../web/src/memory-portal.ts), sus peticiones de [memory-api.ts](../web/src/memory-api.ts), el mapa de [memory-map.ts](../web/src/memory-map.ts), los estados y límites de [models.py](../server/memory_platform/models.py) y las herramientas de [mcp.py](../server/memory_platform/mcp.py).
+La interfaz descrita procede de [memory-portal.ts](../web/src/memory-portal.ts), las secciones de [cuenta](../web/src/account-panel.ts) y [accesos](../web/src/access-panel.ts), sus peticiones de [memory-api.ts](../web/src/memory-api.ts), el mapa de [memory-map.ts](../web/src/memory-map.ts), los estados y límites de [models.py](../server/memory_platform/models.py) y las herramientas de [mcp.py](../server/memory_platform/mcp.py).

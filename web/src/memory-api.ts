@@ -1,4 +1,4 @@
-import type { ApiKey, Auth, IssuedKey, KeyInput, MemoryEvent, Payload, ProjectGrant, Receipt, User, UserGrants, UserInput, UserState, WebSession } from './memory-types.ts';
+import type { ApiKey, Auth, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, ProjectGrant, Receipt, User, UserGrants, UserInput, UserState, WebSession } from './memory-types.ts';
 
 const messages: Record<string, string> = {
   unauthorized: 'La sesión ha caducado. Vuelve a entrar.',
@@ -129,7 +129,7 @@ export class MemoryApi {
   }
   async ownSessions(): Promise<WebSession[]> { return (await this.request<{ items: WebSession[] }>('/v1/auth/sessions')).items; }
   revokeOtherSessions(): Promise<{ revoked: number }> { return this.request('/v1/auth/sessions/revoke-others', 'POST'); }
-  async users(): Promise<User[]> { return (await this.request<{ items: User[] }>('/v1/users')).items; }
+  async users(): Promise<ListedUser[]> { return (await this.request<{ items: ListedUser[] }>('/v1/users/directory')).items; }
   createUser(user: UserInput): Promise<User> { return this.request('/v1/users', 'POST', user); }
   setUserDisabled(userId: string, disabled: boolean): Promise<UserState> { return this.request(`/v1/users/${encodeURIComponent(userId)}`, 'PATCH', { disabled }); }
   replaceGrants(userId: string, grants: ProjectGrant[]): Promise<UserGrants> { return this.request(`/v1/users/${encodeURIComponent(userId)}/grants`, 'PUT', { grants }); }

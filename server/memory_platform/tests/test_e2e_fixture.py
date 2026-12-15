@@ -35,6 +35,22 @@ class E2EFixtureSeedTests(unittest.TestCase):
         self.assertEqual([row['project_id'] for row in jobs], ['project-a'])
         self.assertIs(self.store.extraction_enabled, False)  # seeded, then back to the default: the running portal does not extract
 
+    def test_access_control_profiles_and_key_are_ready_for_chromium(self):
+        for username, scopes in (('account-user', ['read']), ('project-manager', ['admin', 'read'])):
+            with self.subTest(username=username), httpx.Client(base_url=e2e_fixture.BASE + '/memory-api',
+                    headers={'Origin': e2e_fixture.BASE}, timeout=10) as client:
+                login = client.post('/v1/auth/login', json={'username': username, 'password': e2e_fixture.PASSWORD})
+                self.assertEqual(login.status_code, 200)
+                identity = client.get('/v1/auth/me').json()
+                actor = identity['actor']
+                self.assertNotIn('users.manage', identity['capabilities']['actions'])
+                self.assertEqual(list(identity['capabilities']['delegate']), ['project-a'] if 'admin' in scopes else [])
+                self.assertEqual(actor['project_ids'], ['project-a'])
+                self.assertEqual(actor['scopes'], scopes)
+                keys = client.get('/v1/keys').json()['items']
+                self.assertEqual([(k['name'], k['project_ids'], k['scopes']) for k in keys],
+                                 [('fixture-read', ['project-a'], ['read'])] if username == 'project-manager' else [])
+
     def test_the_portal_api_answers_a_corpus_question_with_the_synthetic_provider(self):
         # `e2e_portal.py` (A06-corpus-grounded-followup-refresh) sends a corpus question from the browser. Generated answers are off by
         # default (MEMORY_CORPUS_ANSWER=off, D-4), so the fixture opts in; the provider is the synthetic patch, never a model.

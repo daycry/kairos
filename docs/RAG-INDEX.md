@@ -1,6 +1,6 @@
 # Índice de conocimiento para mantenimiento
 
-Última actualización: 2026-11-06.
+Última actualización: 2026-12-15.
 
 | Tema / preguntas | Documento dueño | Fuentes de implementación |
 |---|---|---|
@@ -9,6 +9,7 @@
 | Archivos de entorno, modelos, plazos y parámetros avanzados | [configuration.md](configuration.md) | [configuración](../server/memory_platform/config.py), [Compose](../docker-compose.yml) |
 | Panel, categorías, contadores, colores y fichas | [manual.md](manual.md) | [portal](../web/src/memory-portal.ts), [mapa](../web/src/memory-map.ts) |
 | Permisos, políticas, modelos de datos | [architecture.md](architecture.md) | [modelos](../server/memory_platform/models.py), [almacenamiento](../server/memory_platform/store.py) |
+| Personas, máquinas, integraciones, rotación, bajas y recuperación del administrador | [identity.md](identity.md) | [acceso](../server/memory_platform/store_access.py), [permisos](../server/memory_platform/store_auth.py), [prueba de la guía](../server/memory_platform/tests/test_identity_guide.py) |
 | Herramientas MCP, IDs, versiones y recibos | [integration.md](integration.md) | [MCP](../server/memory_platform/mcp.py), [modelos](../server/memory_platform/models.py) |
 | Observaciones, recuperación técnica y trabajo compartido | [extended-workflows.md](extended-workflows.md) | [dominio](../server/memory_platform/extended_store.py), [herramientas](../server/memory_platform/extended_tools.py) |
 | Respuestas generadas, continuidad, presupuestos y citas | [corpus-generated-answers.md](corpus-generated-answers.md) | [generación](../server/memory_platform/corpus_answers.py), [panel](../web/src/corpus-panel.ts) |

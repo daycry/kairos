@@ -192,7 +192,7 @@ class Profile(access.AccessRehearsal):
         return self.report
 
     def measure_scenarios(self):
-        self.step('profile_fixtures' if getattr(self, 'stage', None) == 'b' else 'fixtures')
+        self.step('profile_fixtures' if getattr(self, 'stage', None) in ('b', 'all') else 'fixtures')
         self.fixtures()
         failures = self.report['scenario_failures'] = {}
         scenarios = self.report['scenarios'] = {}
@@ -370,7 +370,7 @@ class Profile(access.AccessRehearsal):
 
 def measure_deployed(rehearsal):
     """Measure the four workloads on the caller's deployment; return the failed scenarios."""
-    args = argparse.Namespace(stage='b', project_name=rehearsal.project, embed_stub=True)
+    args = argparse.Namespace(stage=rehearsal.stage, project_name=rehearsal.project, embed_stub=True)
     return Profile(args, rehearsal=rehearsal).measure_scenarios()
 
 

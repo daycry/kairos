@@ -1988,7 +1988,7 @@ class RouteTableTests(Fixture):
 
 # T-16 (CA-37, R-01): the routes of the changes of access (T-09, T-13, T-14, T-15, and the rotation of a key of T-20). Every route under /v1/auth, /v1/users and /v1/keys that is not one of
 # the eight that were there before is here (`GET /v1/users/{user_id}/sessions`: fix1 of the review of phase 3, gap 10, CA-42).
-ACCESS_ROUTES = (('POST', '/v1/auth/password'), ('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/auth/sessions'),
+ACCESS_ROUTES = (('GET', '/v1/users/directory'), ('POST', '/v1/auth/password'), ('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/auth/sessions'),
                  ('POST', '/v1/auth/sessions/revoke-others'), ('POST', '/v1/users/{user_id}/sessions/revoke'), ('GET', '/v1/users/{user_id}/sessions'),
                  ('POST', '/v1/keys/{key_id}/rotate'))
 EARLIER_ACCOUNT_ROUTES = {('POST', '/v1/auth/login'), ('GET', '/v1/auth/me'), ('POST', '/v1/auth/logout'), ('GET', '/v1/users'), ('POST', '/v1/users'),

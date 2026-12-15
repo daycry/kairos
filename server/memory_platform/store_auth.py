@@ -320,13 +320,30 @@ class AuthMixin:
             raise Conflict('Username already exists') from None
         return {'id': aid, 'username': data['username'], 'project_ids': data['project_ids'], 'scopes': data['scopes']}
 
-    def list_users(self, actor):
+    def list_users(self, actor, *, include_grants=False):
         with self.transaction() as c:
             self._global_admin(c, actor)
-            users = c.execute('SELECT id,username FROM memory.actors ORDER BY username').fetchall()
+            # Read all accounts and their exact grants in one snapshot. The legacy unions
+            # cannot be used to reconstruct permissions when two projects differ.
+            rows = c.execute("""SELECT a.id,a.username,a.disabled,g.project_id,
+                    array_agg(g.permission ORDER BY g.permission COLLATE "C") AS permissions
+                FROM memory.actors a LEFT JOIN memory.project_grants g ON g.actor_id=a.id
+                GROUP BY a.id,a.username,a.disabled,g.project_id ORDER BY a.username,a.id,g.project_id COLLATE "C"
+                """)
+            users = []
+            for row in rows:
+                if not users or users[-1]['id'] != row['id']:
+                    users.append(dict(id=row['id'], username=row['username'], disabled=row['disabled'],
+                                      project_ids=[], grants=[], scopes=set()))
+                if row['project_id'] is not None:
+                    user = users[-1]
+                    user['project_ids'].append(row['project_id'])
+                    user['grants'].append(dict(project_id=row['project_id'], permissions=row['permissions']))
+                    user['scopes'].update(row['permissions'])
             for user in users:
-                grants = c.execute('SELECT project_id,permission FROM memory.project_grants WHERE actor_id=%s', (user['id'],)).fetchall()
-                user.update(project_ids=sorted({g['project_id'] for g in grants}), scopes=sorted({g['permission'] for g in grants}))
+                user['scopes'] = sorted(user['scopes'])
+                if not include_grants:
+                    del user['disabled'], user['grants']
             return users
 
     def create_key(self, actor, key):

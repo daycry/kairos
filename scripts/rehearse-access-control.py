@@ -5,6 +5,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, suppress
 from datetime import datetime, timedelta, timezone
+import hashlib
 from http.client import HTTPConnection
 from ipaddress import ip_network
 import importlib.util
@@ -28,7 +29,7 @@ from uuid import UUID, uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = 'kairos-acc-a'
-STAGE_PROJECTS = {'a': PROJECT, 'b': 'kairos-acc-b'}
+STAGE_PROJECTS = {'a': PROJECT, 'b': 'kairos-acc-b', 'all': 'kairos-acc-c'}
 DATA_PROJECT, TEST_USER = 'access-rehearsal', 'access-rehearsal'
 IP_A, IP_B = '198.51.100.31', '203.0.113.31'  # TEST-NET-2 and TEST-NET-3
 LOGIN = '/v1/auth/login'
@@ -37,7 +38,8 @@ DEPLOYMENT_STOP_GRACE = 60
 EXPIRY_LEAD_SECONDS = 8.0
 MCP_PROJECTS = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                 'params': {'name': 'projects', 'arguments': {}}}
-FUTURE_STAGES = {'all': 'T-103 (phase 18)'}
+A_MARKS = ('revoked_everywhere', 'login_not_blocked_across_clients', 'stream_closed_on_revoke',
+           'expired_everywhere', 'disabled_everywhere')
 B_MARKS = ('limits_isolated', 'capture_kept_under_429', 'secrets_not_stored', 'secrets_dir_rejected')
 B_LIMITS = dict(rate_limit_per_minute=160, rate_limit_burst=60, rate_limit_identity_per_minute=12,
                 rate_limit_identity_burst=12, write_quota_per_day=9000, write_quota_batch=32,
@@ -190,8 +192,6 @@ def redaction_cases():
 class AccessRehearsal(ops.OperationsRehearsal):
     def __init__(self, args, root=ROOT, run=None, portal=Portal):
         # Restore and operations initialise a different project and fixture.
-        if args.stage in FUTURE_STAGES:
-            raise RehearsalError(f'Stage {args.stage} arrives in {FUTURE_STAGES[args.stage]}')
         project = STAGE_PROJECTS.get(args.stage)
         if project is None or args.project_name != project:
             raise RehearsalError(f'--project-name must match stage {args.stage} ({project})')
@@ -205,8 +205,7 @@ class AccessRehearsal(ops.OperationsRehearsal):
         self.work = None
         self.steps = []
         self.report = dict(project=self.project, stage=self.stage, steps=self.steps)
-        marks = B_MARKS if self.stage == 'b' else ('revoked_everywhere', 'login_not_blocked_across_clients',
-                                                  'stream_closed_on_revoke', 'expired_everywhere', 'disabled_everywhere')
+        marks = {'a': A_MARKS, 'b': B_MARKS, 'all': A_MARKS + B_MARKS}[self.stage]
         self.report.update(dict.fromkeys(marks, False))
         self.names = []
         self.clock, self.sleep = time.monotonic, time.sleep
@@ -277,7 +276,7 @@ class AccessRehearsal(ops.OperationsRehearsal):
         self.run(self.deploy_command('--apply', self.work / 'secrets'), timeout=ops.restore_module.DEPLOY_TIMEOUT)
 
     def run(self, command, timeout=ops.restore_module.STEP_TIMEOUT, environment=None, check=True):
-        if getattr(self, 'stage', None) != 'b':
+        if getattr(self, 'stage', None) not in ('b', 'all'):
             return super().run(command, timeout, environment, check)
         # A failing command may contain a canary in its output. Keep the report safe even on regressions.
         code, out, _ = self.run_command(command, timeout=timeout, environment=environment)
@@ -354,6 +353,10 @@ class AccessRehearsal(ops.OperationsRehearsal):
         routes = (('v1', api, '/v1/projects', None),
                   ('internal_mcp', api, '/mcp/', MCP_PROJECTS),
                   ('web_mcp', web, '/mcp/', MCP_PROJECTS))
+        if self.stage == 'all':
+            # The web proxy also accepts the key on the portal's API path. Its owner's
+            # browser session has an independent lifetime, checked separately below.
+            routes += (('portal_api', web, '/memory-api/v1/projects', None),)
         measurements = self.report['revocation'] = {}
         self.check_key_retirement(routes, key, measurements,
                                   lambda: admin.request(f'/v1/keys/{key["id"]}', method='DELETE'))
@@ -462,9 +465,10 @@ class AccessRehearsal(ops.OperationsRehearsal):
         login['client_b'] = status
         expect('Login from client B', status, 200)
         # Failed logins are retained by IP; successful logins leave a session instead.
-        # The username is a fixed fixture constant.
+        # Match auth.login_name_digest for the short, fixed fixture name.
+        account = 'h1:' + hashlib.sha256(TEST_USER.encode()).hexdigest()
         failed = self.psql("SELECT client_ip, count(*) FROM memory.login_attempts "
-                           f"WHERE username='{TEST_USER}' GROUP BY client_ip").splitlines()
+                           f"WHERE username='{account}' GROUP BY client_ip").splitlines()
         if failed != [f'{IP_A}|10']:
             raise RehearsalError('client IP for A: expected ten failures on the forwarded address')
         login['client_a_recorded_ip'] = IP_A
@@ -486,7 +490,8 @@ class AccessRehearsal(ops.OperationsRehearsal):
         self.admin_password = bootstrap_password(self.work / 'secrets' / 'bootstrap_password')
         self.web = self.portal_factory(self.web_origin)
         self.web.login(self.admin_password)
-        self.web.request('/v1/projects', {'id': DATA_PROJECT, 'title': 'Milestone B rehearsal'})
+        if self.stage == 'b':  # In the combined run revoke_access already created this project.
+            self.web.request('/v1/projects', {'id': DATA_PROJECT, 'title': 'Milestone B rehearsal'})
         self.web.request(f'/v1/projects/{DATA_PROJECT}/policy', {'capture_mode': 'summary', 'temporal_projection': False}, method='PUT')
 
     def verify_request_profile(self):
@@ -723,18 +728,21 @@ class AccessRehearsal(ops.OperationsRehearsal):
                 self.private.mkdir(parents=True, exist_ok=False)
                 reserved = True
                 self.work = Path(tempfile.mkdtemp(prefix='kairos-access-')).resolve()
-            if self.stage == 'b':
+            steps = []
+            if self.stage in ('b', 'all'):
                 deployment.validate_secret_dir(self.work / 'secrets', self.root)
-                steps = (('secret_directory', self.check_secrets_directory, (), 'secrets_dir_rejected'),
-                         ('deploy', self.deploy, (), None), ('fixtures', self.setup_b, (), None),
-                         ('request_profile', self.verify_request_profile, (), None),
-                         ('key_limits', self.verify_key_limits, (), 'limits_isolated'),
-                         ('quota', self.verify_quota, (), 'capture_kept_under_429'),
-                         ('redaction', self.verify_redaction, (), 'secrets_not_stored'),
-                         ('portal_tabs', self.verify_portal_tabs, (), None))
-            else:
-                steps = (('deploy', self.deploy, (), None), ('revocation', self.revoke_access, (password,), None),
-                         ('login', self.verify_login, (password,), None))
+                steps.append(('secret_directory', self.check_secrets_directory, (), 'secrets_dir_rejected'))
+            steps.append(('deploy', self.deploy, (), None))
+            if self.stage in ('a', 'all'):
+                steps.extend([('revocation', self.revoke_access, (password,), None),
+                              ('login', self.verify_login, (password,), None)])
+            if self.stage in ('b', 'all'):
+                steps.extend([('fixtures', self.setup_b, (), None),
+                              ('request_profile', self.verify_request_profile, (), None),
+                              ('key_limits', self.verify_key_limits, (), 'limits_isolated'),
+                              ('quota', self.verify_quota, (), 'capture_kept_under_429'),
+                              ('redaction', self.verify_redaction, (), 'secrets_not_stored'),
+                              ('portal_tabs', self.verify_portal_tabs, (), None)])
             for name, action, arguments, mark in steps:
                 self.step(name)
                 start = time.monotonic()
@@ -757,7 +765,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-name', required=True)
     parser.add_argument('--embed-stub', action='store_true')
-    parser.add_argument('--stage', choices=(*STAGE_PROJECTS, *FUTURE_STAGES), default='a')
+    parser.add_argument('--stage', choices=tuple(STAGE_PROJECTS), default='a')
     try:
         rehearsal = AccessRehearsal(parser.parse_args(argv))
     except RehearsalError as error:
