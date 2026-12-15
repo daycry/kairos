@@ -25,6 +25,12 @@ El informe de `code-health` usa ventanas de ocho líneas y excluye las pruebas y
 
 En la rama de acceso, [CI del hito B](https://github.com/daycry/kairos/actions/runs/49577546753) y [CI del hito C](https://github.com/daycry/kairos/actions/runs/49582272238) pasaron sus seis controles. La repetición completa en Docker local obtuvo 2211 de 2212. En `test_negative_redaction_families_at_the_request_size_limit` un caso consumió 14,219 segundos de CPU con un límite de 10. El mismo test, repetido por separado con el mismo código en la imagen de fixtures y sin red, dio un máximo de 8,109 segundos. Se conserva el umbral. Esta variación sigue pendiente de caracterización en el equipo local.
 
+## Verificación del paquete del cliente
+
+En el primer commit del [PR #11](https://github.com/daycry/kairos/pull/11), las 923 pruebas lanzadas por `npm test` pasaron. La ejecución posterior del empaquetado falló dos veces en la medición de CPU de captura. El lanzador en proceso compartía la máquina virtual de JavaScript entre archivos y solo importaba siete de las nueve suites. Faltaban las del contrato de redacción y el diagnóstico de la cola.
+
+La verificación del paquete en el repositorio ejecuta cada archivo en su propio proceso, en serie. Una prueba coteja los archivos descubiertos con la lista de `npm test`. Se mantienen los umbrales de tiempo y de coste relativo. El contenedor que solo monta el cliente informa de la ausencia del contrato externo. La CI del repositorio incluye ese contrato.
+
 ## Límite del cambio
 
 Los filtros se aplican solo a la información cargada. El cliente conserva el orden de las últimas modificaciones y su salida anterior. `attention` complementa `recent` y puede incluir entradas que aparezcan en ambas listas. Las operaciones de reintento y retirada siguen siendo explícitas. No se modifican la instalación, la base desplegada ni los datos del usuario.

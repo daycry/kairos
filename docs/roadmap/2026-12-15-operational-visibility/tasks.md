@@ -47,7 +47,7 @@
 ### T-03 — Conservar los fallos antiguos en el diagnóstico local
 
 - **Estado**: completado
-- **Archivos**: `client/lib/outbox.mjs`, `client/tests/dispatcher.test.mjs`, `client/README.md`
+- **Archivos**: `client/lib/outbox.mjs`, `client/tests/dispatcher.test.mjs`, `client/README.md`, `client/tests/suite.mjs`, `client/tests/artifact.test.mjs`, `client/tests/container-release.mjs`, `client/tests/run.mjs`, `client/tests/release-check.mjs`
 - **Verificación**: `cd client && node --test --test-name-pattern "status keeps failed" tests/dispatcher.test.mjs`
 
 **Criterios de aceptación**
@@ -66,4 +66,4 @@
 - [x] El portal y el manual pasan en Chromium.
 - [x] El paquete temporal pasa la suite del cliente y el arranque offline sin publicar.
 
-**Notas**: 24 recorridos de Chromium 156 con FastAPI y PostgreSQL desechables, incluidos los cambios de filtros en Mi trabajo y Operaciones. El manual superó 28 comprobaciones en escritorio y móvil. El cliente pasó `release:check` con Node 22, pruebas y arranque de npx offline. El SHA-256 del paquete local es `64a50d184deaa8a53fde5840e649eb899c260ad27fa933cb1be1e36eb72c1c15`. No se ha publicado.
+**Notas**: 24 recorridos de Chromium 156 con FastAPI y PostgreSQL desechables, incluidos los cambios de filtros en Mi trabajo y Operaciones. El manual superó 28 comprobaciones en escritorio y móvil. El cliente pasó `release:check` con Node 22, pruebas y arranque de npx offline. El SHA-256 del paquete local probado antes del ajuste del ejecutor en el PR #11 fue `64a50d184deaa8a53fde5840e649eb899c260ad27fa933cb1be1e36eb72c1c15`. No se ha publicado.
