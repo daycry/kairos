@@ -12,6 +12,7 @@ interface AccessPanel {
   projectId: string;
   projectSettings: (area: HTMLElement, allowed: Project[], canCreate: boolean) => void;
   signedOut: () => void;
+  protectNavigation: (busy: boolean) => void;
 }
 type Section = 'projects' | 'keys' | 'users';
 type Delegation = Capabilities['delegate'];
@@ -28,13 +29,18 @@ export function mountAccessPanel(options: AccessPanel): void {
   if (canCreate || policies.length) sections.push(['projects', 'Proyectos y políticas']);
   if (Object.keys(capabilities.delegate_keys).length) sections.push(['keys', 'Claves para agentes']);
   if (capabilities.actions.includes('users.list') || Object.keys(capabilities.delegate).length) sections.push(['users', 'Usuarios']);
-  if (!sections.length) {
-    target.append(panel('Configuración administrada', 'Pide a un administrador los cambios de política o acceso.'));
-    return;
+  const initial = sections[0]?.[0];
+  if (!initial) target.append(panel('Configuración administrada', 'Pide a un administrador los cambios de política o acceso.'));
+  // Losing the last project does not remove a person's existing inventory.
+  // Keep the read opt-in and separate from the ability to issue new keys.
+  if (!Object.keys(capabilities.delegate_keys).length && capabilities.actions.includes('account.sessions')) {
+    sections.push(['keys', 'Mis claves']);
   }
+  if (!sections.length) return;
   const area = el('div');
   const progress = formError(target);
   function setIssuing(busy: boolean) {
+    options.protectNavigation(busy);
     for (const tab of tabs.querySelectorAll('button')) tab.disabled = busy;
     area.inert = busy;
     area.setAttribute('aria-busy', String(busy));
@@ -43,7 +49,7 @@ export function mountAccessPanel(options: AccessPanel): void {
   // A visit spans the settings tabs. Keep only the public rows, never form values.
   const createdHere = el('div');
   let visit: AbortController;
-  signal.addEventListener('abort', () => visit.abort(), { once: true });
+  signal.addEventListener('abort', () => visit?.abort(), { once: true });
   function show(section: Section) {
     if (area.inert || area.dataset.current === section) return;
     visit?.abort(); visit = new AbortController();
@@ -55,7 +61,7 @@ export function mountAccessPanel(options: AccessPanel): void {
   for (const [id, title] of sections) {
     const tab = button(title, () => show(id), 'button secondary'); tab.dataset.section = id; tabs.append(tab);
   }
-  target.append(tabs, area); show(sections[0][0]);
+  target.append(tabs, area); if (initial) show(initial);
 }
 
 function permissions(parent: HTMLElement, name: string, allowed: Scope[], selected: Scope[]) {
@@ -75,6 +81,7 @@ function projectLabel(projects: Project[], id: string): string {
 function grantSelection(form: HTMLFormElement, options: AccessPanel, delegate: Delegation) {
   const projectSet = el('fieldset', 'selection'); projectSet.append(el('legend', '', 'Proyectos permitidos'));
   const scopeSet = el('fieldset', 'selection');
+  projectSet.tabIndex = scopeSet.tabIndex = -1;
   const projects = Object.keys(delegate).map(id => {
     const input = check(projectSet, projectLabel(options.projects, id), id === options.projectId);
     input.name = 'project_ids'; input.value = id;
@@ -120,7 +127,7 @@ function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users', cr
   const keys = section === 'keys';
   const delegate = keys ? capabilities.delegate_keys : capabilities.delegate;
   const directory = keys || capabilities.actions.includes('users.list');
-  if (keys) target.append(gatewayPanel());
+  if (keys && Object.keys(delegate).length) target.append(gatewayPanel());
   const grid = el('div', 'settings-grid access-grid'); target.append(grid);
   const listing = panel(keys ? 'Claves emitidas' : directory ? 'Usuarios de la instancia' : 'Altas de esta visita');
   const list = directory ? el('div') : createdHere; const status = formError(listing);
@@ -179,7 +186,9 @@ function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users', cr
           options.setIssuing(true);
           const issued = await api.createKey({ name: name.value, project_ids, scopes, ...(value ? { expires_at: new Date(value).toISOString() } : {}) });
           if (signal.aborted) return;
-          showKey(signal, issued); feedback.textContent = 'Clave creada.';
+          await showKey(signal, issued);
+          if (signal.aborted) return;
+          feedback.textContent = 'Clave creada.';
         } else {
           const created = await api.createUser({ username: name.value, password: value, project_ids, scopes });
           if (signal.aborted) return;
@@ -225,10 +234,12 @@ function showKey(signal: AbortSignal, issued: IssuedKey) {
     try { await navigator.clipboard.writeText(input.value); status.textContent = 'Clave copiada.'; }
     catch { input.select(); status.textContent = 'Seleccionada. Usa la opción Copiar de tu navegador.'; }
   }, 'button secondary'));
-  d.addEventListener('close', () => { input.value = ''; }, { once: true });
+  return new Promise<void>(resolve => {
+    d.addEventListener('close', () => { input.value = ''; resolve(); }, { once: true });
+  });
 }
 
-function keyRow({ options: { api, signal, setIssuing, target }, refresh, status }: Directory, key: ApiKey) {
+function keyRow({ options: { api, signal, setIssuing, target, capabilities }, refresh, status }: Directory, key: ApiKey) {
   const row = summary(key.name, key);
   const expired = !!key.expires_at && Date.parse(key.expires_at) <= Date.now();
   const badge = el('span', 'badge', key.revoked_at ? 'Revocada' : expired ? 'Caducada' : 'Activa');
@@ -248,7 +259,7 @@ function keyRow({ options: { api, signal, setIssuing, target }, refresh, status 
   const revoke = button('Revocar', () => confirmAction(signal, 'Revocar clave', 'El agente que use «' + key.name +
     '» perderá el acceso. Esta acción no borra su memoria.', () => void run()), 'button danger quiet');
   form.append(revoke);
-  if (expired) row.append(revoke);
+  if (expired || !Object.keys(capabilities.delegate_keys).length) row.append(revoke);
   else row.append(form);
   const feedback = formError(row); const report = fieldError(grace, feedback);
   async function run(seconds?: number) {
@@ -262,7 +273,9 @@ function keyRow({ options: { api, signal, setIssuing, target }, refresh, status 
         setIssuing(true);
         const issued = await api.rotateKey(key.id, seconds);
         if (signal.aborted) return;
-        showKey(signal, issued); status.textContent = 'Clave rotada.';
+        await showKey(signal, issued);
+        if (signal.aborted) return;
+        status.textContent = 'Clave rotada.';
       }
       await refresh();
     } catch (error) {

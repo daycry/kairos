@@ -424,6 +424,16 @@ En `docs/configuration.md` y `docs/operations.md`: granularidad por credencial (
 
 - **T-67:** ensayo aislado del hito B con el perfil de T-35 y los límites activos.
 
+## Hito B — revisión funcional del PR #9 (T-68)
+
+Se revisó el rango `619aa09..433805e` de la rama B con GPT-6.3 Astra en contexto fresco. El diff inicial contiene 78 archivos, 6968 inserciones y 835 eliminaciones. Las comprobaciones de esta sección cubren el comportamiento funcional y la compatibilidad. Queda abierta la parte del protocolo de T-68 que requiere comprobar los controles mediante mutaciones.
+
+| Intento | Resultado | Evidencia |
+|---|---|---|
+| 1 | Se pidieron cambios. El dispatcher podía conservar el código anterior durante una actualización local de la misma versión. La vuelta atrás podía encontrar estados que el lector antiguo desconoce. | `client/lib/install.mjs`, `client/lib/outbox.mjs`. Las dos pruebas de cambio de inventario y de contenido fallaron antes del arreglo. |
+| 2 | La revisión confirmó la corrección del instalador. Se pidió precisar el efecto de las entradas históricas del diario. | `replacesRuntime` compara versión, inventario, hashes y archivos al planificar y al aplicar. La reinstalación idéntica sigue permitida. |
+| 3 | Dictamen funcional favorable sobre las correcciones. | `client/README.md` documenta el punto de control necesario antes de volver atrás. El conjunto dirigido de Node pasó con 0 fallos y 0 omisiones. Incluyó siete versiones anteriores y dos casos de reemplazo en la misma versión. |
+
 ## Fase 13 — Capacidades del servidor y base del portal (T-71 a T-77)
 
 - **Fecha**: 2026-12-14.
@@ -456,7 +466,9 @@ El rango desde la referencia local de main hasta el inicio de esta sesión es `7
 | Reintentos y cobro | Aclarado que la espera de un cuerpo grande ocurre antes del cobro. Se conserva la distinción entre 429, 422 de privacidad y los demás errores de validación. | `docs/integration.md`, `client/tests/dispatcher.test.mjs`, `server/memory_platform/tests/test_limits_cost.py` |
 | Actualización | Se mantienen las migraciones existentes 13, 14 y 15 sin cambios en esta sesión. El cliente admite actualizar desde 0.4.1. Los dos CHANGELOG recogen los errores de configuración y los límites por defecto. | `client/tests/lifecycle.test.mjs`, `server/memory_platform/tests/test_migrations_additive.py` |
 
-## Hito C — revisión funcional del portal y de la guía
+## Hito C — diff completo (T-98, en revisión)
+
+### Revisión funcional del portal y de la guía
 
 La revisión de GPT-6.3 Astra se hizo sobre los cambios locales a partir de `e9331e5`. Un revisor distinto del autor de los paneles comprobó el montaje, la delegación, el ciclo de vida de los formularios, la integración con nginx y la correspondencia con el manual. Las evidencias son locales. No se ha certificado el cierre de la revisión independiente de seguridad ni el de las pruebas de mutación de las fases.
 
@@ -513,3 +525,18 @@ Los dos PR se abrieron como borradores con autorización expresa. La fusión en 
 Las dos últimas columnas son subconjuntos de la suite del servidor. Ambas ejecuciones terminaron sin fallos, errores ni omisiones. En el #10 también pasaron las 922 pruebas del cliente, las 142 de MCP, las 119 del portal y las 274 de scripts en Linux. La ejecución de Windows omitió una prueba de procesos exclusiva de POSIX, cubierta en Linux.
 
 Quedan abiertas las revisiones de T-68, T-83, T-92, T-97 y T-98, la revisión independiente y sus comprobaciones posteriores (T-99 a T-102), el ensayo de T-103 y el cierre de T-105 y T-106. La apertura de los borradores no acredita esos pasos.
+
+### Revisión con GPT-6.3 Astra de los PR #9 y #10
+
+El revisor de cada PR trabajó en un contexto independiente del autor. Los dictámenes de esta sección se limitan a compatibilidad funcional, integración, documentación y regresiones. No se asignaron métricas de consumo a revisiones que carecían de una medición individual verificable.
+
+| Revisión | Rango | Evidencia |
+|---|---|---|
+| B, revisión de seguimiento | `619aa09..d18231e`, 79 archivos | Los dos hallazgos de actualización y compatibilidad quedaron resueltos. Los intentos se detallan en la sección de T-68. |
+| C, primera lectura | `433805e..b7af27e`, 64 archivos | La emisión podía perderse al cambiar de vista. La vista del inventario propio dependía de poder emitir. Los grupos con error no recibían el foco. |
+| C, primera comprobación | Base B actualizada a `d18231e`, integración en `13668b1` | Se corrigieron el inventario y el foco. La navegación del menú, el selector de proyecto y el historial quedaron cubiertos. Persistían dos vías de redibujado por actividad y por una respuesta de alta de proyecto. |
+| C, segunda comprobación | Diff de seguimiento de `13668b1`, seis archivos de producto y pruebas | La configuración ya no monta el refresco por actividad. El alta comprueba tras cada espera que el formulario sigue conectado. El revisor confirmó los tres hallazgos funcionales como resueltos. |
+
+Los cuatro primeros casos de interfaz fallaron antes de la primera corrección. Los dos casos de redibujado reprodujeron el problema antes de la segunda. La repetición de la suite del portal pasó 123 pruebas sin omisiones, además de TypeScript y las tres comprobaciones de paridad. Las pruebas de navegador comprueban el foco real en ambos grupos con error.
+
+Las revisiones funcionales no sustituyen los pasos que exigen evidencia de las mutaciones de controles, la revisión independiente de CA-34 y la validación del ensayo final. El registro mantiene esos pasos abiertos.

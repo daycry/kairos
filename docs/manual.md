@@ -247,7 +247,7 @@ Activar la política permite recibir eventos; no instala capturadores en los cli
 
 ### Claves para agentes
 
-Quien puede emitir claves ve **Configuración → Claves para agentes**. Selecciona solo los proyectos y permisos necesarios para cada integración. **Caducidad (hora local)** es opcional. Si la dejas vacía, la clave se crea sin caducidad.
+Si ya no puedes emitir claves, abre **Configuración → Mis claves** para consultar y revocar las que aún conservas. Quien puede emitir claves ve **Configuración → Claves para agentes**. Durante la emisión o la rotación, guarda el valor mostrado y cierra el aviso antes de cambiar de vista. Selecciona solo los proyectos y permisos necesarios para cada integración. **Caducidad (hora local)** es opcional. Si la dejas vacía, la clave se crea sin caducidad.
 
 En **Conectar un agente**, **Copiar dirección** copia el origen de la plataforma, por ejemplo `https://kairos.example`. Usa `/mcp/` para el cliente MCP y `/v1` para la API HTTP, ambos en la raíz de ese origen. El prefijo `/memory-api` corresponde a la ruta de compatibilidad.
 

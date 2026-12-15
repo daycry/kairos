@@ -25,7 +25,7 @@ export async function portal({ loggedIn = true, scopes = ['read', 'write', 'admi
     if (path.endsWith('/policy')) return new Response(JSON.stringify({ capture_mode: 'summary', temporal_projection: false }));
     return new Response(JSON.stringify({ items: [] }));
   };
-  const context = vm.createContext({ document, window: { addEventListener() {} }, location, history: { pushState(_a, _b, url) { location.search = url.includes('?') ? `?${url.split('?')[1]}` : ''; } },
+  const context = vm.createContext({ document, window: new EventTarget(), location, history: { pushState(_a, _b, url) { location.search = url.includes('?') ? `?${url.split('?')[1]}` : ''; } },
     ...globals,
     Event, EventTarget, setTimeout, clearTimeout, fetch, Response, URL, URLSearchParams, AbortController, DOMException, Intl, crypto: webcrypto, TextEncoder, TextDecoder,
     ...(time ? { Date: time.Date, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout } : {}),

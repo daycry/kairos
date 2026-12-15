@@ -80,8 +80,9 @@ test('administration is never inferred from actor flags or scopes', async () => 
   const source = await readFile(new URL('../src/memory-portal.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /is_admin|scopes\.includes\(['"]admin|has\(['"]admin/);
   const app = await portal({ route: '?view=settings', capabilities: session });
-  assert.equal(app.find(n => n.dataset.section), undefined);
-  assert.equal(app.calls.some(c => ['/v1/keys', '/v1/users'].includes(c.path)), false);
+  assert.equal(app.find(n => n.dataset.section && n.dataset.section !== 'keys'), undefined);
+  assert.equal(app.find(n => n.dataset.section === 'keys').textContent, 'Mis claves');
+  assert.equal(app.calls.some(c => ['/v1/keys', '/v1/users', '/v1/users/directory'].includes(c.path)), false);
 });
 
 test('a delegated creator sees only permitted projects and the intersection of their permissions', async () => {
@@ -261,6 +262,13 @@ for (const rotate of [false, true]) test('settings wait for the one-time token d
   assert.match(app.mount.textContent, /Espera a guardarla/);
   await app.click('Usuarios');
   assert.equal(app.named('username'), undefined);
+  const original = app.context.location.search;
+  await app.click('Mi cuenta');
+  await app.click('Todos los proyectos autorizados');
+  app.context.location.search = '?view=work';
+  app.context.window.dispatchEvent(new Event('popstate'));
+  assert.equal(app.context.location.search, original);
+  assert.match(app.mount.textContent, /Espera a guardarla/);
   finish({ token: 'one-time-token' });
   await app.fill('project-filter', '');
   assert.equal(app.named('new-key').value, 'one-time-token');
@@ -268,4 +276,54 @@ for (const rotate of [false, true]) test('settings wait for the one-time token d
   assert.equal(tab.disabled, false);
   await app.click('Usuarios');
   assert.ok(app.named('username'));
+});
+
+test('own inventory is available on request when the last delegation is gone', async () => {
+  const app = await open(null, undefined, session);
+  assert.equal(app.calls.some(c => c.path === '/v1/keys'), false);
+  await app.click('Mis claves');
+  assert.match(app.mount.textContent, /Agente/);
+  assert.equal(app.calls.filter(c => c.path === '/v1/keys').length, 1);
+  assert.equal(app.named('name'), undefined);
+  assert.doesNotMatch(app.mount.textContent, /Crear clave|Rotar/);
+  assert.match(app.mount.textContent, /Revocar/);
+});
+
+test('missing project and scope selections focus their labelled groups', async () => {
+  const app = await open('Claves para agentes');
+  await app.fill('name', 'Robot');
+  for (const [field, group] of [['project_ids', 'Proyectos permitidos'], ['scopes', 'Permisos comunes']]) {
+    await app.check(field, field === 'project_ids' ? 'alpha' : 'read', false);
+    await app.click('Crear clave');
+    const target = app.document.activeElement;
+    assert.equal(target.tabIndex, -1);
+    assert.match(target.textContent, new RegExp(group));
+    assert.equal(target.getAttribute('aria-invalid'), 'true');
+    await app.check('project_ids', 'alpha', true);
+  }
+  assert.deepEqual(writes(app), []);
+});
+
+test('settings never subscribe to the activity refresh that replaces the current form', async () => {
+  const app = await open('Claves para agentes');
+  assert.equal(app.streams.length, 0);
+});
+
+test('a late project creation does not replace a pending issue on a different settings tab', async () => {
+  let projectCreated, keyCreated;
+  const project = new Promise(resolve => { projectCreated = resolve; });
+  const key = new Promise(resolve => { keyCreated = resolve; });
+  const app = await portal({ route: '?view=settings&project=alpha', handler(path, body) {
+    if (path === '/v1/projects' && body) return project;
+    if (path === '/v1/keys' && body) return key;
+  } });
+  await app.fill('id', 'beta'); await app.fill('title', 'Beta'); await app.click('Crear proyecto');
+  await app.click('Claves para agentes');
+  await app.fill('name', 'Robot'); await app.click('Crear clave');
+  projectCreated({ id: 'beta' });
+  await app.fill('project-filter', '');
+  keyCreated({ token: 'fixture-only' });
+  await app.fill('project-filter', '');
+  assert.equal(app.named('new-key')?.value, 'fixture-only');
+  await app.confirm('Cerrar');
 });
