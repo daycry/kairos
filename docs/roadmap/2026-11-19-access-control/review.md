@@ -555,3 +555,9 @@ La comparación de `d18231e...ac61442` comprende 64 archivos del hito C. El rang
 | Ampliaciones de T-95 | Se cotejaron las tres propuestas con el resolvedor, las operaciones de cuenta, las capacidades y los límites. Se documentó la necesidad de ampliar el vocabulario de acciones en el modelo, OpenAPI, los tipos y las pruebas. También se aclaró cómo mantener la vista de sesiones si la contraseña la gestiona un proveedor externo. El revisor confirmó ambas precisiones. |
 
 E2E-04 pasó tras el ajuste del inventario. El resultado final en `ac61442` fue de 24 recorridos correctos en Chromium con PostgreSQL y FastAPI aislados. La [CI de ese commit](https://github.com/daycry/kairos/actions/runs/49623287300) pasó las seis comprobaciones. La validación de CA-34 y la revisión completa de T-97 continúan pendientes.
+
+### Entrega de la guía de identidad en T-97
+
+El índice enlazaba `identity.md`, pero el generador omitía la guía de la lista de páginas. El enlace quedaba inactivo y la guía faltaba en el ZIP. Las 28 comprobaciones anteriores recorrían solo los documentos generados. La nueva prueba falló sobre la imagen anterior por la ausencia de `docs/identity.md` en el ZIP.
+
+Tras incluir la guía en el generador y la navegación, Chromium completó 30 comprobaciones sobre 15 páginas. La prueba abrió `identidad.html` desde la tabla del índice y confirmó su título a 1280 y 375 píxeles. No hubo solicitudes externas ni errores del navegador. Astra 6.3 dio un dictamen funcional favorable sobre el cambio y su prueba.
