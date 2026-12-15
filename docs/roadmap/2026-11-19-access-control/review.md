@@ -540,3 +540,5 @@ El revisor de cada PR trabajó en un contexto independiente del autor. Los dict�
 Los cuatro primeros casos de interfaz fallaron antes de la primera corrección. Los dos casos de redibujado reprodujeron el problema antes de la segunda. La repetición de la suite del portal pasó 123 pruebas sin omisiones, además de TypeScript y las tres comprobaciones de paridad. Las pruebas de navegador comprueban el foco real en ambos grupos con error.
 
 Las revisiones funcionales no sustituyen los pasos que exigen evidencia de las mutaciones de controles, la revisión independiente de CA-34 y la validación del ensayo final. El registro mantiene esos pasos abiertos.
+
+En la primera repetición con Chromium pasaron 23 de 24 recorridos. E2E-04 aún esperaba cero pestañas para un usuario sin delegación. La prueba ahora exige una sola pestaña «Mis claves», comprueba el inventario personal vacío y verifica que los formularios de alta siguen ausentes antes y después de abrirlo.
