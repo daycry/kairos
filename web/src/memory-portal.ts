@@ -33,6 +33,22 @@ let projectId = initial.get('project') ?? '';
 let category = initial.get('category') ?? '';
 let view: View = initial.get('view') && Object.hasOwn(views, initial.get('view')!) ? initial.get('view') as View : 'memory';
 let controller = new AbortController();
+let issuingKey = false;
+
+function warnOnLeave(event: BeforeUnloadEvent): void {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function protectNavigation(busy: boolean): void {
+  if (issuingKey === busy) return;
+  issuingKey = busy;
+  sidebar.inert = busy;
+  const account = mount.querySelector<HTMLButtonElement>('[data-view="account"]');
+  if (account) account.disabled = busy;
+  if (busy) window.addEventListener('beforeunload', warnOnLeave);
+  else window.removeEventListener('beforeunload', warnOnLeave);
+}
 let main: HTMLElement;
 let notice: HTMLElement;
 let sidebar: HTMLElement;
@@ -161,12 +177,18 @@ function shell(): void {
   notice = el('div', 'live-status'); notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
   area.append(top, notice, main); layout.append(sidebar, area); mount.append(layout); renderView(false);
 }
-function selectProject(id: string, cat = ''): void { projectId = id; category = cat; writeUrl(); shell(); main.focus(); }
+function selectProject(id: string, cat = ''): void {
+  if (issuingKey) return;
+  projectId = id; category = cat; writeUrl(); shell(); main.focus();
+}
 function writeUrl(): void {
   const p = new URLSearchParams(); p.set('view', view); if (projectId) p.set('project', projectId); if (category) p.set('category', category);
   history.pushState(null, '', `${location.pathname}?${p}`);
 }
-function navigate(next: View): void { view = next; writeUrl(); renderView(); document.querySelector('.layout')?.classList.remove('sidebar-open'); }
+function navigate(next: View): void {
+  if (issuingKey) return;
+  view = next; writeUrl(); renderView(); document.querySelector('.layout')?.classList.remove('sidebar-open');
+}
 function renderView(focus = true): void {
   controller.abort(); controller = new AbortController(); epoch++; refreshLiveMemory = undefined; main.replaceChildren();
   mount.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
@@ -190,7 +212,7 @@ function renderView(focus = true): void {
     }
   }
   content = el('div', 'view-content'); main.append(content); document.title = `${views[view].title} · Kairos`;
-  if (projectId && view !== 'account') activityView();
+  if (projectId && view !== 'account' && view !== 'settings') activityView();
   if (focus) main.focus();
   if (view === 'account') {
     const signal = controller.signal;
@@ -593,8 +615,9 @@ function deleteDialog(row: Row): void {
 
 function settingsView(): void {
   const signal = controller.signal;
+  signal.addEventListener('abort', () => protectNavigation(false), { once: true });
   void import('./access-panel.ts').then(({ mountAccessPanel }) => {
-    if (!signal.aborted) mountAccessPanel({ target: content, api, capabilities, signal, actorId: actor!.id, projects, projectId, projectSettings,
+    if (!signal.aborted) mountAccessPanel({ target: content, api, capabilities, signal, actorId: actor!.id, projects, projectId, projectSettings, protectNavigation,
       signedOut: () => { api.clearSession(); actor = undefined; showLogin(); } });
   }).catch(error => { if (!signal.aborted) failure(content, error); });
 }
@@ -602,7 +625,24 @@ function projectSettings(area: HTMLElement, allowed: Project[], canCreate: boole
   const grid = el('div', 'settings-grid'); const create = panel('Crear proyecto', 'La memoria empieza con la captura desactivada. Puedes activarla después de revisar la política.');
   const form = el('form'); const id = field(form, 'Identificador', { name: 'id', required: true, max: 64, hint: 'Minúsculas, números, guiones y guiones bajos.' }) as HTMLInputElement; id.pattern = '[a-z0-9][a-z0-9_-]{0,63}';
   const title = field(form, 'Nombre del proyecto', { name: 'title', required: true, max: 200 }); const formStatus = formError(form); const send = submitButton(form, 'Crear proyecto'); create.append(form);
-  form.addEventListener('submit', async e => { e.preventDefault(); send.disabled = true; try { await api.request('/v1/projects', 'POST', { id: id.value, title: title.value, capture_mode: 'off', temporal_projection: false }); await loadIdentity(); await loadProjects(); formStatus.textContent = 'Proyecto creado. Selecciónalo para configurar la política.'; id.value = ''; title.value = ''; shell(); navigate('settings'); } catch (err) { formStatus.textContent = formatError(err); } finally { send.disabled = false; } });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (send.disabled) return;
+    send.disabled = true;
+    try {
+      await api.request('/v1/projects', 'POST', { id: id.value, title: title.value, capture_mode: 'off', temporal_projection: false });
+      // A late response must never replace a different settings tab or its form.
+      if (!form.isConnected) return;
+      await loadIdentity();
+      if (!form.isConnected) return;
+      await loadProjects();
+      if (!form.isConnected) return;
+      shell();
+      announce('Proyecto creado. Selecciónalo para configurar la política.');
+    } catch (err) {
+      if (form.isConnected) formStatus.textContent = formatError(err);
+    } finally { send.disabled = false; }
+  });
   const policy = panel('Política de captura', 'La activación permite recibir los tipos de memoria elegidos. El contenido completo necesita consentimiento adicional en cada cliente.');
   if (!allowed.length) empty(policy, 'Sin proyectos', 'Crea el primer proyecto para configurar su captura.');
   else {
@@ -624,6 +664,7 @@ function projectSettings(area: HTMLElement, allowed: Project[], canCreate: boole
   grid.append(policy); area.append(grid);
 }
 window.addEventListener('popstate', () => {
+  if (issuingKey) { writeUrl(); return; }
   if (!actor) return; const p = new URLSearchParams(location.search); const v = p.get('view'); view = v && Object.hasOwn(views, v) ? v as View : 'memory';
   projectId = projects.some(project => project.id === p.get('project')) ? p.get('project')! : ''; category = p.get('category') ?? ''; shell();
 });

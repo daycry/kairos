@@ -466,7 +466,9 @@ El rango desde la referencia local de main hasta el inicio de esta sesión es `7
 | Reintentos y cobro | Aclarado que la espera de un cuerpo grande ocurre antes del cobro. Se conserva la distinción entre 429, 422 de privacidad y los demás errores de validación. | `docs/integration.md`, `client/tests/dispatcher.test.mjs`, `server/memory_platform/tests/test_limits_cost.py` |
 | Actualización | Se mantienen las migraciones existentes 13, 14 y 15 sin cambios en esta sesión. El cliente admite actualizar desde 0.4.1. Los dos CHANGELOG recogen los errores de configuración y los límites por defecto. | `client/tests/lifecycle.test.mjs`, `server/memory_platform/tests/test_migrations_additive.py` |
 
-## Hito C — revisión funcional del portal y de la guía
+## Hito C — diff completo (T-98, en revisión)
+
+### Revisión funcional del portal y de la guía
 
 La revisión de GPT-6.3 Astra se hizo sobre los cambios locales a partir de `e9331e5`. Un revisor distinto del autor de los paneles comprobó el montaje, la delegación, el ciclo de vida de los formularios, la integración con nginx y la correspondencia con el manual. Las evidencias son locales. No se ha certificado el cierre de la revisión independiente de seguridad ni el de las pruebas de mutación de las fases.
 
@@ -523,3 +525,18 @@ Los dos PR se abrieron como borradores con autorización expresa. La fusión en 
 Las dos últimas columnas son subconjuntos de la suite del servidor. Ambas ejecuciones terminaron sin fallos, errores ni omisiones. En el #10 también pasaron las 922 pruebas del cliente, las 142 de MCP, las 119 del portal y las 274 de scripts en Linux. La ejecución de Windows omitió una prueba de procesos exclusiva de POSIX, cubierta en Linux.
 
 Quedan abiertas las revisiones de T-68, T-83, T-92, T-97 y T-98, la revisión independiente y sus comprobaciones posteriores (T-99 a T-102), el ensayo de T-103 y el cierre de T-105 y T-106. La apertura de los borradores no acredita esos pasos.
+
+### Revisión con GPT-6.3 Astra de los PR #9 y #10
+
+El revisor de cada PR trabajó en un contexto independiente del autor. Los dictámenes de esta sección se limitan a compatibilidad funcional, integración, documentación y regresiones. No se asignaron métricas de consumo a revisiones que carecían de una medición individual verificable.
+
+| Revisión | Rango | Evidencia |
+|---|---|---|
+| B, revisión de seguimiento | `619aa09..d18231e`, 79 archivos | Los dos hallazgos de actualización y compatibilidad quedaron resueltos. Los intentos se detallan en la sección de T-68. |
+| C, primera lectura | `433805e..b7af27e`, 64 archivos | La emisión podía perderse al cambiar de vista. La vista del inventario propio dependía de poder emitir. Los grupos con error no recibían el foco. |
+| C, primera comprobación | Base B actualizada a `d18231e`, integración en `13668b1` | Se corrigieron el inventario y el foco. La navegación del menú, el selector de proyecto y el historial quedaron cubiertos. Persistían dos vías de redibujado por actividad y por una respuesta de alta de proyecto. |
+| C, segunda comprobación | Diff de seguimiento de `13668b1`, seis archivos de producto y pruebas | La configuración ya no monta el refresco por actividad. El alta comprueba tras cada espera que el formulario sigue conectado. El revisor confirmó los tres hallazgos funcionales como resueltos. |
+
+Los cuatro primeros casos de interfaz fallaron antes de la primera corrección. Los dos casos de redibujado reprodujeron el problema antes de la segunda. La repetición de la suite del portal pasó 123 pruebas sin omisiones, además de TypeScript y las tres comprobaciones de paridad. Las pruebas de navegador comprueban el foco real en ambos grupos con error.
+
+Las revisiones funcionales no sustituyen los pasos que exigen evidencia de las mutaciones de controles, la revisión independiente de CA-34 y la validación del ensayo final. El registro mantiene esos pasos abiertos.

@@ -580,6 +580,13 @@ def keys_flow(page, _other, client):
     expect(endpoint).to_have_value(BASE)
     tab_to(button(page, 'Copiar dirección'))
     form = page.locator('#create-key')
+    type_field(form.locator('input[name=name]'), 'selection-check')
+    for projects, group in [([], 'Proyectos permitidos'), (['project-a'], 'Permisos comunes')]:
+        select_access(form, projects, [])
+        activate(button(form, 'Crear clave'))
+        invalid = form.get_by_role('group', name=group, exact=True)
+        expect(invalid).to_have_attribute('aria-invalid', 'true')
+        expect(invalid).to_be_focused()
     tokens = {}
     for name, expiry in [('permanent', ''), ('temporary', '2099-05-04T10:00')]:
         type_field(form.locator('input[name=name]'), name)

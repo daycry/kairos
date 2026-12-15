@@ -1955,7 +1955,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - **Previsión IA**: 690 k in / 60 k out tok · ⚠️ verificar €
 - **Dependencias**: T-67
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/measure_redaction.py`, `server/memory_platform/tests/test_privacy_cost.py`, `client/tests/measure-redaction.mjs`, `client/tests/capture.test.mjs`, `web/src/memory-api.ts`, `web/tests/memory-api.test.mjs`, `client/tests/dispatcher.test.mjs`, `docs/configuration.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (añadidos con nota: fix1 Y, D5 a D8), `server/memory_platform/tests/test_limits_cost.py` (fix1 X, D1 y D9), `server/memory_platform/tests/test_api_limits.py` (fix2 X, J6: caché de `/health/ready`), `server/memory_platform/store_auth.py`, `server/memory_platform/tests/test_limits_quota.py`, `server/memory_platform/tests/store_surface.json`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/measure_redaction.py`, `server/memory_platform/tests/test_privacy_cost.py`, `client/tests/measure-redaction.mjs`, `client/tests/capture.test.mjs`, `web/src/memory-api.ts`, `web/tests/memory-api.test.mjs`, `client/tests/dispatcher.test.mjs`, `docs/configuration.md`, `CHANGELOG.md`, `CHANGELOG.es.md` (añadidos con nota: fix1 Y, D5 a D8), `server/memory_platform/tests/test_limits_cost.py` (fix1 X, D1 y D9), `server/memory_platform/tests/test_api_limits.py` (fix2 X, J6: caché de `/health/ready`), `server/memory_platform/store_auth.py`, `server/memory_platform/tests/test_limits_quota.py`, `server/memory_platform/tests/store_surface.json`, `client/lib/install.mjs`, `client/tests/lifecycle.test.mjs`, `client/README.md`
 - **Cubre (tests)**: —
 - **Verificación**:
   - `git diff --stat main...HEAD` → rango y recuento de ficheros iguales a los que cita `review.md`
@@ -1981,7 +1981,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - fix2 X `793e033`, `f60094c`: J1/J6/J7 hueco tras credencial y CSRF solo para escrituras ≥ 32 KiB, en `finally`; `/health/ready` de vuelo único, caché 1 s; sondas C: víctima 202 en todo. J2/J3/J8 watchdog, sin cuelgues (3×25 OK), constantes fijadas. J5/J9 vuelve la cuota de `invalid_capture_text` y del `invalid_agent_input` marcado `redaction`. J13-J15 RED, CHANGELOG, márgenes < 32 KiB (T-35 ≤ 631 B). RED: 27 mutantes muertos · 2026-12-14. D1 con carga ajena: historial.
 - fix2 Y, J12 `08c12ff` (mata P11); J4/J10 `9b33038` (11 casos; mueren R1-R18 y SR1-SR12 citados); J11 `6a13203`: formas cercanas en los dos motores, `${X}v` ya no deja `}v`, 32 casos (RED 17/17 en ambos), 26 mutantes muertos, oráculos de CPU verdes. Detalle: historial.
 
-**Evidencia local · 2026-12-15** La repetición de 72 pruebas del servidor pasó con la consulta de herencia de límites en _delegate y la prueba de tres generaciones. La lectura de api_keys fuera del resolvedor se había reproducido en e9331e5. Se mantienen las guardas. Pendiente el protocolo completo de revisión.
+**Evidencia local · 2026-12-15** La consulta de herencia de límites se verificó en la repetición dirigida del servidor (72/72). Después de la revisión de 433805e, d18231e corrige el reemplazo del runtime con la misma versión. El dictamen de GPT-6.3 Astra es favorable en el alcance funcional. Rango, intentos y requisitos pendientes en review.md.
 
 ### T-69 — Comprobaciones de cierre y notas de cambio del hito B
 
@@ -2034,7 +2034,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 
 ---
 
-**Evidencia local · 2026-12-15** El usuario autorizó ambos PR el 15 de diciembre. El [PR #9](https://github.com/daycry/kairos/pull/9) está abierto como borrador de codex/access-control-b a main con la evidencia de S-01, S-08, S-10 y S-11 y los seis controles de [CI de #9](https://github.com/daycry/kairos/actions/runs/49577546753) en verde. #7 y #8 ya habían integrado la parte anterior. La revisión de T-68 sigue pendiente antes de la fusión.
+**Evidencia local · 2026-12-15** El usuario autorizó ambos PR el 15 de diciembre. El [PR #9](https://github.com/daycry/kairos/pull/9) está abierto para revisión de codex/access-control-b a main con la evidencia de S-01, S-08, S-10 y S-11 y los seis controles de [CI de #9](https://github.com/daycry/kairos/actions/runs/49577546753) en verde. #7 y #8 ya habían integrado la parte anterior. La revisión de T-68 sigue pendiente antes de la fusión.
 
 ## Fase 13 — Capacidades del servidor y base del portal (C-05, C-08)
 
@@ -2390,7 +2390,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Previsión IA**: 347 k in / 30 k out tok · ⚠️ verificar €
 - **Dependencias**: T-82
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `web/src/access-panel.ts`, `web/src/memory-portal.ts`, `web/tests/portal-fixture.mjs`, `web/tests/access-panel.test.mjs`
 - **Cubre (tests)**: —
 - **Verificación**:
   - lectura: `review.md` de la fase sin Critical ni Important abiertos y con una fila por intento
@@ -2404,7 +2404,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ---
 
-**Evidencia local · 2026-12-15** Revisión funcional del portal por GPT-6.3 Astra en review.md. Queda el protocolo completo de revisión.
+**Evidencia local · 2026-12-15** Revisión funcional de GPT-6.3 Astra. El panel conserva la respuesta de emisión ante navegación o respuestas tardías. Casos de creación, rotación, cambio de proyecto, historial y desmontaje del formulario en access-panel.test.mjs. Sigue pendiente el protocolo completo de revisión.
 
 ## Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08)
 
@@ -2634,7 +2634,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Previsión IA**: 496 k in / 43 k out tok · ⚠️ verificar €
 - **Dependencias**: T-91
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `web/src/access-panel.ts`, `web/tests/access-panel.test.mjs`, `docs/manual.md`, `server/memory_platform/tests/e2e_portal.py`
 - **Cubre (tests)**: —
 - **Verificación**:
   - lectura: `review.md` de la fase sin Critical ni Important abiertos y con una fila por intento
@@ -2648,7 +2648,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ---
 
-**Evidencia local · 2026-12-15** Correcciones tras la revisión funcional de las tres vistas en review.md.
+**Evidencia local · 2026-12-15** La revisión funcional confirmó el acceso al inventario propio sin exigir un proyecto administrado. Los grupos inválidos reciben foco programático. Pruebas en access-panel.test.mjs y e2e_portal.py. El protocolo de revisión sigue abierto.
 
 ## Fase 16 — Identidad: guía probada y extensibilidad (C-05)
 
@@ -2760,7 +2760,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 - **Descripción**: Protocolo de revisión adversarial (cabecera), a 0,5 × la implementación. Superficie: pasos de la guía que no funcionan o conceden más permisos que los mínimos, y comandos que imprimen secretos.
 - **Changelog**: Interno: revisión adversarial de la fase.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 6.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.67h · real —
 - **Supervisión**: est. 0.17h · real —
@@ -2781,6 +2781,8 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ---
 
+**Evidencia local · 2026-12-15** GPT-6.3 Astra revisó la correspondencia funcional entre procedimientos, directorio y pruebas. Los cambios del inventario y los ejemplos se han cotejado con el portal y la comprobación de paridad. La revisión funcional no acredita las mutaciones exigidas por el protocolo.
+
 ## Fase 17 — Revisión del hito C y revisión de seguridad (C-07)
 
 **Estado**: en-progreso · **Hito**: C · **Estimado**: 27.0h (22.5h base) · **Real**: — · **Coste est.**: 1.350 € · **Tokens est.**: 1320 k
@@ -2789,7 +2791,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 - **Descripción**: Lentes completas sobre el diff entero del hito (`git diff main...HEAD`; con los hitos A y B ya fusionados, solo lo posterior a la fusión del B), no fase a fase: interacciones entre fases, alcance declarado, restricciones duras y deuda aceptada. Partida propia de ≥ 2 h IA. Cada fix se revisa como código nuevo. Fuente: retro de la Iniciativa 3; CA-35.
 - **Changelog**: Interno: revisión del diff completo del hito C.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 2.50h · real —
 - **Supervisión**: est. 0.62h · real —
@@ -2811,6 +2813,8 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 **Subtareas**
 - [ ] Lentes completas sobre el diff entero
 - [ ] Corregir la clase entera y revisar cada fix
+
+**Evidencia local · 2026-12-15** El revisor funcional volvió a comprobar las tres incidencias del hito C en dos rondas de correcciones y emitió dictamen favorable. Ver review.md para el rango y las pruebas. Pendientes las demás comprobaciones del protocolo.
 
 ### T-99 — Revisión de seguridad independiente del diff completo y de la superficie de acceso (CA-34)
 
@@ -3031,7 +3035,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - [x] Pedir el OK y abrir el PR
 - [x] Anotar el número en `Notas`
 
-**Evidencia local · 2026-12-15** El usuario autorizó ambos PR el 15 de diciembre. Abierto el [PR #10](https://github.com/daycry/kairos/pull/10) como borrador de codex/access-control-c sobre codex/access-control-b para separar su diff del #9. Sigue pendiente incorporar la evidencia del ensayo T-103 antes de cerrar esta tarea.
+**Evidencia local · 2026-12-15** El usuario autorizó ambos PR el 15 de diciembre. Abierto el [PR #10](https://github.com/daycry/kairos/pull/10) para revisión de codex/access-control-c sobre codex/access-control-b para separar su diff del #9. Sigue pendiente incorporar la evidencia del ensayo T-103 antes de cerrar esta tarea.
 
 ## Historial archivado
 
