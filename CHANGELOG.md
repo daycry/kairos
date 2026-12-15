@@ -6,6 +6,9 @@ The local version of the server, kairos-mcp and the `@daycry/kairos` CLI is 0.4.
 
 ## [Unreleased]
 
+- **Portal.** My work searches task fields and preserves pending confirmations across filters. Operations supports status filters and accent-insensitive search.
+- **Client.** `kairos status` adds `attention` with up to 20 outstanding failures, including those outside the recent activity window.
+
 ## [0.4.2] - 2026-12-15
 
 ### Added — Portal access management (`access-control`, milestone C)

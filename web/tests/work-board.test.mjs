@@ -112,3 +112,41 @@ test('uncertain manual task freezes visibility and retries the exact destination
   visibility.value='team';app.find(n=>n.name==='work-task').value='Changed';form.dispatchEvent(new Event('submit',{cancelable:true}));await tick();
   const sent=app.calls.filter(c=>c.method==='POST');assert.equal(sent.length,2);assert.equal(sent[0].path,sent[1].path);assert.deepEqual(sent[0].body,sent[1].body);assert.equal(sent[1].body.fields.task,'Original');assert.equal(visibility.disabled,false);
 });
+
+test('local search finds task details and descriptions with accent folding, keeping ñ distinct', async () => {
+  const response = sample();
+  response.lists[0].state.fields.description = 'Selección de fuentes';
+  response.lists[0].state.tasks['Comprobar persistencia'].title = 'Preparar la reunión de mañana';
+  const app = await fixture({ handler: () => response });
+  const input = app.find(node => node.attributes['aria-label'] === 'Buscar trabajo');
+  function search(query) {
+    input.value = query;
+    input.dispatchEvent(new Event('input'));
+    return app.find(node => node.tagName === 'details' && node.className === 'work-detail');
+  }
+  assert.ok(search('  SELECCION  '));
+  assert.equal(search('reunión').open, true);
+  assert.equal(search('manana'), undefined);
+  assert.ok(search('mañana'));
+  assert.ok(search('agil'));
+  assert.equal(app.calls.length, 1);
+});
+
+test('filtering during an uncertain completion preserves the request across redraws', async () => {
+  let rejectWrite;
+  const app = await fixture({ handler: (_, method) => {
+    if (method === 'POST') return new Promise((_, reject) => { rejectWrite = reject; });
+  } });
+  await app.click('Completar');
+  const input = app.find(node => node.attributes['aria-label'] === 'Buscar trabajo');
+  function search(query) { input.value = query; input.dispatchEvent(new Event('input')); }
+  search('absent'); search('conservar');
+  assert.equal(app.find(node => node.textContent === 'Completar').disabled, true);
+  rejectWrite(new Error('Lost response')); await tick();
+  search('');
+  await app.click('Reintentar confirmación');
+  const posts = app.calls.filter(c => c.method === 'POST');
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[0].body, posts[1].body);
+  rejectWrite(new Error('Lost response')); await tick();
+});

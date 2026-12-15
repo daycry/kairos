@@ -1,6 +1,6 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, mergePages, createEvent, lines, safeHttpUrl, can } from './memory-api.ts';
-import { el, button, date, formatError, panel, field, check, submitButton, formError, dialog } from './portal-ui.ts';
+import { el, button, date, searchText, formatError, panel, field, check, submitButton, formError, dialog } from './portal-ui.ts';
 import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Policy, Row, Payload } from './memory-types.ts';
 
 type View = 'work' | 'search' | 'map' | 'memory' | 'observations' | 'rules' | 'activity' | 'corpora' | 'sessions' | 'history' | 'operations' | 'settings' | 'account';
@@ -409,9 +409,29 @@ function removeDocumentDialog(hit: Hit): void {
   }, 'button danger'); body.append(remove);
 }
 
+function jobState(row: Row): string {
+  return text(row.state ?? row.status, 'unknown');
+}
+
+function matchesJob(row: Row, group: string, needle: string): boolean {
+  const state = jobState(row);
+  if (group === 'attention' && state !== 'failed' && state !== 'unknown') return false;
+  if (group === 'active' && state !== 'pending' && state !== 'running') return false;
+  if (group === 'verified' && state !== 'succeeded' && state !== 'success') return false;
+  if (!needle) return true;
+  const values = [state, statuses[state], row.destination ?? row.backend ?? row.target,
+    row.kind ?? row.type ?? row.operation, row.id ?? row.job_id, row.project_id,
+    row.error_code ?? row.last_error_code, row.version, row.attempts];
+  return values.some(value => searchText(text(value)).includes(needle));
+}
+
 function listView(kind: Exclude<View, 'work' | 'search' | 'map' | 'settings' | 'account' | 'corpora'>): void {
   const area = el('section', 'list-area'); const toolbar = el('div', 'list-toolbar');
   const label = el('p', 'muted', ''); const filter = field(toolbar, kind === 'sessions' ? 'Filtrar sesiones cargadas por sesión o agente' : 'Filtrar elementos cargados', { name: 'list-filter', type: 'search' });
+  const group = kind === 'operations' ? field(toolbar, 'Estado de las operaciones', {
+    name: 'job-state', choices: [['', 'Todos los estados'], ['attention', 'Fallidas o por conciliar'],
+      ['active', 'Pendientes o en curso'], ['verified', 'Verificadas']],
+  }) : undefined;
   toolbar.append(button('Actualizar', () => void retrieve(false), 'button secondary'));
   const pageActions = el('div', 'page-actions'); const pageStatus = el('p', 'form-status'); pageStatus.setAttribute('role', 'status');
   const more = button('Cargar más', () => void retrieve(true), 'button secondary'); more.hidden = true;
@@ -423,7 +443,10 @@ function listView(kind: Exclude<View, 'work' | 'search' | 'map' | 'settings' | '
   let loading = false; let loadFailed = false;
   viewSignal.addEventListener('abort', () => pending?.abort(), { once: true });
   const render = () => {
-    area.replaceChildren(); const needle = filter.value.toLocaleLowerCase(); const filtered = allRows.filter(row => JSON.stringify(row).toLocaleLowerCase().includes(needle));
+    area.replaceChildren();
+    const needle = searchText(filter.value);
+    const filtered = group ? allRows.filter(row => matchesJob(row, group.value, needle))
+      : needle ? allRows.filter(row => searchText(JSON.stringify(row)).includes(needle)) : allRows;
     label.textContent = `${filtered.length} elementos visibles · ${allRows.length} cargados${remaining.size ? ' · hay más páginas' : ''}`;
     if (!filtered.length) { empty(area, allRows.length ? 'Ningún elemento coincide' : kind === 'operations' ? 'Sin operaciones registradas' : kind === 'sessions' ? 'Todavía no hay sesiones' : 'Todavía no hay memoria aquí', allRows.length ? 'Prueba otro filtro.' : kind === 'operations' ? 'Los trabajos aparecerán al recibir memoria o publicar documentos.' : 'La captura se activa por proyecto. Las sesiones y sus aprendizajes aparecerán cuando los clientes envíen eventos.'); return; }
     for (const row of filtered) area.append(kind === 'operations' ? jobCard(row, () => void retrieve(false)) : kind === 'sessions' ? sessionCard(row) : kind === 'activity' ? activityCard(row) : memoryCard(row, kind === 'history'));
@@ -468,6 +491,7 @@ function listView(kind: Exclude<View, 'work' | 'search' | 'map' | 'settings' | '
   // Background history must not abort pagination, hide an error's retry button
   // or silently retry a failed request while the user is choosing an action.
   if (kind === 'memory' || kind === 'observations' || kind === 'rules' || kind === 'activity') refreshLiveMemory = (manual = false) => !manual && (loading || loadFailed) ? Promise.resolve(false) : retrieve(false);
+  group?.addEventListener('change', render);
   filter.addEventListener('input', render); void retrieve(false);
 }
 function memoryCard(raw: Row, historical = false): HTMLElement {
@@ -516,7 +540,7 @@ function sessionCard(row: Row): HTMLElement {
   }, 'button secondary')); return card;
 }
 function jobCard(row: Row, refresh: () => void): HTMLElement {
-  const card = el('article', 'result-card job-card'); const status = text(row.state ?? row.status, 'unknown'); const header = el('div', 'card-meta'); header.append(badge(status), el('span', '', `Destino: ${text(row.destination ?? row.backend ?? row.target, 'No indicado')}`));
+  const card = el('article', 'result-card job-card'); const status = jobState(row); const header = el('div', 'card-meta'); header.append(badge(status), el('span', '', `Destino: ${text(row.destination ?? row.backend ?? row.target, 'No indicado')}`));
   card.append(header, el('h3', '', text(row.kind ?? row.type ?? row.operation, 'Proyección de memoria')), el('p', 'hint', `Proyecto: ${text(row.project_id)} · Versión: ${text(row.version, '—')} · Intentos: ${text(row.attempts, '0')}`), el('p', 'hint', `Operación: ${text(row.id ?? row.job_id)}`));
   if (row.error_code || row.last_error_code) card.append(el('p', 'job-error', `Error: ${text(row.error_code ?? row.last_error_code)}`));
   if (status === 'unknown') card.append(el('p', 'callout', 'El destino puede haber recibido el contenido. La conciliación comprueba el resultado antes de volver a enviarlo.'));

@@ -364,3 +364,32 @@ test('a stale project URL cannot query an unauthorized observation scope', async
   const reads=app.calls.filter(c=>c.path.startsWith('/v1/observations?'));assert.equal(reads.length,1);
   assert.equal(new URL(reads[0].path,'http://fixture').searchParams.get('project_id'),'alpha');assert.equal(app.calls.some(c=>c.path.includes('unauthorized-project')),false);
 });
+
+test('operations combine state and local search across pages without changing the request', async () => {
+  const page = (items, next_cursor = null) => ({ items, next_cursor, has_more: !!next_cursor });
+  const app = await portal({ route: '?view=operations', handler: path => !path.startsWith('/v1/jobs?') ? undefined :
+    path.includes('cursor=next') ? page([{ id: 'later', state: 'failed', destination: 'índice' }]) :
+      page([{ id: 'ok-1', state: 'succeeded', destination: 'índice' }, { id: 'queued', state: 'pending' },
+        { id: 'older', state: 'unknown', destination: 'modelo' }, { id: 'bad-1', state: 'failed', destination: 'índice' }], 'next') });
+  const state = app.named('job-state');
+  const filter = app.named('list-filter');
+  const change = value => { state.value = value; state.dispatchEvent(new Event('change')); };
+  change('attention');
+  assert.match(app.mount.textContent, /2 elementos visibles · 4 cargados/);
+  assert.match(app.mount.textContent, /Operación: older/);
+  assert.doesNotMatch(app.mount.textContent, /Operación: queued/);
+  filter.value = 'INDICE'; filter.dispatchEvent(new Event('input'));
+  assert.match(app.mount.textContent, /Operación: bad-1/);
+  assert.doesNotMatch(app.mount.textContent, /Operación: ok-1/);
+  assert.equal(app.calls.filter(c => c.path.startsWith('/v1/jobs?')).length, 1);
+  await app.click('Cargar más');
+  assert.match(app.mount.textContent, /2 elementos visibles · 5 cargados/);
+  assert.match(app.mount.textContent, /Operación: later/);
+  change('active');
+  assert.match(app.mount.textContent, /Ningún elemento coincide/);
+  filter.value = ''; filter.dispatchEvent(new Event('input'));
+  assert.match(app.mount.textContent, /Operación: queued/);
+  change('verified');
+  assert.match(app.mount.textContent, /Operación: ok-1/);
+  assert.equal(app.calls.filter(c => c.path.startsWith('/v1/jobs?')).length, 2);
+});

@@ -306,7 +306,8 @@ input:disabled, textarea:disabled, select:disabled { opacity: .75; }
   .result-card { padding: 18px; }
   .panel { padding: 20px 18px; }
   .field-grid { grid-template-columns: 1fr; gap: 0; }
-  .list-toolbar { gap: 12px; }
+  .list-toolbar { gap: 12px; flex-wrap: wrap; }
+  .list-toolbar .field { flex: 1 1 200px; min-width: 0; }
   .list-toolbar .button { font-size: 11px; padding: 9px 11px; }
   .settings-tabs { gap: 7px; }
   .settings-tabs .button { flex: 1; min-width: 130px; font-size: 11px; }

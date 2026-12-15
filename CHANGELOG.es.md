@@ -6,6 +6,9 @@ La versión local de servidor, kairos-mcp y el CLI `@daycry/kairos` es la 0.4.2.
 
 ## [Sin publicar]
 
+- **Portal.** Mi trabajo busca también en los campos de cada tarea y conserva las confirmaciones al filtrar. Operaciones permite filtrar por estado y buscar sin distinguir tildes.
+- **Cliente.** `kairos status` añade `attention` con hasta 20 fallos pendientes, aunque ya no figuren entre los últimos cambios.
+
 ## [0.4.2] - 2026-12-15
 
 ### Añadido — Gestión de acceso en el portal (`access-control`, hito C)

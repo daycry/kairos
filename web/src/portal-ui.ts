@@ -11,6 +11,11 @@ export function button(text: string, action?: () => void, className = 'button'):
   const b = el('button', className, text); b.type = 'button'; if (action) b.addEventListener('click', action); return b;
 }
 
+// Spanish search ignores vowel accents and diaeresis while preserving the letter ñ.
+export function searchText(value: string): string {
+  return value.trim().toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300\u0301\u0308]/gu, '').normalize('NFC');
+}
+
 export function date(value: unknown): string {
   const raw = typeof value === 'string' || typeof value === 'number' ? String(value) : ''; const d = new Date(raw); return raw && !Number.isNaN(d.getTime()) ? new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' }).format(d) : 'Fecha no disponible';
 }
