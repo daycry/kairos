@@ -46,7 +46,7 @@
     "_delegate": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, c, actor, projects, scopes)"
+      "signature": "(self, c, actor, projects, scopes, *, issue_key=False)"
     },
     "_describe": {
       "contextmanager": false,

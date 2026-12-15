@@ -756,6 +756,21 @@ class QuotaPersistenceTests(unittest.TestCase):
         self.assertIsNone(fresh['key_limits'])
         self.assertEqual(fresh['key_quota']['root'], own['id'], 'a key issued without a key starts a family of its own')
 
+    def test_issuing_from_a_child_reads_the_latest_root_count_and_direct_issuer_limits(self):
+        grant = {'project_ids': [self.pid], 'scopes': ['read', 'write', 'admin']}
+        root = self.store.create_key(self.admin, dict(grant, name='root'))
+        owner = self.auth.authenticate_bearer(root['token'])
+        child = self.store.create_key(owner, dict(grant, name='child'))
+        self.store.set_key_limits(child['id'], {'write_quota_per_day': 3})
+        self.assertEqual(self.write(self.process(batch=1), root['token'], 2), 2)
+        issuer = self.auth.authenticate_bearer(child['token'])
+        leaf = self.store.create_key(issuer, dict(grant, name='leaf', scopes=['read', 'write']))
+        self.assertEqual(self.stored(leaf['id']), self.stored(root['id']))
+        actor = self.auth.authenticate_bearer(leaf['token'])
+        self.assertEqual(actor['key_quota']['root'], root['id'])
+        self.assertEqual(actor['key_limits']['write_quota_per_day'], 3)
+        self.assertEqual(self.write(self.process(), leaf['token'], 3), 1)
+
     def test_after_a_crash_the_exhausted_key_stays_exhausted_and_the_others_lose_at_most_one_batch(self):
         spent, spent_id = self.key('spent')
         busy, busy_id = self.key('busy')

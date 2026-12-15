@@ -254,7 +254,7 @@ class AuthMixin:
         return policy
 
 
-    def _delegate(self, c, actor, projects, scopes):
+    def _delegate(self, c, actor, projects, scopes, *, issue_key=False):
         if not projects or not scopes or not set(scopes) <= SCOPES:
             raise Forbidden('Explicit projects and valid scopes are required')
         row, key = self._active(c, actor)
@@ -264,6 +264,19 @@ class AuthMixin:
             self._require(c, actor, project, 'admin')
             for scope in scopes:
                 self._require(c, actor, project, scope)
+        if key and issue_key:
+            # Resolve the current family counters only for actual key issuance, never
+            # while enumerating capabilities. A rotated issuer is not its own root.
+            inherited = c.execute(
+                """SELECT issuer.expires_at, issuer.limits::text AS limits_json,
+                          root.id AS root_id, root.write_quota_day, root.write_quota_used
+                   FROM memory.api_keys issuer
+                   JOIN memory.api_keys root ON root.id=COALESCE(issuer.quota_root_id,issuer.id)
+                   WHERE issuer.id=%s""", (key['id'],)).fetchone()
+            if not inherited:
+                raise Unauthorized()
+            return inherited
+        return None
 
     def create_user(self, actor, user, slot=None):
         """Order of DC-5 / fix1 of the review of phase 2 (gap 2): 1) authorize and refuse a duplicate, in a transaction that derives nothing; 2) the slot of the gate (`slot`, a callable that
@@ -326,7 +339,7 @@ class AuthMixin:
             if actor and actor.get('id'):
                 c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
                 invalidate_auth(c)
-            self._delegate(c, actor, data['project_ids'], data['scopes'])
+            issuer = self._delegate(c, actor, data['project_ids'], data['scopes'], issue_key=True)
             _require_public_metadata(data['name'])
             # An expiry is optional (P-03: without it the key never expires), must be in the future by the clock of the database and not later than KEY_EXPIRY_MAX (fix1 of the review of
             # phase 4, gap 5: it is judged before the value is loaded); it is judged AFTER the caller is authorized (403 first).
@@ -336,7 +349,6 @@ class AuthMixin:
             if judged['late']:
                 raise MemoryError('invalid_key_expiry', 'The expiry of a key must not be later than %s' % KEY_EXPIRY_MAX, 422)
             expires = c.execute('SELECT %s::timestamptz AS at', (data.get('expires_at'),)).fetchone()
-            _, issuer = self._active(c, actor)
             if issuer and issuer['expires_at'] and (expires['at'] is None or expires['at'] > issuer['expires_at']):
                 raise MemoryError('invalid_key_expiry', 'A key must expire no later than its issuing key', 422)
             values = (kid, actor['id'], data['name'], token_hash(token), token[:10], canonical(data['project_ids']), canonical(data['scopes']), expires['at'])
@@ -344,8 +356,8 @@ class AuthMixin:
                 # A key issued by a key (fix1 of T-68, H4): the limits of the issuer and its quota family, as a rotation (`store_access.rotate_key`), so a key cannot escape
                 # `admin set-key-limits` or a spent quota by issuing another. A key issued by a session starts a family of its own (docs/operations.md).
                 c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at,limits,quota_root_id,write_quota_day,write_quota_used) '
-                          'SELECT %s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::timestamptz,issuer.limits,root.id,root.write_quota_day,root.write_quota_used FROM memory.api_keys issuer '
-                          'JOIN memory.api_keys root ON root.id=COALESCE(issuer.quota_root_id,issuer.id) WHERE issuer.id=%s', (*values, issuer['id']))
+                          'VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s::jsonb,%s,%s,%s)',
+                          (*values, issuer['limits_json'], issuer['root_id'], issuer['write_quota_day'], issuer['write_quota_used']))
             else:
                 c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s)', values)
             invalidate_auth(c)

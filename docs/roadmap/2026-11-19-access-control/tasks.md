@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 0 | 5 | 0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 0 | 5 | 0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
 | Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 0 | 4 | 0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **70** | **106** | **66.0%** | **0 / 616.2h** | **41.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| **TOTAL** | **74** | **106** | **69.8%** | **0 / 616.2h** | **41.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1971,7 +1971,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 
 - **Descripción**: Abrir el PR del hito B desde `feat/access-control`, solo con el OK expreso del usuario; la tarea no se cierra hasta que el PR exista. Sin merges ni publicación. Fuente: evaluación (un PR por hito).
 - **Changelog**: Interno: PR del hito B.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Supervisión**: est. 0.01h · real —
@@ -1983,7 +1983,7 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - **Verificación**: `gh pr view --json number,state,headRefName` → PR abierto desde `feat/access-control` (`state: OPEN`)
 
 **Criterios de aceptación**
-- [ ] OK expreso del usuario anotado en `Notas`
+- [x] OK expreso del usuario anotado en `Notas`
 - [ ] El PR enlaza el ledger y lista los hallazgos S-01, S-08, S-10 y S-11 cerrados con su evidencia; CI en verde o equivalente local anotado
 
 **Subtareas**
@@ -1991,6 +1991,8 @@ Minor de la revisión corta de `abfa455` cerrados (2026-12-14): la caché guarda
 - [ ] Anotar el número en `Notas`
 
 ---
+
+**Evidencia local · 2026-12-15** El usuario autorizó expresamente los dos PR el 15 de diciembre. Se presentan como borradores hasta completar las verificaciones pendientes.
 
 ## Fase 13 — Capacidades del servidor y base del portal (C-05, C-08)
 

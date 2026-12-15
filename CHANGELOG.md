@@ -11,6 +11,11 @@ Kairos has no tagged releases yet. Everything below sits in the 0.4.1 section, p
 - `GET /v1/auth/me` publishes `capabilities`: the actions the credential may run (`users.list`, `users.manage`, `projects.create`, `account.password`, `account.sessions`) and, per project, the permissions it may delegate to a new user (`delegate`) and to a new key (`delegate_keys`; an expiring key delegates keys but no users). The server computes them with the same checks its routes apply; a key never receives the user or account actions.
 - **Note for Initiative 7 (custom-agents).** `capabilities` is a new optional field of `/v1/auth/me` (additive in the OpenAPI). Use it to decide what to show, not to authorize: the server still answers 403. The MCP contract does not change.
 
+### Changed — Client and deployment configuration (`access-control`, milestone B)
+
+- **Initiative 7 (custom-agents).** On POSIX, `key_file_too_open` indicates group or other permissions on the key file. Deployment rejects an unsuitable secrets directory with `secrets_dir_unsafe`. Set `MEMORY_SECRETS_DIR` outside the repository and synced folders. Compose no longer defaults to `./secrets`.
+- The defaults are 160 requests per minute with a burst of 60, 9,000 daily writes per key and 4 streams per credential. See [messages and retry intervals](docs/integration.md#reintentar-tras-un-429).
+
 ### Fixed — Client on Windows (`access-control`, milestone B, phase 12)
 
 - On Windows, the client dispatcher no longer blocks for seconds while it checks the installation: hooks and `kairos status` stop failing with `dispatcher_unavailable`.

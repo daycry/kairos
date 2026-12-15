@@ -11,6 +11,11 @@ Kairos aún no tiene versiones etiquetadas. Todo lo que sigue está en la secci�
 - `GET /v1/auth/me` publica `capabilities`: las acciones que la credencial puede ejecutar (`users.list`, `users.manage`, `projects.create`, `account.password`, `account.sessions`) y, por proyecto, los permisos que puede delegar en un alta (`delegate`) y en una clave nueva (`delegate_keys`; una clave con caducidad delega claves, no altas). Las calcula el servidor con las mismas comprobaciones que aplican sus rutas; una clave nunca recibe las acciones de usuarios ni de cuenta.
 - **Nota para la Iniciativa 7 (custom-agents).** `capabilities` es un campo nuevo y opcional de `/v1/auth/me` (aditivo en el OpenAPI). Sirve para decidir qué mostrar, no para autorizar: el servidor sigue respondiendo 403. El contrato MCP no cambia.
 
+### Cambiado — Configuración de clientes y despliegue (`access-control`, hito B)
+
+- **Iniciativa 7 (custom-agents).** En POSIX, `key_file_too_open` indica que el archivo de la clave tiene permisos para grupo u otros. El despliegue rechaza un directorio de secretos inadecuado con `secrets_dir_unsafe`. Configura `MEMORY_SECRETS_DIR` fuera del repositorio y de directorios sincronizados. Compose ya no toma `./secrets` como valor por defecto.
+- Los límites predeterminados son 160 peticiones por minuto con una ráfaga de 60, 9.000 escrituras diarias por clave y 4 flujos por credencial. Consulta los [mensajes y plazos de reintento](docs/integration.md#reintentar-tras-un-429).
+
 ### Corregido — Cliente en Windows (`access-control`, hito B, fase 12)
 
 - En Windows, el dispatcher del cliente ya no se bloquea segundos al revisar la instalación: los hooks y `kairos status` dejan de fallar con `dispatcher_unavailable`.
