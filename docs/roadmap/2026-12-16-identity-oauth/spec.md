@@ -386,6 +386,9 @@ Los criterios de portal se prueban en los dos niveles de access-control (DOM de 
 - [ ] CA-69 — El Mapa dibuja aristas estructurales sin LLM: memoria → entidad que menciona (sus `facts`), memoria → documento (`evidence_refs`), versión → versión anterior (`superseded_by`), memoria → sesión y memoria → iniciativa/artefacto (etiquetas `iniciativa:` y `artefacto:`). Una memoria con alguna de esas relaciones nunca aparece como nodo aislado; un test por tipo de arista falla si se retira.
 - [ ] CA-70 — Los hechos que envían los clientes usan una lista cerrada y versionada de predicados estructurales (acordada con custom-agents: `tiene_tarea`, `toca`, `pertenece_a`, `tiene_artefacto`, `se_apoya_en`, `afecta_a`), documentada en `docs/integration.md`; un predicado desconocido se acepta como texto libre (aditivo), pero solo los de la lista reciben estilo y filtro propios en el Mapa.
 - [ ] CA-71 — El estado de proyección es visible: el portal (Proyecto y aviso en Inicio) y `GET /v1/auth/me` (`capabilities.features`, aditivo) indican si el proyecto proyecta hechos (`temporal_projection`) y si la extracción del servidor está activa, para que un cliente sepa que sus hechos se guardan pero no se dibujan.
+- [ ] CA-72 — (K8) El cliente `client/` se extrae a un repositorio propio `kairos-mem`: plugin instalable en Claude Code, Codex y OpenCode (manifiestos de plugin), usable con o sin custom-agents; conserva instalador, hooks de captura, outbox, redacción con `redaction-cases.json`, `doctor` y añade el registro del MCP, `kairos-mem login` (PKCE loopback y dispositivo, CA-40 a CA-48) y skills de uso de memoria. El monorepo conserva una nota de traslado y las pruebas de contrato del servidor.
+- [ ] CA-73 — (K8) Contrato entre plugins versionado: `kairos-mem token --resource <url>` (JSON `{token, expires_at}` o error tipado `not_logged_in`/`expired`/`resource_mismatch` con exit ≠ 0), `kairos-mem call <tool> --json` y `kairos-mem version --json` (`{version, contract}`); descubrimiento por `KAIROS_MEM_BIN`, PATH y `~/.kairos/install.json`. El formato del token es privado de `kairos-mem`.
+- [ ] CA-74 — (K8) Un único dueño de la captura de sesiones: con `kairos-mem` presente, custom-agents no envía sesiones a Kairos (solo curado, hitos y relaciones del ledger). Fixtures de contrato y `kairos-it.py` se generan en el repo de Kairos con su commit; `kairos-mem` las vendoriza con commit y hash y su CI corre `kairos-it` contra la imagen del servidor fijada por digest.
 
 ## Pruebas
 
@@ -486,6 +489,8 @@ Los criterios de portal se prueban en los dos niveles de access-control (DOM de 
 - RFC 6750, 7009, 7591, 8252, 8414, 8628, 8707, 9207 y 9728; borrador OAuth 2.1.
 
 ## Decisiones del usuario (2026-12-16)
+
+- Repo `kairos-mem` (propuesta del usuario vía la sesión de custom-agents, 2026-12-16): plugin instalable con todo lo de la memoria de Kairos, incluido el OAuth de Google, con o sin custom-agents; se construye extrayendo `client/` (K8, CA-72 a CA-74). Crear el repositorio en GitHub requiere el OK explícito del usuario.
 
 - Mapa con relaciones (2026-12-16, a raíz de «el mapa donde están las bolitas no hay relaciones»): aristas estructurales en Kairos (CA-69 a CA-71) y hechos deterministas enviados por custom-agents desde su ledger (iniciativa nueva del plugin, bloque F2), sin LLM.
 
