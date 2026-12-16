@@ -67,12 +67,12 @@ def build(role):
         with tempfile.TemporaryDirectory(dir=OUTPUT) as context:
             if role == 'api':
                 dockerfile = (ROOT/'server/memory_platform/Dockerfile').read_bytes() + (
-                    b'\nFROM api AS standalone\nCOPY packaging/standalone/first_run.py /app/first_run.py\n')
+                    b'\nFROM api AS standalone\nCOPY --chmod=0644 packaging/standalone/first_run.py /app/first_run.py\n')
                 args = []
             else:
                 dockerfile = (ROOT/'web/Dockerfile').read_bytes() + (
-                    b'\nFROM final AS standalone\nCOPY packaging/standalone/setup /usr/share/nginx/html/setup\n'
-                    b'COPY --from=overlay nginx.conf /etc/nginx/nginx.conf\n')
+                    b'\nFROM final AS standalone\nCOPY --chown=101:101 packaging/standalone/setup /usr/share/nginx/html/setup\n'
+                    b'COPY --from=overlay --chmod=0644 nginx.conf /etc/nginx/nginx.conf\n')
                 (Path(context)/'nginx.conf').write_bytes(nginx().encode())
                 args = ['--build-context','overlay='+context]
             run('build','--target','standalone','-f','-',*args,'-t',tag,'.',input=dockerfile)

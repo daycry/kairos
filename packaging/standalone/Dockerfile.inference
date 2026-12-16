@@ -3,8 +3,8 @@ FROM ${BASE}
 USER root
 RUN pip install --no-cache-dir --only-binary=:all: onnxruntime==1.22.1 tokenizers==0.21.4 numpy==2.2.6
 ENV TOKENIZERS_PARALLELISM=false OPENBLAS_NUM_THREADS=1
-COPY e5.onnx /encoder/model.onnx
-COPY e5-tokenizer.json /encoder/tokenizer.json
-COPY inference.py /app/inference.py
+COPY --chmod=0644 e5.onnx /encoder/model.onnx
+COPY --chmod=0644 e5-tokenizer.json /encoder/tokenizer.json
+COPY --chmod=0644 inference.py /app/inference.py
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "inference"]

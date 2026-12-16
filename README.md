@@ -24,7 +24,7 @@ Guarda una decisión en una sesión y recupera su motivo y su fuente en la sigui
 
 El viernes acuerdas con Claude Code cómo evitar cobros duplicados. El lunes abres Codex en otra máquina. ¿Cuánto contexto tienes que volver a escribir?
 
-Prueba este ejemplo con dos clientes conectados al mismo proyecto de prueba. Da permiso de escritura al primero y de lectura al segundo. Activa la captura que necesites en el proyecto.
+Conecta Claude Code y Codex al mismo proyecto de prueba. Si añades OpenCode para el último paso, dale acceso de lectura. Da permiso de escritura al primero y de lectura al segundo. Activa la captura que necesites en el proyecto.
 
 **1 · En Claude Code**
 
@@ -34,7 +34,7 @@ Prueba este ejemplo con dos clientes conectados al mismo proyecto de prueba. Da 
 
 > Busca en Kairos qué acordamos sobre los cobros duplicados. Explica el motivo, enlaza la entrada original y dime si ya se ha validado.
 
-**3 · En OpenCode**
+**3 · Opcional, en OpenCode o en otra sesión de Codex**
 
 > Recupera esa decisión y propón una prueba que demuestre que un segundo intento del mismo pedido produce un único cobro.
 
