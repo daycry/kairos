@@ -7851,3 +7851,45 @@ Detalle: [execution-history.md](execution-history.md#fix1-de-la-revisión-de-la-
 SHA-256 del bloque: `06778577ec59a3be2b689efa2354ffe77ef59a01abbeafb759f77a401ab31541`.
 
 **Notas**: Comandos: `docker build -f server/memory_platform/Dockerfile --target test -t kairos-test:native .`, `docker build -f web/Dockerfile --target test -t kairos-web:native-test .` y `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .` (con red, con el OK del usuario del 2026-12-14). Primera pasada: 19/20, falla A06 por `corpus_answer_disabled` (403): el fixture no activaba `corpus_answer_enabled`, apagado por defecto desde D-4. Arreglo en `5eadd9e`. Segunda pasada: exit 0, 20/20 y manual 28/28. Suite 2177 y mínimo 2175 → 2177. [Detalle](execution-history.md#fase-13--ejecución): el párrafo lo pega el orquestador, porque el guardrail impide al implementer escribir en el historial.
+
+## Ronda R1 de cierre (T-68, T-83, T-92, T-97, T-98) — fix1 · 2026-12-16
+
+Lentes A, B y C (Opus) sobre `27a46a2..e9331e5` (fix2 de T-68) y `e9331e5..6d8590b` (fases 14 a 16, PR #9 a #13). Resúmenes en el scratchpad (`r1_lens{A,B,C}.md`); hallazgos y decisiones en `close_fix1.md`. Suite base en `main` `6d8590b`: 2213 pruebas, 0 fallos.
+
+## Fix1 de la ronda R1 de cierre (implementer Y, portal y cliente) · 2026-12-16
+
+- **B1–B4, B8 (web):** commit `dc44611`. Diez pruebas nuevas, ocho en `web/tests/access-panel.test.mjs` y dos en `web/tests/account-panel.test.mjs`. Cada mutante superviviente de la lente B (W02, W03, W06, W20, W23, W26, W27, W29, W37 y W40) se ejecutó sobre una copia y lo mata exactamente la prueba que le corresponde; la base sale verde. Arnés: `scratchpad\ymut\ymut.py`, con registros `scratchpad\ymut\W*.log`.
+- **B9 (cliente):** commit `0d6ced7`. El caso «reparación» y otros dos («digest», con otro digest en el manifiesto, y «extra», con un fichero de más en el manifiesto) en `client/tests/lifecycle.test.mjs`. Cada cláusula de `replacesRuntime` deja de ser redundante: R2, R3 y R4 los mata uno de ellos. R1 (versión) no se ha medido aislado, porque un cambio de versión cambia también la ruta del runtime y la cláusula 4 lo cubre.
+- **B10 (E2E-04):** commit `7451fed`. El flujo delegado vigila `GET /v1/users` y `/v1/users/directory`, y comprueba que el directorio responde 403. También distingue los dos 403 por su mensaje: «Operation not permitted» con un CSRF válido e «Invalid origin or CSRF token» sin token o con uno erróneo, incluido en `POST /v1/users`, que el rol sí puede hacer. No se ha ejecutado, porque no hay Docker: lo ejecuta el orquestador.
+- **G5:** se declara y no se arregla. `actor.scopes` es la unión de los permisos de todos los proyectos (`store_auth.py:120`), y `/v1/auth/me` solo publica los permisos por proyecto de los proyectos que se administran (`delegate`/`delegate_keys`). Por eso el portal no tiene con qué decidir write, publish y validate en cada proyecto sin un cambio de servidor: un campo nuevo en `capabilities`, el OpenAPI, sus pruebas y la tabla de paridad, todo en ficheros de X. Además, eso no es pequeño. El servidor sigue decidiendo cada ruta con un 403. La búsqueda del criterio (`is_admin`, `scopes.includes('admin')`, `has('admin')`) sigue pasando: la nota del criterio de T-86 debe decir que solo se retiraron las decisiones de administración y que las de write, publish y validate siguen dependiendo de `actor.scopes` (la unión), lo que queda como deuda.
+- **Suites:** web, `npm test` 138/138, y `typecheck` y `build` con exit 0. Cliente, `npm test` 929/929.
+
+### Ronda R1 de cierre · fix1 del implementer X (2026-12-16)
+
+El implementer X no edita `execution-history.md`, así que deja aquí el párrafo para que lo incorpore el orquestador.
+
+En la rama `feat/access-control-close`, el fix1 del implementer X corrige lo siguiente.
+
+**Pruebas del servidor y del paquete** (commits `bf41c5b`, `5314024` y `c1668fb`):
+- B6: `SharedProbe` sobrevive a la cancelación de quien espera la lectura y a un bucle nuevo (mata S04 y S05).
+- B7: `refund` sin cargo previo (mata S20).
+- B5: 17 pruebas de `prepare()`, `setup()` y `/setup/finish` (23 en el fichero, con las 6 de `stack.py` y del empaquetado) (mata los mutantes p01 a p14).
+
+**Seguridad:**
+- C1: `prepare` sella `/provider` tras el alta y el asistente deja de escribirlo.
+- C2: nueva variable `KAIROS_TRUSTED_PROXIES`.
+- C3: el workflow registra los digests, `bundle.py registry --digests` los fija y escribe `kairos-compose.yaml.sha256`, y las guías explican `sha256sum -c`.
+- C4: `requirements-inference.txt` con hashes, instalado con `--require-hashes --no-deps`.
+- C5: guía de recuperación sin `o+r`, con una vía en el paquete por la entrada estándar de `memory-api`.
+
+**Gobierno del ledger** (commit `32e91f3`):
+- G1: la release v0.4.2 y las imágenes de GHCR constan como publicadas por el usuario. `[0.4.2]` pasa a fecharse el 2026-12-16 y T-104 vuelve a `en-progreso`.
+- G2: los ficheros de los PR #11 a #13 se añaden a T-105. `scope-check` sale con 0 desde `origin/main`, `e9331e5` y `c858fa5`.
+- G3: quedan registradas las fusiones de #9 y #10 antes de cerrar sus revisiones.
+- G4 y G5: se declaran la desviación y la deuda de T-86.
+- G6: notas sobre las puertas de fase. T-102 reabre su criterio y recupera la Verificación, igual que T-105.
+- G7: el README vuelve a dar el recuento (2213).
+
+**Pendiente:**
+- un ensayo de `bundle.py` en Docker para C1, C3 y C4;
+- la suite del servidor con PostgreSQL para `test_identity_guide`.
