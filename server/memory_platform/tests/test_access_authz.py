@@ -11,7 +11,7 @@ from memory_platform.tests import test_passwords as pw
 from memory_platform.tests.test_capabilities import ALL_SCOPES, CapabilitiesFixture, access_routes
 
 # The administration routes of CA-42, with a body that would change something if it were admitted.
-ADMIN_ROUTES = [('GET', '/v1/users'), ('PATCH', '/v1/users/{user_id}'), ('PATCH', '/v1/users/{user_id}#enable'), ('PUT', '/v1/users/{user_id}/grants'),
+ADMIN_ROUTES = [('GET', '/v1/users'), ('GET', '/v1/users/directory'), ('PATCH', '/v1/users/{user_id}'), ('PATCH', '/v1/users/{user_id}#enable'), ('PUT', '/v1/users/{user_id}/grants'),
                 ('GET', '/v1/users/{user_id}/sessions'), ('POST', '/v1/users/{user_id}/sessions/revoke')]
 DENIED_PROFILES = ('project administrator', 'user', 'key of the global administrator', 'key of a project administrator', 'read key of a project administrator')
 

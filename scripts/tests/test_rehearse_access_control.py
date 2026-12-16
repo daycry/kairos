@@ -1,4 +1,5 @@
-"""T-31 and T-67 acceptance checks with Docker and the portal replaced by doubles."""
+"""T-31, T-67 and T-103 acceptance checks with Docker and the portal replaced by doubles."""
+from hashlib import sha256
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from io import BytesIO, StringIO
@@ -26,7 +27,8 @@ ROUTES = ('v1', 'internal_mcp', 'web_mcp')
 
 
 class Fixture:
-    def __init__(self, **faults):
+    def __init__(self, project=PROJECT, **faults):
+        self.project = project
         self.faults = faults
         self.events = []
         self.resources = {}
@@ -43,30 +45,31 @@ class Fixture:
     def docker(self, command, timeout=None, environment=None):
         if command[0] != 'docker':
             assert '--fresh' in command and '--embed-stub' in command, command
-            assert command[command.index('--project-name') + 1] == PROJECT, command
+            assert command[command.index('--project-name') + 1] == self.project, command
             self.events.append('deploy')
             self.resources.update({
-                'ps': PROJECT + '-memory-api-1',
-                'volume': PROJECT + '_memory-postgres-data',
-                'network': PROJECT + '_portal-api',
-                'image': f'rehearsal-{PROJECT}-api:latest',
+                'ps': self.project + '-memory-api-1',
+                'volume': self.project + '_memory-postgres-data',
+                'network': self.project + '_portal-api',
+                'image': f'rehearsal-{self.project}-api:latest',
             })
             if interruption := self.faults.get('interrupt'):
                 if interruption == 'SIGTERM':
                     signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
                 raise interruption
-            private = self.root / '.private' / f'rehearsal-{PROJECT}'
+            private = self.root / '.private' / f'rehearsal-{self.project}'
             assert private.is_dir(), 'the project directory must be reserved before deployment'
             (private / 'memory-platform.env').touch()
             (private / 'compose.override.yml').touch()
             return (1 if self.faults.get('deploy_fails') else 0), '', ''
         if command[1] == 'compose':
-            assert self.resources.get('ps') and command[command.index('-p') + 1] == PROJECT, command
+            assert self.resources.get('ps') and command[command.index('-p') + 1] == self.project, command
             assert [Path(command[i + 1]).name for i, arg in enumerate(command) if arg == '-f'] == [
                 'docker-compose.yml', 'compose.override.yml',
             ], command
             assert Path(command[command.index('--env-file') + 1]).name == 'memory-platform.env', command
             assert 'exec' in command and 'memory-postgres' in command and 'memory.login_attempts' in command[-1], command
+            assert 'h1:' + sha256(b'access-rehearsal').hexdigest() in command[-1]
             self.events.append('read_a_ip')
             return 0, f"{self.faults.get('recorded_a', IP_A)}|{self.faults.get('failure_count', self.bad_logins)}", ''
         if command[1:3] == ['network', 'inspect']:
@@ -169,6 +172,8 @@ class Fixture:
                 assert bearer in fixture.keys
                 if path == '/v1/projects' and origin == fixture.api_origin:
                     route, body = 'v1', {'projects': [{'id': fixture.project_id}]}
+                elif path == '/memory-api/v1/projects' and origin == fixture.web_origin:
+                    route, body = 'portal_api', {'projects': [{'id': fixture.project_id}]}
                 else:
                     assert path == '/mcp/' and value['method'] == 'tools/call' and value['params']['name'] == 'projects'
                     assert origin in (fixture.api_origin, fixture.web_origin)
@@ -214,23 +219,28 @@ class AccessRehearsalTests(unittest.TestCase):
         self.access = SimpleNamespace(**runpy.run_path(str(SCRIPT)))
         self.namespace = self.access.main.__globals__
 
-    def run_stage(self, **faults):
-        fixture = Fixture(**faults)
+    def run_stage(self, stage='a', **faults):
+        project = 'kairos-acc-c' if stage == 'all' else PROJECT
+        fixture = Fixture(project, **faults)
         out, err = StringIO(), StringIO()
         with TemporaryDirectory() as root:
             fixture.root = Path(root)
             (fixture.root / '.private').mkdir()
             fixture.project_id = self.access.DATA_PROJECT
             fixture.api_origin, fixture.web_origin = 'http://127.0.0.1:28792', 'http://127.0.0.1:25175'
-            args = SimpleNamespace(project_name=PROJECT, stage='a', embed_stub=True)
+            args = SimpleNamespace(project_name=project, stage=stage, embed_stub=True)
             rehearsal = self.access.AccessRehearsal(args, root=fixture.root, run=fixture.docker, portal=fixture.portal)
+            if stage == 'all':
+                for name in MilestoneBTests.actions:
+                    if name != 'deploy':
+                        setattr(rehearsal, name, lambda name=name: fixture.events.append(name))
             fixture.stream_error = self.access.RehearsalError
             with patch.object(rehearsal, 'select_ports', return_value=(28792, 25175)), \
                     patch.object(rehearsal, 'wait_for_expiry', side_effect=fixture.wait_for_expiry), \
                     patch.dict(self.namespace, {'bootstrap_password': lambda path: 'synthetic-bootstrap'}), \
                     patch.dict(self.namespace, {'AccessRehearsal': lambda parsed: rehearsal}), \
                     redirect_stdout(out), redirect_stderr(err):
-                code = self.access.main(['--project-name', PROJECT, '--embed-stub', '--stage', 'a'])
+                code = self.access.main(['--project-name', project, '--embed-stub', '--stage', stage])
             self.assertFalse(list((fixture.root / '.private').iterdir()))
         return code, json.loads(out.getvalue()), err.getvalue(), fixture
 
@@ -538,8 +548,29 @@ with socket.create_connection(('127.0.0.1', int(sys.argv[1]))) as conn:
         self.assertEqual(report['cleanup'], 'complete')
         self.assertFalse(fixture.resources)
 
-    def test_future_stages_are_rejected_before_deployment(self):
-        self.assert_refused(PROJECT, 'all', ('T-103', '18'))
+    def test_all_reuses_a_single_deployment_and_checks_the_web_proxy_and_cookie_independently(self):
+        code, report, err, fixture = self.run_stage(stage='all')
+        self.assertEqual(code, 0, err)
+        self.assertEqual((report['stage'], report['project'], report['cleanup']), ('all', 'kairos-acc-c', 'complete'))
+        self.assertTrue(all(report[mark] for mark in (*self.access.A_MARKS, *MilestoneBTests.marks)))
+        for route in (*ROUTES, 'portal_api', 'portal_session'):
+            self.assertEqual(report['revocation'][route], {'before': 200, 'after': 401})
+        self.assertEqual([step for step in fixture.events if step in MilestoneBTests.actions], list(MilestoneBTests.actions))
+        self.assertFalse(fixture.resources)
+
+    def test_all_stops_and_cleans_up_if_the_portal_still_accepts_the_key_or_cookie(self):
+        for fault in ({'key_alive': 'portal_api'}, {'session_alive': True}):
+            with self.subTest(fault=fault):
+                code, report, _, fixture = self.run_stage(stage='all', **fault)
+                self.assertEqual((code, report['cleanup']), (1, 'complete'))
+                self.assertFalse(report['revoked_everywhere'])
+                self.assertFalse(report['limits_isolated'])
+                self.assertFalse(fixture.resources)
+
+    def test_all_requires_its_own_project_and_the_stub(self):
+        for name in (PROJECT, 'kairos-acc-b', 'knowledge-graphs'):
+            self.assert_refused(name, 'all', ('--project-name', 'kairos-acc-c'))
+        self.assert_refused('kairos-acc-c', 'all', ('--embed-stub',), with_stub=False)
 
     def test_installed_projects_and_missing_stub_are_rejected_before_docker(self):
         for project in ('knowledge-graphs', 'knowledge-graphs-fixture', 'knowledge-graphs_other', 'quizzical_lederberg'):
@@ -700,6 +731,17 @@ class MilestoneBTests(unittest.TestCase):
             runner.verify_request_profile()
         module.measure_deployed.assert_called_once_with(runner)
         self.assertEqual(runner.report['phase_10_limits'], limits)
+
+    def test_profile_reuses_the_combined_deployment(self):
+        profile = self.access.ops.load('kairos_stage_all_profile_test', 'measure-request-profile.py')
+        args = SimpleNamespace(stage='all', project_name='kairos-acc-c', embed_stub=True)
+        runner = self.access.AccessRehearsal(args, root=self.root, portal=Mock())
+        runner.work, runner.web_origin, runner.web_port = self.root / 'work', 'http://127.0.0.1:54322', 54322
+        with patch.object(profile.Profile, 'measure_scenarios', autospec=True, return_value={}) as measure:
+            self.assertEqual(profile.measure_deployed(runner), {})
+        active = measure.call_args.args[0]
+        self.assertEqual((active.stage, active.project, active.private), ('all', 'kairos-acc-c', runner.private))
+        self.assertIs(active.report, runner.report)
 
     def test_profile_reuses_the_stage_b_deployment_and_fails_on_any_scenario_failure(self):
         profile = self.access.ops.load('kairos_stage_b_profile_test', 'measure-request-profile.py')

@@ -123,7 +123,7 @@ class VersionTests(unittest.TestCase):
 class ComponentVersionTests(unittest.TestCase):
     """C-06 / CA-24: server, mcp and client carry the same version (nothing is published) and the changelogs name it."""
     ROOT = Path(__file__).resolve().parents[3]
-    EXPECTED = '0.4.1'
+    EXPECTED = '0.4.2'
 
     def declared(self):
         return {
@@ -153,7 +153,7 @@ class ComponentVersionTests(unittest.TestCase):
         for name, unreleased in (('CHANGELOG.md', '## [Unreleased]'), ('CHANGELOG.es.md', '## [Sin publicar]')):
             with self.subTest(changelog=name):
                 text = (self.ROOT / name).read_text(encoding='utf-8')
-                release = '## [' + self.EXPECTED + '] - 2026-11-19'
+                release = '## [0.4.1] - 2026-11-19'
                 self.assertIn(unreleased, text)
                 self.assertEqual(text.count(release), 1)
                 self.assertLess(text.index(unreleased), text.index(release))
@@ -163,3 +163,22 @@ class ComponentVersionTests(unittest.TestCase):
                 self.assertEqual(len(re.findall(r'^### .*`reliable-operations`', section, re.M)), 2, 'one heading per milestone')
                 self.assertIn('Iniciativa 7', section)
                 self.assertNotIn('0.5.0]', text)
+
+    def test_access_control_release_and_upgrade_from_previous_version(self):
+        config = (self.ROOT / 'client/lib/config.mjs').read_text(encoding='utf-8')
+        self.assertIn(f"export const VERSION = '{self.EXPECTED}'", config)
+        self.assertRegex(config, r"COMPATIBLE_VERSIONS = \[[^\]]*'0\.4\.1', VERSION\]")
+        for name, pending, milestone, note in (
+            ('CHANGELOG.md', 'Unreleased', 'milestone', 'Initiative 7'),
+            ('CHANGELOG.es.md', 'Sin publicar', 'hito', 'Iniciativa 7'),
+        ):
+            with self.subTest(name=name):
+                text = (self.ROOT / name).read_text(encoding='utf-8')
+                header = f'## [{self.EXPECTED}] - 2026-12-15'
+                self.assertEqual(text.count(header), 1)
+                self.assertLess(text.index(f'## [{pending}]'), text.index(header))
+                self.assertLess(text.index(header), text.index('## [0.4.1]'))
+                section = text.split(header)[1].split('## [0.4.1]')[0]
+                for letter in 'ABC':
+                    self.assertRegex(section, rf'(?m)^### .*[`]access-control[`].*{milestone} {letter}\b')
+                self.assertIn(note, section)

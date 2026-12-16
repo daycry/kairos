@@ -4,6 +4,10 @@ La configuración del servidor, las políticas de proyecto y la configuración d
 
 Kairos son tres componentes: el servidor (`memory-api` y `memory-worker`), kairos-mcp (`memory-mcp`, con su propia configuración mínima, ver [kairos-mcp](#kairos-mcp)) y el cliente. El MCP interno del servidor está en desuso y se retira en la 0.5.0 (`MEMORY_MOUNT_MCP`, en la tabla de abajo).
 
+## Acceso desde el portal
+
+La [guía de identidad](identity.md) explica cómo gestionar personas, proyectos y claves de integración. El portal obtiene las acciones disponibles y los permisos delegables de `GET /v1/auth/me`. Para configurar una clave en un cliente externo usa el origen que copia **Claves para agentes**. La entrada web dirige `/mcp/` a kairos-mcp y `/v1/` a la API.
+
 ## Archivos que se conservan
 
 | Archivo | Uso | ¿Se publica en Git? |

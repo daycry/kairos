@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import zipfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -12,6 +13,8 @@ with sync_playwright() as pw:
     page.on('pageerror', lambda err: errors.append(str(err)))
     page.on('request', lambda req: requests.append(req.url) if not req.url.startswith('file:') else None)
     root = Path(os.environ.get('HANDBOOK_ROOT', '/web/handbook'))
+    with zipfile.ZipFile(root/'kairos-custom-agents.zip') as archive:
+        assert 'docs/identity.md' in archive.namelist(), 'Missing identity guide in offline package'
     for width in (1280, 375):
         page.set_viewport_size({'width': width, 'height': 900})
         for document in sorted(root.glob('*.html')):
@@ -25,6 +28,10 @@ with sync_playwright() as pw:
                 menu.locator('summary').click()
                 assert menu.get_attribute('open') is not None
             checks.append({'page':document.name,'viewport':width,'passed':True})
+        page.goto((root/'index.html').as_uri())
+        page.locator('main table a[href="identidad.html"]').click(timeout=5000)
+        assert page.url == (root/'identidad.html').as_uri()
+        assert page.locator('h1').inner_text() == 'Identidad, equipos y claves de Kairos'
         if width == 1280:
             page.goto((root/'manual-kairos.html').as_uri())
             screenshot = page.screenshot(type='jpeg', quality=72)

@@ -7845,3 +7845,9 @@ Detalle: [execution-history.md](execution-history.md#fix1-de-la-revisión-de-la-
   - Grupo dirigido de 30+ módulos (límites, API, MCP, observabilidad, auth, contratos, pool, privacidad): 619 pruebas, 232 omitidas (`t68f2_X/targeted2.log`). Solo fallan `test_auth_cache` y `test_auth_race`, que no importan sin `pglast`, como en la base.
   - Módulos que citan la documentación: 397 pruebas, con los 2 fallos de base (`test_probe` y `test_worker_heartbeat`).
 - **Pendiente para la suite con PostgreSQL.** `test_api_limits` (corte y restauración con `ttl = 0`), `test_store_halfopen` y `test_store_faults`, que usan `TestClient` sin `with` y no comparten caché, y `QuotaPersistenceTests` del fix1.
+
+## Archivado 2026-12-15 — T-71 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `06778577ec59a3be2b689efa2354ffe77ef59a01abbeafb759f77a401ab31541`.
+
+**Notas**: Comandos: `docker build -f server/memory_platform/Dockerfile --target test -t kairos-test:native .`, `docker build -f web/Dockerfile --target test -t kairos-web:native-test .` y `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .` (con red, con el OK del usuario del 2026-12-14). Primera pasada: 19/20, falla A06 por `corpus_answer_disabled` (403): el fixture no activaba `corpus_answer_enabled`, apagado por defecto desde D-4. Arreglo en `5eadd9e`. Segunda pasada: exit 0, 20/20 y manual 28/28. Suite 2177 y mínimo 2175 → 2177. [Detalle](execution-history.md#fase-13--ejecución): el párrafo lo pega el orquestador, porque el guardrail impide al implementer escribir en el historial.

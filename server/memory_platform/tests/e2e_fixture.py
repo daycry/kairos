@@ -35,6 +35,12 @@ def start(dsn):
             store.set_policy(admin,pid,{'capture_mode':'summary','temporal_projection':True})
     store.create_user(admin,{'username':'alice','password':PASSWORD,'project_ids':['project-a','capture-off'],'scopes':['read','write']})
     store.create_user(admin,{'username':'reader','password':PASSWORD,'project_ids':['project-a'],'scopes':['read']})
+    # Keep mutable account and key flows separate from the memory and handbook scenarios.
+    store.create_user(admin, {'username': 'account-user', 'password': PASSWORD, 'project_ids': ['project-a'], 'scopes': ['read']})
+    manager = store.create_user(admin, {'username': 'project-manager', 'password': PASSWORD,
+                                        'project_ids': ['project-a'], 'scopes': ['read', 'admin']})
+    store.create_key({'id': manager['id'], 'credential_type': 'bootstrap'},
+                     {'name': 'fixture-read', 'project_ids': ['project-a'], 'scopes': ['read']})
     first = event('project-a',generate=False,payload={'title':'Decisión de origen','content':'La proyección requiere fencing.','category':'Arquitectura','tags':['diseño, seguro'],'source':{'uri':'fixture://source-a'},'facts':[{'subject':'proyección','predicate':'requiere','object':'fencing','evidence_quote':'La proyección requiere fencing.'}]})
     store.ingest_event(admin,first)
     store.ingest_event(admin,event('project-b',generate=False,payload={'title':'SECRETO B SINTÉTICO','content':'Contenido B sólo para fixture'}))

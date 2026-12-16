@@ -1,8 +1,9 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, mergePages, createEvent, lines, safeHttpUrl, can } from './memory-api.ts';
-import type { Actor, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Policy, Row, Payload } from './memory-types.ts';
+import { el, button, date, formatError, panel, field, check, submitButton, formError, dialog } from './portal-ui.ts';
+import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Policy, Row, Payload } from './memory-types.ts';
 
-type View = 'work' | 'search' | 'map' | 'memory' | 'observations' | 'rules' | 'activity' | 'corpora' | 'sessions' | 'history' | 'operations' | 'settings';
+type View = 'work' | 'search' | 'map' | 'memory' | 'observations' | 'rules' | 'activity' | 'corpora' | 'sessions' | 'history' | 'operations' | 'settings' | 'account';
 const views: Record<View, { title: string; subtitle: string; icon: string }> = {
   work: { title: 'Mi trabajo', subtitle: 'Tareas y próximos pasos guardados por tus agentes. Revisa qué queda por hacer.', icon: '▣' },
   memory: { title: 'Memoria y aprendizajes', subtitle: 'Decisiones, problemas observados y correcciones con su evidencia.', icon: '▤' },
@@ -15,6 +16,7 @@ const views: Record<View, { title: string; subtitle: string; icon: string }> = {
   history: { title: 'Historia', subtitle: 'Procedencia, cambios y vigencia a lo largo del tiempo.', icon: '↗' },
   map: { title: 'Mapa', subtitle: 'Explora memoria, documentos y relaciones sin salir de tu espacio de trabajo.', icon: '⌘' },
   operations: { title: 'Operaciones', subtitle: 'Sigue cada entrega y recupera los destinos pendientes.', icon: '≋' },
+  account: { title: 'Mi cuenta', subtitle: 'Cambia tu contraseña y revisa tus sesiones de acceso al portal.', icon: '' },
   settings: { title: 'Configuración', subtitle: 'Políticas de captura y accesos de la plataforma.', icon: '⚙' },
 };
 const layerNames: Record<Layer, string> = { episodic: 'Memoria', documental: 'Documentos', temporal: 'Hechos y relaciones' };
@@ -31,6 +33,22 @@ let projectId = initial.get('project') ?? '';
 let category = initial.get('category') ?? '';
 let view: View = initial.get('view') && Object.hasOwn(views, initial.get('view')!) ? initial.get('view') as View : 'memory';
 let controller = new AbortController();
+let issuingKey = false;
+
+function warnOnLeave(event: BeforeUnloadEvent): void {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function protectNavigation(busy: boolean): void {
+  if (issuingKey === busy) return;
+  issuingKey = busy;
+  sidebar.inert = busy;
+  const account = mount.querySelector<HTMLButtonElement>('[data-view="account"]');
+  if (account) account.disabled = busy;
+  if (busy) window.addEventListener('beforeunload', warnOnLeave);
+  else window.removeEventListener('beforeunload', warnOnLeave);
+}
 let main: HTMLElement;
 let notice: HTMLElement;
 let sidebar: HTMLElement;
@@ -40,15 +58,6 @@ const loads = new WeakMap<HTMLElement, AbortController>();
 const activityCursors = new Map<string, string>();
 let refreshLiveMemory: ((manual?: boolean) => Promise<boolean>) | undefined;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text !== undefined) element.textContent = text;
-  return element;
-}
-function button(text: string, action?: () => void, className = 'button'): HTMLButtonElement {
-  const b = el('button', className, text); b.type = 'button'; if (action) b.addEventListener('click', action); return b;
-}
 function link(text: string, href: string, className = ''): HTMLAnchorElement { const a = el('a', className, text); a.href = href; return a; }
 function brand(home = false): HTMLElement {
   const box = home ? link('', '/', 'wordmark') : el('div', 'wordmark');
@@ -62,9 +71,6 @@ function badge(value: string, prefix = ''): HTMLElement {
 }
 function text(value: unknown, fallback = ''): string { return typeof value === 'string' || typeof value === 'number' ? String(value) : fallback; }
 function list(value: unknown): string[] { return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []; }
-function date(value: unknown): string {
-  const raw = text(value); const d = new Date(raw); return raw && !Number.isNaN(d.getTime()) ? new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' }).format(d) : 'Fecha no disponible';
-}
 function payload(row: Row): Row {
   const body = row.body && typeof row.body === 'object' ? { ...row, ...row.body as Row } : row;
   return body.payload && typeof body.payload === 'object' ? { ...body, ...body.payload as Row } : body;
@@ -72,16 +78,13 @@ function payload(row: Row): Row {
 function rows(result: { items: Row[] }): Row[] { if (!Array.isArray(result.items)) throw new MemoryApiError(502, 'invalid_response'); return result.items; }
 function scope(): string[] { return projectId ? [projectId] : projects.map(p => p.id); }
 function has(permission: string): boolean { return !!actor && can(actor.scopes, permission); }
-function admin(): boolean { return !!actor?.scopes.includes('admin'); }
-function announce(message: string): void { if (notice) notice.textContent = message; }
-function formatError(error: unknown): string {
-  if (error instanceof MemoryApiError) {
-    const remaining = Math.ceil(((error.retryAt ?? 0) - Date.now()) / 1000);
-    const wait = remaining > 0 ? ` Vuelve a intentarlo en ${remaining} s.` : '';
-    return `${error.message}${wait}${error.requestId ? ` Referencia: ${error.requestId}.` : ''}`;
-  }
-  return error instanceof Error && !(error instanceof TypeError) ? error.message : 'No se pudo completar la acción. Vuelve a intentarlo.';
+let capabilities: Capabilities;
+async function loadIdentity(): Promise<void> {
+  const identity = await api.authenticate();
+  actor = identity.actor;
+  capabilities = identity.capabilities ?? { actions: [], delegate: {}, delegate_keys: {} };
 }
+function announce(message: string): void { if (notice) notice.textContent = message; }
 function failure(target: HTMLElement, error: unknown, retry?: () => void): void {
   target.replaceChildren(); const box = el('div', 'state error'); box.append(el('strong', '', 'No se pudo cargar'), el('p', '', formatError(error)));
   if (retry) {
@@ -99,41 +102,9 @@ function failure(target: HTMLElement, error: unknown, retry?: () => void): void 
 function empty(target: HTMLElement, title: string, message: string): void {
   const box = el('div', 'state empty'); box.append(el('span', 'empty-symbol', '◌'), el('h3', '', title), el('p', '', message)); target.append(box);
 }
-function panel(title: string, description?: string): HTMLElement {
-  const p = el('section', 'panel'); p.append(el('h2', '', title)); if (description) p.append(el('p', 'muted', description)); return p;
-}
-function field(form: HTMLElement, label: string, options: { name: string; value?: string; type?: string; required?: boolean; max?: number; hint?: string; multiline?: boolean; choices?: [string, string][] } ): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement {
-  const wrapper = el('div', 'field'); const id = `field-${crypto.randomUUID()}`; const lab = el('label', '', label); lab.htmlFor = id;
-  const input = options.choices ? el('select') : options.multiline ? el('textarea') : el('input'); input.id = id; input.name = options.name;
-  if (input instanceof HTMLInputElement) input.type = options.type ?? 'text';
-  if (input instanceof HTMLSelectElement) for (const [value, labelText] of options.choices!) { const option = el('option', '', labelText); option.value = value; input.append(option); }
-  input.value = options.value ?? ''; input.required = !!options.required;
-  if (options.max && !(input instanceof HTMLSelectElement)) input.maxLength = options.max;
-  if (input instanceof HTMLTextAreaElement) input.rows = 4;
-  wrapper.append(lab, input);
-  if (options.hint) { const hint = el('p', 'hint', options.hint); hint.id = `${id}-hint`; input.setAttribute('aria-describedby', hint.id); wrapper.append(hint); }
-  form.append(wrapper); return input;
-}
-function check(parent: HTMLElement, label: string, checked = false): HTMLInputElement {
-  const lab = el('label', 'check'); const input = el('input'); input.type = 'checkbox'; input.checked = checked; lab.append(input, el('span', '', label)); parent.append(lab); return input;
-}
-function submitButton(form: HTMLFormElement, label: string): HTMLButtonElement { const b = button(label); b.type = 'submit'; form.append(b); return b; }
-function formError(form: HTMLElement): HTMLElement { const p = el('p', 'form-status'); p.setAttribute('role', 'status'); form.append(p); return p; }
-function selectedProjects(parent: HTMLElement): () => string[] {
-  const f = el('fieldset', 'selection'); f.append(el('legend', '', 'Proyectos permitidos'));
-  const fields = projects.map(project => ({ id: project.id, input: check(f, project.title, project.id === projectId) })); parent.append(f);
-  return () => fields.filter(item => item.input.checked).map(item => item.id);
-}
-function selectedScopes(parent: HTMLElement): () => string[] {
-  const f = el('fieldset', 'selection'); f.append(el('legend', '', 'Permisos'));
-  const labels = [['read', 'Consultar'], ['write', 'Capturar memoria'], ['publish', 'Publicar documentos'], ['validate', 'Validar aprendizajes'], ['admin', 'Administrar']] as const;
-  const fields = labels.map(([id, label]) => ({ id, input: check(f, label, id === 'read') })); parent.append(f);
-  return () => fields.filter(item => item.input.checked).map(item => item.id);
-}
-
 async function boot(): Promise<void> {
   mount.replaceChildren(el('p', 'boot-status', 'Comprobando tu sesión…'));
-  try { actor = (await api.authenticate()).actor; await loadProjects(); shell(); }
+  try { await loadIdentity(); await loadProjects(); shell(); }
   catch (error) {
     if (error instanceof MemoryApiError && error.retryAt !== undefined) failure(mount, error, () => void boot());
     else showLogin(error instanceof MemoryApiError && error.status === 401 ? undefined : error);
@@ -158,7 +129,7 @@ function showLogin(error?: unknown): void {
   const status = formError(form); const send = submitButton(form, 'Entrar');
   if (error) status.textContent = formatError(error);
   form.addEventListener('submit', async e => { e.preventDefault(); send.disabled = true; status.textContent = 'Entrando…';
-    try { actor = (await api.authenticate(username.value, password.value)).actor; password.value = ''; await loadProjects(); shell(); }
+    try { await api.authenticate(username.value, password.value); password.value = ''; await loadIdentity(); await loadProjects(); shell(); }
     catch (err) { status.textContent = formatError(err); }
     finally { send.disabled = false; }
   });
@@ -171,6 +142,7 @@ function shell(): void {
   sidebar = el('aside', 'sidebar'); sidebar.id = 'sidebar'; sidebar.append(brand(true), el('p', 'workspace-label', 'CONTINUIDAD PARA TUS AGENTES'));
   const nav = el('nav', 'navigation'); nav.setAttribute('aria-label', 'Vistas de memoria');
   for (const [id, meta] of Object.entries(views)) {
+    if (id === 'account') continue;
     const b = button('', () => navigate(id as View), 'nav-item'); b.dataset.view = id;
     const icon = el('span', 'nav-icon', meta.icon); icon.setAttribute('aria-hidden', 'true'); b.append(icon, el('span', '', id === 'search' ? 'Buscar y contexto' : meta.title)); nav.append(b);
   }
@@ -195,23 +167,34 @@ function shell(): void {
   const menu = button('Menú', () => { const open = layout.classList.toggle('sidebar-open'); menu.setAttribute('aria-expanded', String(open)); }, 'button secondary menu-button'); menu.setAttribute('aria-controls', 'sidebar'); menu.setAttribute('aria-expanded', 'false');
   const identity = el('div', 'identity'); identity.append(el('span', 'avatar', (actor?.username ?? actor?.id ?? 'U').slice(0, 1).toUpperCase()), el('span', '', actor?.username ?? 'Usuario'));
   const logout = button('Salir', async () => { logout.disabled = true; controller.abort(); try { await api.logout(); actor = undefined; activityCursors.clear(); showLogin(); } catch (e) { announce(formatError(e)); logout.disabled = false; renderView(false); } }, 'button quiet');
-  top.append(menu, el('span', 'topbar-label', 'TU ESPACIO DE TRABAJO'), identity, logout);
+  top.append(menu, el('span', 'topbar-label', 'TU ESPACIO DE TRABAJO'), identity);
+  if (capabilities.actions.includes('account.password')) {
+    const account = button('Mi cuenta', () => navigate('account'), 'button quiet');
+    account.dataset.view = 'account'; top.append(account);
+  }
+  top.append(logout);
   main = el('main', 'main'); main.id = 'main'; main.tabIndex = -1;
   notice = el('div', 'live-status'); notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
   area.append(top, notice, main); layout.append(sidebar, area); mount.append(layout); renderView(false);
 }
-function selectProject(id: string, cat = ''): void { projectId = id; category = cat; writeUrl(); shell(); main.focus(); }
+function selectProject(id: string, cat = ''): void {
+  if (issuingKey) return;
+  projectId = id; category = cat; writeUrl(); shell(); main.focus();
+}
 function writeUrl(): void {
   const p = new URLSearchParams(); p.set('view', view); if (projectId) p.set('project', projectId); if (category) p.set('category', category);
   history.pushState(null, '', `${location.pathname}?${p}`);
 }
-function navigate(next: View): void { view = next; writeUrl(); renderView(); document.querySelector('.layout')?.classList.remove('sidebar-open'); }
+function navigate(next: View): void {
+  if (issuingKey) return;
+  view = next; writeUrl(); renderView(); document.querySelector('.layout')?.classList.remove('sidebar-open');
+}
 function renderView(focus = true): void {
   controller.abort(); controller = new AbortController(); epoch++; refreshLiveMemory = undefined; main.replaceChildren();
-  sidebar.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
+  mount.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const heading = el('div', 'page-heading'); const textBox = el('div'); const current = projects.find(p => p.id === projectId);
   textBox.append(el('span', 'eyebrow', `${current?.title ?? 'TODOS LOS PROYECTOS'}${category ? ` / ${category}` : ''}`), el('h1', '', views[view].title), el('p', 'muted', views[view].subtitle)); heading.append(textBox);
-  if (projects.length) {
+  if (projects.length && view !== 'account' && view !== 'settings') {
     const actions = el('div', 'heading-actions');
     if (has('publish') && has('validate')) actions.append(button('Publicar documento', () => publishDialog(), 'button secondary'));
     if (has('write')) actions.append(button(view === 'rules' ? '＋ Nueva regla' : '＋ Nueva memoria', () => memoryDialog(undefined, view === 'rules'), 'button primary'));
@@ -229,11 +212,18 @@ function renderView(focus = true): void {
     }
   }
   content = el('div', 'view-content'); main.append(content); document.title = `${views[view].title} · Kairos`;
-  if (projectId) activityView();
+  if (projectId && view !== 'account' && view !== 'settings') activityView();
   if (focus) main.focus();
+  if (view === 'account') {
+    const signal = controller.signal;
+    void import('./account-panel.ts').then(({ mountAccountPanel }) => {
+      if (!signal.aborted) mountAccountPanel({ target: content, api, capabilities, signal });
+    }).catch(error => { if (!signal.aborted) failure(content, error); });
+    return;
+  }
   if (!projects.length && view !== 'settings') {
-    empty(content, 'Empieza con un proyecto', admin() ? 'Crea un proyecto en Configuración. La captura empieza desactivada.' : 'Pide al administrador acceso a un proyecto para consultar su memoria.');
-    if (admin()) content.append(button('Crear proyecto', () => navigate('settings'))); return;
+    empty(content, 'Empieza con un proyecto', capabilities.actions.includes('projects.create') ? 'Crea un proyecto en Configuración. La captura empieza desactivada.' : 'Pide al administrador acceso a un proyecto para consultar su memoria.');
+    if (capabilities.actions.includes('projects.create')) content.append(button('Crear proyecto', () => navigate('settings'))); return;
   }
   if (view === 'search') searchView();
   else if (view === 'map') mapView();
@@ -381,12 +371,6 @@ function hitCard(hit: Hit): HTMLElement {
   if (hit.category || hit.tags?.length) { const tags = el('div', 'tags'); if (hit.category) tags.append(el('span', 'category-label', hit.category)); for (const tag of hit.tags ?? []) tags.append(el('span', 'tag', tag)); card.append(tags); }
   source(card, hit.source); return card;
 }
-function dialog(title: string, subtitle?: string): { dialog: HTMLDialogElement; body: HTMLElement; status: HTMLElement } {
-  const d = el('dialog', 'dialog'); const top = el('header', 'dialog-heading'); const heading = el('h2', '', title); heading.id = `dialog-${crypto.randomUUID()}`; d.setAttribute('aria-labelledby', heading.id);
-  top.append(heading, button('Cerrar', () => { const event = new Event('cancel', { cancelable: true }); if (d.dispatchEvent(event)) d.close(); }, 'button quiet')); const body = el('div', 'dialog-body'); if (subtitle) body.append(el('p', 'muted', subtitle)); const status = el('p', 'form-status'); status.setAttribute('role', 'status');
-  d.append(top, body, status); document.body.append(d); const trigger = document.activeElement as HTMLElement | null;
-  d.addEventListener('close', () => { d.remove(); trigger?.focus(); }, { once: true }); d.showModal(); return { dialog: d, body, status };
-}
 function detailsDialog(hit: Hit): void {
   const { dialog: d, body } = dialog(hit.title || 'Detalle de la fuente'); const abort = new AbortController(); d.addEventListener('close', () => abort.abort(), { once: true });
   const retrieve = async () => {
@@ -447,7 +431,7 @@ function removeDocumentDialog(hit: Hit): void {
   }, 'button danger'); body.append(remove);
 }
 
-function listView(kind: Exclude<View, 'work' | 'search' | 'map' | 'settings' | 'corpora'>): void {
+function listView(kind: Exclude<View, 'work' | 'search' | 'map' | 'settings' | 'account' | 'corpora'>): void {
   const area = el('section', 'list-area'); const toolbar = el('div', 'list-toolbar');
   const label = el('p', 'muted', ''); const filter = field(toolbar, kind === 'sessions' ? 'Filtrar sesiones cargadas por sesión o agente' : 'Filtrar elementos cargados', { name: 'list-filter', type: 'search' });
   toolbar.append(button('Actualizar', () => void retrieve(false), 'button secondary'));
@@ -630,23 +614,39 @@ function deleteDialog(row: Row): void {
 }
 
 function settingsView(): void {
-  if (!admin()) { empty(content, 'Configuración administrada', 'Tu acceso no incluye administración. Pide a un administrador cambios de política o acceso.'); return; }
-  const tabs = el('nav', 'settings-tabs'); tabs.setAttribute('aria-label', 'Configuración'); const area = el('div');
-  const show = (section: string) => { area.replaceChildren(); for (const child of tabs.querySelectorAll('button')) child.setAttribute('aria-current', child.dataset.section === section ? 'page' : 'false');
-    if (section === 'projects') projectSettings(area); else accessSettings(area, section === 'keys');
-  };
-  for (const [id, title] of [['projects', 'Proyectos y políticas'], ['keys', 'Claves para agentes'], ['users', 'Usuarios']]) { const b = button(title, () => show(id), 'button secondary'); b.dataset.section = id; tabs.append(b); }
-  content.append(tabs, area); show('projects');
+  const signal = controller.signal;
+  signal.addEventListener('abort', () => protectNavigation(false), { once: true });
+  void import('./access-panel.ts').then(({ mountAccessPanel }) => {
+    if (!signal.aborted) mountAccessPanel({ target: content, api, capabilities, signal, actorId: actor!.id, projects, projectId, projectSettings, protectNavigation,
+      signedOut: () => { api.clearSession(); actor = undefined; showLogin(); } });
+  }).catch(error => { if (!signal.aborted) failure(content, error); });
 }
-function projectSettings(area: HTMLElement): void {
+function projectSettings(area: HTMLElement, allowed: Project[], canCreate: boolean): void {
   const grid = el('div', 'settings-grid'); const create = panel('Crear proyecto', 'La memoria empieza con la captura desactivada. Puedes activarla después de revisar la política.');
   const form = el('form'); const id = field(form, 'Identificador', { name: 'id', required: true, max: 64, hint: 'Minúsculas, números, guiones y guiones bajos.' }) as HTMLInputElement; id.pattern = '[a-z0-9][a-z0-9_-]{0,63}';
   const title = field(form, 'Nombre del proyecto', { name: 'title', required: true, max: 200 }); const formStatus = formError(form); const send = submitButton(form, 'Crear proyecto'); create.append(form);
-  form.addEventListener('submit', async e => { e.preventDefault(); send.disabled = true; try { await api.request('/v1/projects', 'POST', { id: id.value, title: title.value, capture_mode: 'off', temporal_projection: false }); await loadProjects(); formStatus.textContent = 'Proyecto creado. Selecciónalo para configurar la política.'; id.value = ''; title.value = ''; shell(); navigate('settings'); } catch (err) { formStatus.textContent = formatError(err); } finally { send.disabled = false; } });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (send.disabled) return;
+    send.disabled = true;
+    try {
+      await api.request('/v1/projects', 'POST', { id: id.value, title: title.value, capture_mode: 'off', temporal_projection: false });
+      // A late response must never replace a different settings tab or its form.
+      if (!form.isConnected) return;
+      await loadIdentity();
+      if (!form.isConnected) return;
+      await loadProjects();
+      if (!form.isConnected) return;
+      shell();
+      announce('Proyecto creado. Selecciónalo para configurar la política.');
+    } catch (err) {
+      if (form.isConnected) formStatus.textContent = formatError(err);
+    } finally { send.disabled = false; }
+  });
   const policy = panel('Política de captura', 'La activación permite recibir los tipos de memoria elegidos. El contenido completo necesita consentimiento adicional en cada cliente.');
-  if (!projects.length) empty(policy, 'Sin proyectos', 'Crea el primer proyecto para configurar su captura.');
+  if (!allowed.length) empty(policy, 'Sin proyectos', 'Crea el primer proyecto para configurar su captura.');
   else {
-    const selector = field(policy, 'Proyecto', { name: 'policy-project', value: projectId || projects[0].id, choices: projects.map(p => [p.id, p.title]) }); const policyArea = el('div'); policy.append(policyArea);
+    const selector = field(policy, 'Proyecto', { name: 'policy-project', value: allowed.find(p => p.id === projectId)?.id ?? allowed[0].id, choices: allowed.map(p => [p.id, p.title]) }); const policyArea = el('div'); policy.append(policyArea);
     let request = 0; const read = async () => { const current = ++request; policyArea.replaceChildren(el('p', 'loading', 'Cargando política…'));
       try { const p = await api.request<Policy>(`/v1/projects/${encodeURIComponent(selector.value)}/policy`, 'GET', undefined, controller.signal); if (current !== request || controller.signal.aborted || !policyArea.isConnected) return; policyArea.replaceChildren();
         const f = el('form'); const capture = field(f, 'Memoria que se puede capturar', { name: 'capture_mode', value: p.capture_mode, choices: [['off', 'Desactivada'], ['summary', 'Resúmenes y aprendizajes'], ['full', 'Contenido completo (opt-in)']] });
@@ -660,66 +660,11 @@ function projectSettings(area: HTMLElement): void {
       } catch (e) { if (current === request && !controller.signal.aborted) failure(policyArea, e, () => void read()); }
     }; selector.addEventListener('change', () => void read()); void read();
   }
-  grid.append(create, policy); area.append(grid);
+  if (canCreate) grid.append(create);
+  grid.append(policy); area.append(grid);
 }
-function accessSettings(area: HTMLElement, keys: boolean): void {
-  if (keys) {
-    const onboarding = panel('Conectar un agente', 'Configura una sola dirección de la plataforma y una clave limitada a sus proyectos. La plataforma reúne las tres capas y se encarga de consultar los servicios internos.');
-    const gateway = new URL('/memory-api', location.origin).href;
-    const endpoint = field(onboarding, 'Dirección de la plataforma', { name: 'agent-endpoint', value: gateway, hint: 'Usa una dirección HTTPS accesible desde el equipo del agente. En esta instalación, esta es la misma entrada que utiliza el portal.' }) as HTMLInputElement;
-    endpoint.readOnly = true;
-    onboarding.append(el('p', 'hint', 'Conexión MCP: /mcp. API HTTP: /v1. Ambas usan la misma dirección y credencial. La captura se activa por proyecto y cliente.'));
-    const copyStatus = formError(onboarding);
-    onboarding.append(button('Copiar dirección', async () => { try { await navigator.clipboard.writeText(gateway); copyStatus.textContent = 'Dirección copiada.'; } catch { endpoint.select(); copyStatus.textContent = 'Dirección seleccionada. Usa Copiar en el navegador.'; } }, 'button secondary'));
-    area.append(onboarding);
-  }
-  const create = panel(keys ? 'Crear clave para un agente' : 'Crear usuario', keys ? 'La clave se muestra una sola vez. Limita los proyectos y permisos a lo que necesita el agente.' : 'Cada usuario entra con contraseña. Sus proyectos y permisos delimitan el acceso.');
-  const form = el('form'); const name = field(form, keys ? 'Nombre de la clave' : 'Nombre de usuario', { name: keys ? 'name' : 'username', required: true, max: 128 });
-  const password = keys ? undefined : field(form, 'Contraseña inicial', { name: 'password', type: 'password', required: true, max: 1024 }) as HTMLInputElement;
-  if (password) { password.autocomplete = 'new-password'; password.minLength = 12; }
-  const getProjects = selectedProjects(form); const getScopes = selectedScopes(form); const feedback = formError(form); const send = submitButton(form, keys ? 'Crear clave' : 'Crear usuario'); create.append(form);
-  const listing = panel(keys ? 'Claves emitidas' : 'Usuarios de la instancia'); const listArea = el('div'); listing.append(button('Actualizar lista', () => void retrieve(), 'button secondary'), listArea);
-  area.append(create, listing);
-  const endpoint = keys ? 'keys' : 'users';
-  const retrieve = async () => {
-    const signal = controller.signal; listArea.replaceChildren(el('p', 'loading', 'Cargando accesos…'));
-    try { const response = await api.request<{ items: Row[] }>(`/v1/${endpoint}`, 'GET', undefined, signal); if (signal.aborted || !listArea.isConnected) return; listArea.replaceChildren();
-      const items = rows(response); if (!items.length) empty(listArea, keys ? 'Sin claves emitidas' : 'Sin usuarios en esta lista', 'Los accesos creados aparecerán aquí.');
-      for (const row of items) {
-        const item = el('article', 'access-row'); item.append(el('h3', '', text(row.name ?? row.username, 'Acceso sin nombre')), el('p', 'hint', `Proyectos: ${list(row.project_ids).join(', ') || 'Ninguno'} · Permisos: ${list(row.scopes).join(', ') || 'Ninguno'}`));
-        if (keys) { const revoked = !!(row.revoked_at || row.revoked); item.append(badge(revoked ? 'revoked' : 'active'));
-          if (!revoked) item.append(button('Revocar clave', () => revokeDialog(row, retrieve), 'button quiet danger'));
-        } listArea.append(item);
-      }
-    } catch (e) { if (!signal.aborted && listArea.isConnected) failure(listArea, e, () => void retrieve()); }
-  };
-  form.addEventListener('submit', async e => { e.preventDefault(); const ids = getProjects(); const scopes = getScopes(); if (!ids.length || !scopes.length) { feedback.textContent = 'Selecciona al menos un proyecto y un permiso.'; return; }
-    send.disabled = true;
-    try {
-      const body = keys ? { name: name.value, project_ids: ids, scopes } : { username: name.value, password: password!.value, project_ids: ids, scopes };
-      const response = await api.request<Row>(`/v1/${endpoint}`, 'POST', body);
-      if (keys) {
-        const secret = text(response.key ?? response.token ?? response.secret);
-        if (!secret) throw new MemoryApiError(502, 'missing_key');
-        keyDialog(secret); feedback.textContent = 'Clave creada. Guárdala antes de cerrar el diálogo.';
-      } else { password!.value = ''; feedback.textContent = 'Usuario creado.'; }
-      name.value = ''; await retrieve();
-    } catch (err) { feedback.textContent = formatError(err); if (keys) feedback.textContent += ' Si la respuesta se perdió, revisa la lista antes de crear otra clave.'; }
-    finally { send.disabled = false; }
-  }); void retrieve();
-}
-function keyDialog(secret: string): void {
-  const { dialog: d, body, status } = dialog('Guarda la clave ahora', 'Se muestra una sola vez. Compártela únicamente con el cliente autorizado y guárdala en su almacén de secretos.');
-  const fieldSecret = field(body, 'Clave del agente', { name: 'new-key', value: secret, multiline: true }) as HTMLTextAreaElement; fieldSecret.readOnly = true; fieldSecret.spellcheck = false; fieldSecret.autocomplete = 'off';
-  body.append(button('Copiar clave', async () => { try { await navigator.clipboard.writeText(fieldSecret.value); status.textContent = 'Clave copiada.'; } catch { fieldSecret.select(); status.textContent = 'Seleccionada. Usa la opción Copiar de tu navegador.'; } }, 'button secondary'));
-  d.addEventListener('close', () => { fieldSecret.value = ''; secret = ''; }, { once: true });
-}
-function revokeDialog(row: Row, refresh: () => Promise<void>): void {
-  const { dialog: d, body, status } = dialog('Revocar clave', `El agente que use «${text(row.name)}» perderá el acceso. Esta acción no borra su memoria.`);
-  const revoke = button('Confirmar revocación', async () => { revoke.disabled = true; try { await api.request(`/v1/keys/${encodeURIComponent(text(row.id ?? row.key_id))}`, 'DELETE'); await refresh(); d.close(); announce('Clave revocada.'); } catch (e) { status.textContent = formatError(e); revoke.disabled = false; } }, 'button danger'); body.append(revoke);
-}
-
 window.addEventListener('popstate', () => {
+  if (issuingKey) { writeUrl(); return; }
   if (!actor) return; const p = new URLSearchParams(location.search); const v = p.get('view'); view = v && Object.hasOwn(views, v) ? v as View : 'memory';
   projectId = projects.some(project => project.id === p.get('project')) ? p.get('project')! : ''; category = p.get('category') ?? ''; shell();
 });

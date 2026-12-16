@@ -423,6 +423,30 @@ class GrantsTests(UsersFixture):
     def audit(self):
         return [json.loads(r[0]) for r in self.observer.execute("SELECT resource_id FROM memory.audit_events WHERE action='grants.replaced' ORDER BY id").fetchall()]
 
+    def test_portal_directory_preserves_exact_permissions_and_empty_accounts(self):
+        client, headers = self.root()
+
+        listing = client.get('/v1/users').json()['items']
+        legacy = next(item for item in listing if item['id'] == self.bea)
+        self.assertEqual(set(legacy), {'id', 'username', 'project_ids', 'scopes'})
+
+        def account():
+            response = client.get('/v1/users/directory')
+            self.assertEqual(response.status_code, 200)
+            return next(item for item in response.json()['items'] if item['id'] == self.bea)
+
+        self.assertEqual(account(), {
+            'id': self.bea, 'username': 'bea', 'disabled': False,
+            'scopes': ['admin', 'read', 'write'], 'project_ids': ['p1', 'p2'],
+            'grants': [{'project_id': 'p1', 'permissions': ['admin', 'read']},
+                       {'project_id': 'p2', 'permissions': ['read', 'write']}],
+        })
+        self.assertEqual(self.put(client, headers, self.bea, []).status_code, 200)
+        disabled = client.patch('/v1/users/' + self.bea, headers=headers, json={'disabled': True})
+        self.assertEqual(disabled.status_code, 200)
+        self.assertEqual(account(), {'id': self.bea, 'username': 'bea', 'disabled': True,
+                                     'scopes': [], 'project_ids': [], 'grants': []})
+
     def test_own_key_inventory_and_revocation_survive_removing_all_grants(self):
         session, headers = self.session()
         actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.50')['actor']

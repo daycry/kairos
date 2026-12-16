@@ -619,6 +619,10 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def users(actor=Depends(identity)):
         return {'items': store.list_users(actor)}
 
+    @app.get('/v1/users/directory', operation_id='memory_user_directory', response_model=m.UserDirectory)
+    def user_directory(actor=Depends(identity)):
+        return {'items': store.list_users(actor, include_grants=True)}
+
     @app.post('/v1/users', operation_id='memory_create_user', responses={403: CREATE_USER_FORBIDDEN, 503: LOGIN_BUSY_ERROR})
     def user(payload: m.UserInput, request: Request, actor=Depends(identity)):
         ip = client_ip(request)

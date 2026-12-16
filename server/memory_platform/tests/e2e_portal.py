@@ -2,6 +2,9 @@
 
 QA_BLOB stdout records export evidence without Docker daemon volume access.
 No sleeps/networkidle in browser assertions; selectors use accessible names.
+M-01 / T-89 shares the four access cases. Starting at login, Tab reaches the
+controls, Enter activates buttons and Space toggles checkboxes. Snapshots show
+the focus ring and redact the one-time key. Visual review remains a manual step.
 """
 import base64
 import json
@@ -19,6 +22,16 @@ from memory_platform.tests.e2e_fixture import start, BASE, PASSWORD
 OUT=Path('/qa')
 results=[]
 
+def snapshot(page, name):
+    path = OUT / (name + '.jpg')
+    # Access flows may stop at the one-time notice even if an assertion fails.
+    hidden = [page.locator('textarea[name=new-key]')]
+    page.screenshot(path=str(path), type='jpeg', quality=25, full_page=False, mask=hidden)
+    if path.stat().st_size > 25000:
+        page.screenshot(path=str(path), type='jpeg', quality=10, full_page=False, mask=hidden)
+    return path.name
+
+
 def check(name, function, page):
     try:
         function()
@@ -26,19 +39,23 @@ def check(name, function, page):
     except Exception as exc:
         result={'title':name,'status':'failed','error':str(exc)[:1600]}
         print(traceback.format_exc()[:1800],flush=True)
-    path=OUT/(name+'.jpg')
-    page.screenshot(path=str(path),type='jpeg',quality=25,full_page=False)
-    if path.stat().st_size>25000:
-        page.screenshot(path=str(path),type='jpeg',quality=10,full_page=False)
-    result['screenshot']=path.name
+    result['screenshot'] = snapshot(page, name)
     results.append(result)
     print('QA_CASE '+json.dumps({k:v for k,v in result.items() if k!='error'},ensure_ascii=False),flush=True)
 
-def login(page,user='alice'):
+def login(page,user='alice',password=PASSWORD, *, keyboard=False):
     page.goto(BASE+'/portal.html?project=project-a')
-    page.get_by_label('Usuario',exact=True).fill(user)
-    page.get_by_label('Contraseña',exact=True).fill(PASSWORD)
-    page.get_by_role('button',name='Entrar',exact=True).click()
+    for label, value in (('Usuario', user), ('Contraseña', password)):
+        field = page.get_by_label(label, exact=True)
+        if keyboard:
+            type_field(field, value)
+        else:
+            field.fill(value)
+    submit = button(page, 'Entrar')
+    if keyboard:
+        activate(submit)
+    else:
+        submit.click()
     expect(page.get_by_role('button',name='Salir',exact=True)).to_be_visible()
 
 def run_browser(store,admin):
@@ -405,6 +422,331 @@ def run_feature_views(store, admin):
         context.tracing.stop(path=str(OUT/'A06-feature-trace.zip')); browser.close()
 
 
+API = BASE + '/memory-api/v1'
+
+
+def button(scope, name):
+    return scope.get_by_role('button', name=name, exact=True)
+
+
+def tab_to(target):
+    """Reach a control by actual sequential navigation, including inside native dialogs."""
+    expect(target).to_be_visible()
+    expect(target).to_be_enabled()
+    # Allow wrapping past the fixture directory and the native datetime segments.
+    # Locator.press() would move focus itself and hide an unreachable control.
+    for _ in range(100):
+        if target.evaluate('element => element === document.activeElement'):
+            expect(target).to_be_focused()
+            assert target.evaluate("""element => {
+                const style = getComputedStyle(element);
+                return element.matches(':focus-visible') && parseFloat(style.outlineWidth) > 0
+                    && !['none', 'hidden'].includes(style.outlineStyle);
+            }"""), f'Missing keyboard focus indicator on {target}'
+            if target.evaluate("el => el.matches('input, textarea, select')"):
+                assert target.evaluate('el => [...el.labels].some(label => label.textContent.trim())'), f'Unlabelled {target}'
+            return
+        target.page.keyboard.press('Tab')
+    raise AssertionError(f'Could not reach {target} with Tab')
+
+
+def activate(control):
+    tab_to(control)
+    control.page.keyboard.press('Enter')
+
+
+def type_field(field, value):
+    tab_to(field)
+    field.page.keyboard.press('Control+a')
+    field.page.keyboard.type(value)
+
+
+def toggle(field):
+    tab_to(field)
+    field.page.keyboard.press('Space')
+
+
+def access_row(page, name):
+    return page.locator('.access-row').filter(has=page.get_by_role('heading', name=name, exact=True))
+
+
+def select_access(form, projects, scopes):
+    for group, values in [('project_ids', projects), ('scopes', scopes)]:
+        for field in form.locator(f'input[name={group}]').all():
+            tab_to(field)
+            if field.is_checked() != (field.get_attribute('value') in values):
+                field.page.keyboard.press('Space')
+        for value in values:
+            expect(form.locator(f'input[name={group}][value="{value}"]')).to_be_checked()
+
+
+def open_settings(page, section):
+    activate(page.locator('[data-view=settings]'))
+    activate(page.locator(f'[data-section={section}]'))
+
+
+def submit_user(page, username, projects, scopes):
+    form = page.locator('#create-user')
+    type_field(form.locator('input[name=username]'), username)
+    type_field(form.locator('input[name=password]'), PASSWORD)
+    select_access(form, projects, scopes)
+    with page.expect_response(lambda r: r.url == API + '/users' and r.request.method == 'POST') as created:
+        activate(button(form, 'Crear usuario'))
+    assert created.value.status == 200
+    expect(page.get_by_text('Usuario creado.', exact=True)).to_be_visible()
+    return created.value.json()['id']
+
+
+def confirm(page):
+    dialog = page.get_by_role('dialog')
+    expect(dialog).to_be_visible()
+    activate(button(dialog, 'Confirmar'))
+    expect(dialog).not_to_be_visible()
+
+
+def account_flow(page, other, _client):
+    login(page, 'account-user', keyboard=True)
+    login(other, 'account-user', keyboard=True)
+    activate(page.locator('[data-view=account]'))
+    sessions = page.locator('.session-row')
+    expect(sessions).to_have_count(2)
+    expect(sessions.filter(has_text='Sesión actual')).to_have_count(1)
+    current = page.locator('input[name=current_password]')
+    replacement = page.locator('input[name=new_password]')
+    changed = PASSWORD + '-changed'
+    for old, new, selector, message in (
+            (PASSWORD + '-typo', changed, '#current_password-error', 'La contraseña actual es incorrecta'),
+            (PASSWORD, 'corta', '#new_password-error', 'La contraseña nueva debe tener')):
+        type_field(current, old)
+        type_field(replacement, new)
+        activate(button(page, 'Cambiar contraseña'))
+        expect(page.locator(selector)).to_contain_text(message)
+        invalid = current if selector == '#current_password-error' else replacement
+        expect(invalid).to_be_focused()
+        expect(invalid).to_have_attribute('aria-invalid', 'true')
+        assert selector[1:] in invalid.get_attribute('aria-describedby').split()
+        expect(current).to_have_value('')
+        expect(replacement).to_have_value('')
+        snapshot(page, 'E2E-02-' + selector[1:])
+    type_field(current, PASSWORD)
+    type_field(replacement, changed)
+    activate(button(page, 'Cambiar contraseña'))
+    expect(page.get_by_text('Contraseña cambiada.', exact=True)).to_be_visible()
+    expect(current).to_have_value('')
+    expect(replacement).to_have_value('')
+    expect(sessions).to_have_count(1)
+    snapshot(page, 'E2E-02-password-changed')
+    assert other.request.get(API + '/auth/me').status == 401
+    assert other.request.post(API + '/auth/login', headers={'Origin': BASE},
+                              data={'username': 'account-user', 'password': PASSWORD}).status == 401
+    login(other, 'account-user', changed, keyboard=True)
+    activate(button(page, 'Actualizar lista'))
+    expect(sessions).to_have_count(2)
+    activate(button(page, 'Cerrar las demás sesiones'))
+    expect(page.get_by_role('dialog')).to_be_visible()
+    assert other.request.get(API + '/auth/me').status == 200
+    confirm(page)
+    expect(sessions).to_have_count(1)
+    expect(sessions).to_contain_text('Sesión actual')
+    assert other.request.get(API + '/auth/me').status == 401
+    assert page.request.get(API + '/auth/me').status == 200
+
+
+def close_key_notice(page):
+    notice = page.locator('textarea[name=new-key]')
+    expect(notice).to_have_count(1)
+    expect(notice).to_be_visible()
+    token = notice.input_value()
+    assert token
+    tab_to(notice)
+    tab_to(button(page.get_by_role('dialog'), 'Copiar clave'))
+    activate(button(page.get_by_role('dialog'), 'Cerrar'))
+    expect(notice).to_have_count(0)
+    assert token not in page.content()
+    return token
+
+
+def key_status(client, token):
+    # No browser cookies in this API context. Only the fixture key can authorize this read.
+    return client.get(API + '/projects', headers={'Authorization': 'Bearer ' + token}).status
+
+
+def keys_flow(page, _other, client):
+    login(page, 'project-manager', keyboard=True)
+    open_settings(page, 'keys')
+    expect(access_row(page, 'fixture-read')).to_be_visible()
+    endpoint = page.locator('input[name=agent-endpoint]')
+    tab_to(endpoint)
+    expect(endpoint).to_have_value(BASE)
+    tab_to(button(page, 'Copiar dirección'))
+    form = page.locator('#create-key')
+    type_field(form.locator('input[name=name]'), 'selection-check')
+    for projects, group in [([], 'Proyectos permitidos'), (['project-a'], 'Permisos comunes')]:
+        select_access(form, projects, [])
+        activate(button(form, 'Crear clave'))
+        invalid = form.get_by_role('group', name=group, exact=True)
+        expect(invalid).to_have_attribute('aria-invalid', 'true')
+        expect(invalid).to_be_focused()
+    tokens = {}
+    for name, expiry in [('permanent', ''), ('temporary', '2099-05-04T10:00')]:
+        type_field(form.locator('input[name=name]'), name)
+        date = form.locator('input[name=expires_at]')
+        tab_to(date)
+        if expiry:
+            # Native segmented datetime-local accepts a canonical value independently of locale.
+            date.fill(expiry)
+        select_access(form, ['project-a'], ['read'])
+        activate(button(form, 'Crear clave'))
+        tokens[name] = close_key_notice(page)
+        row = access_row(page, name)
+        expect(row).to_contain_text('2099' if expiry else 'Sin caducidad')
+        expect(row).to_contain_text('Sin uso registrado')
+    original = tokens['permanent']
+    assert key_status(client, original) == 200
+    activate(button(page, 'Actualizar lista'))
+    permanent = access_row(page, 'permanent')
+    expect(permanent).to_contain_text('Último uso')
+    expect(permanent).not_to_contain_text('Sin uso registrado')
+    expect(permanent.locator('input[name=grace_seconds]')).to_have_value('86400')
+    tab_to(permanent.locator('input[name=grace_seconds]'))
+    snapshot(page, 'E2E-03-expiry-and-last-use')
+    activate(button(permanent, 'Rotar'))
+    expect(page.locator('textarea[name=new-key]')).to_be_visible()
+    snapshot(page, 'E2E-03-one-time-notice')
+    replacement = close_key_notice(page)
+    assert replacement != original
+    assert key_status(client, original) == key_status(client, replacement) == 200
+    expect(access_row(page, 'permanent')).to_have_count(2)
+    temporary = access_row(page, 'temporary')
+    type_field(temporary.locator('input[name=grace_seconds]'), '0')
+    activate(button(temporary, 'Rotar'))
+    expect(page.get_by_role('dialog')).to_be_visible()
+    assert key_status(client, tokens['temporary']) == 200
+    activate(button(page.get_by_role('dialog'), 'Confirmar'))
+    immediate = close_key_notice(page)
+    assert key_status(client, tokens['temporary']) == 401
+    assert key_status(client, immediate) == 200
+    activate(button(access_row(page, 'fixture-read'), 'Revocar'))
+    confirm(page)
+    expect(access_row(page, 'fixture-read')).to_contain_text('Revocada')
+    expect(page.locator('textarea[name=new-key]')).to_have_count(0)
+
+
+def global_users_flow(page, other, client):
+    login(page, 'fixture-admin', keyboard=True)
+    open_settings(page, 'users')
+    submit_user(page, 'managed-person', ['project-a', 'project-b'], ['read', 'admin'])
+    row = access_row(page, 'managed-person')
+    expect(row).to_contain_text('Activo')
+    expect(row).to_contain_text('project-b')
+    tab_to(button(row, 'Editar permisos'))
+    snapshot(page, 'E2E-01-user-created')
+    login(other, 'managed-person', keyboard=True)
+    csrf = other.request.get(API + '/auth/me').json()['csrf_token']
+    issued = other.request.post(API + '/keys', headers={'Origin': BASE, 'X-CSRF-Token': csrf},
+                                data={'name': 'managed-read', 'project_ids': ['project-a'], 'scopes': ['read']})
+    assert issued.status == 200
+    token = issued.json()['token']
+    assert key_status(client, token) == 200
+    retired = API + '/projects/project-b/policy'
+    assert other.request.get(retired).status == 200
+    activate(button(row, 'Editar permisos'))
+    editor = page.get_by_role('dialog')
+    expect(editor).to_be_visible()
+    snapshot(page, 'E2E-01-grants')
+    for scope in ('admin', 'read'):
+        field = editor.locator(f'input[name=project-b][value={scope}]')
+        expect(field).to_be_checked()
+        toggle(field)
+        expect(field).not_to_be_checked()
+    activate(button(editor, 'Guardar permisos'))
+    expect(editor).not_to_be_visible()
+    expect(row).not_to_contain_text('project-b')
+    assert other.request.get(retired).status == 404
+    activate(button(row, 'Deshabilitar'))
+    expect(page.get_by_role('dialog')).to_be_visible()
+    snapshot(page, 'E2E-01-confirm-disable')
+    assert other.request.get(API + '/auth/me').status == 200
+    confirm(page)
+    expect(row).to_contain_text('Deshabilitado')
+    snapshot(page, 'E2E-01-disabled')
+    assert other.request.get(API + '/auth/me').status == 401
+    assert key_status(client, token) == 401
+    activate(button(row, 'Rehabilitar'))
+    expect(row).to_contain_text('Activo')
+    assert key_status(client, token) == 200
+    assert other.request.get(API + '/auth/me').status == 401
+    login(other, 'managed-person', keyboard=True)
+    activate(button(row, 'Ver sesiones'))
+    sessions = page.get_by_role('dialog')
+    expect(sessions.locator('.session-row')).to_have_count(1)
+    activate(button(sessions, 'Cerrar'))
+    expect(sessions).not_to_be_visible()
+    activate(button(row, 'Cerrar sesiones'))
+    expect(page.get_by_role('dialog')).to_be_visible()
+    assert other.request.get(API + '/auth/me').status == 200
+    confirm(page)
+    expect(page.locator('body')).to_contain_text('Sesiones cerradas: 1')
+    assert other.request.get(API + '/auth/me').status == 401
+
+
+def delegation_flow(page, other, _client):
+    directory_reads = []
+    page.on('request', lambda r: directory_reads.append(r.url) if r.url.partition('?')[0] == API + '/users' and r.method == 'GET' else None)
+    login(page, 'project-manager', keyboard=True)
+    open_settings(page, 'users')
+    expect(page.locator('#create-user input[name=project_ids]')).to_have_count(1)
+    snapshot(page, 'E2E-04-project-manager')
+    user_id = submit_user(page, 'delegated-person', ['project-a'], ['read'])
+    expect(access_row(page, 'delegated-person')).to_contain_text('project-a')
+    for action in ('Deshabilitar', 'Rehabilitar', 'Editar permisos', 'Ver sesiones', 'Cerrar sesiones'):
+        expect(button(page, action)).to_have_count(0)
+    assert not directory_reads
+    # Exercise the documented role contract with this project's own fixture member.
+    member = API + '/users/' + user_id
+    csrf = page.request.get(API + '/auth/me').json()['csrf_token']
+    headers = {'Origin': BASE, 'X-CSRF-Token': csrf}
+    assert page.request.get(API + '/users', headers=headers).status == 403
+    assert page.request.get(member + '/sessions', headers=headers).status == 403
+    assert page.request.patch(member, data={'disabled': True}, headers=headers).status == 403
+    grants = {'grants': [{'project_id': 'project-a', 'permissions': ['read']}]}
+    assert page.request.put(member + '/grants', data=grants, headers=headers).status == 403
+    assert page.request.post(member + '/sessions/revoke', headers=headers).status == 403
+    assert page.request.post(member + '/sessions/revoke', headers={'Origin': BASE}).status == 403
+    login(other, 'delegated-person', keyboard=True)
+    activate(other.locator('[data-view=settings]'))
+    expect(button(other, 'Salir')).to_be_visible()
+    expect(other.get_by_text('Configuración administrada', exact=True)).to_be_visible()
+    expect(other.locator('[data-section]')).to_have_count(1)
+    inventory = other.locator('[data-section=keys]')
+    expect(inventory).to_have_text('Mis claves')
+    expect(other.locator('#create-user, #create-key')).to_have_count(0)
+    activate(inventory)
+    expect(other.get_by_text('Sin claves emitidas.', exact=True)).to_be_visible()
+    expect(other.locator('#create-user, #create-key')).to_have_count(0)
+    snapshot(other, 'E2E-04-non-admin')
+
+
+def run_access_views():
+    # Keep one-time key displays out of traces, and never share cookies between actors.
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
+        for name, flow in (('E2E-01-global-users', global_users_flow), ('E2E-02-my-account', account_flow),
+                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow)):
+            page = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
+            other = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
+            client = pw.request.new_context()
+            try:
+                page.set_default_timeout(7000)
+                other.set_default_timeout(7000)
+                check(name, lambda: flow(page, other, client), page)
+            finally:
+                client.dispose()
+                other.close()
+                page.close()
+        browser.close()
+
+
 def main():
     assert os.geteuid()!=0
     root=Path(tempfile.mkdtemp(prefix='memory-e2e-pg-'))
@@ -416,6 +758,7 @@ def main():
         if os.environ.get('KAIROS_FOCUSED_BROWSER') != '1':
             run_browser(store,admin)
         run_feature_views(store,admin)
+        run_access_views()
         report={'environment':'isolated real Chromium + PostgreSQL + FastAPI, synthetic data','generation_provider':'synthetic_fixture_no_external_calls','browser':subprocess.check_output(['chromium','--version'],text=True).strip(),'results':results,'passed':sum(r['status']=='passed' for r in results),'failed':sum(r['status']=='failed' for r in results)}
         # Preserve individual real assertion outcomes in the JSON reporter shape.
         report['stats']={'expected':report['passed'],'unexpected':report['failed'],'flaky':0,'skipped':0}

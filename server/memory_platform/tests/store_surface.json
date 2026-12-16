@@ -291,7 +291,7 @@
     "list_users": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor)"
+      "signature": "(self, actor, *, include_grants=False)"
     },
     "migrate": {
       "contextmanager": false,

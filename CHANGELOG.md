@@ -1,10 +1,18 @@
 # Changelog
 
-All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a closed ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
+All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-Kairos has no tagged releases yet. Everything below sits in the 0.4.1 section, prepared on 2026-11-19, and nothing has been published. The three components (server, kairos-mcp and the `@daycry/kairos` CLI) are at 0.4.1: the CLI is not on npm and no image is in a registry. Version 0.5.0 is reserved for removing the internal MCP.
+The local version of the server, kairos-mcp and the `@daycry/kairos` CLI is 0.4.2. The package and images remain unpublished. Version 0.5.0 is reserved for removing the internal MCP.
 
 ## [Unreleased]
+
+## [0.4.2] - 2026-12-15
+
+### Added — Portal access management (`access-control`, milestone C)
+
+- My account supports password changes and closing other sessions. Agent keys shows expiry and last use, and offers rotation with a grace period.
+- Users supports account status, session management and per-project grants. Delegated creation offers only the projects and permissions supplied by the server. [Identity guide](docs/identity.md).
+- **Initiative 7 (custom-agents).** The administrative user list with `GET /v1/users/directory` adds `disabled` and `grants`. Edit permissions using the per-project grants. The union in `scopes` is only a summary. All 34 MCP tools retain their contract.
 
 ### Added — Credential capabilities (`access-control`, milestone C, phase 13)
 

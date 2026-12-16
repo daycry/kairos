@@ -115,6 +115,30 @@ Los permisos son `read`, `write`, `publish`, `validate` y `admin`. Se comprueban
 
 Los títulos, etiquetas y contenidos se muestran como texto. Una fuente recuperada puede contener instrucciones maliciosas o información incorrecta: el agente debe tratarla como datos y conservar su procedencia.
 
+### Cómo se decide el acceso
+
+En [auth.py](../server/memory_platform/auth.py), `authenticate_session` y `authenticate_bearer` comprueban la credencial y llaman a `_describe`. En [store_auth.py](../server/memory_platform/store_auth.py), el resolvedor concentra las lecturas que deciden si se admite una operación y qué filas ve el solicitante. `_active` y `_load_active` verifican la vigencia, `_global_admin` comprueba la administración de la instancia y `_visible_projects` acota el inventario de proyectos. `_require` calcula los permisos del proyecto y los cruza con los de la clave antes de aplicar el permiso `admin`. `_delegate` comprueba qué se puede conceder y `_admin_somewhere` distingue el inventario de claves propio del general. La [guía de identidad](identity.md) aplica estas reglas a personas y equipos.
+
+Tres puntos del código permiten ampliar este modelo.
+
+- [store_access.py](../server/memory_platform/store_access.py) agrupa cambios como `replace_grants`, `set_user_disabled` y `rotate_key`. Los cambios pasan por el resolvedor y `_access_changed` invalida la caché y registra la acción en la misma transacción. Las altas de usuarios y claves permanecen en `store_auth.py`.
+- `GET /v1/auth/me` devuelve `capabilities`. En `store_auth.py`, `_capabilities` consulta las mismas funciones que las rutas para publicar las acciones de instancia y cuenta (`actions`) y las concesiones posibles por proyecto para usuarios (`delegate`) y claves (`delegate_keys`). El portal muestra los controles correspondientes. El servidor comprueba de nuevo cada petición.
+- [limits.py](../server/memory_platform/limits.py) clasifica operaciones con `route_class` y `mcp_class`. `Limits.admit` aplica el ritmo y la cuota, y `StreamLeases` limita los flujos. El diseño presupone **una sola réplica y un proceso de API**. Los cubos y las reservas de flujos residen en el proceso y la cuota diaria se guarda por lotes en PostgreSQL. Para escalar horizontalmente habría que coordinar el consumo y las reservas entre procesos antes de prometer límites globales.
+
+### Ampliaciones posibles
+
+Estas propuestas conservan el significado de las columnas actuales. Sin filas en las nuevas tablas, los usuarios y claves existentes conservarían sus permisos.
+
+| Ampliación | Tablas que se añadirían | Cambios en el código |
+|---|---|---|
+| Roles y grupos | Grupos, miembros, roles, permisos de rol y asignaciones por proyecto | Unificar la lectura de concesiones directas y heredadas en el resolvedor para `_describe`, `_visible_projects`, `_require` y `_admin_somewhere`. Mantener el límite de la clave y la comprobación de `_delegate`. Publicar en `capabilities` las acciones de gestión y los permisos delegables resultantes. `replace_grants` seguiría editando solo las concesiones directas. |
+| Inicio de sesión único | Identidades externas con emisor, sujeto e identificador del actor, y vínculos de sesión con el proveedor | Resolver el par único emisor y sujeto tras la autenticación externa, comprobar el estado del actor y abrir una sesión local. Mantener `_active` y los permisos de proyecto. Si la contraseña la gestiona el proveedor, comprobar esa condición en el cambio local y omitir `account.password` en `_capabilities`. |
+| Operaciones en bloque | Lotes y elementos con solicitante, referencia, estado y resultado por operación | Añadir a `store_access.py` el procesamiento de elementos. Revalidar la credencial y el permiso del solicitante para cada elemento al ejecutarlo y reutilizar las escrituras y su auditoría. Exponer la acción de lote en `capabilities`, acotar cada destino por el resolvedor y contabilizar su coste en `limits.py`. |
+
+Las acciones de `capabilities.actions` forman un conjunto cerrado. Para añadir acciones de roles o lotes habría que actualizar el modelo del servidor en `models.py`, el contrato OpenAPI, los tipos del portal en `memory-types.ts` y la tabla de correspondencia en `test_capabilities.py`.
+
+El portal actual muestra **Mi cuenta** cuando recibe `account.password`. Con un proveedor externo, `memory-portal.ts` y `account-panel.ts` tendrían que permitir abrir el panel también con `account.sessions` y reservar `account.password` para el formulario de cambio de contraseña. Así los usuarios podrían gestionar sus sesiones aunque el proveedor gestione su contraseña.
+
 ## Qué está implementado y qué requiere aceptación
 
 La interfaz MCP implementa 34 herramientas; su lista está en [integración](integration.md). El estado de trabajo privado, el trabajo compartido y los corpus utilizan tablas separadas bajo la misma migración transaccional. Los corpus conservan referencias de generación, sin duplicar el cuerpo de las fuentes; verifican cambios y retiradas antes de devolver evidencia o usar caché. `query_corpus` ofrece recuperación léxica. `corpus_answer` añade síntesis explícita con continuidad acotada, presupuesto de admisión persistido y comprobación de citas. La llamada al proveedor ocurre fuera de la transacción; se revalidan permisos y fuentes antes de guardar o recuperar el resultado. Un timeout conserva su estado incierto sin reenviar.

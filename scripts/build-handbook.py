@@ -10,7 +10,7 @@ import unicodedata
 import zipfile
 
 PAGES = {'index.md': 'index.html', 'README.md': 'documentacion.html', 'RAG-INDEX.md': 'mantenimiento.html', 'manual.md': 'manual-kairos.html',
-         'install.md': 'instalar-kairos.html', 'integration.md': 'custom-agents.html',
+         'install.md': 'instalar-kairos.html', 'integration.md': 'custom-agents.html', 'identity.md': 'identidad.html',
          'operations.md': 'operaciones.html', 'architecture.md': 'arquitectura.html',
          'extended-workflows.md': 'observaciones-equipo.html', 'corpus-generated-answers.md': 'consultas-corpus.html',
          'code-analysis.md': 'analisis-codigo.html', 'release-cli.md': 'entrega-cli.html',
@@ -86,7 +86,7 @@ def build(root, output):
     docs = root / 'docs'
     nav = ''.join('<a href="'+name+'">'+html.escape(label)+'</a>' for name, label in
                   [('index.html', 'Índice'), ('manual-kairos.html', 'Manual de uso'), ('servidor-desde-cero.html', 'Servidor desde cero'),
-                   ('configuracion.html', 'Configuración'), ('instalar-kairos.html', 'Clientes'),
+                   ('configuracion.html', 'Configuración'), ('identidad.html', 'Identidad y claves'), ('instalar-kairos.html', 'Clientes'),
                    ('custom-agents.html', 'Integración'), ('observaciones-equipo.html', 'Observaciones y equipo'),
                    ('consultas-corpus.html', 'Consultas de corpus'), ('analisis-codigo.html', 'Análisis local'),
                    ('entrega-cli.html', 'Entrega CLI'), ('operaciones.html', 'Operación'), ('arquitectura.html', 'Arquitectura')])

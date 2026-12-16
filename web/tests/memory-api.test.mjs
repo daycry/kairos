@@ -299,7 +299,7 @@ test('each access method calls its /v1 route with its body and the CSRF token of
     ['POST', '/v1/auth/password', { current_password: 'synthetic-old-123', new_password: 'synthetic-new-456' }],
     ['GET', '/v1/auth/sessions', undefined],
     ['POST', '/v1/auth/sessions/revoke-others', undefined],
-    ['GET', '/v1/users', undefined],
+    ['GET', '/v1/users/directory', undefined],
     ['POST', '/v1/users', { username: 'bea', password: 'synthetic-password-123', project_ids: ['alpha'], scopes: ['read'] }],
     ['PATCH', '/v1/users/user%2F1', { disabled: true }],
     ['PUT', '/v1/users/user%2F1/grants', { grants: [{ project_id: 'alpha', permissions: ['read', 'write'] }] }],
@@ -319,7 +319,7 @@ test('the access methods only call operations of the exported contract', async (
   const contract = JSON.parse(await readFile(new URL('../../docs/contracts/memory-platform.openapi.json', import.meta.url), 'utf8'));
   const operations = Object.entries(contract.paths).flatMap(([path, methods]) => Object.keys(methods).map(method => [method.toUpperCase(), new RegExp('^' + path.replace(/\{[^}]+\}/g, '[^/]+') + '$')]));
   for (const call of await accessCalls()) {
-    assert.ok(operations.some(([method, pattern]) => method === call.method && pattern.test(call.url)), `${call.method} ${call.url} is not in memory-platform.openapi.json`);
+    assert.ok(operations.some(([method, pattern]) => method === call.method && pattern.test(call.url.split('?')[0])), `${call.method} ${call.url} is not in memory-platform.openapi.json`);
   }
 });
 
