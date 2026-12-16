@@ -4,7 +4,7 @@
 
 Si descargaste solo el archivo del registro, añade `-f kairos-compose.yaml` después de `docker compose -p kairos` en los comandos de esta sección. Por ejemplo, usa `docker compose -p kairos -f kairos-compose.yaml ps -a`.
 
-Desde el directorio descomprimido ejecuta `docker compose -p kairos ps -a`. Los procesos `prepare` y `memory-migrate` terminan con código 0. Antes del alta, abre el portal. Después, comprueba `/health/ready` y una búsqueda con datos de prueba.
+Desde el directorio descomprimido ejecuta `docker compose -p kairos ps -a`. Los procesos `prepare` y `memory-migrate` terminan con código 0, y `seal` también al terminar el alta. Antes del alta, abre el portal. Después, comprueba `/health/ready` y una búsqueda con datos de prueba.
 
 | Síntoma | Comprobación |
 |---|---|

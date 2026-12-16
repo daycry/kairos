@@ -1,15 +1,23 @@
 """The first start of the standalone package (B5 and C1, C2 of the closing review of Initiative 4): `first_run.prepare()`, `first_run.setup()` with its route
-`/setup/finish`, and the settings of `stack.py` around them. No container, no database: every path lives in a temporary folder and the store is a double."""
+`/setup/finish`, and the settings of `stack.py` and `bundle.py` around them. No container, no database: every path lives in a temporary folder and the store is a
+double."""
+import contextlib
+import hashlib
+import io
+import os
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 import importlib.util
 import json
 import re
+import stat
 import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import uvicorn
+import yaml
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,7 +52,8 @@ class Volumes(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.calls = []
         for name in ('chown', 'chmod', 'fchmod', 'fchown'):
-            patcher = patch.object(self.first_run.os, name, create=True, side_effect=lambda *args, name=name: self.calls.append((name, *args)))
+            patcher = patch.object(self.first_run.os, name, create=True,
+                                   side_effect=lambda *args, name=name, **options: self.calls.append((name, *args, *options.items())))
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -107,8 +116,105 @@ class PrepareTests(Volumes):
         self.calls.clear()
         self.first_run.prepare()
         private = [call for call in self.calls if call[1] in (self.path('PRIVATE'), settings)]
-        self.assertEqual(private, [('chown', self.path('PRIVATE'), 0, 10001), ('chmod', self.path('PRIVATE'), 0o550),
-                                   ('chown', settings, 0, 10001), ('chmod', settings, 0o440)], 'root owns it (first) and the runtime group only reads it')
+        self.assertEqual(private, [('chown', self.path('PRIVATE'), 0, 10001, ('follow_symlinks', False)), ('chmod', self.path('PRIVATE'), 0o550),
+                                   ('chown', settings, 0, 10001, ('follow_symlinks', False)), ('chmod', settings, 0o440)],
+                         'root owns it (first) and the runtime group only reads it')
+
+
+class SealTests(Volumes):
+    """C2 of the second closing round: until `seal_provider` takes the folder, the runtime owns it and may have left anything in place of `generation.json`."""
+
+    def setUp(self):
+        super().setUp()
+        self.settings = self.path('PRIVATE')/'generation.json'
+        self.victim = self.root/'pg'/'password'
+        self.victim.write_text('v' * 64)
+
+    def assert_refused(self):
+        with self.assertRaises(SystemExit) as stop:
+            self.first_run.seal_provider()
+        self.assertIn('generation.json is not a regular file', str(stop.exception))
+        self.assertEqual(self.calls, [('chown', self.path('PRIVATE'), 0, 10001, ('follow_symlinks', False)), ('chmod', self.path('PRIVATE'), 0o550)],
+                         'the folder is sealed anyway and nothing touches the planted entry or what it points to')
+
+    def test_a_link_in_place_of_the_settings_is_refused_and_its_target_keeps_its_owner_and_mode(self):
+        # The probe of the review: a link to /pg/password became root:10001 0440, readable by the runtime.
+        try:
+            os.symlink(self.victim, self.settings)
+        except OSError:
+            self.skipTest('this account cannot create symbolic links')
+        self.assert_refused()
+
+    def test_a_dangling_link_in_place_of_the_settings_is_refused(self):
+        try:
+            os.symlink(self.root/'pg'/'missing', self.settings)
+        except OSError:
+            self.skipTest('this account cannot create symbolic links')
+        self.assert_refused()
+
+    def test_a_hard_link_in_place_of_the_settings_is_refused(self):
+        os.link(self.victim, self.settings)
+        self.assert_refused()
+
+    def test_a_folder_in_place_of_the_settings_is_refused(self):
+        self.settings.mkdir()
+        self.assert_refused()
+
+    def test_without_settings_only_the_folder_is_sealed(self):
+        self.first_run.seal_provider()
+        self.assertEqual(self.calls, [('chown', self.path('PRIVATE'), 0, 10001, ('follow_symlinks', False)), ('chmod', self.path('PRIVATE'), 0o550)])
+
+    def test_sealed_means_owned_by_root_and_written_by_nobody(self):
+        real = os.stat
+
+        def fake(uid, mode):
+            return lambda path, *args, **options: (SimpleNamespace(st_uid=uid, st_mode=stat.S_IFDIR | mode) if Path(path) == self.path('PRIVATE')
+                                                   else real(path, *args, **options))
+        for uid, mode, expected in ((0, 0o550, True), (0, 0o500, True), (10001, 0o500, False), (0, 0o750, False), (0, 0o570, False), (0, 0o552, False)):
+            with self.subTest(uid=uid, mode=oct(mode)), patch.object(self.first_run.os, 'stat', fake(uid, mode)):
+                self.assertIs(self.first_run.sealed(), expected)
+
+
+class MainTests(Volumes):
+    """C1 of the second closing round: the setup ends, a root job seals the provider volume and only then does the API become the regular application."""
+
+    def test_the_seal_job_waits_for_the_setup_and_then_seals_the_provider_volume(self):
+        order = []
+        with patch.object(self.first_run.time, 'sleep', side_effect=lambda _: order.append('sleep') or self.path('READY').write_text('{}')), \
+                patch.object(self.first_run, 'seal_provider', side_effect=lambda: order.append(('seal', self.path('READY').exists()))):
+            self.first_run.main('seal')
+        self.assertEqual(order, ['sleep', ('seal', True)])
+
+    def test_the_api_starts_only_once_the_provider_volume_is_sealed(self):
+        self.path('READY').write_text(json.dumps({'MEMORY_ALLOWED_ORIGINS': ORIGIN, 'OTHER': 'x'}))
+        steps = MagicMock()
+        with patch.dict(os.environ), patch.object(self.first_run, 'sealed', side_effect=[False, False, True]) as sealed, \
+                patch.object(self.first_run.time, 'sleep') as sleep, patch.object(self.first_run.os, 'execv', create=True) as execv:
+            steps.attach_mock(sealed, 'sealed')
+            steps.attach_mock(sleep, 'sleep')
+            steps.attach_mock(execv, 'execv')
+            self.first_run.main('api')
+            self.assertEqual(os.environ['MEMORY_ALLOWED_ORIGINS'], ORIGIN)
+            self.assertNotIn('OTHER', os.environ)
+        self.assertEqual(steps.mock_calls, [call.sealed(), call.sleep(1), call.sealed(), call.sleep(1), call.sealed(),
+                                            call.execv(sys.executable, [sys.executable, '-m', 'memory_platform.app'])])
+
+    def test_an_api_whose_provider_volume_is_never_sealed_stops_instead_of_starting(self):
+        self.path('READY').write_text('{}')
+        with patch.object(self.first_run, 'sealed', return_value=False) as sealed, patch.object(self.first_run.time, 'sleep'), \
+                patch.object(self.first_run.os, 'execv', create=True) as execv:
+            with self.assertRaises(SystemExit) as stop:
+                self.first_run.main('api')
+        self.assertIn('provider volume is still writable', str(stop.exception))
+        self.assertEqual(sealed.call_count, self.first_run.SEAL_WAIT)
+        execv.assert_not_called()
+
+    def test_the_worker_does_not_mount_the_provider_volume_and_does_not_wait_for_it(self):
+        self.path('READY').write_text('{}')
+        with patch.dict(os.environ), patch.object(self.first_run, 'sealed') as sealed, patch.object(self.first_run.os, 'execv', create=True) as execv:
+            self.first_run.main('worker')
+        sealed.assert_not_called()
+        execv.assert_called_once_with(sys.executable, [sys.executable, '-m', 'memory_platform.worker'])
 
 
 class SetupTests(Volumes):
@@ -320,15 +426,13 @@ class StackSettingsTests(unittest.TestCase):
         version = self.stack.VERSION
         for lines in (good[:-1], good + good[:1], [good[0].replace(version, '0.0.1')] + good[1:], [good[0].replace('@sha256:', '@sha512:')] + good[1:],
                       [good[0][:-1]] + good[1:], [good[0].replace('ghcr.io/daycry/kairos', 'ghcr.io/other/kairos')] + good[1:],
-                      [good[0].split('@')[0]] + good[1:], [good[0].replace('1' * 64, 'A' * 64)] + good[1:]):
+                      [good[0].split('@')[0]] + good[1:], [good[0].replace('1' * 64, 'A' * 64)] + good[1:],
+                      [good[0] + '1'] + good[1:]):  # 65 hex digits: the whole digest must match, not a prefix
             with self.subTest(lines=lines[0]):
                 with self.assertRaises(ValueError):
                     self.stack.read_digests('\n'.join(lines))
 
-    def test_the_bundle_needs_the_digests_for_the_compose_file_of_the_registry_and_writes_its_checksum(self):
-        text = (ROOT/'packaging'/'standalone'/'bundle.py').read_text(encoding='utf-8')
-        self.assertIn("parser.error('registry needs --digests", text)
-        self.assertIn("kairos-compose.yaml.sha256", text)
+    def test_the_image_workflow_records_the_digests_it_publishes(self):
         workflow = (ROOT/'.github'/'workflows'/'publish-images.yml').read_text(encoding='utf-8')
         self.assertIn('tee digests.txt', workflow)
         self.assertIn('GITHUB_STEP_SUMMARY', workflow)
@@ -345,13 +449,114 @@ class StackSettingsTests(unittest.TestCase):
         self.assertEqual(sorted(line.split('==')[0] for line in pins), ['numpy', 'onnxruntime', 'tokenizers'])
         for line in pins:
             self.assertRegex(line, r'^[a-z]+==[\d.]+( +--hash=sha256:[0-9a-f]{64})+$')
-        self.assertIn("'requirements-inference.txt'", (here/'bundle.py').read_text(encoding='utf-8'))
 
     def test_only_the_setup_writes_the_provider_volume_and_inference_reads_it(self):
         services = self.stack.stack('multilingual-e5-small', 384)['services']
         mounts = {name: [volume for volume in service.get('volumes', []) if volume.startswith('provider:')] for name, service in services.items()}
         self.assertEqual({name: volumes for name, volumes in mounts.items() if volumes},
-                         {'prepare': ['provider:/provider'], 'memory-api': ['provider:/provider'], 'inference': ['provider:/provider:ro']})
+                         {'prepare': ['provider:/provider'], 'seal': ['provider:/provider'], 'memory-api': ['provider:/provider'],
+                          'inference': ['provider:/provider:ro']})
+
+    def test_a_root_job_seals_the_provider_volume_as_soon_as_the_setup_ends(self):
+        # C1 of the second closing round: no later `compose up` is needed; the API waits for it before starting (MainTests).
+        services = self.stack.stack('multilingual-e5-small', 384)['services']
+        seal = services['seal']
+        self.assertEqual({key: seal[key] for key in ('image', 'user', 'network_mode', 'restart', 'cap_add', 'cap_drop', 'read_only', 'entrypoint', 'volumes', 'depends_on')},
+                         {'image': self.stack.TAGS['api'], 'user': '0:0', 'network_mode': 'none', 'restart': 'no', 'cap_add': ['CHOWN', 'DAC_OVERRIDE'],
+                          'cap_drop': ['ALL'], 'read_only': True, 'entrypoint': ['python', '-m', 'first_run', 'seal'],
+                          'volumes': ['settings:/state:ro', 'provider:/provider'], 'depends_on': {'prepare': {'condition': 'service_completed_successfully'}}})
+        self.assertEqual([name for name, service in services.items() if 'seal' in (service.get('depends_on') or {})], [],
+                         'nothing waits for a job that waits for the setup')
+
+
+class BundleTests(unittest.TestCase):
+    """B1 of the second closing round: `bundle.py` run against a temporary output folder, with Docker recorded instead of run."""
+
+    def setUp(self):
+        here = str(ROOT/'packaging'/'standalone')
+        sys.path.insert(0, here)
+        self.addCleanup(sys.path.remove, here)
+        self.bundle = module('bundle')
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.output = self.folder/'output'
+        self.docker = []
+        for name, value in (('OUTPUT', self.output), ('run', lambda *args, **options: self.docker.append(args))):
+            patcher = patch.object(self.bundle, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def digests(self):
+        digests = {role: 'sha256:' + 'abcde'[index] * 64 for index, role in enumerate(self.bundle.TAGS)}
+        file = self.folder/'digests.txt'
+        file.write_text(''.join(f'ghcr.io/daycry/kairos:{self.bundle.VERSION}-{role}@{digest}\n' for role, digest in digests.items()), encoding='utf-8')
+        return file, digests
+
+    def test_the_compose_file_of_the_registry_pins_every_image_and_ships_a_checksum_that_verifies(self):
+        file, digests = self.digests()
+        self.bundle.write_stack(registry=True, digests=file)
+        compose = self.output/'kairos-compose.yaml'
+        doc = yaml.safe_load(compose.read_text(encoding='utf-8'))
+        expected = {f'ghcr.io/daycry/kairos:{self.bundle.VERSION}-{role}@{digest}' for role, digest in digests.items()}
+        self.assertEqual({service['image'] for service in doc['services'].values()}, expected)
+        for name, service in doc['services'].items():
+            self.assertRegex(service['image'], r'@sha256:[0-9a-f]{64}$', name)
+        checksum = self.output/'kairos-compose.yaml.sha256'
+        self.assertEqual(checksum.read_text(encoding='utf-8'), hashlib.sha256(compose.read_bytes()).hexdigest() + '  kairos-compose.yaml\n')
+        for line in checksum.read_text(encoding='utf-8').splitlines():  # what `sha256sum -c` does next to the downloaded file
+            digest, name = line.split('  ', 1)
+            self.assertEqual(hashlib.sha256((checksum.parent/name).read_bytes()).hexdigest(), digest)
+        self.assertEqual(self.docker, [('compose', '--env-file', self.output/'variables.env', '-p', 'kairos-package-check', '-f', compose, 'config', '--quiet')])
+
+    def test_the_offline_compose_file_keeps_the_local_images_and_has_no_registry_checksum(self):
+        self.bundle.write_stack()
+        doc = yaml.safe_load((self.output/'compose.yaml').read_text(encoding='utf-8'))
+        self.assertEqual({service['image'] for service in doc['services'].values()}, set(self.bundle.TAGS.values()))
+        self.assertFalse((self.output/'kairos-compose.yaml.sha256').exists())
+
+    def run_main(self, *argv):
+        steps = {name: MagicMock() for name in ('write_stack', 'build', 'export')}
+        with contextlib.ExitStack() as stack:
+            for name, double in steps.items():
+                stack.enter_context(patch.object(self.bundle, name, double))
+            stack.enter_context(contextlib.redirect_stderr(errors := io.StringIO()))
+            self.bundle.main(list(argv))
+        return steps, errors.getvalue()
+
+    def test_the_registry_compose_file_cannot_be_written_without_the_digests(self):
+        with self.assertRaises(SystemExit) as stop:
+            steps, _ = self.run_main('registry')
+        self.assertEqual(stop.exception.code, 2)
+        steps, _ = self.run_main('registry', '--digests', str(self.folder/'digests.txt'))
+        steps['write_stack'].assert_called_once_with(registry=True, digests=self.folder/'digests.txt')
+        steps['build'].assert_not_called()
+
+    def test_the_error_without_the_digests_says_what_is_missing_and_writes_nothing(self):
+        written = MagicMock()
+        with patch.object(self.bundle, 'write_stack', written), contextlib.redirect_stderr(errors := io.StringIO()), self.assertRaises(SystemExit):
+            self.bundle.main(['registry'])
+        self.assertIn('registry needs --digests', errors.getvalue())
+        written.assert_not_called()
+        self.assertFalse(self.output.exists())
+
+    def test_the_inference_image_is_built_from_a_context_with_the_hashed_requirements(self):
+        cache = self.folder/'models'
+        cache.mkdir()
+        for name in self.bundle.WEIGHTS:
+            (cache/name).write_bytes(b'synthetic weights')
+        seen = {}
+
+        def docker(*args, **options):
+            context = Path(args[-1])
+            seen.update({path.name: path.read_bytes() for path in context.iterdir()})
+            self.docker.append(args)
+        with patch.object(self.bundle, 'CACHE', cache), patch.object(self.bundle, 'weights'), patch.object(self.bundle, 'run', docker):
+            self.bundle.build('inference')
+        here = ROOT/'packaging'/'standalone'
+        self.assertEqual(set(seen), {*self.bundle.WEIGHTS, 'inference.py', 'Dockerfile.inference', 'requirements-inference.txt'})
+        self.assertEqual(seen['requirements-inference.txt'], (here/'requirements-inference.txt').read_bytes())
+        self.assertEqual(self.docker[0][:4], ('build', '--build-arg', 'BASE=' + self.bundle.TAGS['api'], '-f'))
 
 
 if __name__ == '__main__':

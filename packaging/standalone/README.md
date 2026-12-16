@@ -63,7 +63,7 @@ Espera al arranque de la API antes de consultar el código. Abre [el portal](htt
 
 1. En el entorno de destino abre **Images → Import** y carga `images.tar`. Si el proxy limita el tamaño de las subidas, utiliza `docker image load -i images.tar` en ese host. Comprueba que se han cargado las cinco imágenes `kairos-local/*` descritas en `images.json`.
 2. Abre **Stacks → Add stack → Upload**, usa el nombre `kairos` y sube `compose.yaml`. Utiliza las imágenes locales sin forzar nuevas descargas. Puedes cargar `variables.env` o indicar solo los valores que quieras cambiar.
-3. Pulsa **Deploy the stack**. Los trabajos `prepare` y `memory-migrate` finalizan con código 0. Es normal que el resto de los servicios espere al asistente.
+3. Pulsa **Deploy the stack**. Los trabajos `prepare` y `memory-migrate` finalizan con código 0. Es normal que el resto de los servicios espere al asistente. El trabajo `seal` también lo espera y finaliza con código 0 al terminar el alta.
 4. En **Containers**, abre la consola de `memory-api`, elige `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`. Abre [el portal en el host Docker](http://127.0.0.1:5173/) o la dirección HTTPS del servidor remoto. Introduce el código y crea la contraseña de `admin` con al menos 12 caracteres.
 
 ## Variables opcionales
@@ -90,7 +90,7 @@ En **Memoria** elige **OpenCode Cloud**, introduce una clave de API de OpenCode 
 
 ### Otros servidores y almacenamiento de claves
 
-Para un servidor compatible en el host, indica la URL base, por ejemplo `http://host.docker.internal:8080/v1`. Usa HTTPS si requiere clave. El nombre del modelo debe existir en el proveedor. Las claves de API se guardan en un volumen privado del stack, fuera del YAML y de las variables de entorno. Este volumen no está cifrado por la aplicación. Protege el acceso al host y las copias de seguridad. Las credenciales de las aplicaciones de escritorio no se utilizan.
+Para un servidor compatible en el host, indica la URL base, por ejemplo `http://host.docker.internal:8080/v1`. Usa HTTPS si requiere clave. El nombre del modelo debe existir en el proveedor. Las claves de API se guardan en un volumen privado del stack, fuera del YAML y de las variables de entorno. Solo el asistente lo escribe: en cuanto termina el alta, el trabajo `seal` lo pasa a root y lo deja en solo lectura para los servicios, y la API no empieza a servir hasta entonces. Si `seal` falla, la API no arranca; revisa su registro con `docker compose -p kairos logs seal`. Este volumen no está cifrado por la aplicación. Protege el acceso al host y las copias de seguridad. Las credenciales de las aplicaciones de escritorio no se utilizan.
 
 ## Operación
 

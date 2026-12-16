@@ -2,7 +2,7 @@
 
 ## Dos formas de ejecutar el servidor
 
-El paquete rápido deriva sus servicios de Compose y publica un único puerto web. `prepare` inicializa los ficheros de conexión. Tras la migración, la API sirve el asistente hasta que se crea el administrador. El trabajador y MCP esperan la marca de instalación en el volumen compartido. En los siguientes arranques leen la configuración persistente.
+El paquete rápido deriva sus servicios de Compose y publica un único puerto web. `prepare` inicializa los ficheros de conexión. Tras la migración, la API sirve el asistente hasta que se crea el administrador. Entonces el trabajo `seal`, con root y sin red, deja en solo lectura el volumen con la clave del proveedor, y la API solo pasa a servir la aplicación cuando el volumen ya no es suyo. El trabajador y MCP esperan la marca de instalación en el volumen compartido. En los siguientes arranques leen la configuración persistente.
 
 El servicio `inference` genera vectores de 384 dimensiones con E5 Small. Procesa lotes de cuatro entradas, con fragmentos de 750 caracteres y 110 de solape. La API y el trabajador reutilizan el protocolo interno de embeddings. El paquete dirige esas peticiones al servicio local y prescinde del proxy de Ollama. Las peticiones de generación solo se habilitan para las funciones seleccionadas.
 

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import sys
 import time
 from urllib.parse import urlsplit
@@ -19,6 +20,7 @@ READY = STATE / 'installed.json'
 PENDING = STATE / 'installing.json'
 CODE = Path('/tmp/kairos-setup-code')
 MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9./:_-]{0,159}')
+SEAL_WAIT = 300  # seconds the API waits for the `seal` job before it stops (and its restart policy tries again)
 
 
 def atomic(path, value, mode=0o644, uid=None):
@@ -38,13 +40,28 @@ def atomic(path, value, mode=0o644, uid=None):
 def seal_provider():
     """After the first-run setup, the provider volume becomes read-only for the runtime: root owns it and the runtime group only reads it. memory-api keeps the mount
     (Compose cannot drop it once the setup is done) but can no longer change the private settings that inference uses. Owner first: root may then change the modes
-    without CAP_FOWNER."""
-    os.chown(PRIVATE, 0, RUNTIME)
+    without CAP_FOWNER. The `seal` job runs it as soon as the setup ends and `prepare` at every start.
+
+    The runtime owned the folder until the first line, so it may have left a link in place of `generation.json`: nothing here follows links (CWE-59), and anything
+    but the single regular file the setup wrote stops the seal. Once root owns the folder (0550), the runtime can no longer swap its entries."""
+    os.chown(PRIVATE, 0, RUNTIME, follow_symlinks=False)
     os.chmod(PRIVATE, 0o550)
     settings = PRIVATE / 'generation.json'
-    if settings.exists():
-        os.chown(settings, 0, RUNTIME)
-        os.chmod(settings, 0o440)
+    try:
+        info = os.lstat(settings)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise SystemExit('Refusing to seal the provider volume: generation.json is not a regular file (a link or a folder). '
+                         'Something other than the setup changed the volume; inspect it before starting Kairos.')
+    os.chown(settings, 0, RUNTIME, follow_symlinks=False)
+    os.chmod(settings, 0o440)
+
+
+def sealed():
+    """Root owns the provider volume and nobody may write it: `seal_provider` ran."""
+    info = os.stat(PRIVATE)
+    return info.st_uid == 0 and not info.st_mode & 0o222
 
 
 def prepare():
@@ -167,7 +184,7 @@ def setup(store):
             return error('No se pudo completar el alta. Espera al reinicio y vuelve a abrir el portal.', 503)
         CODE.unlink(missing_ok=True)
         with suppress(OSError):
-            os.chmod(PRIVATE, 0o500)  # until `prepare` seals it at the next start (seal_provider): no more writes from this process by mistake
+            os.chmod(PRIVATE, 0o500)  # until the `seal` job takes the folder (seal_provider): no more writes from this process by mistake
         server.should_exit = True
         return {'status': 'installed'}
 
@@ -186,6 +203,16 @@ def main(role):
         setup(Store(Settings.from_env().dsn))
     while not READY.exists():
         time.sleep(1)
+    if role == 'seal':
+        return seal_provider()
+    if role == 'api':
+        # The API keeps the mount of the provider volume: it becomes the application only once root owns the volume, so it can no longer undo the seal.
+        for _ in range(SEAL_WAIT):
+            if sealed():
+                break
+            time.sleep(1)
+        else:
+            raise SystemExit('The provider volume is still writable by the runtime: check that the `seal` job of the stack ran.')
     config = json.loads(READY.read_text())
     os.environ.update({k: v for k, v in config.items() if k.startswith('MEMORY_')})
     module = {'api': 'memory_platform.app', 'worker': 'memory_platform.worker'}[role]

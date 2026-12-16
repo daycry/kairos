@@ -111,11 +111,11 @@ def export():
     print(checksum(target),target,flush=True)
 
 
-if __name__ == '__main__':
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action',nargs='?',choices=['all','stack','registry','export',*TAGS],default='all')
     parser.add_argument('--digests',type=Path,help='registry: the digests recorded by the image workflow (one image@sha256 per line)')
-    options = parser.parse_args()
+    options = parser.parse_args(argv)
     action = options.action
     if action == 'registry' and not options.digests:
         parser.error('registry needs --digests: the Compose file of a release pins every image to its digest')
@@ -129,3 +129,7 @@ if __name__ == '__main__':
         build(action)
     if action in ('export','all'):
         export()
+
+
+if __name__ == '__main__':
+    main()

@@ -37,6 +37,13 @@ def stack(model, dimensions):
                                user='0:0', network_mode='none', cap_add=['CHOWN', 'DAC_OVERRIDE'],
                                entrypoint=['python', '-m', 'first_run', 'prepare'],
                                volumes=['db-password:/pg', 'api-dsn:/database', 'settings:/state', 'provider:/provider'])
+    # Waits for the end of the setup and seals the provider volume right away (first_run.seal_provider), without another `compose up`. memory-api waits for it before
+    # it becomes the application; nothing depends on it, because it waits for the setup that memory-api serves.
+    services['seal'] = dict(process, image=TAGS['api'], pull_policy='never', restart='no',
+                            user='0:0', network_mode='none', cap_add=['CHOWN', 'DAC_OVERRIDE'],
+                            entrypoint=['python', '-m', 'first_run', 'seal'],
+                            volumes=['settings:/state:ro', 'provider:/provider'],
+                            depends_on={'prepare': {'condition': 'service_completed_successfully'}})
     pg = services['memory-postgres']
     pg['environment']['POSTGRES_PASSWORD_FILE'] = '/pg/password'
     pg['volumes'].append('db-password:/pg:ro')
@@ -56,7 +63,7 @@ def stack(model, dimensions):
             service['entrypoint'] = ['python', '-m', 'first_run', role]
             service['volumes'].append('settings:/state' + (':ro' if role == 'worker' else ''))
     api = services['memory-api']
-    api['volumes'].append('provider:/provider')  # written once by the setup; `prepare` seals it read-only at the next start (first_run.seal_provider)
+    api['volumes'].append('provider:/provider')  # written once by the setup; the `seal` job seals it read-only as soon as the setup ends (first_run.seal_provider)
     api['networks'].pop('webui')
     api['networks']['portal-api']['ipv4_address'] = NETWORK+'.3'
     api['environment']['MEMORY_TRUSTED_PROXIES'] = '$'+'{KAIROS_TRUSTED_PROXIES:-'+NETWORK+'.2/32,'+NETWORK+'.9/32}'
