@@ -7924,3 +7924,21 @@ Lentes B y C sobre el fix1 (`6d8590b..a81004c`): 1 Important (B1) y 6 Minor (B3,
   - `fix2/seal_undo.py`: tras el sellado, `sealed()` pasa de False a True. El uid 10001 no puede hacer `chmod` de `/provider` (EPERM) ni borrar o abrir para escritura `generation.json` (EACCES).
 - **Suite de `scripts/tests`.** 322 pruebas con 7 errores, todos en `test_compose_security`. `docker compose config` superó su límite de 30 s en este host. Esa prueba no toca el paquete.
 - **Ventana restante.** Desde que la API sirve el asistente hasta que `seal` toma el volumen, `memory-api` es dueño de `/provider`. En ese tiempo solo corre el código del alta, y la aplicación nunca arranca con el volumen a su nombre.
+
+### Ensayo del paquete standalone con Docker · 2026-12-16
+
+Con OK expreso del usuario («sí, haz el ensayo del paquete con Docker»). Proyecto aislado `kairos-pkg-rehearsal`, retirado al acabar.
+
+# T-98 · Ensayo del paquete standalone con Docker (2026-12-16)
+
+Ensayo sobre `feat/access-control-close` (HEAD inicial `15cc7cf`) con Docker 29.10.1 (linux/amd64) y Compose v5.8.1. Las cinco imágenes se construyeron con `packaging/standalone/bundle.py` mediante un envoltorio del scratchpad que solo cambia las etiquetas a `kairos-local/<rol>:0.4.2-rehearsal` y la carpeta de salida. La imagen de inferencia instaló onnxruntime 1.22.1, tokenizers 0.21.4 y numpy 2.2.6 desde PyPI con `--require-hashes --no-deps --only-binary=:all:`. El último RUN cargó E5 y dio 384 dimensiones, y `sha256sum` de `e5.onnx` y `e5-tokenizer.json` coincidió con `WEIGHTS`. El stack se levantó como `kairos-pkg-rehearsal` en `127.0.0.1:45173` con `KAIROS_NET=10.247.91`. `prepare` y `memory-migrate` terminaron con 0 y los siete servicios quedaron healthy.
+
+Alta: código de un solo uso leído de `/tmp/kairos-setup-code` (10001, 0400) y `/setup/finish` con Origin y Host iguales, que respondió 200 `installed`. El código desapareció y `/setup/` pasó a redirigir con 302 a `/app/`. `seal` terminó con 0 a las 20:10:35.21 y la API arrancó a las 20:10:38.12. `/provider` quedó en `0:10001 0550` y `generation.json` en `0:10001 0440`. Como uid 10001 sin capacidades (CapEff=0), `memory-api` no pudo hacer chmod, chown, touch, rm ni rename.
+
+Funcionamiento: `/health/live` y `/health/ready` respondieron 200, el login de admin por el portal también, y se crearon el proyecto, la política `full` y una clave read+write. `/v1/events` respondió 202, `job_completed embed` llegó en 0,44 s y `/v1/search` encontró la nota tanto en léxico como en semántica entre idiomas, sin `degraded`. `KAIROS_TRUSTED_PROXIES=0.0.0.0/0` dejó `memory-api` en bucle de reinicio con `ValueError: MEMORY_TRUSTED_PROXIES … at least /24`. Tras restaurar el valor predeterminado volvió a quedar healthy.
+
+Recuperación con `docs/identity.md` (variante del paquete): `exec memory-api python -m memory_platform.admin set-password --password-file /dev/stdin < fichero` devolvió `password_set` con 4 sesiones revocadas. Después, la contraseña antigua dio 401 y la nueva 200. Se ejecutó sin `-T` porque el guardarraíl local rechaza esa opción y Compose desactiva la TTY por sí solo cuando la entrada no es un terminal.
+
+Compose de release: `bundle.py registry --digests` con los ID locales generó `kairos-compose.yaml` con las nueve imágenes fijadas por `@sha256`. **Fallo real:** en Windows, `sha256sum -c kairos-compose.yaml.sha256` fallaba con `'kairos-compose.yaml'$'\r'`, porque `Path.write_text` convierte los saltos de línea a CRLF. Lo mismo afectaba a `SHA256SUMS` e `images.json` del ZIP. Las pruebas no lo detectaban porque leían texto. Arreglo en `cba2897`: `newline='\n'` en las cuatro escrituras y pruebas que leen bytes, incluida una nueva para `export`. Hubo RED (2 fallos) antes del arreglo; después, 47 pasan y 2 se omiten, y `sha256sum -c` da OK. Sin publicar no se pudo comprobar la descarga por digest desde GHCR ni la ruta `export`/ZIP real con `images.tar`.
+
+Retirada: `down -v` eliminó los contenedores, los 5 volúmenes y las 6 redes del proyecto, y se borraron las 5 imágenes `*-rehearsal`. `docker ps -a --filter name=kairos-pkg-rehearsal`, los volúmenes y las redes del proyecto quedaron vacíos. Las imágenes previas `kairos-local/*:0.4.2` siguen intactas y no se tocó ningún recurso `knowledge-graphs-*`.
