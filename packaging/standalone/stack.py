@@ -42,7 +42,7 @@ def stack(model, dimensions):
     services['seal'] = dict(process, image=TAGS['api'], pull_policy='never', restart='no',
                             user='0:0', network_mode='none', cap_add=['CHOWN', 'DAC_OVERRIDE'],
                             entrypoint=['python', '-m', 'first_run', 'seal'],
-                            volumes=['settings:/state:ro', 'provider:/provider'],
+                            volumes=['settings:/state', 'provider:/provider'],
                             depends_on={'prepare': {'condition': 'service_completed_successfully'}})
     pg = services['memory-postgres']
     pg['environment']['POSTGRES_PASSWORD_FILE'] = '/pg/password'

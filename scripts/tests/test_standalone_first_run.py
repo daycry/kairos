@@ -119,6 +119,23 @@ class PrepareTests(Volumes):
         self.assertEqual(private, [('chown', self.path('PRIVATE'), 0, 10001, ('follow_symlinks', False)), ('chmod', self.path('PRIVATE'), 0o550),
                                    ('chown', settings, 0, 10001, ('follow_symlinks', False)), ('chmod', settings, 0o440)],
                          'root owns it (first) and the runtime group only reads it')
+        state = [call for call in self.calls if call[1] in (self.path('STATE'), self.path('READY'))]
+        self.assertEqual(state, [('chown', self.path('STATE'), 0, 10001, ('follow_symlinks', False)), ('chmod', self.path('STATE'), 0o555),
+                                 ('chown', self.path('READY'), 0, 10001, ('follow_symlinks', False)), ('chmod', self.path('READY'), 0o444)],
+                         'T-100 S2-1: the settings volume is sealed too and the start never hands it back to the runtime')
+
+    def test_sealed_volumes_without_their_settings_are_not_reopened(self):
+        # T-100 S2-1: the runtime (or anyone) removing installed.json must not make the next start reopen the provider and settings volumes to the runtime.
+        self.first_run.prepare()
+        real = os.stat
+        for name in ('STATE', 'PRIVATE'):
+            with self.subTest(sealed=name), patch.object(self.first_run.os, 'stat', lambda path, *args, name=name, **options: (
+                    SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | 0o555) if Path(path) == self.path(name) else real(path, *args, **options))):
+                self.calls.clear()
+                with self.assertRaises(SystemExit) as stop:
+                    self.first_run.prepare()
+                self.assertIn('already installed', str(stop.exception))
+                self.assertEqual([call for call in self.calls if call[1] in (self.path('STATE'), self.path('PRIVATE'))], [], 'nothing is reopened')
 
 
 class SealTests(Volumes):
@@ -168,10 +185,67 @@ class SealTests(Volumes):
         real = os.stat
 
         def fake(uid, mode):
-            return lambda path, *args, **options: (SimpleNamespace(st_uid=uid, st_mode=stat.S_IFDIR | mode) if Path(path) == self.path('PRIVATE')
+            return lambda path, *args, **options: (SimpleNamespace(st_uid=uid, st_mode=stat.S_IFDIR | mode) if Path(path) in (self.path('PRIVATE'), self.path('STATE'))
                                                    else real(path, *args, **options))
         for uid, mode, expected in ((0, 0o550, True), (0, 0o500, True), (10001, 0o500, False), (0, 0o750, False), (0, 0o570, False), (0, 0o552, False)):
             with self.subTest(uid=uid, mode=oct(mode)), patch.object(self.first_run.os, 'stat', fake(uid, mode)):
+                self.assertIs(self.first_run.sealed(), expected)
+
+
+class StateSealTests(Volumes):
+    """T-100 S2-1: after the setup the settings volume, whose installed.json becomes the environment of api and worker, is sealed like the provider volume."""
+
+    def setUp(self):
+        super().setUp()
+        self.victim = self.root/'pg'/'password'
+        self.victim.write_text('v' * 64)
+
+    def test_root_takes_the_settings_volume_and_every_file_in_it(self):
+        self.path('READY').write_text('{}')
+        (self.path('STATE')/'origin').write_text(ORIGIN + '\n')
+        self.first_run.seal_state()
+        state, ready, origin = self.path('STATE'), self.path('READY'), self.path('STATE')/'origin'
+        self.assertEqual(self.calls, [('chown', state, 0, 10001, ('follow_symlinks', False)), ('chmod', state, 0o555),
+                                      ('chown', ready, 0, 10001, ('follow_symlinks', False)), ('chmod', ready, 0o444),
+                                      ('chown', origin, 0, 10001, ('follow_symlinks', False)), ('chmod', origin, 0o444)],
+                         'root owns it first; nobody writes it and the web proxy (another uid) still reads it')
+
+    def assert_refused(self, entry):
+        with self.assertRaises(SystemExit) as stop:
+            self.first_run.seal_state()
+        self.assertIn('not a regular file', str(stop.exception))
+        self.assertNotIn(entry, [call[1] for call in self.calls])
+
+    def test_a_link_a_hard_link_or_a_folder_in_the_settings_volume_is_refused(self):
+        entry = self.path('STATE')/'origin'
+        os.link(self.victim, entry)
+        self.assert_refused(entry)
+        entry.unlink()
+        self.calls.clear()
+        entry.mkdir()
+        self.assert_refused(entry)
+        entry.rmdir()
+        self.calls.clear()
+        try:
+            os.symlink(self.victim, entry)
+        except OSError:
+            return
+        self.assert_refused(entry)
+
+    def test_the_seal_job_seals_both_volumes(self):
+        with patch.object(self.first_run, 'seal_provider') as provider, patch.object(self.first_run, 'seal_state') as state:
+            self.first_run.seal()
+        provider.assert_called_once_with()
+        state.assert_called_once_with()
+
+    def test_sealed_needs_both_volumes(self):
+        real = os.stat
+
+        def fake(*roots):
+            return lambda path, *args, **options: (SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | 0o550) if Path(path) in roots
+                                                   else real(path, *args, **options))
+        for roots, expected in (((self.path('PRIVATE'),), False), ((self.path('STATE'),), False), ((self.path('PRIVATE'), self.path('STATE')), True)):
+            with self.subTest(roots=roots), patch.object(self.first_run.os, 'stat', fake(*roots)):
                 self.assertIs(self.first_run.sealed(), expected)
 
 
@@ -181,7 +255,7 @@ class MainTests(Volumes):
     def test_the_seal_job_waits_for_the_setup_and_then_seals_the_provider_volume(self):
         order = []
         with patch.object(self.first_run.time, 'sleep', side_effect=lambda _: order.append('sleep') or self.path('READY').write_text('{}')), \
-                patch.object(self.first_run, 'seal_provider', side_effect=lambda: order.append(('seal', self.path('READY').exists()))):
+                patch.object(self.first_run, 'seal', side_effect=lambda: order.append(('seal', self.path('READY').exists()))):
             self.first_run.main('seal')
         self.assertEqual(order, ['sleep', ('seal', True)])
 
@@ -198,6 +272,22 @@ class MainTests(Volumes):
             self.assertNotIn('OTHER', os.environ)
         self.assertEqual(steps.mock_calls, [call.sealed(), call.sleep(1), call.sealed(), call.sleep(1), call.sealed(),
                                             call.execv(sys.executable, [sys.executable, '-m', 'memory_platform.app'])])
+
+    def test_only_the_five_settings_of_the_setup_become_the_environment(self):
+        # T-100 S2-1: a closed list; anything else in installed.json is ignored with a warning.
+        settings, _ = self.first_run.configuration({'provider': 'off'}, ORIGIN)
+        self.assertEqual(sorted(settings), sorted(self.first_run.SETTINGS))
+        self.assertEqual(len(self.first_run.SETTINGS), 5)
+        self.path('READY').write_text(json.dumps(dict(settings, MEMORY_TRUSTED_PROXIES='0.0.0.0/0', MEMORY_RATE_LIMIT='0')))
+        stderr = io.StringIO()
+        with patch.dict(os.environ, {'MEMORY_TRUSTED_PROXIES': '10.0.0.2/32'}), contextlib.redirect_stderr(stderr), \
+                patch.object(self.first_run.os, 'execv', create=True):
+            self.first_run.main('worker')
+            self.assertEqual({k: os.environ[k] for k in settings}, settings)
+            self.assertEqual(os.environ['MEMORY_TRUSTED_PROXIES'], '10.0.0.2/32')
+            self.assertNotIn('MEMORY_RATE_LIMIT', os.environ)
+        self.assertIn('MEMORY_RATE_LIMIT, MEMORY_TRUSTED_PROXIES', stderr.getvalue())
+        self.assertNotIn('0.0.0.0/0', stderr.getvalue(), 'names only, never values')
 
     def test_an_api_whose_provider_volume_is_never_sealed_stops_instead_of_starting(self):
         self.path('READY').write_text('{}')
@@ -464,7 +554,7 @@ class StackSettingsTests(unittest.TestCase):
         self.assertEqual({key: seal[key] for key in ('image', 'user', 'network_mode', 'restart', 'cap_add', 'cap_drop', 'read_only', 'entrypoint', 'volumes', 'depends_on')},
                          {'image': self.stack.TAGS['api'], 'user': '0:0', 'network_mode': 'none', 'restart': 'no', 'cap_add': ['CHOWN', 'DAC_OVERRIDE'],
                           'cap_drop': ['ALL'], 'read_only': True, 'entrypoint': ['python', '-m', 'first_run', 'seal'],
-                          'volumes': ['settings:/state:ro', 'provider:/provider'], 'depends_on': {'prepare': {'condition': 'service_completed_successfully'}}})
+                          'volumes': ['settings:/state', 'provider:/provider'], 'depends_on': {'prepare': {'condition': 'service_completed_successfully'}}})
         self.assertEqual([name for name, service in services.items() if 'seal' in (service.get('depends_on') or {})], [],
                          'nothing waits for a job that waits for the setup')
 

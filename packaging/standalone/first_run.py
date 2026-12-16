@@ -21,6 +21,8 @@ PENDING = STATE / 'installing.json'
 CODE = Path('/tmp/kairos-setup-code')
 MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9./:_-]{0,159}')
 SEAL_WAIT = 300  # seconds the API waits for the `seal` job before it stops (and its restart policy tries again)
+# The only settings the setup writes to installed.json and the only ones `main` turns into the environment of api and worker (T-100 S2-1).
+SETTINGS = ('MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_LLM_MODEL', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER')
 
 
 def atomic(path, value, mode=0o644, uid=None):
@@ -58,10 +60,36 @@ def seal_provider():
     os.chmod(settings, 0o440)
 
 
-def sealed():
-    """Root owns the provider volume and nobody may write it: `seal_provider` ran."""
-    info = os.stat(PRIVATE)
+def seal_state():
+    """T-100 S2-1: the settings volume holds installed.json, the environment of api and worker, and the origin that memory-mcp trusts. The setup wrote it as the
+    runtime; afterwards root owns it and nobody writes it, so a compromised memory-api can neither change those settings nor hide installed.json to make the next
+    start reopen the volumes. Everyone still reads it (the web proxy runs as another uid). Same rules as `seal_provider`: owner first, no links followed, and
+    anything but a single regular file stops the seal."""
+    os.chown(STATE, 0, RUNTIME, follow_symlinks=False)
+    os.chmod(STATE, 0o555)
+    for name in sorted(os.listdir(STATE)):
+        entry = STATE / name
+        info = os.lstat(entry)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise SystemExit(f'Refusing to seal the settings volume: {name} is not a regular file (a link or a folder). '
+                             'Something other than the setup changed the volume; inspect it before starting Kairos.')
+        os.chown(entry, 0, RUNTIME, follow_symlinks=False)
+        os.chmod(entry, 0o444)
+
+
+def seal():
+    seal_provider()
+    seal_state()
+
+
+def _sealed(folder):
+    info = os.stat(folder)
     return info.st_uid == 0 and not info.st_mode & 0o222
+
+
+def sealed():
+    """Root owns the provider and settings volumes and nobody may write them: `seal` ran."""
+    return _sealed(PRIVATE) and _sealed(STATE)
 
 
 def prepare():
@@ -78,11 +106,15 @@ def prepare():
         raise SystemExit('Inconsistent database volumes')
     if not dsn.exists():
         atomic(dsn, expected, 0o400, RUNTIME)
-    os.chown(STATE, RUNTIME, RUNTIME)
     if READY.exists():
-        seal_provider()
+        seal()
+    elif _sealed(STATE) or _sealed(PRIVATE):
+        # T-100 S2-1: only `seal` leaves a volume like this, so Kairos was installed and installed.json went missing. Never reopen the volumes to the runtime.
+        raise SystemExit('Kairos was already installed on these volumes but its settings (installed.json) are missing. '
+                         'Restore the original set of volumes; the setup does not run again on an installed stack.')
     else:
-        # Not installed: the setup writes the provider volume. Through root, so the mode can be restored without CAP_FOWNER even if it was sealed before.
+        # Not installed: the setup writes the settings and provider volumes. Through root, so the mode can be restored without CAP_FOWNER.
+        os.chown(STATE, RUNTIME, RUNTIME)
         os.chown(PRIVATE, 0, RUNTIME)
         os.chmod(PRIVATE, 0o700)
         os.chown(PRIVATE, RUNTIME, RUNTIME)
@@ -204,9 +236,9 @@ def main(role):
     while not READY.exists():
         time.sleep(1)
     if role == 'seal':
-        return seal_provider()
+        return seal()
     if role == 'api':
-        # The API keeps the mount of the provider volume: it becomes the application only once root owns the volume, so it can no longer undo the seal.
+        # The API keeps the mounts of the provider and settings volumes: it becomes the application only once root owns them, so it can no longer undo the seal.
         for _ in range(SEAL_WAIT):
             if sealed():
                 break
@@ -214,7 +246,10 @@ def main(role):
         else:
             raise SystemExit('The provider volume is still writable by the runtime: check that the `seal` job of the stack ran.')
     config = json.loads(READY.read_text())
-    os.environ.update({k: v for k, v in config.items() if k.startswith('MEMORY_')})
+    ignored = sorted(k for k, v in config.items() if k not in SETTINGS or not isinstance(v, str))
+    if ignored:
+        print('Ignoring settings that the setup does not write: ' + ', '.join(ignored), file=sys.stderr)
+    os.environ.update({k: v for k, v in config.items() if k in SETTINGS and isinstance(v, str)})
     module = {'api': 'memory_platform.app', 'worker': 'memory_platform.worker'}[role]
     os.execv(sys.executable, [sys.executable, '-m', module])
 
