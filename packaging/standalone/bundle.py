@@ -79,13 +79,14 @@ def build(role):
 
 
 def write_stack(registry=False, digests=None):
+    # newline='\n' everywhere: the release files are read on Linux (`sha256sum -c` takes a CR for part of the file name), whatever host builds them.
     OUTPUT.mkdir(parents=True, exist_ok=True)
     doc = registry_stack(ENCODER,384,read_digests(digests.read_text(encoding='utf-8'))) if registry else stack(ENCODER,384)
     compose = OUTPUT/('kairos-compose.yaml' if registry else 'compose.yaml')
-    compose.write_text(yaml.safe_dump(doc, sort_keys=False, width=170), encoding='utf-8')
+    compose.write_text(yaml.safe_dump(doc, sort_keys=False, width=170), encoding='utf-8', newline='\n')
     if registry:
         # The release attaches it next to the Compose file: `sha256sum -c kairos-compose.yaml.sha256` (README).
-        (OUTPUT/'kairos-compose.yaml.sha256').write_text(f'{checksum(compose)}  kairos-compose.yaml\n', encoding='utf-8')
+        (OUTPUT/'kairos-compose.yaml.sha256').write_text(f'{checksum(compose)}  kairos-compose.yaml\n', encoding='utf-8', newline='\n')
     for file in ('README.md','variables.env','NOTICE.md','EMBEDDINGS.md'):
         shutil.copyfile(HERE/file,OUTPUT/file)
     run('compose','--env-file',OUTPUT/'variables.env','-p','kairos-package-check','-f',compose,'config','--quiet')
@@ -98,9 +99,9 @@ def export():
         raise SystemExit('Build on Linux/amd64 or Docker Desktop with Linux/amd64 containers')
     run('image','save','-o',images,*TAGS.values())
     manifest = {tag:image['Id'] for tag,image in zip(TAGS.values(),details,strict=True)}
-    (OUTPUT/'images.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+    (OUTPUT/'images.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8',newline='\n')
     files = ['compose.yaml','variables.env','README.md','NOTICE.md','EMBEDDINGS.md','images.tar','images.json']
-    (OUTPUT/'SHA256SUMS').write_text(''.join(f'{checksum(OUTPUT/path)}  {path}\n' for path in files),encoding='utf-8')
+    (OUTPUT/'SHA256SUMS').write_text(''.join(f'{checksum(OUTPUT/path)}  {path}\n' for path in files),encoding='utf-8',newline='\n')
     target = OUTPUT.parent/(OUTPUT.name+'.zip')
     with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED,compresslevel=2) as archive:
         for name in [*files, 'SHA256SUMS']:

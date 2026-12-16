@@ -503,11 +503,33 @@ class BundleTests(unittest.TestCase):
         for name, service in doc['services'].items():
             self.assertRegex(service['image'], r'@sha256:[0-9a-f]{64}$', name)
         checksum = self.output/'kairos-compose.yaml.sha256'
-        self.assertEqual(checksum.read_text(encoding='utf-8'), hashlib.sha256(compose.read_bytes()).hexdigest() + '  kairos-compose.yaml\n')
-        for line in checksum.read_text(encoding='utf-8').splitlines():  # what `sha256sum -c` does next to the downloaded file
-            digest, name = line.split('  ', 1)
-            self.assertEqual(hashlib.sha256((checksum.parent/name).read_bytes()).hexdigest(), digest)
+        # Bytes, not text: `sha256sum -c` on Linux reads a CR before the newline as part of the file name (`'kairos-compose.yaml'$'\r'`), which a build on Windows
+        # wrote until the package rehearsal of T-98.
+        self.assertEqual(checksum.read_bytes(), (hashlib.sha256(compose.read_bytes()).hexdigest() + '  kairos-compose.yaml\n').encode())
+        self.assertNotIn(b'\r', compose.read_bytes())
+        self.assert_sha256sum_verifies(checksum)
         self.assertEqual(self.docker, [('compose', '--env-file', self.output/'variables.env', '-p', 'kairos-package-check', '-f', compose, 'config', '--quiet')])
+
+    def assert_sha256sum_verifies(self, checksum):
+        """What `sha256sum -c` does next to the downloaded files: each line, split on its LF only, names a file whose digest it carries."""
+        for line in checksum.read_bytes().split(b'\n')[:-1]:
+            digest, name = line.decode('utf-8').split('  ', 1)
+            self.assertEqual(hashlib.sha256((checksum.parent/name).read_bytes()).hexdigest(), digest, name)
+
+    def test_the_offline_package_lists_its_files_with_checksums_that_verify(self):
+        self.bundle.write_stack()
+        for name in ('images.tar',):
+            (self.output/name).write_bytes(b'synthetic images')
+        details = [{'Id': 'sha256:' + 'f' * 64, 'Os': 'linux', 'Architecture': 'amd64'} for _ in self.bundle.TAGS]
+
+        def docker(*args, **options):
+            self.docker.append(args)
+            return SimpleNamespace(stdout=json.dumps(details))
+        with patch.object(self.bundle, 'run', docker), contextlib.redirect_stdout(io.StringIO()):
+            self.bundle.export()
+        for name in ('compose.yaml', 'images.json', 'SHA256SUMS'):
+            self.assertNotIn(b'\r', (self.output/name).read_bytes(), name)
+        self.assert_sha256sum_verifies(self.output/'SHA256SUMS')
 
     def test_the_offline_compose_file_keeps_the_local_images_and_has_no_registry_checksum(self):
         self.bundle.write_stack()
