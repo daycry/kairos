@@ -383,6 +383,9 @@ Los criterios de portal se prueban en los dos niveles de access-control (DOM de 
 - [ ] [GWT] CA-66 — Dado el propietario de un proyecto, Cuando abre Proyecto › Compartir, Entonces comparte, cambia el nivel, quita y transfiere con el efecto de CA-11 y CA-12 (A8). En Proyecto › Claves ve los tokens de CI y las aplicaciones conectadas con acceso al proyecto, con el efecto de CA-42 y CA-43. El admin global crea y revoca invitaciones desde Diagnóstico › Usuarios con el efecto de CA-22. «Mi cuenta» muestra sesiones, identidades vinculadas y «Aplicaciones conectadas», sin contraseña.
 - [ ] CA-67 — Los endpoints `observations`, `rules`, `activity-log` y `history` siguen en el OpenAPI con las mismas respuestas; las rutas nuevas y los parámetros nuevos son aditivos y opcionales; `test_contract_additive.py` pasa. Los índices nuevos están en la versión 16, su coste se mide antes sobre una tabla grande y se declara en `docs/operations.md`.
 - [ ] CA-68 — `docs/manual.md` describe el menú nuevo, Inicio, la ficha de memoria, Proyecto y Diagnóstico; ya no menciona Observaciones como vista ni los contadores de Buscar. Un test comprueba que cada entrada del menú tiene su sección en el manual. La tabla de paridad de CA-53 incluye las acciones nuevas.
+- [ ] CA-69 — El Mapa dibuja aristas estructurales sin LLM: memoria → entidad que menciona (sus `facts`), memoria → documento (`evidence_refs`), versión → versión anterior (`superseded_by`), memoria → sesión y memoria → iniciativa/artefacto (etiquetas `iniciativa:` y `artefacto:`). Una memoria con alguna de esas relaciones nunca aparece como nodo aislado; un test por tipo de arista falla si se retira.
+- [ ] CA-70 — Los hechos que envían los clientes usan una lista cerrada y versionada de predicados estructurales (acordada con custom-agents: `tiene_tarea`, `toca`, `pertenece_a`, `tiene_artefacto`, `se_apoya_en`, `afecta_a`), documentada en `docs/integration.md`; un predicado desconocido se acepta como texto libre (aditivo), pero solo los de la lista reciben estilo y filtro propios en el Mapa.
+- [ ] CA-71 — El estado de proyección es visible: el portal (Proyecto y aviso en Inicio) y `GET /v1/auth/me` (`capabilities.features`, aditivo) indican si el proyecto proyecta hechos (`temporal_projection`) y si la extracción del servidor está activa, para que un cliente sepa que sus hechos se guardan pero no se dibujan.
 
 ## Pruebas
 
@@ -483,6 +486,8 @@ Los criterios de portal se prueban en los dos niveles de access-control (DOM de 
 - RFC 6750, 7009, 7591, 8252, 8414, 8628, 8707, 9207 y 9728; borrador OAuth 2.1.
 
 ## Decisiones del usuario (2026-12-16)
+
+- Mapa con relaciones (2026-12-16, a raíz de «el mapa donde están las bolitas no hay relaciones»): aristas estructurales en Kairos (CA-69 a CA-71) y hechos deterministas enviados por custom-agents desde su ledger (iniciativa nueva del plugin, bloque F2), sin LLM.
 
 Recibidas a través del orquestador, con prioridad sobre el análisis: P-01 a P-17 de «Preguntas abiertas», y la petición del portal de K7 («un Dashboard más útil, aparecen muchas memorias en diferentes partes del menú, más utilidad para un usuario, no tanto dato pintado»). **Aprobada el 2026-12-16 por decisión delegada del usuario** (`/goal`: «implementa todo incluyendo el análisis de oauth», «de la forma más limpia posible»): P-19 a P-25 quedan resueltas con la propuesta de su fila; el usuario puede cambiar cualquiera antes de implementar su bloque.
 
