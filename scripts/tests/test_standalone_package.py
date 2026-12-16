@@ -44,6 +44,21 @@ class StandaloneTest(unittest.TestCase):
             self.assertEqual(env['MEMORY_VECTOR_INDEXES'],env['MEMORY_EMBEDDING_MODEL']+':384')
             self.assertEqual(env['MEMORY_EMBED_BATCH'],'4')
 
+    def test_registry_only_changes_image_sources_and_pull_policy(self):
+        local = self.stack.stack('multilingual-e5-small', 384)
+        online = self.stack.registry_stack('multilingual-e5-small', 384)
+        images = set()
+        for name, service in online['services'].items():
+            offline = local['services'][name]
+            role = offline['image'].split('/')[1].split(':')[0]
+            self.assertEqual(service['image'], f'ghcr.io/daycry/kairos:{self.stack.VERSION}-{role}')
+            images.add(service['image'])
+            self.assertNotIn('pull_policy', service)
+            offline.pop('pull_policy')
+            offline['image'] = service['image']
+        self.assertEqual(len(images), 5)
+        self.assertEqual(online, local)
+
     def test_nginx_routes(self):
         config = self.stack.nginx()
         self.assertIn('location = /setup/finish',config)

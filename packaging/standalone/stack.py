@@ -94,6 +94,15 @@ def stack(model, dimensions):
             ('db-password','api-dsn','memory-postgres-data','settings','provider')}}
 
 
+def registry_stack(model, dimensions):
+    doc = stack(model, dimensions)
+    images = {tag: f'ghcr.io/daycry/kairos:{VERSION}-{role}' for role, tag in TAGS.items()}
+    for service in doc['services'].values():
+        service['image'] = images[service['image']]
+        service.pop('pull_policy')  # Compose pulls missing images, unlike the offline ZIP.
+    return doc
+
+
 def nginx():
     text = (ROOT/'web/nginx.conf').read_text(encoding='utf-8')
     marker = '        location = / { expires -1;'

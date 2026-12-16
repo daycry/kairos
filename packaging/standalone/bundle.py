@@ -10,7 +10,7 @@ import urllib.request
 import zipfile
 
 import yaml
-from stack import ROOT, VERSION, TAGS, nginx, stack
+from stack import ROOT, VERSION, TAGS, nginx, registry_stack, stack
 
 HERE = Path(__file__).resolve().parent
 CACHE = ROOT/'.cache/kairos-models'
@@ -78,10 +78,10 @@ def build(role):
             run('build','--target','standalone','-f','-',*args,'-t',tag,'.',input=dockerfile)
 
 
-def write_stack():
+def write_stack(registry=False):
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    doc = stack(ENCODER,384)
-    compose = OUTPUT/'compose.yaml'
+    doc = registry_stack(ENCODER,384) if registry else stack(ENCODER,384)
+    compose = OUTPUT/('kairos-compose.yaml' if registry else 'compose.yaml')
     compose.write_text(yaml.safe_dump(doc, sort_keys=False, width=170), encoding='utf-8')
     for file in ('README.md','variables.env','NOTICE.md','EMBEDDINGS.md'):
         shutil.copyfile(HERE/file,OUTPUT/file)
@@ -110,11 +110,11 @@ def export():
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',nargs='?',choices=['all','stack','export',*TAGS],default='all')
+    parser.add_argument('action',nargs='?',choices=['all','stack','registry','export',*TAGS],default='all')
     action = parser.parse_args().action
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    if action in ('stack','export','all'):
-        write_stack()
+    if action in ('stack','registry','export','all'):
+        write_stack(registry=action == 'registry')
     if action == 'all':
         for name in TAGS:
             build(name)

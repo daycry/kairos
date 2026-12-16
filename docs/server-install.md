@@ -6,18 +6,50 @@ Esta guía instala una instancia nueva. Para actualizar una instalación con dat
 
 Para una instancia nueva usa Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64 o Docker Desktop con contenedores Linux x86-64. El paquete permite trabajar con CPU, sin Ollama ni cuenta externa.
 
-### Obtener el paquete
+[**Descargar kairos-compose.yaml**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
-Si ya tienes el ZIP, descomprímelo en una carpeta nueva. Para construirlo desde el repositorio, abre una terminal en la raíz y usa Python 3.11+ con Docker activo. La primera compilación descarga dependencias y verifica los pesos de E5.
-
-```sh
-python -m pip install PyYAML==6.0.3
-python packaging/standalone/bundle.py
-```
-
-El ZIP y su carpeta descomprimida quedan en `.cache/`. Consulta `SHA256SUMS` para comprobar los ficheros. La [guía del paquete](../packaging/standalone/README.md) también viaja dentro del ZIP.
+Elige **una** ruta para una instalación nueva. Docker y Portainer pueden descargar las cinco imágenes desde `ghcr.io/daycry/kairos`. Si el host está desconectado o el archivo Compose aún no figura en **Assets**, usa el ZIP sin conexión.
 
 ### Docker Compose
+
+Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía y abre una terminal allí. En Linux también puedes descargarlo con `curl -fLO https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml`.
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml up -d
+docker compose -p kairos -f kairos-compose.yaml exec memory-api cat /tmp/kairos-setup-code
+```
+
+Si la API está arrancando, espera unos segundos y repite únicamente el segundo comando.
+
+### Portainer Standalone
+
+1. Abre **Stacks → Add stack**, asigna el nombre `kairos` y elige **Upload**.
+2. Sube [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) y pulsa **Deploy the stack**. El host necesita acceso a `ghcr.io`. Puedes dejar las variables predeterminadas en local.
+3. En **Containers**, abre la consola de `memory-api`, selecciona `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`.
+
+### Primer acceso
+
+Abre [el portal en el host Docker](http://127.0.0.1:5173/). En un servidor remoto prepara primero un proxy HTTPS que conserve Host y el origen del navegador. La configuración inicial solo publica el puerto en el propio host.
+
+Introduce el código temporal, crea una contraseña de al menos 12 caracteres para `admin` y confirma el asistente. Entra en **Configuración** para crear tu primer proyecto.
+
+## Instalación sin conexión con el ZIP
+
+[**Descargar Kairos 0.4.2 · Linux x86-64 · ZIP de 448 MB**](https://github.com/daycry/kairos/releases/download/v0.4.2/kairos-0.4.2-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.4.2/kairos-0.4.2-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+
+En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión si quieres verificar el ZIP antes de extraerlo.
+
+En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
+
+```sh
+sha256sum -c kairos-0.4.2-linux-amd64.zip.sha256
+```
+
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.4.2-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+
+Descomprime el ZIP en una carpeta nueva. Elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional.
+
+### Docker Compose sin conexión
 
 Desde la carpeta descomprimida ejecuta los siguientes comandos. Si quieres modificar el puerto o la red, consulta primero la [configuración](configuration.md).
 
@@ -29,10 +61,10 @@ docker compose -p kairos exec memory-api cat /tmp/kairos-setup-code
 
 Si la API aún está arrancando, espera unos segundos y repite el último comando.
 
-### Portainer Standalone
+### Portainer sin conexión
 
-1. En **Images → Import** carga `images.tar` y comprueba las cinco imágenes de `images.json`. Si el proxy limita la carga, importa el TAR en el host con Docker.
-2. En **Stacks → Add stack → Upload** crea el stack `kairos` con `compose.yaml`. Utiliza las imágenes locales. Puedes cargar `variables.env` antes de desplegar.
+1. En **Images → Import** carga `images.tar` y comprueba las cinco imágenes de `images.json`. Si el proxy limita la carga, ejecuta `docker image load -i images.tar` en el host de destino.
+2. En **Stacks → Add stack → Upload** crea el stack `kairos` con `compose.yaml`. Utiliza las imágenes locales. Puedes cargar `variables.env` antes de pulsar **Deploy the stack**.
 3. En **Containers**, abre la consola de `memory-api` con `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`.
 
 ### Completar el alta
@@ -40,6 +72,17 @@ Si la API aún está arrancando, espera unos segundos y repite el último comand
 Abre [el portal local](http://127.0.0.1:5173/) o la dirección HTTPS definitiva. En remoto configura antes un proxy que conserve Host y el origen del navegador. HTTP solo se admite en local.
 
 Introduce el código temporal y elige una contraseña de al menos 12 caracteres para `admin`. En **Memoria**, deja la generación desactivada o selecciona las funciones y el proveedor. Confirma la dirección, espera al reinicio y entra en **Configuración** para crear el primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.md) si el portal no vuelve a estar disponible.
+
+### Opcional · Construir el ZIP desde el código fuente
+
+Para construirlo desde el repositorio, abre una terminal en la raíz y usa Python 3.11+ con Docker activo. La primera compilación descarga dependencias y verifica los pesos de E5.
+
+```sh
+python -m pip install PyYAML==6.0.3
+python packaging/standalone/bundle.py
+```
+
+El ZIP y su carpeta descomprimida quedan en `.cache/`. Consulta `SHA256SUMS` para comprobar los ficheros. La [guía del paquete](../packaging/standalone/README.md) también viaja dentro del ZIP.
 
 ## Despliegue avanzado desde el repositorio
 
