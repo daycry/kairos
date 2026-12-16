@@ -1,4 +1,5 @@
 import { MemoryApi, MemoryApiError } from './memory-api.ts';
+import { el as element, searchText } from './portal-ui.ts';
 import type { Project } from './memory-types.ts';
 
 type Scalar = string | number | boolean | null;
@@ -7,12 +8,13 @@ interface WorkList { list: string; version: number; hash: string; state: WorkSta
 interface WorkResponse { project: string; lists: WorkList[] }
 interface Entry { project: Project; list: WorkList }
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, name = '', value?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag); node.className = name;
-  if (value !== undefined) node.textContent = value;
-  return node;
-}
 function text(value: Scalar | undefined): string { return value == null ? '' : String(value); }
+function matchesWork({ project, list }: Entry, query: string): boolean {
+  if (!query) return true;
+  const matches = (value: Scalar) => searchText(text(value)).includes(query);
+  if ([project.title, list.list, ...Object.values(list.state.fields)].some(matches)) return true;
+  return Object.entries(list.state.tasks).some(([name, task]) => matches(name) || Object.values(task).some(matches));
+}
 function closed(task: Record<string, Scalar>): boolean { return task.status === 'done' || task.status === 'dropped'; }
 function status(list: WorkList): string {
   if (list.state.fields.needs_input === true) return 'needs_input';
@@ -44,11 +46,48 @@ export function mountWorkBoard(options: {
   const cards = element('section', 'work-grid'); cards.setAttribute('aria-label', 'Listas de trabajo');
   toolbar.append(search, choose, visibility, refresh); target.replaceChildren(toolbar, access, summary, errors, cards);
 
+  // Redrawing a filtered list must not allow a second request for the same revision.
+  // The write can succeed before a refresh sees the newer revision. Keep the
+  // original button until a current response replaces that list version.
+  const confirmations = new Map<string, {
+    button: HTMLButtonElement; projectId: string; visibility: string; list: string; version: number;
+  }>();
+  function completionButton(project: Project, list: string, version: number, task: string): HTMLButtonElement {
+    const path = `/v1/projects/${encodeURIComponent(project.id)}/${visibility.value === 'team' ? 'team-work' : 'work-state'}`;
+    const key = JSON.stringify([path, list, version, task]);
+    const current = confirmations.get(key);
+    if (current) return current.button;
+    const done = element('button', 'button quiet', 'Completar'); done.type = 'button';
+    let requestId: string | undefined;
+    done.addEventListener('click', async () => {
+      if (done.disabled || signal.aborted) return;
+      requestId ??= crypto.randomUUID();
+      done.disabled = true;
+      confirmations.set(key, { button: done, projectId: project.id, visibility: visibility.value, list, version });
+      try {
+        await api.request(path, 'POST', {
+          list, fields: { task, status: 'done' }, request_id: requestId, expected_version: version,
+        }, signal);
+      } catch (error) {
+        if (signal.aborted) return;
+        done.disabled = false;
+        done.textContent = 'Reintentar confirmación';
+        announce(error instanceof MemoryApiError ? error.message : 'No se pudo confirmar la actualización. Reintenta la misma operación.');
+        return;
+      }
+      done.textContent = 'Guardada';
+      if (signal.aborted) return;
+      announce('Tarea guardada como finalizada.');
+      await reload();
+    });
+    return done;
+  }
+
   function render(): void {
     cards.replaceChildren();
     const categorized = entries.filter(entry => !options.category || entry.list.state.fields.category === options.category || Object.values(entry.list.state.tasks).some(task => task.category === options.category));
     const shown = categorized.filter(entry => (filter === 'all' || status(entry.list) === filter) &&
-      [entry.project.title, entry.list.list, ...Object.keys(entry.list.state.tasks)].join(' ').toLocaleLowerCase('es').includes(query));
+      matchesWork(entry, query));
     const tasks = shown.reduce((n, entry) => n + Object.keys(entry.list.state.tasks).length, 0);
     summary.textContent = `${shown.length} de ${entries.length} listas · ${tasks} tareas guardadas. El estado no indica agentes conectados.${options.category ? ' Sólo listas con esa categoría explícita.' : ''}`;
     if (!shown.length) {
@@ -58,7 +97,6 @@ export function mountWorkBoard(options: {
     }
     for (const entry of shown) {
       const { list, project } = entry; const currentStatus = status(list);
-      const mutationPath = `/v1/projects/${encodeURIComponent(project.id)}/${visibility.value === 'team' ? 'team-work' : 'work-state'}`;
       const card = element('article', 'work-card'); const top = element('div', 'work-card-top');
       const badge = element('span', 'work-status', labels[currentStatus]); badge.dataset.status = currentStatus;
       top.append(element('span', 'work-project', project.title), element('span', 'badge', visibility.value === 'team' ? 'Equipo' : 'Privado'), badge);
@@ -69,7 +107,7 @@ export function mountWorkBoard(options: {
         const progress = element('progress'); progress.max = items.length; progress.value = completed; progress.setAttribute('aria-label', `${completed} de ${items.length} tareas finalizadas`);
         card.append(progress, element('p', 'hint', `${completed} de ${items.length} tareas finalizadas`));
       }
-      const detail = element('details', 'work-detail'); detail.append(element('summary', '', 'Ver tareas y detalles'));
+      const detail = element('details', 'work-detail'); detail.open = !!query; detail.append(element('summary', '', 'Ver tareas y detalles'));
       for (const [name, task] of items) {
         const row = element('div', 'work-task'); const title = element('div');
         title.append(element('strong', '', name), element('span', 'hint', task.status === 'dropped' ? 'Descartada' : labels[text(task.status)] ?? 'Por empezar'));
@@ -78,24 +116,7 @@ export function mountWorkBoard(options: {
           if (key !== 'status' && value != null) title.append(element('p', 'hint', `${key}: ${text(value)}`));
         }
         if (writable && project.capture_mode !== 'off' && !closed(task)) {
-          const done = element('button', 'button quiet', 'Completar'); done.type = 'button';
-          // Keep the exact intent after an uncertain delivery. Never allocate a
-          // second request ID while retrying this button's operation.
-          let intent: { list: string; fields: { task: string; status: string }; request_id: string; expected_version: number } | undefined;
-          done.addEventListener('click', async () => {
-            intent ??= { list: list.list, fields: { task: name, status: 'done' }, request_id: crypto.randomUUID(), expected_version: list.version };
-            done.disabled = true;
-            try {
-              await api.request(mutationPath, 'POST', intent, signal);
-              if (signal.aborted) return;
-              intent = undefined; announce('Tarea guardada como finalizada.'); await reload();
-            } catch (error) {
-              if (signal.aborted) return;
-              done.textContent = 'Reintentar confirmación';
-              announce(error instanceof MemoryApiError ? error.message : 'No se pudo confirmar la actualización. Reintenta la misma operación.');
-            } finally { done.disabled = false; }
-          });
-          row.append(done);
+          row.append(completionButton(project, list.list, list.version, name));
         }
         detail.append(row);
       }
@@ -136,6 +157,13 @@ export function mountWorkBoard(options: {
     }));
     if (signal.aborted || current !== generation) return;
     entries = results.flat().sort((a, b) => b.list.updated_at.localeCompare(a.list.updated_at));
+    for (const [key, pending] of confirmations) {
+      if (pending.visibility !== visibility.value) continue;
+      const projectRows = results[projects.findIndex(p => p.id === pending.projectId)];
+      if (projectRows && !projectRows.some(({ list }) => list.list === pending.list && list.version === pending.version)) {
+        confirmations.delete(key);
+      }
+    }
     render(); refresh.disabled = false; cards.setAttribute('aria-busy', 'false');
   }
   if (writable && projects.some(p => p.capture_mode !== 'off')) {
@@ -169,7 +197,7 @@ export function mountWorkBoard(options: {
     });
     details.append(form); target.append(details);
   }
-  search.addEventListener('input', () => { query = search.value.trim().toLocaleLowerCase('es'); render(); });
+  search.addEventListener('input', () => { query = searchText(search.value); render(); });
   choose.addEventListener('change', () => { filter = choose.value; render(); });
   visibility.addEventListener('change', () => { entries = []; cards.replaceChildren(); void reload(); });
   refresh.addEventListener('click', () => void reload()); void reload();

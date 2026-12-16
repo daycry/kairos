@@ -53,7 +53,7 @@ Puedes recorrer los controles con el tabulador y volver con Mayús + Tab. Usa la
 
 Abre **Mi trabajo** desde el menú. Las tarjetas muestran las listas que tu identidad ha guardado en los proyectos seleccionados. No son una simulación de agentes conectados. La fecha corresponde a la última actualización persistida y la versión permite detectar cambios concurrentes.
 
-Busca por nombre de proyecto, lista o tarea y utiliza el selector de estado. Ambos filtros actúan sobre las listas cargadas, sin llamar al modelo. **Actualizar trabajo** vuelve a consultar el servidor. Un fallo de un proyecto se muestra por separado; las listas recibidas de otros proyectos siguen disponibles.
+Busca por nombre de proyecto, lista, descripción o datos de las tareas, como el responsable. Puedes escribir «reunion» para encontrar «reunión». La búsqueda distingue la ñ de la n y abre los detalles de las listas que coinciden. Combínala con el selector de estado. Ambos filtros actúan sobre las listas cargadas, sin llamar al modelo. **Actualizar trabajo** vuelve a consultar el servidor. Un fallo de un proyecto se muestra por separado; las listas recibidas de otros proyectos siguen disponibles.
 
 Despliega **Ver tareas y detalles** para revisar los elementos. La barra representa tareas finalizadas respecto al total de esa lista. Una tarea `done` o `dropped` cuenta como finalizada; no implica aprobación del conocimiento ni calidad del resultado. **Necesita tu atención** procede del campo explícito `needs_input`, no de una deducción sobre tu actividad.
 
@@ -218,6 +218,8 @@ No confundas proximidad visual con relación demostrada. Las posiciones responde
 ## Operaciones: recibido no significa terminado
 
 ![Operación fallida con su error y la acción de reintento](assets/screenshots/operaciones.jpg)
+
+En **Estado de las operaciones** elige **Fallidas o por conciliar** para revisar qué requiere atención. También puedes mostrar solo las pendientes o en curso, o las verificadas. El filtro de texto busca por destino, tipo, estado, referencia de proyecto, identificador del trabajo o del elemento, versión, intentos o código de error. Los filtros se aplican a las páginas cargadas y se conservan al pulsar **Cargar más**.
 
 Las tarjetas muestran destino, tipo, versión, intentos e identificador. Su estado permite distinguir trabajo pendiente de un fallo real.
 
