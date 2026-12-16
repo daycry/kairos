@@ -50,12 +50,15 @@ jobs:
           set -euo pipefail
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
+          fingerprint() {
+            docker image inspect --format '{{.Os}}/{{.Architecture}} {{json .Config}} {{json .RootFS.Layers}}' "$1" | sha256sum
+          }
           for role in postgres inference mcp web api; do
             image="$REGISTRY:$VERSION-$role"
             if docker buildx imagetools inspect "$image" > /dev/null 2> inspect.log; then
-              expected=$(docker image inspect --format '{{.RootFS.Layers}}' "$image")
+              expected=$(fingerprint "$image")
               docker pull "$image"
-              test "$(docker image inspect --format '{{.RootFS.Layers}}' "$image")" = "$expected"
+              test "$(fingerprint "$image")" = "$expected"
               continue
             fi
             grep -Eiq 'manifest unknown|no such manifest|name unknown|not found' inspect.log || { cat inspect.log; exit 1; }
