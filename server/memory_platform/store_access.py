@@ -291,10 +291,11 @@ class AccessMixin:
         """`POST /v1/keys/{id}/rotate` (CA-07): a new key with the name, projects and permissions of the old one and the SAME owner (`actor_id`: the rotation replaces the key of
         a machine, whichever of the two that may do it asks for it), shown once in this answer. The old key stops at the end of the grace (`grace_seconds`, ROTATION_GRACE by default,
         0 = at once; never later than its own expiry) and keeps the id of its successor in `replaced_by`. The successor is bounded by the original expiry and by the expiry of a
-        bearer performing the rotation, if either has one.
+        bearer performing the rotation, if either has one. Its limits are those of the old key; rotated by a key, the strictest of the old key and of that key (T-100).
 
         Who may (decision of the user, 2026-11-27; fix1 of the review of phase 4, gap 1): the OWNER of the key or the global administrator (a session or the bootstrap, never a key:
-        `_global_admin`), with a credential that may issue the key (`_delegate`: admin and each scope on each project of the key). Anyone else gets the 404 of an unknown key
+        `_global_admin`), with a credential that may issue the key (`_delegate`: admin and each scope on each project of the key; a key, only a key of its own quota family, or 403:
+        T-100). Anyone else gets the 404 of an unknown key
         (gap 3: no answer tells a key of another user from an invented id); a project administrator who could issue a key like it would otherwise get a token that acts as its owner.
 
         Order: the credential is alive (401), the key exists (404) and the caller may rotate it (404/403), all WITHOUT a lock (gap 4: a caller that may not rotate the key never waits
@@ -311,15 +312,15 @@ class AccessMixin:
                     self._global_admin(c, actor)
                 except Forbidden:
                     raise NotFound() from None  # the answer of an unknown key
-            self._delegate(c, actor, key['project_ids'], key['scopes'])
+            self._delegate(c, actor, key['project_ids'], key['scopes'], family=key['family'])  # a key, only keys of its own quota family (T-100)
         with self.transaction() as c:
             self._active(c, actor)  # a dead credential is 401 before anything is said about the key
-            found = c.execute('SELECT actor_id,project_ids,scopes FROM memory.api_keys WHERE id=%s', (key_id,)).fetchone()
+            found = c.execute('SELECT actor_id,project_ids,scopes,COALESCE(quota_root_id,id) AS family FROM memory.api_keys WHERE id=%s', (key_id,)).fetchone()
             if not found:
                 raise NotFound()
             may_rotate(c, found)  # before any lock
             c.execute('SELECT id FROM memory.actors WHERE id=ANY(%s) ORDER BY id FOR SHARE', ([actor['id'], found['actor_id']],))
-            key = c.execute("SELECT actor_id,name,project_ids,scopes,revoked_at,replaced_by,expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired FROM memory.api_keys WHERE id=%s FOR NO KEY UPDATE", (key_id,)).fetchone()
+            key = c.execute("SELECT actor_id,name,project_ids,scopes,COALESCE(quota_root_id,id) AS family,limits,revoked_at,replaced_by,expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired FROM memory.api_keys WHERE id=%s FOR NO KEY UPDATE", (key_id,)).fetchone()
             invalidate_auth(c)
             may_rotate(c, key)  # again, after the waits: authorization before the 422 and the 409s
             if not isinstance(grace, int) or isinstance(grace, bool) or not 0 <= grace <= ROTATION_GRACE_MAX:  # the route's model refuses it first; this is for the other callers
@@ -332,12 +333,17 @@ class AccessMixin:
                 raise Conflict('This key was already rotated')
             token, kid = 'mp_'+secrets.token_urlsafe(48), new_id()
             _, issuer = self._active(c, actor)
+            # The limits of the successor: those of the old key; rotated by a key (of its family), the strictest of the two (T-100). A session or the bootstrap copies them.
+            successor = None
+            if issuer:
+                successor = limits.strictest_key_limits(key['limits'], issuer['limits'])
+                successor = canonical(successor) if successor is not None else None
             # LEAST ignores NULL in PostgreSQL: either finite expiry bounds the successor.
             new = c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at,limits,quota_root_id,write_quota_day,write_quota_used) "
-                            "SELECT %s,old.actor_id,old.name,%s,%s,old.project_ids,old.scopes,LEAST(old.expires_at,%s::timestamptz),old.limits,"
+                            "SELECT %s,old.actor_id,old.name,%s,%s,old.project_ids,old.scopes,LEAST(old.expires_at,%s::timestamptz),CASE WHEN %s THEN %s::jsonb ELSE old.limits END,"
                             "root.id,root.write_quota_day,root.write_quota_used FROM memory.api_keys old JOIN memory.api_keys root "
                             "ON root.id=COALESCE(old.quota_root_id,old.id) WHERE old.id=%s RETURNING expires_at",
-                            (kid, token_hash(token), token[:10], issuer['expires_at'] if issuer else None, key_id)).fetchone()
+                            (kid, token_hash(token), token[:10], issuer['expires_at'] if issuer else None, bool(issuer), successor, key_id)).fetchone()
             old = c.execute("UPDATE memory.api_keys SET replaced_by=%s, expires_at=LEAST(COALESCE(expires_at,'infinity'::timestamptz),clock_timestamp()+(%s * interval '1 second')) WHERE id=%s RETURNING expires_at",
                             (kid, grace, key_id)).fetchone()
             self._access_changed(c, actor, 'key.rotated', resource_id=canonical({'key': key_id, 'replaced_by': kid}))

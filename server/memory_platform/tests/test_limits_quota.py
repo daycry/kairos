@@ -667,6 +667,44 @@ class KeyLimitsTests(unittest.TestCase):
         self.assertEqual(process.quota.used('k1'), 3)
         process.admit({'id': 'u', 'key_id': 'k3', 'key_limits': family}, 'write')  # a key with no family counts on its own
 
+    def test_t100_the_keys_of_one_family_share_one_bucket_and_one_count_of_streams(self):
+        # T-99 S1-2 (p1_rate_bucket.py): five children issued by a key with a burst of 2 admitted 10 requests at once, one bucket each
+        process = self.process()
+        family = {'rate_per_minute': 6, 'rate_burst': 2, 'streams_per_credential': 1}
+        issuer = {'id': 'u', 'key_id': 'k1', 'key_limits': family, 'key_quota': {'root': 'k1', 'day': None, 'used': 0}}
+        children = [{'id': 'u', 'key_id': 'c%d' % n, 'key_limits': family, 'key_quota': {'root': 'k1', 'day': None, 'used': 0}} for n in range(5)]
+        admitted = 0
+        for actor in [issuer] + children:
+            for _ in range(2):
+                try:
+                    process.admit(actor, 'read')
+                    admitted += 1
+                except MemoryError as exc:
+                    self.assertEqual(exc.code, 'rate_limited')
+        self.assertEqual(admitted, 2, 'the burst of the family, not one burst per key')
+        process.open_stream(children[0])
+        self.assertEqual(rejected(self, lambda: process.open_stream(children[1])).code, 'too_many_streams')
+        other = {'id': 'u', 'key_id': 'k9', 'key_limits': family, 'key_quota': {'root': 'k9', 'day': None, 'used': 0}}
+        process.admit(other, 'read')  # another family keeps a bucket of its own
+        self.assertEqual(limits.credential_of({'id': 'u', 'key_id': 'k3'}), 'key:k3', 'a key without a family is its own')
+        self.assertEqual(limits.credential_of({'id': 'u', 'session_id': 's1', 'key_quota': {'root': 'k1'}}), 'session:s1', 'a session goes on by session')
+
+    def test_t100_the_save_of_a_count_records_no_use(self):
+        # T-99 S1-3: the save goes to the row of the root of the family; the use is recorded by the authentication, on the key of the request only
+        from memory_platform.auth import QUOTA_SAVE
+        self.assertNotIn('last_used_at', QUOTA_SAVE)
+
+    def test_t100_the_strictest_limits_of_two_keys(self):
+        strictest = limits.strictest_key_limits
+        self.assertIsNone(strictest(None, None))
+        self.assertEqual(strictest({'rate_burst': 5}, None), {'rate_burst': 5})
+        self.assertEqual(strictest(None, {'write_quota_per_day': 1}), {'write_quota_per_day': 1})
+        self.assertEqual(strictest({'rate_burst': 5, 'write_quota_per_day': 9}, {'rate_burst': 2, 'rate_per_minute': 7}),
+                         {'rate_burst': 2, 'rate_per_minute': 7, 'write_quota_per_day': 9})
+        self.assertEqual(strictest({'rate_burst': 0}, {'rate_burst': 3}), {'rate_burst': 3}, '0 switches the limit off: any number is stricter')
+        self.assertEqual(strictest({'rate_burst': 0}, {'rate_burst': 0}), {'rate_burst': 0})
+        self.assertEqual(strictest({'rate_burst': 'lots'}, {'rate_burst': 4}), {'rate_burst': 4}, 'a malformed value is ignored as at run time')
+
     def test_a_malformed_stored_value_is_ignored_with_one_warning_and_the_global_values_rule(self):
         process = self.process()
         lines, handler = [], logging.Handler(logging.WARNING)
@@ -770,6 +808,62 @@ class QuotaPersistenceTests(unittest.TestCase):
         self.assertEqual(actor['key_quota']['root'], root['id'])
         self.assertEqual(actor['key_limits']['write_quota_per_day'], 3)
         self.assertEqual(self.write(self.process(), leaf['token'], 3), 1)
+
+    def user(self, actor, name, grant):
+        from memory_platform.tests import test_passwords as pw
+        return self.store.create_user(actor, dict(grant, username=name + '-' + self.pid, password=pw.PASSWORD))
+
+    def test_t100_a_key_with_limits_or_whose_family_has_them_creates_no_users_and_its_capabilities_say_so(self):
+        # T-99 S1-1a: a key with limits created a user, whose session issued a key with no limits and a family of its own (an escape from set-key-limits and the quota)
+        from memory_platform.errors import Forbidden
+        grant = {'project_ids': [self.pid], 'scopes': ['read', 'write', 'admin']}
+        root = self.store.create_key(self.admin, dict(grant, name='root'))
+        child = self.store.create_key(self.auth.authenticate_bearer(root['token']), dict(grant, name='child'))  # issued before the root had limits: none of its own
+        plain = self.store.create_key(self.admin, dict(grant, name='plain'))
+        self.store.set_key_limits(root['id'], {'write_quota_per_day': 1})
+        for name, token in (('own', root['token']), ('family', child['token'])):
+            with self.subTest(limits=name):
+                bearer = self.auth.authenticate_bearer(token)
+                with self.assertRaises(Forbidden):
+                    self.user(bearer, 'refused-' + name, grant)
+                capabilities = self.store.capabilities(bearer)
+                self.assertEqual(capabilities['delegate'], {}, 'no users')
+                self.assertEqual(capabilities['delegate_keys'], {self.pid: ['admin', 'read', 'write']}, 'keys still: they inherit the limits and the family')
+        free = self.auth.authenticate_bearer(plain['token'])
+        self.assertEqual(self.store.capabilities(free)['delegate'], {self.pid: ['admin', 'read', 'write']})
+        self.user(free, 'allowed', grant)  # a key whose family has no limits creates users as before
+
+    def test_t100_a_key_rotates_only_keys_of_its_family_and_the_successor_keeps_the_strictest_limits(self):
+        # T-99 S1-1b: a key with limits rotated a sister without them and got a token with no limits
+        from memory_platform.errors import Forbidden
+        grant = {'project_ids': [self.pid], 'scopes': ['read', 'write', 'admin']}
+        limited = self.store.create_key(self.admin, dict(grant, name='limited'))
+        sister = self.store.create_key(self.admin, dict(grant, name='sister'))
+        self.store.set_key_limits(limited['id'], {'write_quota_per_day': 1, 'rate_burst': 5})
+        bearer = self.auth.authenticate_bearer(limited['token'])
+        with self.assertRaises(Forbidden):
+            self.store.rotate_key(bearer, sister['id'], 0)
+        self.assertEqual(self.auth.authenticate_bearer(sister['token'])['key_quota']['root'], sister['id'], 'the sister is untouched')
+        child = self.store.create_key(bearer, dict(grant, name='child'))
+        self.store.set_key_limits(child['id'], {'rate_burst': 2, 'rate_per_minute': 0})
+        rotated = self.store.rotate_key(bearer, child['id'], 0)
+        got = self.auth.authenticate_bearer(rotated['token'])
+        self.assertEqual(got['key_limits'], {'write_quota_per_day': 1, 'rate_burst': 2, 'rate_per_minute': 0}, 'the strictest of the rotated key and of the issuer')
+        self.assertEqual(got['key_quota']['root'], limited['id'])
+        again = self.store.rotate_key(self.admin, rotated['id'], 0)  # without a key: the limits of the rotated key, as before
+        self.assertEqual(self.auth.authenticate_bearer(again['token'])['key_limits'], got['key_limits'])
+
+    def test_t100_a_write_of_a_child_does_not_record_a_use_of_the_root(self):
+        # T-99 S1-3: the save of the count of the family went to the row of the root and moved its last use
+        grant = {'project_ids': [self.pid], 'scopes': ['read', 'write', 'admin']}
+        issuer = self.store.create_key(self.admin, dict(grant, name='issuer'))
+        child = self.store.create_key(self.auth.authenticate_bearer(issuer['token']), dict(grant, name='child', scopes=['read', 'write']))
+        with self.psycopg.connect(self.store.dsn) as c:
+            c.execute('UPDATE memory.api_keys SET last_used_at=NULL WHERE id=%s', (issuer['id'],))
+        self.assertEqual(self.write(self.process(batch=1), child['token'], 1), 1)  # a batch of 1: saved at once on the row of the root
+        self.assertEqual(self.stored(issuer['id'])[1], 1, 'the count went to the root')
+        with self.psycopg.connect(self.store.dsn) as c:
+            self.assertIsNone(c.execute('SELECT last_used_at FROM memory.api_keys WHERE id=%s', (issuer['id'],)).fetchone()[0])
 
     def test_after_a_crash_the_exhausted_key_stays_exhausted_and_the_others_lose_at_most_one_batch(self):
         spent, spent_id = self.key('spent')

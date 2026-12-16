@@ -2876,12 +2876,14 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Previsión IA**: 170 k in / 15 k out tok · ⚠️ verificar €
 - **Dependencias**: T-99
 - **Tipo**: backend
-- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `docs/roadmap/2026-11-19-access-control/tasks.md` (los ficheros de cada fix se añaden aquí al conocerse)
+- **Archivos**: `docs/roadmap/2026-11-19-access-control/review.md`, `docs/roadmap/2026-11-19-access-control/tasks.md` (los ficheros de cada fix se añaden aquí al conocerse); X (S1): `server/memory_platform/limits.py`, `server/memory_platform/auth.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_limits_quota.py`, `server/memory_platform/tests/test_access_keys.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json`, `docs/operations.md`, `docs/configuration.md`, `docs/architecture.md`
 - **Cubre (tests)**: —
 - **Verificación**:
   - lectura: cada fix tiene en `review.md` su fila de revisión con lentes completas
   - `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep MEMORY_TEST_RESULT` → 0 fallos, errores y omitidos; `tests` ≥ mínimo vigente
   - `python3 "$SHAREDKIT/scope-check.py" docs/roadmap/2026-11-19-access-control` → exit 0
+
+- **Notas X (S1, 2026-12-16)**: S1-1a `_issue_users` (resolvedor) une caducidad + límites propios o de familia → 403 en `create_user` y `delegate` vacío en `capabilities`. S1-1b `_delegate(family=)`: una clave solo rota su familia (403); sucesora = `limits.strictest_key_limits`. S1-2 `credential_of` = familia (cubo y flujos). S1-3 `QUOTA_SAVE` sin `last_used_at`. RED sin PG: 3 tests `t100` (12 != 2; sin `strictest_key_limits`; `last_used_at` en SQL). Con PG, a la suite: 3 tests `t100` de `QuotaPersistenceTests` y el test reescrito de `test_access_keys` (la hermana de otra familia da 403).
 
 **Criterios de aceptación**
 - [ ] Cada fix tiene una prueba que falla sin él y su revisión con lentes completas anotada

@@ -83,13 +83,18 @@ class ExpiryTests(KeysFixture):
                                       headers=self.bearer(issued.json()['token']))
         self.assertEqual((response.status_code, response.json()['error']['code']), (403, 'forbidden'))
 
-    def test_a_dated_admin_key_bounds_the_successor_of_an_undated_sister(self):
+    def test_a_dated_admin_key_bounds_the_successor_of_an_undated_key_of_its_family_and_may_not_rotate_a_sister(self):
         client, headers = self.admin_session()
         scope = {'project_ids': ['p1'], 'scopes': ['read', 'admin']}
-        issuer = client.post('/v1/keys', json={'name': 'dated', 'expires_at': '2998-01-01T00:00:00Z', **scope}, headers=headers).json()
-        sister = client.post('/v1/keys', json={'name': 'undated', **scope}, headers=headers).json()
-        self.assertIsNone(sister['expires_at'])
-        result = self.client().post(f'/v1/keys/{sister["id"]}/rotate', headers=self.bearer(issuer['token']))
+        undated = client.post('/v1/keys', json={'name': 'undated', **scope}, headers=headers).json()
+        self.assertIsNone(undated['expires_at'])
+        issuer = self.client().post('/v1/keys', json={'name': 'dated', 'expires_at': '2998-01-01T00:00:00Z', **scope}, headers=self.bearer(undated['token']))
+        self.assertEqual(issuer.status_code, 200, issuer.text)
+        issuer = issuer.json()  # issued by the undated key: of its quota family
+        sister = client.post('/v1/keys', json={'name': 'sister', **scope}, headers=headers).json()
+        refused = self.client().post(f'/v1/keys/{sister["id"]}/rotate', headers=self.bearer(issuer['token']))
+        self.assertEqual(refused.status_code, 403, 'T-100: a key rotates only keys of its own family')
+        result = self.client().post(f'/v1/keys/{undated["id"]}/rotate', headers=self.bearer(issuer['token']))
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(datetime.fromisoformat(result.json()['expires_at']) if result.json()['expires_at'] else None,
                          datetime.fromisoformat(issuer['expires_at']))
