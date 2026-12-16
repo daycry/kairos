@@ -55,8 +55,14 @@ def build(role):
         run('build','-t',tag,'mcp')
     elif role == 'inference':
         weights()
-        run('build','--build-context','weights='+str(CACHE),'--build-arg','BASE='+TAGS['api'],
-            '-f', HERE/'Dockerfile.inference','-t',tag,HERE)
+        # Keep unrelated model files and synced-folder metadata out of the build.
+        with tempfile.TemporaryDirectory() as context:
+            for name in WEIGHTS:
+                shutil.copyfile(CACHE/name, Path(context)/name)
+            for name in ('inference.py', 'Dockerfile.inference'):
+                shutil.copyfile(HERE/name, Path(context)/name)
+            run('build','--build-arg','BASE='+TAGS['api'],
+                '-f', Path(context)/'Dockerfile.inference','-t',tag,context)
     else:
         with tempfile.TemporaryDirectory(dir=OUTPUT) as context:
             if role == 'api':

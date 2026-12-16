@@ -19,7 +19,9 @@ MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9./:_-]{0,159}')
 
 def atomic(path, value, mode=0o644, uid=None):
     tmp = path.with_suffix('.tmp')
-    with tmp.open('w', encoding='utf-8') as file:
+    # A previous interrupted write may have left a read-only temporary file.
+    tmp.unlink(missing_ok=True)
+    with tmp.open('x', encoding='utf-8') as file:
         os.fchmod(file.fileno(), mode)
         file.write(value)
         file.flush()

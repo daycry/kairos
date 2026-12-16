@@ -2,6 +2,7 @@
 from pathlib import Path
 import importlib.util
 import unittest
+import tempfile
 from unittest.mock import patch
 
 import httpx
@@ -89,6 +90,20 @@ class StandaloneTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.setup.configuration(data,origin)
 
+    def test_interrupted_settings_write(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder)/'generation.json'
+            tmp = target.with_suffix('.tmp')
+            tmp.write_text('partial')
+            # Keep a reference to the old inode so reuse is observable even as root.
+            old = Path(folder)/'previous'
+            old.hardlink_to(tmp)
+            with patch.object(self.setup.os, 'fchmod', create=True):
+                self.setup.atomic(target, 'complete', 0o400)
+            self.assertEqual(target.read_text(), 'complete')
+            self.assertEqual(old.read_text(), 'partial')
+            self.assertFalse(tmp.exists())
+
     def test_opencode_proxy(self):
         client = TestClient(self.inference.app)
         body = {'model': 'kimi-k3', 'format': {'type': 'object'},
@@ -101,9 +116,10 @@ class StandaloneTest(unittest.TestCase):
             post.return_value = httpx.Response(200, json=response)
             self.assertEqual(client.post('/api/chat', json=body).json()['message']['content'], '{}')
             self.assertEqual(post.await_args.args[0], 'https://opencode.ai/inference/openai/v1/chat/completions')
-            post.return_value = httpx.Response(429, text='private response')
+            post.return_value = httpx.Response(429, text='private response', headers={'Retry-After': '60'})
             error = client.post('/api/chat', json=body)
             self.assertEqual(error.status_code, 429)
+            self.assertEqual(error.headers['Retry-After'], '60')
             self.assertNotIn('private response', error.text)
             self.assertEqual(client.post('/api/chat', json=dict(body, model='another')).status_code, 403)
             self.assertEqual(post.await_count, 2)

@@ -143,8 +143,11 @@ async def chat(request: Request):
         url, headers, payload = generation_request(await request.json(), config)
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=165) as client:
             response = await client.post(url, headers=headers, json=payload)
+            if response.status_code == 429:
+                delay = response.headers.get('retry-after')
+                raise HTTPException(429, headers={'Retry-After': delay} if delay else None)
             if response.status_code != 200:
-                raise HTTPException(429 if response.status_code==429 else 400 if response.status_code<500 else 503)
+                raise HTTPException(400 if response.status_code < 500 else 503)
             return generation_result(response.json(), config['provider'])
     except (OSError, httpx.HTTPError, IndexError, KeyError, TypeError, ValueError):
         raise HTTPException(502) from None
