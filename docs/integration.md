@@ -230,6 +230,28 @@ python -m unittest discover -s scripts/tests -p test_contract_examples.py
 
 La primera orden termina con error y la ruta del fallo si el documento no es válido; la segunda comprueba todos los ejemplos con `jsonschema`, un validador que no comparte código con el servidor.
 
+## Predicados estructurales, versión 1
+
+Los hechos que envía un cliente en `payload.facts` (`subject`, `predicate`, `object`, `evidence_quote`) pueden usar cualquier predicado, pero los que describen la estructura del trabajo usan una lista cerrada y versionada, acordada con custom-agents (CA-70). Esta es la **versión 1**:
+
+| Predicado | Uso previsto (`subject` → `object`) |
+|---|---|
+| `tiene_tarea` | Una iniciativa o un plan → una tarea suya |
+| `toca` | Una tarea o un cambio → el fichero o el módulo que modifica |
+| `pertenece_a` | Una tarea, un artefacto o un documento → la iniciativa o el proyecto al que pertenece |
+| `tiene_artefacto` | Una iniciativa o una tarea → un artefacto que produce (plan, especificación, informe) |
+| `se_apoya_en` | Una decisión o un hecho → la evidencia o la decisión previa en la que se basa |
+| `afecta_a` | Un cambio, un incidente o una decisión → el componente al que afecta |
+
+Reglas:
+
+- **Desconocido = texto libre.** Un predicado que no está en la lista se acepta y se guarda como texto libre, igual que hoy: la lista no rechaza nada. Solo los predicados de la lista reciben estilo y filtro propios en el Mapa (`structural: true` en su enlace).
+- **Se escriben tal cual**, en minúsculas y con guion bajo. Una variante (`Toca`, `toca a`) es texto libre.
+- **Versionada.** `GET /v1/auth/me` publica en `capabilities.features.fact_predicates` la versión que conoce el servidor (`1`). Una versión nueva solo añade predicados; nunca cambia ni retira uno, así que un cliente de la versión 1 sigue siendo válido.
+- Si `capabilities.features.projects.<id>.temporal_projection` es `false`, los hechos del proyecto se guardan pero no se dibujan en el Mapa (CA-71).
+
+El contrato de clientes OAuth ([`docs/contracts/kairos-oauth-clients.md`](contracts/kairos-oauth-clients.md), en borrador) remite a esta lista.
+
 ## Publicar conocimiento aprobado
 
 El consumidor conserva la aprobación local y su evidencia. No debe enviar candidatos pendientes ni todo el repositorio. Para cada fuente, asigna un UUID documental canónico y una versión remota secuencial, manteniendo la correspondencia con su ID local.

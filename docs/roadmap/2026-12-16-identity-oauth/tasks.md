@@ -89,7 +89,7 @@ test-plan: test-plan.md
 
 ## Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador)
 
-**Estado**: borrador · **Hito**: H1 · **Estimado**: 21,0h (17,5h base) · **Real**: — · **Coste est.**: 1.050 € · **Tokens est.**: 2362 k
+**Estado**: en-progreso · **Hito**: H1 · **Estimado**: 21,0h (17,5h base) · **Real**: — · **Coste est.**: 1.050 € · **Tokens est.**: 2362 k
 
 ### T-01 — Puerta de entrada: access-control cerrada y rama al día
 
@@ -150,22 +150,28 @@ test-plan: test-plan.md
 ### T-04 — Contrato de clientes OAuth en borrador y lista cerrada de predicados
 
 - **Descripción**: `kairos-oauth-clients.md` en «borrador» con los once puntos de DC-13 (cliente `kairos-mem`, CLI de CA-73 de `b140fcb`) y la lista versionada de predicados de CA-70 en `docs/integration.md`.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 5h · real —
 - **Tiempo IA (ejec.)**: est. 0.51h · real —
 - **Previsión IA**: 142 k in / 12 k out tok
 - **Dependencias**: T-01
 - **Tipo**: docs
-- **Archivos**: `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `docs/integration.md`
+- **Archivos**: `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `docs/integration.md`, `docs/contracts/README.md` (añadido: fila del contrato nuevo en el índice de contratos)
+- **Changelog**: Borrador del contrato OAuth para `kairos-mem` y custom-agents (flujos, ámbitos, validez, `/v1/auth/me`, errores) y lista versionada de predicados estructurales.
 - **Verificación**:
   - `python -c "import json;json.load(open('docs/contracts/kairos-oauth-clients.examples.json'))"` → exit 0
   - lectura: los once puntos de DC-13 y los seis predicados de CA-70 con su versión 1
 
 **Criterios de aceptación**
-- [ ] El contrato dice «borrador hasta H3» y remite a `design.md` DC-13; su test llega en T-71
-- [ ] La lista de predicados lleva versión y la regla «desconocido = texto libre»
+- [x] El contrato dice «borrador hasta H3» y remite a `design.md` DC-13; su test llega en T-71
+- [x] La lista de predicados lleva versión y la regla «desconocido = texto libre»
 
 **Notas**: 3 h vienen de K5 (contrato) y 2 h de K7 (lista de CA-70): se adelantan, no se añaden.
+- TDD n/a: solo documento; la prueba contra el servidor aislado es T-71 (CA-48).
+- usage-meter: `{"inicio": "2026-12-16T19:12:52Z", "fin": "2026-12-16T19:18:59Z", "fuente": "estimado", "tokens_reales": null}` (sin transcripciones; tokens no medidos).
+- Puerta T-01 (2026-12-16): `grep -n "^estado:" docs/roadmap/2026-11-19-access-control/spec.md` → `4:estado: aprobada` (no `implementada`); `git merge-base --is-ancestor origin/main HEAD` → exit 0, `origin/main` = `6d8590b`. Access-control no está cerrada: el documento está hecho, pero T-04 sigue `en-progreso` hasta que T-01 cierre. No toca `store_auth.py`, `store_access.py` ni `auth.py`.
+- Verificación (2026-12-16): `python -c "import json;json.load(open('docs/contracts/kairos-oauth-clients.examples.json'))"` → exit 0. Lectura: §1-§13 cubren los once puntos de DC-13 (§1 descubrimiento, §3 clientes, §4 loopback, §5 dispositivo, §6 token y validez 90/180/365, §7 ámbitos, §9 `/v1/auth/me`, §10 caducidad y los 8 errores de `/oauth/token`, §11 predicados, §12 artefactos, §13 versión); 31 ejemplos con `id` único y sección existente; `docs/integration.md` «Predicados estructurales, versión 1» con los seis de CA-70.
+- Decisiones del borrador (para la revisión de fase): (1) custom-agents usa `status` y `call`, no `token`: CA-73 (`b140fcb`) sustituye a esa frase de DC-13, y el contrato lo explica; (2) `resource` sigue DC-06 (autorización: falta → `invalid_request`, ajeno → `invalid_target`; `/oauth/token`: distinto de la concesión → `invalid_grant`, ajeno → `invalid_target`); (3) el «uso previsto» de cada predicado y la regla «una versión nueva solo añade predicados» son propuesta mía, a confirmar con custom-agents; (4) el formato de los ejemplos (`variable`, `match`, `absent`, `body_subset`) es propuesta para el test de T-71.
 
 ### T-05 — Revisión y cierre de fase
 

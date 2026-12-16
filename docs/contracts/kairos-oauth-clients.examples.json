@@ -1,0 +1,446 @@
+{
+  "contract": "kairos-oauth-clients",
+  "contract_version": 1,
+  "status": "draft",
+  "document": "docs/contracts/kairos-oauth-clients.md",
+  "notes": [
+    "Draft until H3. T-71 (CA-48) compares every example with the answer of an isolated server.",
+    "Every value is synthetic. <url> is https://kairos.example.test.",
+    "`variable` lists the JSON paths whose value the server generates: the test checks their presence and type, not their value. A string pattern in `match` gives the form the value must have.",
+    "`body_subset: true` means the answer may carry more keys than the example (clients ignore unknown keys); without it the body must match exactly, except for `variable`."
+  ],
+  "base_url": "https://kairos.example.test",
+  "examples": [
+    {
+      "id": "as-metadata",
+      "section": "1",
+      "request": {"method": "GET", "path": "/.well-known/oauth-authorization-server"},
+      "response": {
+        "status": 200,
+        "body_subset": true,
+        "body": {
+          "issuer": "https://kairos.example.test",
+          "authorization_endpoint": "https://kairos.example.test/oauth/authorize",
+          "token_endpoint": "https://kairos.example.test/oauth/token",
+          "device_authorization_endpoint": "https://kairos.example.test/oauth/device_authorization",
+          "revocation_endpoint": "https://kairos.example.test/oauth/revoke",
+          "response_types_supported": ["code"],
+          "grant_types_supported": ["authorization_code", "urn:ietf:params:oauth:grant-type:device_code"],
+          "code_challenge_methods_supported": ["S256"],
+          "token_endpoint_auth_methods_supported": ["none"],
+          "scopes_supported": ["read", "write"],
+          "authorization_response_iss_parameter_supported": true
+        }
+      }
+    },
+    {
+      "id": "protected-resource-v1",
+      "section": "1",
+      "request": {"method": "GET", "path": "/.well-known/oauth-protected-resource"},
+      "response": {
+        "status": 200,
+        "body_subset": true,
+        "body": {
+          "resource": "https://kairos.example.test",
+          "authorization_servers": ["https://kairos.example.test"],
+          "scopes_supported": ["read", "write"],
+          "bearer_methods_supported": ["header"]
+        }
+      }
+    },
+    {
+      "id": "protected-resource-mcp",
+      "section": "1",
+      "request": {"method": "GET", "path": "/.well-known/oauth-protected-resource/mcp"},
+      "response": {
+        "status": 200,
+        "body_subset": true,
+        "body": {
+          "resource": "https://kairos.example.test/mcp",
+          "authorization_servers": ["https://kairos.example.test"],
+          "scopes_supported": ["read", "write"],
+          "bearer_methods_supported": ["header"]
+        }
+      }
+    },
+    {
+      "id": "authorize-redirects-to-consent",
+      "section": "4",
+      "request": {
+        "method": "GET",
+        "path": "/oauth/authorize",
+        "query": {
+          "response_type": "code",
+          "client_id": "kairos-mem",
+          "redirect_uri": "http://127.0.0.1:53682/callback",
+          "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "code_challenge_method": "S256",
+          "state": "synthetic-state-0001",
+          "scope": "read write",
+          "resource": "https://kairos.example.test"
+        }
+      },
+      "response": {
+        "status": 302,
+        "headers": {"Location": "https://kairos.example.test/app/connect?request={request_id}"},
+        "variable": ["headers.Location.request_id"]
+      }
+    },
+    {
+      "id": "authorize-plain-refused",
+      "section": "4",
+      "request": {
+        "method": "GET",
+        "path": "/oauth/authorize",
+        "query": {
+          "response_type": "code",
+          "client_id": "kairos-mem",
+          "redirect_uri": "http://127.0.0.1:53682/callback",
+          "code_challenge": "synthetic-plain-challenge-0001",
+          "code_challenge_method": "plain",
+          "state": "synthetic-state-0002",
+          "resource": "https://kairos.example.test"
+        }
+      },
+      "response": {
+        "status": 302,
+        "headers": {"Location": "http://127.0.0.1:53682/callback?error=invalid_request&state=synthetic-state-0002&iss=https%3A%2F%2Fkairos.example.test"},
+        "query_subset": true
+      }
+    },
+    {
+      "id": "authorize-foreign-resource",
+      "section": "2",
+      "request": {
+        "method": "GET",
+        "path": "/oauth/authorize",
+        "query": {
+          "response_type": "code",
+          "client_id": "custom-agents",
+          "redirect_uri": "http://127.0.0.1:53683/callback",
+          "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "code_challenge_method": "S256",
+          "state": "synthetic-state-0003",
+          "resource": "https://other.example.test"
+        }
+      },
+      "response": {
+        "status": 302,
+        "headers": {"Location": "http://127.0.0.1:53683/callback?error=invalid_target&state=synthetic-state-0003&iss=https%3A%2F%2Fkairos.example.test"},
+        "query_subset": true
+      }
+    },
+    {
+      "id": "callback-approved",
+      "section": "4",
+      "description": "What the browser brings back to the loopback listener after the consent is approved.",
+      "redirect": "http://127.0.0.1:53682/callback?code={code}&state=synthetic-state-0001&iss=https%3A%2F%2Fkairos.example.test",
+      "variable": ["redirect.code"]
+    },
+    {
+      "id": "callback-declined",
+      "section": "4",
+      "redirect": "http://127.0.0.1:53682/callback?error=access_denied&state=synthetic-state-0001&iss=https%3A%2F%2Fkairos.example.test"
+    },
+    {
+      "id": "token-authorization-code",
+      "section": "6",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {
+          "grant_type": "authorization_code",
+          "code": "{code}",
+          "redirect_uri": "http://127.0.0.1:53682/callback",
+          "client_id": "kairos-mem",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "resource": "https://kairos.example.test"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {"Cache-Control": "no-store"},
+        "body": {"access_token": "mpo_EXAMPLEexampleEXAMPLEexampleEXAMPLEexam", "token_type": "Bearer", "expires_in": 7776000, "scope": "read write"},
+        "variable": ["body.access_token"],
+        "match": {"body.access_token": "^mpo_[A-Za-z0-9_-]{43}$"},
+        "absent": ["body.refresh_token"]
+      }
+    },
+    {
+      "id": "token-validity-180",
+      "section": "6",
+      "description": "The same exchange after a consent with 180 days.",
+      "response": {"status": 200, "body_subset": true, "body": {"token_type": "Bearer", "expires_in": 15552000}}
+    },
+    {
+      "id": "token-validity-365",
+      "section": "6",
+      "description": "The same exchange after a consent with 365 days.",
+      "response": {"status": 200, "body_subset": true, "body": {"token_type": "Bearer", "expires_in": 31536000}}
+    },
+    {
+      "id": "token-code-reused",
+      "section": "4",
+      "description": "Second exchange of the same code: refused, and the token of the first exchange is revoked.",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {
+          "grant_type": "authorization_code",
+          "code": "{code}",
+          "redirect_uri": "http://127.0.0.1:53682/callback",
+          "client_id": "kairos-mem",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "resource": "https://kairos.example.test"
+        }
+      },
+      "response": {"status": 400, "body_subset": true, "body": {"error": "invalid_grant"}}
+    },
+    {
+      "id": "token-wrong-verifier",
+      "section": "4",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {
+          "grant_type": "authorization_code",
+          "code": "{code}",
+          "redirect_uri": "http://127.0.0.1:53682/callback",
+          "client_id": "kairos-mem",
+          "code_verifier": "synthetic-wrong-verifier-000000000000000000000",
+          "resource": "https://kairos.example.test"
+        }
+      },
+      "response": {"status": 400, "body_subset": true, "body": {"error": "invalid_grant"}}
+    },
+    {
+      "id": "token-foreign-resource",
+      "section": "2",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {
+          "grant_type": "authorization_code",
+          "code": "{code}",
+          "redirect_uri": "http://127.0.0.1:53682/callback",
+          "client_id": "kairos-mem",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "resource": "https://other.example.test"
+        }
+      },
+      "response": {"status": 400, "body_subset": true, "body": {"error": "invalid_target"}}
+    },
+    {
+      "id": "token-unknown-client",
+      "section": "10",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {
+          "grant_type": "authorization_code",
+          "code": "{code}",
+          "redirect_uri": "http://127.0.0.1:53682/callback",
+          "client_id": "synthetic-unknown-client",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        }
+      },
+      "response": {"status": 401, "body_subset": true, "body": {"error": "invalid_client"}}
+    },
+    {
+      "id": "token-missing-grant-type",
+      "section": "10",
+      "request": {"method": "POST", "path": "/oauth/token", "form": {"client_id": "kairos-mem"}},
+      "response": {"status": 400, "body_subset": true, "body": {"error": "invalid_request"}}
+    },
+    {
+      "id": "device-authorization",
+      "section": "5",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/device_authorization",
+        "form": {"client_id": "kairos-mem", "scope": "read write", "resource": "https://kairos.example.test"}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "device_code": "synthetic-device-code-000000000000000000001",
+          "user_code": "BCDF-GHJK",
+          "verification_uri": "https://kairos.example.test/app/device",
+          "verification_uri_complete": "https://kairos.example.test/app/device?user_code=BCDF-GHJK",
+          "expires_in": 600,
+          "interval": 5
+        },
+        "variable": ["body.device_code", "body.user_code", "body.verification_uri_complete"],
+        "match": {"body.user_code": "^[A-Z0-9]{4}-[A-Z0-9]{4}$"}
+      }
+    },
+    {
+      "id": "device-token-pending",
+      "section": "5",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": "{device_code}", "client_id": "kairos-mem"}
+      },
+      "response": {"status": 400, "body_subset": true, "body": {"error": "authorization_pending"}}
+    },
+    {
+      "id": "device-token-slow-down",
+      "section": "5",
+      "description": "A poll before the interval has passed.",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": "{device_code}", "client_id": "kairos-mem"}
+      },
+      "response": {"status": 400, "body_subset": true, "body": {"error": "slow_down"}}
+    },
+    {
+      "id": "device-token-approved",
+      "section": "5",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": "{device_code}", "client_id": "kairos-mem"}
+      },
+      "response": {
+        "status": 200,
+        "headers": {"Cache-Control": "no-store"},
+        "body": {"access_token": "mpo_EXAMPLEexampleEXAMPLEexampleEXAMPLEexam", "token_type": "Bearer", "expires_in": 7776000, "scope": "read write"},
+        "variable": ["body.access_token"],
+        "match": {"body.access_token": "^mpo_[A-Za-z0-9_-]{43}$"},
+        "absent": ["body.refresh_token"]
+      }
+    },
+    {
+      "id": "device-token-reused",
+      "section": "5",
+      "description": "A poll with a device_code that already returned its token.",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": "{device_code}", "client_id": "kairos-mem"}
+      },
+      "response": {"status": 400, "body_subset": true, "body": {"error": "invalid_grant"}}
+    },
+    {
+      "id": "device-token-expired",
+      "section": "5",
+      "description": "A poll more than 600 s after the device authorization (injected clock).",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": "{device_code}", "client_id": "kairos-mem"}
+      },
+      "response": {"status": 400, "body_subset": true, "body": {"error": "expired_token"}}
+    },
+    {
+      "id": "device-token-denied",
+      "section": "5",
+      "description": "A poll after the user declined.",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": "{device_code}", "client_id": "kairos-mem"}
+      },
+      "response": {"status": 400, "body_subset": true, "body": {"error": "access_denied"}}
+    },
+    {
+      "id": "auth-me-oauth-token",
+      "section": "9",
+      "request": {"method": "GET", "path": "/v1/auth/me", "headers": {"Authorization": "Bearer {access_token}"}},
+      "response": {
+        "status": 200,
+        "body_subset": true,
+        "body": {
+          "actor": {"id": "00000000-0000-4000-8000-000000000001", "username": "ana@ejemplo.org", "scopes": ["read", "write", "publish", "validate"], "project_ids": ["kairos"]},
+          "csrf_token": "",
+          "key": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Kairos Mem",
+            "prefix": "mpo_AbCd",
+            "expires_at": "2027-03-16T10:00:00Z",
+            "kind": "oauth",
+            "client_name": "Kairos Mem",
+            "project_ids": ["kairos"],
+            "scopes": ["read", "write", "publish", "validate"]
+          },
+          "capabilities": {
+            "actions": [],
+            "delegate": {},
+            "delegate_keys": {},
+            "projects": {"kairos": {"permissions": ["read", "write", "publish", "validate"]}},
+            "features": {"version": 1, "server_extraction": false, "fact_predicates": 1, "projects": {"kairos": {"temporal_projection": true}}}
+          }
+        },
+        "variable": ["body.actor.id", "body.key.id", "body.key.prefix", "body.key.expires_at"],
+        "match": {"body.key.prefix": "^mpo_", "body.key.expires_at": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"},
+        "absent": ["body.key.token", "body.access_token"]
+      }
+    },
+    {
+      "id": "auth-me-read-only-token",
+      "section": "7",
+      "description": "A token approved with the level Lectura (scope read) on one project.",
+      "request": {"method": "GET", "path": "/v1/auth/me", "headers": {"Authorization": "Bearer {access_token}"}},
+      "response": {
+        "status": 200,
+        "body_subset": true,
+        "body": {
+          "key": {"kind": "oauth", "project_ids": ["kairos"], "scopes": ["read"]},
+          "capabilities": {"actions": [], "delegate": {}, "delegate_keys": {}, "projects": {"kairos": {"permissions": ["read"]}}}
+        }
+      }
+    },
+    {
+      "id": "v1-without-token",
+      "section": "10",
+      "request": {"method": "GET", "path": "/v1/auth/me"},
+      "response": {
+        "status": 401,
+        "headers": {"WWW-Authenticate": "Bearer resource_metadata=\"https://kairos.example.test/.well-known/oauth-protected-resource\""},
+        "body": {"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": "00000000-0000-4000-8000-000000000003"},
+        "variable": ["body.request_id"]
+      }
+    },
+    {
+      "id": "v1-revoked-or-expired-token",
+      "section": "10",
+      "request": {"method": "GET", "path": "/v1/auth/me", "headers": {"Authorization": "Bearer mpo_EXAMPLEexampleEXAMPLEexampleEXAMPLEexam"}},
+      "response": {
+        "status": 401,
+        "headers": {"WWW-Authenticate": "Bearer resource_metadata=\"https://kairos.example.test/.well-known/oauth-protected-resource\", error=\"invalid_token\""},
+        "body": {"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": "00000000-0000-4000-8000-000000000004"},
+        "variable": ["body.request_id"]
+      }
+    },
+    {
+      "id": "mcp-revoked-or-expired-token",
+      "section": "10",
+      "request": {"method": "POST", "path": "/mcp", "headers": {"Authorization": "Bearer mpo_EXAMPLEexampleEXAMPLEexampleEXAMPLEexam"}},
+      "response": {
+        "status": 401,
+        "headers": {"WWW-Authenticate": "Bearer resource_metadata=\"https://kairos.example.test/.well-known/oauth-protected-resource/mcp\", error=\"invalid_token\""}
+      }
+    },
+    {
+      "id": "revoke-unknown-token",
+      "section": "6",
+      "request": {"method": "POST", "path": "/oauth/revoke", "form": {"token": "mpo_EXAMPLEexampleEXAMPLEexampleEXAMPLEexam", "client_id": "kairos-mem"}},
+      "response": {"status": 200}
+    },
+    {
+      "id": "rotate-oauth-token",
+      "section": "6",
+      "request": {"method": "POST", "path": "/v1/keys/{key_id}/rotate", "headers": {"Cookie": "{session}", "X-CSRF-Token": "{csrf_token}"}},
+      "response": {"status": 409, "body_subset": true, "body": {"error": {"code": "reconnect_required"}}}
+    },
+    {
+      "id": "token-rate-limited",
+      "section": "10",
+      "description": "The 61st request to /oauth/token from the same IP within a minute.",
+      "request": {"method": "POST", "path": "/oauth/token", "form": {"grant_type": "authorization_code", "client_id": "kairos-mem"}},
+      "response": {"status": 429, "headers": {"Retry-After": "{seconds}"}, "variable": ["headers.Retry-After"], "match": {"headers.Retry-After": "^[1-9][0-9]*$"}}
+    }
+  ]
+}
