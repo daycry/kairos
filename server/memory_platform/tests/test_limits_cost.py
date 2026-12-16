@@ -16,6 +16,7 @@ import re
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -388,6 +389,39 @@ class HealthUnderLoadTests(Bounded):
             probe.side_effect, probe.return_value = None, 'ready'
             self.assertEqual(client.get('/health/ready').status_code, 200)
 
+    def test_a_caller_that_goes_away_does_not_cancel_the_read_the_others_wait_for(self):
+        # B6 of the closing review (S04): the read is shared, so a caller cancelled while it runs (a client that hangs up) must not cancel it for the callers still waiting.
+        entered, release, calls = threading.Event(), threading.Event(), []
+
+        def probe():
+            calls.append(1)
+            entered.set()
+            release.wait(WAIT)
+            return 'ready'
+
+        async def scenario(shared):
+            first, second = asyncio.ensure_future(shared()), asyncio.ensure_future(shared())
+            await asyncio.wait_for(asyncio.to_thread(entered.wait, WAIT), WAIT)
+            first.cancel()
+            await asyncio.sleep(0)
+            release.set()
+            return await asyncio.wait_for(second, WAIT), first.cancelled()
+        with ThreadPoolExecutor(1) as executor:
+            try:
+                self.assertEqual(asyncio.run(scenario(app_module.SharedProbe(probe, executor, clock=Clock()))), ('ready', True))
+            finally:
+                release.set()
+        self.assertEqual(len(calls), 1)
+
+    def test_another_event_loop_reads_again_instead_of_reusing_the_answer_of_the_first(self):
+        # B6 of the closing review (S05): the read and its answer belong to the loop that made them (a test client runs one loop per client); a new loop starts afresh.
+        calls = []
+        with ThreadPoolExecutor(1) as executor:
+            shared = app_module.SharedProbe(lambda: calls.append(1) or 'ready', executor, clock=Clock())
+            self.assertEqual(asyncio.run(shared()), 'ready')
+            self.assertEqual(asyncio.run(shared()), 'ready')
+        self.assertEqual(len(calls), 2, 'the answer of the first loop was reused by the second')
+
 
 class QuotaRefundTests(unittest.TestCase):
     def test_a_refund_gives_back_one_write_of_the_day_it_was_charged(self):
@@ -440,6 +474,16 @@ class QuotaRefundTests(unittest.TestCase):
         limit.refund(charged, 'sensitive_source_requires_review')
         self.assertEqual(limit.quota.used('k1'), 0)
         self.assertIsNone(limit.admit({'id': 'u', 'credential_type': 'session', 'session_id': 's'}, 'write'), 'a session has no quota')
+
+    def test_a_write_that_charged_nothing_gives_nothing_back(self):
+        # B7 of the closing review (S20): a session (or a write without a quota) is admitted with `None`; its refusal by the redaction must not fail with a 500.
+        limit, _ = process(write_quota_per_day=5)
+        limit.admit(ACTOR, 'write')
+        for charged in (None, False, ()):
+            with self.subTest(charged=charged):
+                limit.refund(charged, 'sensitive_source_requires_review')
+                limit.refund(charged, MemoryError('invalid_private_block', 'Private blocks must use balanced private tags', 422))
+                self.assertEqual(limit.quota.used('k1'), 1)
 
     def test_invalid_agent_input_is_given_back_only_when_the_redaction_raised_it(self):
         # J5: the same public code answers a secret in `work-state`/`team-work`/a corpus and a bound or a shape. Only the first carries the mark of the redaction.
