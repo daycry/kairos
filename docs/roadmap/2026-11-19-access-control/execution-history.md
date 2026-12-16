@@ -7893,3 +7893,34 @@ En la rama `feat/access-control-close`, el fix1 del implementer X corrige lo sig
 **Pendiente:**
 - un ensayo de `bundle.py` en Docker para C1, C3 y C4;
 - la suite del servidor con PostgreSQL para `test_identity_guide`.
+
+### Ronda R2 de cierre — fix2 · 2026-12-16
+
+Revisión corta B+C (Opus) del fix1 (`6d8590b..a81004c`): 0 Critical, 1 Important (pruebas de texto de `bundle.py`) y 6 Minor. Suite del fix1: 2216 pruebas, 0 fallos; portal 138/138.
+
+### fix2 de la ronda R2 de cierre (2026-12-16)
+
+Lentes B y C sobre el fix1 (`6d8590b..a81004c`): 1 Important (B1) y 6 Minor (B3, B4, C1, C2 y C3). Commits: `8e123bc` (C1, C2, B1 y B3), `2636a19` (B4) y `52f1f2d` (C3 y ledger).
+
+- **Rojo.**
+  - `test_standalone_first_run.py` con las pruebas nuevas sobre `a81004c`: 5 fallos y 13 errores, con 2 omitidas en Windows. La salida está en `scratchpad/fix2/red.txt`.
+  - En Linux (WSL), los casos de enlace, enlace roto, enlace duro y carpeta de `SealTests` fallan sobre el `first_run.py` de `a81004c` con «SystemExit not raised». La salida está en `scratchpad/fix2/red_wsl_seal.txt`.
+- **Verde.**
+  - `test_standalone_first_run.py`: 39 OK, con 2 omitidas en Windows por los enlaces simbólicos. En WSL, `SealTests` pasa 6/6.
+  - `test_standalone_package.py`: 9 OK.
+  - `test_versions` y `GuideExamples`: OK, con 5 omitidas por PostgreSQL.
+- **Mutantes.** El arnés es `scratchpad/fix2/pkmut.py` y la base, `fix2/pkbase`.
+  - Muertos:
+    - P12 y P15 a P19.
+    - P02b, P04b, P05b y P19b, reescritos tras el cambio. El P19 original rompía la sintaxis.
+    - P01, P03, P06 a P11, P13, P14, P20, P21 y P24.
+    - D1 a D5, de la guía.
+    - N01 a N15, propios. N01 (`stat` en lugar de `lstat`) solo muere en Linux.
+  - Siguen vivos P22 y P23, del workflow de imágenes, que no tiene una prueba ejecutable.
+- **Sondas reales como root en WSL.**
+  - La sonda `seal_symlink.py` de la lente C:
+    - con el código anterior, la víctima pasa a 0:10001 0440;
+    - con el nuevo, sale con 1 y un error claro, y la víctima conserva 999:999 0400.
+  - `fix2/seal_undo.py`: tras el sellado, `sealed()` pasa de False a True. El uid 10001 no puede hacer `chmod` de `/provider` (EPERM) ni borrar o abrir para escritura `generation.json` (EACCES).
+- **Suite de `scripts/tests`.** 322 pruebas con 7 errores, todos en `test_compose_security`. `docker compose config` superó su límite de 30 s en este host. Esa prueba no toca el paquete.
+- **Ventana restante.** Desde que la API sirve el asistente hasta que `seal` toma el volumen, `memory-api` es dueño de `/provider`. En ese tiempo solo corre el código del alta, y la aplicación nunca arranca con el volumen a su nombre.
