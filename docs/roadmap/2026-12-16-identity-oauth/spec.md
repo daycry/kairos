@@ -309,7 +309,7 @@ Todos se comprueban con fixtures aislados: PostgreSQL efímero del target `test`
 - [ ] CA-12 — Quien comparte no concede más de lo que tiene (pasa por `_delegate`): un usuario sin `admin` en el proyecto recibe 403; quitar al propietario responde 409; transferir la propiedad cambia `owner_actor_id`, da `admin` al nuevo y queda auditado (tests).
 - [ ] CA-13 — La búsqueda de con quién compartir solo acepta un correo o usuario exacto y devuelve como mucho uno. No existe ninguna ruta nueva que liste usuarios a quien no es admin global. Un inexistente responde 404 `user_not_found` con el mismo cuerpo (test).
 - [ ] CA-14 — Los proyectos existentes quedan sin propietario y el admin global los sigue gestionando como hoy; el admin global asigna propietario (test con datos sembrados de 0.4.2).
-- [ ] CA-15 — `capabilities` publica las acciones nuevas y, por proyecto, si el solicitante puede compartir. El portal muestra los controles a partir de ellas y el servidor rechaza la acción aunque se llame a mano. `test_capabilities.py` cubre la tabla de correspondencia.
+- [ ] CA-15 — `capabilities` publica las acciones nuevas y, por proyecto, si el solicitante puede compartir. El portal muestra los controles a partir de ellas y el servidor rechaza la acción aunque se llame a mano. `test_capabilities.py` cubre la tabla de correspondencia. Además `capabilities.projects` (aditivo) publica, por proyecto, los permisos efectivos de la credencial (`read`/`write`/`publish`/`validate`), y el portal decide write, publish y validate por proyecto con él, no con la unión de `actor.scopes` (salda la deuda declarada en el cierre de access-control, G5 de T-86).
 
 **K2 · Identidad con Google**
 
