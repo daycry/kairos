@@ -16,7 +16,7 @@ La medición se limita al ranking semántico. La búsqueda híbrida, los permiso
 
 ## Repetición
 
-Desde la raíz, ejecuta `python packaging/standalone/compare.py e5` con los pesos descargados por el empaquetador y las dependencias de `Dockerfile.inference` en el entorno de Python. Para las alternativas usa el argumento `nomic` o `qwen` con llama.cpp para CPU en `.cache/kairos-models/cpu/llama-server.exe` y los siguientes ficheros en `.cache/kairos-models/`. El script guarda los agregados en ese directorio. Las sumas SHA-256 de los dos ficheros de E5 figuran en `bundle.py`.
+Desde la raíz, ejecuta `python packaging/standalone/compare.py e5` con los pesos descargados por el empaquetador y las dependencias de `requirements-inference.txt` en el entorno de Python. Para las alternativas usa el argumento `nomic` o `qwen` con llama.cpp para CPU en `.cache/kairos-models/cpu/llama-server.exe` y los siguientes ficheros en `.cache/kairos-models/`. El script guarda los agregados en ese directorio. Las sumas SHA-256 de los dos ficheros de E5 figuran en `bundle.py`.
 
 | Fichero | SHA-256 |
 |---|---|

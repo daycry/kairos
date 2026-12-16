@@ -10,7 +10,7 @@ Elige **una** ruta para una instalación nueva. Docker y Portainer pueden descar
 
 ### Docker Compose
 
-Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía y abre una terminal allí. En Linux también puedes descargarlo con `curl -fLO https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml`.
+Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía y abre una terminal allí. En Linux también puedes descargarlo con `curl -fLO https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml`. Para comprobar que el archivo es el publicado, descarga también `kairos-compose.yaml.sha256` de la misma versión, guárdalo junto a él y ejecuta `sha256sum -c kairos-compose.yaml.sha256`; debe responder `OK`. En las versiones posteriores a 0.4.2, cada imagen del archivo va fijada por su digest (`ghcr.io/daycry/kairos:<versión>-<rol>@sha256:…`), de modo que Docker descarga exactamente el contenido publicado aunque una etiqueta cambie. El archivo de 0.4.2 solo usa etiquetas y no tiene `.sha256`.
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml up -d
@@ -76,6 +76,7 @@ Ninguna es obligatoria para uso local. En Docker Compose copia `variables.env` a
 | `KAIROS_PORT` | `5173` | Puerto del portal y de los accesos a la API y MCP mediante el portal |
 | `KAIROS_NET` | `10.245.238` | Tres primeros octetos de una red privada libre. Se usan las subredes .0/29 y .8/29 |
 | `KAIROS_EMBED_THREADS` | `2` | Hilos de CPU del motor semántico, entre 1 y 32 |
+| `KAIROS_TRUSTED_PROXIES` | `<KAIROS_NET>.2/32,<KAIROS_NET>.9/32` | Proxies cuya cabecera `X-Forwarded-For` acepta la API para conocer la IP del cliente. El valor sustituye la lista completa: si añades un proxy HTTPS de otro equipo, conserva las dos direcciones predeterminadas y añade solo la IP exacta de ese proxy. Sin él, todos sus clientes comparten la IP del proxy y su bloqueo de inicio de sesión. Usa direcciones o redes de al menos /24 (IPv4) o /64 (IPv6) y nunca las de los clientes |
 
 En un servidor remoto prepara un proxy HTTPS que conserve la cabecera Host y el origen de la petición. Si el proxy está en el propio host, puede dirigirse a `127.0.0.1:5173`. Si está en otro equipo, elige una IP privada accesible solo desde el proxy. Abre el asistente desde la dirección HTTPS definitiva. El portal registra el origen exacto del navegador, incluido el puerto, y utiliza cookies seguras en HTTPS. HTTP solo admite direcciones locales. No expongas directamente el puerto HTTP a Internet.
 

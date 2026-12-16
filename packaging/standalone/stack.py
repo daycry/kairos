@@ -56,10 +56,10 @@ def stack(model, dimensions):
             service['entrypoint'] = ['python', '-m', 'first_run', role]
             service['volumes'].append('settings:/state' + (':ro' if role == 'worker' else ''))
     api = services['memory-api']
-    api['volumes'].append('provider:/provider')
+    api['volumes'].append('provider:/provider')  # written once by the setup; `prepare` seals it read-only at the next start (first_run.seal_provider)
     api['networks'].pop('webui')
     api['networks']['portal-api']['ipv4_address'] = NETWORK+'.3'
-    api['environment']['MEMORY_TRUSTED_PROXIES'] = NETWORK+'.2/32,'+NETWORK+'.9/32'
+    api['environment']['MEMORY_TRUSTED_PROXIES'] = '$'+'{KAIROS_TRUSTED_PROXIES:-'+NETWORK+'.2/32,'+NETWORK+'.9/32}'
     api['healthcheck']['test'] = ['CMD','python','-c',
         "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:8790/health/'+('ready' if os.path.exists('/state/installed.json') else 'live'),timeout=3)"]
     worker = services['memory-worker']
@@ -94,9 +94,30 @@ def stack(model, dimensions):
             ('db-password','api-dsn','memory-postgres-data','settings','provider')}}
 
 
-def registry_stack(model, dimensions):
+REGISTRY = 'ghcr.io/daycry/kairos'
+DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
+
+
+def read_digests(text):
+    """The digests that the image workflow records, one `ghcr.io/daycry/kairos:<VERSION>-<role>@sha256:<hex>` per line (C3 of the closing review of Initiative 4):
+    {role: 'sha256:<hex>'} for the five roles of this VERSION, or ValueError."""
+    digests = {}
+    for line in text.split():
+        image, _, digest = line.partition('@')
+        role = image.removeprefix(f'{REGISTRY}:{VERSION}-')
+        if role == image or role not in TAGS or not DIGEST.fullmatch(digest) or role in digests:
+            raise ValueError('unexpected digest line: ' + line)
+        digests[role] = digest
+    if set(digests) != set(TAGS):
+        raise ValueError('missing digests: ' + ', '.join(sorted(set(TAGS) - set(digests))))
+    return digests
+
+
+def registry_stack(model, dimensions, digests=None):
+    """The stack with the images of the registry. With `digests` ({role: 'sha256:...'}, `read_digests`) every image is pinned to the content the workflow published,
+    whatever happens later to its tag."""
     doc = stack(model, dimensions)
-    images = {tag: f'ghcr.io/daycry/kairos:{VERSION}-{role}' for role, tag in TAGS.items()}
+    images = {tag: f'{REGISTRY}:{VERSION}-{role}' + (f'@{digests[role]}' if digests else '') for role, tag in TAGS.items()}
     for service in doc['services'].values():
         service['image'] = images[service['image']]
         service.pop('pull_policy')  # Compose pulls missing images, unlike the offline ZIP.

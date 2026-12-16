@@ -1,4 +1,5 @@
 """First start on a fresh set of Compose volumes. Never mounted in the regular API."""
+from contextlib import suppress
 import hmac
 import json
 import os
@@ -11,6 +12,9 @@ from urllib.parse import urlsplit
 
 STATE = Path('/state')
 PRIVATE = Path('/provider')
+PG_PASSWORD = Path('/pg/password')
+DSN = Path('/database/dsn')
+RUNTIME = 10001  # the uid and gid of memory-api, memory-worker and inference
 READY = STATE / 'installed.json'
 PENDING = STATE / 'installing.json'
 CODE = Path('/tmp/kairos-setup-code')
@@ -31,10 +35,22 @@ def atomic(path, value, mode=0o644, uid=None):
     tmp.replace(path)
 
 
+def seal_provider():
+    """After the first-run setup, the provider volume becomes read-only for the runtime: root owns it and the runtime group only reads it. memory-api keeps the mount
+    (Compose cannot drop it once the setup is done) but can no longer change the private settings that inference uses. Owner first: root may then change the modes
+    without CAP_FOWNER."""
+    os.chown(PRIVATE, 0, RUNTIME)
+    os.chmod(PRIVATE, 0o550)
+    settings = PRIVATE / 'generation.json'
+    if settings.exists():
+        os.chown(settings, 0, RUNTIME)
+        os.chmod(settings, 0o440)
+
+
 def prepare():
     # Separate volumes. Only this offline job sees both database files.
-    pg = Path('/pg/password')
-    dsn = Path('/database/dsn')
+    pg = PG_PASSWORD
+    dsn = DSN
     if not pg.exists():
         if dsn.exists() or PENDING.exists() or READY.exists():
             raise SystemExit('Missing PostgreSQL volume. Restore the original set of volumes.')
@@ -44,9 +60,15 @@ def prepare():
     if not re.fullmatch('[a-f0-9]{64}', password) or (dsn.exists() and dsn.read_text() != expected):
         raise SystemExit('Inconsistent database volumes')
     if not dsn.exists():
-        atomic(dsn, expected, 0o400, 10001)
-    for folder in (STATE, PRIVATE):
-        os.chown(folder, 10001, 10001)
+        atomic(dsn, expected, 0o400, RUNTIME)
+    os.chown(STATE, RUNTIME, RUNTIME)
+    if READY.exists():
+        seal_provider()
+    else:
+        # Not installed: the setup writes the provider volume. Through root, so the mode can be restored without CAP_FOWNER even if it was sealed before.
+        os.chown(PRIVATE, 0, RUNTIME)
+        os.chmod(PRIVATE, 0o700)
+        os.chown(PRIVATE, RUNTIME, RUNTIME)
 
 
 def configuration(data, origin):
@@ -144,6 +166,8 @@ def setup(store):
             server.should_exit = True
             return error('No se pudo completar el alta. Espera al reinicio y vuelve a abrir el portal.', 503)
         CODE.unlink(missing_ok=True)
+        with suppress(OSError):
+            os.chmod(PRIVATE, 0o500)  # until `prepare` seals it at the next start (seal_provider): no more writes from this process by mistake
         server.should_exit = True
         return {'status': 'installed'}
 

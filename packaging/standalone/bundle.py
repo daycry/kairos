@@ -10,7 +10,7 @@ import urllib.request
 import zipfile
 
 import yaml
-from stack import ROOT, VERSION, TAGS, nginx, registry_stack, stack
+from stack import ROOT, VERSION, TAGS, nginx, read_digests, registry_stack, stack
 
 HERE = Path(__file__).resolve().parent
 CACHE = ROOT/'.cache/kairos-models'
@@ -59,7 +59,7 @@ def build(role):
         with tempfile.TemporaryDirectory() as context:
             for name in WEIGHTS:
                 shutil.copyfile(CACHE/name, Path(context)/name)
-            for name in ('inference.py', 'Dockerfile.inference'):
+            for name in ('inference.py', 'Dockerfile.inference', 'requirements-inference.txt'):
                 shutil.copyfile(HERE/name, Path(context)/name)
             run('build','--build-arg','BASE='+TAGS['api'],
                 '-f', Path(context)/'Dockerfile.inference','-t',tag,context)
@@ -78,11 +78,14 @@ def build(role):
             run('build','--target','standalone','-f','-',*args,'-t',tag,'.',input=dockerfile)
 
 
-def write_stack(registry=False):
+def write_stack(registry=False, digests=None):
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    doc = registry_stack(ENCODER,384) if registry else stack(ENCODER,384)
+    doc = registry_stack(ENCODER,384,read_digests(digests.read_text(encoding='utf-8'))) if registry else stack(ENCODER,384)
     compose = OUTPUT/('kairos-compose.yaml' if registry else 'compose.yaml')
     compose.write_text(yaml.safe_dump(doc, sort_keys=False, width=170), encoding='utf-8')
+    if registry:
+        # The release attaches it next to the Compose file: `sha256sum -c kairos-compose.yaml.sha256` (README).
+        (OUTPUT/'kairos-compose.yaml.sha256').write_text(f'{checksum(compose)}  kairos-compose.yaml\n', encoding='utf-8')
     for file in ('README.md','variables.env','NOTICE.md','EMBEDDINGS.md'):
         shutil.copyfile(HERE/file,OUTPUT/file)
     run('compose','--env-file',OUTPUT/'variables.env','-p','kairos-package-check','-f',compose,'config','--quiet')
@@ -111,10 +114,14 @@ def export():
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action',nargs='?',choices=['all','stack','registry','export',*TAGS],default='all')
-    action = parser.parse_args().action
+    parser.add_argument('--digests',type=Path,help='registry: the digests recorded by the image workflow (one image@sha256 per line)')
+    options = parser.parse_args()
+    action = options.action
+    if action == 'registry' and not options.digests:
+        parser.error('registry needs --digests: the Compose file of a release pins every image to its digest')
     OUTPUT.mkdir(parents=True, exist_ok=True)
     if action in ('stack','registry','export','all'):
-        write_stack(registry=action == 'registry')
+        write_stack(registry=action == 'registry', digests=options.digests)
     if action == 'all':
         for name in TAGS:
             build(name)
