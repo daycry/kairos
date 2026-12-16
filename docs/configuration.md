@@ -2,7 +2,7 @@
 
 ## Variables del paquete rápido
 
-Puedes arrancar con los valores predeterminados. En Docker Compose copia `variables.env` a `.env` junto a `compose.yaml` si necesitas cambios. En Portainer usa las variables del stack.
+Puedes arrancar con los valores predeterminados. Si necesitas cambios, crea un archivo `.env` junto a `kairos-compose.yaml`. En el paquete sin conexión puedes copiar `variables.env` a `.env` junto a `compose.yaml`. En Portainer usa las variables del stack.
 
 | Variable | Valor inicial | Cuándo cambiarla |
 |---|---|---|

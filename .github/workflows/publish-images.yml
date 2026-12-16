@@ -1,0 +1,66 @@
+name: Publish Kairos images
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable release version without the v prefix
+        required: true
+        type: string
+      sha256:
+        description: Reviewed SHA-256 of the linux-amd64 release ZIP
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency: kairos-ghcr
+
+jobs:
+  publish:
+    if: github.repository == 'daycry/kairos' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+      CHECKSUM: ${{ inputs.sha256 }}
+      REGISTRY: ghcr.io/daycry/kairos
+    steps:
+      - name: Verify the exact offline release before loading its images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          zip="kairos-$VERSION-linux-amd64.zip"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$zip"
+          printf '%s  %s\n' "$CHECKSUM" "$zip" | sha256sum --check
+          unzip -p "$zip" images.tar | docker image load
+          for role in postgres inference mcp web api; do
+            source="kairos-local/$role:$VERSION"
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$source")" = linux/amd64
+            docker tag "$source" "$REGISTRY:$VERSION-$role"
+          done
+      - name: Publish the five versioned tags, without replacing existing tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          fingerprint() {
+            docker image inspect --format '{{.Os}}/{{.Architecture}} {{json .Config}} {{json .RootFS.Layers}}' "$1" | sha256sum
+          }
+          for role in postgres inference mcp web api; do
+            image="$REGISTRY:$VERSION-$role"
+            if docker buildx imagetools inspect "$image" > /dev/null 2> inspect.log; then
+              expected=$(fingerprint "$image")
+              docker pull "$image"
+              test "$(fingerprint "$image")" = "$expected"
+              continue
+            fi
+            grep -Eiq 'manifest unknown|no such manifest|name unknown|not found' inspect.log || { cat inspect.log; exit 1; }
+            docker push --platform linux/amd64 "$image"
+          done

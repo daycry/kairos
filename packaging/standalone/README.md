@@ -2,9 +2,54 @@
 
 Paquete para una **instalación nueva**, un único host Linux x86-64, Docker Engine 28+ o Docker Desktop con contenedores Linux. Requiere Compose 2.33.1+ por la prioridad de las redes. En Portainer utiliza Docker Standalone con un motor de Compose compatible. No se ha preparado para Swarm. Los modelos y las imágenes están incluidos en el ZIP de distribución.
 
-## Docker Compose
+## Instalación desde el registro
 
-Descomprime el ZIP en una carpeta nueva y abre una terminal en ella.
+[**Descargar kairos-compose.yaml**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+
+Elige **una** ruta para una instalación nueva. Docker y Portainer pueden descargar las cinco imágenes desde `ghcr.io/daycry/kairos`. Si el host está desconectado o el archivo Compose aún no figura en **Assets**, usa el ZIP sin conexión.
+
+### Docker Compose
+
+Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía y abre una terminal allí. En Linux también puedes descargarlo con `curl -fLO https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml`.
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml up -d
+docker compose -p kairos -f kairos-compose.yaml exec memory-api cat /tmp/kairos-setup-code
+```
+
+Si la API está arrancando, espera unos segundos y repite únicamente el segundo comando.
+
+### Portainer Standalone
+
+1. Abre **Stacks → Add stack**, asigna el nombre `kairos` y elige **Upload**.
+2. Sube [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) y pulsa **Deploy the stack**. El host necesita acceso a `ghcr.io`. Puedes dejar las variables predeterminadas en local.
+3. En **Containers**, abre la consola de `memory-api`, selecciona `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`.
+
+### Primer acceso
+
+Abre [el portal en el host Docker](http://127.0.0.1:5173/). En un servidor remoto prepara primero un proxy HTTPS que conserve Host y el origen del navegador. La configuración inicial solo publica el puerto en el propio host.
+
+Introduce el código temporal, crea una contraseña de al menos 12 caracteres para `admin` y confirma el asistente. Entra en **Configuración** para crear tu primer proyecto.
+
+## Instalación sin conexión con el ZIP
+
+[**Descargar Kairos 0.4.2 · Linux x86-64 · ZIP de 448 MB**](https://github.com/daycry/kairos/releases/download/v0.4.2/kairos-0.4.2-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.4.2/kairos-0.4.2-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+
+En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión si quieres verificar el ZIP antes de extraerlo.
+
+En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
+
+```sh
+sha256sum -c kairos-0.4.2-linux-amd64.zip.sha256
+```
+
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.4.2-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+
+Descomprime el ZIP en una carpeta nueva. Elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional.
+
+### Docker Compose sin conexión
+
+Abre una terminal en la carpeta que contiene `compose.yaml`.
 
 ```sh
 docker image load -i images.tar
@@ -14,12 +59,12 @@ docker compose -p kairos exec memory-api cat /tmp/kairos-setup-code
 
 Espera al arranque de la API antes de consultar el código. Abre [el portal](http://127.0.0.1:5173/). Usa el código en privado, elige una contraseña para `admin` y confirma la configuración. El código temporal cambia si reinicias la API antes de terminar. Tras el alta dejará de existir. Entra con tu contraseña y crea el primer proyecto desde **Configuración**.
 
-## Portainer
+### Portainer sin conexión
 
-1. Descomprime el ZIP. En el entorno de destino abre **Images → Import** y carga `images.tar`. Si el proxy limita el tamaño de las subidas, utiliza `docker image load -i images.tar` en ese host. Comprueba que se han cargado las cinco imágenes `kairos-local/*` descritas en `images.json`.
+1. En el entorno de destino abre **Images → Import** y carga `images.tar`. Si el proxy limita el tamaño de las subidas, utiliza `docker image load -i images.tar` en ese host. Comprueba que se han cargado las cinco imágenes `kairos-local/*` descritas en `images.json`.
 2. Abre **Stacks → Add stack → Upload**, usa el nombre `kairos` y sube `compose.yaml`. Utiliza las imágenes locales sin forzar nuevas descargas. Puedes cargar `variables.env` o indicar solo los valores que quieras cambiar.
 3. Pulsa **Deploy the stack**. Los trabajos `prepare` y `memory-migrate` finalizan con código 0. Es normal que el resto de los servicios espere al asistente.
-4. En **Containers**, abre la consola de `memory-api`, elige `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`. Usa ese código en el navegador. El nombre del usuario de administración es `admin`.
+4. En **Containers**, abre la consola de `memory-api`, elige `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`. Abre [el portal en el host Docker](http://127.0.0.1:5173/) o la dirección HTTPS del servidor remoto. Introduce el código y crea la contraseña de `admin` con al menos 12 caracteres.
 
 ## Variables opcionales
 
