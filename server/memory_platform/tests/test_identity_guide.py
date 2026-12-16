@@ -42,6 +42,43 @@ class GuideExamples(unittest.TestCase):
         self.assertEqual(manual.count('o+r'), manual.count('No lo hagas legible para todos (`chmod o+r`)'), 'o+r appears only in the warning against it')
         self.assertIn('sudo chown 10001 "$KAIROS_PASSWORD_FILE"', manual)
 
+    def test_the_recovery_never_makes_the_password_file_readable_by_others(self):
+        # C5 of the closing review of Initiative 4 (B4 of its second round): the recovery commands keep the password away from the other users of the host.
+        manual = GUIDE.read_text(encoding='utf-8')
+        recovery = manual[manual.index('**Comando si se olvidó.**'):manual.index('## Al terminar')]
+        self.assertEqual(recovery.count(WARNING), 1, 'the warning against a world-readable file stays')
+        recovery = recovery.replace(WARNING, '')
+        modes = re.findall(r'\bchmod\s+(?:-\w+\s+)*`?([^\s`"]+)', recovery) + re.findall(r'(?<![\w.])(0[0-7]{3})(?![\w.])', recovery)
+        self.assertIn('0400', modes)
+        for mode in modes:
+            with self.subTest(mode=mode):
+                self.assertFalse(readable_by_others(mode), f'chmod {mode} lets every user of the host read the password')
+
+    def test_the_mode_check_knows_the_modes_readable_by_others(self):
+        for mode in ('0644', '0444', '0404', '644', '4', 'a+r', 'o+r', '+r', 'o=r', 'go+rw', 'u+r,o+r', 'ugo+r', 'a=rwx', 'u+x,+r', 'whatever'):
+            with self.subTest(mode=mode):
+                self.assertTrue(readable_by_others(mode))
+        for mode in ('0400', '0440', '0600', '0640', '0750', 'u+r', 'g+r', 'o-r', 'a-r', 'go-rwx', 'u=r,g=r,o='):
+            with self.subTest(mode=mode):
+                self.assertFalse(readable_by_others(mode))
+
+
+WARNING = 'No lo hagas legible para todos (`chmod o+r`): cualquier usuario del host leería la contraseña.'
+
+
+def readable_by_others(mode):
+    """Whether `chmod <mode>` grants read to the other users; an unknown form counts as readable."""
+    if re.fullmatch(r'[0-7]{1,4}', mode):
+        return bool(int(mode, 8) & 0o004)
+    for clause in mode.split(','):
+        match = re.fullmatch(r'([ugoa]*)([-+=])([rwxXst]*)', clause)
+        if not match:
+            return True
+        who, operator, permissions = match.groups()
+        if operator != '-' and 'r' in permissions and (not who or 'o' in who or 'a' in who):
+            return True
+    return False
+
 
 def health(test, api, headers, project):
     """The two MCP calls used by custom-agents, including the read-only capture decision."""
