@@ -1,0 +1,172 @@
+"""First start on a fresh set of Compose volumes. Never mounted in the regular API."""
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sys
+import time
+from urllib.parse import urlsplit
+
+STATE = Path('/state')
+PRIVATE = Path('/provider')
+READY = STATE / 'installed.json'
+PENDING = STATE / 'installing.json'
+CODE = Path('/tmp/kairos-setup-code')
+MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9./:_-]{0,159}')
+
+
+def atomic(path, value, mode=0o644, uid=None):
+    tmp = path.with_suffix('.tmp')
+    # A previous interrupted write may have left a read-only temporary file.
+    tmp.unlink(missing_ok=True)
+    with tmp.open('x', encoding='utf-8') as file:
+        os.fchmod(file.fileno(), mode)
+        file.write(value)
+        file.flush()
+        os.fsync(file.fileno())
+        if uid is not None:
+            os.fchown(file.fileno(), uid, uid)
+    tmp.replace(path)
+
+
+def prepare():
+    # Separate volumes. Only this offline job sees both database files.
+    pg = Path('/pg/password')
+    dsn = Path('/database/dsn')
+    if not pg.exists():
+        if dsn.exists() or PENDING.exists() or READY.exists():
+            raise SystemExit('Missing PostgreSQL volume. Restore the original set of volumes.')
+        atomic(pg, secrets.token_hex(32), 0o400, 999)
+    password = pg.read_text()
+    expected = f'postgresql://memory:{password}@memory-postgres:5432/agent_memory'
+    if not re.fullmatch('[a-f0-9]{64}', password) or (dsn.exists() and dsn.read_text() != expected):
+        raise SystemExit('Inconsistent database volumes')
+    if not dsn.exists():
+        atomic(dsn, expected, 0o400, 10001)
+    for folder in (STATE, PRIVATE):
+        os.chown(folder, 10001, 10001)
+
+
+def configuration(data, origin):
+    """Only store a closed set of non-sensitive settings in the shared state."""
+    parsed = urlsplit(origin)
+    local = parsed.hostname in ('localhost', '127.0.0.1', '::1')
+    if (not parsed.hostname or parsed.scheme not in ('http', 'https') or
+            parsed.scheme == 'http' and not local or parsed.username is not None or
+            parsed.password is not None or parsed.path or parsed.query or parsed.fragment or
+            not re.fullmatch(r'https?://[a-zA-Z0-9.\[\]:-]+', origin) or parsed.port == 0):
+        raise ValueError('origin')
+    provider = data['provider']
+    if provider not in ('off', 'local', 'openai', 'anthropic', 'opencode'):
+        raise ValueError('provider')
+    extract = provider != 'off' and data.get('extract') == 'on'
+    answer = provider != 'off' and data.get('answers') == 'on'
+    model = data['model'].strip() if provider != 'off' else ''
+    key = data.get('key', '').strip() if provider != 'off' else ''
+    if provider != 'off' and (not MODEL.fullmatch(model) or not (extract or answer)):
+        raise ValueError('model')
+    if provider in ('openai', 'anthropic', 'opencode') and not key:
+        raise ValueError('key')
+    if provider == 'opencode' and (model.endswith('-free') or '/' in model):
+        raise ValueError('model')
+    if key and not re.fullmatch(r'[!-~]{1,2048}', key):
+        raise ValueError('key')
+    endpoint = ''
+    if provider == 'local':
+        endpoint = data['endpoint'].rstrip('/')
+        url = urlsplit(endpoint)
+        if (url.scheme not in ('http', 'https') or not url.hostname or url.username is not None
+                or url.password is not None or url.query or url.fragment or url.port == 0
+                or len(endpoint) > 500 or (key and url.scheme != 'https')):
+            raise ValueError('endpoint')
+    settings = {'MEMORY_ALLOWED_ORIGINS': origin, 'MEMORY_COOKIE_SECURE': str(int(parsed.scheme == 'https')),
+                'MEMORY_LLM_MODEL': model, 'MEMORY_EXTRACT_ENABLED': str(int(extract)),
+                'MEMORY_CORPUS_ANSWER': 'on' if answer else 'off'}
+    return settings, {'provider': provider, 'key': key, 'endpoint': endpoint, 'model': model}
+
+
+def publish():
+    config = json.loads(PENDING.read_text())
+    atomic(STATE / 'origin', config['MEMORY_ALLOWED_ORIGINS'] + '\n')
+    PENDING.replace(READY)
+
+
+def setup(store):
+    import uvicorn
+    from fastapi import FastAPI, Request
+    from fastapi.responses import JSONResponse
+
+    # Restart between committing the first account and publishing the settings.
+    with store.transaction() as connection:
+        initialized = connection.execute('SELECT 1 FROM memory.actors LIMIT 1').fetchone()
+    if initialized:
+        if not PENDING.exists():
+            raise SystemExit('Database already configured. Restore the associated state volume.')
+        publish()
+        return
+    code = secrets.token_urlsafe(24)
+    atomic(CODE, code + '\n', 0o400)
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.get('/health/live')
+    def live():
+        return {'status': 'setup'}
+
+    @app.post('/setup/finish')
+    async def finish(request: Request):
+        def error(text, status=400):
+            return JSONResponse({'error': text}, status_code=status)
+        if request.headers.get('content-type', '').split(';')[0] != 'application/json':
+            return error('Se esperaba JSON.')
+        try:
+            data = await request.json()
+            if READY.exists() or server.should_exit:
+                return error('Recarga el portal para comprobar el estado.', 409)
+            if not isinstance(data, dict) or not hmac.compare_digest(str(data.get('code', '')).encode(), code.encode()):
+                return error('Comprueba el código de instalación.', 403)
+            password = data.get('password')
+            if not isinstance(password, str) or not 12 <= len(password) <= 1024:
+                return error('La contraseña debe tener entre 12 y 1024 caracteres.')
+            origin = request.headers.get('origin', '')
+            if urlsplit(origin).netloc != request.headers.get('host'):
+                return error('El proxy debe conservar el Host original.')
+            config, private = configuration(data, origin)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return error('Comprueba la dirección del portal (HTTPS en remoto), el modelo y los datos del proveedor.')
+        try:
+            atomic(PRIVATE / 'generation.json', json.dumps(private), 0o400)
+            atomic(PENDING, json.dumps(config))
+            store.bootstrap_user('admin', password)
+            publish()
+        except Exception:
+            server.should_exit = True
+            return error('No se pudo completar el alta. Espera al reinicio y vuelve a abrir el portal.', 503)
+        CODE.unlink(missing_ok=True)
+        server.should_exit = True
+        return {'status': 'installed'}
+
+    server = uvicorn.Server(uvicorn.Config(app, host='0.0.0.0', port=8790, access_log=False, proxy_headers=False))
+    server.run()
+    if not READY.exists():
+        raise SystemExit(1)
+
+
+def main(role):
+    if role == 'prepare':
+        return prepare()
+    if role == 'api' and not READY.exists():
+        from memory_platform.config import Settings
+        from memory_platform.store import Store
+        setup(Store(Settings.from_env().dsn))
+    while not READY.exists():
+        time.sleep(1)
+    config = json.loads(READY.read_text())
+    os.environ.update({k: v for k, v in config.items() if k.startswith('MEMORY_')})
+    module = {'api': 'memory_platform.app', 'worker': 'memory_platform.worker'}[role]
+    os.execv(sys.executable, [sys.executable, '-m', module])
+
+
+if __name__ == '__main__':
+    main(sys.argv[1])

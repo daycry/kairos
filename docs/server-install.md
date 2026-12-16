@@ -2,6 +2,49 @@
 
 Esta guía instala una instancia nueva. Para actualizar una instalación con datos utiliza [operación y recuperación](operations.md). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.md).
 
+## Paquete de instalación rápida
+
+Para una instancia nueva usa Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64 o Docker Desktop con contenedores Linux x86-64. El paquete permite trabajar con CPU, sin Ollama ni cuenta externa.
+
+### Obtener el paquete
+
+Si ya tienes el ZIP, descomprímelo en una carpeta nueva. Para construirlo desde el repositorio, abre una terminal en la raíz y usa Python 3.11+ con Docker activo. La primera compilación descarga dependencias y verifica los pesos de E5.
+
+```sh
+python -m pip install PyYAML==6.0.3
+python packaging/standalone/bundle.py
+```
+
+El ZIP y su carpeta descomprimida quedan en `.cache/`. Consulta `SHA256SUMS` para comprobar los ficheros. La [guía del paquete](../packaging/standalone/README.md) también viaja dentro del ZIP.
+
+### Docker Compose
+
+Desde la carpeta descomprimida ejecuta los siguientes comandos. Si quieres modificar el puerto o la red, consulta primero la [configuración](configuration.md).
+
+```sh
+docker image load -i images.tar
+docker compose -p kairos up -d
+docker compose -p kairos exec memory-api cat /tmp/kairos-setup-code
+```
+
+Si la API aún está arrancando, espera unos segundos y repite el último comando.
+
+### Portainer Standalone
+
+1. En **Images → Import** carga `images.tar` y comprueba las cinco imágenes de `images.json`. Si el proxy limita la carga, importa el TAR en el host con Docker.
+2. En **Stacks → Add stack → Upload** crea el stack `kairos` con `compose.yaml`. Utiliza las imágenes locales. Puedes cargar `variables.env` antes de desplegar.
+3. En **Containers**, abre la consola de `memory-api` con `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`.
+
+### Completar el alta
+
+Abre [el portal local](http://127.0.0.1:5173/) o la dirección HTTPS definitiva. En remoto configura antes un proxy que conserve Host y el origen del navegador. HTTP solo se admite en local.
+
+Introduce el código temporal y elige una contraseña de al menos 12 caracteres para `admin`. En **Memoria**, deja la generación desactivada o selecciona las funciones y el proveedor. Confirma la dirección, espera al reinicio y entra en **Configuración** para crear el primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.md) si el portal no vuelve a estar disponible.
+
+## Despliegue avanzado desde el repositorio
+
+El resto de la guía describe la instalación con el Compose del repositorio y un servidor Ollama externo. Elige esta modalidad si necesitas gestionar el despliegue mediante los scripts de operador.
+
 ## Requisitos
 
 - Docker Desktop funcionando en Windows, o Docker Engine 28 o posterior y Compose 2.33.1 o posterior en Linux. El Compose usa `gw_priority` para la pasarela de entrada y `volume.subpath` para montar subdirectorios de volúmenes.

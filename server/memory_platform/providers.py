@@ -117,6 +117,8 @@ class Embeddings:
         self._semaphore = asyncio.Semaphore(1)
 
     def _prefix(self, query):
+        if self.settings.embedding_model == 'multilingual-e5-small':
+            return 'query: ' if query else 'passage: '
         return ('search_query: ' if query else 'search_document: ') if 'nomic' in self.settings.embedding_model.lower() else ''
 
     async def embed(self, text, query=False):

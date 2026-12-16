@@ -1,0 +1,144 @@
+"""Checks for the standalone distribution, without connecting to any services."""
+from pathlib import Path
+import importlib.util
+import unittest
+import tempfile
+from unittest.mock import patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def module(name):
+    file = ROOT/'packaging'/'standalone'/(name + '.py')
+    spec = importlib.util.spec_from_file_location('standalone_'+name, file)
+    target = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(target)
+    return target
+
+
+class StandaloneTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.setup = module('first_run')
+        cls.stack = module('stack')
+        cls.inference = module('inference')
+
+    def test_isolated_volume_names_and_one_port(self):
+        stack = self.stack.stack('multilingual-e5-small',384)
+        self.assertNotIn('knowledge-graphs', str(stack))
+        self.assertTrue(all('name' not in volume for volume in stack['volumes'].values()))
+        services = stack['services']
+        self.assertEqual([k for k,s in services.items() if s.get('ports')], ['memory-web'])
+        self.assertIn('127.0.0.1',services['memory-web']['ports'][0])
+        self.assertEqual(services['prepare']['network_mode'], 'none')
+        self.assertNotIn('ollama', services)
+        for service in services.values():
+            self.assertFalse({'build','profiles','secrets'} & set(service))
+            self.assertEqual(service['pull_policy'], 'never')
+            self.assertTrue(all(v.split(':')[0] in stack['volumes'] for v in service.get('volumes', [])))
+        for role in ('worker','api','migrate'):
+            env = services['memory-'+role]['environment']
+            self.assertEqual(env['MEMORY_VECTOR_INDEXES'],env['MEMORY_EMBEDDING_MODEL']+':384')
+            self.assertEqual(env['MEMORY_EMBED_BATCH'],'4')
+
+    def test_nginx_routes(self):
+        config = self.stack.nginx()
+        self.assertIn('location = /setup/finish',config)
+        self.assertIn('location = / { if (!-f /state/installed.json)',config)
+        self.assertIn('location /mcp',config)
+
+    def test_local_default(self):
+        visible, private = self.setup.configuration({'provider':'off','key':'ignored','model':'unused','answers':'on'},
+                                                     'http://127.0.0.1:5173')
+        self.assertEqual(visible['MEMORY_CORPUS_ANSWER'],'off')
+        self.assertEqual(visible['MEMORY_EXTRACT_ENABLED'],'0')
+        self.assertEqual(visible['MEMORY_LLM_MODEL'],'')
+        self.assertEqual(private['key'],'')
+        self.assertEqual(visible['MEMORY_COOKIE_SECURE'],'0')
+
+    def test_optional_providers(self):
+        for kind in ('openai','anthropic','opencode','local'):
+            data={'provider':kind, 'model':'example','key':'fixture','answers':'on','endpoint':'https://example.invalid/v1'}
+            visible,private = self.setup.configuration(data, 'https://kairos.example')
+            self.assertNotIn('fixture',str(visible))
+            self.assertEqual(visible['MEMORY_COOKIE_SECURE'],'1')
+            self.assertEqual(visible['MEMORY_CORPUS_ANSWER'],'on')
+            body={'model':'example','messages':[{'role':'system','content':'Schema'},{'role':'user','content':'Sample'}],
+                  'format':{'type':'object','properties':{}}}
+            url,headers,payload=self.inference.generation_request(body, private)
+            self.assertEqual(url,{'openai':'https://api.openai.com/v1/chat/completions',
+                                  'anthropic':'https://api.anthropic.com/v1/messages',
+                                  'opencode':'https://opencode.ai/inference/openai/v1/chat/completions',
+                                  'local':'https://example.invalid/v1/chat/completions'}[kind])
+            self.assertNotIn('fixture',str(payload))
+            if kind == 'opencode':
+                self.assertEqual(headers['Authorization'], 'Bearer fixture')
+                self.assertEqual(payload['response_format']['json_schema']['schema'], body['format'])
+                self.assertNotIn('store', payload)
+            self.assertTrue(headers)
+            self.assertEqual(payload['model'],'example')
+
+    def test_config_validation(self):
+        for data,origin in [({'provider':'off'}, 'http://remote.invalid'),
+                            ({'provider':'opencode','model':'m','answers':'on'}, 'https://portal.invalid'),
+                            ({'provider':'opencode','model':'m-free','key':'fixture','answers':'on'}, 'https://portal.invalid'),
+                            ({'provider':'anthropic','model':'m','answers':'on'}, 'https://portal.invalid'),
+                            ({'provider':'local','model':'m','answers':'on','endpoint':'file:///data'}, 'http://localhost:9000')]:
+            with self.assertRaises(ValueError):
+                self.setup.configuration(data,origin)
+
+    def test_interrupted_settings_write(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder)/'generation.json'
+            tmp = target.with_suffix('.tmp')
+            tmp.write_text('partial')
+            # Keep a reference to the old inode so reuse is observable even as root.
+            old = Path(folder)/'previous'
+            old.hardlink_to(tmp)
+            with patch.object(self.setup.os, 'fchmod', create=True):
+                self.setup.atomic(target, 'complete', 0o400)
+            self.assertEqual(target.read_text(), 'complete')
+            self.assertEqual(old.read_text(), 'partial')
+            self.assertFalse(tmp.exists())
+
+    def test_opencode_proxy(self):
+        client = TestClient(self.inference.app)
+        body = {'model': 'kimi-k3', 'format': {'type': 'object'},
+                'messages': [{'role': 'user', 'content': 'Fixture'}]}
+        settings = '{"model":"kimi-k3","provider":"opencode","key":"fixture"}'
+        response = {'choices': [{'finish_reason': 'stop', 'message': {'content': '{}'}}]}
+        with (patch.object(Path, 'exists', return_value=True),
+              patch.object(Path, 'read_text', return_value=settings),
+              patch.object(httpx.AsyncClient, 'post') as post):
+            post.return_value = httpx.Response(200, json=response)
+            self.assertEqual(client.post('/api/chat', json=body).json()['message']['content'], '{}')
+            self.assertEqual(post.await_args.args[0], 'https://opencode.ai/inference/openai/v1/chat/completions')
+            post.return_value = httpx.Response(429, text='private response', headers={'Retry-After': '60'})
+            error = client.post('/api/chat', json=body)
+            self.assertEqual(error.status_code, 429)
+            self.assertEqual(error.headers['Retry-After'], '60')
+            self.assertNotIn('private response', error.text)
+            self.assertEqual(client.post('/api/chat', json=dict(body, model='another')).status_code, 403)
+            self.assertEqual(post.await_count, 2)
+
+    def test_generation_contract(self):
+        anthropic={'stop_reason':'tool_use','content':[{'type':'tool_use','name':'submit_result','input':{'answer':'ok'}}],
+                   'usage':{'input_tokens':7,'output_tokens':3}}
+        openai={'choices':[{'finish_reason':'stop','message':{'content':'{"answer": "ok"}'}}],
+                'usage':{'prompt_tokens':7,'completion_tokens':3}}
+        a=self.inference.generation_result(anthropic,'anthropic')
+        b=self.inference.generation_result(openai,'openai')
+        self.assertEqual(a,b)
+        self.assertEqual(self.inference.generation_result(openai,'opencode'),b)
+        self.assertTrue(a['done'])
+        self.assertEqual(a['prompt_eval_count'],7)
+        openai['choices'][0]['finish_reason']='length'
+        with self.assertRaises(ValueError):
+            self.inference.generation_result(openai,'openai')
+
+
+if __name__ == '__main__':
+    unittest.main()

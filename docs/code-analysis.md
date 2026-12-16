@@ -1,5 +1,7 @@
 # Local source navigation
 
+The Docker package runs server-side retrieval. Enable local code analysis separately in each client that needs it. Choosing a generation provider during server setup leaves this client option unchanged.
+
 Kairos can expose three additional MCP tools in its **local Node proxy**. They inspect only source files explicitly selected by the calling agent. They do not send source to the memory server, create memory, execute the project, invoke a shell, run package scripts, or discover every file in a repository.
 
 ## Enable the capability

@@ -1,0 +1,55 @@
+# Kairos · Instalación rápida en Docker o Portainer
+
+Paquete para una **instalación nueva**, un único host Linux x86-64, Docker Engine 28+ o Docker Desktop con contenedores Linux. Requiere Compose 2.33.1+ por la prioridad de las redes. En Portainer utiliza Docker Standalone con un motor de Compose compatible. No se ha preparado para Swarm. Los modelos y las imágenes están incluidos en el ZIP de distribución.
+
+## Docker Compose
+
+Descomprime el ZIP en una carpeta nueva y abre una terminal en ella.
+
+```sh
+docker image load -i images.tar
+docker compose -p kairos up -d
+docker compose -p kairos exec memory-api cat /tmp/kairos-setup-code
+```
+
+Espera al arranque de la API antes de consultar el código. Abre [el portal](http://127.0.0.1:5173/). Usa el código en privado, elige una contraseña para `admin` y confirma la configuración. El código temporal cambia si reinicias la API antes de terminar. Tras el alta dejará de existir. Entra con tu contraseña y crea el primer proyecto desde **Configuración**.
+
+## Portainer
+
+1. Descomprime el ZIP. En el entorno de destino abre **Images → Import** y carga `images.tar`. Si el proxy limita el tamaño de las subidas, utiliza `docker image load -i images.tar` en ese host. Comprueba que se han cargado las cinco imágenes `kairos-local/*` descritas en `images.json`.
+2. Abre **Stacks → Add stack → Upload**, usa el nombre `kairos` y sube `compose.yaml`. Utiliza las imágenes locales sin forzar nuevas descargas. Puedes cargar `variables.env` o indicar solo los valores que quieras cambiar.
+3. Pulsa **Deploy the stack**. Los trabajos `prepare` y `memory-migrate` finalizan con código 0. Es normal que el resto de los servicios espere al asistente.
+4. En **Containers**, abre la consola de `memory-api`, elige `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`. Usa ese código en el navegador. El nombre del usuario de administración es `admin`.
+
+## Variables opcionales
+
+Ninguna es obligatoria para uso local. En Docker Compose copia `variables.env` a `.env` antes de levantar el stack si quieres modificar estos valores.
+
+| Variable | Predeterminado | Para qué sirve |
+|---|---|---|
+| `KAIROS_BIND` | `127.0.0.1` | IP del host que recibe las conexiones al portal |
+| `KAIROS_PORT` | `5173` | Puerto del portal y de los accesos a la API y MCP mediante el portal |
+| `KAIROS_NET` | `10.245.238` | Tres primeros octetos de una red privada libre. Se usan las subredes .0/29 y .8/29 |
+| `KAIROS_EMBED_THREADS` | `2` | Hilos de CPU del motor semántico, entre 1 y 32 |
+
+En un servidor remoto prepara un proxy HTTPS que conserve la cabecera Host y el origen de la petición. Si el proxy está en el propio host, puede dirigirse a `127.0.0.1:5173`. Si está en otro equipo, elige una IP privada accesible solo desde el proxy. Abre el asistente desde la dirección HTTPS definitiva. El portal registra el origen exacto del navegador, incluido el puerto, y utiliza cookies seguras en HTTPS. HTTP solo admite direcciones locales. No expongas directamente el puerto HTTP a Internet.
+
+## Inteligencia artificial
+
+El paquete incluye [Multilingual E5 Small en CPU](EMBEDDINGS.md). La búsqueda local y las herramientas MCP de recuperación funcionan sin cuenta externa, Ollama ni GPU. La generación de texto está **desactivada por defecto**. Durante el alta puedes elegir un servidor compatible con OpenAI que admita Chat Completions y esquemas JSON, OpenAI, Anthropic u OpenCode Cloud. Selecciona únicamente las funciones que necesites. La extracción envía al proveedor la captura que deba procesarse y las respuestas envían la pregunta y las fuentes seleccionadas. Pueden generar costes.
+
+### OpenCode Cloud
+
+En **Memoria** elige **OpenCode Cloud**, introduce una clave de API de OpenCode Console y el ID del modelo sin prefijo. El asistente sugiere algunos modelos del [catálogo de Chat Completions](https://opencode.ai/docs/console/models/). Comprueba que el modelo elegido admita `response_format` con `json_schema`. El asistente guarda la configuración sin realizar llamadas de pago. La [API de OpenCode](https://opencode.ai/docs/console/api/inference/) requiere un modelo disponible para clientes externos. Los modelos gratuitos de chat están restringidos a OpenCode. Kairos no simula sesiones de agentes de programación ni garantiza la cobertura de [Go](https://opencode.ai/docs/console/go/). Revisa la facturación de tu espacio de trabajo.
+
+### Otros servidores y almacenamiento de claves
+
+Para un servidor compatible en el host, indica la URL base, por ejemplo `http://host.docker.internal:8080/v1`. Usa HTTPS si requiere clave. El nombre del modelo debe existir en el proveedor. Las claves de API se guardan en un volumen privado del stack, fuera del YAML y de las variables de entorno. Este volumen no está cifrado por la aplicación. Protege el acceso al host y las copias de seguridad. Las credenciales de las aplicaciones de escritorio no se utilizan.
+
+## Operación
+
+Usa `docker compose -p kairos ps -a` para comprobar los servicios. El portal expone `/health/ready` una vez configurado. Para parar y volver a levantar el stack conserva el nombre del proyecto y todos sus volúmenes. No elimines los volúmenes ni uses la opción `-v` de `down`. La base, los ficheros de conexión y la configuración constituyen un conjunto. Cambiar de modelo de embeddings requiere reindexar el contenido.
+
+Las credenciales de PostgreSQL se generan al inicio. La configuración inicial no se vuelve a aplicar en los reinicios. No apuntes este paquete a una base existente ni lo uses como actualización de otro despliegue. Los perfiles avanzados de copias externas, sonda y operador del repositorio se gestionan por separado.
+
+Guías de Portainer para [importar imágenes](https://docs.portainer.io/user/docker/images/import) y [crear stacks](https://docs.portainer.io/user/docker/stacks/add).

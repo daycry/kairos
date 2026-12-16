@@ -1,0 +1,13 @@
+ARG BASE=kairos-local/api:0.4.2
+FROM ${BASE}
+USER root
+RUN pip install --no-cache-dir --only-binary=:all: onnxruntime==1.22.1 tokenizers==0.21.4 numpy==2.2.6
+ENV TOKENIZERS_PARALLELISM=false OPENBLAS_NUM_THREADS=1
+COPY --chmod=0644 e5.onnx /encoder/model.onnx
+COPY --chmod=0644 e5-tokenizer.json /encoder/tokenizer.json
+COPY --chmod=0644 inference.py /app/inference.py
+# BuildKit may apply COPY --chmod to the newly created parent as well.
+RUN chmod 0755 /encoder
+USER 10001:10001
+RUN python -c "from inference import load_encoder; assert len(load_encoder()(['query: Kairos'])[0]) == 384"
+ENTRYPOINT ["python", "-m", "inference"]

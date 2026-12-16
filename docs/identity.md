@@ -1,5 +1,7 @@
 # Identidad, equipos y claves de Kairos
 
+En una instalación rápida, el código temporal de `memory-api` sirve para crear la contraseña inicial de `admin`. Para cada agente emite después una clave de Kairos. La clave de un proveedor de IA, si lo activas, se configura por separado en el asistente y solo la usa el servidor.
+
 Crea **un usuario por persona, una clave por máquina y otra por integración**. Limita cada clave a los proyectos y permisos que necesita. Registra el titular, el destino, el identificador de clave y la fecha de renovación. Guarda el valor secreto solo en el almacén privado del destino.
 
 | Uso | Permisos en el proyecto |

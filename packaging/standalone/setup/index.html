@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Primer inicio · Kairos</title><link rel="icon" href="/kairos.svg"><link rel="stylesheet" href="/setup/setup.css">
+<script defer src="/setup/setup.js"></script></head>
+<body><main>
+<header><img width="40" height="40" src="/kairos.svg" alt=""><strong>Kairos</strong><span>Configuración inicial</span></header>
+<div class="surface">
+<nav aria-label="Pasos"><ol><li aria-current="step">Acceso</li><li>Memoria</li><li>Confirmación</li></ol></nav>
+<form id="wizard">
+<section>
+<h1 tabindex="-1">Crea tu cuenta de administración</h1>
+<p>Usarás el nombre <b>admin</b> para acceder al portal.</p>
+<label>Código de instalación<input name="code" autocomplete="off" required maxlength="64" spellcheck="false"></label>
+<details><summary>¿Dónde encuentro el código?</summary>
+<p>En Portainer, abre la consola de <b>memory-api</b> y ejecuta <code>cat /tmp/kairos-setup-code</code>. Desde la carpeta de instalación con Docker Compose, ejecuta</p>
+<pre>docker compose -p kairos exec memory-api cat /tmp/kairos-setup-code</pre>
+<p>Si reinicias el contenedor antes de terminar, consulta el nuevo código.</p></details>
+<label>Contraseña de admin<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required placeholder="Al menos 12 caracteres"></label>
+<label>Repite la contraseña<input name="repeat" type="password" autocomplete="new-password" required></label>
+</section>
+<section hidden>
+<h1 tabindex="-1">Configura la memoria</h1>
+<div class="local"><b>Búsqueda semántica local</b><p id="encoder">Multilingual E5 Small · 384 dimensiones. Funciona en CPU sin conexión.</p></div>
+<label>Generación de texto opcional<select name="provider"><option value="off">Desactivada</option><option value="local">Servidor compatible con OpenAI</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic (Claude)</option><option value="opencode">OpenCode Cloud</option></select></label>
+<p>La búsqueda y los agentes conectados por MCP funcionan sin generación adicional.</p>
+<fieldset id="generation" hidden disabled>
+<label id="endpoint">URL base de la API<input name="endpoint" type="url" placeholder="http://host.docker.internal:8080/v1" maxlength="500"></label>
+<p id="opencode" hidden>Elige un modelo de pago de OpenCode Console que admita Chat Completions y esquemas JSON. Los modelos gratuitos solo funcionan dentro de OpenCode.</p>
+<datalist id="chat-models"><option value="kimi-k3"></option><option value="deepseek-v4-pro"></option><option value="glm-5.3"></option></datalist>
+<label>Modelo<input name="model" required maxlength="160" spellcheck="false"></label>
+<label>Clave de API<input name="key" autocomplete="off" type="password" maxlength="2048"></label>
+<label><input name="answers" type="checkbox" checked> Responder preguntas con citas</label>
+<label><input name="extract" type="checkbox"> Extraer conocimiento automáticamente</label>
+<p>El proveedor elegido recibirá las preguntas y los fragmentos necesarios para estas funciones. Puede generar costes.</p>
+</fieldset>
+</section>
+<section hidden>
+<h1 tabindex="-1">Revisa la instalación</h1>
+<dl><dt>Portal</dt><dd id="origin"></dd><dt>Cuenta</dt><dd>admin</dd><dt>Generación de texto</dt><dd id="chosen"></dd></dl>
+<p>Utiliza esta dirección para entrar en Kairos. La configuración se guarda en los volúmenes del stack. Tras iniciar sesión podrás crear tu primer proyecto.</p>
+</section>
+<p id="error" role="alert"></p>
+<footer><button id="back" type="button" hidden>Volver</button><button type="submit" id="next">Continuar</button></footer>
+</form>
+<div id="done" hidden role="status"><h1>Preparando tu portal…</h1><p>El alta ha terminado. Cuando la API esté lista podrás iniciar sesión con tu cuenta admin.</p><a href="/app/" hidden>Abrir Kairos</a></div>
+</div></main></body></html>

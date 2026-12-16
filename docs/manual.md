@@ -1,6 +1,13 @@
 # Manual de uso de Kairos
 
-Última actualización: 2026-11-09.
+## Tu primera sesión
+
+1. Si acabas de importar el paquete, abre el portal y completa [el asistente](server-install.md). Si tu equipo ya usa Kairos, entra con tu cuenta.
+2. En **Configuración** crea un proyecto de prueba. La captura empieza desactivada. Revisa la política antes de habilitarla.
+3. En **Claves para agentes** crea una clave limitada a ese proyecto. Sigue la [guía del cliente](install.md) para conectar el primer agente.
+4. Guarda una decisión de ejemplo con su motivo. Abre otra sesión y pide al agente que recupere la decisión con su fuente. Contrasta el resultado en **Memoria y aprendizajes**.
+
+La búsqueda funciona sin activar respuestas generadas. Para comparar fragmentos y una respuesta con citas consulta [el flujo de corpus](corpus-generated-answers.md).
 
 Las capturas de este manual proceden de las pruebas de interfaz con datos sintéticos aislados; tu panel mostrará tus propios proyectos.
 

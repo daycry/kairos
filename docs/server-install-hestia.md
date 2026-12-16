@@ -1,5 +1,7 @@
 # Instalar el servidor en un VPS con HestiaCP
 
+Esta variante utiliza el despliegue avanzado del repositorio. Si quieres importar las imágenes desde Portainer en una instalación nueva, sigue la [ruta del paquete rápido](server-install.md). En ambos casos conserva el origen público y la cabecera Host al configurar el proxy HTTPS.
+
 Esta guía es una variante de [Instalar el servidor desde cero](server-install.md) para un VPS administrado con HestiaCP. En ese servidor, el nginx de Hestia ya ocupa los puertos 80 y 443 y emite los certificados de Let's Encrypt, así que hace de proxy HTTPS en lugar de Caddy. Kairos se instala igual que en la guía general, con Docker y `scripts/deploy-memory.py`. Lo que cambia es el frontal, unas cuantas precauciones de convivencia y, si el VPS lo tiene instalado, el uso de Portainer.
 
 > **Acceso restringido.** Esta versión aún no limita la tasa ni la cuota por credencial. Publica el dominio solo para tus clientes: lista de IP permitidas en Hestia, VPN o Tailscale. No lo abras a todo internet.
