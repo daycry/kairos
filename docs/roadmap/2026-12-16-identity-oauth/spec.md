@@ -4,7 +4,7 @@ descripcion: Identidad y autorización de Kairos con OAuth — login solo con Go
 estado: aprobada          # borrador | aprobada | implementada | obsoleta
 creado: 2026-12-16
 actualizado: 2026-12-16
-evaluacion: pendiente
+evaluacion: evaluation.md
 design: n/a
 plan: pendiente
 generacion:
@@ -20,7 +20,7 @@ generacion:
 
 # Identidad y autorización con OAuth (iniciativa identity-oauth)
 
-> **Evaluación:** pendiente (`evaluator`)
+> **Evaluación:** [evaluation.md](evaluation.md) — go con condiciones, 4 hitos (2026-12-16)
 > **Plan de implementación:** pendiente (`planner`)
 > **Origen:** decisiones del usuario del 2026-12-16 (sección «Decisiones del usuario»); análisis conjunto de las sesiones kairos y custom-agents del 2026-12-16, secciones 2, 3, 4, 6, 7, 9.2, 10 y 10.1; informe de cliente de Social Scheduler, sección «Equipo de Kairos»; análisis de utilidad del portal del 2026-12-16 (K7); especificación de autorización de MCP, revisión 2026-07-28. Si el análisis contradice una decisión del usuario, manda la decisión.
 > **Base:** `main` en `6d8590b`, con access-control integrado (PR #9 y #10).
