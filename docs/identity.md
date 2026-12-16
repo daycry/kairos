@@ -157,10 +157,16 @@ _ = general.post("/v1/auth/password", json={
 }).raise_for_status()
 ```
 
-**Comando si se olvidó.** En el host del servidor, desde la carpeta de Compose y con su configuración habitual, define en una consola POSIX `KAIROS_USERNAME` con el usuario administrador existente y `KAIROS_PASSWORD_FILE` con la ruta absoluta de un fichero privado UTF-8 que contenga la nueva contraseña. El usuario del contenedor debe poder leerlo. Ejecuta el operador una sola vez.
+**Comando si se olvidó.** En el host del servidor, desde la carpeta de Compose y con su configuración habitual, define en una consola POSIX `KAIROS_USERNAME` con el usuario administrador existente y `KAIROS_PASSWORD_FILE` con la ruta absoluta de un fichero privado UTF-8 que contenga la nueva contraseña. El contenedor lo lee con el uid 10001: haz que ese uid sea su propietario, por ejemplo con `sudo chown 10001 "$KAIROS_PASSWORD_FILE"` y `sudo chmod 0400 "$KAIROS_PASSWORD_FILE"`, o su grupo con `0440`. No lo hagas legible para todos (`chmod o+r`): cualquier usuario del host leería la contraseña. Ejecuta el operador una sola vez.
 
 ```sh
 docker compose run --rm --no-deps -v "${KAIROS_PASSWORD_FILE:?}:/run/secrets/recovery:ro" memory-admin set-password --username "${KAIROS_USERNAME:?}" --password-file /run/secrets/recovery
+```
+
+**Paquete de instalación rápida.** El stack del ZIP o de `kairos-compose.yaml` no tiene el servicio `memory-admin`. El mismo operador viaja en la imagen de `memory-api`, que ya tiene la conexión a la base. Desde la carpeta del stack, define las dos variables como arriba y pasa el fichero por la entrada estándar, sin montarlo ni cambiar sus permisos. Con el archivo del registro añade `-f kairos-compose.yaml` después de `-p kairos`.
+
+```sh
+docker compose -p kairos exec -T memory-api python -m memory_platform.admin set-password --username "${KAIROS_USERNAME:?}" --password-file /dev/stdin < "${KAIROS_PASSWORD_FILE:?}"
 ```
 
 El operador cierra todas las sesiones de la cuenta y mantiene sus claves de API. Añade `--revoke-keys` solo si también debes retirarlas. Si la cuenta estaba deshabilitada, otro administrador general debe pulsar **Rehabilitar** en **Usuarios**, o el operador puede usar `enable-user` como indica [Operación](operations.md#claves-y-acceso). Retira el fichero temporal conforme a las normas de tu instalación. El bootstrap se reserva para el alta inicial.
