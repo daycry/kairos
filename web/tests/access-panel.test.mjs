@@ -327,3 +327,66 @@ test('a late project creation does not replace a pending issue on a different se
   assert.equal(app.named('new-key')?.value, 'fixture-only');
   await app.confirm('Cerrar');
 });
+
+// Fix1 of the closing review (R1, lens B): each case kills a mutant that survived the suite.
+test('a late rotation response cannot open the key dialog after logout', async () => {
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const app = await open('Claves para agentes', path => path.endsWith('/rotate') ? pending : undefined);
+  await app.fill('grace_seconds', '3600'); await app.click('Rotar');
+  await app.click('Salir');
+  finish({ token: 'fixture-late-rotated' });
+  await app.fill('username', 'otro');
+  assert.equal(app.named('new-key'), undefined);
+  assert.equal(app.dialog(), undefined);
+});
+
+for (const [kind, grant] of [['project', { project_id: 'gamma', permissions: ['read'] }], ['permission', { project_id: 'beta', permissions: ['read', 'publish'] }]]) {
+  test('a ' + kind + ' outside the delegation locks the grant editor so a replacement cannot drop it', async () => {
+    const foreign = { ...user, grants: [user.grants[0], grant] };
+    const app = await open('Usuarios', path => path === '/v1/users' ? { items: [foreign] } : undefined);
+    await app.click('Editar permisos');
+    assert.match(app.dialog().textContent, /no se pueden editar/);
+    const save = app.find(n => n.tagName === 'button' && n.textContent === 'Guardar permisos');
+    assert.equal(save.disabled, true);
+    await app.confirm('Guardar permisos');
+    assert.deepEqual(writes(app), []);
+  });
+}
+
+test('project policies list only the projects with admin among their key delegations', async () => {
+  const app = await open('Proyectos y políticas', undefined, { ...session, delegate_keys: { alpha: ['admin', 'read'], beta: ['read'] } });
+  assert.deepEqual(app.named('policy-project').children.map(option => option.value), ['alpha']);
+});
+
+test('leaving the users tab clears a typed initial password', async () => {
+  const app = await open('Usuarios');
+  const password = await app.fill('password', 'fixture-initial-password');
+  await app.click('Claves para agentes');
+  assert.equal(password.value, '');
+});
+
+test('an expired key offers revocation but not rotation', async () => {
+  const app = await open('Claves para agentes', path => path === '/v1/keys' ? { items: [{ ...key, expires_at: '2001-01-01T00:00Z' }] } : undefined);
+  const row = app.mount.querySelector('.access-row');
+  assert.match(row.textContent, /Caducada/); assert.doesNotMatch(row.textContent, /Rotar/); assert.match(row.textContent, /Revocar/);
+});
+
+test('a key response without a token never opens the key dialog', async () => {
+  const app = await open('Claves para agentes', (path, body) => path === '/v1/keys' && body ? { ...key, id: 'k9' } : undefined);
+  await app.fill('name', 'Robot'); await app.click('Crear clave');
+  assert.equal(app.dialog(), undefined); assert.equal(app.named('new-key'), undefined);
+  assert.doesNotMatch(app.mount.textContent, /Clave creada/);
+});
+
+test('own inventory is not offered without account.sessions', async () => {
+  const app = await open(null, undefined, { ...session, actions: ['account.password'] });
+  assert.equal(app.find(n => n.tagName === 'button' && n.textContent === 'Mis claves'), undefined);
+  assert.equal(app.calls.some(c => c.path === '/v1/keys'), false);
+});
+
+test('a directory entry without its state never offers state actions', async () => {
+  const app = await open('Usuarios', path => path === '/v1/users' ? { items: [{ id: 'u2', username: 'Luz', scopes: ['read'], project_ids: ['alpha'], grants: [] }] } : undefined);
+  assert.match(app.mount.textContent, /no disponibles/);
+  assert.doesNotMatch(app.mount.textContent, /Editar permisos|Deshabilitar|Habilitar/);
+});
