@@ -436,19 +436,38 @@ def check_key_limits(value):
     return checked
 
 
-def strictest_key_limits(first, second):
-    """The limits of the successor of a rotation by a key (T-100): for each limit that either has, the strictest value (the smaller one; 0 switches a limit off, so any other
-    number is stricter). A value that `check_key_limits` refuses counts as no limits, as at run time. None when neither has limits."""
+# The global setting (`config.LIMIT_SETTINGS`, `Settings`) that a key without a limit of its own gets.
+KEY_SETTINGS = {'rate_per_minute': 'rate_limit_per_minute', 'rate_burst': 'rate_limit_burst', 'write_quota_per_day': 'write_quota_per_day',
+                'streams_per_credential': 'streams_per_credential'}
+
+
+def global_key_limits(settings=None):
+    """The global value of each limit of a key (KEY_SETTINGS): those of `settings`, or without it those of the environment (`config.limit_settings`, as `Settings.from_env`)."""
+    if settings is None:
+        from .config import limit_settings
+        values = limit_settings()
+        return {name: values[setting] for name, setting in KEY_SETTINGS.items()}
+    return {name: getattr(settings, setting) for name, setting in KEY_SETTINGS.items()}
+
+
+def strictest_key_limits(first, second, defaults):
+    """The limits of the successor of a rotation by a key (T-100; fix2): never less limited than the rotated key nor than the issuer. Each side is completed with its
+    effective values: a limit it lacks is the global one (`defaults`, `global_key_limits`), and a value that `check_key_limits` refuses counts as no limits, as at run time.
+    For each limit that either has, the strictest of the two effective values: the smaller one, and 0 switches a limit off, so it is the least strict. A limit that neither
+    has stays out: the successor follows the global value, as both of them do. None when neither has limits."""
     values = []
     for value in (first, second):
         try:
             values.append(check_key_limits(value) or {})
         except ValueError:
             values.append({})
-    merged = dict(values[0])
-    for name, number in values[1].items():
-        mine = merged.get(name)
-        merged[name] = number if mine is None or mine == 0 else mine if number == 0 else min(mine, number)
+    merged = {}
+    for name in KEY_LIMITS:
+        if name not in values[0] and name not in values[1]:
+            continue
+        numbers = [side.get(name, defaults[name]) for side in values]
+        limited = [number for number in numbers if number]
+        merged[name] = min(limited) if limited else 0
     return merged or None
 
 

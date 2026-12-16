@@ -694,16 +694,75 @@ class KeyLimitsTests(unittest.TestCase):
         from memory_platform.auth import QUOTA_SAVE
         self.assertNotIn('last_used_at', QUOTA_SAVE)
 
+    GLOBAL = Settings('unused', rate_limit_per_minute=160, rate_limit_burst=60, write_quota_per_day=9000, streams_per_credential=4)
+
     def test_t100_the_strictest_limits_of_two_keys(self):
-        strictest = limits.strictest_key_limits
+        # fix2 of T-100: each side is completed with the global values (a limit a key lacks is the global one, never «no limit»); 0 is off, the least strict; a limit
+        # that neither key has stays out, so the successor follows the global value as both of them do
+        defaults = limits.global_key_limits(self.GLOBAL)
+        self.assertEqual(defaults, {'rate_per_minute': 160, 'rate_burst': 60, 'write_quota_per_day': 9000, 'streams_per_credential': 4})
+
+        def strictest(first, second, values=defaults):
+            return limits.strictest_key_limits(first, second, values)
         self.assertIsNone(strictest(None, None))
         self.assertEqual(strictest({'rate_burst': 5}, None), {'rate_burst': 5})
         self.assertEqual(strictest(None, {'write_quota_per_day': 1}), {'write_quota_per_day': 1})
         self.assertEqual(strictest({'rate_burst': 5, 'write_quota_per_day': 9}, {'rate_burst': 2, 'rate_per_minute': 7}),
                          {'rate_burst': 2, 'rate_per_minute': 7, 'write_quota_per_day': 9})
         self.assertEqual(strictest({'rate_burst': 0}, {'rate_burst': 3}), {'rate_burst': 3}, '0 switches the limit off: any number is stricter')
+        self.assertEqual(strictest({'rate_burst': 3}, {'rate_burst': 0}), {'rate_burst': 3}, 'whichever side has the 0')
         self.assertEqual(strictest({'rate_burst': 0}, {'rate_burst': 0}), {'rate_burst': 0})
         self.assertEqual(strictest({'rate_burst': 'lots'}, {'rate_burst': 4}), {'rate_burst': 4}, 'a malformed value is ignored as at run time')
+        self.assertEqual(strictest({'rate_burst': 1000}, {'rate_burst': 'lots'}), {'rate_burst': 60}, 'a malformed issuer has the global values, as at run time')
+        # the review of T-100 (probe_rotate.py): a key with a quota of 1 rotated a key of its family with a burst of 1000 and got a successor with a burst of 1000
+        self.assertEqual(strictest({'rate_burst': 1000}, {'write_quota_per_day': 1}), {'rate_burst': 60, 'write_quota_per_day': 1})
+        self.assertEqual(strictest({'rate_burst': 0}, {'write_quota_per_day': 1}), {'rate_burst': 60, 'write_quota_per_day': 1})
+        self.assertEqual(strictest({'rate_per_minute': 0}, {'rate_burst': 5}), {'rate_per_minute': 160, 'rate_burst': 5}, 'the global rate of the issuer, not off')
+        self.assertEqual(strictest({'write_quota_per_day': 0}, None), {'write_quota_per_day': 9000}, 'an issuer without limits has the global quota')
+        self.assertEqual(strictest(None, {'streams_per_credential': 0}), {'streams_per_credential': 4})
+        off = dict.fromkeys(defaults, 0)
+        self.assertEqual(strictest({'rate_burst': 0}, None, off), {'rate_burst': 0}, 'with the global value off too, the limit stays off')
+        self.assertEqual(strictest({'write_quota_per_day': 7}, None, off), {'write_quota_per_day': 7})
+
+    def test_t100_the_successor_of_a_rotation_admits_no_more_than_either_key(self):
+        # fix2 of T-100: measured, not only compared: reads at once, writes at once (the bucket and the quota) and streams at once, with the global values of the process
+        def admitted(key_limits, kind):
+            process = limits.Limits(self.GLOBAL, clock=Clock(), wall=Wall())
+            actor = {'id': 'u', 'key_id': 'k', 'key_limits': key_limits, 'key_quota': {'root': 'k', 'day': None, 'used': 0}}
+            done = 0
+            try:
+                for _ in range(300):
+                    process.open_stream(actor) if kind == 'stream' else process.admit(actor, kind)
+                    done += 1
+            except MemoryError:
+                pass
+            return done
+        sides = [None, {'rate_burst': 1000}, {'rate_burst': 0}, {'rate_per_minute': 0}, {'rate_burst': 5}, {'write_quota_per_day': 1}, {'write_quota_per_day': 0},
+                 {'streams_per_credential': 0}, {'streams_per_credential': 2}, {'rate_per_minute': 0, 'rate_burst': 2}, {'rate_burst': 'lots'}]
+        defaults = limits.global_key_limits(self.GLOBAL)
+        for rotated in sides:
+            for issuer in sides:
+                successor = limits.strictest_key_limits(rotated, issuer, defaults)
+                for kind in ('read', 'write', 'stream'):
+                    with self.subTest(rotated=rotated, issuer=issuer, kind=kind):
+                        self.assertLessEqual(admitted(successor, kind), min(admitted(rotated, kind), admitted(issuer, kind)))
+
+    def test_t100_the_application_hands_its_global_limits_to_the_rotations_of_its_store(self):
+        app, _ = quota_app(rate_limit_per_minute=7, rate_limit_burst=8, write_quota_per_day=9, streams_per_credential=10)
+        self.assertEqual(app.state.store.key_limit_defaults, {'rate_per_minute': 7, 'rate_burst': 8, 'write_quota_per_day': 9, 'streams_per_credential': 10})
+        with patch.dict('os.environ', {'MEMORY_RATE_LIMIT_BURST': '11'}):
+            self.assertEqual(limits.global_key_limits()['rate_burst'], 11, 'without settings: those of the environment, as Settings.from_env')
+
+    def test_t100_a_refusal_is_logged_per_key_though_the_family_shares_one_bucket(self):
+        # the log names the key that was refused: two keys of one family refused at once are two lines, the same key twice is one
+        process = self.process()
+        family = {'rate_per_minute': 6, 'rate_burst': 1}
+        first, second = ({'id': 'u', 'key_id': kid, 'key_limits': family, 'key_quota': {'root': 'k1', 'day': None, 'used': 0}} for kid in ('k1', 'c1'))
+        process.admit(first, 'read')
+        with patch.object(limits, 'log_event') as event:
+            for actor in (first, second, first, second):
+                rejected(self, lambda: process.admit(actor, 'read'))
+        self.assertEqual([call.kwargs['key_id'] for call in event.call_args_list], ['k1', 'c1'])
 
     def test_a_malformed_stored_value_is_ignored_with_one_warning_and_the_global_values_rule(self):
         process = self.process()
@@ -833,6 +892,25 @@ class QuotaPersistenceTests(unittest.TestCase):
         self.assertEqual(self.store.capabilities(free)['delegate'], {self.pid: ['admin', 'read', 'write']})
         self.user(free, 'allowed', grant)  # a key whose family has no limits creates users as before
 
+    def test_t100_a_sister_with_limits_or_a_revoked_key_with_them_closes_the_family_to_new_users(self):
+        # the review of T-100 (S10, S11): any key of the family counts, not only the row of the root, and whatever its state
+        from memory_platform.errors import Forbidden
+        grant = {'project_ids': [self.pid], 'scopes': ['read', 'write', 'admin']}
+        for state in ('live', 'revoked'):
+            with self.subTest(sister=state):
+                root = self.store.create_key(self.admin, dict(grant, name='root-' + state))
+                owner = self.auth.authenticate_bearer(root['token'])
+                plain = self.store.create_key(owner, dict(grant, name='plain-' + state))
+                sister = self.store.create_key(owner, dict(grant, name='sister-' + state))
+                self.store.set_key_limits(sister['id'], {'rate_burst': 5})  # the root and the other child have none
+                if state == 'revoked':
+                    self.store.revoke_key(self.admin, sister['id'])
+                for name, token in (('root', root['token']), ('plain', plain['token'])):
+                    bearer = self.auth.authenticate_bearer(token)
+                    with self.assertRaises(Forbidden, msg=name):
+                        self.user(bearer, 'refused-%s-%s' % (state, name), grant)
+                    self.assertEqual(self.store.capabilities(bearer)['delegate'], {}, name)
+
     def test_t100_a_key_rotates_only_keys_of_its_family_and_the_successor_keeps_the_strictest_limits(self):
         # T-99 S1-1b: a key with limits rotated a sister without them and got a token with no limits
         from memory_platform.errors import Forbidden
@@ -846,12 +924,21 @@ class QuotaPersistenceTests(unittest.TestCase):
         self.assertEqual(self.auth.authenticate_bearer(sister['token'])['key_quota']['root'], sister['id'], 'the sister is untouched')
         child = self.store.create_key(bearer, dict(grant, name='child'))
         self.store.set_key_limits(child['id'], {'rate_burst': 2, 'rate_per_minute': 0})
+        # fix2 of T-100: a limit one key lacks is the global one (here those of the process) and 0 is off, so the rate of the issuer wins over the 0 of the child
+        self.store.key_limit_defaults = {'rate_per_minute': 120, 'rate_burst': 60, 'write_quota_per_day': 7000, 'streams_per_credential': 4}  # not the defaults
         rotated = self.store.rotate_key(bearer, child['id'], 0)
         got = self.auth.authenticate_bearer(rotated['token'])
-        self.assertEqual(got['key_limits'], {'write_quota_per_day': 1, 'rate_burst': 2, 'rate_per_minute': 0}, 'the strictest of the rotated key and of the issuer')
+        self.assertEqual(got['key_limits'], {'write_quota_per_day': 1, 'rate_burst': 2, 'rate_per_minute': 120}, 'the strictest of the rotated key and of the issuer')
         self.assertEqual(got['key_quota']['root'], limited['id'])
         again = self.store.rotate_key(self.admin, rotated['id'], 0)  # without a key: the limits of the rotated key, as before
         self.assertEqual(self.auth.authenticate_bearer(again['token'])['key_limits'], got['key_limits'])
+        # a key without limits rotates a key of its family whose quota is off: the successor gets the global quota, not «off»
+        free = self.store.create_key(self.admin, dict(grant, name='free'))
+        owner = self.auth.authenticate_bearer(free['token'])
+        unbounded = self.store.create_key(owner, dict(grant, name='unbounded'))
+        self.store.set_key_limits(unbounded['id'], {'write_quota_per_day': 0})
+        successor = self.store.rotate_key(owner, unbounded['id'], 0)
+        self.assertEqual(self.auth.authenticate_bearer(successor['token'])['key_limits'], {'write_quota_per_day': 7000})
 
     def test_t100_a_write_of_a_child_does_not_record_a_use_of_the_root(self):
         # T-99 S1-3: the save of the count of the family went to the row of the root and moved its last use

@@ -333,10 +333,12 @@ class AccessMixin:
                 raise Conflict('This key was already rotated')
             token, kid = 'mp_'+secrets.token_urlsafe(48), new_id()
             _, issuer = self._active(c, actor)
-            # The limits of the successor: those of the old key; rotated by a key (of its family), the strictest of the two (T-100). A session or the bootstrap copies them.
+            # The limits of the successor: those of the old key; rotated by a key (of its family), the strictest of the two effective ones (T-100; fix2: a limit one lacks is
+            # the global value of the process, `key_limit_defaults` that `create_app` sets, or of the environment). A session or the bootstrap copies them.
             successor = None
             if issuer:
-                successor = limits.strictest_key_limits(key['limits'], issuer['limits'])
+                defaults = getattr(self, 'key_limit_defaults', None) or limits.global_key_limits()
+                successor = limits.strictest_key_limits(key['limits'], issuer['limits'], defaults)
                 successor = canonical(successor) if successor is not None else None
             # LEAST ignores NULL in PostgreSQL: either finite expiry bounds the successor.
             new = c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at,limits,quota_root_id,write_quota_day,write_quota_used) "
