@@ -23,6 +23,7 @@ MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9./:_-]{0,159}')
 SEAL_WAIT = 300  # seconds the API waits for the `seal` job before it stops (and its restart policy tries again)
 # The only settings the setup writes to installed.json and the only ones `main` turns into the environment of api and worker (T-100 S2-1).
 SETTINGS = ('MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_LLM_MODEL', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER')
+SEAL_MARK = 'sealed'  # written by root in the settings volume as the last step of `seal_state` (fix2 of T-100)
 
 
 def atomic(path, value, mode=0o644, uid=None):
@@ -60,24 +61,39 @@ def seal_provider():
     os.chmod(settings, 0o440)
 
 
-def seal_state():
-    """T-100 S2-1: the settings volume holds installed.json, the environment of api and worker, and the origin that memory-mcp trusts. The setup wrote it as the
-    runtime; afterwards root owns it and nobody writes it, so a compromised memory-api can neither change those settings nor hide installed.json to make the next
-    start reopen the volumes. Everyone still reads it (the web proxy runs as another uid). Same rules as `seal_provider`: owner first, no links followed, and
-    anything but a single regular file stops the seal."""
-    os.chown(STATE, 0, RUNTIME, follow_symlinks=False)
-    os.chmod(STATE, 0o555)
+def _state_entries():
+    """Every entry of the settings volume, in order; SystemExit, naming it, for the first one that is not a single regular file (a link, a hard link or a folder)."""
+    entries = []
     for name in sorted(os.listdir(STATE)):
         entry = STATE / name
         info = os.lstat(entry)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise SystemExit(f'Refusing to seal the settings volume: {name} is not a regular file (a link or a folder). '
                              'Something other than the setup changed the volume; inspect it before starting Kairos.')
+        entries.append(entry)
+    return entries
+
+
+def seal_state():
+    """T-100 S2-1: the settings volume holds installed.json, the environment of api and worker, and the origin that memory-mcp trusts. The setup wrote it as the
+    runtime; afterwards root owns it and nobody writes it, so a compromised memory-api can neither change those settings nor hide installed.json to make the next
+    start reopen the volumes. Everyone still reads it (the web proxy runs as another uid). Same rules as `seal_provider`: owner first and no links followed.
+
+    fix2 of T-100: every entry is checked before anything is sealed, so a planted one stops the seal with the volume as it was. Checked again once root owns the
+    folder (the runtime could swap an entry until then), and only then are the entries sealed. The mark `sealed`, which `sealed()` requires, is removed first (the
+    runtime may have planted one) and written by root at the very end: a seal that stopped halfway never looks complete."""
+    _state_entries()
+    os.chown(STATE, 0, RUNTIME, follow_symlinks=False)
+    os.chmod(STATE, 0o555)
+    (STATE / SEAL_MARK).unlink(missing_ok=True)
+    for entry in _state_entries():
         os.chown(entry, 0, RUNTIME, follow_symlinks=False)
         os.chmod(entry, 0o444)
+    atomic(STATE / SEAL_MARK, 'sealed\n', 0o444, 0)
 
 
 def seal():
+    _state_entries()  # a planted entry in the settings volume stops the seal before either volume is touched
     seal_provider()
     seal_state()
 
@@ -87,9 +103,25 @@ def _sealed(folder):
     return info.st_uid == 0 and not info.st_mode & 0o222
 
 
+def _sealed_file(path):
+    info = os.lstat(path)
+    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == 0 and not info.st_mode & 0o222
+
+
 def sealed():
-    """Root owns the provider and settings volumes and nobody may write them: `seal` ran."""
-    return _sealed(PRIVATE) and _sealed(STATE)
+    """`seal` ran to its end: root owns the provider and settings volumes and nobody may write them, the mark that `seal_state` writes last is there, and root owns every
+    file of the settings volume and the provider settings and nobody may write them (fix2 of T-100). Anything it cannot read is not sealed."""
+    try:
+        if not (_sealed(PRIVATE) and _sealed(STATE)):
+            return False
+        names = os.listdir(STATE)
+        files = [STATE / name for name in names]
+        settings = PRIVATE / 'generation.json'
+        if os.path.lexists(settings):
+            files.append(settings)
+        return SEAL_MARK in names and all(_sealed_file(path) for path in files)
+    except OSError:
+        return False
 
 
 def prepare():

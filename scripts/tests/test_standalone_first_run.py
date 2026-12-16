@@ -60,6 +60,29 @@ class Volumes(unittest.TestCase):
     def path(self, name):
         return getattr(self.first_run, name)
 
+    def stats(self, folders, files=()):
+        """`os.stat` and `os.lstat` of the module as root would see them: each folder of `folders` with uid 0 and that mode, each file of `files` (path -> (uid, mode,
+        links)) as a regular file, and the rest real (no root here, and Windows reports every uid as 0)."""
+        real_stat, real_lstat, files = os.stat, os.lstat, dict(files)
+
+        def answer(real):
+            def stat_of(path, *args, **options):
+                path = Path(path)
+                if path in folders:
+                    return SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | folders[path], st_nlink=1)
+                if path in files:
+                    uid, mode, links = files[path]
+                    return SimpleNamespace(st_uid=uid, st_mode=stat.S_IFREG | mode, st_nlink=links)
+                return real(path, *args, **options)
+            return stat_of
+        return patch.multiple(self.first_run.os, stat=answer(real_stat), lstat=answer(real_lstat))
+
+    def mark(self):
+        """The mark of a complete seal, as `seal_state` leaves it."""
+        mark = self.path('STATE')/self.first_run.SEAL_MARK
+        mark.write_text('sealed\n')
+        return mark
+
 
 class PrepareTests(Volumes):
     def test_a_fresh_set_of_volumes_gets_a_random_database_password_and_its_dsn(self):
@@ -183,12 +206,13 @@ class SealTests(Volumes):
 
     def test_sealed_means_owned_by_root_and_written_by_nobody(self):
         real = os.stat
+        mark = self.mark()
 
         def fake(uid, mode):
             return lambda path, *args, **options: (SimpleNamespace(st_uid=uid, st_mode=stat.S_IFDIR | mode) if Path(path) in (self.path('PRIVATE'), self.path('STATE'))
                                                    else real(path, *args, **options))
         for uid, mode, expected in ((0, 0o550, True), (0, 0o500, True), (10001, 0o500, False), (0, 0o750, False), (0, 0o570, False), (0, 0o552, False)):
-            with self.subTest(uid=uid, mode=oct(mode)), patch.object(self.first_run.os, 'stat', fake(uid, mode)):
+            with self.subTest(uid=uid, mode=oct(mode)), patch.object(self.first_run.os, 'stat', fake(uid, mode)), self.stats({}, {mark: (0, 0o444, 1)}):
                 self.assertIs(self.first_run.sealed(), expected)
 
 
@@ -205,31 +229,60 @@ class StateSealTests(Volumes):
         (self.path('STATE')/'origin').write_text(ORIGIN + '\n')
         self.first_run.seal_state()
         state, ready, origin = self.path('STATE'), self.path('READY'), self.path('STATE')/'origin'
-        self.assertEqual(self.calls, [('chown', state, 0, 10001, ('follow_symlinks', False)), ('chmod', state, 0o555),
-                                      ('chown', ready, 0, 10001, ('follow_symlinks', False)), ('chmod', ready, 0o444),
-                                      ('chown', origin, 0, 10001, ('follow_symlinks', False)), ('chmod', origin, 0o444)],
+        self.assertEqual(self.calls[:6], [('chown', state, 0, 10001, ('follow_symlinks', False)), ('chmod', state, 0o555),
+                                          ('chown', ready, 0, 10001, ('follow_symlinks', False)), ('chmod', ready, 0o444),
+                                          ('chown', origin, 0, 10001, ('follow_symlinks', False)), ('chmod', origin, 0o444)],
                          'root owns it first; nobody writes it and the web proxy (another uid) still reads it')
+        self.assertEqual([call[0::2] for call in self.calls[6:]], [('fchmod', 0o444), ('fchown', 0)], 'then, last, the mark of a complete seal: root, read-only')
+        self.assertEqual((state/self.first_run.SEAL_MARK).read_text(), 'sealed\n')
 
-    def assert_refused(self, entry):
+    def test_the_mark_is_removed_first_and_a_seal_that_stops_halfway_leaves_none(self):
+        # fix2 of T-100: a mark the runtime planted counts for nothing, and an entry swapped while the folder still was the runtime's stops the seal without a mark
+        self.path('READY').write_text('{}')
+        mark = self.mark()
+        chmod = self.first_run.os.chmod
+
+        def late_swap(path, mode, *args, **options):
+            chmod(path, mode, *args, **options)
+            if Path(path) == self.path('STATE'):
+                (self.path('STATE')/'late').mkdir()
+        with patch.object(self.first_run.os, 'chmod', side_effect=late_swap):
+            with self.assertRaises(SystemExit) as stop:
+                self.first_run.seal_state()
+        self.assertIn('late is not a regular file', str(stop.exception))
+        self.assertFalse(mark.exists(), 'no mark: sealed() stays False')
+        self.assertNotIn(self.path('READY'), [call[1] for call in self.calls], 'no entry was sealed')
+
+    def assert_refused(self, entry, job=None):
+        # fix2 of T-100 (probe_seal.py): the entries are checked before anything is sealed; a planted one left /state sealed and sealed() true with installed.json
+        # still the runtime's
+        self.path('READY').write_text('{}')
         with self.assertRaises(SystemExit) as stop:
-            self.first_run.seal_state()
+            (job or self.first_run.seal_state)()
         self.assertIn('not a regular file', str(stop.exception))
-        self.assertNotIn(entry, [call[1] for call in self.calls])
+        self.assertEqual(self.calls, [], 'nothing is sealed: neither the folder nor any entry')
+        mark = self.path('STATE')/self.first_run.SEAL_MARK
+        self.assertFalse(os.path.lexists(mark))
+        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550}
+        with self.stats(folders, {self.path('READY'): (0, 0o444, 1)}):
+            self.assertIs(self.first_run.sealed(), False, 'even with both folders as a seal leaves them: there is no mark')
+        self.calls.clear()
 
     def test_a_link_a_hard_link_or_a_folder_in_the_settings_volume_is_refused(self):
         entry = self.path('STATE')/'origin'
         os.link(self.victim, entry)
         self.assert_refused(entry)
         entry.unlink()
-        self.calls.clear()
         entry.mkdir()
         self.assert_refused(entry)
-        entry.rmdir()
-        self.calls.clear()
+        self.assert_refused(entry, self.first_run.seal)  # the seal job: the provider volume is not sealed either
+
+    def test_a_symbolic_link_in_the_settings_volume_is_refused(self):
+        entry = self.path('STATE')/'origin'
         try:
             os.symlink(self.victim, entry)
         except OSError:
-            return
+            self.skipTest('this account cannot create symbolic links')
         self.assert_refused(entry)
 
     def test_the_seal_job_seals_both_volumes(self):
@@ -244,9 +297,34 @@ class StateSealTests(Volumes):
         def fake(*roots):
             return lambda path, *args, **options: (SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | 0o550) if Path(path) in roots
                                                    else real(path, *args, **options))
+        mark = self.mark()
         for roots, expected in (((self.path('PRIVATE'),), False), ((self.path('STATE'),), False), ((self.path('PRIVATE'), self.path('STATE')), True)):
-            with self.subTest(roots=roots), patch.object(self.first_run.os, 'stat', fake(*roots)):
+            with self.subTest(roots=roots), patch.object(self.first_run.os, 'stat', fake(*roots)), self.stats({}, {mark: (0, 0o444, 1)}):
                 self.assertIs(self.first_run.sealed(), expected)
+
+    def test_sealed_needs_the_mark_and_every_file_sealed(self):
+        # fix2 of T-100: the folders alone said nothing of the files in them
+        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550}
+        ready, origin, settings = self.path('READY'), self.path('STATE')/'origin', self.path('PRIVATE')/'generation.json'
+        mark = self.path('STATE')/self.first_run.SEAL_MARK
+        for path in (ready, origin, settings):
+            path.write_text('{}')
+        files = {ready: (0, 0o444, 1), origin: (0, 0o444, 1), settings: (0, 0o440, 1)}
+        with self.stats(folders, files):
+            self.assertIs(self.first_run.sealed(), False, 'no mark')
+        self.mark()
+        sealed = {**files, mark: (0, 0o444, 1)}
+        with self.stats(folders, sealed):
+            self.assertIs(self.first_run.sealed(), True)
+        for path, value, why in ((ready, (10001, 0o444, 1), 'installed.json of the runtime'), (origin, (0, 0o644, 1), 'origin writable'),
+                                 (ready, (0, 0o464, 1), 'installed.json writable by the runtime group'), (settings, (0, 0o460, 1), 'provider settings writable'),
+                                 (ready, (0, 0o444, 2), 'a hard link'), (mark, (10001, 0o444, 1), 'a mark the runtime planted'), (mark, (0, 0o644, 1), 'a writable mark')):
+            with self.subTest(why), self.stats(folders, {**sealed, path: value}):
+                self.assertIs(self.first_run.sealed(), False)
+        planted = self.path('STATE')/'planted'
+        planted.mkdir()
+        with self.stats({**folders, planted: 0o555}, sealed):
+            self.assertIs(self.first_run.sealed(), False, 'a folder in the settings volume, though root owns it and nobody writes it')
 
 
 class MainTests(Volumes):
@@ -288,6 +366,20 @@ class MainTests(Volumes):
             self.assertNotIn('MEMORY_RATE_LIMIT', os.environ)
         self.assertIn('MEMORY_RATE_LIMIT, MEMORY_TRUSTED_PROXIES', stderr.getvalue())
         self.assertNotIn('0.0.0.0/0', stderr.getvalue(), 'names only, never values')
+
+    def test_a_setting_of_the_list_whose_value_is_not_text_is_ignored_too(self):
+        # the review of T-100 (P15): the environment takes text only; anything else under one of the five names is ignored with the same warning
+        self.path('READY').write_text(json.dumps({'MEMORY_ALLOWED_ORIGINS': ORIGIN, 'MEMORY_COOKIE_SECURE': True, 'MEMORY_LLM_MODEL': ['x']}))
+        stderr = io.StringIO()
+        with patch.dict(os.environ), contextlib.redirect_stderr(stderr), patch.object(self.first_run.os, 'execv', create=True) as execv:
+            os.environ.pop('MEMORY_COOKIE_SECURE', None)
+            os.environ.pop('MEMORY_LLM_MODEL', None)
+            self.first_run.main('worker')
+            self.assertEqual(os.environ['MEMORY_ALLOWED_ORIGINS'], ORIGIN)
+            self.assertNotIn('MEMORY_COOKIE_SECURE', os.environ)
+            self.assertNotIn('MEMORY_LLM_MODEL', os.environ)
+        execv.assert_called_once()
+        self.assertIn('MEMORY_COOKIE_SECURE, MEMORY_LLM_MODEL', stderr.getvalue())
 
     def test_an_api_whose_provider_volume_is_never_sealed_stops_instead_of_starting(self):
         self.path('READY').write_text('{}')
