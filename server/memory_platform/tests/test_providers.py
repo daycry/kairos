@@ -21,6 +21,20 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[0]['model'], 'nomic-embed-text')
         self.assertEqual(result['embedding'], [0.25, -0.5, 1.0])
 
+    async def test_multilingual_e5_query_and_passages(self):
+        calls = []
+
+        def respond(request):
+            inputs = json.loads(request.content)['input']
+            calls.append(inputs)
+            return httpx.Response(200, json={'embeddings': [[1.0, 0.0] for _ in inputs]})
+
+        settings = Settings('unused', embedding_model='multilingual-e5-small', embedding_batch_size=4)
+        provider = Embeddings(settings, httpx.MockTransport(respond))
+        await provider.embed('tarea', query=True)
+        await provider.embed_many(['uno', 'dos'])
+        self.assertEqual(calls, [['query: tarea'], ['passage: uno', 'passage: dos']])
+
     async def test_embeddings_reject_zero_vector_and_invalid_dimensions(self):
         for vector in ([0.0, 0.0], [True], [], [1.0]*4097):
             def respond(request):

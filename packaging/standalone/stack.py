@@ -1,0 +1,118 @@
+"""Derive the standalone stack from the project's production Compose definitions."""
+import copy
+from pathlib import Path
+import re
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+VERSION = (ROOT / 'server/VERSION').read_text().strip()
+TAGS = {name: 'kairos-local/' + name + ':' + VERSION for name in ('api', 'postgres', 'mcp', 'web', 'inference')}
+NETWORK = '$' + '{KAIROS_NET:-10.245.238}'
+READY = '/state/installed.json'
+WAIT = 'import os, time\nwhile not os.path.exists("/state/installed.json"): time.sleep(1)\n'
+
+
+def defaults(value):
+    if isinstance(value, dict):
+        return {k: defaults(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [defaults(v) for v in value]
+    if isinstance(value, str):
+        return re.sub(r'\$\{[A-Z_0-9]+:-(.*?)\}', r'\1', value)
+    return value
+
+
+def stack(model, dimensions):
+    base = yaml.safe_load((ROOT/'docker-compose.yml').read_text())
+    services = {}
+    for key in ('postgres', 'migrate', 'api', 'worker', 'mcp', 'web'):
+        name = 'memory-' + key
+        service = defaults(copy.deepcopy(base['services'][name]))
+        for field in ('build', 'profiles', 'secrets', 'ports'):
+            service.pop(field, None)
+        service.update(image=TAGS.get(key, TAGS['api']), pull_policy='never')
+        services[name] = service
+    process = defaults(base['x-process'])
+    services['prepare'] = dict(process, image=TAGS['api'], pull_policy='never', restart='no',
+                               user='0:0', network_mode='none', cap_add=['CHOWN', 'DAC_OVERRIDE'],
+                               entrypoint=['python', '-m', 'first_run', 'prepare'],
+                               volumes=['db-password:/pg', 'api-dsn:/database', 'settings:/state', 'provider:/provider'])
+    pg = services['memory-postgres']
+    pg['environment']['POSTGRES_PASSWORD_FILE'] = '/pg/password'
+    pg['volumes'].append('db-password:/pg:ro')
+    pg['depends_on'] = {'prepare': {'condition': 'service_completed_successfully'}}
+    for role in ('migrate', 'api', 'worker'):
+        service = services['memory-'+role]
+        env = service['environment']
+        for field in ('MEMORY_BOOTSTRAP_PASSWORD_FILE', 'MEMORY_PROJECT_MAP_FILE', 'MEMORY_LLM_MODEL',
+                      'MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER'):
+            env.pop(field, None)
+        env.update(MEMORY_DSN_FILE='/database/dsn', MEMORY_EMBEDDING_MODEL=model,
+                   MEMORY_VECTOR_INDEXES=f'{model}:{dimensions}', MEMORY_EMBED_BATCH='4',
+                   MEMORY_OLLAMA_URL='http://inference:8090', MEMORY_CHUNK_CHARS='750',
+                   MEMORY_CHUNK_OVERLAP='110', MEMORY_MOUNT_MCP='0')
+        service['volumes'] = ['api-dsn:/database:ro']
+        if role != 'migrate':
+            service['entrypoint'] = ['python', '-m', 'first_run', role]
+            service['volumes'].append('settings:/state' + (':ro' if role == 'worker' else ''))
+    api = services['memory-api']
+    api['volumes'].append('provider:/provider')
+    api['networks'].pop('webui')
+    api['networks']['portal-api']['ipv4_address'] = NETWORK+'.3'
+    api['environment']['MEMORY_TRUSTED_PROXIES'] = NETWORK+'.2/32,'+NETWORK+'.9/32'
+    api['healthcheck']['test'] = ['CMD','python','-c',
+        "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:8790/health/'+('ready' if os.path.exists('/state/installed.json') else 'live'),timeout=3)"]
+    worker = services['memory-worker']
+    mcp = services['memory-mcp']
+    mcp['volumes'] = ['settings:/state:ro']
+    mcp['environment'].pop('KAIROS_ALLOWED_ORIGINS')
+    mcp['entrypoint'] = ['python','-c', WAIT + 'os.environ["KAIROS_ALLOWED_ORIGINS"]=open("/state/origin").read().strip()\nos.execvp("python",["python","-m","kairos_mcp.app"])']
+    mcp['depends_on'] = {'memory-api': {'condition':'service_started'}}
+    for service in (worker, mcp):
+        test = service['healthcheck']['test']
+        test[-1] = 'import os; os.path.exists("/state/installed.json") or exit(0)\n' + test[-1]
+    web = services['memory-web']
+    web['volumes'] = ['settings:/state:ro']
+    web['ports'] = ['$'+'{KAIROS_BIND:-127.0.0.1}:'+'$'+'{KAIROS_PORT:-5173}:8080']
+    web['extra_hosts'] = {'memory-api':NETWORK+'.3'}
+    web['networks']['portal-api']['ipv4_address'] = NETWORK+'.2'
+    web['depends_on'] = {name:{'condition':'service_started'} for name in ('memory-api','memory-mcp')}
+    services['inference'] = dict(process, image=TAGS['inference'], pull_policy='never', restart='unless-stopped',
+        networks=['inference','egress'], extra_hosts=['host.docker.internal:host-gateway'],
+        environment={'KAIROS_EMBED_THREADS':'$'+'{KAIROS_EMBED_THREADS:-2}'},
+        volumes=['provider:/provider:ro','settings:/state:ro'], depends_on={'prepare':{'condition':'service_completed_successfully'}},
+        healthcheck={'test':['CMD','python','-c',"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health',timeout=3)"],
+                     'interval':'15s','timeout':'5s','retries':6,'start_period':'60s'})
+    api['depends_on']['inference'] = {'condition':'service_healthy'}
+    worker['depends_on']['inference'] = {'condition':'service_healthy'}
+    networks = {k:{'internal':True} for k in ('memory-data','inference','mcp')}
+    networks['egress'] = {}
+    for name,subnet,gateway in (('portal-api',0,1),('portal-edge',8,9)):
+        networks[name] = {'internal': name=='portal-api','ipam':{'config':[
+            {'subnet':NETWORK+f'.{subnet}/29','gateway':NETWORK+f'.{gateway}'}]}}
+    return {'services':services,'networks':networks,'volumes':{name:{} for name in
+            ('db-password','api-dsn','memory-postgres-data','settings','provider')}}
+
+
+def nginx():
+    text = (ROOT/'web/nginx.conf').read_text(encoding='utf-8')
+    marker = '        location = / { expires -1;'
+    assert text.count(marker) == 1
+    text = text.replace(marker, '''        absolute_redirect off;
+        location = /setup/finish {
+            client_max_body_size 16k;
+            proxy_pass http://memory-api:8790;
+            proxy_set_header Host $http_host;
+        }
+        location = /setup/ {
+            if (-f /state/installed.json) { return 302 /app/; }
+            expires -1;
+            try_files /setup/index.html =404;
+        }
+        location /setup/ { expires -1; try_files $uri =404; }
+''' + marker)
+    for path in ('/', '/index.html', '/app', '/app/', '/login', '/portal.html'):
+        marker = 'location = '+path+' { expires -1;'
+        assert text.count(marker) == 1
+        text = text.replace(marker, 'location = '+path+' { if (!-f /state/installed.json) { return 302 /setup/; } expires -1;')
+    return text

@@ -2,6 +2,10 @@
 
 Esta guía instala una instancia nueva. Para actualizar una instalación con datos utiliza [operación y recuperación](operations.md). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.md).
 
+## Paquete de instalación rápida
+
+En un host Linux x86-64 o Docker Desktop con contenedores Linux, sigue la [guía de Docker y Portainer](../packaging/standalone/README.md) para una instalación nueva con asistente web y búsqueda semántica local. Para construir el ZIP desde el repositorio instala PyYAML en Python 3.11 o posterior y ejecuta `python packaging/standalone/bundle.py` con Docker activo. El resultado se guarda en `.cache/kairos-<versión>-linux-amd64.zip`. La primera construcción descarga las dependencias y verifica los pesos del modelo. Los requisitos de Ollama que siguen se refieren al despliegue avanzado.
+
 ## Requisitos
 
 - Docker Desktop funcionando en Windows, o Docker Engine 28 o posterior y Compose 2.33.1 o posterior en Linux. El Compose usa `gw_priority` para la pasarela de entrada y `volume.subpath` para montar subdirectorios de volúmenes.
