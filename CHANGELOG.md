@@ -6,13 +6,34 @@ Kairos has no tagged releases yet. Everything below sits in the 0.4.1 section, p
 
 ## [Unreleased]
 
+### Added — Credential capabilities (`access-control`, milestone C, phase 13)
+
+- `GET /v1/auth/me` publishes `capabilities`: the actions the credential may run (`users.list`, `users.manage`, `projects.create`, `account.password`, `account.sessions`) and, per project, the permissions it may delegate to a new user (`delegate`) and to a new key (`delegate_keys`; an expiring key delegates keys but no users). The server computes them with the same checks its routes apply; a key never receives the user or account actions.
+- **Note for Initiative 7 (custom-agents).** `capabilities` is a new optional field of `/v1/auth/me` (additive in the OpenAPI). Use it to decide what to show, not to authorize: the server still answers 403. The MCP contract does not change.
+
+### Changed — Client and deployment configuration (`access-control`, milestone B)
+
+- **Initiative 7 (custom-agents).** On POSIX, `key_file_too_open` indicates group or other permissions on the key file. Deployment rejects an unsuitable secrets directory with `secrets_dir_unsafe`. Set `MEMORY_SECRETS_DIR` outside the repository and synced folders. Compose no longer defaults to `./secrets`.
+- The defaults are 160 requests per minute with a burst of 60, 9,000 daily writes per key and 4 streams per credential. See [messages and retry intervals](docs/integration.md#reintentar-tras-un-429).
+
+### Fixed — Client on Windows (`access-control`, milestone B, phase 12)
+
+- On Windows, the client dispatcher no longer blocks for seconds while it checks the installation: hooks and `kairos status` stop failing with `dispatcher_unavailable`.
+
+### Changed — Client and portal cooldowns (`access-control`, milestone B, phase 11)
+
+- The Kairos client keeps queued captures and their attempt counts across a 429. A write quota pauses delivery while new captures are admitted to disk and reads continue. A rate limit pauses reads and writes. On shutdown the dispatcher keeps redacted captures awaiting remote status for a fresh policy check and records other rate-limited admission drops as `limit_shutdown`. The portal keeps reads available during a write-quota wait and reopens limited activity streams after `Retry-After`.
+- **Note for Initiative 7 (custom-agents).** For `rate_limited`, `quota_exceeded` and `too_many_streams`, respect `Retry-After`. Through `kairos-mcp`, match the full fixed tool error text and read its `retry_after`. Keep the operation and its IDs queued until then. Both MCP contracts retain the same shape. [Integration guide](docs/integration.md#reintentar-tras-un-429).
+
 ### Added — Limits per credential (`access-control`, milestone B, phase 10)
 
 - **Rate limit per credential, on by default.** Each API key and each portal session has a bucket of 160 requests a minute with a burst of 60, shared by `/v1` and the internal `/mcp`; `GET /v1/auth/me` has its own bucket (12 a minute, burst 12), and health checks, `/metrics`, login and logout are exempt. Above it: 429 `rate_limited` with `Retry-After` and the fixed message `Rate limit exceeded [code=rate_limited retry_after=N]`. An invalid token gets 401 and leaves no state.
 - **Daily write quota per key.** 9,000 writes per UTC day by default; when spent, writes get 429 `quota_exceeded` with `Retry-After` until 00:00 UTC and reads go on. A rotated key inherits its limits and shares the daily count with its predecessors. The count is saved in batches of 32. A crash loses at most one batch while saves succeed. If saving fails, the process keeps the pending count and retries it even when the key is idle. If the quota map is full and cannot free a slot, writes from new key families get 429 `rate_limited` with `Retry-After`.
 - **Cap of activity streams.** 4 open streams per credential and 50 in total; above them, 429 `too_many_streams` with `Retry-After`. A stream that ends or whose client disconnects frees its slot. The internal `GET /mcp/` shares these slots and ends after 30 seconds even when both caps are disabled. `/metrics` counts every refusal as `kairos_limit_rejections_total{class, reason}` (no key or user label); the `limit_rejected` log line carries the key id, never the token.
 - **`admin set-key-limits`.** The operator gives one key its own rate, burst, quota or stream cap (`0` switches a limit off for that key; `--clear` restores the global values). There is no `/v1` route or portal control for it.
-- **New settings:** `MEMORY_RATE_LIMIT_PER_MINUTE`, `MEMORY_RATE_LIMIT_BURST`, `MEMORY_RATE_LIMIT_AUTH_ME_PER_MINUTE`, `MEMORY_RATE_LIMIT_AUTH_ME_BURST`, `MEMORY_WRITE_QUOTA_PER_DAY`, `MEMORY_WRITE_QUOTA_BATCH`, `MEMORY_STREAMS_PER_CREDENTIAL` and `MEMORY_STREAMS_MAX` (`0` switches each limit off). The OpenAPI documents the 429 of every operation that is not exempt; the MCP contract does not change.
+- **New settings:** `MEMORY_RATE_LIMIT_PER_MINUTE`, `MEMORY_RATE_LIMIT_BURST`, `MEMORY_RATE_LIMIT_AUTH_ME_PER_MINUTE`, `MEMORY_RATE_LIMIT_AUTH_ME_BURST`, `MEMORY_WRITE_QUOTA_PER_DAY`, `MEMORY_WRITE_QUOTA_BATCH`, `MEMORY_STREAMS_PER_CREDENTIAL`, `MEMORY_STREAMS_MAX`, `MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES` and `MEMORY_LARGE_BODY_CONCURRENCY` (`0` switches each limit off). The OpenAPI documents the 429 of every operation that is not exempt; the MCP contract does not change.
+- **Cost by size and large writes.** A write takes one more token for every 32 KiB of its body (`MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES`, `32768` by default). `memory-api` serves one write of 32 KiB or more at a time (`MEMORY_LARGE_BODY_CONCURRENCY`, `1` by default): another waits up to 1 s and then gets 429 `rate_limited` with `Retry-After: 2`. Only writes with a valid credential hold that slot, and only while they are served; reads, streams, health probes and requests without a credential never do. `/health/ready` runs one read at a time and shares its result for 1 s.
+- **Quota refund.** A write the redaction refuses spends no quota: `sensitive_source_requires_review`, `capture_tree_too_large`, `invalid_private_block`, `invalid_private_key_block`, `invalid_secret_assignment`, `invalid_capture_text` and the `invalid_agent_input` of sensitive text. Any other refusal spends it, and none gives the token of the bucket back.
 - **Note for Initiative 7 (custom-agents).** Treat a 429 as a wait, not a failure: read `Retry-After` (or the `retry_after=N` of the message, which is what reaches a tool result through `kairos-mcp`), keep the work queued and retry after that many seconds without spending an attempt. A publication run should stay under three in a row at the measured pace, or use a key with its own limits from `admin set-key-limits`.
 
 ### Changed — Capture and publication

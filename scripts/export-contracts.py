@@ -149,10 +149,14 @@ def contracts():
 
 
 def main():
+    from memory_platform.limits import MCP_TOOL_CLASSES
+
     destination = ROOT / 'docs/contracts'
     destination.mkdir(parents=True, exist_ok=True)
     for name, value in contracts().items():
         (destination / name).write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True)+'\n', encoding='utf-8')
+    writes = sorted(name for name, kind in MCP_TOOL_CLASSES.items() if kind == 'write')
+    (ROOT / 'client/lib/mcp-write-tools.json').write_text(json.dumps(writes, indent=2)+'\n', encoding='utf-8', newline='\n')
     print('Native HTTP and MCP contracts exported without connecting to services.')
 
 

@@ -13,6 +13,13 @@ from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
 from .auth_scope import _cached, _identity, invalidate_auth
 from .store_common import as_dict, canonical, new_id, clean
 
+# The closed vocabulary of the instance actions `capabilities` publishes (T-72, design.md O2). Each one names the routes it opens (the table of
+# `tests/test_capabilities.py`): `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `projects.create`
+# POST /v1/projects; `account.password` POST /v1/auth/password; `account.sessions` the sessions of the caller. Per project, `delegate` adds the
+# permissions the credential may hand on to a new user and `delegate_keys` those it may hand on to a new key (`_delegate`).
+GLOBAL_ADMIN_ACTIONS = ('projects.create', 'users.list', 'users.manage')
+SESSION_ACTIONS = ('account.password', 'account.sessions')
+
 
 def _require_public_metadata(*values):
     try:
@@ -143,6 +150,44 @@ class AuthMixin:
             raise Forbidden()
         return key, bool(row['is_admin']) and not key
 
+    def _capabilities(self, c, actor):
+        """What the credential may do, asked to the resolver itself (no SQL of its own: it cannot drift from what the routes check). The instance actions:
+        those of the global administrator when `_global_admin` admits it (a session, never a key), and the account ones for a session (the check of
+        `change_password` and of the session routes). Per visible project, each permission that `_delegate` admits alone (`admin` there and the
+        permission, bounded by the projects and permissions of a key): `delegate_keys` for a new key (`create_key`), and `delegate` for a new user
+        (`create_user`), the same map except for a key with an expiry, which `create_user` refuses whatever it delegates (fix1 of the review of phase 13,
+        D1). A capability published here opens nothing: each route still asks the resolver."""
+        _, key = self._active(c, actor)
+        actions = set()
+        try:
+            self._global_admin(c, actor)
+        except Forbidden:
+            pass
+        else:
+            actions.update(GLOBAL_ADMIN_ACTIONS)
+        if actor.get('credential_type') == 'session':
+            actions.update(SESSION_ACTIONS)
+        delegate = {}
+        for project in self._visible_projects(c, actor):
+            allowed = []
+            for scope in sorted(SCOPES):
+                try:
+                    self._delegate(c, actor, [project['id']], [scope])
+                except (Forbidden, NotFound):
+                    continue
+                allowed.append(scope)
+            if allowed:
+                delegate[project['id']] = allowed
+        # The rule of `create_user` (`may_create`): an expiring key may issue keys (no later than itself) but never users.
+        users = {} if key and key['expires_at'] is not None else delegate
+        return {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate}
+
+    def capabilities(self, actor):
+        """`GET /v1/auth/me` (T-72): the capabilities of the caller, in a transaction of its own."""
+        with self.transaction() as c:
+            self._active(c, actor)
+            return self._capabilities(c, actor)
+
     def require_permission(self, actor, project_id, permission):
         with self.transaction() as c:
             self._require(c, actor, project_id, permission)
@@ -209,7 +254,7 @@ class AuthMixin:
         return policy
 
 
-    def _delegate(self, c, actor, projects, scopes):
+    def _delegate(self, c, actor, projects, scopes, *, issue_key=False):
         if not projects or not scopes or not set(scopes) <= SCOPES:
             raise Forbidden('Explicit projects and valid scopes are required')
         row, key = self._active(c, actor)
@@ -219,6 +264,19 @@ class AuthMixin:
             self._require(c, actor, project, 'admin')
             for scope in scopes:
                 self._require(c, actor, project, scope)
+        if key and issue_key:
+            # Resolve the current family counters only for actual key issuance, never
+            # while enumerating capabilities. A rotated issuer is not its own root.
+            inherited = c.execute(
+                """SELECT issuer.expires_at, issuer.limits::text AS limits_json,
+                          root.id AS root_id, root.write_quota_day, root.write_quota_used
+                   FROM memory.api_keys issuer
+                   JOIN memory.api_keys root ON root.id=COALESCE(issuer.quota_root_id,issuer.id)
+                   WHERE issuer.id=%s""", (key['id'],)).fetchone()
+            if not inherited:
+                raise Unauthorized()
+            return inherited
+        return None
 
     def create_user(self, actor, user, slot=None):
         """Order of DC-5 / fix1 of the review of phase 2 (gap 2): 1) authorize and refuse a duplicate, in a transaction that derives nothing; 2) the slot of the gate (`slot`, a callable that
@@ -281,7 +339,7 @@ class AuthMixin:
             if actor and actor.get('id'):
                 c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
                 invalidate_auth(c)
-            self._delegate(c, actor, data['project_ids'], data['scopes'])
+            issuer = self._delegate(c, actor, data['project_ids'], data['scopes'], issue_key=True)
             _require_public_metadata(data['name'])
             # An expiry is optional (P-03: without it the key never expires), must be in the future by the clock of the database and not later than KEY_EXPIRY_MAX (fix1 of the review of
             # phase 4, gap 5: it is judged before the value is loaded); it is judged AFTER the caller is authorized (403 first).
@@ -291,10 +349,17 @@ class AuthMixin:
             if judged['late']:
                 raise MemoryError('invalid_key_expiry', 'The expiry of a key must not be later than %s' % KEY_EXPIRY_MAX, 422)
             expires = c.execute('SELECT %s::timestamptz AS at', (data.get('expires_at'),)).fetchone()
-            _, issuer = self._active(c, actor)
             if issuer and issuer['expires_at'] and (expires['at'] is None or expires['at'] > issuer['expires_at']):
                 raise MemoryError('invalid_key_expiry', 'A key must expire no later than its issuing key', 422)
-            c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s)', (kid, actor['id'], data['name'], token_hash(token), token[:10], canonical(data['project_ids']), canonical(data['scopes']), expires['at']))
+            values = (kid, actor['id'], data['name'], token_hash(token), token[:10], canonical(data['project_ids']), canonical(data['scopes']), expires['at'])
+            if issuer:
+                # A key issued by a key (fix1 of T-68, H4): the limits of the issuer and its quota family, as a rotation (`store_access.rotate_key`), so a key cannot escape
+                # `admin set-key-limits` or a spent quota by issuing another. A key issued by a session starts a family of its own (docs/operations.md).
+                c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at,limits,quota_root_id,write_quota_day,write_quota_used) '
+                          'VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s::jsonb,%s,%s,%s)',
+                          (*values, issuer['limits_json'], issuer['root_id'], issuer['write_quota_day'], issuer['write_quota_used']))
+            else:
+                c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s)', values)
             invalidate_auth(c)
             self._audit(c, actor, 'key.created', resource_id=kid)
             audit_issuance_credential(self._audit, c, actor, 'key.created', kid)

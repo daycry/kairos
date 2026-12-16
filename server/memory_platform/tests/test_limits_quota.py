@@ -20,6 +20,7 @@ from memory_platform import limits, observability
 from memory_platform.app import create_app
 from memory_platform.config import LIMIT_SETTINGS, Settings
 from memory_platform.errors import MemoryError, Unauthorized
+from memory_platform.tests.limit_messages import limit_message
 from memory_platform.tests.test_limits import BASE, EVENT, REMEMBER, CALL, Clock
 
 DAY = date(2026, 12, 11)
@@ -356,7 +357,7 @@ class QuotaCounterTests(unittest.TestCase):
             quota.charge('k1')
         error = rejected(self, lambda: quota.charge('k1'))
         self.assertEqual((error.status_code, error.code, error.retry_after), (429, 'quota_exceeded', 31))  # 30.5 s to 00:00 UTC, rounded up
-        self.assertEqual(error.message, 'Daily write quota exceeded [code=quota_exceeded retry_after=31]')
+        self.assertEqual(error.message, limit_message('quota_exceeded', 31))
         quota.charge('k2')
 
     def test_the_quota_comes_back_when_the_utc_day_changes(self):
@@ -738,6 +739,37 @@ class QuotaPersistenceTests(unittest.TestCase):
         for generation in (token, rotated['token'], rotated_again['token']):
             self.assertEqual(self.write(first, generation, 1), 0)
             self.assertEqual(self.write(self.process(), generation, 1), 0)
+
+    def test_fix1_t68_a_key_issued_by_a_key_inherits_its_limits_and_spends_its_quota_and_one_issued_by_a_session_starts_its_own(self):
+        created = self.store.create_key(self.admin, {'name': 'issuer', 'project_ids': [self.pid], 'scopes': ['read', 'write', 'admin']})
+        override = {'write_quota_per_day': 3, 'rate_burst': 7}
+        self.store.set_key_limits(created['id'], override)
+        first = self.process(batch=1)
+        self.assertEqual(self.write(first, created['token'], 2), 2)
+        issuer = self.auth.authenticate_bearer(created['token'])
+        child = self.store.create_key(issuer, {'name': 'child', 'project_ids': [self.pid], 'scopes': ['read', 'write']})
+        self.assertEqual(self.auth.authenticate_bearer(child['token'])['key_limits'], override, 'the limits of the issuer')
+        self.assertEqual(self.auth.authenticate_bearer(child['token'])['key_quota']['root'], created['id'], 'the quota family of the issuer')
+        self.assertEqual(self.write(self.process(), child['token'], 5), 1, 'a new process reads the saved count of the family: one write of three is left')
+        own = self.store.create_key(self.admin, {'name': 'own', 'project_ids': [self.pid], 'scopes': ['read', 'write']})
+        fresh = self.auth.authenticate_bearer(own['token'])
+        self.assertIsNone(fresh['key_limits'])
+        self.assertEqual(fresh['key_quota']['root'], own['id'], 'a key issued without a key starts a family of its own')
+
+    def test_issuing_from_a_child_reads_the_latest_root_count_and_direct_issuer_limits(self):
+        grant = {'project_ids': [self.pid], 'scopes': ['read', 'write', 'admin']}
+        root = self.store.create_key(self.admin, dict(grant, name='root'))
+        owner = self.auth.authenticate_bearer(root['token'])
+        child = self.store.create_key(owner, dict(grant, name='child'))
+        self.store.set_key_limits(child['id'], {'write_quota_per_day': 3})
+        self.assertEqual(self.write(self.process(batch=1), root['token'], 2), 2)
+        issuer = self.auth.authenticate_bearer(child['token'])
+        leaf = self.store.create_key(issuer, dict(grant, name='leaf', scopes=['read', 'write']))
+        self.assertEqual(self.stored(leaf['id']), self.stored(root['id']))
+        actor = self.auth.authenticate_bearer(leaf['token'])
+        self.assertEqual(actor['key_quota']['root'], root['id'])
+        self.assertEqual(actor['key_limits']['write_quota_per_day'], 3)
+        self.assertEqual(self.write(self.process(), leaf['token'], 3), 1)
 
     def test_after_a_crash_the_exhausted_key_stays_exhausted_and_the_others_lose_at_most_one_batch(self):
         spent, spent_id = self.key('spent')

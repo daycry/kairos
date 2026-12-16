@@ -499,7 +499,7 @@ class EveryTransactionTests(unittest.TestCase):
 # ---- who decides an access and who may write the permission tables (CA-38 a, DC-1, design.md O2) ----
 # The resolver: the only code that READS `project_grants`, the permissions of a key (`api_keys`) or `actors.is_admin` to decide whether a request goes on or which rows it sees.
 # Functions are named WITH THEIR CLASS (`Class.method`, `outer.inner`): a homonym in another class, or a second definition of the same name, does not inherit the entry (and is red).
-RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_describe', '_visible_projects', '_admin_somewhere')} | {
+RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_describe', '_visible_projects', '_admin_somewhere', '_capabilities')} | {
     ('auth.py', 'Auth.authenticate_bearer'), ('auth.py', 'Auth.authenticate_session')}
 # The closed list of reads that do NOT decide an access (DC-1). (file, function) -> (tables it may read, only `FOR SHARE` locks?, why it does not decide). Every function is named: no wildcard,
 # and every table named must be read (an entry that no longer reads what it declares is stale).
@@ -1209,6 +1209,19 @@ class ResolverBoundaryTests(unittest.TestCase):
         # the writers do write: a scan that finds nothing would pass for the wrong reason
         self.assertEqual({file for file, source in sources.items() if scan(source).writes} & PERMISSION_WRITERS, {'store_auth.py', 'store_access.py', 'auth.py', 'probe.py'})
 
+    def test_the_capabilities_are_computed_by_the_resolver_from_its_own_answers(self):
+        # T-72 (design.md O2): `_capabilities` is part of the resolver and asks the same questions the routes ask (`_active`, `_global_admin`, `_visible_projects`, `_delegate`),
+        # with no SQL of its own: what it publishes cannot drift from what the server checks. `capabilities` only opens the transaction.
+        tree = ast.parse((PACKAGE / 'store_auth.py').read_text(encoding='utf-8'))
+        mixin = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'AuthMixin')
+        functions = {n.name: n for n in mixin.body if isinstance(n, ast.FunctionDef)}
+        for name in ('_capabilities', 'capabilities'):
+            called = {n.func.attr for n in ast.walk(functions[name]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+            self.assertNotIn('execute', called, '%s reads the database itself' % name)
+        called = {n.func.attr for n in ast.walk(functions['_capabilities']) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+        self.assertLessEqual({'_active', '_global_admin', '_visible_projects', '_delegate'}, called)
+        self.assertIn(('store_auth.py', 'AuthMixin._capabilities'), RESOLVER)
+
     def test_the_read_scan_sees_each_way_of_reading_outside_the_resolver(self):
         # mutants: a source that adds ONE read to the package must be reported; each variant is a way of dodging a plain text search
         reads = [
@@ -1865,7 +1878,7 @@ def store_calls(store, actor, pid, other, key_id):
     document = {'document_id': str(uuid.uuid4()), 'version': 1, 'title': 'T', 'content': 'C', 'source': {'uri': 'fixture://d', 'sha256': hashlib.sha256(b'C').hexdigest()},
                 'validation': {'status': 'validated', 'evidence': ['e'], 'validated_by': 't'}}
     return {
-        'capture_policy': lambda: store.capture_policy(actor, pid), 'change_password': lambda: store.change_password(actor, 'synthetic-password-123', 'another-password-456'), 'create_key': lambda: store.create_key(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read']}),
+        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'change_password': lambda: store.change_password(actor, 'synthetic-password-123', 'another-password-456'), 'create_key': lambda: store.create_key(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read']}),
         'create_project': lambda: store.create_project(actor, {'id': project_name(), 'title': 't'}),
         'create_user': lambda: store.create_user(actor, {'username': 'u-' + uuid.uuid4().hex[:10], 'password': 'synthetic-password-123', 'project_ids': [pid], 'scopes': ['read']}),
         'delete_document': lambda: store.delete_document(actor, pid, 'nope', 1), 'document_manifest': lambda: store.document_manifest(actor, pid),

@@ -396,3 +396,62 @@ En `docs/configuration.md` y `docs/operations.md`: granularidad por credencial (
 
 - **T-63:** el portal trata el 429 esperando `Retry-After`.
 - **T-67:** perfil de T-35 con los límites activos y medida del portal.
+
+## Fase 11 — Límites en `kairos-mcp`, en el cliente y en el portal (T-61 a T-66)
+
+- **Fecha**: 2026-12-12.
+- **Lentes**: A, B y C en Opus 5.5 en el intento 1 (la C se añadió porque la superficie incluye texto capturado que imita un mensaje de límite); revisión corta B+C del fix1. Mutantes y sondas en el anfitrión con `node --test` sobre copias; la suite del servidor en contenedores aislados con PostgreSQL efímero.
+- **Rango**: `619aa09..8f0fb3f` (T-61 a T-65, fix1 y fix2, todo de Codex).
+- **Veredicto**: cerrada. Intento 1: 1 Critical y 6 Important; la revisión corta del fix1 dejó 2 Important (pruebas que faltaban), cerrados en el fix2.
+- **Evidencia**:
+  - **Suites:** servidor 2159 pruebas, 0 fallos (tras el último commit de código del servidor), con el mínimo 2159 en los cuatro sitios; cliente 846 ×2 (y 846 en la verificación del orquestador); portal 74 y build; `kairos-mcp` 142; `scripts/tests` 252; contratos MCP sin cambios; `scope-check.py --base main` exit 0.
+  - **Comportamiento:** el cliente reconoce solo los tres mensajes completos y acota el plazo a 1–86 401 s; `rate_limited` pausa todas las herramientas y `quota_exceeded` solo las de escritura (lista exportada de `MCP_TOOL_CLASSES`); un 429 no gasta intentos; al cerrar se conservan las capturas ya redactadas y autorizadas, que se revalidan al reabrir, y el resto se cuenta como `limit_shutdown`; el portal espera `Retry-After` por clase de llamada, también al arrancar y al reabrir el flujo de actividad.
+  - **Mutantes:** mueren los nombrados por las lentes B (C1–C5, C11, D1, D2, D5, D7, D8, D10, D12, W1–W19 salvo equivalentes, B17, B29–B34, B37, B44, B46) y los 14 de D1–D3; el oráculo de CPU del cliente repite una vez con 11 muestras y sigue fallando con un cuadrático (111–227×).
+
+| Intento | Diff | Critical / Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | `619aa09..4e9c635` | 1 / 6 | Con la cuota agotada el cliente bloqueaba también las lecturas de admisión y perdía capturas (regresión de CA-20); faltaban pruebas de la cola y del portal | Fix1 (Codex) |
+| Corta B+C | `4e9c635..af559ef` | 0 / 2 | Sin prueba de que el cierre no guarde capturas con autorización caducada | Fix2 (Codex); cerrada |
+
+### Decisiones delegadas del usuario (`/goal`, 2026-12-11)
+
+- **D1:** `rate_limited` pausa todo (el servidor comparte cubo de lecturas y escrituras); `quota_exceeded` solo las escrituras.
+- **D2:** al reabrir, el plazo persistido se acota a now + 86 401 s.
+- **D3:** al cerrar se persisten en `admission_pending` solo las capturas ya redactadas y autorizadas; al reabrir se revalidan política y estado; lo demás se descarta como `limit_shutdown`, contado.
+- **Lente C añadida** al par A+B del plan.
+
+### Diferido a otras tareas
+
+- **T-67:** ensayo aislado del hito B con el perfil de T-35 y los límites activos.
+
+## Hito B — revisión funcional del PR #9 (T-68)
+
+Se revisó el rango `619aa09..433805e` de la rama B con GPT-6.3 Astra en contexto fresco. El diff inicial contiene 78 archivos, 6968 inserciones y 835 eliminaciones. Las comprobaciones de esta sección cubren el comportamiento funcional y la compatibilidad. Queda abierta la parte del protocolo de T-68 que requiere comprobar los controles mediante mutaciones.
+
+| Intento | Resultado | Evidencia |
+|---|---|---|
+| 1 | Se pidieron cambios. El dispatcher podía conservar el código anterior durante una actualización local de la misma versión. La vuelta atrás podía encontrar estados que el lector antiguo desconoce. | `client/lib/install.mjs`, `client/lib/outbox.mjs`. Las dos pruebas de cambio de inventario y de contenido fallaron antes del arreglo. |
+| 2 | La revisión confirmó la corrección del instalador. Se pidió precisar el efecto de las entradas históricas del diario. | `replacesRuntime` compara versión, inventario, hashes y archivos al planificar y al aplicar. La reinstalación idéntica sigue permitida. |
+| 3 | Dictamen funcional favorable sobre las correcciones. | `client/README.md` documenta el punto de control necesario antes de volver atrás. El conjunto dirigido de Node pasó con 0 fallos y 0 omisiones. Incluyó siete versiones anteriores y dos casos de reemplazo en la misma versión. |
+
+## Fase 13 — Capacidades del servidor y base del portal (T-71 a T-77)
+
+- **Fecha**: 2026-12-14.
+- **Lentes**: A, B y C en Opus 5.5 en el intento 1; revisión corta B+C del fix1. Implementación y arreglos con el implementer de Claude (Opus), por indicación del usuario («no uses codex hasta que no te avise»).
+- **Rango**: `300c02b..36f4639` más la corrección de `web/Dockerfile.test` en el cierre (sin contar los commits de T-67).
+- **Veredicto**: cerrada. Intento 1: 1 Important y 6 Minor; la revisión corta del fix1 dejó 3 Minor, cerrados en el fix2.
+- **Evidencia**:
+  - **Suites:** servidor 2180 pruebas, 0 fallos (mínimo 2180 en los cuatro sitios); portal 83/83 en `web/Dockerfile.test` y build; cliente 847; `kairos-mcp` 142; scripts 268; arnés de Chromium 20/20 y manual 28/28 (T-71, con la descarga autorizada por el usuario); contrato MCP sin cambios; OpenAPI solo aditivo.
+  - **Comportamiento:** `/v1/auth/me` publica `capabilities` (`actions`, `delegate` para altas y `delegate_keys` para claves) calculadas por el resolvedor con las mismas guardas que las rutas; una clave con caducidad no anuncia altas. La tabla capacidad → ruta cubre todas las rutas de la app salvo una lista revisada, protegida por ruta, por escritor de tablas de acceso y por `operation_id` único.
+  - **Mutantes:** mueren los de las lentes B (S11, S12, W1–W5, B1–B9 salvo equivalentes, N1–N3, T1–T10) y los de la regla de caducidad duplicada (X1, X3–X8).
+
+| Intento | Diff | Critical / Important | Hallazgo principal | Estado |
+|---|---|---|---|---|
+| 1 | fase 13 hasta `5a67cb8` | 0 / 1 | Delegación anunciada a una clave con caducidad que el servidor deniega | Fix1 (Opus) |
+| Corta B+C | `86ded4b..45d2142` | 0 / 0 | Guardas estructurales de la lista de rutas y tipos del portal (Minor) | Fix2 (Opus); cerrada |
+
+### Decisiones delegadas del usuario (`/goal`, 2026-12-14)
+
+- **D1:** `delegate` (altas) y `delegate_keys` (claves) por separado; la regla de `create_user` no cambia.
+- **D2:** la tabla toma las rutas de la app, no prefijos fijos.
+- **Archivo del ledger:** el texto completo de las tareas del hito A (fases 1 a 6) pasa a `execution-history.md` con su SHA-256; quedan estado, tiempos, criterios y subtareas.

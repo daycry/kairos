@@ -115,6 +115,31 @@ class ProjectGrant(Model):
     project_id: Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]
     permissions: Annotated[list[PERMISSION], Field(min_length=1, max_length=5)]
 
+class Capabilities(Model):
+    """`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);
+    `delegate`: per project id, the permissions it may hand on to a new user; `delegate_keys`: those it may hand on to a new key (the same map, except for a key
+    with an expiry, which may issue keys but never users). The portal shows controls from it; each route still decides."""
+    actions: list[Literal['account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage']]
+    delegate: dict[str, list[PERMISSION]]
+    # fix2 of the review of phase 13: an expiring key may issue keys, but each no later than itself (else 422 `invalid_key_expiry`, store_auth.create_key).
+    delegate_keys: Annotated[dict[str, list[PERMISSION]], Field(description='Per project id, the permissions the credential may hand on to a new key (`POST /v1/keys`). '
+                             'A key with an expiry may issue keys, but each must expire no later than it: a new key without `expires_at`, or with a later one, is 422 '
+                             '`invalid_key_expiry`.')]
+
+class KeyIdentity(Model):
+    """The key a request was made with (DC-7): never the token."""
+    id: str
+    name: str
+    prefix: str
+    expires_at: str | None = None
+
+class Identity(Model):
+    """`GET /v1/auth/me`: the actor, a fresh CSRF token for a session (empty for a key), the key of a bearer request and the capabilities (both optional)."""
+    actor: Actor
+    csrf_token: str
+    key: KeyIdentity | None = None
+    capabilities: Capabilities | None = None
+
 class GrantsInput(Model):
     """`PUT /v1/users/{id}/grants`: every permission per project the user keeps; a project left out is taken away, an empty list takes every project away."""
     grants: Annotated[list[ProjectGrant], Field(max_length=100)]

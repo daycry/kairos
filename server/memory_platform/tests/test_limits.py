@@ -4,6 +4,7 @@ T-54: every operation of the application (`/v1`, `/health/*`, `/metrics`) and ev
 The class is never derived from the HTTP method (`POST /v1/search` and `POST /v1/context` read)."""
 import asyncio
 import json
+from pathlib import Path
 import sys
 import threading
 import time
@@ -17,6 +18,7 @@ from memory_platform import limits
 from memory_platform.app import create_app
 from memory_platform.config import Settings
 from memory_platform.errors import MemoryError, Unauthorized
+from memory_platform.tests.limit_messages import limit_message
 
 
 def application(**settings):
@@ -91,6 +93,10 @@ class RouteClassTableTests(unittest.TestCase):
         for tool, operation in pairs.items():
             self.assertEqual(limits.MCP_TOOL_CLASSES[tool], limits.ROUTE_CLASSES[operation], tool)
         self.assertNotIn('exempt', limits.MCP_TOOL_CLASSES.values())
+        artifact = Path(__file__).resolve().parents[3] / 'client/lib/mcp-write-tools.json'
+        self.assertEqual(json.loads(artifact.read_text(encoding='utf-8')),
+                         sorted(tool for tool, kind in limits.MCP_TOOL_CLASSES.items() if kind == 'write'),
+                         'Regenerate the client write list with scripts/export-contracts.py')
 
 
 class OpenAPILimitTests(unittest.TestCase):
@@ -201,7 +207,7 @@ class RateBucketTests(unittest.TestCase):
             rate.charge('key:k1')
         error = rejected(self, lambda: rate.charge('key:k1'))
         self.assertEqual((error.status_code, error.code, error.retry_after), (429, 'rate_limited', 1))
-        self.assertEqual(error.message, 'Rate limit exceeded [code=rate_limited retry_after=1]')
+        self.assertEqual(error.message, limit_message('rate_limited', 1))
         for _ in range(60):
             rate.charge('key:k2')  # same instant, other credential: its own bucket
 
@@ -333,6 +339,7 @@ def limited_app(**settings):
     store = Mock()
     store.list_projects.return_value = []
     store.ingest_event.return_value = {'status': 'accepted'}
+    store.capabilities.return_value = {'actions': [], 'delegate': {}}  # what `/v1/auth/me` publishes (T-72)
     retrieval = Mock(search=AsyncMock(return_value={'items': [], 'backends': {}, 'partial': False}))
     app = create_app(Settings('unused', **settings), store=store, auth=auth, retrieval=retrieval)
     clock = Clock()
@@ -395,7 +402,7 @@ class RateLimitRouteTests(unittest.TestCase):
             refused = client.get('/v1/projects', headers=headers('k1'))
             self.assertEqual(refused.status_code, 429, refused.text)
             self.assertEqual(refused.headers['Retry-After'], '1')
-            self.assertEqual(refused.json()['error'], {'code': 'rate_limited', 'message': 'Rate limit exceeded [code=rate_limited retry_after=1]', 'retry_after': 1})
+            self.assertEqual(refused.json()['error'], {'code': 'rate_limited', 'message': limit_message('rate_limited', 1), 'retry_after': 1})
             self.assertEqual(client.get('/v1/projects', headers=headers('k2')).status_code, 200)
             clock.now += 0.375  # 160 a minute: a token every 0.375 s
             self.assertEqual(client.get('/v1/projects', headers=headers('k1')).status_code, 200)
@@ -442,7 +449,7 @@ class RateLimitRouteTests(unittest.TestCase):
             refused = client.post('/mcp/', headers=headers('k1'), json=CALL)
             self.assertEqual(refused.status_code, 429, refused.text)
             self.assertEqual(refused.headers['Retry-After'], '1')
-            self.assertEqual(refused.json()['error'], {'code': 'rate_limited', 'message': 'Rate limit exceeded [code=rate_limited retry_after=1]', 'retry_after': 1})
+            self.assertEqual(refused.json()['error'], {'code': 'rate_limited', 'message': limit_message('rate_limited', 1), 'retry_after': 1})
             self.assertEqual(client.get('/v1/projects', headers=headers('k1')).status_code, 429)
             self.assertEqual(client.post('/mcp/', headers=headers('k2'), json=CALL).status_code, 200)
 

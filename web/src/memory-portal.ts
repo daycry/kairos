@@ -73,14 +73,26 @@ function rows(result: { items: Row[] }): Row[] { if (!Array.isArray(result.items
 function scope(): string[] { return projectId ? [projectId] : projects.map(p => p.id); }
 function has(permission: string): boolean { return !!actor && can(actor.scopes, permission); }
 function admin(): boolean { return !!actor?.scopes.includes('admin'); }
-function announce(message: string): void { notice.textContent = message; }
+function announce(message: string): void { if (notice) notice.textContent = message; }
 function formatError(error: unknown): string {
-  if (error instanceof MemoryApiError) return `${error.message}${error.requestId ? ` Referencia: ${error.requestId}.` : ''}`;
+  if (error instanceof MemoryApiError) {
+    const remaining = Math.ceil(((error.retryAt ?? 0) - Date.now()) / 1000);
+    const wait = remaining > 0 ? ` Vuelve a intentarlo en ${remaining} s.` : '';
+    return `${error.message}${wait}${error.requestId ? ` Referencia: ${error.requestId}.` : ''}`;
+  }
   return error instanceof Error && !(error instanceof TypeError) ? error.message : 'No se pudo completar la acción. Vuelve a intentarlo.';
 }
 function failure(target: HTMLElement, error: unknown, retry?: () => void): void {
   target.replaceChildren(); const box = el('div', 'state error'); box.append(el('strong', '', 'No se pudo cargar'), el('p', '', formatError(error)));
-  if (retry) box.append(button('Volver a intentar', retry, 'button secondary'));
+  if (retry) {
+    const action = button('Volver a intentar', retry, 'button secondary');
+    const wait = error instanceof MemoryApiError ? (error.retryAt ?? 0) - Date.now() : 0;
+    if (wait > 0) {
+      action.disabled = true;
+      setTimeout(() => { action.disabled = false; }, wait);
+    }
+    box.append(action);
+  }
   if (error instanceof MemoryApiError && error.status === 401) box.append(button('Volver a entrar', () => { actor = undefined; showLogin(); }, 'button secondary'));
   target.append(box); announce(formatError(error));
 }
@@ -122,7 +134,10 @@ function selectedScopes(parent: HTMLElement): () => string[] {
 async function boot(): Promise<void> {
   mount.replaceChildren(el('p', 'boot-status', 'Comprobando tu sesión…'));
   try { actor = (await api.authenticate()).actor; await loadProjects(); shell(); }
-  catch (error) { showLogin(error instanceof MemoryApiError && error.status === 401 ? undefined : error); }
+  catch (error) {
+    if (error instanceof MemoryApiError && error.retryAt !== undefined) failure(mount, error, () => void boot());
+    else showLogin(error instanceof MemoryApiError && error.status === 401 ? undefined : error);
+  }
   finally { mount.setAttribute('aria-busy', 'false'); }
 }
 async function loadProjects(): Promise<void> {
@@ -244,11 +259,20 @@ function activityView(): void {
   news.setAttribute('role', 'status'); const update = button('Actualizar vista', () => { if (refreshLiveMemory) refreshLiveMemory(true); else renderView(false); }, 'button secondary'); update.hidden = true;
   const reconnect = button('Reconectar actividad', () => { try { feed.connect(); reconnect.hidden = true; } catch { status.textContent = 'La actividad en vivo no está disponible en este navegador.'; } }, 'button secondary'); reconnect.hidden = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const feed = new ActivitySubscription({ projectId: selected, signal, initialCursor: activityCursors.get(selected), saveCursor: cursor => activityCursors.set(selected, cursor),
+  const feed = new ActivitySubscription({ api, projectId: selected, signal, initialCursor: activityCursors.get(selected), saveCursor: cursor => activityCursors.set(selected, cursor),
     // Checking stream access must not renew the CSRF token underneath an
     // in-flight form submission. This authenticated read rechecks the session.
     refreshIdentity: () => api.request('/v1/projects', 'GET', undefined, signal),
-    state: (value, code) => { if (signal.aborted) return; status.textContent = value === 'live' ? 'Actividad en vivo conectada' : value === 'connecting' ? 'Conectando actividad en vivo…' : value === 'reconnecting' ? 'Reconectando actividad…' : code === 'unauthorized' || code === 'forbidden' || code === 'not_found' ? 'Se ha detenido la actividad. Revisa tu sesión o el acceso al proyecto.' : 'La actividad está desconectada. Puedes reconectarla.'; reconnect.hidden = value !== 'stopped'; },
+    state: (value, code, error) => {
+      if (signal.aborted) return;
+      status.textContent = value === 'limited' ? formatError(error)
+        : value === 'live' ? 'Actividad en vivo conectada'
+        : value === 'connecting' ? 'Conectando actividad en vivo…'
+        : value === 'reconnecting' ? 'Reconectando actividad…'
+        : code === 'unauthorized' || code === 'forbidden' || code === 'not_found' ? 'Se ha detenido la actividad. Revisa tu sesión o el acceso al proyecto.'
+        : 'La actividad está desconectada. Puedes reconectarla.';
+      reconnect.hidden = value !== 'stopped';
+    },
     receive: () => { if (signal.aborted) return; news.textContent = 'Hay actividad nueva'; update.hidden = false;
       if (refreshLiveMemory) { if (timer) clearTimeout(timer); timer = setTimeout(async () => {
         if (signal.aborted) return; news.textContent = 'Hay actividad nueva. Actualizando memoria…';

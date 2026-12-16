@@ -48,7 +48,10 @@ def start(dsn):
             # Static aliases do not wrap private SSE in BaseHTTPMiddleware.
             aliases = {'app': 'portal.html', 'app/': 'portal.html', 'login': 'portal.html', 'docs': 'docs.html', 'docs/': 'docs.html'}
             return await super().get_response(aliases.get(path, path), scope)
-    app.mount('/memory-api',create_app(Settings(dsn,allowed_origins=(BASE,),cookie_secure=False),store=store))
+    # Generated corpus answers are off by default (MEMORY_CORPUS_ANSWER=off, D-4); the portal flow asks one, so the fixture opts in. The provider is
+    # the synthetic patch below; the model name is synthetic and the Ollama URL does not resolve, so nothing reaches a model.
+    settings = Settings(dsn,allowed_origins=(BASE,),cookie_secure=False,ollama_url='http://synthetic.invalid',llm_model='synthetic-fixture-model',corpus_answer_enabled=True)
+    app.mount('/memory-api',create_app(settings,store=store))
     app.mount('/',PublicPages(directory=os.environ.get('KAIROS_E2E_WEB_ROOT', '/web'),html=True))
     server = uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=8898,log_level='error',log_config=None))
     server.fixture_corpus_patch = patch('memory_platform.corpus_answers.NativeCorpusProvider.answer', new=synthetic_corpus_answer)

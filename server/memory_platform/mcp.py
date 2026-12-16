@@ -15,6 +15,17 @@ from . import models as m
 from .agent_tools import untrusted
 
 _actor = ContextVar('memory_mcp_actor', default=None)
+_refund = ContextVar('memory_mcp_refund', default=None)  # the write of the quota the request was charged, given back once if the redaction refuses it (fix1 of T-68, H12)
+
+
+class Refund:
+    def __init__(self, owner, charged):
+        self.owner, self.charged = owner, charged
+
+    def __call__(self, error):
+        if limits.redaction_refusal(error) and self.charged:
+            charged, self.charged = self.charged, None
+            self.owner.refund(charged, error)
 
 
 ProjectID = Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]
@@ -52,6 +63,8 @@ def create_mcp(retrieval, allowed_origins=(), store=None, settings=None):
         try:
             return await operation
         except MemoryError as exc:
+            if refund := _refund.get():
+                refund(exc)
             raise ValueError(exc.message) from None
         except Exception as exc:
             failure = public_store_failure(exc)  # a plazo of the database (`store_busy`, `store_timeout`) says so, with its fixed message; anything else stays generic
@@ -224,9 +237,18 @@ class AuthenticatedMCP:
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http':
             return await self.app(scope, receive, send)
+        slot = []  # the slot of the large-body gate this request took, if any: given back whatever the way the request ends (fix2 of T-68, J1/J3)
+        try:
+            return await self.serve(scope, receive, send, slot)
+        finally:
+            for release in slot:
+                release()
+
+    async def serve(self, scope, receive, send, slot):
         request = Request(scope)
         operation = 'stream' if request.method == 'GET' else limits.MCP_PROTOCOL_CLASS
-        lease = None
+        lease = charged = None
+        size = 0
         try:
             header = request.headers.get('authorization', '')
             if header:
@@ -241,13 +263,16 @@ class AuthenticatedMCP:
             if self.limits is not None:
                 if request.method == 'POST':
                     body, receive = await self.body(receive)
+                    size = len(body or b'')
                     try:
                         operation = limits.mcp_class(json.loads(body)) if body else operation
                     except json.JSONDecodeError:
                         pass  # the transport reports JSON syntax errors
                     except (ValueError, RecursionError):
                         receive = self.protocol_error_body(receive)
-                await asyncio.to_thread(self.limits.admit, value, operation)  # a write may save the count of the quota: off the event loop
+                if self.limits.large_bodies.applies(request.method, operation, size):
+                    slot.append(await self.limits.large_bodies.acquire())  # proven and charged here, as at `/v1` (`identity()`), never before (fix2 of T-68, J1)
+                charged = await asyncio.to_thread(self.limits.admit, value, operation, size)  # a write may save the count of the quota: off the event loop
                 if operation == 'stream':
                     lease = self.limits.open_stream(value)
         except MemoryError as exc:
@@ -260,6 +285,7 @@ class AuthenticatedMCP:
             response = JSONResponse({'error': error, 'request_id': scope.get('state', {}).get('request_id', '')}, status_code=exc.status_code, headers=headers)
             return await response(scope, receive, send)
         token = _actor.set(value)
+        refunds = _refund.set(Refund(self.limits, charged) if charged else None)
         try:
             if lease is None:
                 await self.app(scope, receive, send)
@@ -275,6 +301,7 @@ class AuthenticatedMCP:
         finally:
             if lease is not None:
                 lease.release()
+            _refund.reset(refunds)
             _actor.reset(token)
 
 

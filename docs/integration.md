@@ -99,6 +99,24 @@ kairos-mcp (`memory-mcp`, versión 0.4.1) publica las mismas 34 herramientas por
 
 Configuración del servicio en [Configuración](configuration.md#kairos-mcp); pruebas en [mcp/README.md](../mcp/README.md).
 
+### Reintentar tras un 429
+
+En HTTP, usa `Retry-After` en segundos y `error.code`. A través de `kairos-mcp`, la herramienta devuelve un resultado `isError` con un bloque de texto que lleva el código y el plazo. Quita el prefijo exacto `Error executing tool <nombre>: ` si aparece y compara el texto completo con uno de los formatos de la tabla.
+
+| Mensaje fijo | Acción del cliente |
+|---|---|
+| `Rate limit exceeded [code=rate_limited retry_after=N]` | Pausa las peticiones del cubo afectado durante `N` segundos. Reanuda gradualmente con la misma identidad de la operación |
+| `Daily write quota exceeded [code=quota_exceeded retry_after=N]` | Conserva las escrituras hasta las 00:00 UTC, según el plazo recibido. Las lecturas siguen disponibles |
+| `Too many activity streams [code=too_many_streams retry_after=N]` | Espera antes de abrir otro flujo. Si estabas siguiendo actividad, conserva el último cursor para reanudarla |
+
+El cliente Kairos usa un mínimo de un segundo y un máximo de 24 horas más un segundo de margen. `rate_limited` pausa el cubo compartido de lecturas y escrituras. Con `quota_exceeded`, el cliente sigue consultando `capture_policy` y `event_status`, admite capturas en disco y sirve la inyección de memoria mediante `context`. El envío espera sin consumir intentos. Tras el plazo, el cliente concilia las entregas inciertas con `event_status` y repite la misma captura si el servidor confirma que está ausente. Conserva los identificadores y el cuerpo original al reintentar publicaciones o capturas. Una escritura gasta una ficha más por cada 32 KiB de cuerpo, y `memory-api` atiende una sola escritura de 32 KiB o más a la vez: otra espera hasta 1 s y después recibe 429 `rate_limited` con `Retry-After: 2`, que se trata igual. Solo ocupa ese hueco una escritura con credencial válida (`POST`, `PUT`, `PATCH` o `DELETE` de clase escritura), y solo mientras se atiende; las lecturas (también las que usan `POST`), los flujos, las sondas de salud y las peticiones sin credencial no lo ocupan, traigan el cuerpo que traigan. Una escritura que la redacción rechaza devuelve su escritura a la cuota, aunque no la ficha del cubo: con `sensitive_source_requires_review`, `capture_tree_too_large`, `invalid_private_block`, `invalid_private_key_block`, `invalid_secret_assignment` e `invalid_capture_text` (solo lo lanza la redacción), y con el `invalid_agent_input` de un texto sensible en `work-state`, `team-work` o un corpus (mensaje `… requires privacy review`). Cualquier otro rechazo gasta su escritura, también el `invalid_agent_input` de un tamaño, un rango o una forma. La cola en disco del cliente Kairos está acotada (200 capturas pendientes y 8 MiB): durante una espera larga de `quota_exceeded`, las que pasan de ese tope se descartan con `capture_queue_full`.
+
+El portal aplica `quota_exceeded` a las escrituras y conserva las lecturas que usan `POST`, como búsqueda y contexto. Los 429 de identidad e inicio de sesión tienen esperas propias. El cierre de sesión puede enviarse durante una espera activa. [Valores y límites por defecto](configuration.md) · [Diagnóstico operativo](operations.md#diagnosticar-los-429-de-trabajo).
+
+### Rechazos de la redacción
+
+Una escritura con texto que la redacción no puede escanear recibe 422 y no se reintenta: `invalid_capture_text` (entero de más de 4.300 dígitos, más de 16 niveles o el presupuesto de 4× agotado) o `capture_tree_too_large` (texto JSON que supera el límite de recursión del analizador del servidor). `capture_tree_too_large` es un código nuevo de `/v1` (ingesta, documentos, `work-state`, `team-work` y entradas de corpus) y se aparta de CA-26, que pedía conservar los códigos: se mantiene porque dice la causa exacta y el cambio es aditivo. Trátalo como descarte permanente, igual que `invalid_capture_text`. A través de `kairos-mcp`, `remember` lo devuelve como `Error executing tool remember: Serialized privacy input is too deeply nested` y el cliente Kairos lo descarta como `invalid_capture_text`, sin reintentarlo. [Tabla de rutas](operations.md#redacción-en-rutas-de-escritura).
+
 ### Migración: el MCP interno queda en desuso y se retira en la 0.5.0
 
 Desde la 0.4.0 la entrada MCP de la web (`/mcp/` del puerto `5173`, la que usa `kairos mcp`) la sirve kairos-mcp, no el servidor. Un cliente que usa esa dirección no cambia nada (el puente stdio del CLI sigue funcionando) pero ve las diferencias de la lista de arriba: solo `Authorization: Bearer` (sin sesión del portal), `structuredContent` en las 12 herramientas básicas, 401 sin `X-Request-ID` y el trato de las llamadas que no llegan a `/v1`.

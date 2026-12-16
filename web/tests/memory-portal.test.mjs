@@ -1,88 +1,143 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
+import { activityFixture } from './activity-fixture.mjs';
+import { all, tick, createDom, moduleLoader, fixtureApi } from './boundary-dom.mjs';
 
 // Execute the actual portal and API. This boundary DOM verifies wiring, data
 // safety and asynchronous transitions; browser layout/keyboard QA is separate.
-const all = node => [node, ...(node.children ?? []).flatMap(all)];
-const tick = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
 async function waitFor(check) {
   const deadline = Date.now() + 3000;
   while (!check()) { if (Date.now() > deadline) throw new Error('Expected asynchronous UI state was not reached'); await new Promise(resolve => setTimeout(resolve, 10)); }
 }
-async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'publish', 'validate'], route = '?view=search', handler } = {}) {
-  let document;
-  class Element extends EventTarget {
-    constructor(tag = 'div') {
-      super(); this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = {}; this.value = ''; this.text = ''; this.checked = false;
-      this.className = ''; this.disabled = false; this.hidden = false;
-      this.classList = { toggle: name => { const parts = new Set(this.className.split(' ')); const active = !parts.has(name); if (active) parts.add(name); else parts.delete(name); this.className = [...parts].join(' '); return active; }, remove: name => { this.className = this.className.split(' ').filter(p => p !== name).join(' '); } };
-    }
-    set innerHTML(_) { throw new Error('Captured HTML must never be inserted'); }
-    set textContent(value) { this.text = String(value); this.children = []; }
-    get textContent() { return this.text + this.children.map(c => c.textContent).join(' '); }
-    get childNodes() { return this.children; }
-    get firstElementChild() { return this.children[0]; }
-    get isConnected() { return this === document?.body || !!this.parent?.isConnected; }
-    append(...nodes) { nodes.forEach(n => { n.parent = this; this.children.push(n); if (this.tagName === 'select' && this.children.length === 1) this.value = n.value; }); }
-    prepend(...nodes) { nodes.forEach(n => n.parent = this); this.children.unshift(...nodes); }
-    insertBefore(node, reference) { node.parent = this; const index = this.children.indexOf(reference); if (index < 0) this.children.push(node); else this.children.splice(index, 0, node); }
-    replaceChildren(...nodes) { this.children.forEach(n => n.parent = undefined); this.children = []; this.text = ''; this.append(...nodes); }
-    setAttribute(name, value) { this.attributes[name] = value; }
-    getAttribute(name) { return this.attributes[name]; }
-    focus() { document.activeElement = this; }
-    select() { this.focus(); }
-    showModal() { this.open = true; this.focus(); }
-    close() { this.open = false; this.dispatchEvent(new Event('close')); }
-    remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); this.parent = undefined; }
-    reportValidity() { return true; }
-    querySelectorAll(selector) { return all(this).slice(1).filter(node => selector === 'button' ? node.tagName === 'button' : selector === '[data-view]' ? !!node.dataset.view : selector === 'dialog' ? node.tagName === 'dialog' : false); }
-  }
-  class Input extends Element { constructor() { super('input'); } }
-  class Textarea extends Element { constructor() { super('textarea'); } }
-  class Select extends Element { constructor() { super('select'); } }
-  const body = new Element('body'); const mount = new Element(); mount.id = 'memory-app'; body.append(mount);
-  document = { body, activeElement: null, createElement: tag => tag === 'input' ? new Input() : tag === 'textarea' ? new Textarea() : tag === 'select' ? new Select() : new Element(tag),
-    querySelector: selector => selector === '#memory-app' ? mount : selector === '.layout' ? all(body).find(n => n.className === 'layout') : null,
-    querySelectorAll: selector => all(body).filter(n => selector === 'dialog' && n.tagName === 'dialog') };
+function clock() {
+  let now = 10000;
+  let runs = 0;
+  const timers = new Map();
+  return {
+    Date: class extends Date { static now() { return now; } },
+    setTimeout(run, delay) { const id = Symbol(); timers.set(id, { run, at: now + delay }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    get runs() { return runs; },
+    async advance(ms) {
+      now += ms;
+      for (const [id, timer] of timers) if (timer.at <= now) { timers.delete(id); runs++; timer.run(); }
+      await tick();
+    },
+  };
+}
+async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'publish', 'validate'], route = '?view=search', handler, time } = {}) {
+  const { document, body, globals } = createDom();
+  const mount = document.createElement('div'); mount.id = 'memory-app'; body.append(mount);
   const calls = []; const location = { search: route, pathname: '/portal.html', origin: 'http://localhost:5173' };
   const streams = [];
-  class ActivitySource extends EventTarget {
-    constructor(url, init) { super(); this.url = url; this.init = init; this.closed = 0; streams.push(this); }
-    close() { this.closed++; }
-    emit(type, data, cursor = '') { const event = new Event(type); if (data !== undefined) Object.defineProperty(event, 'data', { value: JSON.stringify(data) }); Object.defineProperty(event, 'lastEventId', { value: cursor }); this.dispatchEvent(event); }
-  }
   const actor = { id: 'ana-id', username: 'Ana', scopes, project_ids: ['alpha'] };
   const fetch = async (url, options) => {
     const path = url.replace('/memory-api', ''); const body = options.body ? JSON.parse(options.body) : undefined; calls.push({ path, options, body });
     const custom = await handler?.(path, body, options); if (custom !== undefined) return custom instanceof Response ? custom : new Response(JSON.stringify(custom));
+    if (path.startsWith('/v1/activity?')) {
+      const source = activityFixture(url, options); streams.push(source); return source.response;
+    }
     if (path === '/v1/auth/me' || path === '/v1/auth/login') return new Response(JSON.stringify(loggedIn || path.endsWith('login') ? { actor, csrf_token: 'csrf' } : { error: { code: 'unauthorized' } }), { status: loggedIn || path.endsWith('login') ? 200 : 401 });
     if (path === '/v1/projects') return new Response(JSON.stringify({ projects: [{ id: 'alpha', title: 'Proyecto Ágil 🚀', categories: ['Diseño / API'], capture_mode: 'summary' }] }));
     if (path.endsWith('/policy')) return new Response(JSON.stringify({ capture_mode: 'summary', temporal_projection: false }));
     return new Response(JSON.stringify({ items: [] }));
   };
   const context = vm.createContext({ document, window: { addEventListener() {} }, location, history: { pushState(_a, _b, url) { location.search = url.includes('?') ? `?${url.split('?')[1]}` : ''; } },
-    HTMLElement: Element, HTMLInputElement: Input, HTMLTextAreaElement: Textarea, HTMLSelectElement: Select,
-    Event, EventTarget, EventSource: ActivitySource, setTimeout, clearTimeout, fetch, Response, URL, URLSearchParams, AbortController, DOMException, Intl, crypto: webcrypto, TextEncoder,
+    ...globals,
+    Event, EventTarget, setTimeout, clearTimeout, fetch, Response, URL, URLSearchParams, AbortController, DOMException, Intl, crypto: webcrypto, TextEncoder, TextDecoder,
+    ...(time ? { Date: time.Date, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout } : {}),
     navigator: { clipboard: { async writeText() {} } }, confirm: () => true, console });
-  const cache = new Map();
-  async function load(url) {
-    if (cache.has(String(url))) return cache.get(String(url));
-    const code = String(url).endsWith('.css') ? '' : stripTypeScriptTypes(await readFile(url, 'utf8'), { mode: 'strip' });
-    const mod = new vm.SourceTextModule(code, { context, identifier: String(url) }); cache.set(String(url), mod);
-    await mod.link(specifier => load(new URL(specifier, url))); return mod;
-  }
+  const load = moduleLoader(context);
   await (await load(new URL('../src/memory-portal.ts', import.meta.url))).evaluate(); await tick();
-  const find = predicate => all(body).find(predicate);
-  const named = name => find(node => node.name === name);
-  const click = async label => { const b = find(n => n.tagName === 'button' && n.textContent === label); assert.ok(b, `missing button ${label}`); b.dispatchEvent(new Event('click')); if (b.type === 'submit') { let form = b.parent; while (form && form.tagName !== 'form') form = form.parent; form?.dispatchEvent(new Event('submit', { cancelable: true })); } await tick(); return b; };
-  const submit = async fieldName => { const input = named(fieldName); assert.ok(input); let form = input.parent; while (form.tagName !== 'form') form = form.parent; form.dispatchEvent(new Event('submit', { cancelable: true })); await tick(); };
+  const { find, named, click, submit } = fixtureApi(body);
   return { body, mount, calls, named, find, click, submit, context, document, streams };
 }
 
+test('a rate-limited search shows the reason and waits to offer another request', async () => {
+  const time = clock();
+  let requests = 0;
+  const app = await portal({ time, handler: path => path === '/v1/context' && ++requests === 1
+    ? new Response(JSON.stringify({ error: { code: 'rate_limited' } }), { status: 429, headers: { 'Retry-After': '4' } })
+    : undefined });
+  app.named('q').value = 'fixture';
+  await app.click('Preparar contexto para la tarea');
+  assert.match(app.mount.textContent, /límite de peticiones/i);
+  const retry = app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar');
+  assert.equal(retry?.disabled, true);
+  await app.click('Preparar contexto para la tarea');
+  await time.advance(3999);
+  assert.equal(requests, 1);
+  assert.equal(app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar')?.disabled, true);
+  await time.advance(1);
+  await app.click('Volver a intentar');
+  assert.equal(requests, 2);
+});
+
+test('a 429 at startup keeps the identity retry visible until its deadline', async () => {
+  const time = clock();
+  let identity = 0;
+  const app = await portal({ time, handler: path => path === '/v1/auth/me' && ++identity === 1
+    ? new Response(JSON.stringify({ error: { code: 'rate_limited' } }), { status: 429, headers: { 'Retry-After': '4' } })
+    : undefined });
+  assert.match(app.mount.textContent, /Vuelve a intentarlo en 4 s\./);
+  assert.equal(app.named('password'), undefined);
+  const retry = app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar');
+  assert.equal(retry?.disabled, true);
+  await time.advance(3999);
+  assert.equal(identity, 1);
+  assert.equal(retry.disabled, true);
+  await time.advance(1);
+  assert.equal(retry.disabled, false);
+  await app.click('Volver a intentar');
+  assert.equal(identity, 2);
+  assert.equal(app.calls.filter(c => c.path === '/v1/projects').length, 1);
+});
+
+test('quota-exceeded submission stays visible and a retry keeps the original event', async () => {
+  const time = clock();
+  const submissions = [];
+  const app = await portal({ time, route: '?view=memory&project=alpha', handler: (path, body) => {
+    if (path !== '/v1/events') return;
+    submissions.push(body);
+    if (submissions.length === 1) return new Response(JSON.stringify({ error: { code: 'quota_exceeded' } }),
+      { status: 429, headers: { 'Retry-After': '7200' } });
+    return { event_id: body.event_id, item_id: body.item_id, version: 1, status: 'accepted', jobs: [] };
+  } });
+  await app.click('＋ Nueva memoria'); app.named('title').value = 'Cuota'; app.named('content').value = 'Fixture';
+  app.named('session_id').value = 'synthetic-session'; await app.submit('title');
+  assert.match(app.body.textContent, /cuota diaria de escrituras/i);
+  await app.submit('title');
+  await time.advance(7199999);
+  assert.equal(submissions.length, 1);
+  await time.advance(1);
+  await app.submit('title');
+  assert.equal(submissions.length, 2);
+  assert.deepEqual(submissions[1], submissions[0]);
+  await app.click('Salir');
+});
+
+test('a stream 429 waits across view changes and never refreshes identity in the wait', async () => {
+  const time = clock();
+  let streams = 0;
+  const app = await portal({ time, route: '?view=search&project=alpha', handler: path => {
+    if (!path.startsWith('/v1/activity?') || ++streams > 1) return;
+    return new Response(JSON.stringify({ error: { code: 'too_many_streams' } }),
+      { status: 429, headers: { 'Retry-After': '5' } });
+  } });
+  assert.equal(streams, 1);
+  assert.match(app.mount.textContent, /límite de flujos/i);
+  await app.click('◎ Sesiones y agentes');
+  await time.advance(4999);
+  assert.equal(streams, 1);
+  assert.equal(time.runs, 0);
+  assert.equal(app.calls.filter(c => c.path === '/v1/projects').length, 1);
+  await time.advance(1);
+  assert.equal(streams, 2);
+  await app.click('Salir');
+});
 test('authenticated portal rehydrates cookie without loading graph, querying sources, or storing secrets', async () => {
   const app = await portal();
   assert.match(app.mount.textContent, /Buscar y preparar contexto/);
@@ -227,7 +282,7 @@ test('paged notes append opaque cursor, retain newest versions and preserve filt
 
 test('activity uses one selected-project cookie stream, is metadata-only and closes on navigation/logout', async () => {
   const app = await portal({ route: '?view=search&project=alpha', scopes: ['read'] });
-  assert.equal(app.streams.length, 1); assert.equal(app.streams[0].init.withCredentials, true);
+  assert.equal(app.streams.length, 1); assert.equal(app.streams[0].init.credentials, 'include');
   app.streams[0].emit('activity', { event_id: 'e1', project_id: 'alpha', body: '<script>PRIVATE</script>', ref: 'https://evil.test' }, 'cursor-one'); await tick();
   assert.match(app.mount.textContent, /Hay actividad nueva/); assert.doesNotMatch(app.mount.textContent, /PRIVATE/); assert.equal(app.calls.some(c => c.path.includes('details')), false);
   await app.click('◎ Sesiones y agentes'); assert.equal(app.streams[0].closed, 1); assert.equal(app.streams.length, 2); assert.match(app.streams[1].url, /cursor=cursor-one/);

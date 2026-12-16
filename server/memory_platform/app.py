@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 import ipaddress
 import time
@@ -10,6 +11,7 @@ from fastapi import FastAPI, Request, Depends, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 from psycopg import errors as pg_errors
 from . import models as m
 from . import observability
@@ -80,6 +82,35 @@ SERVER_OPTIONS = {'host': '0.0.0.0', 'port': 8790, 'log_config': None, 'access_l
 
 
 MAX_FORWARDED_HOPS = 16
+HEALTH_THREADS = 2  # the executor of `/health/ready` (fix1 of T-68, H1): the healthcheck asks every few seconds and gives up at 3 s
+READY_CACHE = 1.0  # seconds every request to `/health/ready` shares the answer of the last read (fix2 of T-68, J6: the route is public)
+
+
+class SharedProbe:
+    """Run `probe` on `executor` once for any number of callers at the same time and give every one of them its outcome, the value or the exception, also to the callers of the
+    next `ttl` seconds after it ended (fix2 of T-68, J6). So the executor holds one read at most, whatever the number of requests: its queue is bounded by construction.
+    The read belongs to the running loop (a test client runs one per client): another loop starts afresh."""
+
+    def __init__(self, probe, executor, ttl=READY_CACHE, clock=time.monotonic):
+        self.probe, self.executor, self.ttl, self.clock = probe, executor, ttl, clock
+        self._loop = self._flight = self._answer = None
+
+    async def __call__(self):
+        loop = asyncio.get_running_loop()
+        if self._loop is not loop:
+            self._loop, self._flight, self._answer = loop, None, None
+        if self._answer is not None and self.clock() - self._answer[0] < self.ttl:
+            return self._answer[1].result()
+        if self._flight is None:
+            self._flight = loop.run_in_executor(self.executor, self.probe)
+            self._flight.add_done_callback(self._settle)
+        return await asyncio.shield(self._flight)
+
+    def _settle(self, flight):
+        if not flight.cancelled():
+            flight.exception()  # retrieved here: a read whose every caller went away does not log an unretrieved exception
+        if flight is self._flight:
+            self._flight, self._answer = None, (self.clock(), flight)
 
 
 def _address(text):
@@ -122,7 +153,13 @@ def client_address(peer, forwarded, trusted):
     return str(hop) if forwarded else peer
 
 
+BODY_BYTES = 'kairos.body_bytes'  # the key of the ASGI scope where `BodyLimit` leaves the size of the body: the cost of a write (`limits.Limits.cost`)
+
+
 class BodyLimit:
+    """413 `body_too_large` above `maximum`, before anything else; then the size of the body in the scope (BODY_BYTES), where `identity()` and the internal MCP read it to charge
+    the request and, for a large write, take a slot of the large-body gate (fix2 of T-68, J1: never here, before the credential is proven)."""
+
     def __init__(self, app, maximum):
         self.app, self.maximum = app, maximum
 
@@ -148,7 +185,8 @@ class BodyLimit:
                 sent = True
                 return {'type': 'http.request', 'body': bytes(body), 'more_body': False}
             return await receive()
-        await self.app(scope, replay, send)
+        scope[BODY_BYTES] = len(body)
+        return await self.app(scope, replay, send)
 
 
 def canonical_id(value):
@@ -282,6 +320,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     @app.exception_handler(MemoryError)
     async def domain_error(request, exc):
+        app.state.limits.refund(getattr(request.state, 'quota_charged', None), exc)  # a write the redaction refused gives its write back to the quota (H12; J5)
         if exc.code in limits.LIMIT_REASONS:  # CA-21: by class of the operation and reason, never by key or user
             observability.LIMIT_REJECTIONS.labels(limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)), exc.code).inc()
         return error(request, exc.code, exc.message, exc.status_code, getattr(exc, 'retry_after', None))
@@ -304,7 +343,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         observability.log_failure('unhandled_exception', exc, 'error', request_id=getattr(request.state, 'request_id', None))
         return error(request, 'service_unavailable', 'Service is temporarily unavailable', 503)
 
-    def identity(request: Request):
+    def credential(request):
+        """The actor of the credential of the request, with the CSRF of a state change checked."""
         header = request.headers.get('authorization', '')
         if header:
             scheme, _, token = header.partition(' ')
@@ -315,18 +355,44 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
             actor = auth.authenticate_session(request.cookies.get(COOKIE))
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
             auth.require_csrf(actor, request.headers.get('x-csrf-token'), request.headers.get('origin'))
-        app.state.limits.admit(actor, limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)))
         return actor
 
+    def charge(request, actor, kind, size):
+        request.state.quota_charged = app.state.limits.admit(actor, kind, size)
+        return actor
+
+    def proven(request, kind, size):
+        return charge(request, credential(request), kind, size)
+
+    async def identity(request: Request):
+        # The credential, then the charge (`limits.Limits.admit`), in a thread of the pool. A write with a large body (`limits.LargeBodyGate.applies`) takes a slot of the gate
+        # between the two, on the event loop, and holds it for the work of the route only: it is given back in the `finally` whatever the way the request ends (fix2 of T-68, J1/J3).
+        kind, size = limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)), request.scope.get(BODY_BYTES, 0)
+        gate = app.state.limits.large_bodies
+        if not gate.applies(request.method, kind, size):
+            yield await run_in_threadpool(proven, request, kind, size)
+            return
+        actor = await run_in_threadpool(credential, request)
+        release = await gate.acquire()
+        try:
+            yield await run_in_threadpool(charge, request, actor, kind, size)
+        finally:
+            release()
+
+    # The health probes never wait for a thread of the pool of the sync routes (fix1 of T-68, H1: with that pool busy the healthcheck gave up at 3 s): `live` answers on the event
+    # loop and `ready` runs its read on a small executor of its own, one read at a time whose answer every request of the next READY_CACHE seconds shares (fix2 of T-68, J6).
+    health_executor = ThreadPoolExecutor(HEALTH_THREADS, thread_name_prefix='health')
+    app.state.readiness = SharedProbe(lambda: ready_probe(store), health_executor)
+
     @app.get('/health/live', operation_id='memory_liveness')
-    def live():
+    async def live():
         return {'status': 'live'}
 
     @app.get('/health/ready', operation_id='memory_readiness')
-    def ready():
+    async def ready():
         # Short plazos of its own (`ready_probe`): the healthcheck client gives up at 3 s. A pool whose every connection is in use (after it handed out one before) is a busy service, not a dead database: ready; one that never did is not ready.
         try:
-            if ready_probe(store) == 'saturated':
+            if await app.state.readiness() == 'saturated':
                 observability.log_event('readiness_pool_saturated', 'warning')
         except Exception as exc:
             observability.log_failure('readiness_failed', exc, 'warning')
@@ -361,10 +427,12 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         response.set_cookie(COOKIE, result['session_token'], max_age=settings.session_ttl, httponly=True, secure=settings.cookie_secure, samesite='strict', path='/')
         return response
 
-    @app.get('/v1/auth/me', operation_id='memory_identity')
+    @app.get('/v1/auth/me', operation_id='memory_identity', responses={200: {'model': m.Identity}})
     def me(actor=Depends(identity)):
         # A key also says which one it is and when it expires (DC-7: `kairos doctor` keeps it, without the key): `key: {id, name, prefix, expires_at}`; a session has no `key`.
-        found = {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else ''}
+        # `capabilities` (T-72): what the credential may do, computed by the resolver (`store.capabilities`); the portal shows controls from it, each route still decides.
+        found = {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else '',
+                 'capabilities': store.capabilities(actor)}
         if actor.get('credential_type') == 'bearer' and actor.get('key'):
             found['key'] = actor['key']
         return found

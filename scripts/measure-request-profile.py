@@ -109,17 +109,22 @@ def measure(action, read_log, period, *, now, repeats=1, clock_uncertainty=lambd
 
 
 class Profile(access.AccessRehearsal):
-    def __init__(self, args):
-        if args.project_name != PROJECT or not args.embed_stub:
-            raise RehearsalError(f'Use --project-name {PROJECT} --embed-stub')
-        # Reuse the access rehearsal's deployment, isolation, preflight and subprocess shutdown.
-        self.root, self.project = ROOT, PROJECT
-        self.private = ROOT / '.private' / f'rehearsal-{PROJECT}'
-        self.work = None
+    def __init__(self, args, *, rehearsal=None):
+        if rehearsal is None:
+            if args.project_name != PROJECT or not args.embed_stub:
+                raise RehearsalError(f'Use --project-name {PROJECT} --embed-stub')
+            self.root, self.project = ROOT, PROJECT
+            self.private = ROOT / '.private' / f'rehearsal-{PROJECT}'
+            self.work = None
+            self.run_command = self.subprocess_run
+            self.names, self.steps = [], []
+            self.report = {'project': PROJECT, 'steps': self.steps, 'scenarios': {}}
+        else:
+            super().__init__(args, root=rehearsal.root, run=rehearsal.run_command, portal=rehearsal.portal_factory)
+            self.work, self.web_origin, self.web_port = rehearsal.work, rehearsal.web_origin, rehearsal.web_port
+            self.steps, self.report = rehearsal.steps, rehearsal.report
+            self.web = self.portal_factory(self.web_origin)
         self.key_ids = []
-        self.run_command = self.subprocess_run
-        self.names, self.steps = [], []
-        self.report = {'project': PROJECT, 'steps': self.steps, 'scenarios': {}}
         self.sleep, self.clock = time.sleep, time.monotonic
         self._server_clock_offset = None
         self._server_clock_uncertainty = 0
@@ -172,23 +177,7 @@ class Profile(access.AccessRehearsal):
                 self.work = Path(tempfile.mkdtemp(prefix='kairos-request-profile-')).resolve()
             self.step('deploy')
             self.deploy()
-            self.step('fixtures')
-            self.fixtures()
-            failures = self.report['scenario_failures'] = {}
-            for name, scenario, period in (
-                ('hooks', self.hooks, 300),
-                ('reindex', self.reindex, 86400),
-                ('memory_probe', self.probe, 300),
-                ('publication', self.publish, 86400),
-            ):
-                self.step(name)
-                try:
-                    self.report['scenarios'][name] = measure(
-                        scenario, self.read_log, period, now=self.server_time,
-                        clock_uncertainty=lambda: self._server_clock_uncertainty,
-                        repeats=3 if name == 'publication' else 1)
-                except Exception as error:
-                    failures[name] = str(error) if isinstance(error, RehearsalError) else type(error).__name__
+            failures = self.measure_scenarios()
         finally:
             if reserved:
                 try:
@@ -201,6 +190,26 @@ class Profile(access.AccessRehearsal):
         if self.report['cleanup'] != 'complete':
             raise RehearsalError(self.report['cleanup'])
         return self.report
+
+    def measure_scenarios(self):
+        self.step('profile_fixtures' if getattr(self, 'stage', None) == 'b' else 'fixtures')
+        self.fixtures()
+        failures = self.report['scenario_failures'] = {}
+        scenarios = self.report['scenarios'] = {}
+        for name, scenario, period in (
+            ('hooks', self.hooks, 300),
+            ('reindex', self.reindex, 86400),
+            ('memory_probe', self.probe, 300),
+            ('publication', self.publish, 86400),
+        ):
+            self.step(name)
+            try:
+                scenarios[name] = measure(scenario, self.read_log, period, now=self.server_time,
+                                          clock_uncertainty=lambda: self._server_clock_uncertainty,
+                                          repeats=3 if name == 'publication' else 1)
+            except Exception as error:
+                failures[name] = str(error) if isinstance(error, RehearsalError) else type(error).__name__
+        return failures
 
     def server_time(self):
         if self._server_clock_offset is None:
@@ -357,6 +366,12 @@ class Profile(access.AccessRehearsal):
         finally:
             bridge.close()
         return {'documents': 10}
+
+
+def measure_deployed(rehearsal):
+    """Measure the four workloads on the caller's deployment; return the failed scenarios."""
+    args = argparse.Namespace(stage='b', project_name=rehearsal.project, embed_stub=True)
+    return Profile(args, rehearsal=rehearsal).measure_scenarios()
 
 
 def main(argv=None):

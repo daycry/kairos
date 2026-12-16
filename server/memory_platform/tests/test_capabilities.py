@@ -1,0 +1,366 @@
+"""T-72 (CA-38 b; design.md O2 and section 6; D-05, D-06): `/v1/auth/me` publishes `capabilities`, computed by the resolver.
+
+`capabilities` = {`actions`: the instance actions the credential may run, `delegate`: per project, the permissions it may delegate to a new user, `delegate_keys`:
+those it may delegate to a new key}. The two maps are the same except for a key with an expiry, which may issue keys but never users (fix1 of the review of phase 13).
+The portal shows controls only from it; the server still decides each request. The closed table below ties each capability to its routes: an absent capability is
+403 on every one of them, for every profile; a present one is not; every access route of the API (every route of the application that is not on the reviewed list
+of project data) is under some capability or on the reviewed list of routes that need none; and a capability published by mistake opens nothing.
+"""
+import ast
+import collections
+import inspect
+import re
+import textwrap
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.routing import APIRoute
+
+import memory_platform
+from memory_platform import store_auth
+from memory_platform.app import create_app
+from memory_platform.auth import SCOPES
+from memory_platform.config import Settings
+from memory_platform.store import Store
+from memory_platform.tests import test_passwords as pw
+from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
+
+ACTIONS = ('account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage')
+ALL_SCOPES = sorted(SCOPES)
+# The expiry of the expiring keys of the profiles, and the one of every key a profile issues (no later than the first: an expiring key may not issue a later one).
+ISSUER_EXPIRY, CHILD_EXPIRY = '2999-01-01T00:00:00+00:00', '2998-01-01T00:00:00+00:00'
+# The closed table capability -> routes. `{user_id}` is another user (the target), never the caller.
+ACTION_ROUTES = {
+    'users.list': [('GET', '/v1/users')],
+    'users.manage': [('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/users/{user_id}/sessions'), ('POST', '/v1/users/{user_id}/sessions/revoke')],
+    'projects.create': [('POST', '/v1/projects')],
+    'account.sessions': [('GET', '/v1/auth/sessions'), ('POST', '/v1/auth/sessions/revoke-others')],
+    'account.password': [('POST', '/v1/auth/password')],
+}
+# The routes that issue a credential for a project: allowed only with each permission asked under `delegate[project]`.
+DELEGATE_ROUTES = [('POST', '/v1/users'), ('POST', '/v1/keys')]
+# The access routes that need no capability, and why (reviewed list: a new access route must be added to a table above or here, with its reason).
+NO_CAPABILITY = {
+    ('POST', '/v1/auth/login'): 'proves a password; no credential yet',
+    ('GET', '/v1/auth/me'): 'any live credential reads itself (and its capabilities)',
+    ('POST', '/v1/auth/logout'): 'any session closes itself',
+    ('GET', '/v1/keys'): 'the caller lists its own keys (the global administrator every key); decided per key, not per capability',
+    ('POST', '/v1/keys/{key_id}/rotate'): 'the owner of the key or the global administrator; decided per key (404 for anyone else)',
+    ('DELETE', '/v1/keys/{key_id}'): 'the owner of the key or an administrator of each of its projects; decided per key',
+}
+
+
+# The routes of the application that are NOT access routes, by operation id, and why (reviewed list). Every other route of the application IS an access route
+# and must be in a table above: the access routes are derived from the route table of the application, not from a few path prefixes, so a new route of any path
+# (`PUT /v1/projects/{project_id}/members`, `/grants`) turns the table red until it is classified (fix1 of the review of phase 13, D2).
+NOT_ACCESS = {
+    'health and metrics: no credential, or the metrics mode decides': ('memory_liveness', 'memory_readiness', 'memory_metrics'),
+    'the activity stream and the reads of memory, decided per project by the resolver (`_require`); they change no access': (
+        'memory_activity', 'kairos_activity_log', 'memory_context', 'memory_details', 'memory_event_receipt', 'memory_graph', 'memory_history', 'memory_jobs',
+        'memory_job', 'memory_notes', 'kairos_observations', 'memory_projects', 'kairos_capture_policy', 'kairos_corpora', 'kairos_corpus_answer_status',
+        'kairos_query_corpus', 'kairos_corpus', 'memory_document_status', 'kairos_event_status', 'memory_document_manifest', 'kairos_observation_context',
+        'kairos_get_observations', 'kairos_observation_search', 'memory_get_policy', 'kairos_team_brief', 'kairos_team_search', 'kairos_team_work_read',
+        'kairos_work_state_read', 'kairos_rules', 'memory_search', 'memory_sessions', 'memory_stats', 'memory_timeline', 'kairos_tool_uses'),
+    'the writes of memory and of the capture policy of a project, decided per project by the resolver (`_require`); they change no access': (
+        'memory_ingest_event', 'memory_retry_job', 'kairos_observation_add', 'kairos_observation_event', 'kairos_build_corpus', 'kairos_corpus_answer',
+        'kairos_prime_corpus', 'kairos_rebuild_corpus', 'memory_publish_document', 'memory_delete_document', 'memory_put_policy', 'kairos_team_work_write',
+        'kairos_work_state_write'),
+}
+NOT_ACCESS_IDS = {operation for operations in NOT_ACCESS.values() for operation in operations}
+# Two guards of `NOT_ACCESS` that do not trust the two lists (fix2 of the review of phase 13, mutant N2: an access route moved to `NOT_ACCESS` and taken out of its table).
+# By path: no operation of `NOT_ACCESS` lives under the paths of users, keys or the identity. By code: no endpoint of `NOT_ACCESS` calls a writer of the access tables.
+# An exception of either goes here, one by one and with its reason (none today).
+ACCESS_PATHS = ('/v1/users', '/v1/keys', '/v1/auth')
+ACCESS_PATH_EXCEPTIONS = {}
+ACCESS_TABLES = re.compile(r'\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+memory\.(?:actors|api_keys|web_sessions|project_grants)\b', re.IGNORECASE)
+ACCESS_WRITER_EXCEPTIONS = {}
+
+
+def application():
+    """The application of the API, without a database: enough for the route table and the OpenAPI."""
+    return create_app(Settings('unused', allowed_origins=(ORIGIN,), mount_mcp=False), store=Store('unused'))
+
+
+def access_routes(app):
+    """Every (method, path) of the application that reads or changes access: every route whose operation is not on the reviewed list of `NOT_ACCESS`."""
+    found = set()
+    for route in app.routes:
+        if not isinstance(route, APIRoute) or route.operation_id in NOT_ACCESS_IDS:
+            continue
+        for method in route.methods - {'HEAD', 'OPTIONS'}:
+            found.add((method, route.path))
+    return found
+
+
+def unmapped(app):
+    """(access routes under no table, routes of the tables the application no longer has); a stale operation of `NOT_ACCESS` counts as a stale route."""
+    mapped = {route for routes in ACTION_ROUTES.values() for route in routes} | set(DELEGATE_ROUTES) | set(NO_CAPABILITY)
+    operations = {route.operation_id for route in app.routes if isinstance(route, APIRoute)}
+    return sorted(access_routes(app) - mapped), sorted(mapped - access_routes(app)) + sorted(NOT_ACCESS_IDS - operations)
+
+
+def called_names(tree):
+    """The names a piece of code calls, as `name(...)` or `something.name(...)`."""
+    return {node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
+            for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, (ast.Attribute, ast.Name))}
+
+
+def access_writers():
+    """The names of the functions of the package that write `actors`, `api_keys`, `web_sessions` or `project_grants`: those with such SQL (inline or in a constant of
+    their module) and, transitively, those that call one of them. Only module functions and methods of classes, read from the source: no database needed."""
+    direct, calls = set(), {}
+    for path in sorted(Path(memory_platform.__file__).parent.glob('*.py')):
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        constants = {target.id for node in tree.body if isinstance(node, ast.Assign) for target in node.targets if isinstance(target, ast.Name)
+                     and any(isinstance(part, ast.Constant) and isinstance(part.value, str) and ACCESS_TABLES.search(part.value) for part in ast.walk(node.value))}
+        functions = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        functions += [item for node in tree.body if isinstance(node, ast.ClassDef) for item in node.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for function in functions:
+            calls.setdefault(function.name, set()).update(called_names(function))
+            if any(isinstance(node, ast.Constant) and isinstance(node.value, str) and ACCESS_TABLES.search(node.value) or isinstance(node, ast.Name) and node.id in constants
+                   for node in ast.walk(function)):
+                direct.add(function.name)
+    writers = set(direct)
+    while True:
+        more = {name for name, called in calls.items() if called & writers} - writers
+        if not more:
+            return writers
+        writers |= more
+
+
+def endpoint_writers(route, writers):
+    """The writers of the access tables that the endpoint of a route calls."""
+    return sorted(called_names(ast.parse(textwrap.dedent(inspect.getsource(route.endpoint)))) & writers)
+
+
+class CapabilitiesFixture(UsersFixture):
+    """root: global administrator. bea: `read` + `admin` on p1 (project administrator). ana: `read` on p1. cai: the target of the administration routes."""
+    def setUp(self):
+        super().setUp()
+        self.store.create_project(self.admin, {'id': 'p2', 'title': 'Project 2'})
+        self.cai = self.store.create_user(self.admin, {'username': 'cai', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']})['id']
+        self.passwords = {'root-user': 'root-password-123', 'bea': pw.PASSWORD, 'ana': pw.PASSWORD}
+
+    def key(self, username, scopes, project_ids=('p1',), expires_at=None, field='token'):
+        self.logins = getattr(self, 'logins', 0) + 1
+        actor = self.auth.login(username, self.passwords[username], '198.51.100.%d' % self.logins)['actor']
+        made = self.store.create_key(actor, {'name': 'k', 'project_ids': list(project_ids), 'scopes': list(scopes), **({'expires_at': expires_at} if expires_at else {})})
+        return made if field is None else made[field]
+
+    def profile(self, name):
+        """(client, headers for a state-changing request, password of the caller or None for a key)."""
+        if name == 'global administrator':
+            client, headers = self.root()
+            return client, headers, 'root-user'
+        if name in ('project administrator', 'user'):
+            username = 'bea' if name == 'project administrator' else 'ana'
+            client, headers = self.session(username)
+            return client, headers, username
+        token = {'key of the global administrator': lambda: self.key('root-user', ALL_SCOPES), 'key of a project administrator': lambda: self.key('bea', ['read', 'admin']),
+                 'read key of a project administrator': lambda: self.key('bea', ['read']),  # a user without `admin` anywhere cannot make a key at all
+                 'expiring key of a project administrator': lambda: self.key('bea', ['read', 'admin'], expires_at=ISSUER_EXPIRY),
+                 'expiring read key of a project administrator': lambda: self.key('bea', ['read'], expires_at=ISSUER_EXPIRY)}[name]()
+        return self.client(), {'Authorization': 'Bearer ' + token}, None
+
+    def me(self, client, headers, username):
+        """`GET /v1/auth/me` as the profile; it gives a session a new CSRF token, which the state-changing requests that follow must send."""
+        response = client.get('/v1/auth/me', headers=headers if username is None else None)
+        self.assertEqual(response.status_code, 200, response.text)
+        if username is not None:
+            headers['X-CSRF-Token'] = response.json()['csrf_token']
+        return response.json()
+
+    def call(self, client, headers, method, path, username=None, project='p1', scope='read', serial=[0]):
+        serial[0] += 1
+        path = path.replace('{user_id}', self.cai)
+        body = {('PATCH', '/v1/users/%s' % self.cai): {'disabled': True},
+                ('PUT', '/v1/users/%s/grants' % self.cai): {'grants': [{'project_id': 'p1', 'permissions': ['read']}]},
+                ('POST', '/v1/projects'): {'id': 'made%d' % serial[0], 'title': 'Made'},
+                ('POST', '/v1/auth/password'): {'current_password': self.passwords.get(username, pw.PASSWORD), 'new_password': 'synthetic-password-456'},
+                ('POST', '/v1/users'): {'username': 'new%d' % serial[0], 'password': pw.PASSWORD, 'project_ids': [project], 'scopes': [scope]},
+                # an expiry no later than the one of an expiring profile, so that the key it may delegate is not refused for its expiry (422) instead
+                ('POST', '/v1/keys'): {'name': 'made', 'project_ids': [project], 'scopes': [scope], 'expires_at': CHILD_EXPIRY}}.get((method, path))
+        response = client.request(method, path, json=body, headers=headers)
+        if path == '/v1/auth/password' and response.status_code == 200:
+            self.passwords[username] = body['new_password']  # the next login of this user (a key of the profile) uses the new one
+        return response
+
+
+PROFILES = ('global administrator', 'project administrator', 'user', 'key of the global administrator', 'key of a project administrator', 'read key of a project administrator',
+            'expiring key of a project administrator', 'expiring read key of a project administrator')
+# (actions, delegate to a new user, delegate to a new key)
+EXPECTED = {
+    'global administrator': (list(ACTIONS), {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}, {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}),
+    'project administrator': (['account.password', 'account.sessions'], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # `admin` on a project implies every permission there
+    'user': (['account.password', 'account.sessions'], {}, {}),
+    'key of the global administrator': ([], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # bounded by its projects; a key never manages users nor its account
+    'key of a project administrator': ([], {'p1': ['admin', 'read']}, {'p1': ['admin', 'read']}),  # bounded by its permissions
+    'read key of a project administrator': ([], {}, {}),  # no `admin` in the key: nothing to delegate
+    'expiring key of a project administrator': ([], {}, {'p1': ['admin', 'read']}),  # keys (no later than itself), never users: `create_user` refuses an expiring key
+    'expiring read key of a project administrator': ([], {}, {}),
+}
+
+
+class CapabilitiesTests(CapabilitiesFixture):
+    def test_each_profile_receives_its_capabilities_and_a_key_never_users_or_account(self):
+        for name in PROFILES:
+            with self.subTest(profile=name):
+                client, headers, username = self.profile(name)
+                capabilities = self.me(client, headers, username)['capabilities']
+                actions, delegate, delegate_keys = EXPECTED[name]
+                self.assertEqual(capabilities, {'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys})
+                if username is None:
+                    self.assertFalse({'users.list', 'users.manage', 'account.password', 'account.sessions'} & set(capabilities['actions']))
+
+    def test_an_absent_action_is_403_on_each_of_its_routes_and_a_present_one_is_not(self):
+        order = ('users.list', 'users.manage', 'projects.create', 'account.sessions', 'account.password')  # the change of password last: it closes nothing of this session
+        for name in PROFILES:
+            client, headers, username = self.profile(name)
+            published = set(self.me(client, headers, username)['capabilities']['actions'])
+            for action in sorted(set(ACTIONS) - published) + [a for a in order if a in published]:
+                for method, path in ACTION_ROUTES[action]:
+                    with self.subTest(profile=name, action=action, route=(method, path)):
+                        response = self.call(client, headers, method, path, username)
+                        if action in published:
+                            self.assertNotIn(response.status_code, (401, 403, 404), response.text)
+                        else:
+                            self.assertEqual(response.status_code, 403, response.text)
+
+    def test_the_published_delegation_is_what_the_server_allows_for_keys_and_users(self):
+        # `delegate_keys` against POST /v1/keys and `delegate` against POST /v1/users, separately: an expiring key issues keys but no users (fix1 of the review of phase 13).
+        for name in PROFILES:
+            client, headers, username = self.profile(name)
+            capabilities = self.me(client, headers, username)['capabilities']
+            delegate, delegate_keys = capabilities['delegate'], capabilities['delegate_keys']
+            for project in ('p1', 'p2'):
+                for scope in ALL_SCOPES:
+                    with self.subTest(profile=name, project=project, scope=scope):
+                        key = self.call(client, headers, 'POST', '/v1/keys', username, project, scope)
+                        if scope in delegate_keys.get(project, []):
+                            self.assertEqual(key.status_code, 200, key.text)
+                        else:
+                            self.assertIn(key.status_code, (403, 404), key.text)
+                        if scope not in delegate.get(project, []):  # refused before any derivation
+                            user = self.call(client, headers, 'POST', '/v1/users', username, project, scope)
+                            self.assertIn(user.status_code, (403, 404), user.text)
+            if delegate:  # one delegated user per profile that may delegate (a derivation each)
+                project, scopes = sorted(delegate.items())[0]
+                with self.subTest(profile=name, user=True):
+                    self.assertEqual(self.call(client, headers, 'POST', '/v1/users', username, project, scopes[0]).status_code, 200)
+
+    def test_a_capability_published_by_mistake_opens_no_route(self):
+        # The mutant of the table: the resolver publishes every action and every delegation; the routes still answer 403 (or the 404 of a project not seen).
+        everything = {'actions': list(ACTIONS), 'delegate': {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}, 'delegate_keys': {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}}
+        with patch.object(Store, '_capabilities', lambda self, c, actor: everything):
+            client, headers, username = self.profile('expiring key of a project administrator')
+            self.assertEqual(self.me(client, headers, username)['capabilities'], everything)
+            made = self.call(client, headers, 'POST', '/v1/users', username, 'p1', 'read')  # `admin` and `read` on p1, but an expiring key: no user
+            self.assertEqual(made.status_code, 403, made.text)
+            for name in ('user', 'read key of a project administrator', 'key of a project administrator'):
+                client, headers, username = self.profile(name)
+                self.assertEqual(self.me(client, headers, username)['capabilities'], everything)
+                truly = EXPECTED[name][0]
+                for action in sorted(set(ACTIONS) - set(truly)):
+                    for method, path in ACTION_ROUTES[action]:
+                        with self.subTest(profile=name, route=(method, path)):
+                            self.assertEqual(self.call(client, headers, method, path, username).status_code, 403)
+                for method, path in DELEGATE_ROUTES:
+                    with self.subTest(profile=name, route=(method, path)):
+                        self.assertIn(self.call(client, headers, method, path, username, 'p2', 'write').status_code, (403, 404))
+
+    def test_the_calculation_lives_in_the_resolver_and_the_route_only_publishes_it(self):
+        self.assertIn('_capabilities', vars(store_auth.AuthMixin), 'the resolver (`store_auth.AuthMixin`) computes the capabilities')
+        calls = []
+        real = Store._capabilities
+
+        def spy(store, c, actor):
+            calls.append(actor['id'])
+            return real(store, c, actor)
+        with patch.object(Store, '_capabilities', spy):
+            client, _ = self.session('ana')
+            self.assertEqual(client.get('/v1/auth/me').status_code, 200)
+        self.assertEqual(len(calls), 1)
+
+    def test_a_disabled_or_revoked_credential_gets_no_capabilities_but_401(self):
+        # Each credential first reads its capabilities, then is disabled or revoked: the next `/v1/auth/me` is 401, with no capabilities.
+        # The session is revoked on the server (`Auth.logout`) and still sent, as a stolen cookie would be; the key is revoked by the global administrator.
+        disabled = {'cookies': {'memory_session': self.auth.login('ana', pw.PASSWORD, '198.51.100.250')['session_token']}}
+        session_token = self.auth.login('bea', pw.PASSWORD, '198.51.100.251')['session_token']
+        revoked_session = {'cookies': {'memory_session': session_token}}
+        key = self.key('bea', ['read', 'admin'], field=None)
+        revoked_key = {'headers': {'Authorization': 'Bearer ' + key['token']}}
+        credentials = (('disabled user', disabled), ('revoked session', revoked_session), ('revoked key', revoked_key))
+        for credential, sent in credentials:
+            with self.subTest(credential=credential, alive=True):
+                self.assertIn('capabilities', self.client().get('/v1/auth/me', **sent).json())
+        self.observer.execute("UPDATE memory.actors SET disabled=true WHERE username='ana'")
+        self.auth.logout(session_token)
+        self.store.revoke_key(self.admin, key['id'])
+        for credential, sent in credentials:
+            with self.subTest(credential=credential):
+                response = self.client().get('/v1/auth/me', **sent)
+                self.assertEqual(response.status_code, 401, response.text)
+                self.assertNotIn('capabilities', response.text)
+
+
+class CapabilityTableTests(unittest.TestCase):
+    """The table against the route table of the application and its OpenAPI: no database needed."""
+    def setUp(self):
+        self.app = application()
+
+    def test_every_access_route_is_under_a_capability_or_on_the_reviewed_list(self):
+        missing, stale = unmapped(self.app)
+        self.assertEqual(missing, [], 'an access route with no capability: add it to ACTION_ROUTES, DELEGATE_ROUTES or NO_CAPABILITY (with its reason)')
+        self.assertEqual(stale, [], 'a route of the table that the API no longer has')
+        self.assertEqual(sorted(ACTION_ROUTES), sorted(ACTIONS), 'the closed vocabulary of actions')
+
+    def test_a_new_access_route_without_a_capability_turns_the_table_red(self):
+        # Any path, not only those of users, keys and the identity: the members or grants of a project are access routes too (mutant S11 of the review of phase 13).
+        for path in ('/v1/users/{user_id}/roles', '/v1/projects/{project_id}/members', '/v1/projects/{project_id}/grants', '/v1/roles'):
+            with self.subTest(path=path):
+                app = application()
+                app.add_api_route(path, lambda: {}, methods=['PUT'])
+                self.assertEqual(unmapped(app), ([('PUT', path)], []))
+
+    def test_a_route_of_the_reviewed_lists_that_the_application_no_longer_has_is_stale(self):
+        app = application()
+        app.router.routes = [route for route in app.router.routes if getattr(route, 'operation_id', None) not in ('memory_search', 'memory_rotate_key')]
+        self.assertEqual(unmapped(app), ([], [('POST', '/v1/keys/{key_id}/rotate'), 'memory_search']))
+
+    def test_the_operation_ids_of_the_application_are_unique(self):
+        # `NOT_ACCESS` names operations: a new access route that reused the id of one of them would leave every table unseen (mutant N3 of the review of phase 13).
+        counted = collections.Counter(route.operation_id for route in self.app.routes if isinstance(route, APIRoute))
+        self.assertEqual(sorted(operation for operation, count in counted.items() if count > 1), [])
+
+    def test_no_route_of_the_reviewed_list_of_project_data_is_under_the_paths_of_access(self):
+        found = sorted((route.operation_id, route.path) for route in self.app.routes if isinstance(route, APIRoute) and route.operation_id in NOT_ACCESS_IDS
+                       and route.operation_id not in ACCESS_PATH_EXCEPTIONS and any(route.path == root or route.path.startswith(root + '/') for root in ACCESS_PATHS))
+        self.assertEqual(found, [], 'an access route on the reviewed list of project data: put it back in its table (or, with its reason, in ACCESS_PATH_EXCEPTIONS)')
+
+    def test_no_route_of_the_reviewed_list_of_project_data_writes_the_access_tables(self):
+        writers = access_writers()
+        routes = {route.operation_id: route for route in self.app.routes if isinstance(route, APIRoute)}
+        # The detector sees the writers of the access routes, so an empty answer below means something (one per table).
+        for operation, writer in (('memory_replace_grants', 'replace_grants'), ('memory_create_user', 'create_user'), ('memory_rotate_key', 'rotate_key'),
+                                  ('memory_revoke_other_sessions', 'revoke_other_sessions')):
+            self.assertIn(writer, endpoint_writers(routes[operation], writers), operation)
+        found = {operation: endpoint_writers(routes[operation], writers) for operation in sorted(NOT_ACCESS_IDS - set(ACCESS_WRITER_EXCEPTIONS)) if operation in routes}
+        self.assertEqual({operation: called for operation, called in found.items() if called}, {},
+                         'a route of the reviewed list of project data writes actors, api_keys, web_sessions or project_grants: it is an access route')
+
+    def test_capabilities_are_an_optional_field_of_the_identity_in_the_openapi(self):
+        schema = self.app.openapi()
+        identity = schema['paths']['/v1/auth/me']['get']['responses']['200']['content']['application/json']['schema']
+        name = identity['$ref'].rsplit('/', 1)[1]
+        model = schema['components']['schemas'][name]
+        self.assertIn('capabilities', model['properties'])
+        self.assertNotIn('capabilities', model.get('required', []))
+        capabilities = schema['components']['schemas']['Capabilities']
+        self.assertEqual(sorted(capabilities['properties']), ['actions', 'delegate', 'delegate_keys'])
+        self.assertEqual(sorted(capabilities['required']), ['actions', 'delegate', 'delegate_keys'])
+        self.assertEqual(sorted(capabilities['properties']['actions']['items']['enum']), sorted(ACTIONS))
+
+
+if __name__ == '__main__':
+    unittest.main()
