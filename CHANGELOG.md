@@ -2,14 +2,21 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The local version of the server, kairos-mcp and the `@daycry/kairos` CLI is 0.4.2. The package and images remain unpublished. Version 0.5.0 is reserved for removing the internal MCP.
+The server, kairos-mcp and the `@daycry/kairos` CLI are at version 0.4.2. On 2026-12-16 the maintainer published the GitHub release v0.4.2 (tag at `5ae1442`, with the offline ZIP) and its five images on `ghcr.io/daycry/kairos`, after merging PR #9 to #13. This changelog does not record an npm publication of the CLI. Version 0.5.0 is reserved for removing the internal MCP.
 
 ## [Unreleased]
 
+- **Quick install package.** `KAIROS_TRUSTED_PROXIES` sets the proxies whose `X-Forwarded-For` the API trusts; the default stays the web proxy and the edge gateway. After the setup, the next start makes the volume with the AI provider key read-only for the services.
+- **Release integrity.** From the next release, `kairos-compose.yaml` pins every image by digest and ships with `kairos-compose.yaml.sha256`. The inference image only installs wheels with a known hash.
+- **Identity guide.** The administrator recovery no longer asks for a world-readable password file, and works in the quick install package too.
+
+## [0.4.2] - 2026-12-16
+
+### Added — Quick install and operational visibility (PR #11 to #13)
+
+- Kairos installs on a single Docker or Portainer host from `kairos-compose.yaml` (images on `ghcr.io/daycry/kairos`) or from an offline ZIP, with a setup assistant for the `admin` password and the optional AI provider. [Server installation](docs/server-install.md).
 - **Portal.** My work searches task fields and preserves pending confirmations across filters. Operations supports status filters and accent-insensitive search.
 - **Client.** `kairos status` adds `attention` with up to 20 outstanding failures, including those outside the recent activity window.
-
-## [0.4.2] - 2026-12-15
 
 ### Added — Portal access management (`access-control`, milestone C)
 

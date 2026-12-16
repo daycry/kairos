@@ -147,6 +147,7 @@ class ComponentVersionTests(unittest.TestCase):
                 head = text.split(unreleased)[0]
                 self.assertRegex(head, r'@daycry/kairos`[^\n]*\b' + re.escape(version) + r'\b')
                 self.assertNotRegex(head, r'@daycry/kairos`[^\n]*\b0\.(3\.0|4\.0)\b')
+                self.assertNotRegex(head, r'remain unpublished|No se ha publicado', 'the release and its images are published (G1 of the closing review)')
 
     def test_the_changelogs_close_the_release_section_with_both_milestones(self):
         """CA-38 / P-10: the released milestones stay in the dated 0.4.1 section, below any new unpublished changes; 0.5.0 stays reserved."""
@@ -174,7 +175,7 @@ class ComponentVersionTests(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 text = (self.ROOT / name).read_text(encoding='utf-8')
-                header = f'## [{self.EXPECTED}] - 2026-12-15'
+                header = f'## [{self.EXPECTED}] - 2026-12-16'  # the day the maintainer published the release (G1 of the closing review)
                 self.assertEqual(text.count(header), 1)
                 self.assertLess(text.index(f'## [{pending}]'), text.index(header))
                 self.assertLess(text.index(header), text.index('## [0.4.1]'))

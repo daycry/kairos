@@ -2,14 +2,21 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-La versión local de servidor, kairos-mcp y el CLI `@daycry/kairos` es la 0.4.2. No se ha publicado el paquete ni las imágenes. La 0.5.0 queda reservada para retirar el MCP interno.
+Servidor, kairos-mcp y el CLI `@daycry/kairos` están en la versión 0.4.2. El 16 de diciembre de 2026 el responsable publicó la release v0.4.2 de GitHub (etiqueta en `5ae1442`, con el ZIP sin conexión) y sus cinco imágenes en `ghcr.io/daycry/kairos`, tras fusionar los PR #9 a #13. Este registro no recoge ninguna publicación del CLI en npm. La 0.5.0 queda reservada para retirar el MCP interno.
 
 ## [Sin publicar]
 
+- **Paquete de instalación rápida.** `KAIROS_TRUSTED_PROXIES` define los proxies cuya `X-Forwarded-For` acepta la API; por defecto siguen siendo el proxy web y la pasarela de entrada. Tras el alta, el siguiente arranque deja en solo lectura para los servicios el volumen con la clave del proveedor de IA.
+- **Integridad de la release.** Desde la próxima versión, `kairos-compose.yaml` fija cada imagen por su digest y viaja con `kairos-compose.yaml.sha256`. La imagen de inferencia solo instala paquetes con un hash conocido.
+- **Guía de identidad.** La recuperación del administrador ya no pide un fichero de contraseña legible por todos y funciona también en el paquete de instalación rápida.
+
+## [0.4.2] - 2026-12-16
+
+### Añadido — Instalación rápida y visibilidad operativa (PR #11 a #13)
+
+- Kairos se instala en un único host Docker o Portainer con `kairos-compose.yaml` (imágenes en `ghcr.io/daycry/kairos`) o con un ZIP sin conexión, y un asistente para la contraseña de `admin` y el proveedor de IA opcional. [Instalación del servidor](docs/server-install.md).
 - **Portal.** Mi trabajo busca también en los campos de cada tarea y conserva las confirmaciones al filtrar. Operaciones permite filtrar por estado y buscar sin distinguir tildes.
 - **Cliente.** `kairos status` añade `attention` con hasta 20 fallos pendientes, aunque ya no figuren entre los últimos cambios.
-
-## [0.4.2] - 2026-12-15
 
 ### Añadido — Gestión de acceso en el portal (`access-control`, hito C)
 
