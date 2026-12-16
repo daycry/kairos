@@ -490,6 +490,8 @@ Los criterios de portal se prueban en los dos niveles de access-control (DOM de 
 
 ## Decisiones del usuario (2026-12-16)
 
+- Separación sin compatibilidad hacia atrás (2026-12-16): «vamos a hacerlo limpio y bien con una versión v5.0.0 [custom-agents] y v1.0.0 para kairos-mem». custom-agents 5.0.0 depende de kairos-mem 1.0.0 sin modo de respaldo con clave `mp_`; kairos-mem no conserva alias del cliente 0.4.x; el monorepo deja solo una nota de traslado.
+
 - Repo `kairos-mem` (propuesta del usuario vía la sesión de custom-agents, 2026-12-16): plugin instalable con todo lo de la memoria de Kairos, incluido el OAuth de Google, con o sin custom-agents; se construye extrayendo `client/` (K8, CA-72 a CA-74). Crear el repositorio en GitHub requiere el OK explícito del usuario.
 
 - Mapa con relaciones (2026-12-16, a raíz de «el mapa donde están las bolitas no hay relaciones»): aristas estructurales en Kairos (CA-69 a CA-71) y hechos deterministas enviados por custom-agents desde su ledger (iniciativa nueva del plugin, bloque F2), sin LLM.
