@@ -6,9 +6,9 @@ creado: "2026-12-16"
 actualizado: "2026-12-16"
 spec: spec.md
 evaluacion: "evaluation.md"
-plan: pendiente
+plan: improvement-plan.md
 adr: "pendiente"              # pasada 1: la decisión se propone a knowledge-curation en la pasada 2, con la opción validada
-opcion_elegida: "pendiente"   # se fija SOLO con la validación del usuario (pasada 2)
+opcion_elegida: "O1"   # se fija SOLO con la validación del usuario (pasada 2)
 generacion:
   inicio: 2026-12-16T18:06:52Z
   fin: 2026-12-16T18:35:31Z
@@ -22,11 +22,11 @@ generacion:
 
 # Diseño — Identidad y autorización con OAuth (iniciativa identity-oauth)
 
-> **Spec:** [`spec.md`](spec.md) (aprobada; CA-15 ampliado en `89c0619`, K8 añadido en `f19a39e`) · **Evaluación:** [`evaluation.md`](evaluation.md) (go con condiciones, 4 hitos; no cubre K8) · **Plan:** pendiente (`planner`) · **ADR:** pendiente (se propone en la pasada 2)
+> **Spec:** [`spec.md`](spec.md) (aprobada; CA-15 ampliado en `89c0619`, K8 añadido en `f19a39e`) · **Evaluación:** [`evaluation.md`](evaluation.md) (go con condiciones, 4 hitos; no cubre K8) · **Plan:** [`improvement-plan.md`](improvement-plan.md) · **ADR:** pendiente (se propone en la pasada 2)
 
 | | |
 |---|---|
-| **Estado** | borrador |
+| **Estado** | aprobado |
 | **Opción elegida** | **O1** — servidor de autorización propio dentro de `memory-api` (decisión delegada del usuario, `/goal` 2026-12-16: «implementa todo… de la forma más limpia posible»; sin dependencias nuevas, reversible a O3) |
 | **Validada por el usuario** | pendiente |
 

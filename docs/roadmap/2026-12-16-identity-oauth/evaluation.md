@@ -21,7 +21,7 @@ generacion:
 | **Prioridad global** | Alta |
 | **Solicitante** | Daycry (encargo del orquestador; `/goal`: «implementa todo incluyendo el análisis de oauth», «de la forma más limpia posible») |
 | **Spec** | [`spec.md`](spec.md) (estado `aprobada`, commit `6148188` con CA-69 a CA-71) |
-| **Plan** | pendiente (handoff a `planner`, tras el paso de diseño con `architect`) |
+| **Plan** | [`improvement-plan.md`](improvement-plan.md) (2026-12-16; hereda estas cifras por bloque y añade K8) |
 | **Características evaluadas** | 8 bloques (K0 a K7) + 3 líneas transversales |
 
 ---

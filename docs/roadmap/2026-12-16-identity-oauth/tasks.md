@@ -1,0 +1,2189 @@
+---
+generacion:
+  inicio: 2026-12-16T18:39:19Z
+  fin: 2026-12-16T19:05:25Z
+  fuente: estimado        # usage-meter degradó: «carpeta de transcripciones no disponible»; tokens y horas estimados a juicio
+  tokens_reales: { entrada: 0, salida: 70000, cache_creacion: 250000, cache_lectura: 4000000 }  # estimado
+  eur: null               # sin coste: sin medida ni tarifa verificada
+  horas_ia: 1.07          # estimado: 320.000 facturables / 300.000 tok/h
+  duracion: 26m           # reloj según usage-meter
+  ratio_usado: 300000     # default no calibrado
+  # ventana compartida con improvement-plan.md
+verificacion: obligatoria   # cada T-XX lleva `- **Verificación**:`; lo exige ledger-lint (exit 1 si falta)
+test-plan: test-plan.md
+---
+
+# Checklist de Tareas — Identidad y autorización con OAuth (iniciativa identity-oauth)
+
+| | |
+|---|---|
+| **Estado** | borrador |
+| **Fecha** | 2026-12-16 |
+| **Plan** | [`improvement-plan.md`](./improvement-plan.md) |
+| **Diseño** | [`design.md`](./design.md) — opción O1, decisiones comunes DC-01 a DC-17 |
+
+> **⚠️ Ledger canónico de progreso.** Este fichero es la **fuente única de verdad** del avance del plan. **Cualquier** implementador —el agente `implementer`, el chat principal, o un orquestador SDD externo— **debe** marcar aquí cada tarea (checkbox + estado) al completarla y actualizar el resumen. Los ledgers propios de otras herramientas son **espejo**, no fuente.
+
+> **Cifras.** Por tarea, horas humanas e IA **base** y estimadas; supervisión = 25 % de las IA, solo por fase (omitida por tarea por tamaño); tokens base, ⚠️ sin precio verificado. Fases y resumen llevan el **+20 %**. Cada tarea y **cada intento de revisión** abre y cierra `usage-meter` y anota su JSON en `Notas`. El qué y el porqué están en `design.md`: las tareas remiten a sus DC.
+
+> **Quién ejecuta.** Implementa y revisa **Claude Opus**, nunca Codex (usuario, 2026-12-14). La revisión de seguridad (CA-56) la hace una instancia de Opus con contexto propio que no implementó esa superficie.
+
+> **Repositorios.** Sin campo `Repo`: monorepo `daycry/kairos` (worktree `kg-oauth-identity`, rama `feat/oauth-identity`). Con `Repo: daycry/kairos-mem`: clon `C:\Users\46066917X\OneDrive\Development\docker\kairos-mem`, rutas relativas a él y su `docs/plan-extraccion.md` (`cf50419`).
+
+> **Restricciones duras.** Nada contra `knowledge-graphs-*` (base, contenedores, volúmenes, redes), el portal desplegado ni Google real fuera de CA-55. Migraciones solo aditivas: la versión 16 se cierra en la fase 4. Contratos solo crecen según DC-09 (34 herramientas, mismo orden). Docker en primer plano y de uno en uno; ensayos en proyectos `kairos-oauth-*` desechables. Ningún secreto real en el repo ni en una imagen. `docker-compose.yml` y `web/nginx.conf` los usa la instalación viva: no se recrean sus servicios. Fin de línea conservado (`* -text`). Reloj inyectado, sin `sleep`.
+
+> **Requieren OK expreso del usuario** (anotado en `Notas` antes de actuar): `docker compose up` de un ensayo; publicar en npm o GHCR (imágenes, tags remotos, marketplaces); abrir un PR (monorepo o `kairos-mem`); el cliente OAuth de Google de prueba de CA-55, que aporta el usuario. Sin merges ni despliegues; commits y push los hace el orquestador.
+
+> **Protocolo de revisión adversarial y cierre de fase.** (1) Lentes A (contrato, seguridad, regresiones, alcance frente a CA, `Archivos` y restricciones) y B (mutantes: quitar cada control nuevo hace fallar su prueba), a los factores de la evaluación: 1,2 × K4; 1,0 × lo expuesto a clientes o permisos; 0,75 × operación; 0,5 × resto. (2) Corregir la clase entera; cada fix se revisa como código nuevo y suma un intento (siempre completo en `deploy-memory.py`, `admin.py` y `docker-compose.yml`); cada intento con `usage-meter` y una fila en `review.md`. (3) Cierra sin Critical ni Important, con los Minor aceptados y su motivo. (4) Suites en primer plano; `MEMORY_TEST_RESULT` anotado; mínimo subido en `KAIROS_MIN_TESTS` (`ci.yml`), `MIN_FLOOR` (`test_ci_workflow.py`), `docs/operations.md` y `README.md`. (5) Sin CI externa, la ejecución local cierra el criterio. (6) `python3 "$SHAREDKIT/ledger-archive.py" docs/roadmap/2026-12-16-identity-oauth --apply`. En `kairos-mem`: mínimo en su `ci.yml`, revisión en `docs/review-k8a.md` o `docs/review-k8b.md`.
+
+> **Comandos abreviados** en `Verificación` (raíz del monorepo): `SUITE` = `docker build -f server/memory_platform/Dockerfile --target test --progress=plain . 2>&1 | grep MEMORY_TEST_RESULT` · `CONTRACT` = `PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive` · `MCPT` = `docker build -f mcp/Dockerfile -t kairos-mcp:t mcp/ && docker run --rm kairos-mcp:t python -m unittest discover -s tests` · `WEB` = `cd web && npm run typecheck && npm test` · `E2E` = `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .` · `SCRIPTS -p X` = `python -m unittest discover -s scripts/tests -p X` · `SCOPE` = `python3 "$SHAREDKIT/scope-check.py" docs/roadmap/2026-12-16-identity-oauth`.
+
+> **Ensayo por hito y orden.** H1, H2 y H3 tienen su etapa de `scripts/rehearse-identity-oauth.py` (`kairos-oauth-h1` a `-h3`, `--embed-stub`, Google simulado); H4 es CA-55 y K8, la aceptación de la distribución (CA-75). Orden: H1 → K8-a en paralelo con H2 → H3 → K8-b → H4. Un PR por hito y por bloque de K8; todo se publica junto en H4 (Kairos 0.5.0, `kairos-mem` 1.0.0; custom-agents 5.0.0 fuera del plan). Límite del ledger: 120 KB; detalle a `execution-history.md` al cerrar cada fase.
+
+```curation-refs-v1
+[
+  {
+    "candidate": "docs/knowledge/candidates/pending/2026-12-16-kairos-mem-contract-ownership.md",
+    "sha256": "573a00c14e9c6689e16a7e3441e96f8c2c6ce7dd2f27d2dcfc2a838b9ba7384f"
+  }
+]
+```
+
+---
+
+## Resumen de progreso
+
+| Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
+|------|------------|-------|----------|-----------------------|------------------------|------------------------|-------------------|
+| Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador) | 0 | 5 | 0% | 0 / 21.0h | 0 / 9.4h | 0 / 2.4h | 0 / 2362 k |
+| Fase 2 — Regla de contrato por dirección y alias del MCP (CA-02, CA-03, DC-09) | 0 | 3 | 0% | 0 / 72.6h | 0 / 7.5h | 0 / 1.9h | 0 / 1863 k |
+| Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09) | 0 | 4 | 0% | 0 / 100.2h | 0 / 10.3h | 0 / 2.6h | 0 / 2572 k |
+| Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14) | 0 | 3 | 0% | 0 / 57.0h | 0 / 5.9h | 0 / 1.5h | 0 / 1463 k |
+| Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15) | 0 | 4 | 0% | 0 / 106.2h | 0 / 10.9h | 0 / 2.7h | 0 / 2726 k |
+| Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios | 0 | 3 | 0% | 0 / 12.3h | 0 / 3.8h | 0 / 0.9h | 0 / 942 k |
+| Fase 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17) | 0 | 3 | 0% | 0 / 58.2h | 0 / 6.0h | 0 / 1.5h | 0 / 1494 k |
+| Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1) | 0 | 3 | 0% | 0 / 31.2h | 0 / 3.2h | 0 / 0.8h | 0 / 801 k |
+| Fase 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75) | 0 | 6 | 0% | 0 / 130.2h | 0 / 15.8h | 0 / 4.0h | 0 / 3953 k |
+| Fase 10 — Salida controlada y configuración de Google (CA-21, CA-49, DC-08) | 0 | 3 | 0% | 0 / 70.2h | 0 / 7.2h | 0 / 1.8h | 0 / 1802 k |
+| Fase 11 — Login con Google (CA-16 a CA-18, DC-01, DC-02) | 0 | 5 | 0% | 0 / 125.4h | 0 / 12.9h | 0 / 3.2h | 0 / 3219 k |
+| Fase 12 — Sin contraseñas y «Mi cuenta» (CA-19, CA-20) | 0 | 3 | 0% | 0 / 43.8h | 0 / 4.5h | 0 / 1.1h | 0 / 1124 k |
+| Fase 13 — Invitaciones, vínculos y recuperación por CLI (CA-22 a CA-27, DC-03) | 0 | 5 | 0% | 0 / 125.4h | 0 / 12.9h | 0 / 3.2h | 0 / 3219 k |
+| Fase 14 — Cierre del hito H2: identidad con Google | 0 | 3 | 0% | 0 / 15.6h | 0 / 4.1h | 0 / 1.0h | 0 / 1027 k |
+| Fase 15 — Prototipo de clientes, metadatos, 401 y recurso (CA-28, CA-29, CA-35, CA-36) | 0 | 5 | 0% | 0 / 84.6h | 0 / 11.8h | 0 / 2.9h | 0 / 2948 k |
+| Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15) | 0 | 3 | 0% | 0 / 79.8h | 0 / 8.2h | 0 / 2.0h | 0 / 2048 k |
+| Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 0 | 6 | 0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
+| Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | 0 | 5 | 0% | 0 / 142.8h | 0 / 14.7h | 0 / 3.7h | 0 / 3665 k |
+| Fase 19 — Cierre del hito H3: OAuth para clientes | 0 | 4 | 0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
+| Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 0 | 6 | 0% | 0 / 110.4h | 0 / 13.8h | 0 / 3.4h | 0 / 3445 k |
+| Fase 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | 0 | 3 | 0% | 0 / 93.0h | 0 / 9.5h | 0 / 2.4h | 0 / 2387 k |
+| Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | 0 | 2 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
+| Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | 0 | 3 | 0% | 0 / 87.0h | 0 / 8.9h | 0 / 2.2h | 0 / 2233 k |
+| Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68) | 0 | 5 | 0% | 0 / 137.4h | 0 / 14.1h | 0 / 3.5h | 0 / 3527 k |
+| Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
+| Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
+| **TOTAL** | **0** | **105** | **0%** | **0 / 2105.9h** | **0 / 241.5h** | **0 / 60.4h** | **0 / 60381 k** |
+
+> **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
+
+---
+
+## Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador)
+
+**Estado**: borrador · **Hito**: H1 · **Estimado**: 21,0h (17,5h base) · **Real**: — · **Coste est.**: 1.050 € · **Tokens est.**: 2362 k
+
+### T-01 — Puerta de entrada: access-control cerrada y rama al día
+
+- **Descripción**: Comprobar que access-control está cerrada y que la rama parte de `main` con ella. Sin eso, H1 no toca `store_auth.py`, `store_access.py` ni `auth.py` (diseño §6).
+- **Estado**: borrador
+- **Tiempo humano**: est. 0.5h · real —
+- **Tiempo IA (ejec.)**: est. 0.05h · real —
+- **Previsión IA**: 14 k in / 1 k out tok
+- **Dependencias**: ninguna
+- **Tipo**: devops
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/tasks.md`
+- **Verificación**:
+  - `grep -n "^estado:" docs/roadmap/2026-11-19-access-control/spec.md` → `estado: implementada`
+  - `git merge-base --is-ancestor origin/main HEAD` → exit 0
+
+**Criterios de aceptación**
+- [ ] Estado de access-control y SHA de `main` anotados en `Notas`; si no está cerrada, la tarea queda `en-progreso` y solo avanzan las tareas que no tocan esos tres módulos
+
+### T-02 — Medición previa del coste de los índices de la versión 16
+
+- **Descripción**: Coste de `CREATE INDEX` y p95 de A1 a A3 con cada candidato de DC-05 sobre 1 M memorias, 2 M trabajos y 200 k sesiones. Entra si baja de > 50 ms a < 10 ms y se construye en ≤ 60 s.
+- **Estado**: borrador
+- **Tiempo humano**: est. 4h · real —
+- **Tiempo IA (ejec.)**: est. 3h · real —
+- **Previsión IA**: 828 k in / 72 k out tok
+- **Dependencias**: T-01
+- **Tipo**: measure
+- **Archivos**: `scripts/measure-v16-indexes.py`, `scripts/tests/test_measure_v16_indexes.py`, `docs/roadmap/2026-12-16-identity-oauth/improvement-plan.md`
+- **Verificación**:
+  - `SCRIPTS -p test_measure_v16_indexes.py` → `OK`
+  - lectura: tabla «Valores medidos» del plan con cada candidato, su p95 y la decisión
+
+**Criterios de aceptación**
+- [ ] Medido antes de T-13; un candidato que no entra no se crea en esta iniciativa
+- [ ] Solo contenedores `kairos-oauth-*` desechables, de uno en uno; nada `knowledge-graphs-*`
+
+**Notas**: Patrón: `scripts/measure-scrypt.py` y su test (access-control T-01).
+
+### T-03 — Medición previa de la abstención por defecto en el MCP
+
+- **Descripción**: Banco de recuperación con y sin abstención por defecto en `search` y `context`, más la consulta del informe. Decide si se activa.
+- **Estado**: borrador
+- **Tiempo humano**: est. 5h · real —
+- **Tiempo IA (ejec.)**: est. 4h · real —
+- **Previsión IA**: 1104 k in / 96 k out tok
+- **Dependencias**: T-01
+- **Tipo**: measure
+- **Archivos**: `server/memory_platform/tests/retrieval_eval/`, `docs/roadmap/2026-12-16-identity-oauth/improvement-plan.md`
+- **Verificación**:
+  - `docker build -f server/memory_platform/Dockerfile --target retrieval-eval --progress=plain .` → la puerta pasa y anota recall con y sin abstención
+  - lectura: decisión y cifras en «Valores medidos»
+
+**Criterios de aceptación**
+- [ ] Decisión escrita con recall de las dos variantes; si se activa, el recall del banco no baja
+
+**Notas**: Patrón: `server/memory_platform/tests/test_abstention.py`.
+
+### T-04 — Contrato de clientes OAuth en borrador y lista cerrada de predicados
+
+- **Descripción**: `kairos-oauth-clients.md` en «borrador» con los once puntos de DC-13 (cliente `kairos-mem`, CLI de CA-73 de `b140fcb`) y la lista versionada de predicados de CA-70 en `docs/integration.md`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 5h · real —
+- **Tiempo IA (ejec.)**: est. 0.51h · real —
+- **Previsión IA**: 142 k in / 12 k out tok
+- **Dependencias**: T-01
+- **Tipo**: docs
+- **Archivos**: `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `docs/integration.md`
+- **Verificación**:
+  - `python -c "import json;json.load(open('docs/contracts/kairos-oauth-clients.examples.json'))"` → exit 0
+  - lectura: los once puntos de DC-13 y los seis predicados de CA-70 con su versión 1
+
+**Criterios de aceptación**
+- [ ] El contrato dice «borrador hasta H3» y remite a `design.md` DC-13; su test llega en T-71
+- [ ] La lista de predicados lleva versión y la regla «desconocido = texto libre»
+
+**Notas**: 3 h vienen de K5 (contrato) y 2 h de K7 (lista de CA-70): se adelantan, no se añaden.
+
+### T-05 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 2,5 h de revisión + 0,5 h de cierre. Superficie: scripts de medición (que no toquen recursos vivos) y coherencia del contrato borrador con DC-13 y CA-73.
+- **Estado**: borrador
+- **Tiempo humano**: est. 3h · real —
+- **Tiempo IA (ejec.)**: est. 0.31h · real —
+- **Previsión IA**: 85 k in / 7 k out tok
+- **Dependencias**: T-01, T-02, T-03, T-04
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 2 — Regla de contrato por dirección y alias del MCP (CA-02, CA-03, DC-09)
+
+**Estado**: borrador · **Hito**: H1 · **Estimado**: 72,6h (60,5h base) · **Real**: — · **Coste est.**: 3.630 € · **Tokens est.**: 1863 k
+
+### T-06 — Regla `compatible()` por dirección, registro de crecimientos y línea base `6d8590b`
+
+- **Descripción**: `compatible(base, nuevo, dirección, registro)` con G1-G7 y F1-F6 (DC-09) sustituye a `additive_violations` y los filtros `without_*`; registro `contract_growth.json`; línea base `contracts_base_6d8590b`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 18h · real —
+- **Tiempo IA (ejec.)**: est. 1.85h · real —
+- **Previsión IA**: 510 k in / 44 k out tok
+- **Dependencias**: T-05
+- **Tipo**: test
+- **Archivos**: `server/memory_platform/tests/test_contract_additive.py`, `server/memory_platform/tests/contract_growth.json`, `server/memory_platform/tests/contracts_base_6d8590b/`, `.github/workflows/ci.yml`
+- **Verificación**:
+  - `CONTRACT` → `OK`
+  - lectura: un caso de mutación por cada G1-G7 y F1-F6, en rojo al retirar su control (`RED:` en `Notas`)
+
+**Criterios de aceptación**
+- [ ] Los filtros `semantic_budget_ms`, `abstain`, `structured` y `x-kairos-endpoint` pasan a ser entradas del registro
+- [ ] Un `anyOf` en la raíz de un `inputSchema` MCP es violación (F5)
+- [ ] Se revisa como código de seguridad (diseño §6)
+
+**Notas**: Patrón: `server/memory_platform/tests/test_contract_additive.py:42-120`. Incluye 8 h base sobre la evaluación (diseño DC-09).
+
+### T-07 — Alias del MCP en las dos procedencias según G3
+
+- **Descripción**: `mcp_aliases.py` con las 23 entradas de DC-09; el MCP interno normaliza y publica el esquema G3; el exportador escribe `x-kairos-aliases`; `kairos-mcp` normaliza antes de su validación precompilada.
+- **Estado**: borrador
+- **Tiempo humano**: est. 12h · real —
+- **Tiempo IA (ejec.)**: est. 1.23h · real —
+- **Previsión IA**: 340 k in / 30 k out tok
+- **Dependencias**: T-06
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/mcp_aliases.py`, `server/memory_platform/mcp.py`, `server/memory_platform/agent_tools.py`, `scripts/export-contracts.py`, `docs/contracts/kairos-mcp.json`, `mcp/contract/kairos-mcp.json`, `server/memory_platform/tests/contract_growth.json`, `server/memory_platform/tests/test_mcp.py`, `mcp/kairos_mcp/tools.py`, `mcp/kairos_mcp/translate.py`, `mcp/tests/test_tools_list.py`, `mcp/tests/tool_cases.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+  - `MCPT` → `OK`
+
+**Criterios de aceptación**
+- [ ] Con el nombre nuevo y con el antiguo, el mismo resultado; con los dos y valores distintos, `Input validation error:`; sin ninguno, el mensaje de hoy
+- [ ] Siguen 34 herramientas con el mismo nombre y orden (CA-03)
+- [ ] Mismas respuestas y mensajes que el MCP interno en los casos de CA-02
+- [ ] Sin `anyOf` nuevo; coste de validación sin regresión (hallazgo de CPU de la Iniciativa 2)
+
+**Notas**: Patrón: `server/memory_platform/tests/test_tool_endpoint_parity.py`. Patrón: `mcp/kairos_mcp/tools.py:93-140`.
+
+### T-08 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 30,0 h de revisión + 0,5 h de cierre. Superficie: regla de contrato (que no deje pasar daños que hoy detecta) y equivalencia de las dos procedencias del MCP.
+- **Estado**: borrador
+- **Tiempo humano**: est. 30.5h · real —
+- **Tiempo IA (ejec.)**: est. 3.13h · real —
+- **Previsión IA**: 864 k in / 75 k out tok
+- **Dependencias**: T-06, T-07
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`, `docs/contracts/kairos-mcp.json`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09)
+
+**Estado**: borrador · **Hito**: H1 · **Estimado**: 100,2h (83,5h base) · **Real**: — · **Coste est.**: 5.010 € · **Tokens est.**: 2572 k
+
+### T-09 — `structuredContent` con el objeto en las 22 herramientas `-> str`
+
+- **Descripción**: Objeto más `result` con el texto de hoy si cabe en el presupuesto, envuelto con `untrusted` donde hoy se envuelve; `outputSchema` con campos opcionales (G7). DC-09.
+- **Estado**: borrador
+- **Tiempo humano**: est. 18h · real —
+- **Tiempo IA (ejec.)**: est. 1.85h · real —
+- **Previsión IA**: 510 k in / 44 k out tok
+- **Dependencias**: T-08
+- **Tipo**: backend
+- **Archivos**: `mcp/kairos_mcp/translate.py`, `mcp/kairos_mcp/untrusted.py`, `scripts/export-contracts.py`, `docs/contracts/kairos-mcp.json`, `mcp/contract/kairos-mcp.json`, `server/memory_platform/tests/contract_growth.json`, `mcp/tests/test_untrusted.py`
+- **Verificación**:
+  - `MCPT` → `OK`
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] `result` sigue en `required` y con el texto de hoy en las 22 herramientas
+- [ ] Sin presupuesto, solo `result`, como las herramientas de objeto
+
+**Notas**: Patrón: `mcp/kairos_mcp/translate.py:166-174,218-222`.
+
+### T-10 — Extracción visible, reproceso y `confidence`
+
+- **Descripción**: `capture-policy` gana `extraction`; `POST …/extraction/reprocess` devuelve a `pending` los trabajos `extraction_disabled` con un `UPDATE` (409 si está apagada); `confidence` opcional en `search` y `context` con la decisión de T-03. DC-16.
+- **Estado**: borrador
+- **Tiempo humano**: est. 20h · real —
+- **Tiempo IA (ejec.)**: est. 2.05h · real —
+- **Previsión IA**: 567 k in / 49 k out tok
+- **Dependencias**: T-08, T-03
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/worker.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_ingest_extract_switch.py`, `server/memory_platform/store.py`, `docs/contracts/kairos-mcp.json`, `server/memory_platform/tests/test_abstention.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] Pedirlo dos veces no duplica trabajos; nunca toca otro proyecto (CA-06)
+- [ ] La operación nueva tiene clase en `ROUTE_CLASSES`
+- [ ] Si se activa la abstención, la consulta del informe devuelve `abstained: true` o `confidence` bajo el umbral
+
+**Notas**: Patrón: `server/memory_platform/app.py:477` y `limits.py:50`. El aviso del portal va en T-91.
+
+### T-11 — `/v1/auth/me` con `project_ids` y `scopes` en `key`, y Cloudflare
+
+- **Descripción**: `key` gana `project_ids` y `scopes`. Guía de Cloudflare; sonda y `memory-admin` llaman «bloqueado por el proxy» a un 403 con `cf-ray` y error 1xxx (DC-07).
+- **Estado**: borrador
+- **Tiempo humano**: est. 10h · real —
+- **Tiempo IA (ejec.)**: est. 1.03h · real —
+- **Previsión IA**: 283 k in / 25 k out tok
+- **Dependencias**: T-08
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/models.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/probe.py`, `server/memory_platform/admin.py`, `docs/contracts/memory-platform.openapi.json`, `docs/server-install.md`, `server/memory_platform/tests/test_probe.py`, `server/memory_platform/tests/test_access_keys.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] Test con respuesta simulada de Cloudflare distinto de «credencial rechazada»
+- [ ] Revisión a 1,0 × en `/v1/auth/me` y a 0,5 × en Cloudflare
+
+**Notas**: Patrón: `server/memory_platform/models.py:129`.
+
+### T-12 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 35,0 h de revisión + 0,5 h de cierre. Superficie: contrato visible para clientes (`structuredContent`, `/v1/auth/me`) y aislamiento del reproceso por proyecto.
+- **Estado**: borrador
+- **Tiempo humano**: est. 35.5h · real —
+- **Tiempo IA (ejec.)**: est. 3.64h · real —
+- **Previsión IA**: 1006 k in / 87 k out tok
+- **Dependencias**: T-09, T-10, T-11
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14)
+
+**Estado**: borrador · **Hito**: H1 · **Estimado**: 57,0h (47,5h base) · **Real**: — · **Coste est.**: 2.850 € · **Tokens est.**: 1463 k
+
+### T-13 — Versión 16 entera y aditiva
+
+- **Descripción**: Bloque `DO` de la versión 16 con todo DC-05 (solo los índices admitidos en T-02) y `archived_at` en las listas. Ningún hito la reabre.
+- **Estado**: borrador
+- **Tiempo humano**: est. 10h · real —
+- **Tiempo IA (ejec.)**: est. 1.03h · real —
+- **Previsión IA**: 283 k in / 25 k out tok
+- **Dependencias**: T-12, T-02
+- **Tipo**: db
+- **Archivos**: `server/memory_platform/schema.sql`, `server/memory_platform/agent_store.py`, `server/memory_platform/extended_store.py`, `server/memory_platform/tests/test_migrations_additive.py`, `server/memory_platform/tests/schema_history.py`, `docs/operations.md`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] `test_migrations_additive.py` pasa con la versión 16 en el catálogo
+- [ ] Las filas de `api_keys` quedan `legacy` por `DEFAULT` constante, sin reescribir la tabla
+- [ ] Ventana de mantenimiento declarada en `docs/operations.md` con el tiempo medido
+
+**Notas**: Patrón: `server/memory_platform/schema.sql:307-327` (versión 15).
+
+### T-14 — Propietario, cuota, transferencia y asignación
+
+- **Descripción**: `POST /v1/projects` con cualquier sesión y cuota bajo candado; el creador es propietario con los cinco permisos; `PUT …/owner` transfiere y da `admin` al nuevo. Los proyectos de 0.4.2 quedan sin propietario. DC-04.
+- **Estado**: borrador
+- **Tiempo humano**: est. 16h · real —
+- **Tiempo IA (ejec.)**: est. 1.64h · real —
+- **Previsión IA**: 453 k in / 39 k out tok
+- **Dependencias**: T-13
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_auth.py`, `server/memory_platform/store_access.py`, `server/memory_platform/app.py`, `server/memory_platform/config.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/limits.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] 409 `project_quota_exceeded` al superar la cuota; el personal no cuenta y el admin global no tiene cuota
+- [ ] Test con datos sembrados de 0.4.2: sin propietario y gestionables por el admin global como hoy
+
+**Notas**: Patrón: `store_auth.py:214` y `store_access.py:63` (`_access_changed`).
+
+### T-15 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 21,0 h de revisión + 0,5 h de cierre. Superficie: esquema (solo añade) y escritores nuevos de permisos dentro de `store_access.py`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 21.5h · real —
+- **Tiempo IA (ejec.)**: est. 2.21h · real —
+- **Previsión IA**: 609 k in / 53 k out tok
+- **Dependencias**: T-13, T-14
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15)
+
+**Estado**: borrador · **Hito**: H1 · **Estimado**: 106,2h (88,5h base) · **Real**: — · **Coste est.**: 5.310 € · **Tokens est.**: 2726 k
+
+### T-16 — Miembros por `_delegate` y búsqueda exacta
+
+- **Descripción**: Rutas de miembros de DC-04 por `_delegate` y `_access_changed`, niveles sin `admin`, 409 con el propietario; `GET /v1/users/lookup` exacto, como mucho uno, 404 fijo.
+- **Estado**: borrador
+- **Tiempo humano**: est. 19h · real —
+- **Tiempo IA (ejec.)**: est. 1.95h · real —
+- **Previsión IA**: 538 k in / 47 k out tok
+- **Dependencias**: T-15
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_access_users.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] Quitar el acceso da 404/403 a la sesión y a los tokens del miembro en la petición siguiente
+- [ ] Quien no tiene `admin` en el proyecto recibe 403
+- [ ] Ninguna ruta nueva lista usuarios a quien no es admin global
+
+**Notas**: Si `store_access.py` supera ~700 líneas, partir en mixins que terminen en `_access_changed` y declararlo (diseño §6).
+
+### T-17 — `capabilities`: acciones nuevas, `projects.<id>` y `project_quota`
+
+- **Descripción**: Acciones nuevas, `projects.<id>.permissions` de la credencial (vía `_require`), `share` y `owner` con sesión, `project_quota`; `account.password` deja de publicarse. Salda G5 de access-control. DC-04.
+- **Estado**: borrador
+- **Tiempo humano**: est. 10h · real —
+- **Tiempo IA (ejec.)**: est. 1.03h · real —
+- **Previsión IA**: 283 k in / 25 k out tok
+- **Dependencias**: T-16
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_auth.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/contract_growth.json`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] Con `write` en A y `read` en B, en B faltan publicar y validar
+- [ ] Valores nuevos de `actions` según G5 (`x-kairos-open-enum`)
+
+**Notas**: Patrón: `store_auth.py:153-183`. 4 h base sobre la evaluación por la ampliación de CA-15 (`89c0619`).
+
+### T-18 — Caché de permisos, recorrido del resolvedor y pruebas integrales de K1
+
+- **Descripción**: Los escritores nuevos vacían la caché de `auth_scope.py`; `test_auth_cache.py` cubre los módulos nuevos; pruebas de extremo a extremo de K1.
+- **Estado**: borrador
+- **Tiempo humano**: est. 15h · real —
+- **Tiempo IA (ejec.)**: est. 1.54h · real —
+- **Previsión IA**: 425 k in / 37 k out tok
+- **Dependencias**: T-17, T-16, T-14
+- **Tipo**: test
+- **Archivos**: `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_revocation_matrix.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Un escritor nuevo sin `_access_changed` deja el test en rojo (mutante comprobado)
+
+**Notas**: Patrón: `server/memory_platform/tests/test_auth_cache.py` (guarda de access-control T-02).
+
+### T-19 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 44,0 h de revisión + 0,5 h de cierre. Superficie: escalada de permisos al compartir, filtrado de usuarios y `capabilities` frente a lo que el servidor permite.
+- **Estado**: borrador
+- **Tiempo humano**: est. 44.5h · real —
+- **Tiempo IA (ejec.)**: est. 4.57h · real —
+- **Previsión IA**: 1261 k in / 110 k out tok
+- **Dependencias**: T-16, T-17, T-18
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios
+
+**Estado**: borrador · **Hito**: H1 · **Estimado**: 12,3h (10,2h base) · **Real**: — · **Coste est.**: 615 € · **Tokens est.**: 942 k
+
+### T-20 — Ensayo aislado de H1 (requiere OK para `docker compose up`)
+
+- **Descripción**: **Requiere OK expreso del usuario.** Etapa `h1` de `scripts/rehearse-identity-oauth.py`: alias por `kairos-mcp`, `structuredContent`, `tools/list` con los tres clientes y compartir/quitar con efecto inmediato.
+- **Estado**: borrador
+- **Tiempo humano**: est. 5.25h · real —
+- **Tiempo IA (ejec.)**: est. 0.54h · real —
+- **Previsión IA**: 149 k in / 13 k out tok
+- **Dependencias**: T-19
+- **Tipo**: devops
+- **Archivos**: `scripts/rehearse-identity-oauth.py`, `scripts/tests/test_rehearse_identity_oauth.py`
+- **Verificación**:
+  - `SCRIPTS -p test_rehearse_identity_oauth.py` → `OK`
+  - `python scripts/rehearse-identity-oauth.py --project-name kairos-oauth-h1 --embed-stub --stage h1` → `aliases_equal`, `structured_content`, `tools_list_three_clients` y `share_revoked_next_request`
+
+**Criterios de aceptación**
+- [ ] OK del usuario anotado en `Notas` antes del `up`
+- [ ] Proyecto retirado al acabar; nada `knowledge-graphs-*`
+
+**Notas**: Incluye 2,25 h de revisión a 0,75 × (código de operación). Patrón: `scripts/rehearse-access-control.py:195-208`.
+
+### T-21 — Revisión del diff completo del hito H1
+
+- **Descripción**: Lentes completas sobre `git diff main...HEAD` del hito; cada fix se revisa como código nuevo.
+- **Estado**: borrador
+- **Tiempo humano**: est. 4h · real —
+- **Tiempo IA (ejec.)**: est. 2.5h · real —
+- **Previsión IA**: 690 k in / 60 k out tok
+- **Dependencias**: T-20
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`
+- **Verificación**:
+  - `git diff --stat main...HEAD` → rango y recuento iguales a los de `review.md`
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos
+
+### T-22 — Comprobaciones de cierre, CHANGELOG y PR del hito H1 (requiere OK)
+
+- **Descripción**: **El PR requiere OK expreso del usuario.** Suites, contratos regenerados, `CHANGELOG*.md` del hito, notas archivadas y PR sin merge.
+- **Estado**: borrador
+- **Tiempo humano**: est. 1h · real —
+- **Tiempo IA (ejec.)**: est. 0.1h · real —
+- **Previsión IA**: 28 k in / 2 k out tok
+- **Dependencias**: T-21
+- **Tipo**: devops
+- **Archivos**: `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/roadmap/2026-12-16-identity-oauth/tasks.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `gh pr view --json number,state` → `state: OPEN`
+
+**Criterios de aceptación**
+- [ ] OK del usuario anotado en `Notas`
+- [ ] Nada publicado; CI en verde o equivalente local anotado
+
+---
+
+## Fase 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17)
+
+**Estado**: borrador · **Hito**: K8-a · **Estimado**: 58,2h (48,5h base) · **Real**: — · **Coste est.**: 2.910 € · **Tokens est.**: 1494 k
+
+### T-23 — Contratos para un repo externo: `mcp-write-tools.json`, `server/VERSION` y eventos «golden»
+
+- **Descripción**: `mcp-write-tools.json` pasa a `docs/contracts/`. `server/VERSION` es el único origen (despliegue, imágenes, `test_versions.py`); `mcp/VERSION` queda como copia comprobada. Eventos de captura de referencia en `docs/contracts/fixtures/` con commit y hash; el servidor los reproduce sin Node y su imagen deja de copiar `client/`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 16h · real —
+- **Tiempo IA (ejec.)**: est. 1.64h · real —
+- **Previsión IA**: 453 k in / 39 k out tok
+- **Dependencias**: T-22
+- **Tipo**: devops
+- **Archivos**: `scripts/export-contracts.py`, `docs/contracts/mcp-write-tools.json`, `server/memory_platform/tests/test_limits.py`, `scripts/deploy-memory.py`, `server/memory_platform/tests/test_versions.py`, `server/VERSION`, `mcp/VERSION`, `server/memory_platform/Dockerfile`, `.github/workflows/publish-images.yml`, `docs/contracts/fixtures/`, `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/lifecycle_probe.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/run_postgres.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `python scripts/export-contracts.py --check` → exit 0
+  - `grep -n "client/" server/memory_platform/Dockerfile` → sin resultados
+
+**Criterios de aceptación**
+- [ ] Ningún fichero del servidor lee `client/package.json` ni `client/lib/config.mjs`
+- [ ] `test_versions.py` falla si `mcp/VERSION` ≠ `server/VERSION`
+- [ ] Cada fichero de `fixtures/` declara origen (commit) y sha256
+- [ ] La suite no ejecuta Node
+
+**Notas**: D-P2. Patrón: `scripts/export-contracts.py:159`, `scripts/deploy-memory.py:99-102`, `test_versions.py:148-169`. Conciliación con `plan-extraccion.md` §2.2: ver «Decisiones del planner» (D-P5).
+
+### T-24 — `kairos-it.py`, credencial de servicio y su trabajo de release
+
+- **Descripción**: Prueba de contrato trasladada desde custom-agents (`--base-url`, `--credential-file`, `--project`; «OK N comprobaciones»), credencial `kind=service` mínima y de vida corta, y trabajo de release contra la pila por digest con `--embed-stub`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 15h · real —
+- **Tiempo IA (ejec.)**: est. 1.54h · real —
+- **Previsión IA**: 425 k in / 37 k out tok
+- **Dependencias**: T-23
+- **Tipo**: test
+- **Archivos**: `scripts/kairos-it.py`, `scripts/tests/test_kairos_it.py`, `server/memory_platform/admin.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_admin.py`, `.github/workflows/publish-images.yml`, `scripts/tests/test_ci_workflow.py`
+- **Verificación**:
+  - `SCRIPTS -p test_kairos_it.py` → `OK`
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `SCRIPTS -p test_ci_workflow.py` → `OK`
+
+**Criterios de aceptación**
+- [ ] La credencial nunca se imprime y caduca en horas
+- [ ] Salida no cero si falla una comprobación
+- [ ] El trabajo nunca usa secretos del despliegue ni recursos `knowledge-graphs-*`
+
+**Notas**: Revisión: 8 h a 0,5 × y la credencial (3 h) a 1,0 ×. Patrón: `admin.py:397` (`probe-provision`). Patrón: `scripts/deploy-memory.py:67,507,534` (`--embed-stub`).
+
+### T-25 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 17,0 h de revisión + 0,5 h de cierre. Superficie: superficie de la credencial de servicio y que el servidor ya no dependa de `client/`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 17.5h · real —
+- **Tiempo IA (ejec.)**: est. 1.8h · real —
+- **Previsión IA**: 496 k in / 43 k out tok
+- **Dependencias**: T-23, T-24
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1)
+
+**Estado**: borrador · **Hito**: K8-a · **Estimado**: 31,2h (26,0h base) · **Real**: — · **Coste est.**: 1.560 € · **Tokens est.**: 801 k
+
+### T-26 — Importar `client/` con su historia (`git filter-repo`)
+
+- **Descripción**: `git filter-repo` de `client/` y `packages/kairos-cli/` en una copia desechable (`plan-extraccion.md` §3); merge con el SHA de origen; `* -text`; paquete `@daycry/kairos-mem`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 6h · real —
+- **Tiempo IA (ejec.)**: est. 0.62h · real —
+- **Previsión IA**: 170 k in / 15 k out tok
+- **Dependencias**: T-22
+- **Tipo**: devops
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `.gitattributes`, `package.json`, `bin/kairos-mem.mjs`, `docs/release.md`
+- **Verificación**:
+  - `gitleaks detect --log-opts=--all` → sin hallazgos
+  - `git ls-files --eol` → mismo reparto que en el origen
+  - `npm test` en `kairos-mem` → `fail 0`
+
+**Criterios de aceptación**
+- [ ] Nunca se ejecuta en el clon de trabajo del monorepo
+- [ ] El push lo hace el orquestador
+
+### T-27 — Contratos vendorizados y CI básica de `kairos-mem`
+
+- **Descripción**: Contratos de `plan-extraccion.md` §2.3 desde el cierre de H1 con sha256 por fichero; las pruebas leen la copia vendorizada. Acciones fijadas por SHA; matriz de tres SO × Node 20.12 y 22. Tag local `kairos-mem--v1.0.0-alpha.1`, sin npm.
+- **Estado**: borrador
+- **Tiempo humano**: est. 11h · real —
+- **Tiempo IA (ejec.)**: est. 1.13h · real —
+- **Previsión IA**: 312 k in / 27 k out tok
+- **Dependencias**: T-26, T-25
+- **Tipo**: devops
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `vendor/kairos/`, `vendor/kairos/SOURCE.json`, `scripts/vendor-kairos.mjs`, `tests/redaction-cases.test.mjs`, `.github/workflows/ci.yml`, `tests/release-check.mjs`
+- **Verificación**:
+  - `node scripts/vendor-kairos.mjs --check` → exit 0
+  - `npm test` en `kairos-mem` → `fail 0`
+  - `npm run release:check` → exit 0
+
+**Criterios de aceptación**
+- [ ] Ninguna prueba lee `../../docs/contracts/`
+- [ ] Nada publicado en npm
+
+### T-28 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 8,5 h de revisión + 0,5 h de cierre. Superficie: secretos en la historia importada, fines de línea y trazabilidad del origen.
+- **Estado**: borrador
+- **Tiempo humano**: est. 9h · real —
+- **Tiempo IA (ejec.)**: est. 0.92h · real —
+- **Previsión IA**: 255 k in / 22 k out tok
+- **Dependencias**: T-26, T-27
+- **Tipo**: review
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `docs/review-k8a.md`, `.github/workflows/ci.yml`
+- **Verificación**:
+  - `npm test` en `kairos-mem` → `fail 0`
+  - lectura: `docs/review-k8a.md` sin Critical ni Important abiertos
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75)
+
+**Estado**: borrador · **Hito**: K8-a · **Estimado**: 130,2h (108,5h base) · **Real**: — · **Coste est.**: 6.510 € · **Tokens est.**: 3953 k
+
+### T-29 — Retirar lo que no entra en 1.0 y almacén de tokens por `resource`
+
+- **Descripción**: Fuera de 1.0 (§2.4): puente stdio, `--key-file`, instalador por proyecto y `code_*` (U-1). Almacén `~/.kairos/tokens/` con `0600` o ACL, aviso de carpeta sincronizada y `KAIROS_MEM_TOKEN` solo para CI (§5.3).
+- **Estado**: borrador
+- **Tiempo humano**: est. 12h · real —
+- **Tiempo IA (ejec.)**: est. 1.23h · real —
+- **Previsión IA**: 340 k in / 30 k out tok
+- **Dependencias**: T-28
+- **Tipo**: security
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `lib/auth/tokens.mjs`, `lib/files.mjs`, `tests/tokens.test.mjs`, `lib/mcp.mjs`, `lib/install.mjs`, `lib/cli.mjs`, `lib/code-analysis.mjs`, `lib/vendor/tree-sitter/`, `tests/`
+- **Verificación**:
+  - `npm test` en `kairos-mem` → `fail 0`
+  - `node bin/kairos-mem.mjs mcp` → exit 64 `usage`
+
+**Criterios de aceptación**
+- [ ] Ningún mensaje, log ni error contiene el token (prueba con token marcado)
+- [ ] No existe comando que guarde una clave
+- [ ] Ninguna ruta acepta una clave `mp_`
+
+### T-30 — CLI de contrato v1: `version`, `status`, `call`, `token` y errores tipados
+
+- **Descripción**: §5.2 y CA-73 de `b140fcb`: `status --json --root`, salidas 0, 2 a 8 y 64, errores por stdout, esquemas en `contracts/cli/v1/` y trabajo `contract-cli`. `token` da `not_logged_in` hasta K8-b.
+- **Estado**: borrador
+- **Tiempo humano**: est. 14h · real —
+- **Tiempo IA (ejec.)**: est. 1.44h · real —
+- **Previsión IA**: 397 k in / 34 k out tok
+- **Dependencias**: T-29
+- **Tipo**: backend
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `lib/cli.mjs`, `lib/contract.mjs`, `contracts/cli/v1/`, `tests/contract-cli.test.mjs`, `.github/workflows/ci.yml`
+- **Verificación**:
+  - `npm test` en `kairos-mem` → `fail 0`
+  - `node bin/kairos-mem.mjs version --json` → `{"version": "1.0.0-alpha.1", "contract": "1"}`
+
+**Criterios de aceptación**
+- [ ] Cada salida y error valida contra su esquema
+- [ ] `call` con escritura cortada tras enviar → exit 8 `uncertain`
+
+**Notas**: Ruta y tipo de `contract` según el repo dueño: «Decisiones del planner» (D-P6).
+
+### T-31 — `kairos-mem setup`, estado privado y enlace del proyecto
+
+- **Descripción**: MCP `<url>/mcp` sin cabecera en los tres clientes y hooks sin plugin, con la fusión segura de 0.4.x; outbox por `resource` y proyecto en el directorio de estado; `.kairos/project.json` sin secretos.
+- **Estado**: borrador
+- **Tiempo humano**: est. 15h · real —
+- **Tiempo IA (ejec.)**: est. 1.54h · real —
+- **Previsión IA**: 425 k in / 37 k out tok
+- **Dependencias**: T-30
+- **Tipo**: backend
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `lib/setup.mjs`, `lib/install.mjs`, `tests/setup.test.mjs`, `lib/outbox.mjs`, `lib/dispatcher.mjs`, `lib/lifecycle.mjs`, `lib/config.mjs`, `tests/outbox.test.mjs`
+- **Verificación**: `npm test` en `kairos-mem` → `fail 0`
+
+**Criterios de aceptación**
+- [ ] Ninguna configuración escrita lleva `Authorization`
+- [ ] Dos `resource` no comparten cola
+
+### T-32 — Manifiestos de plugin, marketplaces, hooks, `doctor` y skills
+
+- **Descripción**: Manifiestos de Claude Code, Codex y OpenCode con marketplaces propios, hooks del plugin y trabajo `plugin-manifests` (versiones iguales). `doctor` avisa a 14 días, dice «token caducado: ejecuta `kairos-mem login`» y detecta Cloudflare; skills `kairos-memory` y `kairos-setup`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 19h · real —
+- **Tiempo IA (ejec.)**: est. 1.95h · real —
+- **Previsión IA**: 538 k in / 47 k out tok
+- **Dependencias**: T-31
+- **Tipo**: devops
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json`, `.agents/plugins/marketplace.json`, `opencode/kairos-mem.js`, `hooks/hooks.json`, `hooks/codex-hooks.json`, `.github/workflows/ci.yml`, `lib/doctor.mjs`, `skills/kairos-memory/SKILL.md`, `skills/kairos-setup/SKILL.md`, `tests/doctor.test.mjs`
+- **Verificación**:
+  - `npm test` en `kairos-mem` → `fail 0`
+  - `claude plugin validate .` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin `.kairos/project.json` o con `capture: off`, el hook sale enseguida sin hacer nada
+- [ ] Reloj controlado en las pruebas; ningún mensaje muestra el token
+
+**Notas**: Revisión: `doctor` 5 h a 1,0 × y skills 4 h a 0,5 ×.
+
+### T-33 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 43,5 h de revisión + 0,5 h de cierre. Superficie: almacén de tokens, CLI de contrato frente a sus esquemas y fuga del token en mensajes.
+- **Estado**: borrador
+- **Tiempo humano**: est. 44h · real —
+- **Tiempo IA (ejec.)**: est. 4.52h · real —
+- **Previsión IA**: 1247 k in / 108 k out tok
+- **Dependencias**: T-29, T-30, T-31, T-32
+- **Tipo**: review
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `docs/review-k8a.md`, `.github/workflows/ci.yml`
+- **Verificación**:
+  - `npm test` en `kairos-mem` → `fail 0`
+  - lectura: `docs/review-k8a.md` sin Critical ni Important abiertos
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+### T-34 — Revisión del diff de K8-a y PR en `kairos-mem` (requiere OK)
+
+- **Descripción**: Lentes completas sobre K8-a frente a CA-72, CA-73, CA-75 y `plan-extraccion.md`. **El PR requiere OK expreso del usuario**; sin npm ni tag remoto.
+- **Estado**: borrador
+- **Tiempo humano**: est. 4.5h · real —
+- **Tiempo IA (ejec.)**: est. 2.5h · real —
+- **Previsión IA**: 690 k in / 60 k out tok
+- **Dependencias**: T-33
+- **Tipo**: review
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `docs/review-k8a.md`, `docs/release.md`
+- **Verificación**:
+  - lectura: `docs/review-k8a.md` sin Critical ni Important abiertos
+  - `gh pr view --repo daycry/kairos-mem --json state` → `state: OPEN`
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos
+- [ ] OK del usuario anotado en `Notas`
+
+---
+
+## Fase 10 — Salida controlada y configuración de Google (CA-21, CA-49, DC-08)
+
+**Estado**: borrador · **Hito**: H2 · **Estimado**: 70,2h (58,5h base) · **Real**: — · **Coste est.**: 3.510 € · **Tokens est.**: 1802 k
+
+### T-35 — `memory-egress`, `egress.client()` y guarda de Compose
+
+- **Descripción**: `egress_proxy.py` y servicio `memory-egress` (solo 443 a hosts exactos, sin direcciones no globales, plazos) con red `oidc-egress`; `egress.client()` única fábrica y prueba estática de clientes HTTP; guarda sobre `docker compose config`. DC-08.
+- **Estado**: borrador
+- **Tiempo humano**: est. 18h · real —
+- **Tiempo IA (ejec.)**: est. 1.85h · real —
+- **Previsión IA**: 510 k in / 44 k out tok
+- **Dependencias**: T-22
+- **Tipo**: devops
+- **Archivos**: `server/memory_platform/egress_proxy.py`, `docker-compose.yml`, `scripts/tests/test_compose_security.py`, `server/memory_platform/tests/test_egress_proxy.py`, `docs/operations.md`, `server/memory_platform/egress.py`, `server/memory_platform/tests/test_egress_static.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `SCRIPTS -p test_compose_security.py` → `OK`
+
+**Criterios de aceptación**
+- [ ] Pruebas de lista, puerto, dirección privada, loopback y plazos
+- [ ] Ningún servicio real se recrea; suma un intento de revisión por fix en `docker-compose.yml`
+- [ ] Un cliente HTTP nuevo fuera de la lista deja la prueba en rojo
+
+**Notas**: 6 h base sobre la evaluación (proxy propio, DC-08). Patrón: `scripts/tests/test_compose_security.py`.
+
+### T-36 — Configuración: URL pública, cliente de Google y secreto en fichero
+
+- **Descripción**: Variables de DC-15 y DC-06 en `config.py`; sin URL o cliente, `oidc_not_configured`; el secreto de Google va al directorio de secretos y nunca a logs ni a `docker compose config`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 14h · real —
+- **Tiempo IA (ejec.)**: est. 1.44h · real —
+- **Previsión IA**: 397 k in / 34 k out tok
+- **Dependencias**: T-35
+- **Tipo**: devops
+- **Archivos**: `server/memory_platform/config.py`, `scripts/deploy-memory.py`, `docker-compose.yml`, `docs/configuration.md`, `server/memory_platform/tests/test_deploy_secret_dir.py`, `server/memory_platform/tests/test_deploy.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Suma un intento de revisión por cada fix en `deploy-memory.py`
+
+**Notas**: Revisión: 6 h de K6-a a 0,75 × y 8 h de K2 a 1,0 ×.
+
+### T-37 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 26,0 h de revisión + 0,5 h de cierre. Superficie: SSRF por la salida, fuga del secreto y desviación de la guarda de red.
+- **Estado**: borrador
+- **Tiempo humano**: est. 26.5h · real —
+- **Tiempo IA (ejec.)**: est. 2.72h · real —
+- **Previsión IA**: 751 k in / 65 k out tok
+- **Dependencias**: T-35, T-36
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 11 — Login con Google (CA-16 a CA-18, DC-01, DC-02)
+
+**Estado**: borrador · **Hito**: H2 · **Estimado**: 125,4h (104,5h base) · **Real**: — · **Coste est.**: 6.270 € · **Tokens est.**: 3219 k
+
+### T-38 — Proveedor OIDC simulado con su JWKS
+
+- **Descripción**: Descubrimiento, JWKS e `id_token` manipulables detrás del proxy simulado; reloj inyectado (DC-15).
+- **Estado**: borrador
+- **Tiempo humano**: est. 10h · real —
+- **Tiempo IA (ejec.)**: est. 1.03h · real —
+- **Previsión IA**: 283 k in / 25 k out tok
+- **Dependencias**: T-37
+- **Tipo**: test
+- **Archivos**: `server/memory_platform/tests/oidc_stub.py`, `server/memory_platform/tests/test_oidc_stub.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Sirve los casos de CA-17 sin red real
+
+### T-39 — `oidc.py`: descubrimiento, JWKS en caché y validación del `id_token`
+
+- **Descripción**: DC-01: PyJWT sin `PyJWKClient`, JWKS acotado y una recarga cada 5 min como mucho, `RS256` antes de buscar clave y comprobaciones de `iss`, `aud`, `azp`, `nonce`, `email_verified` y `hd`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 18h · real —
+- **Tiempo IA (ejec.)**: est. 1.85h · real —
+- **Previsión IA**: 510 k in / 44 k out tok
+- **Dependencias**: T-38
+- **Tipo**: security
+- **Archivos**: `server/memory_platform/oidc.py`, `server/memory_platform/requirements.txt`, `server/memory_platform/tests/test_oidc.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Cien `kid` desconocidos → como mucho una descarga
+- [ ] El paquete sin conexión no cambia
+
+### T-40 — Flujo con Google: `google/start`, callback de un solo uso y sesión
+
+- **Descripción**: DC-02: `google/start`, `oidc_states` ligado a la cookie `kairos_oidc`, callback de un solo uso que resuelve el caso en una transacción, 303 a `return_to` validado y botón en `/login`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 12h · real —
+- **Tiempo IA (ejec.)**: est. 1.23h · real —
+- **Previsión IA**: 340 k in / 30 k out tok
+- **Dependencias**: T-39
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/routes_identity.py`, `server/memory_platform/store_identity.py`, `server/memory_platform/auth.py`, `server/memory_platform/limits.py`, `server/memory_platform/admin.py`, `docs/contracts/memory-platform.openapi.json`, `web/nginx.conf`, `web/src/entry-pages.ts`, `server/memory_platform/tests/test_oidc_flow.py`
+- **Cubre (tests)**: E2E-01
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+  - `WEB` → `fail 0`
+
+**Criterios de aceptación**
+- [ ] Sesión con cookie y CSRF como hoy y `last_login_at` actualizado
+- [ ] `prune-tables` purga `oidc_states` consumidas o caducadas
+
+**Notas**: Patrón: `server/memory_platform/app.py:421` (login de hoy) y `test_prune_tables.py`.
+
+### T-41 — Rechazos del callback, sujeto desconocido y fallos por IP
+
+- **Descripción**: Un test por caso de CA-17 y DC-01; cada fallo cuenta en `login_attempts`; un sujeto desconocido no crea nada y recibe el mensaje de un deshabilitado.
+- **Estado**: borrador
+- **Tiempo humano**: est. 12h · real —
+- **Tiempo IA (ejec.)**: est. 1.23h · real —
+- **Previsión IA**: 340 k in / 30 k out tok
+- **Dependencias**: T-40
+- **Tipo**: test
+- **Archivos**: `server/memory_platform/tests/test_oidc_negative.py`, `server/memory_platform/limits.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Ningún caso abre sesión; cada control con su mutante
+
+### T-42 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 52,0 h de revisión + 0,5 h de cierre. Superficie: validación criptográfica, login CSRF y fijación de sesión, y amplificación de JWKS.
+- **Estado**: borrador
+- **Tiempo humano**: est. 52.5h · real —
+- **Tiempo IA (ejec.)**: est. 5.39h · real —
+- **Previsión IA**: 1488 k in / 129 k out tok
+- **Dependencias**: T-38, T-39, T-40, T-41
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 12 — Sin contraseñas y «Mi cuenta» (CA-19, CA-20)
+
+**Estado**: borrador · **Hito**: H2 · **Estimado**: 43,8h (36,5h base) · **Real**: — · **Coste est.**: 2.190 € · **Tokens est.**: 1124 k
+
+### T-43 — Retirada de contraseñas: 410 y `set-password` en error
+
+- **Descripción**: Login y cambio de contraseña → 410 `password_auth_removed`; alta → 410 `use_invitation`; `set-password` en error; test que falla si algo nuevo lee `password_hash`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 10h · real —
+- **Tiempo IA (ejec.)**: est. 1.03h · real —
+- **Previsión IA**: 283 k in / 25 k out tok
+- **Dependencias**: T-42
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/auth.py`, `server/memory_platform/passwords.py`, `server/memory_platform/admin.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_password.py`, `server/memory_platform/tests/test_no_password_reads.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] `password_hash` se conserva sin uso; la migración no lo toca
+
+### T-44 — «Mi cuenta» sin contraseña e identidades vinculadas
+
+- **Descripción**: `GET /v1/auth/identities`; «Mi cuenta» con sesiones e identidades y sin formulario de contraseña, en los dos niveles.
+- **Estado**: borrador
+- **Tiempo humano**: est. 8h · real —
+- **Tiempo IA (ejec.)**: est. 0.82h · real —
+- **Previsión IA**: 227 k in / 20 k out tok
+- **Dependencias**: T-43
+- **Tipo**: frontend
+- **Archivos**: `web/src/account-panel.ts`, `web/src/memory-api.ts`, `web/src/memory-types.ts`, `server/memory_platform/routes_identity.py`, `web/tests/account-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`
+- **Cubre (tests)**: E2E-01
+- **Verificación**:
+  - `WEB` → `fail 0`
+  - `E2E` → exit 0
+
+**Criterios de aceptación**
+- [ ] `account.password` ya no se publica y ningún control lo usa
+
+### T-45 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 18,0 h de revisión + 0,5 h de cierre. Superficie: rutas que aún verifiquen contraseñas y controles del portal frente a `capabilities`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 18.5h · real —
+- **Tiempo IA (ejec.)**: est. 1.9h · real —
+- **Previsión IA**: 524 k in / 46 k out tok
+- **Dependencias**: T-43, T-44
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 13 — Invitaciones, vínculos y recuperación por CLI (CA-22 a CA-27, DC-03)
+
+**Estado**: borrador · **Hito**: H2 · **Estimado**: 125,4h (104,5h base) · **Real**: — · **Coste est.**: 6.270 € · **Tokens est.**: 3219 k
+
+### T-46 — Invitaciones del admin global: crear, listar y revocar
+
+- **Descripción**: `/v1/invitations` (crear, listar, revocar) según DC-03: `kinv_` con solo su hash, enlace con fragmento mostrado una vez, accesos por `_delegate`, sin correo.
+- **Estado**: borrador
+- **Tiempo humano**: est. 10h · real —
+- **Tiempo IA (ejec.)**: est. 1.03h · real —
+- **Previsión IA**: 283 k in / 25 k out tok
+- **Dependencias**: T-45
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_identity.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_invitations.py`
+- **Cubre (tests)**: E2E-02
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] Quien no es admin global recibe 403
+
+### T-47 — Aceptación atómica y vínculos pendientes
+
+- **Descripción**: DC-03: `UPDATE … RETURNING` en la misma transacción que usuario, identidad, proyecto personal y accesos; errores sin consumir; choque de nombre → `invitation_invalid` (decisión del plan); vínculos pendientes de 72 h consumidos en el callback.
+- **Estado**: borrador
+- **Tiempo humano**: est. 22h · real —
+- **Tiempo IA (ejec.)**: est. 2.26h · real —
+- **Previsión IA**: 623 k in / 54 k out tok
+- **Dependencias**: T-46
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/store_identity.py`, `server/memory_platform/routes_identity.py`, `web/src/entry-pages.ts`, `web/nginx.conf`, `server/memory_platform/tests/test_invitations.py`, `server/memory_platform/tests/test_pending_links.py`
+- **Cubre (tests)**: E2E-02
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `WEB` → `fail 0`
+
+**Criterios de aceptación**
+- [ ] Dos aceptaciones simultáneas crean como mucho un usuario (test de concurrencia)
+- [ ] Pasadas 72 h no sirve (reloj inyectado)
+
+**Notas**: Patrón: `server/memory_platform/tests/test_auth_race.py`.
+
+### T-48 — `memory-admin`: `link-identity`, `set-admin`, `unlink-identity`, `list-identities`, `bootstrap --google-email`
+
+- **Descripción**: `link-identity`, `set-admin`, `unlink-identity`, `list-identities` y `bootstrap --google-email` con los escritores de `store_access.py`; protegen al último admin y no imprimen secretos.
+- **Estado**: borrador
+- **Tiempo humano**: est. 12h · real —
+- **Tiempo IA (ejec.)**: est. 1.23h · real —
+- **Previsión IA**: 340 k in / 30 k out tok
+- **Dependencias**: T-47
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_admin.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Suma un intento de revisión por cada fix en `admin.py`
+
+**Notas**: Patrón: `server/memory_platform/admin.py:368-397`.
+
+### T-49 — Guía de identidad probada de extremo a extremo
+
+- **Descripción**: `docs/identity.md` actualizado y un test que lo sigue de `bootstrap` a la baja; tras la baja, sesión y tokens reciben 401.
+- **Estado**: borrador
+- **Tiempo humano**: est. 8h · real —
+- **Tiempo IA (ejec.)**: est. 0.82h · real —
+- **Previsión IA**: 227 k in / 20 k out tok
+- **Dependencias**: T-48
+- **Tipo**: test
+- **Archivos**: `docs/identity.md`, `server/memory_platform/tests/test_identity_guide.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] El test lee los comandos de la guía, no una copia
+
+**Notas**: Patrón: `server/memory_platform/tests/test_identity_guide.py` (access-control).
+
+### T-50 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 52,0 h de revisión + 0,5 h de cierre. Superficie: carreras en la aceptación, recuperación sin dejar fuera al último admin y secretos en la salida de la CLI.
+- **Estado**: borrador
+- **Tiempo humano**: est. 52.5h · real —
+- **Tiempo IA (ejec.)**: est. 5.39h · real —
+- **Previsión IA**: 1488 k in / 129 k out tok
+- **Dependencias**: T-46, T-47, T-48, T-49
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 14 — Cierre del hito H2: identidad con Google
+
+**Estado**: borrador · **Hito**: H2 · **Estimado**: 15,6h (13,0h base) · **Real**: — · **Coste est.**: 780 € · **Tokens est.**: 1027 k
+
+### T-51 — Ensayo aislado de H2 (requiere OK para `docker compose up`)
+
+- **Descripción**: **Requiere OK expreso del usuario.** Etapa `h2` con Google simulado detrás de `memory-egress`: login, invitación, vínculo por CLI, sin contraseñas y salida limitada a la lista.
+- **Estado**: borrador
+- **Tiempo humano**: est. 7h · real —
+- **Tiempo IA (ejec.)**: est. 0.72h · real —
+- **Previsión IA**: 198 k in / 17 k out tok
+- **Dependencias**: T-50
+- **Tipo**: devops
+- **Archivos**: `scripts/rehearse-identity-oauth.py`, `scripts/tests/test_rehearse_identity_oauth.py`
+- **Verificación**:
+  - `SCRIPTS -p test_rehearse_identity_oauth.py` → `OK`
+  - `python scripts/rehearse-identity-oauth.py --project-name kairos-oauth-h2 --embed-stub --stage h2` → `google_login`, `invitation_accepted`, `cli_recovery`, `no_passwords` y `egress_allowlist`
+
+**Criterios de aceptación**
+- [ ] OK del usuario anotado en `Notas`
+- [ ] Proyecto retirado; nada `knowledge-graphs-*`
+
+**Notas**: Incluye 3 h de revisión a 0,75 ×.
+
+### T-52 — Revisión del diff completo del hito H2
+
+- **Descripción**: Lentes completas sobre el diff del hito.
+- **Estado**: borrador
+- **Tiempo humano**: est. 4h · real —
+- **Tiempo IA (ejec.)**: est. 2.5h · real —
+- **Previsión IA**: 690 k in / 60 k out tok
+- **Dependencias**: T-51
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`
+- **Verificación**:
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos
+
+### T-53 — Comprobaciones de cierre, CHANGELOG y PR del hito H2 (requiere OK)
+
+- **Descripción**: **El PR requiere OK expreso del usuario.** Suites, contratos, `CHANGELOG*.md` (contraseñas retiradas; sin publicar hasta 0.5.0) y PR.
+- **Estado**: borrador
+- **Tiempo humano**: est. 2h · real —
+- **Tiempo IA (ejec.)**: est. 0.21h · real —
+- **Previsión IA**: 57 k in / 5 k out tok
+- **Dependencias**: T-52
+- **Tipo**: devops
+- **Archivos**: `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/roadmap/2026-12-16-identity-oauth/tasks.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `gh pr view --json number,state` → `state: OPEN`
+
+**Criterios de aceptación**
+- [ ] OK del usuario anotado en `Notas`
+- [ ] Nada publicado ni desplegado
+
+---
+
+## Fase 15 — Prototipo de clientes, metadatos, 401 y recurso (CA-28, CA-29, CA-35, CA-36)
+
+**Estado**: borrador · **Hito**: H3 · **Estimado**: 84,6h (70,5h base) · **Real**: — · **Coste est.**: 4.230 € · **Tokens est.**: 2948 k
+
+### T-54 — Prototipo con Claude Code, Codex y OpenCode contra un servidor simulado
+
+- **Descripción**: Cada cliente real recorre descubrimiento, registro, código con PKCE y `/mcp` contra un servidor simulado; anota versión, URL de CIMD (P-21) y si pide `openid-configuration`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 4h · real —
+- **Tiempo IA (ejec.)**: est. 3h · real —
+- **Previsión IA**: 828 k in / 72 k out tok
+- **Dependencias**: T-53
+- **Tipo**: measure
+- **Archivos**: `scripts/prototype-oauth-clients.py`, `docs/roadmap/2026-12-16-identity-oauth/improvement-plan.md`
+- **Verificación**: lectura: «Valores medidos» con una fila por cliente y su resultado
+
+**Criterios de aceptación**
+- [ ] Si un cliente necesita `openid-configuration`, se añade como crecimiento aditivo en T-55
+
+### T-55 — Metadatos RFC 9728 y RFC 8414 y rutas de nginx
+
+- **Descripción**: Rutas `/.well-known/` de DC-06 derivadas de `MEMORY_PUBLIC_URL`, nunca de `Host`; ubicaciones exactas en nginx para ellas, `/oauth/` y las páginas `/app/*` (DC-07).
+- **Estado**: borrador
+- **Tiempo humano**: est. 8h · real —
+- **Tiempo IA (ejec.)**: est. 0.82h · real —
+- **Previsión IA**: 227 k in / 20 k out tok
+- **Dependencias**: T-54
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/app.py`, `web/nginx.conf`, `server/memory_platform/tests/test_oauth_metadata.py`, `server/memory_platform/tests/test_nginx_routes.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Cualquier otra ruta de `/.well-known/` responde 404
+
+**Notas**: Patrón: `server/memory_platform/tests/test_nginx_routes.py`.
+
+### T-56 — `WWW-Authenticate` en `memory-api` y `kairos-mcp`
+
+- **Descripción**: Todo 401 de `/v1` y los dos de `kairos-mcp` llevan `resource_metadata` y, con token, `error="invalid_token"`; `KAIROS_PUBLIC_URL` obligatoria. Cuerpo sin cambios (G4).
+- **Estado**: borrador
+- **Tiempo humano**: est. 8h · real —
+- **Tiempo IA (ejec.)**: est. 0.82h · real —
+- **Previsión IA**: 227 k in / 20 k out tok
+- **Dependencias**: T-54
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/errors.py`, `server/memory_platform/app.py`, `mcp/kairos_mcp/auth.py`, `mcp/kairos_mcp/config.py`, `docker-compose.yml`, `docs/contracts/memory-platform.openapi.json`, `mcp/tests/test_unauthorized.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `MCPT` → `OK`
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] Sin `KAIROS_PUBLIC_URL`, `kairos-mcp` no arranca
+
+**Notas**: Patrón: `mcp/kairos_mcp/auth.py:60,93` y `server/memory_platform/errors.py:14-16`.
+
+### T-57 — `kind`, `client_id` y `resource` en el resolvedor; token ligado al recurso
+
+- **Descripción**: `authenticate_bearer` filtra por recurso; `store_access.issue_token` emite `oauth`/`ci` con hash; mismos límites, auditoría y revocación que una clave (DC-07, DC-10).
+- **Estado**: borrador
+- **Tiempo humano**: est. 14h · real —
+- **Tiempo IA (ejec.)**: est. 1.44h · real —
+- **Previsión IA**: 397 k in / 34 k out tok
+- **Dependencias**: T-54
+- **Tipo**: security
+- **Archivos**: `server/memory_platform/auth.py`, `server/memory_platform/store_access.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/limits.py`, `server/memory_platform/tests/test_revocation_matrix.py`, `server/memory_platform/tests/test_oauth_resource.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Un token de otro recurso no se distingue de uno inválido (401 `invalid_token`)
+
+**Notas**: Patrón: `server/memory_platform/auth.py:88-95` y `test_revocation_matrix.py`.
+
+### T-58 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 36,0 h de revisión + 0,5 h de cierre. Superficie: metadatos sin `Host`, 401 sin fugas y ligado al recurso; revisión a 1,2 ×.
+- **Estado**: borrador
+- **Tiempo humano**: est. 36.5h · real —
+- **Tiempo IA (ejec.)**: est. 3.75h · real —
+- **Previsión IA**: 1034 k in / 90 k out tok
+- **Dependencias**: T-54, T-55, T-56, T-57
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15)
+
+**Estado**: borrador · **Hito**: H3 · **Estimado**: 79,8h (66,5h base) · **Real**: — · **Coste est.**: 3.990 € · **Tokens est.**: 2048 k
+
+### T-59 — Clientes propios, DCR y límites por IP
+
+- **Descripción**: Constantes `kairos-mem` y `custom-agents`; DCR solo de clientes públicos con loopback o hosts permitidos; `IpWindow` de DC-15; purga de los que no obtienen token.
+- **Estado**: borrador
+- **Tiempo humano**: est. 12h · real —
+- **Tiempo IA (ejec.)**: est. 1.23h · real —
+- **Previsión IA**: 340 k in / 30 k out tok
+- **Dependencias**: T-58
+- **Tipo**: security
+- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/oauth_routes.py`, `server/memory_platform/limits.py`, `server/memory_platform/admin.py`, `server/memory_platform/tests/test_oauth_dcr.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Errores del RFC 7591 y 429 con `Retry-After`
+- [ ] Coincidencia de loopback según RFC 8252 (el puerto no cuenta)
+
+**Notas**: Patrón: `server/memory_platform/limits.py:142` (`RateLimiter`).
+
+### T-60 — CIMD por la salida controlada, sin SSRF
+
+- **Descripción**: DC-06: solo hosts permitidos (vacío por defecto), por `egress.client()`, sin redirecciones, ≤ 5 KB y 5 s, `client_id` idéntico y caché acotada; servidor HTTPS simulado.
+- **Estado**: borrador
+- **Tiempo humano**: est. 18h · real —
+- **Tiempo IA (ejec.)**: est. 1.85h · real —
+- **Previsión IA**: 510 k in / 44 k out tok
+- **Dependencias**: T-59
+- **Tipo**: security
+- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/tests/cimd_stub.py`, `server/memory_platform/tests/test_oauth_cimd.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Casos de redirección, tamaño, `client_id` distinto, dirección privada y loopback, e intento de SSRF
+- [ ] Un host fuera de la lista no se descarga nunca
+
+### T-61 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 36,0 h de revisión + 0,5 h de cierre. Superficie: SSRF, registro abusivo y coincidencia de `redirect_uri`; revisión a 1,2 ×.
+- **Estado**: borrador
+- **Tiempo humano**: est. 36.5h · real —
+- **Tiempo IA (ejec.)**: est. 3.75h · real —
+- **Previsión IA**: 1034 k in / 90 k out tok
+- **Dependencias**: T-59, T-60
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39)
+
+**Estado**: borrador · **Hito**: H3 · **Estimado**: 190,7h (158,9h base) · **Real**: — · **Coste est.**: 9.534 € · **Tokens est.**: 4894 k
+
+### T-62 — `/oauth/authorize` y la concesión pendiente
+
+- **Descripción**: DC-06: valida parámetros y recurso (RFC 8707), crea la concesión `pending` y redirige a `/app/connect`; `GET /v1/oauth/requests/{id}` y `…/decision` con sesión y CSRF que repiten `_delegate`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 18h · real —
+- **Tiempo IA (ejec.)**: est. 1.85h · real —
+- **Previsión IA**: 510 k in / 44 k out tok
+- **Dependencias**: T-61
+- **Tipo**: security
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/models.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_oauth_authorize.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] `plain`, desafío ausente y `resource` ausente o ajeno se rechazan
+- [ ] Con `redirect_uri` inválida, página de error sin redirigir
+
+### T-63 — `/oauth/token` del código: emisión y reutilización
+
+- **Descripción**: Pasos 1 a 6 de DC-06 para el código: bloqueo, 60 s, cliente, `redirect_uri`, recurso y PKCE en tiempo constante; reutilización → `invalid_grant`, revoca y audita `oauth.code_reused`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 14h · real —
+- **Tiempo IA (ejec.)**: est. 1.44h · real —
+- **Previsión IA**: 397 k in / 34 k out tok
+- **Dependencias**: T-62
+- **Tipo**: security
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_oauth_token.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Respuesta sin `refresh_token` y con `Cache-Control: no-store`
+
+### T-64 — `/oauth/revoke`, CSRF, origen, `frame-ancestors` y `state`
+
+- **Descripción**: RFC 7009 con 200 siempre; origen y CSRF en las rutas con sesión; sin incrustar la autorización; `state` de un solo uso.
+- **Estado**: borrador
+- **Tiempo humano**: est. 12h · real —
+- **Tiempo IA (ejec.)**: est. 1.23h · real —
+- **Previsión IA**: 340 k in / 30 k out tok
+- **Dependencias**: T-63
+- **Tipo**: security
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/app.py`, `web/nginx.conf`, `server/memory_platform/tests/test_oauth_revoke.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Tras revocar, la petición siguiente recibe 401
+
+### T-65 — Consentimiento en el portal (`/app/connect`) en los dos niveles
+
+- **Descripción**: Un componente para código y dispositivo (DC-06): cliente y host de la `redirect_uri`, nivel pedido, ningún proyecto y 90 días; solo proyectos que `_delegate` admite; sin sesión, «Entrar con Google».
+- **Estado**: borrador
+- **Tiempo humano**: est. 8h · real —
+- **Tiempo IA (ejec.)**: est. 0.82h · real —
+- **Previsión IA**: 227 k in / 20 k out tok
+- **Dependencias**: T-62
+- **Tipo**: frontend
+- **Archivos**: `web/src/entry-pages.ts`, `web/src/memory-api.ts`, `web/src/memory-types.ts`, `web/tests/entry-pages.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/e2e_fixture.py`
+- **Cubre (tests)**: E2E-03
+- **Verificación**:
+  - `WEB` → `fail 0`
+  - `E2E` → exit 0
+
+**Criterios de aceptación**
+- [ ] El token emitido lleva solo los proyectos y el nivel elegidos, nunca `admin`
+
+### T-66 — Cliente OAuth de pruebas y pruebas estáticas
+
+- **Descripción**: Cliente que recorre DCR, CIMD, código, dispositivo y revocación; `test_auth_cache.py` con los módulos nuevos; prueba de que ningún token sale a un host externo.
+- **Estado**: borrador
+- **Tiempo humano**: est. 20h · real —
+- **Tiempo IA (ejec.)**: est. 2.05h · real —
+- **Previsión IA**: 567 k in / 49 k out tok
+- **Dependencias**: T-64, T-65
+- **Tipo**: test
+- **Archivos**: `server/memory_platform/tests/oauth_test_client.py`, `server/memory_platform/tests/test_oauth_e2e.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_no_token_egress.py`
+- **Verificación**: `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Cada excepción nueva del resolvedor con su justificación
+- [ ] Un envío de token a un host externo deja la prueba en rojo (mutante)
+
+### T-67 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 86,4 h de revisión + 0,5 h de cierre. Superficie: lista de reglas MUST por RFC convertida en pruebas negativas; mutantes por control; revisión a 1,2 ×.
+- **Estado**: borrador
+- **Tiempo humano**: est. 86.9h · real —
+- **Tiempo IA (ejec.)**: est. 8.92h · real —
+- **Previsión IA**: 2462 k in / 214 k out tok
+- **Dependencias**: T-62, T-63, T-64, T-65, T-66
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+**Notas**: Fase con más riesgo de bucles largos (evaluación): corregir la clase entera en el primer fix.
+
+---
+
+## Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48)
+
+**Estado**: borrador · **Hito**: H3 · **Estimado**: 142,8h (119,0h base) · **Real**: — · **Coste est.**: 7.140 € · **Tokens est.**: 3665 k
+
+### T-68 — Flujo de dispositivo y página `/app/device`
+
+- **Descripción**: RFC 8628 según DC-06 con `slow_down` y `expired_token`; `POST /v1/oauth/device/verify` con 429 tras 5 fallos; página con aviso de phishing y el consentimiento de T-65.
+- **Estado**: borrador
+- **Tiempo humano**: est. 20h · real —
+- **Tiempo IA (ejec.)**: est. 2.05h · real —
+- **Previsión IA**: 567 k in / 49 k out tok
+- **Dependencias**: T-67
+- **Tipo**: security
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/routes_identity.py`, `web/src/entry-pages.ts`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_oauth_device.py`, `web/tests/entry-pages.test.mjs`, `server/memory_platform/tests/e2e_portal.py`
+- **Cubre (tests)**: E2E-04
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `WEB` → `fail 0`
+  - `E2E` → exit 0
+
+**Criterios de aceptación**
+- [ ] `device_code` de un solo uso; `user_code` `XXXX-XXXX` sin vocales ni ambiguos
+
+### T-69 — Token de CI desde el portal: `POST /v1/keys`
+
+- **Descripción**: Solo con sesión; `ttl_days` 90, 180 o 365 obligatorio (422 `invalid_key_expiry`); `scopes` igual a un nivel; `kind=ci`; declarado en el CHANGELOG (DC-10).
+- **Estado**: borrador
+- **Tiempo humano**: est. 8h · real —
+- **Tiempo IA (ejec.)**: est. 0.82h · real —
+- **Previsión IA**: 227 k in / 20 k out tok
+- **Dependencias**: T-67
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_keys.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] No se emite ninguna clave `mp_` nueva
+
+**Notas**: Patrón: `server/memory_platform/app.py:501`.
+
+### T-70 — «Aplicaciones conectadas» y `GET /v1/keys` ampliado
+
+- **Descripción**: `GET /v1/keys` con los campos y el filtro de DC-10; cada usuario lo suyo y el admin global todo; revocar con confirmación; `apps-panel.ts` en «Mi cuenta».
+- **Estado**: borrador
+- **Tiempo humano**: est. 14h · real —
+- **Tiempo IA (ejec.)**: est. 1.44h · real —
+- **Previsión IA**: 397 k in / 34 k out tok
+- **Dependencias**: T-69
+- **Tipo**: frontend
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `web/src/apps-panel.ts`, `web/src/account-panel.ts`, `web/tests/apps-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`
+- **Cubre (tests)**: E2E-05
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `WEB` → `fail 0`
+  - `E2E` → exit 0
+
+**Criterios de aceptación**
+- [ ] Tras revocar, la petición siguiente con ese token recibe 401
+- [ ] Nadie ve credenciales ajenas salvo el admin global
+
+### T-71 — Heredadas, rotación, sonda y contrato de clientes OAuth estable
+
+- **Descripción**: `mp_` marcadas «heredada» y `revoke-legacy-keys`; rotar `ci`/`legacy` emite `ci` y `oauth` → 409; `probe-provision` crea `kind=service` (DC-10). El contrato de T-04 pasa a estable con un test que compara cada ejemplo con el servidor aislado; pruebas de portal pendientes de K5.
+- **Estado**: borrador
+- **Tiempo humano**: est. 23h · real —
+- **Tiempo IA (ejec.)**: est. 2.36h · real —
+- **Previsión IA**: 652 k in / 57 k out tok
+- **Dependencias**: T-70, T-68
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/store_access.py`, `server/memory_platform/probe.py`, `server/memory_platform/tests/test_access_keys.py`, `server/memory_platform/tests/test_probe_provisioning.py`, `server/memory_platform/tests/test_deploy.py`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `scripts/tests/test_contract_examples.py`, `server/memory_platform/tests/e2e_portal.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `SCRIPTS -p test_contract_examples.py` → `OK`
+
+**Criterios de aceptación**
+- [ ] Test con datos sembrados de 0.4.2
+- [ ] Un ejemplo que no coincide deja el test en rojo
+
+**Notas**: Patrón: `store_access.py:290` (`rotate_key`). Patrón: `scripts/tests/test_contract_examples.py`.
+
+### T-72 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 53,5 h de revisión + 0,5 h de cierre. Superficie: phishing del dispositivo, emisión de CI y visibilidad de credenciales ajenas.
+- **Estado**: borrador
+- **Tiempo humano**: est. 54h · real —
+- **Tiempo IA (ejec.)**: est. 5.54h · real —
+- **Previsión IA**: 1530 k in / 133 k out tok
+- **Dependencias**: T-68, T-69, T-70, T-71
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 19 — Cierre del hito H3: OAuth para clientes
+
+**Estado**: borrador · **Hito**: H3 · **Estimado**: 17,7h (14,8h base) · **Real**: — · **Coste est.**: 885 € · **Tokens est.**: 1081 k
+
+### T-73 — Ensayo aislado de H3 (requiere OK para `docker compose up`)
+
+- **Descripción**: **Requiere OK expreso del usuario.** Etapa `h3`: el cliente de pruebas completa código y dispositivo, revoca y recibe 401 en `/v1` y `/mcp`; un token de otro recurso recibe 401.
+- **Estado**: borrador
+- **Tiempo humano**: est. 8.75h · real —
+- **Tiempo IA (ejec.)**: est. 0.9h · real —
+- **Previsión IA**: 248 k in / 22 k out tok
+- **Dependencias**: T-72
+- **Tipo**: devops
+- **Archivos**: `scripts/rehearse-identity-oauth.py`, `scripts/tests/test_rehearse_identity_oauth.py`
+- **Verificación**:
+  - `SCRIPTS -p test_rehearse_identity_oauth.py` → `OK`
+  - `python scripts/rehearse-identity-oauth.py --project-name kairos-oauth-h3 --embed-stub --stage h3` → `code_flow`, `device_flow`, `revoked_everywhere` y `foreign_resource_rejected`
+
+**Criterios de aceptación**
+- [ ] OK del usuario anotado en `Notas`
+- [ ] Proyecto retirado; nada `knowledge-graphs-*`
+
+**Notas**: Incluye 3,75 h de revisión a 0,75 ×.
+
+### T-74 — Revisión del diff completo del hito H3
+
+- **Descripción**: Lentes completas sobre el diff del hito, con la lista MUST de OAuth 2.1.
+- **Estado**: borrador
+- **Tiempo humano**: est. 4h · real —
+- **Tiempo IA (ejec.)**: est. 2.5h · real —
+- **Previsión IA**: 690 k in / 60 k out tok
+- **Dependencias**: T-73
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`
+- **Verificación**:
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos
+
+### T-75 — Imagen candidata de H3 en GHCR fijada por digest (requiere OK)
+
+- **Descripción**: **Requiere OK expreso del usuario.** `kairos-api` y `kairos-mcp` con etiqueta `0.5.0-rc.h3` para la CI de `kairos-mem`. Sin OK, K8-b usa imágenes locales y su trabajo de CI espera a H4.
+- **Estado**: borrador
+- **Tiempo humano**: est. 0.5h · real —
+- **Tiempo IA (ejec.)**: est. 0.05h · real —
+- **Previsión IA**: 14 k in / 1 k out tok
+- **Dependencias**: T-74
+- **Tipo**: devops
+- **Archivos**: `.github/workflows/publish-images.yml`, `docs/roadmap/2026-12-16-identity-oauth/tasks.md`
+- **Verificación**: `docker buildx imagetools inspect ghcr.io/daycry/kairos-api:0.5.0-rc.h3` → digest anotado en `Notas`
+
+**Criterios de aceptación**
+- [ ] OK del usuario anotado; ninguna etiqueta `latest` ni `0.5.0` final
+
+### T-76 — Comprobaciones de cierre, CHANGELOG y PR del hito H3 (requiere OK)
+
+- **Descripción**: **El PR requiere OK expreso del usuario.** Suites, contratos, `CHANGELOG*.md` (OAuth, `POST /v1/keys`, nota para custom-agents) y PR.
+- **Estado**: borrador
+- **Tiempo humano**: est. 1.5h · real —
+- **Tiempo IA (ejec.)**: est. 0.15h · real —
+- **Previsión IA**: 43 k in / 4 k out tok
+- **Dependencias**: T-74
+- **Tipo**: devops
+- **Archivos**: `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/roadmap/2026-12-16-identity-oauth/tasks.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `gh pr view --json number,state` → `state: OPEN`
+
+**Criterios de aceptación**
+- [ ] OK del usuario anotado en `Notas`
+
+---
+
+## Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75)
+
+**Estado**: borrador · **Hito**: K8-b · **Estimado**: 110,4h (92,0h base) · **Real**: — · **Coste est.**: 5.520 € · **Tokens est.**: 3445 k
+
+### T-77 — `kairos-mem login` y `logout`, con reloj controlado y prueba de fuga
+
+- **Descripción**: DC-13 con el cliente `kairos-mem`: loopback efímero, `iss` y `state`, `resource` canónico y dispositivo con `slow_down`; guarda en el almacén. `logout` revoca y borra; aviso a 14 días y «token caducado» con reloj controlado; prueba con token marcado sobre todos los mensajes.
+- **Estado**: borrador
+- **Tiempo humano**: est. 27h · real —
+- **Tiempo IA (ejec.)**: est. 2.77h · real —
+- **Previsión IA**: 765 k in / 67 k out tok
+- **Dependencias**: T-34, T-76
+- **Tipo**: security
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `lib/auth/oauth.mjs`, `lib/auth/device.mjs`, `lib/cli.mjs`, `tests/oauth-stub.mjs`, `tests/login.test.mjs`, `lib/doctor.mjs`, `tests/logout.test.mjs`, `tests/token-leak.test.mjs`
+- **Verificación**: `npm test` en `kairos-mem` → `fail 0`
+
+**Criterios de aceptación**
+- [ ] Pruebas contra un servidor de autorización simulado y contra la imagen de H3
+- [ ] `token` y `status` ya no responden `not_logged_in` tras el login
+- [ ] Ningún mensaje contiene el token (CA-47)
+
+**Notas**: 18 h heredadas de K5 (`kairos login`, DC-14 → DC-17) + 2 h del recurso canónico.
+
+### T-78 — `kairos-it` en la CI de `kairos-mem` y eventos «golden» regenerados
+
+- **Descripción**: Pila por digest de `SOURCE.json`, credencial de servicio y `--embed-stub`; captura y conciliación reales con `KAIROS_MEM_TOKEN`; regenera los eventos «golden» que el monorepo vendoriza.
+- **Estado**: borrador
+- **Tiempo humano**: est. 8h · real —
+- **Tiempo IA (ejec.)**: est. 0.82h · real —
+- **Previsión IA**: 227 k in / 20 k out tok
+- **Dependencias**: T-77, T-75
+- **Tipo**: devops
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `.github/workflows/ci.yml`, `vendor/kairos/SOURCE.json`, `tests/lifecycle-live.mjs`, `scripts/vendor-kairos.mjs`
+- **Verificación**:
+  - `npm test` en `kairos-mem` → `fail 0`
+  - `python vendor/kairos/kairos-it.py --base-url http://127.0.0.1:<puerto> --credential-file <tmp> --project kairos-ci` → `OK N comprobaciones`
+
+**Criterios de aceptación**
+- [ ] Nunca Google real ni `knowledge-graphs-*`
+- [ ] El `up` local requiere OK del usuario
+
+### T-79 — Preparación de release 1.0.0 y guía de actualización desde 0.4.x
+
+- **Descripción**: Trabajo `release` con aprobación de entorno, `claude plugin tag --dry-run`, `npm pack` sin red y guía de corte desde 0.4.x (reinstalar y `login`).
+- **Estado**: borrador
+- **Tiempo humano**: est. 6h · real —
+- **Tiempo IA (ejec.)**: est. 0.62h · real —
+- **Previsión IA**: 170 k in / 15 k out tok
+- **Dependencias**: T-77
+- **Tipo**: docs
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `.github/workflows/release.yml`, `docs/release.md`, `docs/install.md`, `README.md`
+- **Verificación**:
+  - `npm run release:check` → exit 0
+  - `claude plugin tag --dry-run` → `kairos-mem--v1.0.0`
+
+**Criterios de aceptación**
+- [ ] Nada publicado
+
+### T-80 — Aceptación de la distribución: `kairos-mem` sola y con custom-agents
+
+- **Descripción**: **Requiere OK expreso del usuario.** Perfiles limpios de los tres clientes con solo `kairos-mem` (login, captura, búsqueda) y después Claude Code con custom-agents: dependencia resuelta y un solo dueño de la captura.
+- **Estado**: borrador
+- **Tiempo humano**: est. 8h · real —
+- **Tiempo IA (ejec.)**: est. 0.82h · real —
+- **Previsión IA**: 227 k in / 20 k out tok
+- **Dependencias**: T-78, T-79
+- **Tipo**: test
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `docs/acceptance.md`
+- **Cubre (tests)**: M-02
+- **Verificación**: lectura: `docs/acceptance.md` con versión de cada cliente y resultado de los tres pasos
+
+**Criterios de aceptación**
+- [ ] Un cliente que falla queda como hallazgo con su causa
+
+### T-81 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 38,0 h de revisión + 0,5 h de cierre. Superficie: flujo OAuth del cliente (estado, PKCE, `iss`, loopback), almacén y fuga del token.
+- **Estado**: borrador
+- **Tiempo humano**: est. 38.5h · real —
+- **Tiempo IA (ejec.)**: est. 3.95h · real —
+- **Previsión IA**: 1091 k in / 95 k out tok
+- **Dependencias**: T-77, T-78, T-79, T-80
+- **Tipo**: review
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `docs/review-k8b.md`, `.github/workflows/ci.yml`
+- **Verificación**:
+  - `npm test` en `kairos-mem` → `fail 0`
+  - lectura: `docs/review-k8b.md` sin Critical ni Important abiertos
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+### T-82 — Revisión del diff de K8-b y PR en `kairos-mem` (requiere OK)
+
+- **Descripción**: Lentes completas sobre K8-b frente a CA-47 y CA-73 a CA-75. **El PR del candidato 1.0.0 requiere OK expreso del usuario**; sin npm ni tag remoto.
+- **Estado**: borrador
+- **Tiempo humano**: est. 4.5h · real —
+- **Tiempo IA (ejec.)**: est. 2.5h · real —
+- **Previsión IA**: 690 k in / 60 k out tok
+- **Dependencias**: T-81
+- **Tipo**: review
+- **Repo**: `daycry/kairos-mem`
+- **Archivos**: `docs/review-k8b.md`, `docs/release.md`
+- **Verificación**:
+  - lectura: `docs/review-k8b.md` sin Critical ni Important abiertos
+  - `gh pr view --repo daycry/kairos-mem --json state` → `state: OPEN`
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos
+- [ ] OK del usuario anotado en `Notas`
+
+---
+
+## Fase 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67)
+
+**Estado**: borrador · **Hito**: H4 · **Estimado**: 93,0h (77,5h base) · **Real**: — · **Coste est.**: 4.650 € · **Tokens est.**: 2387 k
+
+### T-83 — A2 `order=recent` y `since` con cursor v2, y A3 filtros
+
+- **Descripción**: `order=recent`, `since` y cursor v2 en los cinco listados de DC-11 (respuesta idéntica sin `order`); `validation_status=` y `state=` en el servidor.
+- **Estado**: borrador
+- **Tiempo humano**: est. 16h · real —
+- **Tiempo IA (ejec.)**: est. 1.64h · real —
+- **Previsión IA**: 453 k in / 39 k out tok
+- **Dependencias**: T-76
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_documents.py`, `server/memory_platform/portal_store.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_portal_collections.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] 200 elementos con ids aleatorios: primera página en orden y cursor sin repetir ni saltar
+- [ ] Un fallo de la página 7 sin filtro aparece en la primera filtrada
+
+**Notas**: Patrón: `store_documents.py:241-255` y `portal_store.py:51-88`.
+
+### T-84 — A1, A4, A5, A6 y A9
+
+- **Descripción**: `GET /v1/overview` solo con proyectos con `read`; `attention[]` con `token_expiring` y `token_unused` solo de credenciales visibles. A5 con tareas tocadas sacadas de las etiquetas (decisión del plan); A6 con los permisos del proyecto; A9 solo admin global, con el latido que ya existe o declarado si falta (decisión del plan).
+- **Estado**: borrador
+- **Tiempo humano**: est. 28h · real —
+- **Tiempo IA (ejec.)**: est. 2.87h · real —
+- **Previsión IA**: 793 k in / 69 k out tok
+- **Dependencias**: T-83
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/routes_overview.py`, `server/memory_platform/models.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_overview.py`, `server/memory_platform/tests/test_worker_heartbeat.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] Las cifras coinciden con los listados filtrados del mismo fixture
+- [ ] Sin columnas nuevas: la versión 16 no se reabre
+
+**Notas**: Revisión: A6 y A9 a 1,0 × (8 h) y A5 a 0,5 × (3 h).
+
+### T-85 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 33,0 h de revisión + 0,5 h de cierre. Superficie: fugas entre proyectos en A1, A4, A6 y A9 y respuesta idéntica sin `order`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 33.5h · real —
+- **Tiempo IA (ejec.)**: est. 3.44h · real —
+- **Previsión IA**: 949 k in / 83 k out tok
+- **Dependencias**: T-83, T-84
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12)
+
+**Estado**: borrador · **Hito**: H4 · **Estimado**: 54,6h (45,5h base) · **Real**: — · **Coste est.**: 2.730 € · **Tokens est.**: 1401 k
+
+### T-86 — Mapa con relaciones y `capabilities.features`
+
+- **Descripción**: DC-12: `kind` por enlace, seis tipos en dos pasadas, topes, `links_by_kind`, `truncated` y `structural: true`; estilo y filtro por tipo en `memory-map.ts`; `capabilities.features` (DC-04).
+- **Estado**: borrador
+- **Tiempo humano**: est. 28h · real —
+- **Tiempo IA (ejec.)**: est. 2.87h · real —
+- **Previsión IA**: 793 k in / 69 k out tok
+- **Dependencias**: T-85
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/store_graph.py`, `server/memory_platform/tests/test_graph_edges.py`, `web/src/memory-map.ts`, `web/src/map-colors.ts`, `web/tests/memory-map.test.mjs`, `server/memory_platform/store_auth.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_capabilities.py`
+- **Cubre (tests)**: E2E-10
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `WEB` → `fail 0`
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] Un test por tipo de arista que falla si se retira
+- [ ] Una memoria con relación nunca sale aislada mientras haya sitio
+- [ ] Filtro por `kind` sin recargar
+- [ ] Solo proyectos que la credencial puede leer
+
+**Notas**: Patrón: `server/memory_platform/store_graph.py:67-106`.
+
+### T-87 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 17,0 h de revisión + 0,5 h de cierre. Superficie: coste de la consulta añadida, topes del Mapa y visibilidad de `features`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 17.5h · real —
+- **Tiempo IA (ejec.)**: est. 1.8h · real —
+- **Previsión IA**: 496 k in / 43 k out tok
+- **Dependencias**: T-86
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11)
+
+**Estado**: borrador · **Hito**: H4 · **Estimado**: 87,0h (72,5h base) · **Real**: — · **Coste est.**: 4.350 € · **Tokens est.**: 2233 k
+
+### T-88 — Armazón de 7 entradas, redirecciones y Diagnóstico
+
+- **Descripción**: `memory-portal.ts` como armazón con la tabla de redirecciones de DC-11; controles desde `capabilities`; Diagnóstico y Sesiones en sus paneles.
+- **Estado**: borrador
+- **Tiempo humano**: est. 20h · real —
+- **Tiempo IA (ejec.)**: est. 2.05h · real —
+- **Previsión IA**: 567 k in / 49 k out tok
+- **Dependencias**: T-87
+- **Tipo**: frontend
+- **Archivos**: `web/src/memory-portal.ts`, `web/src/portal-ui.ts`, `web/src/memory-portal.css`, `web/tests/memory-portal.test.mjs`, `web/src/diagnostics-panel.ts`, `web/src/sessions-panel.ts`, `web/src/access-panel.ts`, `web/tests/diagnostics-panel.test.mjs`
+- **Cubre (tests)**: E2E-08
+- **Verificación**: `WEB` → `fail 0`
+
+**Criterios de aceptación**
+- [ ] Exactamente Inicio, Buscar, Memoria, Trabajo, Sesiones, Proyecto y Diagnóstico, en ese orden
+- [ ] Sus rutas responden 403 a los demás aunque se llamen a mano
+
+### T-89 — Inicio con avisos y ficha de memoria única
+
+- **Descripción**: `home-panel.ts` con búsqueda, avisos con acción (solo si los hay), «Pendiente de ti», «Desde tu última visita», trabajo en curso y aviso de proyección. `memory-card.ts` con estado, origen, historial (A6) y acciones según permisos; Validar crea la versión siguiente; `memory-panel.ts` con tres pestañas.
+- **Estado**: borrador
+- **Tiempo humano**: est. 26h · real —
+- **Tiempo IA (ejec.)**: est. 2.67h · real —
+- **Previsión IA**: 737 k in / 64 k out tok
+- **Dependencias**: T-88
+- **Tipo**: frontend
+- **Archivos**: `web/src/home-panel.ts`, `web/src/memory-api.ts`, `web/src/memory-types.ts`, `web/tests/home-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `web/src/memory-card.ts`, `web/src/memory-panel.ts`, `web/tests/memory-card.test.mjs`
+- **Cubre (tests)**: E2E-07, E2E-09
+- **Verificación**:
+  - `WEB` → `fail 0`
+  - `E2E` → exit 0
+
+**Criterios de aceptación**
+- [ ] Ningún aviso de un proyecto sin `read`, ni Reintentar sin `write`
+- [ ] La misma ficha desde Memoria, Buscar, Sesiones e Inicio
+
+### T-90 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 26,0 h de revisión + 0,5 h de cierre. Superficie: controles frente a `capabilities`, redirecciones y regresiones de hábitos (R-12).
+- **Estado**: borrador
+- **Tiempo humano**: est. 26.5h · real —
+- **Tiempo IA (ejec.)**: est. 2.72h · real —
+- **Previsión IA**: 751 k in / 65 k out tok
+- **Dependencias**: T-88, T-89
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68)
+
+**Estado**: borrador · **Hito**: H4 · **Estimado**: 137,4h (114,5h base) · **Real**: — · **Coste est.**: 6.870 € · **Tokens est.**: 3527 k
+
+### T-91 — Proyecto: Captura, Compartir, Claves y Conectar agente
+
+- **Descripción**: Paneles de Proyecto (DC-11) con aviso de extracción apagada y «Conectar un agente» sin clave, incluida la instalación de `kairos-mem`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 18h · real —
+- **Tiempo IA (ejec.)**: est. 1.85h · real —
+- **Previsión IA**: 510 k in / 44 k out tok
+- **Dependencias**: T-90
+- **Tipo**: frontend
+- **Archivos**: `web/src/project-panel.ts`, `web/src/members-panel.ts`, `web/src/apps-panel.ts`, `web/tests/project-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`
+- **Cubre (tests)**: E2E-06, E2E-11
+- **Verificación**:
+  - `WEB` → `fail 0`
+  - `E2E` → exit 0
+
+**Criterios de aceptación**
+- [ ] Compartir, cambiar nivel, quitar y transferir con el efecto de CA-11 y CA-12
+
+**Notas**: 10 h de K7 + 8 h de K0-b (P3 3).
+
+### T-92 — Mejoras P3 1, 2, 4, 5 y 6 del portal
+
+- **Descripción**: Iniciativa, título y fecha en sesiones; credencial y dueño en «Última edición»; casilla solo con captura completa; importar reglas con vista previa; archivar listas sin borrar filas.
+- **Estado**: borrador
+- **Tiempo humano**: est. 36h · real —
+- **Tiempo IA (ejec.)**: est. 3.7h · real —
+- **Previsión IA**: 1020 k in / 89 k out tok
+- **Dependencias**: T-90
+- **Tipo**: frontend
+- **Archivos**: `web/src/sessions-panel.ts`, `web/src/memory-card.ts`, `web/tests/sessions-panel.test.mjs`, `web/src/project-panel.ts`, `web/src/memory-panel.ts`, `web/src/work-board.ts`, `server/memory_platform/agent_store.py`, `server/memory_platform/extended_store.py`, `docs/contracts/memory-platform.openapi.json`, `web/tests/work-board.test.mjs`
+- **Cubre (tests)**: E2E-11
+- **Verificación**:
+  - `WEB` → `fail 0`
+  - `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] Pruebas en los dos niveles
+- [ ] Archivar no borra filas
+
+### T-93 — Reescribir las pruebas existentes del portal y el arnés de Chromium
+
+- **Descripción**: Los 117 casos de DOM y `e2e_portal.py` a la estructura nueva, en los dos niveles (CA-54).
+- **Estado**: borrador
+- **Tiempo humano**: est. 14h · real —
+- **Tiempo IA (ejec.)**: est. 1.44h · real —
+- **Previsión IA**: 397 k in / 34 k out tok
+- **Dependencias**: T-91, T-92
+- **Tipo**: test
+- **Archivos**: `web/tests/`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/e2e_fixture.py`
+- **Verificación**:
+  - `WEB` → `fail 0`
+  - `E2E` → exit 0
+
+**Criterios de aceptación**
+- [ ] Ningún caso borrado sin su equivalente o su motivo en `Notas`
+
+**Notas**: Patrón: `web/tests/boundary-dom.mjs`.
+
+### T-94 — Manual del portal y tabla de paridad
+
+- **Descripción**: Manual con el menú nuevo y un test de una sección por entrada; tabla de paridad con las acciones nuevas.
+- **Estado**: borrador
+- **Tiempo humano**: est. 8h · real —
+- **Tiempo IA (ejec.)**: est. 0.82h · real —
+- **Previsión IA**: 227 k in / 20 k out tok
+- **Dependencias**: T-93
+- **Tipo**: docs
+- **Archivos**: `docs/manual.md`, `docs/identity.md`, `scripts/tests/test_portal_parity.py`, `scripts/tests/test_manual_sections.py`
+- **Cubre (tests)**: M-03
+- **Verificación**:
+  - `SCRIPTS -p test_portal_parity.py` → `OK`
+  - `SCRIPTS -p test_manual_sections.py` → `OK`
+
+**Criterios de aceptación**
+- [ ] Ya no menciona Observaciones como vista ni los contadores de Buscar
+
+### T-95 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 38,0 h de revisión + 0,5 h de cierre. Superficie: controles por permiso, importación de reglas y archivo sin borrado.
+- **Estado**: borrador
+- **Tiempo humano**: est. 38.5h · real —
+- **Tiempo IA (ejec.)**: est. 3.95h · real —
+- **Previsión IA**: 1091 k in / 95 k out tok
+- **Dependencias**: T-91, T-92, T-93, T-94
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72)
+
+**Estado**: borrador · **Hito**: H4 · **Estimado**: 61,2h (51,0h base) · **Real**: — · **Coste est.**: 3.060 € · **Tokens est.**: 1571 k
+
+### T-96 — nginx, migración desde 0.4.2, documentación, CHANGELOG y 0.5.0
+
+- **Descripción**: Ninguna otra ruta `/.well-known/` expuesta; actualización desde 0.4.2 con datos sembrados que siguen valiendo. Documentación de CA-53, CHANGELOG (contraseñas, alias, `POST /v1/keys`, nota para custom-agents) y `server/VERSION` a 0.5.0.
+- **Estado**: borrador
+- **Tiempo humano**: est. 22h · real —
+- **Tiempo IA (ejec.)**: est. 2.26h · real —
+- **Previsión IA**: 623 k in / 54 k out tok
+- **Dependencias**: T-95
+- **Tipo**: docs
+- **Archivos**: `docs/architecture.md`, `docs/identity.md`, `docs/configuration.md`, `docs/operations.md`, `docs/integration.md`, `CHANGELOG.md`, `CHANGELOG.es.md`, `server/VERSION`, `mcp/VERSION`, `server/memory_platform/tests/test_nginx_routes.py`, `server/memory_platform/tests/test_upgrade_042.py`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: cada punto de CA-53 con su sección
+
+**Criterios de aceptación**
+- [ ] Los contratos solo crecen frente a su base (CA-52)
+- [ ] `test_migrations_additive.py` pasa
+
+### T-97 — Traslado de `client/` a `kairos-mem` en el monorepo
+
+- **Descripción**: Borrar `client/` con nota de traslado y SHA; quitarlo de CI, guardas y `.gitignore`; retirar o redirigir los scripts que ejecutan la CLI; documentación de cliente.
+- **Estado**: borrador
+- **Tiempo humano**: est. 8h · real —
+- **Tiempo IA (ejec.)**: est. 0.82h · real —
+- **Previsión IA**: 227 k in / 20 k out tok
+- **Dependencias**: T-96, T-82
+- **Tipo**: devops
+- **Archivos**: `client/`, `client/README.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `scripts/frozen-source-gate.py`, `.gitignore`, `scripts/accept-native-clients.py`, `scripts/measure-request-profile.py`, `scripts/rehearse-access-capture.mjs`, `scripts/deploy-memory.py`, `docs/install.md`, `docs/release-cli.md`, `docs/code-analysis.md`, `docs/RAG-INDEX.md`, `docs/index.md`
+- **Verificación**:
+  - `SCRIPTS -p test_*.py` → `OK`
+  - `git ls-files client/` → solo `client/README.md`
+
+**Criterios de aceptación**
+- [ ] Ninguna prueba ni script del monorepo ejecuta código de `client/`
+
+**Notas**: No es migración de esquema: la regla aditiva no aplica (diseño DC-17).
+
+### T-98 — Revisión y cierre de fase
+
+- **Descripción**: Protocolo de cabecera: 20,5 h de revisión + 0,5 h de cierre. Superficie: migración con datos reales, documentación frente al código y restos de `client/`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 21h · real —
+- **Tiempo IA (ejec.)**: est. 2.16h · real —
+- **Previsión IA**: 595 k in / 52 k out tok
+- **Dependencias**: T-96, T-97
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+---
+
+## Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57)
+
+**Estado**: borrador · **Hito**: H4 · **Estimado**: 77,4h (64,5h base) · **Real**: — · **Coste est.**: 3.870 € · **Tokens est.**: 2613 k
+
+### T-99 — Cliente de Google de prueba e instancia aislada para CA-55 (lo aporta el usuario)
+
+- **Descripción**: **Requiere OK expreso del usuario, que crea y aporta el cliente OAuth de Google de prueba.** Se pide al cerrar H3; el secreto va solo al directorio de secretos de la instancia de prueba.
+- **Estado**: borrador
+- **Tiempo humano**: est. 0.5h · real —
+- **Tiempo IA (ejec.)**: est. 0.05h · real —
+- **Previsión IA**: 14 k in / 1 k out tok
+- **Dependencias**: T-76
+- **Tipo**: devops
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/tasks.md`
+- **Verificación**: lectura: `Notas` con la fecha del OK y el `client_id` de prueba, sin el secreto
+
+**Criterios de aceptación**
+- [ ] Nunca se usa el cliente ni el dominio del despliegue
+
+### T-100 — Revisión de seguridad del diff completo
+
+- **Descripción**: Instancia de Opus con contexto propio y lentes de OIDC, autorización, CIMD, invitaciones, tokens, recurso, salida y `kairos-mem`; cero altos abiertos y cada medio decidido.
+- **Estado**: borrador
+- **Tiempo humano**: est. 24h · real —
+- **Tiempo IA (ejec.)**: est. 2.46h · real —
+- **Previsión IA**: 680 k in / 59 k out tok
+- **Dependencias**: T-98
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`
+- **Verificación**: lectura: `review.md` sección «Seguridad» sin altos abiertos y con decisión por cada medio
+
+**Criterios de aceptación**
+- [ ] El revisor no implementó la superficie que revisa
+
+### T-101 — Fixes de seguridad revisados como código nuevo y matriz hallazgo → test
+
+- **Descripción**: Cada fix con su revisión completa y un test que falla si se retira su control.
+- **Estado**: borrador
+- **Tiempo humano**: est. 16h · real —
+- **Tiempo IA (ejec.)**: est. 1.64h · real —
+- **Previsión IA**: 453 k in / 39 k out tok
+- **Dependencias**: T-100
+- **Tipo**: security
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `server/memory_platform/`, `mcp/kairos_mcp/`, `web/src/`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `MCPT` → `OK`
+  - `WEB` → `fail 0`
+
+**Criterios de aceptación**
+- [ ] Matriz hallazgo → test en `review.md`
+
+**Notas**: Supuesto de la evaluación: 16 h incluyen la revisión de los fixes.
+
+### T-102 — Ensayo de CA-55 con Google real y los tres clientes (requiere OK)
+
+- **Descripción**: **Requiere OK expreso del usuario** y T-99. Instancia de prueba: los tres clientes sin cabecera completan el flujo, llaman a `context`, se revoca, reciben 401 y reconectan; dispositivo sin cabeza; `kairos-mem login`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 16h · real —
+- **Tiempo IA (ejec.)**: est. 1.64h · real —
+- **Previsión IA**: 453 k in / 39 k out tok
+- **Dependencias**: T-101, T-99, T-80
+- **Tipo**: devops
+- **Archivos**: `scripts/rehearse-identity-oauth.py`, `docs/roadmap/2026-12-16-identity-oauth/tasks.md`
+- **Cubre (tests)**: M-01
+- **Verificación**:
+  - `python scripts/rehearse-identity-oauth.py --project-name kairos-oauth-h4 --stage h4` → `three_clients_reconnect` y `device_headless`
+  - lectura: versiones de cliente y resultado en `Notas`
+
+**Criterios de aceptación**
+- [ ] Un cliente que no completa el flujo queda como hallazgo con su causa
+- [ ] Proyecto retirado; nada `knowledge-graphs-*`
+
+### T-103 — Revisión del diff completo del hito H4
+
+- **Descripción**: Lentes completas sobre el diff del hito, incluido el traslado de `client/`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 4h · real —
+- **Tiempo IA (ejec.)**: est. 2.5h · real —
+- **Previsión IA**: 690 k in / 60 k out tok
+- **Dependencias**: T-102
+- **Tipo**: review
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`
+- **Verificación**:
+  - lectura: `review.md` sin Critical ni Important abiertos
+  - `SCOPE` → exit 0
+
+**Criterios de aceptación**
+- [ ] Sin Critical ni Important abiertos
+
+### T-104 — Comprobaciones finales (CA-57) y PR del hito H4 (requiere OK)
+
+- **Descripción**: **El PR requiere OK expreso del usuario.** Suites de servidor, MCP, portal, scripts y `kairos-mem` con 0 fallos y 0 omitidos; mínimos; spec `implementada`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 1h · real —
+- **Tiempo IA (ejec.)**: est. 0.1h · real —
+- **Previsión IA**: 28 k in / 2 k out tok
+- **Dependencias**: T-103
+- **Tipo**: devops
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/spec.md`, `docs/roadmap/2026-12-16-identity-oauth/tasks.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `gh pr view --json number,state` → `state: OPEN`
+
+**Criterios de aceptación**
+- [ ] OK del usuario anotado en `Notas`
+- [ ] Ninguna prueba contra `knowledge-graphs-*` ni Google real fuera de CA-55
+
+### T-105 — Publicación conjunta: Kairos 0.5.0 y `kairos-mem` 1.0.0 (requiere OK)
+
+- **Descripción**: **Requiere OK expreso del usuario.** Imágenes 0.5.0 en GHCR; tag `kairos-mem--v1.0.0`, npm con provenance y marketplaces. custom-agents 5.0.0 sale a la vez, fuera del plan.
+- **Estado**: borrador
+- **Tiempo humano**: est. 3h · real —
+- **Tiempo IA (ejec.)**: est. 0.31h · real —
+- **Previsión IA**: 85 k in / 7 k out tok
+- **Dependencias**: T-104
+- **Tipo**: devops
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/tasks.md`
+- **Verificación**:
+  - `npm view @daycry/kairos-mem@1.0.0 version` → `1.0.0`
+  - `docker buildx imagetools inspect ghcr.io/daycry/kairos-api:0.5.0` → digest anotado
+
+**Criterios de aceptación**
+- [ ] OK del usuario anotado en `Notas` antes de cada publicación
+
+**Notas**: Repos: `daycry/kairos` y `daycry/kairos-mem`.
+
+---
