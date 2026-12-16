@@ -1,6 +1,22 @@
 # Operación y recuperación
 
-Última actualización: 2026-11-09.
+## Operar el paquete Docker o Portainer
+
+Desde el directorio descomprimido ejecuta `docker compose -p kairos ps -a`. Los procesos `prepare` y `memory-migrate` terminan con código 0. Antes del alta, abre el portal. Después, comprueba `/health/ready` y una búsqueda con datos de prueba.
+
+| Síntoma | Comprobación |
+|---|---|
+| El asistente rechaza el código | Lee el código del contenedor actual de `memory-api`. Cambia si reinicias antes de terminar |
+| El portal rechaza el origen | Revisa la URL pública y que el proxy conserve Host, puerto y origen |
+| El alta se interrumpe al guardar | Comprueba espacio libre y permisos de los volúmenes. Reinicia la API y consulta de nuevo el portal |
+| El proveedor limita las solicitudes | Respeta el plazo de espera. Comprueba el estado del trabajo antes de repetir una operación que pueda facturarse |
+| Tras reiniciar aparece el asistente otra vez | Detén el alta. Verifica el nombre del proyecto y que se han conectado los volúmenes originales |
+
+Para parar y reanudar usa `docker compose -p kairos stop` y `docker compose -p kairos start`. Conserva juntos los volúmenes de datos, conexión, configuración y proveedor. Protege las copias porque incluyen claves. El ZIP de instalación no contiene tus datos.
+
+## Operar el despliegue avanzado
+
+Los procedimientos con `scripts/deploy-memory.py` y los nombres de volumen de `knowledge-graphs` que siguen pertenecen al Compose del repositorio. Mantén cada instalación vinculada a su propio conjunto de volúmenes.
 
 ## Identidad y datos existentes
 
@@ -8,7 +24,7 @@ El código mantenido está directamente en la raíz del repositorio. Ejecuta `py
 
 Una reubicación de código no migra automáticamente las instalaciones de clientes que vinculan una raíz física, ni sus colas privadas. Los proyectos consumidores que no se hayan movido mantienen su configuración. Para ensayos nativos preparados en una ruta retirada, crea un ensayo nuevo en lugar de editar a mano los enlaces o reutilizar una outbox bajo otra raíz. Conserva las evidencias anteriores con su fecha y ámbito originales.
 
-El archivo [docker-compose.yml](../docker-compose.yml) es la definición de esta distribución. Conserva la identidad de infraestructura `knowledge-graphs` y los nombres de volúmenes existentes para no crear una base vacía al cambiar la carpeta del producto. El directorio de código y el nombre de un volumen no son lo mismo.
+El archivo [docker-compose.yml](../docker-compose.yml) define el despliegue avanzado. Conserva la identidad de infraestructura `knowledge-graphs` y los nombres de volúmenes existentes para no crear una base vacía al cambiar la carpeta del producto. El directorio de código y el nombre de un volumen no son lo mismo.
 
 No ejecutes `down -v`, limpiezas de volúmenes ni una restauración sobre la base de producción como parte de una actualización ordinaria. Mantén las credenciales, modelos, proyectos, políticas y puertos existentes. La captura permanece según la política de cada proyecto; desplegar no autoriza activarla.
 

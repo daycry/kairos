@@ -1,5 +1,7 @@
 # Generated answers over a private corpus
 
+In the Docker or Portainer package, select **Responder preguntas con citas** during setup and choose a provider. The provider receives the question and selected excerpts. Embeddings stay local. The environment settings below apply to the advanced Compose deployment.
+
 Kairos offers two separate corpus operations. `query_corpus` retrieves lexical
 evidence without calling a model. `corpus_answer` explicitly invokes the server's
 configured model and produces an **unverified generated answer** with literal

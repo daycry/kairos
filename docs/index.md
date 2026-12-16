@@ -1,6 +1,6 @@
 # Documentación de Kairos
 
-Última actualización: 2026-12-15.
+**¿Primera instalación?** Sigue la [ruta rápida para Docker o Portainer](server-install.md). Si ya tienes un servidor, ve directamente a [conectar tu agente](install.md).
 
 ## Empieza por tu objetivo
 

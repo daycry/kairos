@@ -1,5 +1,7 @@
 # Observations, tool summaries and team work
 
+The standalone installer lets an administrator enable automated extraction independently of generated answers. Check the project capture policy before sending any observations. An external extraction provider receives the capture text that it processes.
+
 These workflows use the same project permissions, capture consent and durable
 PostgreSQL storage as the rest of Kairos. They do not change existing private
 work lists or promote captured information to validated knowledge.

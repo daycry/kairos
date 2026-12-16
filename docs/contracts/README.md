@@ -1,5 +1,7 @@
 # Contracts
 
+The standalone Docker stack exposes the same MCP and REST contracts through the portal. The first-run wizard handles installation only. Its temporary setup endpoint is not a client integration API.
+
 | File | What it is |
 |---|---|
 | `memory-platform.openapi.json` | OpenAPI of the REST API, exported by `scripts/export-contracts.py` |

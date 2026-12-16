@@ -1,5 +1,35 @@
 # Configuración de Kairos
 
+## Variables del paquete rápido
+
+Puedes arrancar con los valores predeterminados. En Docker Compose copia `variables.env` a `.env` junto a `compose.yaml` si necesitas cambios. En Portainer usa las variables del stack.
+
+| Variable | Valor inicial | Cuándo cambiarla |
+|---|---|---|
+| `KAIROS_BIND` | `127.0.0.1` | Si el proxy HTTPS conecta desde otro equipo, elige una IP privada accesible desde él |
+| `KAIROS_PORT` | `5173` | Cuando el puerto esté ocupado |
+| `KAIROS_NET` | `10.245.238` | Si las redes terminadas en `.0/29` y `.8/29` se solapan con otra red |
+| `KAIROS_EMBED_THREADS` | `2` | Para ajustar la CPU de E5 entre 1 y 32 hilos |
+
+Fija la dirección definitiva antes del alta. El asistente guarda el origen del navegador. Cambiar el puerto público después puede impedir iniciar sesión.
+
+### Elegir el proveedor
+
+La búsqueda utiliza Multilingual E5 Small en CPU. Deja **Generación de texto** desactivada para trabajar solo con recuperación. Si activas respuestas o extracción, estas funciones comparten el modelo seleccionado.
+
+| Opción | Qué introducir |
+|---|---|
+| Servidor compatible | URL base con la ruta de API, por ejemplo `http://host.docker.internal:8080/v1`, e ID de modelo. Si usas clave, exige HTTPS |
+| OpenAI | Clave de API y modelo que admita Chat Completions y esquemas JSON |
+| Anthropic | Clave de API y modelo Claude con uso de herramientas |
+| OpenCode Cloud | Clave de Console e ID de pago sin prefijo que admita Chat Completions y `json_schema` |
+
+Las respuestas envían la pregunta y las fuentes seleccionadas. La extracción envía el texto de la captura. El alta no comprueba saldo ni compatibilidad mediante llamadas de pago. La clave permanece en el volumen privado `provider`, sin cifrado de aplicación. Usa datos de prueba al comprobar la primera respuesta.
+
+## Configuración del despliegue avanzado
+
+Las variables `MEMORY_*` y el proxy de Ollama que aparecen a continuación corresponden al Compose del repositorio. El paquete rápido calcula su propia configuración durante el arranque.
+
 La configuración del servidor, las políticas de proyecto y la configuración del cliente son capas distintas. Cambiar una no modifica automáticamente las otras.
 
 Kairos son tres componentes: el servidor (`memory-api` y `memory-worker`), kairos-mcp (`memory-mcp`, con su propia configuración mínima, ver [kairos-mcp](#kairos-mcp)) y el cliente. El MCP interno del servidor está en desuso y se retira en la 0.5.0 (`MEMORY_MOUNT_MCP`, en la tabla de abajo).

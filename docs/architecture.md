@@ -1,6 +1,12 @@
 # Cómo está construido Kairos
 
-Última actualización: 2026-11-14.
+## Dos formas de ejecutar el servidor
+
+El paquete rápido deriva sus servicios de Compose y publica un único puerto web. `prepare` inicializa los ficheros de conexión. Tras la migración, la API sirve el asistente hasta que se crea el administrador. El trabajador y MCP esperan la marca de instalación en el volumen compartido. En los siguientes arranques leen la configuración persistente.
+
+El servicio `inference` genera vectores de 384 dimensiones con E5 Small. Procesa lotes de cuatro entradas, con fragmentos de 750 caracteres y 110 de solape. La API y el trabajador reutilizan el protocolo interno de embeddings. El paquete dirige esas peticiones al servicio local y prescinde del proxy de Ollama. Las peticiones de generación solo se habilitan para las funciones seleccionadas.
+
+Las referencias al proxy de Ollama y los valores de fragmentación generales de esta guía describen el despliegue avanzado. Consulta la [configuración de cada modalidad](configuration.md).
 
 ## Componentes y recorrido de una operación
 
@@ -9,10 +15,13 @@ flowchart LR
   A[Claude Code / Codex / OpenCode] --> B[Puente MCP local Node]
   B --> C[Entrada web autenticada]
   D[Portal web] --> C
-  C --> E[API de Kairos]
+  C -->|/mcp/| M[memory-mcp]
+  M -->|/v1| E[API de Kairos]
+  C -->|Portal| E
   E --> F[(PostgreSQL)]
   F --> G[Trabajador]
-  G --> H[Servidor de modelos]
+  G --> H[Servicio de inferencia]
+  E --> H
   G --> F
 ```
 
@@ -93,7 +102,7 @@ La fusión por rangos recíprocos (RRF) no mide relevancia absoluta: el primer r
 ## Búsqueda léxica, fragmentos y medida de calidad
 
 - **Léxica por idioma y trigramas.** PostgreSQL guarda además de la configuración `simple` vectores de texto en español e inglés sobre texto sin tildes (extensión `unaccent`) y una búsqueda aproximada por similitud de títulos (extensión `pg_trgm`) que completa una respuesta corta con aciertos señalados como `lexical_match: "trigram"`. Es aditivo: los vectores y los índices anteriores se conservan. Detalle, coste de migración y retroceso en [operación](operations.md#busqueda-lexica-por-idioma-y-trigramas).
-- **Fragmentos para embeddings.** Un texto largo ya no se corta a sus primeros 8.000 caracteres: el trabajador lo trocea (1.500 caracteres con 200 de solape, `MEMORY_CHUNK_CHARS` y relacionadas), embebe los fragmentos por lotes y guarda todos o ninguno en la tabla `memory.embedding_chunks`, con un índice HNSW parcial por modelo y dimensión. La búsqueda devuelve un acierto por elemento con su mejor fragmento (`matched_chunk`). `memory.embeddings` conserva el vector del elemento, de modo que el código anterior sigue funcionando. Un relleno idempotente (`admin backfill-chunks`) trocea el contenido ya existente. Ver [troceado](operations.md#troceado-de-documentos-y-notas-largas).
+- **Fragmentos para embeddings.** Un texto largo ya no se corta a sus primeros 8.000 caracteres: el trabajador del despliegue avanzado lo trocea (1.500 caracteres con 200 de solape, `MEMORY_CHUNK_CHARS` y relacionadas), embebe los fragmentos por lotes y guarda todos o ninguno en la tabla `memory.embedding_chunks`, con un índice HNSW parcial por modelo y dimensión. La búsqueda devuelve un acierto por elemento con su mejor fragmento (`matched_chunk`). `memory.embeddings` conserva el vector del elemento, de modo que el código anterior sigue funcionando. Un relleno idempotente (`admin backfill-chunks`) trocea el contenido ya existente. Ver [troceado](operations.md#troceado-de-documentos-y-notas-largas).
 - **Degradación.** Si solo falla la capa semántica la respuesta léxica sigue siendo válida (`degraded`); el presupuesto opcional `semantic_budget_ms` la acota por petición.
 - **Observabilidad.** `memory-api` y `memory-worker` escriben logs JSON de una línea con `request_id` y vocabulario cerrado de campos (nunca consultas, contenido ni credenciales), y `memory-api` sirve `GET /metrics` solo en la red interna (`MEMORY_METRICS`). Ver [observabilidad](operations.md#observabilidad-logs-y-metricas).
 - **Medida de calidad (`retrieval-eval`).** Una puerta aparte de la suite (`docker build --target retrieval-eval`) mide recall@1/5/10 y MRR de cada capa y de la fusión sobre un conjunto sintético congelado, con un proveedor de embeddings simulado y determinista, y exige umbrales (recall@5 ≥ 0,80, MRR ≥ 0,60, ninguna pérdida de más de 2 puntos frente a la línea base y, por conjunto y por subconjunto, un MRR de la fusión no inferior al de la mejor capa individual: CA-18). Mide la tubería de recuperación, no la calidad del modelo real; la medida con el modelo real es un paso explícito aparte, en una base aislada y nunca contra la desplegada.

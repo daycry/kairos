@@ -1,5 +1,7 @@
 # kairos-mcp
 
+En el paquete Docker o Portainer este servicio espera al alta inicial y recibe el origen configurado desde el volumen compartido. Los clientes usan la ruta `/mcp/` del portal. La búsqueda funciona con la generación desactivada.
+
 Servidor MCP de Kairos (versión 0.4.2). Publica las **34 herramientas** del contrato `docs/contracts/kairos-mcp.json` y traduce cada llamada a una petición `/v1` de la API REST con **la credencial de quien llama**. No accede a la base de datos, no guarda credenciales propias, no decide permisos y no importa código del servidor: solo habla HTTP con `KAIROS_API_URL`.
 
 ```mermaid

@@ -1,6 +1,6 @@
 # Conectar un cliente mediante MCP
 
-Última actualización: 2026-11-14.
+Si usas el [paquete Docker o Portainer](server-install.md), completa el alta antes de instalar el cliente. Copia el origen del portal desde **Claves para agentes**. En el cliente utiliza la clave de Kairos que acabas de emitir. El código temporal del asistente caduca al terminar la instalación.
 
 ## Requisitos
 
@@ -19,6 +19,7 @@ El paquete propio se llama `@daycry/kairos`, versión `0.4.2`. **La versión 0.4
 Desde `client`, genera el tarball local (no publica nada):
 
 ```powershell
+New-Item -ItemType Directory -Force ./artifacts | Out-Null
 npm pack --ignore-scripts --offline --pack-destination ./artifacts
 ```
 

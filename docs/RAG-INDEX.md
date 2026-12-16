@@ -1,9 +1,10 @@
 # Índice de conocimiento para mantenimiento
 
-Última actualización: 2026-12-15.
+Última actualización: 2026-12-16.
 
 | Tema / preguntas | Documento dueño | Fuentes de implementación |
 |---|---|---|
+| Instalación rápida, E5, asistente y OpenCode Cloud | [Servidor](server-install.md) y [configuración](configuration.md) | [Paquete](../packaging/standalone/README.md), [modelos](../packaging/standalone/EMBEDDINGS.md), [asistente](../packaging/standalone/first_run.py) |
 | Servidor desde cero, primer acceso y despliegue remoto | [server-install.md](server-install.md) | [despliegue](../scripts/deploy-memory.py), [Compose](../docker-compose.yml) |
 | VPS con HestiaCP: plantillas nginx, puerto local, Portainer | [server-install-hestia.md](server-install-hestia.md) | [plantillas](../server/memory_platform/hestia/kairos.stpl), [despliegue](../scripts/deploy-memory.py) |
 | Archivos de entorno, modelos, plazos y parámetros avanzados | [configuration.md](configuration.md) | [configuración](../server/memory_platform/config.py), [Compose](../docker-compose.yml) |

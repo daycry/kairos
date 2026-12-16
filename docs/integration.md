@@ -1,6 +1,6 @@
 # Integración de custom-agents con Kairos
 
-Última actualización: 2026-11-05.
+OpenCode puede actuar como cliente MCP de Kairos incluso con la generación desactivada. OpenCode Cloud es una opción independiente para generar respuestas o extraer conocimiento en el servidor. La [clave del agente](identity.md) y la [clave del proveedor](configuration.md) cumplen funciones distintas.
 
 ## Una única conexión
 
