@@ -116,7 +116,7 @@
         "path": "/oauth/authorize",
         "query": {
           "response_type": "code",
-          "client_id": "custom-agents",
+          "client_id": "kairos-mem",
           "redirect_uri": "http://127.0.0.1:53683/callback",
           "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
           "code_challenge_method": "S256",
@@ -129,6 +129,44 @@
         "headers": {"Location": "http://127.0.0.1:53683/callback?error=invalid_target&state=synthetic-state-0003&iss=https%3A%2F%2Fkairos.example.test"},
         "query_subset": true
       }
+    },
+    {
+      "id": "authorize-custom-agents-refused",
+      "section": "3",
+      "description": "custom-agents is not a client of the server: the error page of an unknown client, without a redirect.",
+      "request": {
+        "method": "GET",
+        "path": "/oauth/authorize",
+        "query": {
+          "response_type": "code",
+          "client_id": "custom-agents",
+          "redirect_uri": "http://127.0.0.1:53684/callback",
+          "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "code_challenge_method": "S256",
+          "state": "synthetic-state-0004",
+          "resource": "https://kairos.example.test"
+        }
+      },
+      "response": {"status": 400, "absent": ["headers.Location"]}
+    },
+    {
+      "id": "authorize-redirect-other-path-refused",
+      "section": "3",
+      "description": "Only the port of a loopback redirect URI is free: another path than the registered /callback is an invalid redirect URI, shown as an error page without a redirect.",
+      "request": {
+        "method": "GET",
+        "path": "/oauth/authorize",
+        "query": {
+          "response_type": "code",
+          "client_id": "kairos-mem",
+          "redirect_uri": "http://127.0.0.1:53685/cb",
+          "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "code_challenge_method": "S256",
+          "state": "synthetic-state-0005",
+          "resource": "https://kairos.example.test"
+        }
+      },
+      "response": {"status": 400, "absent": ["headers.Location"]}
     },
     {
       "id": "callback-approved",
@@ -161,6 +199,31 @@
         "status": 200,
         "headers": {"Cache-Control": "no-store"},
         "body": {"access_token": "mpo_EXAMPLEexampleEXAMPLEexampleEXAMPLEexam", "token_type": "Bearer", "expires_in": 7776000, "scope": "read write"},
+        "variable": ["body.access_token"],
+        "match": {"body.access_token": "^mpo_[A-Za-z0-9_-]{43}$"},
+        "absent": ["body.refresh_token"]
+      }
+    },
+    {
+      "id": "token-scope-reduced",
+      "section": "7",
+      "description": "The authorization asked for scope=read write and the user approved only Lectura: the token answer says scope read.",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {
+          "grant_type": "authorization_code",
+          "code": "{code}",
+          "redirect_uri": "http://127.0.0.1:53682/callback",
+          "client_id": "kairos-mem",
+          "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+          "resource": "https://kairos.example.test"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {"Cache-Control": "no-store"},
+        "body": {"access_token": "mpo_EXAMPLEexampleEXAMPLEexampleEXAMPLEexam", "token_type": "Bearer", "expires_in": 7776000, "scope": "read"},
         "variable": ["body.access_token"],
         "match": {"body.access_token": "^mpo_[A-Za-z0-9_-]{43}$"},
         "absent": ["body.refresh_token"]
@@ -247,6 +310,16 @@
       "response": {"status": 401, "body_subset": true, "body": {"error": "invalid_client"}}
     },
     {
+      "id": "token-custom-agents-refused",
+      "section": "3",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/token",
+        "form": {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": "{device_code}", "client_id": "custom-agents"}
+      },
+      "response": {"status": 401, "body_subset": true, "body": {"error": "invalid_client"}}
+    },
+    {
       "id": "token-missing-grant-type",
       "section": "10",
       "request": {"method": "POST", "path": "/oauth/token", "form": {"client_id": "kairos-mem"}},
@@ -273,6 +346,37 @@
         "variable": ["body.device_code", "body.user_code", "body.verification_uri_complete"],
         "match": {"body.user_code": "^[A-Z0-9]{4}-[A-Z0-9]{4}$"}
       }
+    },
+    {
+      "id": "device-authorization-foreign-resource",
+      "section": "2",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/device_authorization",
+        "form": {"client_id": "kairos-mem", "scope": "read write", "resource": "https://other.example.test"}
+      },
+      "response": {"status": 400, "headers": {"Cache-Control": "no-store"}, "body_subset": true, "body": {"error": "invalid_target"}}
+    },
+    {
+      "id": "device-custom-agents-refused",
+      "section": "3",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/device_authorization",
+        "form": {"client_id": "custom-agents", "scope": "read write", "resource": "https://kairos.example.test"}
+      },
+      "response": {"status": 401, "body_subset": true, "body": {"error": "invalid_client"}}
+    },
+    {
+      "id": "device-authorization-rate-limited",
+      "section": "10",
+      "description": "The 31st request to /oauth/device_authorization from the same IP within a minute.",
+      "request": {
+        "method": "POST",
+        "path": "/oauth/device_authorization",
+        "form": {"client_id": "kairos-mem", "scope": "read write", "resource": "https://kairos.example.test"}
+      },
+      "response": {"status": 429, "headers": {"Retry-After": "{seconds}"}, "variable": ["headers.Retry-After"], "match": {"headers.Retry-After": "^[1-9][0-9]*$"}}
     },
     {
       "id": "device-token-pending",

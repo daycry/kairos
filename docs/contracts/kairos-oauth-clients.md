@@ -7,19 +7,19 @@
 | **Source** | [`design.md` DC-13](../roadmap/2026-12-16-identity-oauth/design.md), with CA-09, CA-15, CA-28 to CA-48, CA-70, CA-71 and CA-73 of [`spec.md`](../roadmap/2026-12-16-identity-oauth/spec.md) |
 | **Examples** | [`kairos-oauth-clients.examples.json`](kairos-oauth-clients.examples.json) |
 | **Test** | CA-48: T-71 compares every example with the answer of an isolated server. Until then, the examples are only checked as valid JSON |
-| **Implementers** | `kairos-mem` (DC-17), and custom-agents when it runs without `kairos-mem` |
+| **Implementers** | `kairos-mem` (DC-17), the only first-party client. custom-agents 5.0.0 does not implement it (see «Clean cut») |
 
-This contract describes how a client of Kairos gets and uses an OAuth token. It is written for the two first-party clients, `kairos-mem` and custom-agents. Third-party MCP clients (Claude Code, Codex, OpenCode) follow the same RFCs, but they register through CIMD or DCR (CA-30, CA-31), which this contract does not cover.
+This contract describes how a client of Kairos gets and uses an OAuth token. It is written for the only first-party client, `kairos-mem`. Third-party MCP clients (Claude Code, Codex, OpenCode) follow the same RFCs, but they register through CIMD or DCR (CA-30, CA-31), which this contract does not cover.
 
 Every value in this document and in the examples is synthetic: `https://kairos.example.test` stands for the public URL of an instance (`MEMORY_PUBLIC_URL`), and no token, code or identifier belongs to a real deployment.
 
 ## Clean cut, no fallback
 
-`kairos-mem` 1.0.0 and custom-agents 5.0.0 only use `mpo_` tokens obtained through the flows below. Neither falls back to an `mp_` key. The server keeps accepting the `mp_` keys that already exist (CA-44), but these clients no longer use them.
+`kairos-mem` 1.0.0 only uses `mpo_` tokens obtained through the flows below, and custom-agents 5.0.0 only reaches Kairos through `kairos-mem`. Neither falls back to an `mp_` key. The server keeps accepting the `mp_` keys that already exist (CA-44), but these clients no longer use them.
 
-With `kairos-mem` installed, custom-agents does not run OAuth itself. It uses the `kairos-mem` contract CLI, version 1 (CA-73): `kairos-mem status --json --root <dir>` to learn the state of the login, and `kairos-mem call <tool> --json` to call a tool. custom-agents never calls `kairos-mem token` and never reads the file where `kairos-mem` keeps its token. The token format and where it is stored are private to `kairos-mem`. The CLI contract itself is owned and published by the `kairos-mem` repository (`contracts/cli/v1/`, `contract: "1"`), not by this document.
+**custom-agents 5.0.0 never runs OAuth**, with or without `kairos-mem`: it has no `client_id`, no login and no token of its own, and it requires `kairos-mem`. It only uses the `kairos-mem` contract CLI, version 1 (CA-73): `kairos-mem status --json --root <dir>` to learn the state of the login and what the server allows (§9), and `kairos-mem call <tool> --json` to call a tool. custom-agents never calls `kairos-mem token`, never calls `/v1/auth/me` and never reads the store where `kairos-mem` keeps its token. The token format and where it is stored are private to `kairos-mem`. The CLI contract itself is owned and published by the `kairos-mem` repository (`contracts/cli/v1/`, `contract: "1"`), not by this document.
 
-> DC-13 said that custom-agents asks for the token with `kairos-mem token`. CA-73 (commit `b140fcb`) replaced that with `status` and `call`, as agreed between the `kairos-mem` and custom-agents sessions. This contract follows CA-73.
+> DC-13 said that custom-agents asks for the token with `kairos-mem token`, and that it runs OAuth itself with its own `client_id` when `kairos-mem` is missing. CA-73 (commit `b140fcb`) replaced the first with `status` and `call`, and the custom-agents session of 2026-12-16 dropped the second: custom-agents 5.0.0 does no OAuth at all. This contract follows both.
 
 ## 1. Discovery
 
@@ -35,7 +35,8 @@ With `kairos-mem` installed, custom-agents does not run OAuth itself. It uses th
 
 ## 2. Resource
 
-- The `resource` parameter (RFC 8707) is `<url>` for a token used against `/v1` (hooks, `/setup`, `kairos-mem call`) and `<url>/mcp` for a token used by an MCP client. Both name the same Kairos, so a token of either is accepted in `/v1` and in `/mcp`: `kairos-mcp` forwards to `/v1`.
+- The `resource` parameter (RFC 8707) is `<url>` for a token used against `/v1` (the hooks and processes of `kairos-mem`, and `kairos-mem call`) and `<url>/mcp` for a token used by an MCP client. Both name the same Kairos, so a token of either is accepted in `/v1` and in `/mcp`: `kairos-mcp` forwards to `/v1`.
+- **`<url>` is the canonical resource of Kairos.** `kairos-mem login` always asks for `resource=<url>`, the base of the server, never `<url>/mcp`. `<url>/mcp` is accepted as a second name of the same resource because the MCP authorization specification makes an MCP client name the endpoint it calls; the server treats both as this instance (DC-06).
 - The server normalizes it (scheme and host in lower case, no default port, no trailing `/`, no query and no fragment) and binds the token to it.
 - At the authorization, a missing `resource` is `invalid_request` and a foreign one is `invalid_target` (CA-33).
 - At the device authorization, a missing `resource` means `<url>`; a foreign one is `invalid_target`.
@@ -48,19 +49,20 @@ With `kairos-mem` installed, custom-agents does not run OAuth itself. It uses th
 | `client_id` | Who | Type | Flows |
 |---|---|---|---|
 | `kairos-mem` | The `kairos-mem` plugin and CLI (replaces `kairos-cli` of D-06) | Public, preregistered, no secret | Loopback with PKCE, device |
-| `custom-agents` | custom-agents, only when it runs without `kairos-mem` | Public, preregistered, no secret | Loopback with PKCE, device |
 
-- They are constants of the server: they are not registered with DCR and have no `client_secret` (`token_endpoint_auth_method: none`).
-- Loopback redirect URIs follow RFC 8252: `http://127.0.0.1:<port>/callback` with any port. `127.0.0.1` is the recommended host; `[::1]` and `localhost` are also accepted. Any other redirect URI is refused.
-- The consent page shows the client name (`Kairos Mem` or `custom-agents`) and its redirect URI.
+- `kairos-mem` is the only first-party client. It is a constant of the server: it is not registered with DCR and has no `client_secret` (`token_endpoint_auth_method: none`).
+- **`custom-agents` is not issued.** It is not a client of this server, and no `client_id=custom-agents` exists. `/oauth/authorize` with it shows the error page of an unknown client and does not redirect (example `authorize-custom-agents-refused`); `/oauth/device_authorization` and `/oauth/token` answer 401 `invalid_client` (examples `device-custom-agents-refused`, `token-custom-agents-refused`).
+- **Loopback redirect URIs (RFC 8252 §7.3).** A loopback redirect URI matches a registered one when the scheme is `http`, the host is `127.0.0.1` or `[::1]` (`localhost` is also accepted, for third-party clients registered with it, although RFC 8252 §8.3 advises against it), and the path is **identical** to the registered one. **Only the port is free**, because the client picks it at run time. Any other path, scheme or host is an invalid redirect URI.
+- **The registered path of `kairos-mem` is `/callback`.** Its redirect URIs are `http://127.0.0.1:<port>/callback` and `http://[::1]:<port>/callback`, with any port. `kairos-mem` uses `127.0.0.1` and falls back to `[::1]` only when it cannot listen on IPv4. `/callback/`, `/cb` or any other path is refused: an exact path keeps the code away from any other handler listening on the machine.
+- The consent page shows the client name (`Kairos Mem`, or the name of a third-party client) and its redirect URI.
 
 ## 4. Loopback flow with PKCE (default)
 
-1. The client opens a listener on `127.0.0.1` with a free port and creates a random `state` and a PKCE verifier (RFC 7636, 43 to 128 characters).
+1. `kairos-mem` opens a listener on `127.0.0.1` with a free port, at the path `/callback` (§3), and creates a random `state` and a PKCE verifier (RFC 7636, 43 to 128 characters).
 2. It opens the browser on:
 
    ```
-   GET <url>/oauth/authorize?response_type=code&client_id=<client>&redirect_uri=http://127.0.0.1:<port>/callback
+   GET <url>/oauth/authorize?response_type=code&client_id=kairos-mem&redirect_uri=http://127.0.0.1:<port>/callback
        &code_challenge=<BASE64URL(SHA256(verifier))>&code_challenge_method=S256&state=<random>&scope=read%20write&resource=<url>
    ```
 
@@ -72,12 +74,12 @@ With `kairos-mem` installed, custom-agents does not run OAuth itself. It uses th
    POST <url>/oauth/token
    Content-Type: application/x-www-form-urlencoded
 
-   grant_type=authorization_code&code=<code>&redirect_uri=http://127.0.0.1:<port>/callback&client_id=<client>&code_verifier=<verifier>&resource=<url>
+   grant_type=authorization_code&code=<code>&redirect_uri=http://127.0.0.1:<port>/callback&client_id=kairos-mem&code_verifier=<verifier>&resource=<url>
    ```
 
 Rules of the server (CA-33):
 
-- `code_challenge_method=plain`, a missing challenge, or a missing or foreign `resource` are refused at the authorization. With a valid `redirect_uri`, the error goes back to it with `state` and `iss`; with an invalid one or an unknown client, the server shows an error page and does not redirect.
+- `code_challenge_method=plain`, a missing challenge, or a missing or foreign `resource` are refused at the authorization. With a valid `redirect_uri`, the error goes back to it with `state` and `iss`; with an invalid one or an unknown client, the server answers 400 with an error page and no `Location`: it does not redirect.
 - The code is single use and lives 60 s. A second exchange answers `invalid_grant` and revokes the token issued with the first one.
 - A wrong verifier, another client, another `redirect_uri` or another `resource` answer `invalid_grant`.
 - If the user declines, the browser comes back with `error=access_denied`, `state` and `iss` (RFC 6749 §4.1.2.1).
@@ -92,7 +94,7 @@ For a client without a browser on the same machine.
    POST <url>/oauth/device_authorization
    Content-Type: application/x-www-form-urlencoded
 
-   client_id=<client>&scope=read%20write&resource=<url>
+   client_id=kairos-mem&scope=read%20write&resource=<url>
    ```
 
 2. Answer: `{device_code, user_code, verification_uri, verification_uri_complete, expires_in: 600, interval: 5}`. `user_code` has the form `XXXX-XXXX`, from an alphabet without vowels or ambiguous characters (CA-40). `verification_uri` is `<url>/app/device`, and `verification_uri_complete` adds `?user_code=<user_code>`.
@@ -103,7 +105,7 @@ For a client without a browser on the same machine.
    POST <url>/oauth/token
    Content-Type: application/x-www-form-urlencoded
 
-   grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=<device_code>&client_id=<client>
+   grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=<device_code>&client_id=kairos-mem
    ```
 
    | Answer | Meaning | What the client does |
@@ -150,12 +152,15 @@ The clients of this contract only hold `oauth` tokens. They may still meet the o
 | `write` | Escritura | `write`, `publish`, `validate` |
 | `read write` | Lectura y escritura | `read`, `write`, `publish`, `validate` |
 
+- The user may approve a lower level than the one asked for. The token then carries the approved level, and `scope` in the token answer says which: a client that asked for `read write` and got `scope: "read"` holds a read-only token (example `token-scope-reduced`). The client decides with the answer, never with what it asked for.
 - A request without `scope` preselects Lectura. No scope ever gives `admin`, and no token creates projects (CA-10) or keys (CA-42).
 - The consent starts with no project selected, and only offers projects where the user has every permission of the level (CA-34). The token carries only the projects and the level the user chose.
 - The `scope` of the token answer is the granted OAuth scope; `key.scopes` in `/v1/auth/me` is the list of permissions it maps to.
-- Each user normally holds two tokens:
-  - the MCP token, which the MCP client gets itself, with `resource=<url>/mcp`;
-  - the token of the hooks and `/setup`, with `resource=<url>`, which asks for `read write` only if the plugin publishes or captures.
+- Each user holds at most two tokens on a machine, for one Kairos, and they belong to two different clients:
+  - **the token of `kairos-mem`**, from `kairos-mem login`, with `resource=<url>`. It is the only token of `kairos-mem` and serves its hooks, its outbox, its processes and `kairos-mem call`. It asks for `read write` only if the user publishes or captures;
+  - **the MCP token**, which the MCP client (Claude Code, Codex, OpenCode) gets itself with its own OAuth, as a third-party client. `kairos-mem` registers the MCP without a header and never hands it its token (DC-17).
+- **custom-agents has no token.** Its `/setup` does not run OAuth: it checks the login with `kairos-mem status` and reaches Kairos with `kairos-mem call`, which use the token of `kairos-mem`.
+- **There is exactly one login: `kairos-mem login`.** No other plugin, hook or process implements a second login, a second `client_id` or a copy of the token; one that needs Kairos outside the MCP goes through `kairos-mem call`.
 
 ## 8. Endpoints
 
@@ -210,7 +215,14 @@ The clients of this contract only hold `oauth` tokens. They may still meet the o
 
 - A session (cookie) gets no `key` (CA-09).
 - **A client ignores the keys and values it does not know** (G4, G5): every object of this answer may grow.
-- `kairos-mem login` stores what this answer returns in `credential.json` (DC-17), never the token.
+- `kairos-mem` keeps this answer, and the token, in its private store; neither is an interface.
+- **custom-agents does not call `/v1/auth/me`.** What it needs reaches it through `kairos-mem status --json --root <dir>` (CA-73), which `kairos-mem` fills from this answer for the project linked to `<dir>`:
+  - `permissions`: `capabilities.projects.<id>.permissions` of that project;
+  - `features`: `server_extraction`, `fact_predicates` (from `capabilities.features.fact_predicates`) and `temporal_projection` (from `capabilities.features.projects.<id>.temporal_projection`);
+  - `kind` and `expires_at`: `key.kind` and `key.expires_at`;
+  - `checked_at`: when `kairos-mem` last read this answer.
+
+  The exact shape of `status` belongs to the CLI contract of `kairos-mem` (`contracts/cli/v1/`), not to this document.
 
 ## 10. Expiry and errors
 
@@ -218,7 +230,10 @@ The clients of this contract only hold `oauth` tokens. They may still meet the o
 
 - A 401 with `WWW-Authenticate: Bearer resource_metadata="<url>/.well-known/oauth-protected-resource[/mcp]", error="invalid_token"` means the token expired, was revoked, belongs to another instance, or its user was disabled. The client runs the flow again. Without a token, the header has no `error` (CA-28).
 - The body of the 401 is the usual one of Kairos: `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": "…"}`.
-- Losing access to a project gives 404 or 403 in that project on the next request (CA-11, CA-35), not a 401.
+- **Losing access to a project** is not a 401: the token stays valid for its other projects. The next request in that project gets (CA-11, CA-35):
+  - **404** `not_found` when the project is not in `key.project_ids` of the token, or when the user no longer holds any permission in it (access removed, project transferred or deleted). The 404 does not tell an unknown project from one the credential may not see;
+  - **403** `forbidden` when the user still holds some permission in the project but not the one the request needs (the level was lowered, for example from Lectura y escritura to Lectura), or when `key.scopes` of the token lack it.
+- **The client treats both as a permanent rejection of that send, not as a transient failure**: `kairos-mem` ends with exit 7 (`rejected`, CA-73), not exit 5 (`transient`), and does not retry it, because the same request gets the same answer until someone shares the project again. Running the login again does not change it either, unless the project was shared again and approved in a new consent. A 403 with `cf-ray` and a Cloudflare 1xxx body is the proxy (§8), not this case.
 - The client warns **14 days before `key.expires_at`** (`kairos-mem doctor`). No message ever shows the token.
 
 ### Errors of `/oauth/token` (RFC 6749 §5.2, RFC 8628 §3.5, RFC 8707)
@@ -246,17 +261,23 @@ The IP limits of §8 answer 429 with `Retry-After` in whole seconds. A client wa
 
 The facts that clients send use a closed, versioned list of structural predicates (CA-70). Version 1 is documented in [`docs/integration.md`](../integration.md#predicados-estructurales-versión-1), and `capabilities.features.fact_predicates` says which version the server knows. An unknown predicate is accepted as free text; only those on the list get their own style and filter on the Map.
 
+**Versions.** A client sends only the predicates of the version it knows, even if the server announces a higher one. If the server announces a lower one, the client sends them all the same: the ones the server does not know are stored as free text. There is no negotiation.
+
 ## 12. Contract artifacts that `kairos-mem` vendors
 
-`kairos-mem` copies these files from this repository into `vendor/kairos/`, recording the source commit and the sha256 of each file:
+The vendoring chain is **Kairos → `kairos-mem` → custom-agents**. `kairos-mem` copies these files from this repository into `vendor/kairos/`. Its `SOURCE.json` records the source commit, the sha256 of each file and the digest of the GHCR images its tests run against:
 
 - `docs/contracts/kairos-mcp.json`;
-- `docs/contracts/mcp-write-tools.json`;
+- `docs/contracts/mcp-write-tools.json` (today `client/lib/`; moves in K8, DC-17);
 - `docs/contracts/redaction-cases.json`;
+- `docs/contracts/privacy-budget-cases.json` (today in `server/memory_platform/tests/` and `client/tests/`; moves to `docs/contracts/` in K8);
+- `mcp/tests/limit-messages.json` (moves to `docs/contracts/` in K8);
+- this contract, `docs/contracts/kairos-oauth-clients.md`, and its `docs/contracts/kairos-oauth-clients.examples.json`;
+- the schemas `docs/contracts/observation.v1.schema.json` and `docs/contracts/session-summary.v1.schema.json`;
 - the golden events of `docs/contracts/fixtures/` (their first version comes from this repository; from K8-b on, the `kairos-mem` CI regenerates them and this repository vendors them back, D-P5);
 - `scripts/kairos-it.py`: run with `--base-url`, `--credential-file` and `--project`; prints a JSON with each check and the final line `OK N comprobaciones`; runs against the release stack pinned by digest with `--embed-stub` (DC-17).
 
-Neither repository runs the other's code in its CI.
+custom-agents vendors what it needs from `kairos-mem`, with its own record of source commit and hashes, never from this repository. Neither repository runs the other's code in its CI.
 
 ## 13. Server version
 

@@ -156,8 +156,8 @@ test-plan: test-plan.md
 - **Previsión IA**: 142 k in / 12 k out tok
 - **Dependencias**: T-01
 - **Tipo**: docs
-- **Archivos**: `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `docs/integration.md`, `docs/contracts/README.md` (añadido: fila del contrato nuevo en el índice de contratos)
-- **Changelog**: Borrador del contrato OAuth para `kairos-mem` y custom-agents (flujos, ámbitos, validez, `/v1/auth/me`, errores) y lista versionada de predicados estructurales.
+- **Archivos**: `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `docs/integration.md`, `docs/contracts/README.md` (añadido: fila del contrato nuevo en el índice de contratos), `docs/roadmap/2026-12-16-identity-oauth/spec.md`, `docs/roadmap/2026-12-16-identity-oauth/design.md` (añadidos: coherencia)
+- **Changelog**: Borrador del contrato OAuth para `kairos-mem` (flujos, ámbitos, validez, `/v1/auth/me`, errores) y lista versionada de predicados estructurales.
 - **Verificación**:
   - `python -c "import json;json.load(open('docs/contracts/kairos-oauth-clients.examples.json'))"` → exit 0
   - lectura: los once puntos de DC-13 y los seis predicados de CA-70 con su versión 1
@@ -170,8 +170,9 @@ test-plan: test-plan.md
 - TDD n/a: solo documento; la prueba contra el servidor aislado es T-71 (CA-48).
 - usage-meter: `{"inicio": "2026-12-16T19:12:52Z", "fin": "2026-12-16T19:18:59Z", "fuente": "estimado", "tokens_reales": null}` (sin transcripciones; tokens no medidos).
 - Puerta T-01 (2026-12-16): `grep -n "^estado:" docs/roadmap/2026-11-19-access-control/spec.md` → `4:estado: aprobada` (no `implementada`); `git merge-base --is-ancestor origin/main HEAD` → exit 0, `origin/main` = `6d8590b`. Access-control no está cerrada: el documento está hecho, pero T-04 sigue `en-progreso` hasta que T-01 cierre. No toca `store_auth.py`, `store_access.py` ni `auth.py`.
-- Verificación (2026-12-16): `python -c "import json;json.load(open('docs/contracts/kairos-oauth-clients.examples.json'))"` → exit 0. Lectura: §1-§13 cubren los once puntos de DC-13 (§1 descubrimiento, §3 clientes, §4 loopback, §5 dispositivo, §6 token y validez 90/180/365, §7 ámbitos, §9 `/v1/auth/me`, §10 caducidad y los 8 errores de `/oauth/token`, §11 predicados, §12 artefactos, §13 versión); 31 ejemplos con `id` único y sección existente; `docs/integration.md` «Predicados estructurales, versión 1» con los seis de CA-70.
-- Decisiones del borrador (para la revisión de fase): (1) custom-agents usa `status` y `call`, no `token`: CA-73 (`b140fcb`) sustituye a esa frase de DC-13, y el contrato lo explica; (2) `resource` sigue DC-06 (autorización: falta → `invalid_request`, ajeno → `invalid_target`; `/oauth/token`: distinto de la concesión → `invalid_grant`, ajeno → `invalid_target`); (3) el «uso previsto» de cada predicado y la regla «una versión nueva solo añade predicados» son propuesta mía, a confirmar con custom-agents; (4) el formato de los ejemplos (`variable`, `match`, `absent`, `body_subset`) es propuesta para el test de T-71.
+- Verificación (2026-12-16): `python -c "import json;json.load(open('docs/contracts/kairos-oauth-clients.examples.json'))"` → exit 0. Lectura: §1-§13 cubren los once puntos de DC-13; 38 ejemplos (tras la corrección) con `id` único y sección existente; `docs/integration.md` «Predicados estructurales, versión 1» con los seis de CA-70.
+- Decisiones del borrador (para la revisión de fase): (1) custom-agents usa `status` y `call`, no `token` (CA-73, `b140fcb`); (2) `resource` sigue DC-06 (autorización: falta → `invalid_request`, ajeno → `invalid_target`; `/oauth/token`: distinto de la concesión → `invalid_grant`, ajeno → `invalid_target`); (3) el «uso previsto» de cada predicado y la regla «una versión nueva solo añade predicados» son propuesta mía, a confirmar con custom-agents; (4) el formato de los ejemplos (`variable`, `match`, `absent`, `body_subset`) es propuesta para el test de T-71.
+- Corrección 2026-12-16 (custom-agents, kairos-mem): solo `kairos-mem` es cliente propio (`custom-agents` → `invalid_client`); un login, `resource=<url>`; `status` con `permissions`, `features`, `kind`; 404/403 → exit 7; predicados sin negociación; §12 Kairos → kairos-mem → custom-agents. Decisión: loopback con ruta idéntica (`/callback`) y puerto libre, no «cualquier ruta» (RFC 9700).
 
 ### T-05 — Revisión y cierre de fase
 

@@ -307,9 +307,9 @@ Rutas `/v1` del portal, todas en el OpenAPI:
 
 **Clientes (D-06).** El `client_id` se resuelve en este orden:
 
-1. **Constantes** de `oauth_clients.py`: `kairos-mem` («Kairos Mem», el plugin de K8) y `custom-agents` («custom-agents»).
-   - Son públicos y admiten los flujos de código y de dispositivo.
-   - Su `redirect_uri` es `http://127.0.0.1:{puerto}/callback`, `http://[::1]:{puerto}/callback` o `http://localhost:{puerto}/callback`.
+1. **Constante** de `oauth_clients.py`: solo `kairos-mem` («Kairos Mem», el plugin de K8). **`custom-agents` no es un cliente** (corrección de T-04, 2026-12-16: custom-agents 5.0.0 no hace OAuth y usa `kairos-mem`): `client_id=custom-agents` se trata como desconocido.
+   - Es público y admite los flujos de código y de dispositivo.
+   - Su `redirect_uri` registrada es `http://127.0.0.1:{puerto}/callback` o `http://[::1]:{puerto}/callback`: ruta `/callback`, cualquier puerto.
    - La spec llamaba `kairos-cli` al primero; K8 lo convierte en `kairos-mem`.
 2. **CIMD**, si el `client_id` es una URL HTTPS con ruta, su host está en `MEMORY_OAUTH_CIMD_HOSTS` y CIMD está activo:
    - El documento se descarga por la salida controlada, sin redirecciones, con 5 KB y 5 s como máximo.
@@ -320,7 +320,7 @@ Rutas `/v1` del portal, todas en el OpenAPI:
    - Los `grant_types` deben estar entre los dos admitidos.
    - Las `redirect_uris` deben ser de loopback, o HTTPS en un host de `MEMORY_OAUTH_REDIRECT_HOSTS`.
 
-Una `redirect_uri` de loopback (RFC 8252) coincide si el esquema es `http`, el host es `127.0.0.1`, `[::1]` o `localhost` y la ruta es idéntica; el puerto no cuenta. Las demás tienen que coincidir carácter a carácter.
+Una `redirect_uri` de loopback (RFC 8252 §7.3) coincide si el esquema es `http`, el host es `127.0.0.1` o `[::1]` (también `localhost`, para clientes de terceros registrados con él, aunque RFC 8252 §8.3 lo desaconseja) y la ruta es **idéntica** a la registrada; solo el puerto es libre. Otra ruta (`/cb`, `/callback/`) es una `redirect_uri` inválida. Las demás tienen que coincidir carácter a carácter.
 
 **Autorización:**
 
@@ -333,6 +333,7 @@ Una `redirect_uri` de loopback (RFC 8252) coincide si el esquema es `http`, el h
 
 - **Normalización:** esquema y host en minúsculas, sin puerto por defecto, sin `/` final, sin consulta ni fragmento.
 - **Recursos admitidos:** {`MEMORY_PUBLIC_URL`, `MEMORY_PUBLIC_URL/mcp`}. Los dos nombran el mismo Kairos y valen en `/v1` y en `/mcp`, porque `kairos-mcp` reenvía a `/v1`.
+- **Recurso canónico:** `MEMORY_PUBLIC_URL`. `kairos-mem login` pide siempre `resource=<url>`, nunca `<url>/mcp`. `<url>/mcp` se admite como segundo nombre del mismo recurso porque la especificación de autorización de MCP hace que el cliente MCP nombre el endpoint que llama.
 - **En `/oauth/token`:** si falta `resource`, se toma el de la concesión; si es distinto, `invalid_grant`.
 - **En `/oauth/device_authorization`:** si falta, vale `MEMORY_PUBLIC_URL`.
 
@@ -549,12 +550,12 @@ Más cambios en la respuesta y en el portal:
 - El dibujo pasa de ≤ 100 a ≤ 200 nodos y ≤ 400 enlaces, que el portal pinta sin cambiar de biblioteca.
 - El esquema de respuesta de `/v1/graph` es libre (`{}`), así que el contrato no cambia.
 
-**DC-13 · Contrato para custom-agents (CA-48), para publicar como borrador en cuanto se apruebe este diseño.**
+**DC-13 · Contrato de clientes OAuth (CA-48), para publicar como borrador en cuanto se apruebe este diseño.**
 
-El contrato va en `docs/contracts/kairos-oauth-clients.md`, con estado «borrador» hasta H3. Sus ejemplos comprobables van en `docs/contracts/kairos-oauth-clients.examples.json`, y la prueba de CA-48 compara cada uno con la respuesta del servidor aislado. Los dos implementadores previstos son `kairos-mem` (DC-17) y custom-agents cuando funcione sin `kairos-mem`. Con `kairos-mem` presente, custom-agents no hace OAuth: pide el token con `kairos-mem token` (CA-73). Corte sin retrocompatibilidad: `kairos-mem` 1.0.0 y custom-agents 5.0.0 solo usan tokens `mpo_`, sin respaldo de clave `mp_`.
+El contrato va en `docs/contracts/kairos-oauth-clients.md`, con estado «borrador» hasta H3. Sus ejemplos comprobables van en `docs/contracts/kairos-oauth-clients.examples.json`, y la prueba de CA-48 compara cada uno con la respuesta del servidor aislado. El único implementador es `kairos-mem` (DC-17). custom-agents 5.0.0 no hace OAuth nunca: depende de `kairos-mem` y solo usa `kairos-mem status` y `kairos-mem call` (CA-73; corrección de T-04, 2026-12-16, que sustituye a «custom-agents cuando funcione sin `kairos-mem`» y a «pide el token con `kairos-mem token`»). Corte sin retrocompatibilidad: `kairos-mem` 1.0.0 solo usa tokens `mpo_` y custom-agents 5.0.0 solo llega a Kairos por `kairos-mem`, sin respaldo de clave `mp_`.
 
 1. **Descubrimiento.** `GET <url>/.well-known/oauth-authorization-server`. `resource` es `<url>`, o `<url>/mcp` para el MCP.
-2. **Clientes propios.** `client_id=kairos-mem` (sustituye a `kairos-cli` de D-06) o `client_id=custom-agents`. Los dos son públicos, no se registran y admiten loopback y dispositivo.
+2. **Cliente propio.** Solo `client_id=kairos-mem` (sustituye a `kairos-cli` de D-06): público, no se registra y admite loopback (`/callback`, cualquier puerto) y dispositivo. `client_id=custom-agents` no existe y se rechaza.
 3. **Loopback:**
    - Autorización: `GET /oauth/authorize?response_type=code&client_id=<cliente>&redirect_uri=http://127.0.0.1:<puerto>/callback&code_challenge=<S256>&code_challenge_method=S256&state=<aleatorio>&scope=read%20write&resource=<url>`.
    - Vuelta: `?code&state&iss`. El cliente comprueba que `iss` sea `<url>`.
@@ -565,7 +566,7 @@ El contrato va en `docs/contracts/kairos-oauth-clients.md`, con estado «borrado
 5. **Token.** `{access_token: "mpo_…", token_type: "Bearer", expires_in, scope}`, sin refresh. Vale 90, 180 o 365 días, según se elija en el consentimiento.
 6. **Ámbitos.** `read`, `write` o los dos, que corresponden a Lectura, Escritura y Lectura y escritura. Ninguno da `admin`. Cada usuario tiene dos tokens:
    - el del MCP, que obtiene el propio cliente MCP;
-   - el de los hooks o `/setup`, que pide `read write` solo si hay publicación o captura.
+   - el de `kairos-mem login` (`resource=<url>`), para sus hooks y procesos y para `kairos-mem call`, que pide `read write` solo si hay publicación o captura. custom-agents no tiene token: hay un único login, el de `kairos-mem`.
 7. **`/v1/auth/me`** con Bearer:
 
 ```json
@@ -589,7 +590,7 @@ El contrato va en `docs/contracts/kairos-oauth-clients.md`, con estado «borrado
    - Errores de `/oauth/token`: `invalid_grant`, `invalid_client`, `invalid_request`, `invalid_target`, `authorization_pending`, `slow_down`, `expired_token` y `access_denied`.
    - Los límites por IP responden 429 con `Retry-After`.
 9. **Predicados estructurales.** Lista de CA-70, versión 1 (`features.fact_predicates`).
-10. **Artefactos de contrato que `kairos-mem` copia del monorepo**, anotando el commit de origen y el hash de cada fichero:
+10. **Artefactos de contrato que `kairos-mem` copia del monorepo**, anotando el commit de origen y el hash de cada fichero (cadena Kairos → `kairos-mem` → custom-agents; la lista completa está en el §12 del contrato):
     - `docs/contracts/kairos-mcp.json`;
     - `docs/contracts/mcp-write-tools.json`;
     - `docs/contracts/redaction-cases.json`;
@@ -632,7 +633,7 @@ El contrato va en `docs/contracts/kairos-oauth-clients.md`, con estado «borrado
 - **Qué conserva de `client/`:** el instalador, los hooks de captura, el outbox, la redacción con `redaction-cases.json`, `doctor` y `code-analysis`.
 - **Qué añade:**
   - **Registro del MCP** en cada cliente, con transporte HTTP hacia `<url>/mcp` y **sin cabecera**: el propio cliente hace OAuth (P-06).
-  - **`kairos-mem login`**: por defecto, redirección a loopback con PKCE; con `--device`, el flujo de dispositivo. Usa el cliente preregistrado `kairos-mem`, que sustituye a `kairos-cli` de D-06, y el contrato de DC-13. Guarda el token en un fichero de su estado, con los permisos de fichero que hoy aplica `files.mjs`, y actualiza `credential.json` con lo que devuelve `/v1/auth/me`.
+  - **`kairos-mem login`**: por defecto, redirección a loopback con PKCE; con `--device`, el flujo de dispositivo. Usa el cliente preregistrado `kairos-mem`, que sustituye a `kairos-cli` de D-06, y el contrato de DC-13. Guarda el token en un fichero de su estado, con los permisos de fichero que hoy aplica `files.mjs`, y guarda lo que devuelve `/v1/auth/me` en su almacén privado; ni esa respuesta ni el token son una interfaz.
   - **`kairos-mem doctor`**: avisa 14 días antes de que caduque el token y detecta el bloqueo de Cloudflare (DC-07). Ningún mensaje muestra el token.
   - **Skills** para usar la memoria.
 - **CLI de contrato entre plugins (CA-73).** Es la versión 1. Su esquema de entradas y salidas se publica en el repositorio de `kairos-mem`, en `contract/cli.v1.json`:
@@ -641,12 +642,13 @@ El contrato va en `docs/contracts/kairos-oauth-clients.md`, con estado «borrado
 |---|---|---|
 | `kairos-mem token --resource <url>` | `{"token": "mpo_…", "expires_at": "…"}` | Salida ≠ 0 y `{"error": "not_logged_in" \| "expired" \| "resource_mismatch"}` |
 | `kairos-mem call <tool> --json` | El resultado MCP de la herramienta, con los argumentos leídos de stdin | Salida ≠ 0 y el error de la herramienta |
+| `kairos-mem status --json --root <dir>` | `{logged_in, resource, project_id, scopes, expires_at, capture}` y, de forma aditiva, `kind`, `permissions` del proyecto enlazado, `features` (`server_extraction`, `fact_predicates`, `temporal_projection`) y `checked_at` | Salida con el código tipado de CA-73 |
 | `kairos-mem version --json` | `{"version": "x.y.z", "contract": 1}` | — |
 
   - **Descubrimiento**, en este orden: `KAIROS_MEM_BIN`, el `PATH` y `~/.kairos/install.json`.
-  - **El formato del token y el sitio donde se guarda son privados** de `kairos-mem`. custom-agents solo llama a `token` y nunca lee el fichero.
+  - **El formato del token y el sitio donde se guarda son privados** de `kairos-mem`. custom-agents solo llama a `status` y `call` (CA-73), nunca a `token`, y nunca lee el fichero.
   - `resource_mismatch` aparece cuando el token guardado es de otro Kairos (DC-06, recurso normalizado).
-- **Un solo dueño de la captura (CA-74).** Si `kairos-mem` está presente (lo dice `version --json`), custom-agents no envía sesiones. Solo envía el contenido curado, los hitos y las relaciones del ledger, con `kairos-mem call` o con el token de `kairos-mem token`. El servidor no cambia por esto, porque ya deduplica por `event_id`.
+- **Un solo dueño de la captura (CA-74).** Si `kairos-mem` está presente (lo dice `version --json`), custom-agents no envía sesiones. Solo envía el contenido curado, los hitos y las relaciones del ledger, con `kairos-mem call`. El servidor no cambia por esto, porque ya deduplica por `event_id`.
 - **Pruebas entre repositorios.** El origen de todo es el monorepo de Kairos. `kairos-mem` copia lo que necesita en su propio repositorio, anotando el commit de origen y el hash de cada fichero.
   - **`scripts/kairos-it.py`** es una prueba de contrato del servidor y vive en el monorepo.
     - Argumentos: `--base-url`, `--credential-file` y `--project`.
@@ -802,7 +804,7 @@ La tabla corresponde a la opción recomendada, O1. Con O3, `oauth_routes.py`, `o
 | `server/memory_platform/egress.py` | Fábrica del cliente HTTP que sale por la salida controlada | nuevo |
 | `server/memory_platform/egress_proxy.py` | Proxy `CONNECT` de `memory-egress` (DC-08) | nuevo |
 | `server/memory_platform/oauth_routes.py` | Metadatos y `/oauth/*` (DC-06) | nuevo |
-| `server/memory_platform/oauth_clients.py` | Clientes propios (`kairos-mem`, `custom-agents`), DCR y CIMD | nuevo |
+| `server/memory_platform/oauth_clients.py` | Cliente propio (`kairos-mem`), DCR y CIMD | nuevo |
 | `server/memory_platform/store_oauth.py` | Concesiones y clientes (sin tablas de permisos) | nuevo |
 | `server/memory_platform/store_identity.py` | `oidc_states`, invitaciones y vínculos pendientes | nuevo |
 | `server/memory_platform/routes_identity.py` | `/v1/auth/google/start`, identidades, invitaciones, miembros, búsqueda, consentimiento y dispositivo | nuevo |
@@ -889,5 +891,6 @@ Fuera de este repositorio, en `kairos-mem` (K8): manifiestos de plugin de los tr
 
 | Fecha | Cambio |
 |---|---|
+| 2026-12-16 | T-04, correcciones de las sesiones custom-agents y kairos-mem: `kairos-mem` es el único cliente preregistrado (custom-agents 5.0.0 no hace OAuth; DC-06, DC-13); `redirect_uri` de loopback con ruta idéntica y puerto libre (`/callback` para `kairos-mem`); `<url>` como recurso canónico; `status` de CA-73 con `kind`, `permissions`, `features` y `checked_at`; sin `credential.json` como interfaz (DC-17) |
 | 2026-12-16 | DC-17 y DC-13 ajustados según el orquestador: cliente preregistrado `kairos-mem`; corte sin retrocompatibilidad (`kairos-mem` 1.0.0 y custom-agents 5.0.0, sin respaldo `mp_`); `kairos-it.py` como prueba de contrato del servidor; `server/VERSION` como único origen de versión; `mcp-write-tools.json` en `docs/contracts/`; eventos «golden» en JSON |
 | 2026-12-16 | Diseño creado (`borrador`) sobre `f19a39e`: DC-01 a DC-17 y opciones O1, O2 y O3, con O1 recomendada. Incluye la ampliación de CA-15 (`capabilities.projects`, `89c0619`) y K8 (`kairos-mem`, `f19a39e`). Opciones presentadas al usuario a través del orquestador |
