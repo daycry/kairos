@@ -354,6 +354,20 @@ class ToolsListIdentityTests(unittest.TestCase):
             with self.subTest(tool=left['name']):
                 self.assertEqual(tool_differences(public(left), public(right)), [])  # the text modulo layout (3.12 keeps the docstring indentation of the internal MCP)
 
+    def test_both_origins_publish_the_same_output_schema_as_the_exported_contract(self):
+        """CA-04 (T-09 fix1 B2): the `outputSchema` of a tool is the same in the internal MCP, in kairos-mcp and in the exported contract, the optional fields included."""
+        exported = {tool['name']: tool.get('outputSchema') for tool in json.loads((Path(__file__).parents[3] / 'docs' / 'contracts' / 'kairos-mcp.json').read_text(encoding='utf-8'))['tools']}
+        for origin, listed in self.listings.items():
+            for tool in listed:
+                with self.subTest(origin=origin, tool=tool['name']):
+                    self.assertEqual(tool.get('outputSchema'), exported[tool['name']])
+        schema = {tool['name']: tool.get('outputSchema') for tool in self.listings['internal']}
+        self.assertIn('untrusted', schema['work_state_read']['properties'])  # a reading tool declares the envelope as optional
+        self.assertIn('untrusted', schema['query_corpus']['properties'])  # and so does a write whose answer is retrieved content
+        self.assertNotIn('untrusted', schema['work_state_write']['properties'])
+        self.assertEqual(schema['work_state_read']['required'], ['result'])
+        self.assertNotIn('additionalProperties', schema['work_state_read'])  # the other fields of the object depend on the tool: the schema does not close them
+
     def test_a_minimal_change_in_a_description_of_kairos_mcp_fails_the_rule(self):
         for index in (0, EXPECTED_TOOLS // 2, EXPECTED_TOOLS - 1):
             mutated = copy.deepcopy(self.listings['kairos-mcp'][index])

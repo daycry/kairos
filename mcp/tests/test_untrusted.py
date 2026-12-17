@@ -133,11 +133,12 @@ class StructuredContentTests(unittest.TestCase):
                 else:
                     self.assertNotIn('untrusted', structured)
 
-    def test_result_stays_the_text_even_when_the_answer_has_a_field_of_that_name(self):
+    def test_an_answer_with_a_field_named_result_gives_only_result_with_the_text(self):
         case = CASES['list_corpora']
-        with serve(case, {'items': [], 'result': 'server value'}) as harness:
+        with serve(case, {'items': [], 'result': {'answer': 'x', 'citations': []}}) as harness:
             result = harness.call('list_corpora', case.args)
-        self.assertEqual(result.structured['result'], result.text)
+        self.assertEqual(result.structured, {'result': result.text})
+        self.assertEqual(json.loads(result.text)['result'], {'answer': 'x', 'citations': []})
 
     def test_an_answer_over_the_budget_gives_only_result_with_the_cut_text(self):
         from kairos_mcp.budget import NORMAL_BYTES

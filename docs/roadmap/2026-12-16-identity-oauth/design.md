@@ -448,6 +448,8 @@ Se añade la línea base `contracts_base_6d8590b`, con los contratos que tenía 
   - Si no cabe, solo lleva `result`, como hacen hoy las herramientas de objeto.
   - El `outputSchema` declara como opcionales (G7) los campos del modelo de respuesta de `/v1`.
   - Una prueba falla si alguno de esos modelos tiene un campo `result` propio.
+  - Excepción (fix1 de la fase 3): una herramienta cuyo objeto ya tiene un campo `result` propio (`corpus_answer`, `corpus_answer_status`) da solo `{"result": texto}`, como cuando se recorta: el texto lleva la respuesta entera y no se pisa ni se inventa ningún campo. Igual en las dos procedencias.
+  - El `outputSchema` es el mismo en el MCP interno y en el contrato exportado (`memory_platform.mcp.with_output_fields`); no escribe `additionalProperties` porque la regla de DC-09 rechaza una restricción nueva en un esquema de salida (y `true` es el valor por defecto).
 
 **DC-10 · Credenciales: CI, heredadas, rotación, sonda y «Aplicaciones conectadas».**
 

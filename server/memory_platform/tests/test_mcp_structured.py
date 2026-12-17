@@ -36,10 +36,30 @@ class StructuredContentTests(unittest.TestCase):
             content, structured = call('rebuild_corpus', {'project': 'p', 'name': 'c'})
         self.assertEqual(structured, {'version': 2, 'result': content[0].text})
 
-    def test_result_stays_the_text_even_when_the_answer_has_a_field_of_that_name(self):
+    def test_an_object_with_a_field_named_result_gives_only_result_with_the_text(self):
         with patch('memory_platform.agent_tools.AgentStore.list_corpora', return_value={'items': [], 'result': 'server value'}):
             content, structured = call('list_corpora', {'project': 'p'})
-        self.assertEqual(structured['result'], content[0].text)
+        self.assertEqual(structured, {'result': content[0].text})  # DC-09: the text carries the whole answer, nothing is replaced or invented
+
+    def test_the_real_object_of_corpus_answer_status_keeps_its_answer_in_the_text(self):
+        from memory_platform.corpus_answers import CorpusAnswers
+        row = {'request_id': 'r', 'state': 'completed', 'session_id': 's', 'generation': 1, 'generation_hash': 'h', 'model': 'm', 'reservation': 1,
+               'input_tokens': 1, 'output_tokens': 1, 'result': {'answer': 'the answer', 'citations': ['c1']}}
+        public = CorpusAnswers._public(Mock(), row)
+        self.assertEqual(public['result'], {'answer': 'the answer', 'citations': ['c1']})  # the fixture is the object the service really builds
+        with patch('memory_platform.corpus_answer_tools.CorpusAnswers.status', return_value=public):
+            content, structured = call('corpus_answer_status', {'project': 'p', 'name': 'n', 'request_id': 'r'})
+        self.assertEqual(structured, {'result': content[0].text})
+        self.assertEqual(json.loads(content[0].text)['result'], {'answer': 'the answer', 'citations': ['c1']})
+
+    def test_no_text_tool_gives_a_structured_object_whose_result_is_not_the_text(self):
+        """The guard of the objects the TEXT tools return (not only the OpenAPI): whatever object they answer, `result` of the structured content is its text."""
+        for name, method, arguments in (('list_corpora', 'list_corpora', {'project': 'p'}), ('work_state_read', 'work_read', {'project': 'p'})):
+            for value in ({'result': {'answer': 'x'}}, {'result': 'a string', 'n': 1}, {'items': [], 'result': None}):
+                with self.subTest(tool=name, value=value), patch('memory_platform.agent_tools.AgentStore.' + method, return_value=value):
+                    content, structured = call(name, arguments)
+                    self.assertEqual(structured, {'result': content[0].text})  # an object with its own `result` is never merged with the text
+                    self.assertEqual(json.loads(content[0].text)['result'], value['result'])  # and the text carries it whole
 
     def test_an_answer_cut_at_the_budget_gives_only_result_with_the_cut_text(self):
         big = {'items': [{'id': str(n), 'content': 'x' * 100} for n in range(2000)]}

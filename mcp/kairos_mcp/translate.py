@@ -175,6 +175,8 @@ def shape_result(shape, budget, value):
     text = render(value, budget)
     if shape == PLAIN or text.endswith(TRUNCATION):
         return result(text, {'result': text})
+    if 'result' in value:  # an object with a `result` of its own (`corpus_answer`) gives only the text, which carries all of it: nothing is replaced or invented
+        return result(text, {'result': text})
     return result(text, {**value, 'result': text})
 
 
