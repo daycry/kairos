@@ -78,10 +78,10 @@ test-plan: test-plan.md
 | Fase 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | 0 | 3 | 0% | 0 / 93.0h | 0 / 9.5h | 0 / 2.4h | 0 / 2387 k |
 | Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | 0 | 2 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | 0 | 3 | 0% | 0 / 87.0h | 0 / 8.9h | 0 / 2.2h | 0 / 2233 k |
-| Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68) | 0 | 5 | 0% | 0 / 137.4h | 0 / 14.1h | 0 / 3.5h | 0 / 3527 k |
+| Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **0** | **105** | **0%** | **0 / 2105.9h** | **0 / 241.5h** | **0 / 60.4h** | **0 / 60381 k** |
+| **TOTAL** | **0** | **106** | **0%** | **0 / 2125.1h** | **0 / 243.2h** | **0 / 60.8h** | **0 / 60876 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1905,9 +1905,9 @@ test-plan: test-plan.md
 
 ---
 
-## Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68)
+## Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76)
 
-**Estado**: borrador · **Hito**: H4 · **Estimado**: 137,4h (114,5h base) · **Real**: — · **Coste est.**: 6.870 € · **Tokens est.**: 3527 k
+**Estado**: borrador · **Hito**: H4 · **Estimado**: 156,6h (130,5h base) · **Real**: — · **Coste est.**: 7.830 € · **Tokens est.**: 4022 k
 
 ### T-91 — Proyecto: Captura, Compartir, Claves y Conectar agente
 
@@ -1984,6 +1984,30 @@ test-plan: test-plan.md
 
 **Criterios de aceptación**
 - [ ] Ya no menciona Observaciones como vista ni los contadores de Buscar
+
+### T-106 — Reconfigurar la generación de texto desde el portal sin deshacer el sellado
+
+- **Descripción**: Panel «Generación de texto» en la configuración del admin (estado sin la clave y petición de cambio) y trabajo `reconfigure` del paquete que reabre `provider` y `settings`, valida, escribe, vuelve a sellar y reinicia API y worker; mismo camino desde `memory-admin` (CA-76). Documenta el procedimiento en el README del paquete y en `docs/operations.md`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 16h · real —
+- **Tiempo IA (ejec.)**: est. 1.65h · real —
+- **Previsión IA**: 455 k in / 40 k out tok
+- **Dependencias**: T-90
+- **Tipo**: fullstack
+- **Archivos**: `web/src/generation-panel.ts`, `web/tests/generation-panel.test.mjs`, `server/memory_platform/app.py`, `server/memory_platform/admin_cli.py`, `packaging/standalone/first_run.py`, `packaging/standalone/stack.py`, `scripts/tests/test_standalone_first_run.py`, `packaging/standalone/README.md`, `docs/operations.md`
+- **Cubre (tests)**: CA-76
+- **Verificación**:
+  - `WEB` → `fail 0`
+  - `SCRIPTS -p test_standalone_first_run.py` → `OK`
+  - `SUITE` → 0 fallos, errores y omitidos
+
+**Criterios de aceptación**
+- [ ] La API no escribe nunca `provider` ni `settings`; solo el trabajo `reconfigure`
+- [ ] Tras reconfigurar, `sealed()` es verdadero y el cambio se aplica al reiniciar
+- [ ] La clave no aparece en la respuesta, el registro ni la auditoría; un usuario no admin recibe 403
+- [ ] El ensayo del paquete cubre activar la extracción tras el alta
+
+**Notas**: Pedido por el usuario el 2026-12-17: hoy el LLM solo se configura en el alta, porque el sellado de T-100 de access-control deja los volúmenes en solo lectura y no hay procedimiento posterior.
 
 ### T-95 — Revisión y cierre de fase
 

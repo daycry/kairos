@@ -96,10 +96,10 @@ generacion:
 | 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | H4 | 3 | 93,0 | 2196 k / 191 k | 4.650 |
 | 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | H4 | 2 | 54,6 | 1289 k / 112 k | 2.730 |
 | 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | H4 | 3 | 87,0 | 2054 k / 179 k | 4.350 |
-| 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68) | H4 | 5 | 137,4 | 3244 k / 282 k | 6.870 |
+| 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | H4 | 6 | 156,6 | 3699 k / 322 k | 7.830 |
 | 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | H4 | 3 | 61,2 | 1445 k / 126 k | 3.060 |
 | 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | H4 | 7 | 77,4 | 2404 k / 209 k | 3.870 |
-| **Total** | | **105** | **2.105,9** | **55550 k / 4830 k** | **105.294 €** |
+| **Total** | | **106** | **2.125,1** | **56005 k / 4870 k** | **106.254 €** |
 
 ---
 
@@ -306,6 +306,7 @@ Cierran las preguntas que el diseño (§7) y `plan-extraccion.md` dejaban al pla
 | Fecha | Cambio | Autor |
 |-------|--------|-------|
 | 2026-12-16 | Creación del plan sobre `b140fcb`: 105 tareas en 26 fases; hereda la evaluación por bloque y estima K8 con su calibración; usa `plan-extraccion.md` de `kairos-mem` (`cf50419`) | planner |
+| 2026-12-17 | Añade T-106 (CA-76) en la fase 24: reconfigurar la generación de texto desde el portal y `memory-admin` sin deshacer el sellado, a petición del usuario. Suma 16 h base (19,2 h con margen, 960 €, 495 k tokens); las tablas de resumen por bloque y de coste conservan la estimación de creación más este delta | orquestador |
 
 ---
 
