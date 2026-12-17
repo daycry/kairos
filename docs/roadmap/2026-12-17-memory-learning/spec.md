@@ -1,7 +1,7 @@
 ---
 spec: memory-learning
 descripcion: Memoria que mejora con el uso — refuerzo por uso, envejecimiento y caducidad con curación, detección de contradicciones, contexto inyectado con presupuesto y medición de utilidad, repartido entre Kairos y kairos-mem, con un banco reproducible que mide paridad o superioridad frente a claude-mem.
-estado: borrador          # borrador | aprobada | implementada | obsoleta
+estado: aprobada          # borrador | aprobada | implementada | obsoleta
 creado: 2026-12-17
 actualizado: 2026-12-17
 evaluacion: n/a
@@ -369,3 +369,7 @@ Convención: **[GWT]** se traduce 1:1 a un caso de prueba con el mismo ID. «No 
 - **Restricción de negocio (access-control P-01):** el usuario y de 2 a 5 personas más; el volumen de señales es bajo y no exige infraestructura nueva.
 - **Restricciones del proyecto (`CLAUDE.md`):** nunca pruebas destructivas contra la base desplegada; migraciones aditivas; se conserva el contrato de las herramientas MCP.
 - Las cifras de esta spec (pesos, umbrales, porcentajes) son propuestas hasta que el banco las mida; ninguna se presenta como medida.
+
+## Aprobación
+
+- 2026-12-17: el usuario aprueba la spec («sí, apruébala y sigue con identity-oauth»), con sus decisiones D-01 a D-13 como propuestas. La evaluación y el plan se hacen después de identity-oauth; las cifras se fijan midiendo.
