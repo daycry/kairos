@@ -328,6 +328,8 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 
 **Notas**: Patrón: `mcp/kairos_mcp/translate.py:166-174,218-222`.
 
+**Notas · 2026-12-17** T-09 (commit 73050d7). `shape_result` (translate.py): a `-> str` tool whose compact text fits gives structuredContent `{**objeto (con untrusted/warning donde ya se envuelve), 'result': texto}`; `result` se pone al final y gana sobre un campo homonimo; pasado el presupuesto, o en `important_workflow` (PLAIN, sin objeto), solo `{result: texto}`. Son 21 TEXT + important_workflow = 22. Exportador: `with_output_fields` anade `untrusted` (boolean) y `warning` (string) opcionales al `outputSchema` de las herramientas que se envuelven (lectura o `untrusted`); `/v1` no tiene modelo de respuesta para estas rutas (OpenAPI `{}`), por eso no hay mas campos. `result` sigue required. La regla compatible() lo acepta sin entradas nuevas en contract_growth.json (el outputSchema se compara como salida, G7). Ambos kairos-mcp.json regenerados a mano con la misma logica (CRLF, sort_keys) porque aqui no hay psycopg: iguales byte a byte. Tests: StructuredContentTests en test_untrusted.py (rojo 21 fallos -> verde); support.Result.data() reconoce ahora `result == text`; t42/t43 ajustados. MCPT: untrusted, tools_list, contract_identity, t41-t44, review2-5, robustness OK. test_review1 falla 18 (mensaje de alias project/project_id vs mensaje del SDK): ajeno a T-09 (T-07), no tocado. Pendiente en Docker: exportar con `python scripts/export-contracts.py` y comprobar que no cambia los dos JSON; la prueba de servidor "un modelo de respuesta no tiene campo `result` propio" (DC-09) no esta hecha: models.py era de B.
+
 ### T-10 — Extracción visible, reproceso y `confidence`
 
 - **Descripción**: `capture-policy` gana `extraction`; `POST …/extraction/reprocess` devuelve a `pending` los trabajos `extraction_disabled` con un `UPDATE` (409 si está apagada); `confidence` opcional en `search` y `context` con la decisión de T-03. DC-16.
@@ -369,6 +371,8 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 
 **Notas**: Patrón: `server/memory_platform/models.py:129`.
 
+**Notas · 2026-12-17** T-11 (B), commit a9a94bd. `key` de `/v1/auth/me` gana `project_ids` y `scopes` (ordenados, alcance de la propia clave, no los grants del dueño; store_auth._describe + models.KeyIdentity, ambos con valor por defecto, así que son opcionales en el OpenAPI y la regla DC-09 lo acepta sin entrada en contract_growth.json). OpenAPI: solo KeyIdentity, +23 líneas. Sonda: `ProxyBlock` + `proxy_block()`; un 403 con `cf-ray` y error 1xxx (JSON `error_code` 1000-1999 o texto `error code: 1xxx`) es el código `blocked_by_proxy` (no `unauthorized`); `admin probe` añade una pista al veredicto. Guía: sección «Cloudflare delante del servidor» en docs/server-install.md. Rojo: AttributeError ProxyBlock / KeyError http_status / veredicto sin pista (psycopg simulado). Verde: HttpApiTests, RoundTripTests y CommandTests de test_probe (62 ok; 1 fallo previo de rutas Windows en heartbeat_path) y test_contract_rule (39 OK); la regla `compatible` da [] contra la base 6d8590b. Pendiente en Docker: test_access_keys (me con project_ids/scopes), test_contract_additive y la suite. Criterio «Revisión 1,0x /v1/auth/me y 0,5x Cloudflare»: pendiente del orquestador.
+
 ### T-107 — Descartar `<private>…</private>` en el servidor (CA-77)
 
 - **Descripción**: Filtro común en la ingesta (`remember`, `observation_add`, `observation_record_event` y eventos de captura) que quita los bloques `<private>` y, sin cierre, hasta el final del texto, antes de la redacción, del guardado y del índice. Casos nuevos en `docs/contracts/redaction-cases.json`, compartidos con `kairos-mem`.
@@ -389,6 +393,8 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 - [ ] El cliente actual (`client/`) pasa los casos nuevos del corpus compartido o los marca como pendientes de `kairos-mem`
 
 **Notas**: Propuesto por la sesión `kairos-mem` el 2026-12-17 al comparar con claude-mem; el cliente los quita antes de la cola (K8-a).
+
+**Notas · 2026-12-17** T-107: strip_private (server/memory_platform/privacy.py) ya quitaba los bloques cerrados en toda ingesta (todas las vias pasan por ingest_event -> sanitize_payload). Cambio: una etiqueta <private> sin cerrar descarta el texto hasta el final (antes: 422 invalid_private_block). Siguen siendo 422 el cierre suelto, la etiqueta con atributos o mal formada. Corpus redaction-cases.json: 5 casos nuevos con clave opcional `client_pending: "kairos-mem"` (el cliente legacy client/ los salta; los dos tests la validan). Tests: test_privacy (unclosed, campos de captura, DB test sin ejecutar aqui) y test_redaction_cases. Verificacion: SUITE parcial (test_privacy + test_redaction_cases: 75 OK, 8 omitidos por DB), node --test redaction-cases: 736 OK. Falta: suite en Docker (DB test test_unclosed_private_block_never_reaches_the_database_or_the_index). Changelog: Un bloque <private> sin cerrar ahora oculta el texto hasta el final en lugar de rechazar el evento.
 
 ### T-12 — Revisión y cierre de fase
 
