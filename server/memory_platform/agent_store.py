@@ -28,6 +28,14 @@ CREATE TABLE IF NOT EXISTS memory.agent_work_entries(
  PRIMARY KEY(project_id,actor_id,request_id),
  FOREIGN KEY(project_id,actor_id,list_name)
  REFERENCES memory.agent_work_lists(project_id,actor_id,name));
+-- schema version 16 (CA-08): archived lists. Guarded: `ADD COLUMN IF NOT EXISTS` takes ACCESS EXCLUSIVE even when the column exists.
+DO $archived$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'memory' AND table_name = 'agent_work_lists' AND column_name = 'archived_at') THEN
+        ALTER TABLE memory.agent_work_lists ADD COLUMN archived_at timestamptz;
+    END IF;
+END
+$archived$;
 CREATE TABLE IF NOT EXISTS memory.agent_corpora(
  id text PRIMARY KEY, project_id text NOT NULL REFERENCES memory.projects(id),
  actor_id text NOT NULL REFERENCES memory.actors(id), name text NOT NULL,

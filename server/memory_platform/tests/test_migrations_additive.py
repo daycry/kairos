@@ -206,6 +206,30 @@ class StaticTests(unittest.TestCase):
                 registered.add(int(re.search(r'VALUES\s*\(\s*(\d+)\s*\)', statement, re.IGNORECASE).group(1)))
         self.assertTrue(set(range(1, 13)) <= registered, registered)
 
+    def test_version_16_is_one_guarded_do_block_with_the_indexes_t02_admitted(self):
+        """DC-05: the whole of version 16 in ONE `DO` block that no milestone reopens, `lock_timeout` before it, and exactly the four indexes T-02 admitted (not `sessions`)."""
+        text = (PACKAGE / 'schema.sql').read_text(encoding='utf-8')
+        block = re.search(r"SET LOCAL lock_timeout = '5s';\nDO \$identityschema\$.*?\$identityschema\$;", text, re.DOTALL)
+        self.assertIsNotNone(block, 'version 16 has its own DO block, preceded by SET LOCAL lock_timeout')
+        block = block.group(0)
+        self.assertEqual(len(re.findall(r'schema_versions\(version\) VALUES \(16\)', block)), 1)
+        flat = ' '.join(block.split())
+        for ddl in ('CREATE INDEX IF NOT EXISTS memory_items_superseded ON memory.memory_items(project_id, superseded_by) WHERE superseded_by IS NOT NULL;',
+                    'CREATE INDEX IF NOT EXISTS memory_items_occurred ON memory.memory_items(project_id, occurred_at, id) WHERE NOT deleted AND superseded_by IS NULL;',
+                    'CREATE INDEX IF NOT EXISTS jobs_created ON memory.jobs(project_id, created_at, id);',
+                    'CREATE INDEX IF NOT EXISTS jobs_state_created ON memory.jobs(project_id, state, created_at, id);'):
+            self.assertIn(ddl, flat)
+        self.assertNotRegex(block, r'(?i)ON memory\.sessions')
+        self.assertEqual(len(re.findall(r'(?i)CREATE INDEX IF NOT EXISTS (?:memory_items_|jobs_)', block)), 4)
+        for table in ('actor_identities', 'pending_links', 'invitations', 'oidc_states', 'oauth_clients', 'oauth_grants'):
+            self.assertIn('CREATE TABLE IF NOT EXISTS memory.%s(' % table, block)
+        self.assertRegex(flat, r"ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'legacy' CHECK \(kind IN \('legacy', 'oauth', 'ci', 'service'\)\)")
+        self.assertEqual(sql_findings(block), [])
+        self.assertNotIn('CONCURRENTLY', statements(block).upper())  # the whole migration is ONE transaction
+        # the two work lists are created after schema.sql, so their column lives in their own SCHEMA
+        for name in ('agent_store.py', 'extended_store.py'):
+            self.assertRegex((PACKAGE / name).read_text(encoding='utf-8'), r'archived_at timestamptz')
+
 
 class VersionRegistrationTests(unittest.TestCase):
     """Behaviour of the registration of versions (it used to be a regular expression over `schema.sql`)."""
@@ -417,6 +441,8 @@ class AccessSchemaTests(unittest.TestCase):
             migrate_agent_schema(c)
             migrate_extended_schema(c)
             migrate_corpus_answers(c)
+            for table in ('agent_work_lists', 'team_work_lists'):  # the current stores add `archived_at` (version 16); release 0.4.1 did not have it
+                c.execute(f'ALTER TABLE memory.{table} DROP COLUMN IF EXISTS archived_at')
             for table, names in (('api_keys', self.API_KEYS), ('web_sessions', self.WEB_SESSIONS)):
                 self.assertEqual(set(names) & set(self.columns(c, table)), set(), 'the fixture must be the previous release')
             c.execute("INSERT INTO memory.projects(id,title) VALUES('p1','Project 1')")
@@ -467,11 +493,13 @@ class AccessSchemaTests(unittest.TestCase):
         with self.psycopg.connect(self.dsn) as c:
             after = catalog_snapshot(c)
             self.assertEqual(additive_violations(before, after), [])
-            self.assertEqual(self.tables(c), tables_before, 'version 13 creates no table')
-            assert_contiguous_versions(self, c, 13)
+            self.assertEqual(self.tables(c), tables_before | self.V16_TABLES, 'versions 13 to 15 create no table; version 16 creates exactly the six of DC-05')
+            assert_contiguous_versions(self, c, 16)
             self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=13').fetchone()[0], 1)
             key = c.execute("SELECT expires_at,last_used_at,replaced_by,limits,write_quota_day,write_quota_used FROM memory.api_keys WHERE id='k1'").fetchone()
             self.assertEqual(key, (None, None, None, None, None, 0), 'an old key keeps "no expiry" and has no use, successor, limits or quota')
+            self.assertEqual(c.execute("SELECT kind,client_id,client_name,resource,grant_id FROM memory.api_keys WHERE id='k1'").fetchone(), ('legacy', None, None, None, None))
+            self.assertEqual(c.execute("SELECT owner_actor_id,personal FROM memory.projects WHERE id='p1'").fetchone(), (None, False), 'a project of 0.4.2 has no owner')
             session = c.execute("SELECT client_ip,created_at IS NOT NULL FROM memory.web_sessions WHERE id='s1'").fetchone()
             self.assertEqual(session, (None, True))
         auth = Auth(store)
@@ -508,6 +536,75 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertEqual(Auth(store, record_use=False).authenticate_bearer(token)['key_quota'],
                              {'root': 'k1', 'day': today, 'used': 73})
 
+    V16_TABLES = {'actor_identities', 'pending_links', 'invitations', 'oidc_states', 'oauth_clients', 'oauth_grants'}
+    V16_COLUMNS = {
+        ('api_keys', 'kind'): ('text', 'NO', "'legacy'::text"), ('api_keys', 'client_id'): ('text', 'YES', None), ('api_keys', 'client_name'): ('text', 'YES', None),
+        ('api_keys', 'resource'): ('text', 'YES', None), ('api_keys', 'grant_id'): ('text', 'YES', None),
+        ('projects', 'owner_actor_id'): ('text', 'YES', None), ('projects', 'personal'): ('boolean', 'NO', 'false'),
+        ('agent_work_lists', 'archived_at'): ('timestamp with time zone', 'YES', None), ('team_work_lists', 'archived_at'): ('timestamp with time zone', 'YES', None)}
+    V16_INDEXES = {
+        ('memory_items', 'memory_items_superseded'): 'CREATE INDEX memory_items_superseded ON memory.memory_items USING btree (project_id, superseded_by) WHERE (superseded_by IS NOT NULL)',
+        ('memory_items', 'memory_items_occurred'): 'CREATE INDEX memory_items_occurred ON memory.memory_items USING btree (project_id, occurred_at, id) WHERE ((NOT deleted) AND (superseded_by IS NULL))',
+        ('jobs', 'jobs_created'): 'CREATE INDEX jobs_created ON memory.jobs USING btree (project_id, created_at, id)',
+        ('jobs', 'jobs_state_created'): 'CREATE INDEX jobs_state_created ON memory.jobs USING btree (project_id, state, created_at, id)',
+        ('projects', 'projects_owner'): 'CREATE INDEX projects_owner ON memory.projects USING btree (owner_actor_id) WHERE (owner_actor_id IS NOT NULL)'}
+    V16_NEW_TABLE_COLUMNS = {
+        'actor_identities': {'issuer', 'subject', 'actor_id', 'email', 'created_at', 'last_login_at'},
+        'pending_links': {'id', 'actor_id', 'email', 'created_by', 'created_at', 'expires_at', 'consumed_at', 'consumed_subject', 'revoked_at'},
+        'invitations': {'id', 'token_hash', 'created_by', 'email', 'grants', 'created_at', 'expires_at', 'used_at', 'used_by', 'revoked_at'},
+        'oidc_states': {'id', 'state_hash', 'binding_hash', 'nonce', 'code_verifier', 'purpose', 'invitation_id', 'return_to', 'client_ip', 'created_at', 'expires_at', 'consumed_at'},
+        'oauth_clients': {'client_id', 'kind', 'client_name', 'redirect_uris', 'grant_types', 'metadata', 'registered_ip', 'created_at', 'fetched_at', 'fresh_until', 'last_token_at'},
+        'oauth_grants': {'id', 'flow', 'client_id', 'client_name', 'redirect_uri', 'client_state', 'code_challenge', 'resource', 'requested_scope', 'status', 'actor_id', 'project_ids', 'scopes',
+                         'ttl_days', 'code_hash', 'device_code_hash', 'user_code_hash', 'interval_seconds', 'last_poll_at', 'created_at', 'expires_at', 'decided_at', 'exchanged_at', 'key_id'}}
+    V16_NEW_TABLE_INDEXES = {'actor_identities_pkey', 'actor_identities_actor', 'actor_identities_email', 'pending_links_pkey', 'pending_links_open_email', 'invitations_pkey', 'invitations_token_hash_key',
+                             'oidc_states_pkey', 'oidc_states_state_hash_key', 'oidc_states_expiry', 'oauth_clients_pkey', 'oauth_grants_pkey', 'oauth_grants_code_hash_key',
+                             'oauth_grants_device_code_hash_key', 'oauth_grants_user_code_hash_key', 'oauth_grants_status_expiry'}
+
+    def test_version_16_registers_once_takes_no_strong_lock_behind_its_guard_and_rebuilds_a_missing_piece(self):
+        store = Store(self.dsn)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            first = catalog_snapshot(c)
+            self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=16').fetchone()[0], 1)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(catalog_snapshot(c), first)
+        self.assertIn('identityschema', section_tags())
+        held = section_table_locks(self.psycopg, self.dsn, 'identityschema')
+        self.assertEqual({t: m & STRONG for t, m in held.items() if m & STRONG}, {})
+        unguarded = section_table_locks(self.psycopg, self.dsn, 'identityschema', guarded=False)
+        for table in ('api_keys', 'projects', 'memory_items', 'jobs'):
+            self.assertTrue(unguarded.get(table, set()) & STRONG, (table, 'the measure must see the lock of the section without its guard'))
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute('DROP INDEX memory.jobs_state_created')
+            c.execute('ALTER TABLE memory.projects DROP COLUMN personal')
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertIsNotNone(c.execute("SELECT to_regclass('memory.jobs_state_created')").fetchone()[0])
+            self.assertIn('personal', self.columns(c, 'projects'))
+            self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=16').fetchone()[0], 1)
+
+    def test_version_16_constraints_of_the_new_tables_reject_what_dc05_forbids(self):
+        Store(self.dsn).migrate()
+        with self.psycopg.connect(self.dsn, autocommit=True) as c:
+            c.execute("INSERT INTO memory.actors(id,username,password_hash) VALUES('u1','ana','x')")
+            c.execute("INSERT INTO memory.actor_identities(issuer,subject,actor_id,email) VALUES('https://accounts.google.com','s1','u1','Ana@Example.org')")
+            for sql in ("INSERT INTO memory.actor_identities(issuer,subject,actor_id) VALUES('https://accounts.google.com','s1','u1')",
+                        "INSERT INTO memory.oidc_states(id,state_hash,binding_hash,nonce,code_verifier,purpose,expires_at) VALUES('o1','h','b','n','v','other',now())",
+                        "INSERT INTO memory.oauth_clients(client_id,kind) VALUES('c1','other')",
+                        "INSERT INTO memory.oauth_grants(id,flow,client_id,status,expires_at) VALUES('g1','other','c1','pending',now())",
+                        "INSERT INTO memory.oauth_grants(id,flow,client_id,status,expires_at) VALUES('g1','code','c1','other',now())",
+                        "INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,kind) VALUES('k9','u1','n','t9','p','[]','[]','other')"):
+                with self.assertRaises(self.psycopg.errors.IntegrityError, msg=sql):
+                    c.execute(sql)
+            c.execute("INSERT INTO memory.oauth_grants(id,flow,client_id,expires_at) VALUES('g1','device','c1',now())")
+            self.assertEqual(c.execute("SELECT status,project_ids,scopes FROM memory.oauth_grants WHERE id='g1'").fetchone(), ('pending', [], []))
+            c.execute("INSERT INTO memory.pending_links(id,actor_id,email,created_by,expires_at) VALUES('l1','u1','Ana@Example.org','u1',now()+interval '1 day')")
+            with self.assertRaises(self.psycopg.errors.UniqueViolation):  # one open link per address, whatever the case
+                c.execute("INSERT INTO memory.pending_links(id,actor_id,email,created_by,expires_at) VALUES('l2','u1','ana@example.org','u1',now()+interval '1 day')")
+            c.execute("UPDATE memory.pending_links SET revoked_at=now() WHERE id='l1'")
+            c.execute("INSERT INTO memory.pending_links(id,actor_id,email,created_by,expires_at) VALUES('l2','u1','ana@example.org','u1',now()+interval '1 day')")
+
     INDEX_DEFINITIONS = {('login_attempts', 'login_attempt_ip_time'): 'CREATE INDEX login_attempt_ip_time ON memory.login_attempts USING btree (client_ip, happened_at)',
                          ('web_sessions', 'web_session_actor'): 'CREATE INDEX web_session_actor ON memory.web_sessions USING btree (actor_id) WHERE (revoked_at IS NULL)'}
 
@@ -529,9 +626,12 @@ class AccessSchemaTests(unittest.TestCase):
         self.seed_release_041()
         with self.psycopg.connect(self.dsn) as c:
             before = self.full_catalog(c)
+            filenodes = dict(c.execute("SELECT relname,relfilenode FROM pg_class WHERE relnamespace='memory'::regnamespace AND relname IN ('api_keys','projects','jobs','memory_items')").fetchall())
         Store(self.dsn).migrate()
         with self.psycopg.connect(self.dsn) as c:
             after = self.full_catalog(c)
+            self.assertEqual(dict(c.execute("SELECT relname,relfilenode FROM pg_class WHERE relnamespace='memory'::regnamespace AND relname IN ('api_keys','projects','jobs','memory_items')").fetchall()),
+                             filenodes, 'no table is rewritten: the new columns of api_keys and projects have constant defaults')
         expected = copy.deepcopy(before)
         for table, wanted in (('api_keys', self.API_KEYS), ('web_sessions', self.WEB_SESSIONS)):
             for name, spec in wanted.items():
@@ -541,13 +641,31 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
         expected['columns'][('api_keys', 'quota_root_id')] = ('text', 'YES', None)
-        expected['versions'] = before['versions'] | {13, 14, 15}  # version 14 only updates data
+        expected['versions'] = before['versions'] | {13, 14, 15, 16}  # version 14 only updates data
+        # version 16 (DC-05): columns and indexes of existing tables, and six new tables whose columns and indexes are checked by name below
+        for key, spec in self.V16_COLUMNS.items():
+            self.assertNotIn(key, before['columns'], 'the fixture must be the previous release')
+            expected['columns'][key] = spec
+        for key, definition in self.V16_INDEXES.items():
+            self.assertNotIn(key, before['indexes'])
+            expected['indexes'][key] = definition
+        expected['tables'] = before['tables'] | self.V16_TABLES
+        new_columns = {k: v for k, v in after['columns'].items() if k[0] in self.V16_TABLES}
+        new_indexes = {k: v for k, v in after['indexes'].items() if k[0] in self.V16_TABLES}
+        new_constraints = {k: v for k, v in after['constraints'].items() if k[0].removeprefix('memory.') in self.V16_TABLES}
+        old = copy.deepcopy(after)
+        old['columns'] = {k: v for k, v in after['columns'].items() if k not in new_columns}
+        old['indexes'] = {k: v for k, v in after['indexes'].items() if k not in new_indexes}
+        old['constraints'] = {k: v for k, v in after['constraints'].items() if k not in new_constraints}
         for kind in expected:
-            self.assertEqual(after[kind], expected[kind], kind)  # one assertion per kind so the failure names what is extra or missing
-        self.assertEqual(len(after['columns']) - len(before['columns']), 8)
-        self.assertEqual(len(after['indexes']) - len(before['indexes']), 2)
-        self.assertEqual(after['constraints'], before['constraints'], 'no constraint is added or changed')
-        self.assertEqual(after['tables'], before['tables'], 'no table is added')
+            if kind != 'constraints':
+                self.assertEqual(old[kind], expected[kind], kind)  # one assertion per kind so the failure names what is extra or missing
+        for key, value in before['constraints'].items():
+            self.assertEqual(old['constraints'].get(key), value, 'an existing constraint is not changed')
+        self.assertEqual({k[1] for k in old['constraints'] if k not in before['constraints']}, {'api_keys_kind_check', 'projects_owner_actor_id_fkey'}, 'the only new constraints of old tables')
+        self.assertEqual({t: {n for (tt, n) in new_columns if tt == t} for t in self.V16_TABLES}, self.V16_NEW_TABLE_COLUMNS)
+        self.assertEqual({k[1] for k in new_indexes}, self.V16_NEW_TABLE_INDEXES)
+        self.assertFalse([k for k in after['indexes'] if k[0] == 'sessions' and k not in before['indexes']], 'T-02 did not admit the index of sessions')
 
     def test_the_catalog_has_exactly_the_columns_and_indexes_of_dc6(self):
         """By catalog, not by SQL text: type, nullability and default of each column, definition of each index."""
