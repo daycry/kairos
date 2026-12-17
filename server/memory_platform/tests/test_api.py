@@ -281,10 +281,8 @@ class ParityEndpointTests(unittest.TestCase):
             'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments}})
         result = response.json()['result']
         self.assertFalse(result.get('isError'), result)
-        structured = result.get('structuredContent')
-        if isinstance(structured, dict) and set(structured) == {'result'} and isinstance(structured['result'], str):
-            return json.loads(structured['result'])  # the tools declared `-> str` wrap their JSON text
-        return structured if isinstance(structured, dict) else json.loads(result['content'][0]['text'])
+        from memory_platform.tests.chain_harness import tool_data  # T-09: a `-> str` tool gives its object next to `result`; read it as a client does
+        return tool_data(result)
 
     def add(self, **changes):
         value = event(self.pid, **{'generate': False, 'payload': {'title': 'Fencing note', 'content': 'Use fencing before projection', 'category': 'decision', 'source': {'uri': 'fixture://parity'}}, **changes})
