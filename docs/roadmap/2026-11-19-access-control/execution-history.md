@@ -7851,3 +7851,175 @@ Detalle: [execution-history.md](execution-history.md#fix1-de-la-revisión-de-la-
 SHA-256 del bloque: `06778577ec59a3be2b689efa2354ffe77ef59a01abbeafb759f77a401ab31541`.
 
 **Notas**: Comandos: `docker build -f server/memory_platform/Dockerfile --target test -t kairos-test:native .`, `docker build -f web/Dockerfile --target test -t kairos-web:native-test .` y `docker build -f server/memory_platform/Dockerfile.e2e --target checks --progress=plain .` (con red, con el OK del usuario del 2026-12-14). Primera pasada: 19/20, falla A06 por `corpus_answer_disabled` (403): el fixture no activaba `corpus_answer_enabled`, apagado por defecto desde D-4. Arreglo en `5eadd9e`. Segunda pasada: exit 0, 20/20 y manual 28/28. Suite 2177 y mínimo 2175 → 2177. [Detalle](execution-history.md#fase-13--ejecución): el párrafo lo pega el orquestador, porque el guardrail impide al implementer escribir en el historial.
+
+## Ronda R1 de cierre (T-68, T-83, T-92, T-97, T-98) — fix1 · 2026-12-16
+
+Lentes A, B y C (Opus) sobre `27a46a2..e9331e5` (fix2 de T-68) y `e9331e5..6d8590b` (fases 14 a 16, PR #9 a #13). Resúmenes en el scratchpad (`r1_lens{A,B,C}.md`); hallazgos y decisiones en `close_fix1.md`. Suite base en `main` `6d8590b`: 2213 pruebas, 0 fallos.
+
+## Fix1 de la ronda R1 de cierre (implementer Y, portal y cliente) · 2026-12-16
+
+- **B1–B4, B8 (web):** commit `dc44611`. Diez pruebas nuevas, ocho en `web/tests/access-panel.test.mjs` y dos en `web/tests/account-panel.test.mjs`. Cada mutante superviviente de la lente B (W02, W03, W06, W20, W23, W26, W27, W29, W37 y W40) se ejecutó sobre una copia y lo mata exactamente la prueba que le corresponde; la base sale verde. Arnés: `scratchpad\ymut\ymut.py`, con registros `scratchpad\ymut\W*.log`.
+- **B9 (cliente):** commit `0d6ced7`. El caso «reparación» y otros dos («digest», con otro digest en el manifiesto, y «extra», con un fichero de más en el manifiesto) en `client/tests/lifecycle.test.mjs`. Cada cláusula de `replacesRuntime` deja de ser redundante: R2, R3 y R4 los mata uno de ellos. R1 (versión) no se ha medido aislado, porque un cambio de versión cambia también la ruta del runtime y la cláusula 4 lo cubre.
+- **B10 (E2E-04):** commit `7451fed`. El flujo delegado vigila `GET /v1/users` y `/v1/users/directory`, y comprueba que el directorio responde 403. También distingue los dos 403 por su mensaje: «Operation not permitted» con un CSRF válido e «Invalid origin or CSRF token» sin token o con uno erróneo, incluido en `POST /v1/users`, que el rol sí puede hacer. No se ha ejecutado, porque no hay Docker: lo ejecuta el orquestador.
+- **G5:** se declara y no se arregla. `actor.scopes` es la unión de los permisos de todos los proyectos (`store_auth.py:120`), y `/v1/auth/me` solo publica los permisos por proyecto de los proyectos que se administran (`delegate`/`delegate_keys`). Por eso el portal no tiene con qué decidir write, publish y validate en cada proyecto sin un cambio de servidor: un campo nuevo en `capabilities`, el OpenAPI, sus pruebas y la tabla de paridad, todo en ficheros de X. Además, eso no es pequeño. El servidor sigue decidiendo cada ruta con un 403. La búsqueda del criterio (`is_admin`, `scopes.includes('admin')`, `has('admin')`) sigue pasando: la nota del criterio de T-86 debe decir que solo se retiraron las decisiones de administración y que las de write, publish y validate siguen dependiendo de `actor.scopes` (la unión), lo que queda como deuda.
+- **Suites:** web, `npm test` 138/138, y `typecheck` y `build` con exit 0. Cliente, `npm test` 929/929.
+
+### Ronda R1 de cierre · fix1 del implementer X (2026-12-16)
+
+El implementer X no edita `execution-history.md`, así que deja aquí el párrafo para que lo incorpore el orquestador.
+
+En la rama `feat/access-control-close`, el fix1 del implementer X corrige lo siguiente.
+
+**Pruebas del servidor y del paquete** (commits `bf41c5b`, `5314024` y `c1668fb`):
+- B6: `SharedProbe` sobrevive a la cancelación de quien espera la lectura y a un bucle nuevo (mata S04 y S05).
+- B7: `refund` sin cargo previo (mata S20).
+- B5: 17 pruebas de `prepare()`, `setup()` y `/setup/finish` (23 en el fichero, con las 6 de `stack.py` y del empaquetado) (mata los mutantes p01 a p14).
+
+**Seguridad:**
+- C1: `prepare` sella `/provider` tras el alta y el asistente deja de escribirlo.
+- C2: nueva variable `KAIROS_TRUSTED_PROXIES`.
+- C3: el workflow registra los digests, `bundle.py registry --digests` los fija y escribe `kairos-compose.yaml.sha256`, y las guías explican `sha256sum -c`.
+- C4: `requirements-inference.txt` con hashes, instalado con `--require-hashes --no-deps`.
+- C5: guía de recuperación sin `o+r`, con una vía en el paquete por la entrada estándar de `memory-api`.
+
+**Gobierno del ledger** (commit `32e91f3`):
+- G1: la release v0.4.2 y las imágenes de GHCR constan como publicadas por el usuario. `[0.4.2]` pasa a fecharse el 2026-12-16 y T-104 vuelve a `en-progreso`.
+- G2: los ficheros de los PR #11 a #13 se añaden a T-105. `scope-check` sale con 0 desde `origin/main`, `e9331e5` y `c858fa5`.
+- G3: quedan registradas las fusiones de #9 y #10 antes de cerrar sus revisiones.
+- G4 y G5: se declaran la desviación y la deuda de T-86.
+- G6: notas sobre las puertas de fase. T-102 reabre su criterio y recupera la Verificación, igual que T-105.
+- G7: el README vuelve a dar el recuento (2213).
+
+**Pendiente:**
+- un ensayo de `bundle.py` en Docker para C1, C3 y C4;
+- la suite del servidor con PostgreSQL para `test_identity_guide`.
+
+### Ronda R2 de cierre — fix2 · 2026-12-16
+
+Revisión corta B+C (Opus) del fix1 (`6d8590b..a81004c`): 0 Critical, 1 Important (pruebas de texto de `bundle.py`) y 6 Minor. Suite del fix1: 2216 pruebas, 0 fallos; portal 138/138.
+
+### fix2 de la ronda R2 de cierre (2026-12-16)
+
+Lentes B y C sobre el fix1 (`6d8590b..a81004c`): 1 Important (B1) y 6 Minor (B3, B4, C1, C2 y C3). Commits: `8e123bc` (C1, C2, B1 y B3), `2636a19` (B4) y `52f1f2d` (C3 y ledger).
+
+- **Rojo.**
+  - `test_standalone_first_run.py` con las pruebas nuevas sobre `a81004c`: 5 fallos y 13 errores, con 2 omitidas en Windows. La salida está en `scratchpad/fix2/red.txt`.
+  - En Linux (WSL), los casos de enlace, enlace roto, enlace duro y carpeta de `SealTests` fallan sobre el `first_run.py` de `a81004c` con «SystemExit not raised». La salida está en `scratchpad/fix2/red_wsl_seal.txt`.
+- **Verde.**
+  - `test_standalone_first_run.py`: 39 OK, con 2 omitidas en Windows por los enlaces simbólicos. En WSL, `SealTests` pasa 6/6.
+  - `test_standalone_package.py`: 9 OK.
+  - `test_versions` y `GuideExamples`: OK, con 5 omitidas por PostgreSQL.
+- **Mutantes.** El arnés es `scratchpad/fix2/pkmut.py` y la base, `fix2/pkbase`.
+  - Muertos:
+    - P12 y P15 a P19.
+    - P02b, P04b, P05b y P19b, reescritos tras el cambio. El P19 original rompía la sintaxis.
+    - P01, P03, P06 a P11, P13, P14, P20, P21 y P24.
+    - D1 a D5, de la guía.
+    - N01 a N15, propios. N01 (`stat` en lugar de `lstat`) solo muere en Linux.
+  - Siguen vivos P22 y P23, del workflow de imágenes, que no tiene una prueba ejecutable.
+- **Sondas reales como root en WSL.**
+  - La sonda `seal_symlink.py` de la lente C:
+    - con el código anterior, la víctima pasa a 0:10001 0440;
+    - con el nuevo, sale con 1 y un error claro, y la víctima conserva 999:999 0400.
+  - `fix2/seal_undo.py`: tras el sellado, `sealed()` pasa de False a True. El uid 10001 no puede hacer `chmod` de `/provider` (EPERM) ni borrar o abrir para escritura `generation.json` (EACCES).
+- **Suite de `scripts/tests`.** 322 pruebas con 7 errores, todos en `test_compose_security`. `docker compose config` superó su límite de 30 s en este host. Esa prueba no toca el paquete.
+- **Ventana restante.** Desde que la API sirve el asistente hasta que `seal` toma el volumen, `memory-api` es dueño de `/provider`. En ese tiempo solo corre el código del alta, y la aplicación nunca arranca con el volumen a su nombre.
+
+### Ensayo del paquete standalone con Docker · 2026-12-16
+
+Con OK expreso del usuario («sí, haz el ensayo del paquete con Docker»). Proyecto aislado `kairos-pkg-rehearsal`, retirado al acabar.
+
+# T-98 · Ensayo del paquete standalone con Docker (2026-12-16)
+
+Ensayo sobre `feat/access-control-close` (HEAD inicial `15cc7cf`) con Docker 29.10.1 (linux/amd64) y Compose v5.8.1. Las cinco imágenes se construyeron con `packaging/standalone/bundle.py` mediante un envoltorio del scratchpad que solo cambia las etiquetas a `kairos-local/<rol>:0.4.2-rehearsal` y la carpeta de salida. La imagen de inferencia instaló onnxruntime 1.22.1, tokenizers 0.21.4 y numpy 2.2.6 desde PyPI con `--require-hashes --no-deps --only-binary=:all:`. El último RUN cargó E5 y dio 384 dimensiones, y `sha256sum` de `e5.onnx` y `e5-tokenizer.json` coincidió con `WEIGHTS`. El stack se levantó como `kairos-pkg-rehearsal` en `127.0.0.1:45173` con `KAIROS_NET=10.247.91`. `prepare` y `memory-migrate` terminaron con 0 y los siete servicios quedaron healthy.
+
+Alta: código de un solo uso leído de `/tmp/kairos-setup-code` (10001, 0400) y `/setup/finish` con Origin y Host iguales, que respondió 200 `installed`. El código desapareció y `/setup/` pasó a redirigir con 302 a `/app/`. `seal` terminó con 0 a las 20:10:35.21 y la API arrancó a las 20:10:38.12. `/provider` quedó en `0:10001 0550` y `generation.json` en `0:10001 0440`. Como uid 10001 sin capacidades (CapEff=0), `memory-api` no pudo hacer chmod, chown, touch, rm ni rename.
+
+Funcionamiento: `/health/live` y `/health/ready` respondieron 200, el login de admin por el portal también, y se crearon el proyecto, la política `full` y una clave read+write. `/v1/events` respondió 202, `job_completed embed` llegó en 0,44 s y `/v1/search` encontró la nota tanto en léxico como en semántica entre idiomas, sin `degraded`. `KAIROS_TRUSTED_PROXIES=0.0.0.0/0` dejó `memory-api` en bucle de reinicio con `ValueError: MEMORY_TRUSTED_PROXIES … at least /24`. Tras restaurar el valor predeterminado volvió a quedar healthy.
+
+Recuperación con `docs/identity.md` (variante del paquete): `exec memory-api python -m memory_platform.admin set-password --password-file /dev/stdin < fichero` devolvió `password_set` con 4 sesiones revocadas. Después, la contraseña antigua dio 401 y la nueva 200. Se ejecutó sin `-T` porque el guardarraíl local rechaza esa opción y Compose desactiva la TTY por sí solo cuando la entrada no es un terminal.
+
+Compose de release: `bundle.py registry --digests` con los ID locales generó `kairos-compose.yaml` con las nueve imágenes fijadas por `@sha256`. **Fallo real:** en Windows, `sha256sum -c kairos-compose.yaml.sha256` fallaba con `'kairos-compose.yaml'$'\r'`, porque `Path.write_text` convierte los saltos de línea a CRLF. Lo mismo afectaba a `SHA256SUMS` e `images.json` del ZIP. Las pruebas no lo detectaban porque leían texto. Arreglo en `cba2897`: `newline='\n'` en las cuatro escrituras y pruebas que leen bytes, incluida una nueva para `export`. Hubo RED (2 fallos) antes del arreglo; después, 47 pasan y 2 se omiten, y `sha256sum -c` da OK. Sin publicar no se pudo comprobar la descarga por digest desde GHCR ni la ruta `export`/ZIP real con `images.tar`.
+
+Retirada: `down -v` eliminó los contenedores, los 5 volúmenes y las 6 redes del proyecto, y se borraron las 5 imágenes `*-rehearsal`. `docker ps -a --filter name=kairos-pkg-rehearsal`, los volúmenes y las redes del proyecto quedaron vacíos. Las imágenes previas `kairos-local/*:0.4.2` siguen intactas y no se tocó ningún recurso `knowledge-graphs-*`.
+
+## T-99 y T-100 — revisión de seguridad independiente y arreglos · 2026-12-16
+
+T-99: dos revisores Opus (S1 servidor y acceso, S2 cliente, portal y despliegue) sobre `c858fa5..87868a8`: 0 A, 0 M, 6 B (S1-1a/b, S1-2, S1-3, S2-1, S2-3) más precisiones a CA-38(c), que queda válida. Resúmenes `t99_S1.md` y `t99_S2.md` del scratchpad. T-100 X `7e98533` (servidor); T-100 Y `cf68ffd`, `ef0af0e`, `9fe0880`, `78862b9`.
+
+**T-100 Y (paquete y cliente, 2026-12-16).** S2-1: el trabajo `seal` (`first_run.seal`) sella ahora también el volumen `settings` (`/state`): root:10001, directorio 0555 y ficheros 0444, sin seguir enlaces, y rechaza cualquier entrada que no sea un fichero regular con un único enlace. `sealed()` exige los dos volúmenes, así que la API no pasa a ser la aplicación hasta que ambos están sellados. `main` aplica solo las cinco claves de `SETTINGS` y avisa, solo con los nombres, de cualquier otra. `prepare` ya no devuelve `/state` al runtime una vez instalado, y si los volúmenes están sellados pero falta `installed.json`, se detiene con un error en lugar de reabrirlos. Como `prepare` no tiene red, el indicio de «base con actores» es el sello. Si faltan los dos volúmenes, sigue protegiendo la comprobación de `setup()` («Database already configured»). `seal` monta `settings:/state` con escritura. Se corrigieron las líneas 93 y 99 del README del paquete. Rojo: 9 tests de `test_standalone_first_run.py`, y la sonda de T-99 en WSL como root con el código anterior (`/provider` vuelve a 10001 0700 y el runtime reescribe `generation.json`). Con el arreglo, `probe_state2.py` muestra que el runtime ya no puede escribir en `/state` ni en `/provider`, que `main` aplica solo los valores sellados y que `prepare` se detiene sin `installed.json`. S2-2: notas de `docs/architecture.md` sobre los cercos `FOR SHARE` (`ExtendedStore._require`, `_authorized`) y `probe_state`, que han de leer también las concesiones heredadas, y sobre el marcador propio para el inicio de sesión único sin contraseña. S2-3: `keyFileWarnings` lee la DACL en SDDL con `icacls /save` (ruta absoluta y carpeta temporal privada) y avisa por SID (WD/S-1-1-0, AU/S-1-5-11, BU/S-1-5-32-545, AN/S-1-5-7) ante cualquier acceso a datos, pero no por DENY, IO, SYNCHRONIZE ni READ_CONTROL. Rojo: 2 tests de Windows doctor. En un Windows real en español, los cuatro SID avisan y una ACL solo del propietario no avisa. Probé PowerShell `Get-Acl` y lo descarté porque tardaba 4 s en frío. Verde: standalone 53 ok y 2 omitidos; cliente 924/929, con 5 fallos de concurrencia o CPU que salen verdes aislados. Commits: cf68ffd, ef0af0e, 9fe0880 y 78862b9.
+
+### T-100 fix2 · 2026-12-16
+
+Revisión B+C de T-100 (Opus): 4 Important (límites de la sucesora, sellado de `/state` a medias, reglas sin prueba) y Minor. Suite de T-100: 2224 pruebas, 0 fallos.
+
+**T-100 fix2 (2026-12-16), segunda revisión de T-100 (lentes B y C).** Dos hallazgos Important y varios Minor, corregidos en cinco commits (`fc3b3ee`, `548d690`, `0d1e29f`, `23f50e3` y `9a1ab4e`).
+
+1. **Límites de la sucesora.** `strictest_key_limits` trataba un límite ausente como «sin límite». Con la sonda `probe_rotate`, la sucesora admitía 1000 peticiones y la emisora 60. Ahora cada lado se completa con el valor global efectivo: `global_key_limits`, que `create_app` pasa al store como `key_limit_defaults` y que, si falta, se lee del entorno. `0` cuenta como el menos estricto, y un límite que no tiene ninguna de las dos claves sigue el valor global. La prueba PG que daba por bueno `rate_per_minute: 0` ahora espera el valor global de la emisora.
+2. **Sellado.** `seal`/`seal_state` sellaban `/state` antes de validar su contenido. Ahora validan todas las entradas antes de tocar los volúmenes, las vuelven a validar cuando root ya tiene la carpeta, borran la marca `sealed` al empezar y la escriben (root, 0444) al terminar. `sealed()` exige la marca y que todos los ficheros de `/state` y la configuración del proveedor sean regulares, con un solo enlace, de root y sin escritura. Sonda en WSL: `sealed()` pasa de True a False ante una entrada plantada. Tras un sellado completo, el runtime ve `sealed()=True` y no puede escribir ni borrar la marca.
+3. **ACL del cliente.** La SDDL de `icacls /save` se analiza ahora estructuralmente. Avisan una DACL nula (`NO_ACCESS_CONTROL` o sin `D:`), una SDDL ilegible y un campo de derechos ilegible, es decir, falla cerrado. Se añaden Invitados (BG, S-1-5-32-546) y Usuarios del dominio (DU, S-1-5-21-…-513).
+4. **Documentación.** `docs/operations.md` explica los límites efectivos de una rotación y la consecuencia de S1-2: una hija comparte ráfaga y flujos con su familia, así que conviene usar una familia aparte para cada integración. También se actualizaron `client/README.md` y `packaging/standalone/README.md`.
+
+**Mutantes.** Murieron 43 de 46: N01–05, N07–08, S08, P15, Q01–13, C05/07/08/09/12/15/16 y D01–13. P06 solo muere en WSL, donde se pueden crear enlaces simbólicos. N06, S10 y S11 sobreviven sin PostgreSQL y los matan las pruebas PG escritas. El mutante D14 era equivalente; se eliminó simplificando el código.
+
+**Suites.**
+
+| Suite | Resultado |
+|---|---|
+| Subconjunto de límites y acceso | 217 ok (95 omitidas por PG) |
+| standalone | 50 ok, 3 omitidas (en WSL, 19 de sellado sin omisiones) |
+| `mcp.test.mjs` | 26/26 |
+
+### T-100 fix3 (2026-12-17)
+
+Revisión B+C del fix2 (`576f0d8..dbf2160`): 0 Críticos/Altos; C 2 Medias (sucesora fija el global vigente; `seal` no invalida fds abiertos) y 3 Bajas (SID amplios, fallo de `icacls`, propietario amplio); B 4 Menores. Todo resuelto en fix3.
+
+fix3 X (2026-12-17): `strictest_key_limits` ya no fija como propio el valor global del momento de la rotación (C1/B-M1). Con el límite en las dos claves guarda el más estricto; en una sola, ese valor solo si es más estricto que el global vigente (si no, la sucesora sigue el global como la otra clave). Rojo: 18 fallos de `KeyLimitsTests` con el código anterior; verde tras el cambio. Pruebas nuevas: bajada posterior del global medida en ráfaga, tasa y cuota; vía `global_key_limits()` del entorno sin `key_limit_defaults` (B-M3); hermana caducada y ya rotada cierran la familia a nuevos usuarios (B-m3). Las de PostgreSQL quedan para la suite. Residual documentado en `docs/operations.md`: un propio estricto que hereda la sucesora no baja con el global.
+
+Fix3 de T-100, parte Y (sellado del paquete y aviso de ACL del cliente). Commits 306c9cf y e5b0311.
+
+C2: `seal` ya no cambia dueño y modo de cada fichero en su sitio: root lee el fichero con la carpeta ya cerrada, escribe una copia en un inodo nuevo (`*.sealing`, `fchmod`, `fchown` root:10001, `fsync`) y la renombra sobre el original; un fd de escritura abierto antes queda en un inodo sin nombre. `/provider` solo admite `generation.json` (cualquier otra entrada, o una copia `.sealing` que no se puede quitar, detiene el sellado) y `sealed()` lo comprueba. Ventana entre comprobaciones: `seal()` comprueba ambos volúmenes, cierra las dos carpetas (chown/chmod), vuelve a comprobar ambos y solo entonces sustituye ficheros; una entrada plantada en cualquier momento deja las dos carpetas cerradas, ningún fichero cambiado y sin marca `sealed` (la API no arranca). B-M2: prueba de `lstat` con `FileNotFoundError` -> `sealed()` False. RED: 7 fallos y 1 error de las pruebas nuevas contra `first_run.py` de HEAD (fd, entrada ajena, copia interrumpida, entrada plantada, secuencia de llamadas, `sealed()` con extra). Verde: 31 pruebas de Prepare/Seal/StateSeal/Main en Windows (4 omitidas) y en WSL (0 omitidas, con la del fd).
+
+C3/B-M4: SHARED_SIDS con IU, S-1-5-4, NU, S-1-5-2, AC, S-1-15-2-1, S-1-15-2-2, S-1-5-113, S-1-5-114, S-1-5-15, DG, DC y dominio -(513|514|515). C4: un fallo de `icacls` (salida distinta de 0, plazo, sin fichero, SystemRoot raro) avisa `key_file_acl_unknown`; una SDDL ilegible sigue siendo `key_file_acl_open` (falla cerrado, fix2). `doctor` copia los avisos tal cual, sin cambios en mcp.mjs. C5: propietario amplio sin entrada `OW`/`S-1-3-4` en la DACL cuenta como acceso amplio; con entrada `OW`, solo cuenta lo que esa entrada permita. RED: 4 pruebas fallan con `files.mjs` de HEAD. Verde: `node client/tests/mcp.test.mjs`, 28/28. Las pruebas que simulaban `icacls` devolviendo '' ahora escriben una ACL cerrada (`closedAcl`).
+
+### T-101 (2026-12-17)
+
+### T-101 — Matriz hallazgo → prueba (CA-36)
+
+Para cada uno de los siete hallazgos (S-01, S-02, S-03, S-07, S-08, S-10, S-11) se retiró el control con un mutante de un solo fichero, se ejecutó la prueba y se restauró el fichero. Todos se pusieron rojos y volvieron a verde: S-01 en servidor (prefijos, curl, nombres `_key`/`_pass`) y cliente; S-07 con el coste a 2^14 y sin rehash; S-08 con un cubo compartido y sin el tope de flujos; S-10 sin la comprobación del repo, sin la de carpeta sincronizada y con `./secrets` en Compose; S-11 con la máscara `0o000`. Las pruebas de S-02 (`LoginBlockTests`, `client_address`) y S-03 (`CredentialLifecycleTests`) faltaban sin PostgreSQL: se añadieron 6 con una conexión guionizada (commit `2d8cc94`). Ninguna prueba de la matriz necesita PostgreSQL, así que no hay parches pendientes. La matriz está en `review.md`.
+
+# Ensayo 2 del paquete standalone con Docker: sellado de T-100 fix2/fix3 (2026-12-17)
+
+Repetición del ensayo de T-98 sobre `feat/access-control-close` (HEAD `b341dde`), con Docker 29.10.1 (linux/amd64) y Compose v5.8.1. El procedimiento fue el mismo, con el envoltorio del scratchpad que solo cambia las etiquetas a `kairos-local/<rol>:0.4.2-rehearsal` y la carpeta de salida. Se construyeron las cinco imágenes. La de inferencia instaló onnxruntime 1.22.1, tokenizers 0.21.4 y numpy 2.2.6 con hashes y su último RUN comprobó las 384 dimensiones de E5. El `first_run.py` de la imagen tiene el mismo SHA-256 que el del HEAD. El stack se levantó como `kairos-pkg-rehearsal` en `127.0.0.1:45173` con `KAIROS_NET=10.247.91`. `prepare` y `memory-migrate` terminaron con 0 y los siete servicios quedaron healthy.
+
+Sellado: antes del alta se paró `seal` para poder tomar los inodos previos. Antes del alta, `/provider` estaba en 10001:10001 0700 y `/state` en 10001:10001 0755. `/setup/finish` (proveedor `off`) respondió 200 `installed`, el código desapareció y `/setup/` pasó a redirigir con 302 a `/app/`. Sin `seal`, la API siguió esperando con `sealed()` en False. Un contenedor auxiliar root de solo lectura vio `/provider` en 10001 0500, con `generation.json` (inodo 1092743) en 10001 0400, e `installed.json` (1093291) y `origin` (1098552) en 10001 0644. Al volver a arrancar `seal`, salió con 0 a las 12:47:53.37Z y la API pasó a `memory_platform.app` a las 12:47:54.92Z. `/provider` quedó en `0:10001 0550` y solo con `generation.json` (`0:10001 0440`). `/state` quedó en `0:10001 0555`, con `installed.json` y `origin` en `0:10001 0444` y la marca `sealed` en `0:0 0444`. Todos los ficheros tienen `st_nlink` 1 y su inodo cambió: `generation.json` pasó a 1092720, `installed.json` a 1092905 y `origin` a 1092743. El sistema de ficheros reutiliza los números que quedan libres, lo que confirma que nadie tenía abiertos los inodos viejos. Como uid 10001 sin capacidades (CapPrm=CapEff=0), `memory-api` recibió EACCES al abrir para escritura, añadir, borrar o renombrar `generation.json`, `installed.json` y `origin`, al crear un fichero, una carpeta o un enlace en los dos volúmenes, y al borrar, escribir o renombrar `sealed`. Recibió EPERM al hacer chmod o chown de esos ficheros y chmod de las dos carpetas.
+
+Prueba negativa: con el stack parado, root plantó `planted.json` en `/provider` desde un contenedor auxiliar. En el segundo `up -d`, `prepare` salió con 1 («Refusing to seal the provider volume: planted.json is not expected there») y ningún servicio que depende de él arrancó: `/health/ready` no respondió. `compose run --no-deps seal` también salió con 1 con el mismo mensaje, y los inodos y modos de los ficheros sellados no cambiaron. `memory-api`, arrancado solo con `--no-deps`, se quedó en `first_run api` con `sealed()` en False y nada escuchando en 8790. Tras retirar la entrada, `prepare` y `seal` terminaron con 0, todo volvió a healthy y el nuevo sellado volvió a dar inodos nuevos.
+
+Funcionamiento: `/health/live` y `/health/ready` respondieron 200, el login de admin también, y se crearon el proyecto, la política `full` y una clave read+write. `/v1/events` respondió 202 y `job_completed embed` llegó en 143 ms. `/v1/search` encontró la nota en léxico («faro azul») y en semántica entre idiomas («lighthouse on the shore»), sin `degraded`. La primera consulta semántica del guion dio `no_vectors` porque se lanzó antes de que terminara el embed; repetida después, la respuesta fue correcta. `KAIROS_TRUSTED_PROXIES=0.0.0.0/0` dejó `memory-api` en bucle de reinicio, con 6 reinicios en 25 s y `ValueError: MEMORY_TRUSTED_PROXIES …`. Con el valor predeterminado volvió a quedar healthy. Recuperación: `exec memory-api python -m memory_platform.admin set-password --username admin --password-file /dev/stdin < fichero` devolvió `password_set` con 2 sesiones revocadas. Después, la contraseña antigua dio 401 y la nueva 200.
+
+Compose de release: `bundle.py registry --digests` con los ID locales fijó las nueve imágenes por `@sha256`, y `sha256sum -c kairos-compose.yaml.sha256` dio OK, con LF en el `.sha256`. No apareció ningún fallo del producto. En Git Bash, `docker exec … /tmp/…` necesita `MSYS_NO_PATHCONV=1`; es un problema del entorno de ensayo, no del paquete.
+
+Retirada: `down -v` eliminó los 9 contenedores, los 5 volúmenes y las 6 redes del proyecto, y se borraron las 5 imágenes `*-rehearsal`. Los contenedores auxiliares usaron `--rm`. No queda ningún contenedor, volumen, red ni imagen del proyecto. Las imágenes `kairos-local/*:0.4.2` siguen intactas y no se tocó ningún recurso `knowledge-graphs-*`.
+
+### T-100 fix4 (2026-12-17)
+
+Revisión B+C del fix3 (`2f3a430`, `306c9cf`, `e5b0311`): 0 Críticos; las dos lentes encuentran que el aviso por propietario amplio (C5) no se activa con la salida real de `icacls /save` (sin `O:`); B, la prueba de la hermana ya rotada no aísla la fila antigua; C, Bajas (tamaño sin tope en `_reseal`, tres SID). Residual aceptado por el orquestador: cambios posteriores del global pueden dejar la sucesora por encima de la emisora o sin bajar con él; rotar nunca da más margen que la clave rotada al rotar.
+
+T-100 fix4 X (2026-12-17). Revision B+C del fix3. B2: el caso de la hermana rotada ahora rota con gracia 300 y borra los limites de la sucesora, de modo que solo la fila antigua (con `replaced_by`) cierra la familia; el mutante `AND replaced_by IS NULL` en la consulta de familia de `store_auth.py` debe morir (se ejecuta en la suite con PostgreSQL). B4: caso limite propio == global (la sucesora sigue al global); el mutante `<=` en `limits.py:475` murio (rojo) y se restauro.
+
+- **fix4 de T-100, parte Y (paquete y cliente)** (2026-12-17). La revisión B+C del fix3 dejó cinco hallazgos en el paquete y el cliente.
+  - **C5 (propietario real).** `icacls /save` solo escribe la DACL, sin `O:`, así que `broadOwner` nunca se activaba y las pruebas usaban una SDDL con `O:` que `icacls` no produce. Ahora `keyFileWarnings` lee la DACL con `icacls /save` y, solo si la DACL por sí sola no ha avisado, el propietario con `Get-Acl` de Windows PowerShell (ruta absoluta de `powershell.exe`, `-NoProfile -NonInteractive`, la ruta de la clave en la variable de entorno `KAIROS_KEY_FILE`, sin shell ni escapes, tiempo máximo de 10 s). Si no se puede leer el propietario avisa `key_file_acl_unknown`. Una entrada `OW` que solo heredan los hijos (`IO`) ya no cuenta como restricción. Coste medido en esta máquina: unos 2,3 a 4 s por lanzamiento de PowerShell (frío); `keyFileWarnings` solo se llama desde `doctor`, así que no se paga en cada llamada. Las pruebas separan las dos formas reales (DACL sin `O:` y SDDL con `O:`/`G:`).
+  - **C3b.** Añadidos como acceso amplio `S-1-2-0` (Local), `S-1-5-14` (sesión interactiva remota) y `RU`/`S-1-5-32-554` (acceso compatible con Windows 2000).
+  - **C-2.** `_reseal` rechaza ficheros de más de 64 KiB (`MAX_SEAL_BYTES`) con `fstat` antes de leer, y lee con `read(tope + 1)` por si el fichero crece después.
+  - **B3.** Prueba de un `installed.json.sealing` (y de un `origin.sealing` sin fichero) en `/state`: el sellado lo elimina y termina.
+  - **fsync de la carpeta** tras el `rename` en `_reseal` (solo en POSIX).
+  - **Higiene de prueba.** La prueba de `SystemRoot` raro lo borraba al terminar y dejaba sin entorno a las siguientes (PowerShell no arranca sin él); ahora lo restaura.
+  - **Mutantes que mueren** (WSL y cliente): sin limpieza del `.sealing` del estado, sin límite por `fstat`, lectura sin tope, sin comprobación de longitud, límite con `>=`, sin `fsync` de carpeta, propietario ignorado, `OW` heredable-solo como restricción, SID añadidos ausentes.
+  - **No comprobado aquí:** que un propietario amplio avise sobre un fichero real. `icacls /setowner *S-1-1-0` da «No se puede asignar este identificador de seguridad como propietario» sin privilegios de restauración. Sí se comprobó que `Get-Acl` devuelve `O:` y `G:` en esta máquina (sin aviso para un fichero propio) y que la salida real de `/save` no trae `O:`.
+
+### T-100 fix5 (2026-12-17)
+
+Revisión B+C del fix4 (`249d404`, `34d1429`, `930b527`, `72f2266`): 0 hallazgos de seguridad; 1 Menor de corrección (el rechazo por tamaño llegaba tras re-sellar algún fichero) y una incoherencia del README. El orquestador revisó el diff del fix5 (`d70a505`, `740665e`): el tamaño se comprueba con el resto de validaciones previas y en la recomprobación tras cerrar las carpetas.
+
+Revisión B+C del fix4 (ciclo T-100): sin fallos de seguridad; un hallazgo Menor y una incoherencia de documentación. El rechazo por tamaño (64 KiB) ocurría dentro de `_reseal`, tras re-sellar otros ficheros, contra la regla de que toda negativa precede al primer cambio; ahora se comprueba con `lstat` en la validación previa y tras cerrar las carpetas (la lectura acotada queda como segunda defensa), con dos pruebas rojas antes del arreglo. El README del cliente se corrigió para describir el código (DACL vacía o ilegible = `key_file_acl_open`; fallo de `icacls` o del propietario = `key_file_acl_unknown`).

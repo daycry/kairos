@@ -701,7 +701,8 @@ def global_users_flow(page, other, client):
 
 def delegation_flow(page, other, _client):
     directory_reads = []
-    page.on('request', lambda r: directory_reads.append(r.url) if r.url.partition('?')[0] == API + '/users' and r.method == 'GET' else None)
+    # The portal reads the directory at /users/directory (T-85); the legacy list stays watched too.
+    page.on('request', lambda r: directory_reads.append(r.url) if r.url.partition('?')[0] in (API + '/users', API + '/users/directory') and r.method == 'GET' else None)
     login(page, 'project-manager', keyboard=True)
     open_settings(page, 'users')
     expect(page.locator('#create-user input[name=project_ids]')).to_have_count(1)
@@ -716,12 +717,20 @@ def delegation_flow(page, other, _client):
     csrf = page.request.get(API + '/auth/me').json()['csrf_token']
     headers = {'Origin': BASE, 'X-CSRF-Token': csrf}
     assert page.request.get(API + '/users', headers=headers).status == 403
+    assert page.request.get(API + '/users/directory', headers=headers).status == 403
     assert page.request.get(member + '/sessions', headers=headers).status == 403
     assert page.request.patch(member, data={'disabled': True}, headers=headers).status == 403
     grants = {'grants': [{'project_id': 'project-a', 'permissions': ['read']}]}
     assert page.request.put(member + '/grants', data=grants, headers=headers).status == 403
-    assert page.request.post(member + '/sessions/revoke', headers=headers).status == 403
-    assert page.request.post(member + '/sessions/revoke', headers={'Origin': BASE}).status == 403
+    # Both refusals are a 403: the message tells the authorization one (valid CSRF) from the CSRF one, which also stops an action the role may do.
+    def refusal(response):
+        assert response.status == 403, response.status
+        return response.json()['error']['message']
+    assert refusal(page.request.post(member + '/sessions/revoke', headers=headers)) == 'Operation not permitted'
+    for forged in ({'Origin': BASE}, {'Origin': BASE, 'X-CSRF-Token': 'synthetic-wrong-csrf'}):
+        assert refusal(page.request.post(member + '/sessions/revoke', headers=forged)) == 'Invalid origin or CSRF token'
+        blocked = {'username': 'csrf-blocked', 'password': PASSWORD, 'project_ids': ['project-a'], 'scopes': ['read']}
+        assert refusal(page.request.post(API + '/users', data=blocked, headers=forged)) == 'Invalid origin or CSRF token'
     login(other, 'delegated-person', keyboard=True)
     activate(other.locator('[data-view=settings]'))
     expect(button(other, 'Salir')).to_be_visible()

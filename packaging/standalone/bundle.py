@@ -10,7 +10,7 @@ import urllib.request
 import zipfile
 
 import yaml
-from stack import ROOT, VERSION, TAGS, nginx, registry_stack, stack
+from stack import ROOT, VERSION, TAGS, nginx, read_digests, registry_stack, stack
 
 HERE = Path(__file__).resolve().parent
 CACHE = ROOT/'.cache/kairos-models'
@@ -59,7 +59,7 @@ def build(role):
         with tempfile.TemporaryDirectory() as context:
             for name in WEIGHTS:
                 shutil.copyfile(CACHE/name, Path(context)/name)
-            for name in ('inference.py', 'Dockerfile.inference'):
+            for name in ('inference.py', 'Dockerfile.inference', 'requirements-inference.txt'):
                 shutil.copyfile(HERE/name, Path(context)/name)
             run('build','--build-arg','BASE='+TAGS['api'],
                 '-f', Path(context)/'Dockerfile.inference','-t',tag,context)
@@ -78,11 +78,15 @@ def build(role):
             run('build','--target','standalone','-f','-',*args,'-t',tag,'.',input=dockerfile)
 
 
-def write_stack(registry=False):
+def write_stack(registry=False, digests=None):
+    # newline='\n' everywhere: the release files are read on Linux (`sha256sum -c` takes a CR for part of the file name), whatever host builds them.
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    doc = registry_stack(ENCODER,384) if registry else stack(ENCODER,384)
+    doc = registry_stack(ENCODER,384,read_digests(digests.read_text(encoding='utf-8'))) if registry else stack(ENCODER,384)
     compose = OUTPUT/('kairos-compose.yaml' if registry else 'compose.yaml')
-    compose.write_text(yaml.safe_dump(doc, sort_keys=False, width=170), encoding='utf-8')
+    compose.write_text(yaml.safe_dump(doc, sort_keys=False, width=170), encoding='utf-8', newline='\n')
+    if registry:
+        # The release attaches it next to the Compose file: `sha256sum -c kairos-compose.yaml.sha256` (README).
+        (OUTPUT/'kairos-compose.yaml.sha256').write_text(f'{checksum(compose)}  kairos-compose.yaml\n', encoding='utf-8', newline='\n')
     for file in ('README.md','variables.env','NOTICE.md','EMBEDDINGS.md'):
         shutil.copyfile(HERE/file,OUTPUT/file)
     run('compose','--env-file',OUTPUT/'variables.env','-p','kairos-package-check','-f',compose,'config','--quiet')
@@ -95,9 +99,9 @@ def export():
         raise SystemExit('Build on Linux/amd64 or Docker Desktop with Linux/amd64 containers')
     run('image','save','-o',images,*TAGS.values())
     manifest = {tag:image['Id'] for tag,image in zip(TAGS.values(),details,strict=True)}
-    (OUTPUT/'images.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+    (OUTPUT/'images.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8',newline='\n')
     files = ['compose.yaml','variables.env','README.md','NOTICE.md','EMBEDDINGS.md','images.tar','images.json']
-    (OUTPUT/'SHA256SUMS').write_text(''.join(f'{checksum(OUTPUT/path)}  {path}\n' for path in files),encoding='utf-8')
+    (OUTPUT/'SHA256SUMS').write_text(''.join(f'{checksum(OUTPUT/path)}  {path}\n' for path in files),encoding='utf-8',newline='\n')
     target = OUTPUT.parent/(OUTPUT.name+'.zip')
     with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED,compresslevel=2) as archive:
         for name in [*files, 'SHA256SUMS']:
@@ -108,13 +112,17 @@ def export():
     print(checksum(target),target,flush=True)
 
 
-if __name__ == '__main__':
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action',nargs='?',choices=['all','stack','registry','export',*TAGS],default='all')
-    action = parser.parse_args().action
+    parser.add_argument('--digests',type=Path,help='registry: the digests recorded by the image workflow (one image@sha256 per line)')
+    options = parser.parse_args(argv)
+    action = options.action
+    if action == 'registry' and not options.digests:
+        parser.error('registry needs --digests: the Compose file of a release pins every image to its digest')
     OUTPUT.mkdir(parents=True, exist_ok=True)
     if action in ('stack','registry','export','all'):
-        write_stack(registry=action == 'registry')
+        write_stack(registry=action == 'registry', digests=options.digests)
     if action == 'all':
         for name in TAGS:
             build(name)
@@ -122,3 +130,7 @@ if __name__ == '__main__':
         build(action)
     if action in ('export','all'):
         export()
+
+
+if __name__ == '__main__':
+    main()

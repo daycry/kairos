@@ -122,16 +122,17 @@ def mcp_class(message):
 
 
 def credential_of(actor):
-    """The identifier the limits count by: the key, or the web session; an actor without either (a test double, the operator) by its id."""
+    """The identifier the bucket and the streams count by: the quota family of a key (`key_quota.root`, the key itself when it has none: T-100, so a key that issues keys
+    or is rotated shares one bucket with them), or the web session; an actor without either (a test double, the operator) by its id."""
     if actor.get('key_id'):
-        return 'key:' + str(actor['key_id'])
+        return 'key:' + str((actor.get('key_quota') or {}).get('root') or actor['key_id'])
     if actor.get('session_id'):
         return 'session:' + str(actor['session_id'])
     return 'actor:' + str(actor.get('id'))
 
 
 # ---- the bucket of tokens per credential (CA-17, T-55) ----
-# In memory of the process (design.md O2: one replica of `memory-api`). Each credential has the bucket of the work (classes read, write and stream) and the bucket of `identity`; each
+# In memory of the process (design.md O2: one replica of `memory-api`). Each credential (`credential_of`: for a key, its whole quota family) has the bucket of the work (classes read, write and stream) and the bucket of `identity`; each
 # starts full (the burst) and gets back `per_minute` tokens a minute, never above the burst. A request takes one token, a write one more per block of its body (`Limits.cost`);
 # without them it is 429 `rate_limited` with the seconds until there are enough, rounded up. Remove refilled buckets before evicting an in-use bucket in LRU order. The refill index advances with the clock, so a full map of live buckets does not
 # require a scan. Only an authenticated request reaches `charge`.
@@ -435,6 +436,47 @@ def check_key_limits(value):
     return checked
 
 
+# The global setting (`config.LIMIT_SETTINGS`, `Settings`) that a key without a limit of its own gets.
+KEY_SETTINGS = {'rate_per_minute': 'rate_limit_per_minute', 'rate_burst': 'rate_limit_burst', 'write_quota_per_day': 'write_quota_per_day',
+                'streams_per_credential': 'streams_per_credential'}
+
+
+def global_key_limits(settings=None):
+    """The global value of each limit of a key (KEY_SETTINGS): those of `settings`, or without it those of the environment (`config.limit_settings`, as `Settings.from_env`)."""
+    if settings is None:
+        from .config import limit_settings
+        values = limit_settings()
+        return {name: values[setting] for name, setting in KEY_SETTINGS.items()}
+    return {name: getattr(settings, setting) for name, setting in KEY_SETTINGS.items()}
+
+
+def strictest_key_limits(first, second, defaults):
+    """The limits of the successor of a rotation by a key (T-100; fix3): never less limited than the rotated key nor than the issuer, with the global value in force (`defaults`,
+    `global_key_limits`). A value that `check_key_limits` refuses counts as no limits, as at run time. A limit that neither has stays out: the successor follows the global
+    value, as both of them do. For each limit that either has, a key of its own limit replaces the global one in `admit`, so what is stored is what keeps the invariant if the
+    operator lowers the global value later: if a side lacks it (follows the global value), the own value of the other is stored only when it is stricter than the global one
+    (the smaller one; 0 switches a limit off, so it is never stricter); otherwise the successor follows the global value, as that side does. If both have it, the strictest of
+    the two (0 is the least strict). None when nothing is stored."""
+    values = []
+    for value in (first, second):
+        try:
+            values.append(check_key_limits(value) or {})
+        except ValueError:
+            values.append({})
+    merged = {}
+    for name in KEY_LIMITS:
+        own = [side[name] for side in values if name in side]
+        if not own:
+            continue
+        limited = [number for number in own if number]
+        strictest = min(limited) if limited else 0
+        if len(own) == 2:
+            merged[name] = strictest
+        elif strictest and (not defaults[name] or strictest < defaults[name]):
+            merged[name] = strictest
+    return merged or None
+
+
 # ---- the streams of activity (CA-19, T-58) ----
 # Each open stream of `GET /v1/activity` holds a lease in memory that expires STREAM_LEASE seconds after it was taken: the 25 s a stream lasts at most (`activity.py`) and a margin.
 # It is given back in the `finally` of the generator of the stream (`leased`) and when the response ends (`LeasedStreamingResponse`), also when the client cuts the connection; a
@@ -615,7 +657,7 @@ class Limits:
     def refused(self, actor, kind, code):
         """The log line of a refusal (CA-21): the code, the class and the id of the key (of the user for a session), never a token; one per credential and code every
         REFUSAL_LOG_EVERY seconds, so that a client hammering a limit does not fill the log. The count is `/metrics` (`kairos_limit_rejections`), kept by the boundary."""
-        name, now = (credential_of(actor), code), self.clock()
+        name, now = ('key:' + str(actor['key_id']) if actor.get('key_id') else credential_of(actor), code), self.clock()  # per key, not per family: the log names the key
         with self._warned_lock:
             last = self._refusals.get(name)
             if last is not None and now - last < REFUSAL_LOG_EVERY:

@@ -178,8 +178,12 @@ class AuthMixin:
                 allowed.append(scope)
             if allowed:
                 delegate[project['id']] = allowed
-        # The rule of `create_user` (`may_create`): an expiring key may issue keys (no later than itself) but never users.
-        users = {} if key and key['expires_at'] is not None else delegate
+        try:
+            self._issue_users(c, actor)  # the rule of `create_user` (`may_create`), asked to the same function
+        except Forbidden:
+            users = {}
+        else:
+            users = delegate
         return {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate}
 
     def capabilities(self, actor):
@@ -254,7 +258,24 @@ class AuthMixin:
         return policy
 
 
-    def _delegate(self, c, actor, projects, scopes, *, issue_key=False):
+    def _issue_users(self, c, actor):
+        """403 for a key that may not create users, whatever it delegates (the one rule of `create_user` and of the `delegate` of `_capabilities`): one that expires (fix1 of the
+        review of phase 13, D1), and one with limits of its own or in its quota family (T-100: a user it created would log in and issue keys with no limits and a family of
+        their own, out of `admin set-key-limits` and of the quota). Any key of the family counts, whatever its state: clearing the limits is `admin set-key-limits` on each key.
+        Such a key may still issue keys: they inherit its limits and its family (`create_key`). A session or the bootstrap is never refused here."""
+        _, key = self._active(c, actor)
+        if not key:
+            return
+        if key['expires_at'] is not None:
+            raise Forbidden('An expiring API key cannot create users')
+        root = key['quota_root_id'] or key['id']
+        if key['limits'] is not None or _cached(c, ('family_limits', root), lambda: c.execute(
+                'SELECT 1 FROM memory.api_keys WHERE (id=%s OR quota_root_id=%s) AND limits IS NOT NULL LIMIT 1', (root, root)).fetchone() is not None):
+            raise Forbidden('An API key with limits, or whose family has them, cannot create users')
+
+    def _delegate(self, c, actor, projects, scopes, *, issue_key=False, family=None):
+        """403/404 unless the credential may hand out `scopes` on `projects`. `family` (a rotation, `rotate_key`): the quota family of the key rotated; a key may only rotate
+        keys of its own family (T-100: any other would give it a token out of its limits and of its quota). A session or the bootstrap is not bound by it."""
         if not projects or not scopes or not set(scopes) <= SCOPES:
             raise Forbidden('Explicit projects and valid scopes are required')
         row, key = self._active(c, actor)
@@ -264,6 +285,8 @@ class AuthMixin:
             self._require(c, actor, project, 'admin')
             for scope in scopes:
                 self._require(c, actor, project, scope)
+        if key and family is not None and (key['quota_root_id'] or key['id']) != family:
+            raise Forbidden('An API key can only rotate keys of its own family')
         if key and issue_key:
             # Resolve the current family counters only for actual key issuance, never
             # while enumerating capabilities. A rotated issuer is not its own root.
@@ -287,9 +310,7 @@ class AuthMixin:
 
         def may_create(c):  # 403/401 for a credential that may not delegate this, 409 for a username that exists; no derivation
             self._delegate(c, actor, data['project_ids'], data['scopes'])
-            _, issuer = self._active(c, actor)
-            if issuer and issuer['expires_at'] is not None:
-                raise Forbidden('An expiring API key cannot create users')
+            self._issue_users(c, actor)
             if c.execute('SELECT 1 FROM memory.actors WHERE username=%s', (data['username'],)).fetchone():
                 raise Conflict('Username already exists')
         with self.transaction() as c:

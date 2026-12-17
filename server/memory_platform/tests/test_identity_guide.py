@@ -24,6 +24,9 @@ from memory_platform.tests.test_store import event
 
 GUIDE = Path(__file__).resolve().parents[3] / 'docs' / 'identity.md'
 RECOVER = 'docker compose run --rm --no-deps -v "${KAIROS_PASSWORD_FILE:?}:/run/secrets/recovery:ro" memory-admin set-password --username "${KAIROS_USERNAME:?}" --password-file /run/secrets/recovery'
+# C5 of the closing review of Initiative 4: the standalone stack has no memory-admin; the operator of the image of memory-api reads the file from its standard input.
+RECOVER_STANDALONE = ('docker compose -p kairos exec -T memory-api python -m memory_platform.admin set-password --username "${KAIROS_USERNAME:?}" '
+                      '--password-file /dev/stdin < "${KAIROS_PASSWORD_FILE:?}"')
 
 
 class GuideExamples(unittest.TestCase):
@@ -35,7 +38,46 @@ class GuideExamples(unittest.TestCase):
         self.assertEqual(sorted(int(n) for n, _ in blocks), list(range(10)))
         expected = [textwrap.dedent(body) for _, body in sorted(blocks)]
         self.assertEqual(re.findall(r'^```python\n(.*?)\n```$', manual, re.M | re.S), expected)
-        self.assertEqual(re.findall(r'^```sh\n(.*?)\n```$', manual, re.M | re.S), [RECOVER])
+        self.assertEqual(re.findall(r'^```sh\n(.*?)\n```$', manual, re.M | re.S), [RECOVER, RECOVER_STANDALONE])
+        self.assertEqual(manual.count('o+r'), manual.count('No lo hagas legible para todos (`chmod o+r`)'), 'o+r appears only in the warning against it')
+        self.assertIn('sudo chown 10001 "$KAIROS_PASSWORD_FILE"', manual)
+
+    def test_the_recovery_never_makes_the_password_file_readable_by_others(self):
+        # C5 of the closing review of Initiative 4 (B4 of its second round): the recovery commands keep the password away from the other users of the host.
+        manual = GUIDE.read_text(encoding='utf-8')
+        recovery = manual[manual.index('**Comando si se olvidó.**'):manual.index('## Al terminar')]
+        self.assertEqual(recovery.count(WARNING), 1, 'the warning against a world-readable file stays')
+        recovery = recovery.replace(WARNING, '')
+        modes = re.findall(r'\bchmod\s+(?:-\w+\s+)*`?([^\s`"]+)', recovery) + re.findall(r'(?<![\w.])(0[0-7]{3})(?![\w.])', recovery)
+        self.assertIn('0400', modes)
+        for mode in modes:
+            with self.subTest(mode=mode):
+                self.assertFalse(readable_by_others(mode), f'chmod {mode} lets every user of the host read the password')
+
+    def test_the_mode_check_knows_the_modes_readable_by_others(self):
+        for mode in ('0644', '0444', '0404', '644', '4', 'a+r', 'o+r', '+r', 'o=r', 'go+rw', 'u+r,o+r', 'ugo+r', 'a=rwx', 'u+x,+r', 'whatever'):
+            with self.subTest(mode=mode):
+                self.assertTrue(readable_by_others(mode))
+        for mode in ('0400', '0440', '0600', '0640', '0750', 'u+r', 'g+r', 'o-r', 'a-r', 'go-rwx', 'u=r,g=r,o='):
+            with self.subTest(mode=mode):
+                self.assertFalse(readable_by_others(mode))
+
+
+WARNING = 'No lo hagas legible para todos (`chmod o+r`): cualquier usuario del host leería la contraseña.'
+
+
+def readable_by_others(mode):
+    """Whether `chmod <mode>` grants read to the other users; an unknown form counts as readable."""
+    if re.fullmatch(r'[0-7]{1,4}', mode):
+        return bool(int(mode, 8) & 0o004)
+    for clause in mode.split(','):
+        match = re.fullmatch(r'([ugoa]*)([-+=])([rwxXst]*)', clause)
+        if not match:
+            return True
+        who, operator, permissions = match.groups()
+        if operator != '-' and 'r' in permissions and (not who or 'o' in who or 'a' in who):
+            return True
+    return False
 
 
 def health(test, api, headers, project):
@@ -206,3 +248,16 @@ class IdentityGuide(pw.Fixture):
         self.assertEqual(json.loads(output.getvalue())['status'], 'password_set')
         self.assertNotIn(secret.read_text(encoding='utf-8'), output.getvalue())
         self.assertEqual(self.auth.login('root-user', secret.read_text(encoding='utf-8'), '192.0.2.1')['actor']['id'], self.admin['id'])
+
+        # The command of the standalone stack: the same operator and arguments, the file through the standard input (a fixture path here).
+        command = shlex.split(RECOVER_STANDALONE.split(' < ')[0])
+        self.assertEqual(command[command.index('memory-api') + 1:command.index('memory-api') + 4], ['python', '-m', 'memory_platform.admin'])
+        args = command[command.index('memory_platform.admin') + 1:]
+        self.assertEqual(args[args.index('--password-file') + 1], '/dev/stdin')
+        args[args.index('--username') + 1] = 'root-user'
+        args[args.index('--password-file') + 1] = str(secret)
+        secret.write_text('fixture-standalone-password\n', encoding='utf-8')
+        with patch.object(admin.Settings, 'from_env', return_value=settings), contextlib.redirect_stdout(io.StringIO()) as output:
+            admin.main(args)
+        self.assertEqual(json.loads(output.getvalue())['status'], 'password_set')
+        self.assertEqual(self.auth.login('root-user', 'fixture-standalone-password', '192.0.2.1')['actor']['id'], self.admin['id'])

@@ -54,7 +54,7 @@ Elige **una** ruta para una instalación nueva. Docker y Portainer pueden descar
 
 ### Docker Compose
 
-Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía y abre una terminal allí. En Linux también puedes descargarlo con `curl -fLO https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml`.
+Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía y abre una terminal allí. En Linux también puedes descargarlo con `curl -fLO https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml`. Para comprobar que el archivo es el publicado, descarga también `kairos-compose.yaml.sha256` de la misma versión, guárdalo junto a él y ejecuta `sha256sum -c kairos-compose.yaml.sha256`; debe responder `OK`. En las versiones posteriores a 0.4.2, cada imagen del archivo va fijada por su digest (`ghcr.io/daycry/kairos:<versión>-<rol>@sha256:…`), de modo que Docker descarga exactamente el contenido publicado aunque una etiqueta cambie. El archivo de 0.4.2 solo usa etiquetas y no tiene `.sha256`.
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml up -d
@@ -127,7 +127,7 @@ Contratos: [`docs/contracts/kairos-mcp.json`](docs/contracts/kairos-mcp.json) y 
 | Entender cómo viaja un dato | [Arquitectura](docs/architecture.md) |
 | Integrar herramientas | [MCP](docs/contracts/kairos-mcp.json) · [OpenAPI](docs/contracts/memory-platform.openapi.json) · [custom-agents](docs/integration.md) |
 | Desplegar con infraestructura propia | [Servidor avanzado](docs/server-install.md) · [HestiaCP](docs/server-install-hestia.md) |
-| Seguir el desarrollo | [Roadmap](docs/roadmap/README.md) · [CI](https://github.com/daycry/kairos/actions) |
+| Seguir el desarrollo | [Roadmap](docs/roadmap/README.md) · [CI](https://github.com/daycry/kairos/actions): suite completa del backend contra PostgreSQL aislado (2236 pruebas) |
 
 ## ¿Qué decisión te gustaría dejar de explicar?
 

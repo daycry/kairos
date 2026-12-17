@@ -64,3 +64,14 @@ jobs:
             grep -Eiq 'manifest unknown|no such manifest|name unknown|not found' inspect.log || { cat inspect.log; exit 1; }
             docker push --platform linux/amd64 "$image"
           done
+      - name: Record the digest of each tag for the Compose file of the release
+        run: |
+          set -euo pipefail
+          # bundle.py registry --digests pins every image of kairos-compose.yaml to these digests (a tag can move later; a digest cannot).
+          for role in postgres inference mcp web api; do
+            image="$REGISTRY:$VERSION-$role"
+            digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -m1 "^$REGISTRY@sha256:" | cut -d@ -f2)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "$image@$digest"
+          done | tee digests.txt
+          { echo '### Digests'; echo; echo '```'; cat digests.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
