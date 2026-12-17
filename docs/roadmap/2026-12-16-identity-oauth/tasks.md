@@ -55,7 +55,7 @@ test-plan: test-plan.md
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |------|------------|-------|----------|-----------------------|------------------------|------------------------|-------------------|
-| Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador) | 2 | 5 | 40.0% | 0 / 21.0h | 0 / 9.4h | 0 / 2.4h | 0 / 2362 k |
+| Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador) | 3 | 5 | 60.0% | 0 / 21.0h | 0 / 9.4h | 0 / 2.4h | 0 / 2362 k |
 | Fase 2 — Regla de contrato por dirección y alias del MCP (CA-02, CA-03, DC-09) | 0 | 3 | 0% | 0 / 72.6h | 0 / 7.5h | 0 / 1.9h | 0 / 1863 k |
 | Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09, CA-77) | 0 | 5 | 0% | 0 / 107.4h | 0 / 10.9h | 0 / 2.7h | 0 / 2757 k |
 | Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14) | 0 | 3 | 0% | 0 / 57.0h | 0 / 5.9h | 0 / 1.5h | 0 / 1463 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **2** | **107** | **1.9%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
+| **TOTAL** | **3** | **107** | **2.8%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -94,7 +94,7 @@ test-plan: test-plan.md
 ### T-01 — Puerta de entrada: access-control cerrada y rama al día
 
 - **Descripción**: Comprobar que access-control está cerrada y que la rama parte de `main` con ella. Sin eso, H1 no toca `store_auth.py`, `store_access.py` ni `auth.py` (diseño §6).
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Previsión IA**: 14 k in / 1 k out tok
@@ -106,7 +106,9 @@ test-plan: test-plan.md
   - `git merge-base --is-ancestor origin/main HEAD` → exit 0
 
 **Criterios de aceptación**
-- [ ] Estado de access-control y SHA de `main` anotados en `Notas`; si no está cerrada, la tarea queda `en-progreso` y solo avanzan las tareas que no tocan esos tres módulos
+- [x] Estado de access-control y SHA de `main` anotados en `Notas`; si no está cerrada, la tarea queda `en-progreso` y solo avanzan las tareas que no tocan esos tres módulos
+
+**Cierre · 2026-12-17** access-control cerrada: PR [daycry/kairos#14](https://github.com/daycry/kairos/pull/14) fusionada en `main` (`a86e61e`) con OK del usuario; ledger `completado` (106/106). `feat/oauth-identity` contiene `main` (merge `b0ea4e8`). Desde aquí H1 puede tocar `store_auth.py`, `store_access.py` y `auth.py`.
 
 ### T-02 — Medición previa del coste de los índices de la versión 16
 

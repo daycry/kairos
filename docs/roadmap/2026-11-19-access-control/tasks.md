@@ -21,7 +21,7 @@ test-plan: test-plan.md
 
 | | |
 |---|---|
-| **Estado** | en-progreso |
+| **Estado** | completado |
 | **Fecha** | 2026-11-20 |
 | **Plan** | [`improvement-plan.md`](./improvement-plan.md) |
 | **Diseño** | [`design.md`](./design.md) — opción O2 «Costuras de acceso» |
@@ -72,8 +72,8 @@ test-plan: test-plan.md
 | Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 9 | 9 | 100.0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 5 | 5 | 100.0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 5 | 5 | 100.0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
-| Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 3 | 4 | 75.0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **105** | **106** | **99.1%** | **0 / 616.2h** | **41.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 4 | 4 | 100.0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
+| **TOTAL** | **106** | **106** | **100.0%** | **0 / 616.2h** | **41.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -2979,7 +2979,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 ## Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR
 
-**Estado**: en-progreso · **Hito**: C · **Estimado**: 11.4h (9.5h base) · **Real**: — · **Coste est.**: 570 € · **Tokens est.**: 293 k
+**Estado**: completado · **Hito**: C · **Estimado**: 11.4h (9.5h base) · **Real**: — · **Coste est.**: 570 € · **Tokens est.**: 293 k
 
 **Cierre · 2026-12-17** Suite del servidor 2236/0/0 (PostgreSQL 17.12, `b6832f2`); `kairos-mcp` 142 OK; portal 138/138; cliente en la suite final. Mínimo 2236 en los cuatro sitios (`ci.yml` `KAIROS_MIN_TESTS` y su comentario, `README.md`, `docs/operations.md`, `MIN_FLOOR` de `test_ci_workflow.py`, 48/48); equivalente local: `docker build -f server/memory_platform/Dockerfile --target test`.
 
@@ -3094,7 +3094,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 - **Descripción**: Abrir el PR del hito C desde `codex/access-control-c`, solo con el OK expreso del usuario; la tarea no se cierra hasta que el PR exista. Sin merges ni publicación. Fuente: evaluación (un PR por hito).
 - **Changelog**: Interno: PR del hito C.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Supervisión**: est. 0.01h · real —
@@ -3107,7 +3107,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 **Criterios de aceptación**
 - [x] OK expreso del usuario anotado en `Notas`
-- [ ] El PR enlaza el ledger y lista el criterio de cierre 1 del plan director y el ensayo de cierre con su evidencia; CI en verde o equivalente local anotado
+- [x] El PR enlaza el ledger y lista el criterio de cierre 1 del plan director y el ensayo de cierre con su evidencia; CI en verde o equivalente local anotado
 
 **Subtareas**
 - [x] Pedir el OK y abrir el PR
@@ -3116,6 +3116,8 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 **Evidencia local · 2026-12-15** El usuario autorizó ambos PR el 15 de diciembre. Abierto el [PR #10](https://github.com/daycry/kairos/pull/10) para revisión de codex/access-control-c sobre codex/access-control-b para separar su diff del #9. Sigue pendiente incorporar la evidencia del ensayo T-103 antes de cerrar esta tarea.
 
 **Fusión adelantada · R1 de cierre (G3) · 2026-12-16** El PR #10 ya no está en revisión: el usuario lo fusionó en `main` el 16 de diciembre a las 09:16 (`eda79b4`), tres minutos después del #9, con T-83, T-92, T-97, T-98 y T-99 a T-103 abiertas. Después fusionó #11 a #13 y publicó la release v0.4.2 (G1, ver T-104 y T-105). Las revisiones pendientes se cierran en `feat/access-control-close`; el criterio del PR sigue abierto hasta que el ensayo de T-103 tenga su evidencia.
+
+**Cierre · 2026-12-17** PR de cierre [daycry/kairos#14](https://github.com/daycry/kairos/pull/14) desde `feat/access-control-close`: enlaza el ledger y `review.md`, lista el criterio de cierre 1 del plan director (revocación en todas partes) y el ensayo `kairos-acc-c` con su evidencia. CI: 12 de 12 checks en verde (un job `client` falló por el oráculo de CPU del runner en `capture.test.mjs`, ajeno al cambio, y pasó al relanzarlo). OK expreso del usuario para fusionar («Sí, fusiónala»). Fusionada en `main` con `a86e61e`.
 
 ## Historial archivado
 
