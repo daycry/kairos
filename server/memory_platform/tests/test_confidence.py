@@ -53,6 +53,15 @@ class ConfidenceTests(unittest.TestCase):
     def test_the_score_is_rounded_to_four_decimals(self):
         self.assertEqual(ask(make({}, scores=(0.123456789,)))['confidence']['score'], 0.1235)
 
+    def test_low_and_abstention_judge_the_published_score_at_the_boundary(self):
+        # 0.49996 is published as 0.5: the threshold is 0.5, so it is not low and it does not abstain; 0.49994 is published as 0.4999 and does both.
+        for best, score, low in ((0.49996, 0.5, False), (0.49994, 0.4999, True), (0.5, 0.5, False), (0.50004, 0.5, False)):
+            with self.subTest(best=best):
+                answer = ask(make({MODEL: 0.5}, scores=(best,)), abstain=True)
+                self.assertEqual(answer['confidence'], {'score': score, 'model': MODEL, 'threshold': 0.5, 'low': low})
+                self.assertIs(answer['abstained'], low)
+                self.assertEqual(answer['confidence']['score'] < answer['confidence']['threshold'], low)
+
     def test_with_abstain_the_question_of_the_report_answers_abstained_and_a_low_confidence(self):
         answer = ask(make({MODEL: 0.5}, scores=(0.2,)), abstain=True)
         self.assertIs(answer['abstained'], True)

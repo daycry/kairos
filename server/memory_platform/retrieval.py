@@ -223,10 +223,11 @@ class Retrieval:
         abstention stays a choice of the request (`abstain`) and of the server setting (T-03 measured that on by default would lower the recall of the bench)."""
         if 'best' not in signal or backends['semantic']['status'] != 'ok' or 'degraded' in answer:
             return
+        # `low` and the abstention judge the score as it is published (4 decimals), so a reader who compares `score` with `threshold` gets the same answer.
         confidence = {'score': round(signal['best'], 4), 'model': signal['model']}
         threshold = threshold_for(self.settings.abstain_thresholds, signal['model'])
         if threshold is not None:
-            confidence.update(threshold=threshold, low=signal['best'] < threshold)
+            confidence.update(threshold=threshold, low=confidence['score'] < threshold)
         answer['confidence'] = confidence
 
     def _abstain(self, answer, signal, backends, lexical):
@@ -240,7 +241,7 @@ class Retrieval:
         threshold = threshold_for(self.settings.abstain_thresholds, signal['model'])
         if threshold is None:
             answer['abstention'] = 'uncalibrated'
-        elif 'best' in signal and signal['best'] < threshold and not lexical and all(lexical_complete(v) for name, v in backends.items() if name != 'semantic'):
+        elif 'best' in signal and round(signal['best'], 4) < threshold and not lexical and all(lexical_complete(v) for name, v in backends.items() if name != 'semantic'):
             answer['items'], answer['abstained'] = [], True
 
     async def details(self, actor, request):
