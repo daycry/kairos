@@ -5,10 +5,12 @@ SESSION: a project administrator, a user and any key (also the key of the global
 session refuses a request without the CSRF token, with a wrong token, or from an origin that is not allowed, before it changes anything. `POST /v1/users` keeps the
 delegation of decision 6 (`test_api_limits.py:147-149` passes untouched).
 """
+import json
 import unittest
 
+from memory_platform import config, limits
 from memory_platform.tests import test_passwords as pw
-from memory_platform.tests.test_capabilities import ALL_SCOPES, CapabilitiesFixture, access_routes
+from memory_platform.tests.test_capabilities import ALL_SCOPES, CapabilitiesFixture, access_routes, application
 
 # The administration routes of CA-42, with a body that would change something if it were admitted.
 ADMIN_ROUTES = [('GET', '/v1/users'), ('GET', '/v1/users/directory'), ('PATCH', '/v1/users/{user_id}'), ('PATCH', '/v1/users/{user_id}#enable'), ('PUT', '/v1/users/{user_id}/grants'),
@@ -55,10 +57,9 @@ class AdministrationMatrixTests(AccessAuthzFixture):
 
     def test_a_user_without_admin_anywhere_gets_403_on_every_administration_route_by_hand(self):
         client, headers = self.session('ana')
-        for method, route in ADMIN_ROUTES + [('POST', '/v1/users'), ('POST', '/v1/projects')]:
+        for method, route in ADMIN_ROUTES + [('POST', '/v1/users')]:  # `POST /v1/projects` is open to any session since T-14 (CA-10): see `ProjectOwnerTests`
             with self.subTest(route=(method, route)):
-                body = {'username': 'by-hand', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']} if route == '/v1/users' and method == 'POST' else \
-                    {'id': 'by-hand', 'title': 'By hand'} if route == '/v1/projects' else None
+                body = {'username': 'by-hand', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']} if route == '/v1/users' and method == 'POST' else None
                 response = client.request(method, route.split('#')[0].replace('{user_id}', self.cai), json=body, headers=headers) if body else self.admin_call(client, headers, method, route)
                 self.assertEqual(response.status_code, 403, response.text)
 
@@ -82,7 +83,7 @@ class CsrfTests(AccessAuthzFixture):
     def test_the_walk_covers_the_administration_account_key_and_project_routes(self):
         self.assertLessEqual({('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('POST', '/v1/users/{user_id}/sessions/revoke'), ('POST', '/v1/users'),
                               ('POST', '/v1/auth/password'), ('POST', '/v1/auth/sessions/revoke-others'), ('POST', '/v1/keys'), ('POST', '/v1/keys/{key_id}/rotate'),
-                              ('DELETE', '/v1/keys/{key_id}'), ('POST', '/v1/projects'), ('POST', '/v1/auth/logout')}, set(self.state_changing_routes()))
+                              ('DELETE', '/v1/keys/{key_id}'), ('POST', '/v1/projects'), ('PUT', '/v1/projects/{project_id}/owner'), ('POST', '/v1/auth/logout')}, set(self.state_changing_routes()))
 
     def test_each_state_changing_route_refuses_a_session_without_csrf_or_from_another_origin(self):
         key = self.store.create_key(self.admin, {'name': 'target', 'project_ids': ['p1'], 'scopes': ['read']})
@@ -91,7 +92,8 @@ class CsrfTests(AccessAuthzFixture):
         bodies = {('PATCH', '/v1/users/{user_id}'): {'disabled': True}, ('PUT', '/v1/users/{user_id}/grants'): {'grants': []},
                   ('POST', '/v1/users'): {'username': 'csrf-made', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']},
                   ('POST', '/v1/auth/password'): {'current_password': 'root-password-123', 'new_password': 'synthetic-password-456'},
-                  ('POST', '/v1/keys'): {'name': 'csrf-made', 'project_ids': ['p1'], 'scopes': ['read']}, ('POST', '/v1/projects'): {'id': 'csrf-made', 'title': 'CSRF'}}
+                  ('POST', '/v1/keys'): {'name': 'csrf-made', 'project_ids': ['p1'], 'scopes': ['read']}, ('POST', '/v1/projects'): {'id': 'csrf-made', 'title': 'CSRF'},
+                  ('PUT', '/v1/projects/{project_id}/owner'): {'actor_id': self.cai}}
         variants = {'no token': {'Origin': good['Origin']}, 'wrong token': {'Origin': good['Origin'], 'X-CSRF-Token': 'not-the-token'},
                     'other origin': {'Origin': 'https://attacker.example', 'X-CSRF-Token': good['X-CSRF-Token']}, 'no origin': {'X-CSRF-Token': good['X-CSRF-Token']}}
         counted = 'SELECT (SELECT count(*) FROM memory.actors) + (SELECT count(*) FROM memory.api_keys WHERE revoked_at IS NULL) + (SELECT count(*) FROM memory.projects)' \
@@ -101,13 +103,172 @@ class CsrfTests(AccessAuthzFixture):
         for method, path in routes:
             for variant, headers in variants.items():
                 with self.subTest(route=(method, path), variant=variant):
-                    url = path.replace('{user_id}', self.cai).replace('{key_id}', key['id'])
+                    url = path.replace('{user_id}', self.cai).replace('{key_id}', key['id']).replace('{project_id}', 'p1')
                     response = client.request(method, url, json=bodies.get((method, path)), headers=headers)
                     self.assertEqual(response.status_code, 403, response.text)
                     self.assertIn('CSRF', response.json()['error']['message'])
         self.assertEqual((self.count(counted), self.observer.execute('SELECT password_hash FROM memory.actors ORDER BY id').fetchall()), (before, hashes), 'nothing changed')
         self.assertEqual(client.get('/v1/auth/me').status_code, 200, 'the session is still alive: logout was refused too')
         self.assertGreaterEqual(len(routes), 11)
+
+
+class ProjectOwnerSurfaceTests(unittest.TestCase):
+    """T-14 (DC-04): the surface of the owner and of the quota, without a database."""
+
+    def test_the_transfer_route_is_a_write_with_its_errors_published(self):
+        schema = application().openapi()
+        operation = schema['paths']['/v1/projects/{project_id}/owner']['put']
+        self.assertEqual(limits.ROUTE_CLASSES[operation['operationId']], 'write')
+        self.assertLessEqual({'200', '401', '403', '404'}, set(operation['responses']))
+        body = operation['requestBody']['content']['application/json']['schema']
+        self.assertEqual(schema['components']['schemas'][body['$ref'].rsplit('/', 1)[1]]['required'], ['actor_id'])
+        self.assertIn('409', schema['paths']['/v1/projects']['post']['responses'], 'the quota is published: 409 project_quota_exceeded')
+        self.assertIn('project_quota_exceeded', schema['paths']['/v1/projects']['post']['responses']['409']['description'])
+
+    def test_the_quota_per_user_is_a_whole_number_with_a_default_of_ten(self):
+        self.assertEqual(config.projects_per_user_setting({}), 10)
+        self.assertEqual(config.projects_per_user_setting({'MEMORY_PROJECTS_PER_USER': '3'}), 3)
+        self.assertEqual(config.projects_per_user_setting({'MEMORY_PROJECTS_PER_USER': '0'}), 0, '0 switches the quota off, as every limit')
+        for bad in ('-1', 'ten', '1.5', '', '10001'):
+            with self.subTest(value=bad), self.assertRaises(ValueError):
+                config.projects_per_user_setting({'MEMORY_PROJECTS_PER_USER': bad})
+        self.assertEqual(config.Settings('unused').projects_per_user, 10)
+        with self.assertRaises(ValueError):
+            config.Settings('unused', projects_per_user=-1)
+
+
+class ProjectOwnerTests(AccessAuthzFixture):
+    """CA-10, CA-12 and CA-14 (DC-04): who creates a project, the quota, the transfer and the projects of 0.4.2. Needs PostgreSQL."""
+
+    def ids(self, username):
+        return self.observer.execute('SELECT id FROM memory.actors WHERE username=%s', (username,)).fetchone()[0]
+
+    def owner(self, project):
+        return self.observer.execute('SELECT owner_actor_id FROM memory.projects WHERE id=%s', (project,)).fetchone()[0]
+
+    def grants(self, user_id, project):
+        return sorted(r[0] for r in self.observer.execute('SELECT permission FROM memory.project_grants WHERE actor_id=%s AND project_id=%s', (user_id, project)).fetchall())
+
+    def create(self, client, headers, project, title='Mine'):
+        return client.post('/v1/projects', json={'id': project, 'title': title}, headers=headers)
+
+    def transfer(self, client, headers, project, actor_id):
+        return client.put('/v1/projects/%s/owner' % project, json={'actor_id': actor_id}, headers=headers)
+
+    def seed_legacy(self, project='legacy'):
+        """A project as 0.4.2 left it: no owner, not personal, with a read grant of ana (rows written below the API, as the migration found them)."""
+        self.observer.execute("INSERT INTO memory.projects(id,title,policy,mapping) VALUES(%s,'Legacy','{\"capture_mode\":\"off\",\"temporal_projection\":false}'::jsonb,'{}'::jsonb)", (project,))
+        self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,%s,'read')", (self.ids('ana'), project))
+
+    def test_a_user_without_is_admin_creates_a_project_and_owns_it_with_the_five_permissions(self):
+        client, headers = self.session('ana')
+        self.assertIn('projects.create', self.me(client, headers, 'ana')['capabilities']['actions'])
+        made = self.create(client, headers, 'mine')
+        self.assertEqual(made.status_code, 200, made.text)
+        ana = self.ids('ana')
+        self.assertEqual(self.owner('mine'), ana)
+        self.assertEqual(self.grants(ana, 'mine'), ['admin', 'publish', 'read', 'validate', 'write'])
+        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='project.created' AND project_id='mine' AND actor_id=%s", ana), 1)
+        self.assertIn('mine', [p['id'] for p in client.get('/v1/projects').json()['projects']])
+        self.assertEqual(client.get('/v1/projects/mine/policy').status_code, 200)
+        self.assertEqual(self.create(client, headers, 'mine').status_code, 409, 'an id that exists is a conflict, not a second owner')
+        self.assertEqual(self.owner('mine'), ana)
+
+    def test_a_key_or_a_token_never_creates_a_project(self):
+        for name in ('key of the global administrator', 'key of a project administrator'):
+            with self.subTest(profile=name):
+                client, headers, _ = self.profile(name)
+                before = self.count('SELECT count(*) FROM memory.projects')
+                self.assertEqual(self.create(client, headers, 'by-key').status_code, 403)
+                self.assertEqual(self.count('SELECT count(*) FROM memory.projects'), before)
+
+    def test_the_quota_counts_the_projects_the_user_owns_except_the_personal_one_and_the_global_administrator_has_none(self):
+        self.store.projects_per_user = 2
+        client, headers = self.session('ana')
+        for project in ('q1', 'q2'):
+            self.assertEqual(self.create(client, headers, project).status_code, 200)
+        refused = self.create(client, headers, 'q3')
+        self.assertEqual((refused.status_code, refused.json()['error']['code']), (409, 'project_quota_exceeded'), refused.text)
+        self.assertEqual(self.count("SELECT count(*) FROM memory.projects WHERE id='q3'"), 0)
+        self.observer.execute("UPDATE memory.projects SET personal=true WHERE id='q1'")  # the personal project does not count
+        self.assertEqual(self.create(client, headers, 'q3').status_code, 200)
+        self.assertEqual(self.create(client, headers, 'q4').status_code, 409)
+        root, root_headers = self.root()
+        for project in ('r1', 'r2', 'r3'):
+            self.assertEqual(self.create(root, root_headers, project).status_code, 200, 'the global administrator has no quota')
+        bea, bea_headers = self.session('bea')
+        self.assertEqual(self.create(bea, bea_headers, 'b1').status_code, 200, 'the quota is per user')
+
+    def test_two_creations_at_once_of_a_user_at_the_edge_of_the_quota_make_one(self):
+        self.store.projects_per_user = 1
+        ana = self.auth.login('ana', pw.PASSWORD, '198.51.100.230')['actor']
+        waited, first, second = self.run_pair(lambda: self.store.create_project(ana, {'id': 'race-a', 'title': 'A'}),
+                                              lambda: self.store.create_project(ana, {'id': 'race-b', 'title': 'B'}), 'project.created')
+        self.assertTrue(waited, 'the second creation waits for the lock of the user')
+        self.assertEqual(first['id'], 'race-a')
+        self.assertEqual(getattr(second, 'code', None), 'project_quota_exceeded', repr(second))
+        self.assertEqual(self.count('SELECT count(*) FROM memory.projects WHERE owner_actor_id=%s', self.ids('ana')), 1)
+
+    def test_the_owner_transfers_the_project_and_the_new_owner_gets_admin_while_the_old_one_keeps_what_it_had(self):
+        client, headers = self.session('ana')
+        self.create(client, headers, 'mine')
+        ana, cai = self.ids('ana'), self.ids('cai')
+        done = self.transfer(client, headers, 'mine', cai)
+        self.assertEqual(done.status_code, 200, done.text)
+        self.assertEqual((done.json()['project_id'], done.json()['owner_actor_id']), ('mine', cai))
+        self.assertEqual(self.owner('mine'), cai)
+        self.assertIn('admin', self.grants(cai, 'mine'))
+        self.assertEqual(self.grants(ana, 'mine'), ['admin', 'publish', 'read', 'validate', 'write'])
+        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='project.transferred' AND project_id='mine' AND actor_id=%s", ana), 1)
+        self.assertEqual(self.transfer(client, headers, 'mine', ana).status_code, 403, 'ana is no longer the owner, though she keeps `admin`')
+        cai_client, cai_headers = self.session('cai')
+        self.assertEqual(self.transfer(cai_client, cai_headers, 'mine', ana).status_code, 200, 'the new owner may transfer it on')
+        self.assertEqual(self.owner('mine'), ana)
+
+    def test_who_may_transfer_and_to_whom(self):
+        client, headers = self.session('ana')
+        self.create(client, headers, 'mine')
+        cai = self.ids('cai')
+        self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'mine','admin')", (self.bea,))  # an administrator of the project that is not its owner
+        bea, bea_headers = self.session('bea')
+        self.assertEqual(self.transfer(bea, bea_headers, 'mine', cai).status_code, 403)
+        outsider, outsider_headers = self.session('cai')
+        self.assertEqual(self.transfer(outsider, outsider_headers, 'mine', cai).status_code, 404, 'a project the caller does not see is a project that does not exist')
+        key_client, key_headers, _ = self.profile('key of a project administrator')
+        self.assertEqual(self.transfer(key_client, key_headers, 'p1', cai).status_code, 403, 'a key never transfers')
+        missing = self.transfer(client, headers, 'mine', 'no-such-actor')
+        self.assertEqual((missing.status_code, missing.json()['error']['code']), (404, 'user_not_found'))
+        self.observer.execute('UPDATE memory.actors SET disabled=true WHERE id=%s', (cai,))
+        self.assertEqual(self.transfer(client, headers, 'mine', cai).status_code, 404, 'a disabled user cannot receive a project')
+        self.assertEqual(self.transfer(client, headers, 'nothing-here', cai).status_code, 404)
+        self.assertEqual(self.owner('mine'), self.ids('ana'), 'every refusal left the owner as it was')
+
+    def test_the_global_administrator_assigns_an_owner_to_any_project(self):
+        self.seed_legacy()
+        root, headers = self.root()
+        cai = self.ids('cai')
+        done = self.transfer(root, headers, 'legacy', cai)
+        self.assertEqual(done.status_code, 200, done.text)
+        self.assertEqual((self.owner('legacy'), 'admin' in self.grants(cai, 'legacy')), (cai, True))
+        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='project.transferred' AND project_id='legacy'"), 1)
+
+    def test_the_projects_of_0_4_2_have_no_owner_and_the_global_administrator_manages_them_as_before(self):
+        self.seed_legacy()
+        self.assertEqual((self.owner('legacy'), self.owner('p1'), self.owner('p2')), (None, None, None), 'created by the administrator or seeded: no owner')
+        self.assertEqual(self.count('SELECT count(*) FROM memory.projects WHERE owner_actor_id IS NULL AND NOT personal'), 3)
+        root, headers = self.root()
+        self.assertIn('legacy', [p['id'] for p in root.get('/v1/projects').json()['projects']])
+        self.assertEqual(root.get('/v1/projects/legacy/policy').status_code, 200)
+        self.assertEqual(root.put('/v1/projects/legacy/policy', json={'capture_mode': 'summary', 'temporal_projection': False}, headers=headers).status_code, 200)
+        grants = root.put('/v1/users/%s/grants' % self.cai, json={'grants': [{'project_id': 'legacy', 'permissions': ['read', 'write']}]}, headers=headers)
+        self.assertEqual(grants.status_code, 200, grants.text)
+        ana, ana_headers = self.session('ana')  # a reader of a project without owner: no owner to act as, nothing she may transfer
+        self.assertEqual(self.transfer(ana, ana_headers, 'legacy', self.ids('ana')).status_code, 403)
+        self.assertEqual(self.owner('legacy'), None)
+        bea, bea_headers = self.session('bea')  # `admin` on p1 only: still no owner there, so the transfer stays with the global administrator
+        self.assertEqual(self.transfer(bea, bea_headers, 'p1', self.bea).status_code, 403)
+        self.assertEqual(self.owner('p1'), None)
+        self.assertEqual(self.count('SELECT count(*) FROM memory.projects WHERE owner_actor_id IS NOT NULL'), 0, 'nothing of 0.4.2 got an owner by itself')
 
 
 if __name__ == '__main__':

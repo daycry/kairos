@@ -287,6 +287,39 @@ class AccessMixin:
             self._access_changed(c, actor, 'sessions.revoked', resource_id=user_id)
         return {'id': user_id, 'revoked': closed}
 
+    def transfer_project(self, actor, project_id, new_owner):
+        """`PUT /v1/projects/{id}/owner` (T-14, CA-12, CA-14, DC-04): the owner of the project or the global administrator, with a session (or the bootstrap actor), makes `new_owner` the
+        owner. The new owner receives `admin` on the project; the old one keeps the permissions it had. A project of 0.4.2 has no owner: only the global administrator assigns the first.
+
+        Authorized as every writer of access: `_delegate` for `admin` on the project (404 for one the caller does not see, 403 for a caller without `admin`; a key is 403 before), then
+        the owner or the global administrator (403). The row of the project is held `FOR NO KEY UPDATE` (two transfers wait for each other and the second reads the owner the first left)
+        and the row of the new owner `FOR SHARE` (a disabling waits), the cache is emptied and the caller is authorized AGAIN, and only then is the receiver judged: 404 `user_not_found`
+        for one that does not exist or is disabled (said only to someone already authorized). The event `project.transferred` carries `{"from": <old owner or null>, "to": <new owner>}`
+        in `resource_id`, as `grants.replaced` does."""
+        def authorize(c):
+            _, key = self._active(c, actor)
+            if key or actor.get('credential_type') not in ('session', 'bootstrap'):
+                raise Forbidden('Only a signed-in session may transfer a project')
+            self._delegate(c, actor, [project_id], ['admin'])
+            try:
+                self._global_admin(c, actor)
+            except Forbidden:
+                if c.execute('SELECT owner_actor_id FROM memory.projects WHERE id=%s', (project_id,)).fetchone()['owner_actor_id'] != actor['id']:
+                    raise Forbidden('Only the owner of the project or the global administrator may transfer it') from None
+        with self.transaction() as c:
+            authorize(c)  # before any lock: a caller that may not never waits for, nor makes wait, anyone
+            c.execute('SELECT 1 FROM memory.projects WHERE id=%s FOR NO KEY UPDATE', (project_id,))
+            receiver = c.execute('SELECT id,disabled FROM memory.actors WHERE id=%s FOR SHARE', (new_owner,)).fetchone()
+            invalidate_auth(c)
+            authorize(c)  # again, after the waits
+            current = c.execute('SELECT owner_actor_id FROM memory.projects WHERE id=%s', (project_id,)).fetchone()
+            if not receiver or receiver['disabled']:
+                raise MemoryError('user_not_found', 'User not found', 404)
+            c.execute('UPDATE memory.projects SET owner_actor_id=%s WHERE id=%s', (new_owner, project_id))
+            c.execute("INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,'admin') ON CONFLICT DO NOTHING", (new_owner, project_id))
+            self._access_changed(c, actor, 'project.transferred', project_id, canonical({'from': current['owner_actor_id'], 'to': new_owner}))
+        return {'project_id': project_id, 'owner_actor_id': new_owner}
+
     def rotate_key(self, actor, key_id, grace_seconds=None):
         """`POST /v1/keys/{id}/rotate` (CA-07): a new key with the name, projects and permissions of the old one and the SAME owner (`actor_id`: the rotation replaces the key of
         a machine, whichever of the two that may do it asks for it), shown once in this answer. The old key stops at the end of the grace (`grace_seconds`, ROTATION_GRACE by default,

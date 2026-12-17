@@ -28,6 +28,14 @@ class ProjectInput(Model):
     capture_mode: Literal['off', 'summary', 'full'] | None = None
     temporal_projection: bool | None = None
 
+class ProjectOwnerInput(Model):
+    """`PUT /v1/projects/{id}/owner`: the user who becomes the owner of the project and gets `admin` on it."""
+    actor_id: Annotated[str, Field(min_length=1, max_length=64)]
+
+class ProjectOwner(Model):
+    project_id: str
+    owner_actor_id: str
+
 class Policy(Model):
     capture_mode: Literal['off', 'summary', 'full']
     temporal_projection: bool

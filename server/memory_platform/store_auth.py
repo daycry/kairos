@@ -5,7 +5,7 @@ from pathlib import Path
 
 from psycopg import errors as pg_errors
 
-from .config import migration_maintenance_work_mem
+from .config import DEFAULT_PROJECTS_PER_USER, migration_maintenance_work_mem
 from .auth import KEY_EXPIRY_MAX, SCOPES, token_hash
 from .passwords import check_length, hash_password
 from .privacy import has_sensitive
@@ -15,10 +15,11 @@ from .store_common import as_dict, canonical, new_id, clean
 
 # The closed vocabulary of the instance actions `capabilities` publishes (T-72, design.md O2). Each one names the routes it opens (the table of
 # `tests/test_capabilities.py`): `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `projects.create`
-# POST /v1/projects; `account.password` POST /v1/auth/password; `account.sessions` the sessions of the caller. Per project, `delegate` adds the
+# POST /v1/projects (any session, T-14; never a key); `account.password` POST /v1/auth/password; `account.sessions` the sessions of the caller. Per project, `delegate` adds the
 # permissions the credential may hand on to a new user and `delegate_keys` those it may hand on to a new key (`_delegate`).
-GLOBAL_ADMIN_ACTIONS = ('projects.create', 'users.list', 'users.manage')
+GLOBAL_ADMIN_ACTIONS = ('users.list', 'users.manage')
 SESSION_ACTIONS = ('account.password', 'account.sessions')
+PROJECT_PERMISSIONS = ('admin', 'publish', 'read', 'validate', 'write')  # what the creator of a project, and its new owner on a transfer (`admin` alone), receive
 
 
 def _require_public_metadata(*values):
@@ -168,6 +169,8 @@ class AuthMixin:
             actions.update(GLOBAL_ADMIN_ACTIONS)
         if actor.get('credential_type') == 'session':
             actions.update(SESSION_ACTIONS)
+        if not key and actor.get('credential_type') in ('session', 'bootstrap'):
+            actions.add('projects.create')  # the check of `create_project`: any session or the bootstrap, never a key
         delegate = {}
         for project in self._visible_projects(c, actor):
             allowed = []
@@ -217,16 +220,45 @@ class AuthMixin:
         return [dict(id=r['id'],title=r['title'],categories=indexed[r['id']]['categories'],counts={name:indexed[r['id']][name] for name in ('notes','documents','sessions','jobs')},**r['policy']) for r in rows]
 
     def create_project(self, actor, project):
+        """`POST /v1/projects` (T-14, CA-10, DC-04): any session, or the bootstrap actor of the operator's commands; a key (and so a token) is 403.
+
+        Whoever is not the global administrator owns what it creates (`projects.owner_actor_id`), receives the five permissions on it, and has a quota of MEMORY_PROJECTS_PER_USER
+        owned projects (`store.projects_per_user`, 0 = none; the personal project does not count): 409 `project_quota_exceeded`. The count is taken under an advisory lock of the user
+        and the row of the user is held `FOR SHARE` (a disabling waits), then the credential is checked AGAIN with the cache emptied, so two creations at the edge make one and a
+        disabled user creates nothing. The global administrator has no quota and, as in 0.4.2, no owner and no grants of its own: it manages every project already and can assign an owner
+        (`transfer_project`). The audit event is `project.created`, with the project."""
         p = as_dict(project)
-        with self.transaction() as c:
-            self._global_admin(c, actor)
-            if c.execute('SELECT 1 FROM memory.projects WHERE id=%s', (p['id'],)).fetchone():
-                raise Conflict('Project already exists')
-            _require_public_metadata(p['id'], p['title'])
-            policy = {'capture_mode': 'off', 'temporal_projection': False}
-            c.execute('INSERT INTO memory.projects(id,title,policy,mapping) VALUES(%s,%s,%s::jsonb,%s::jsonb)', (p['id'], p['title'], canonical(policy), '{}'))
-            invalidate_auth(c)
-            self._audit(c, actor, 'project.created', p['id'])
+        try:
+            with self.transaction() as c:
+                _, key = self._active(c, actor)
+                if key or actor.get('credential_type') not in ('session', 'bootstrap'):
+                    raise Forbidden()
+                try:
+                    self._global_admin(c, actor)
+                except Forbidden:
+                    unlimited = False
+                else:
+                    unlimited = True
+                if not unlimited:
+                    c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
+                    c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('project-quota:' + actor['id'],))
+                    invalidate_auth(c)
+                    self._active(c, actor)  # the credential may have been closed while this waited: 401
+                if c.execute('SELECT 1 FROM memory.projects WHERE id=%s', (p['id'],)).fetchone():
+                    raise Conflict('Project already exists')
+                _require_public_metadata(p['id'], p['title'])
+                quota = getattr(self, 'projects_per_user', DEFAULT_PROJECTS_PER_USER)
+                if not unlimited and quota and c.execute('SELECT count(*) AS n FROM memory.projects WHERE owner_actor_id=%s AND NOT personal', (actor['id'],)).fetchone()['n'] >= quota:
+                    raise MemoryError('project_quota_exceeded', 'The project quota of this user is spent', 409)
+                policy = {'capture_mode': 'off', 'temporal_projection': False}
+                c.execute('INSERT INTO memory.projects(id,title,policy,owner_actor_id,mapping) VALUES(%s,%s,%s::jsonb,%s,%s::jsonb)',
+                          (p['id'], p['title'], canonical(policy), None if unlimited else actor['id'], '{}'))
+                if not unlimited:
+                    for permission in PROJECT_PERMISSIONS:
+                        c.execute('INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,%s)', (actor['id'], p['id'], permission))
+                self._access_changed(c, actor, 'project.created', p['id'])
+        except pg_errors.UniqueViolation:  # two creations of one id at once: the one that lost is a 409 as well
+            raise Conflict('Project already exists') from None
         return dict(id=p['id'], title=p['title'], **policy)
 
     def get_policy(self, actor, project_id):

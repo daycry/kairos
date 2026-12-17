@@ -1714,6 +1714,42 @@
         "title": "ProjectInput",
         "type": "object"
       },
+      "ProjectOwner": {
+        "additionalProperties": false,
+        "properties": {
+          "owner_actor_id": {
+            "title": "Owner Actor Id",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "owner_actor_id"
+        ],
+        "title": "ProjectOwner",
+        "type": "object"
+      },
+      "ProjectOwnerInput": {
+        "additionalProperties": false,
+        "description": "`PUT /v1/projects/{id}/owner`: the user who becomes the owner of the project and gets `admin` on it.",
+        "properties": {
+          "actor_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Actor Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id"
+        ],
+        "title": "ProjectOwnerInput",
+        "type": "object"
+      },
       "Search": {
         "additionalProperties": false,
         "properties": {
@@ -4270,6 +4306,36 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "A key, a session that may not do it, or a state change without an allowed origin and the CSRF token"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "conflict: The project already exists. project_quota_exceeded: The user already owns MEMORY_PROJECTS_PER_USER projects (the personal one does not count; the global administrator has no quota)"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -5563,6 +5629,104 @@
           }
         },
         "summary": "Observation Search"
+      }
+    },
+    "/v1/projects/{project_id}/owner": {
+      "put": {
+        "operationId": "memory_transfer_project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectOwnerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOwner"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not the owner of the project nor the global administrator (a project without owner is the global administrator's), a key, or a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this caller, or user_not_found: the user does not exist or is disabled"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Transfer Project"
       }
     },
     "/v1/projects/{project_id}/policy": {

@@ -417,6 +417,11 @@
       "contextmanager": true,
       "kind": "function",
       "signature": "(self)"
+    },
+    "transfer_project": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id, new_owner)"
     }
   }
 }

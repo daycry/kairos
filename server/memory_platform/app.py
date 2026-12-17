@@ -45,6 +45,12 @@ USER_GRANTS_ERRORS = {
     **USER_SESSIONS_ERRORS,
     422: {'model': m.Error, 'description': 'invalid_grants: Unknown or duplicate project. invalid_request: Invalid request body'},
 }
+PROJECT_CREATE_ERRORS = {**ACCESS_ERRORS, 409: {'model': m.Error, 'description': 'conflict: The project already exists. project_quota_exceeded: The user already owns MEMORY_PROJECTS_PER_USER projects (the personal one does not count; the global administrator has no quota)'}}
+PROJECT_OWNER_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'Not the owner of the project nor the global administrator (a project without owner is the global administrator\'s), a key, or a session without an allowed origin and the CSRF token'},
+    404: {'model': m.Error, 'description': 'No such project for this caller, or user_not_found: the user does not exist or is disabled'},
+}
 KEY_EXPIRY_ERROR = {
     'model': m.Error,
     'description': 'invalid_key_expiry: The expiry is outside the allowed range or exceeds the issuing key\'s expiry. invalid_request: Invalid request body',
@@ -276,6 +282,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     app.state.settings = settings
     # The limits of this process (DC-2, DC-3; CA-17): `identity()` below and the internal MCP charge the same object, one bucket per credential for both doors.
     app.state.limits = limits.Limits(settings, save=lambda key_id, day, used: save_write_quota(store, key_id, day, used))
+    store.projects_per_user = settings.projects_per_user  # the quota of `create_project` (DC-04)
     store.key_limit_defaults = limits.global_key_limits(settings)  # what a key lacks when another rotates it (`rotate_key`, fix2 of T-100): the global values of this process
     proxies = trusted_proxies(getattr(settings, 'trusted_proxies', ()) or ())
 
@@ -467,9 +474,15 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def projects(actor=Depends(identity)):
         return {'projects': store.list_projects(actor)}
 
-    @app.post('/v1/projects', operation_id='memory_create_project')
+    @app.post('/v1/projects', operation_id='memory_create_project', responses=PROJECT_CREATE_ERRORS)
     def project(payload: m.ProjectInput, actor=Depends(identity)):
+        # Any session (T-14, CA-10): the creator owns the project and gets the five permissions; the global administrator has no quota and no owner; a key gets 403.
         return store.create_project(actor, payload)
+
+    @app.put('/v1/projects/{project_id}/owner', operation_id='memory_transfer_project', response_model=m.ProjectOwner, responses=PROJECT_OWNER_ERRORS)
+    def transfer_project(project_id: str, payload: m.ProjectOwnerInput, actor=Depends(identity)):
+        # CA-12, CA-14: the owner or the global administrator, with a session; the new owner gets `admin` and the old one keeps its permissions.
+        return store.transfer_project(actor, project_id, payload.actor_id)
 
     @app.get('/v1/projects/{project_id}/policy', operation_id='memory_get_policy')
     def policy(project_id: str, actor=Depends(identity)):

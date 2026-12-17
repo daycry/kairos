@@ -48,6 +48,7 @@ NO_CAPABILITY = {
     ('GET', '/v1/keys'): 'the caller lists its own keys (the global administrator every key); decided per key, not per capability',
     ('POST', '/v1/keys/{key_id}/rotate'): 'the owner of the key or the global administrator; decided per key (404 for anyone else)',
     ('DELETE', '/v1/keys/{key_id}'): 'the owner of the key or an administrator of each of its projects; decided per key',
+    ('PUT', '/v1/projects/{project_id}/owner'): 'the owner of the project or the global administrator, with a session; decided per project (T-14; T-17 publishes `owner` under `projects.<id>`)',
 }
 
 
@@ -192,8 +193,8 @@ PROFILES = ('global administrator', 'project administrator', 'user', 'key of the
 # (actions, delegate to a new user, delegate to a new key)
 EXPECTED = {
     'global administrator': (list(ACTIONS), {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}, {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}),
-    'project administrator': (['account.password', 'account.sessions'], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # `admin` on a project implies every permission there
-    'user': (['account.password', 'account.sessions'], {}, {}),
+    'project administrator': (['account.password', 'account.sessions', 'projects.create'], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # `admin` on a project implies every permission there
+    'user': (['account.password', 'account.sessions', 'projects.create'], {}, {}),  # any session creates projects (T-14, CA-10); a key never does
     'key of the global administrator': ([], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # bounded by its projects; a key never manages users nor its account
     'key of a project administrator': ([], {'p1': ['admin', 'read']}, {'p1': ['admin', 'read']}),  # bounded by its permissions
     'read key of a project administrator': ([], {}, {}),  # no `admin` in the key: nothing to delegate
