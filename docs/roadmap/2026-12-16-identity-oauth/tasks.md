@@ -137,6 +137,8 @@ RED: `scripts/tests/test_measure_v16_indexes.py` falló con FileNotFoundError: s
 
 **fix1 de la revisión B+C (2026-12-17, I1, m4, m5)**: `measure-v16-indexes.py` reescribe A1, A2 y A3 según DC-11: A1 sale de `jobs` (pendiente más antiguo, decisión), de `events` (actividad desde `since` por agente, con el `memory_events_activity` existente, informativa) y de los recuentos por estado de trabajos y de validación de `/v1/overview` (informativos, con su mejor candidato o la razón de que no haya); A2 mide `order=recent` con y sin `since`; A3, `validation_status=` y `state=`. Se retira `A1_memories_since`. La siembra reparte las filas en `--span-days` (730 por defecto), añade un evento por memoria (`--events`) y acaba con `VACUUM ANALYZE`. Cada candidato queda atado a las consultas de DC-05. `remove_image` comprueba `rmi`; un `--suffix` con contenedor o imagen existentes se rechaza antes de tocar nada. **La decisión de «Valores medidos» sobre `memory_items (project_id, occurred_at, id)` (rechazado) no se sostiene con la medición anterior: hay que repetirla con este script** (Docker lo ejecuta el orquestador). 12 pruebas nuevas en `test_measure_v16_indexes.py` (30 en total, OK).
 
+**Medición repetida · 2026-12-17** Tras el fix1 de la revisión (`ca898a9`): entran 4 de 5 (no entra `sessions`); la primera pasada queda sustituida. Los recuentos de `/v1/overview` no tienen índice que los arregle: anotado como riesgo para H4 en «Valores medidos».
+
 ### T-03 — Medición previa de la abstención por defecto en el MCP
 
 - **Descripción**: Banco de recuperación con y sin abstención por defecto en `search` y `context`, más la consulta del informe. Decide si se activa.

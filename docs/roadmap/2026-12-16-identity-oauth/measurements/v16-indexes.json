@@ -1,11 +1,14 @@
 {
-  "container": "kairos-oauth-idx-643f56fd",
-  "image": "kairos-oauth-idx:643f56fd",
+  "container": "kairos-oauth-idx-0d4b6786",
+  "image": "kairos-oauth-idx:0d4b6786",
   "sizes": {
     "memories": 1000000,
     "jobs": 2000000,
-    "sessions": 200000
+    "sessions": 200000,
+    "events": 1000000
   },
+  "span_days": 730,
+  "seed": "one event per memory, rows spread evenly over --span-days; VACUUM ANALYZE after seeding",
   "reps": 30,
   "thresholds": {
     "over_ms": 50.0,
@@ -15,80 +18,110 @@
   "candidates": {
     "memory_items_superseded": {
       "ddl": "CREATE INDEX kairos_oauth_idx_superseded ON memory.memory_items (project_id, superseded_by) WHERE superseded_by IS NOT NULL",
-      "build_seconds": 0.68,
+      "build_seconds": 2.21,
       "baseline_p95_ms": {
-        "MAP_supersedes": 127.97
+        "MAP_supersedes": 405.03
       },
       "with_index_p95_ms": {
-        "MAP_supersedes": 1.54
+        "MAP_supersedes": 7.37
       },
       "enters": true,
       "reasons": []
     },
     "memory_items_recent_at": {
       "ddl": "CREATE INDEX kairos_oauth_idx_notes_at ON memory.memory_items (project_id, occurred_at, id) WHERE NOT deleted AND superseded_by IS NULL",
-      "build_seconds": 1.87,
+      "build_seconds": 3.1,
       "baseline_p95_ms": {
-        "A1_memories_since": 137.94,
-        "A2_notes_recent": 211.32
+        "A2_notes_recent": 277.49,
+        "A2_notes_since": 60.27,
+        "A3_notes_by_validation": 456.46
       },
       "with_index_p95_ms": {
-        "A1_memories_since": 15.08,
-        "A2_notes_recent": 0.05
+        "A2_notes_recent": 0.16,
+        "A2_notes_since": 0.34,
+        "A3_notes_by_validation": 0.24
       },
-      "enters": false,
-      "reasons": [
-        "A1_memories_since: p95 with index 15.1 ms is not under 10 ms"
-      ]
+      "enters": true,
+      "reasons": []
     },
     "sessions_started_at": {
       "ddl": "CREATE INDEX kairos_oauth_idx_sessions_at ON memory.sessions (project_id, started_at, id)",
-      "build_seconds": 0.74,
+      "build_seconds": 1.67,
       "baseline_p95_ms": {
-        "A2_sessions_recent": 34.69
+        "A2_sessions_recent": 59.88,
+        "A2_sessions_since": 42.62
       },
       "with_index_p95_ms": {
-        "A2_sessions_recent": 0.22
+        "A2_sessions_recent": 0.14,
+        "A2_sessions_since": 0.16
       },
       "enters": false,
       "reasons": [
-        "A2_sessions_recent: p95 without index 34.7 ms is not over 50 ms"
+        "A2_sessions_since: p95 without index 42.6 ms is not over 50 ms"
       ]
     },
     "jobs_created_at": {
       "ddl": "CREATE INDEX kairos_oauth_idx_jobs_at ON memory.jobs (project_id, created_at, id)",
-      "build_seconds": 3.32,
+      "build_seconds": 4.55,
       "baseline_p95_ms": {
-        "A2_jobs_recent": 382.39
+        "A2_jobs_recent": 930.82,
+        "A2_jobs_since": 785.84
       },
       "with_index_p95_ms": {
-        "A2_jobs_recent": 0.07
+        "A2_jobs_recent": 0.14,
+        "A2_jobs_since": 0.16
       },
       "enters": true,
       "reasons": []
     },
     "jobs_state_created_at": {
       "ddl": "CREATE INDEX kairos_oauth_idx_jobs_state ON memory.jobs (project_id, state, created_at, id)",
-      "build_seconds": 4.95,
+      "build_seconds": 14.03,
       "baseline_p95_ms": {
-        "A1_oldest_pending": 203.93,
-        "A3_jobs_by_state": 174.28
+        "A1_oldest_pending": 294.41,
+        "A3_jobs_by_state": 555.91
       },
       "with_index_p95_ms": {
-        "A1_oldest_pending": 0.07,
-        "A3_jobs_by_state": 0.08
+        "A1_oldest_pending": 0.12,
+        "A3_jobs_by_state": 0.22
       },
       "enters": true,
       "reasons": []
     }
   },
+  "informative": {
+    "A1_jobs_by_state": {
+      "baseline_p95_ms": 514.43,
+      "best_candidate": "jobs_state_created_at",
+      "with_candidate_p95_ms": 1720.24,
+      "note": "informative: CA-67 asks for its cost, it does not decide an index"
+    },
+    "A1_validation_counts": {
+      "baseline_p95_ms": 1167.51,
+      "best_candidate": null,
+      "with_candidate_p95_ms": null,
+      "note": "no candidate in DC-05 covers it: it counts every live memory of the project grouped by a payload field"
+    },
+    "A1_activity_since_by_agent": {
+      "baseline_p95_ms": 24.22,
+      "best_candidate": null,
+      "with_candidate_p95_ms": null,
+      "note": "read from events, served by the existing memory_events_activity (project_id, created_at, id): the baseline already includes it"
+    }
+  },
   "baseline_p95_ms": {
-    "A1_oldest_pending": 203.93,
-    "A1_memories_since": 137.94,
-    "A2_notes_recent": 211.32,
-    "A2_sessions_recent": 34.69,
-    "A2_jobs_recent": 382.39,
-    "A3_jobs_by_state": 174.28,
-    "MAP_supersedes": 127.97
+    "A1_oldest_pending": 294.41,
+    "A1_jobs_by_state": 514.43,
+    "A1_validation_counts": 1167.51,
+    "A1_activity_since_by_agent": 24.22,
+    "A2_notes_recent": 277.49,
+    "A2_notes_since": 60.27,
+    "A2_sessions_recent": 59.88,
+    "A2_sessions_since": 42.62,
+    "A2_jobs_recent": 930.82,
+    "A2_jobs_since": 785.84,
+    "A3_notes_by_validation": 456.46,
+    "A3_jobs_by_state": 555.91,
+    "MAP_supersedes": 405.03
   }
 }
