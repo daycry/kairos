@@ -104,3 +104,46 @@ class EnvelopeTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class StructuredContentTests(unittest.TestCase):
+    """T-09 (CA-04, DC-09): a tool declared `-> str` carries its object in the structured content, next to `result` with the text of today."""
+
+    def text_tools(self):
+        from kairos_mcp.budget import OUTPUT, TEXT
+        return [name for name, (shape, _) in OUTPUT.items() if shape == TEXT]
+
+    def test_there_are_21_text_tools_and_the_22nd_is_the_plain_one(self):
+        from kairos_mcp.budget import OUTPUT, PLAIN
+        self.assertEqual(len(self.text_tools()), 21)
+        self.assertEqual([name for name, (shape, _) in OUTPUT.items() if shape == PLAIN], ['important_workflow'])
+
+    def test_the_structured_content_is_the_object_as_the_text_carries_it_plus_result_with_that_text(self):
+        for name in self.text_tools():
+            case = CASES[name]
+            with self.subTest(tool=name), serve(case) as harness:
+                result = harness.call(name, case.args)
+                self.assertFalse(result.error, result.text)
+                structured = result.structured
+                self.assertEqual(structured['result'], result.text)  # the text of today, untouched
+                self.assertEqual({key: value for key, value in structured.items() if key != 'result'}, json.loads(result.text))
+                if TOOLS[name]['annotations']['readOnlyHint'] or TOOLS[name]['x-kairos-endpoint'].get('untrusted'):
+                    self.assertIs(structured['untrusted'], True)
+                    self.assertEqual(structured['warning'], WARNING)
+                else:
+                    self.assertNotIn('untrusted', structured)
+
+    def test_result_stays_the_text_even_when_the_answer_has_a_field_of_that_name(self):
+        case = CASES['list_corpora']
+        with serve(case, {'items': [], 'result': 'server value'}) as harness:
+            result = harness.call('list_corpora', case.args)
+        self.assertEqual(result.structured['result'], result.text)
+
+    def test_an_answer_over_the_budget_gives_only_result_with_the_cut_text(self):
+        from kairos_mcp.budget import NORMAL_BYTES
+        case = CASES['list_corpora']
+        with serve(case, {'items': [{'id': str(n), 'content': 'x' * 100} for n in range(2000)]}) as harness:
+            result = harness.call('list_corpora', case.args)
+        self.assertTrue(result.text.endswith(TRUNCATION))
+        self.assertLessEqual(len(result.text.encode('utf-8')), NORMAL_BYTES)
+        self.assertEqual(result.structured, {'result': result.text})

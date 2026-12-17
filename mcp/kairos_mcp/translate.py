@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from mcp import types
 
-from .budget import OBJECT, OUTPUT, PLAIN, cut, render
+from .budget import OBJECT, OUTPUT, PLAIN, TRUNCATION, cut, render
 from .auth import credential_refused
 from .client import fail
 from .contract import read_only
@@ -164,13 +164,18 @@ def result(text, structured=None):
 
 def shape_result(shape, budget, value):
     """The MCP result of a tool, as the internal MCP gives it: a dict as structured content and indented JSON text; a `-> str` tool as compact JSON
-    text with `{"result": text}` as structured content. Over the byte budget the text is cut with its marker and an object loses its structure."""
+    text. Over the byte budget the text is cut with its marker and the structure goes: an object loses it, a `-> str` tool keeps only `{"result": text}`.
+
+    A `-> str` tool whose text fits also carries the object (with the envelope of untrusted data where the text has it) as structured content, next
+    to `result` with the text of today (DC-09): `result` is added last, so a field of that name in the answer never replaces it."""
     if shape == OBJECT:
         text = json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False)
         cutoff = cut(text.encode('utf-8'), budget)
         return result(text, value) if cutoff == text else result(cutoff)
     text = render(value, budget)
-    return result(text, {'result': text})
+    if shape == PLAIN or text.endswith(TRUNCATION):
+        return result(text, {'result': text})
+    return result(text, {**value, 'result': text})
 
 
 class Executor:

@@ -30,7 +30,7 @@ class Result:
     def data(self):
         """The JSON the call returned, whatever its shape: the structured object, the text a `-> str` tool wraps in `result`, or the text."""
         structured = self.structured
-        if isinstance(structured, dict) and set(structured) == {'result'} and isinstance(structured['result'], str):
+        if isinstance(structured, dict) and isinstance(structured.get('result'), str) and structured['result'] == self.text:  # `result` is the text of a `-> str` tool
             try:
                 return json.loads(structured['result'])
             except ValueError:
