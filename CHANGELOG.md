@@ -10,6 +10,9 @@ The server, kairos-mcp and the `@daycry/kairos` CLI are at version 0.4.2. On 202
 - **Quick install package.** `KAIROS_TRUSTED_PROXIES` sets the proxies whose `X-Forwarded-For` the API trusts; the default stays the web proxy and the edge gateway. As soon as the setup ends, the `seal` job makes the volume with the AI provider key read-only for the services, and the API does not serve until then: the stack no longer needs another start.
 - **Release integrity.** From the next release, `kairos-compose.yaml` pins every image by digest and ships with `kairos-compose.yaml.sha256`. The inference image only installs wheels with a known hash.
 - **Identity guide.** The administrator recovery no longer asks for a world-readable password file, and works in the quick install package too.
+- **Key families (closing security review).** A key with its own limits, or whose family has them, cannot create users. A key rotates only keys of its own family, and the successor takes, field by field, the stricter limit of the rotated key and of the issuing key; a side without its own limit follows the global value instead of freezing it. [Operations](docs/operations.md).
+- **Sealed quick-install volumes.** The `seal` job checks both volumes before changing anything (regular files only, `generation.json` alone in the provider volume, at most 64 KiB each), rewrites every file into a new inode owned by root, so a descriptor opened earlier no longer reaches it, and leaves a `sealed` mark; the API starts only with a complete seal.
+- **Key file permissions on Windows.** `kairos doctor` warns `key_file_acl_open` when the key file is readable by broad groups (Everyone, Authenticated Users, Users, Guests, Domain Users and others) or has a broad owner without an Owner Rights restriction, and `key_file_acl_unknown` when the permissions cannot be read.
 
 ## [0.4.2] - 2026-12-16
 

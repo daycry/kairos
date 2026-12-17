@@ -8017,3 +8017,9 @@ T-100 fix4 X (2026-12-17). Revision B+C del fix3. B2: el caso de la hermana rota
   - **Higiene de prueba.** La prueba de `SystemRoot` raro lo borraba al terminar y dejaba sin entorno a las siguientes (PowerShell no arranca sin él); ahora lo restaura.
   - **Mutantes que mueren** (WSL y cliente): sin limpieza del `.sealing` del estado, sin límite por `fstat`, lectura sin tope, sin comprobación de longitud, límite con `>=`, sin `fsync` de carpeta, propietario ignorado, `OW` heredable-solo como restricción, SID añadidos ausentes.
   - **No comprobado aquí:** que un propietario amplio avise sobre un fichero real. `icacls /setowner *S-1-1-0` da «No se puede asignar este identificador de seguridad como propietario» sin privilegios de restauración. Sí se comprobó que `Get-Acl` devuelve `O:` y `G:` en esta máquina (sin aviso para un fichero propio) y que la salida real de `/save` no trae `O:`.
+
+### T-100 fix5 (2026-12-17)
+
+Revisión B+C del fix4 (`249d404`, `34d1429`, `930b527`, `72f2266`): 0 hallazgos de seguridad; 1 Menor de corrección (el rechazo por tamaño llegaba tras re-sellar algún fichero) y una incoherencia del README. El orquestador revisó el diff del fix5 (`d70a505`, `740665e`): el tamaño se comprueba con el resto de validaciones previas y en la recomprobación tras cerrar las carpetas.
+
+Revisión B+C del fix4 (ciclo T-100): sin fallos de seguridad; un hallazgo Menor y una incoherencia de documentación. El rechazo por tamaño (64 KiB) ocurría dentro de `_reseal`, tras re-sellar otros ficheros, contra la regla de que toda negativa precede al primer cambio; ahora se comprueba con `lstat` en la validación previa y tras cerrar las carpetas (la lectura acotada queda como segunda defensa), con dos pruebas rojas antes del arreglo. El README del cliente se corrigió para describir el código (DACL vacía o ilegible = `key_file_acl_open`; fallo de `icacls` o del propietario = `key_file_acl_unknown`).
