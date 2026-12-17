@@ -308,6 +308,7 @@ Cierran las preguntas que el diseño (§7) y `plan-extraccion.md` dejaban al pla
 | 2026-12-16 | Creación del plan sobre `b140fcb`: 105 tareas en 26 fases; hereda la evaluación por bloque y estima K8 con su calibración; usa `plan-extraccion.md` de `kairos-mem` (`cf50419`) | planner |
 | 2026-12-17 | Añade T-106 (CA-76) en la fase 24: reconfigurar la generación de texto desde el portal y `memory-admin` sin deshacer el sellado, a petición del usuario. Suma 16 h base (19,2 h con margen, 960 €, 495 k tokens); las tablas de resumen por bloque y de coste conservan la estimación de creación más este delta | orquestador |
 | 2026-12-17 | Añade T-107 (CA-77) en la fase 3: el servidor descarta `<private>…</private>`, a propuesta de `kairos-mem` (paridad con claude-mem). Suma 6 h base (7,2 h con margen, 360 €, 185 k tokens); la compresión en el cliente queda fuera, para `kairos-mem` 1.x | orquestador |
+| 2026-12-17 | Reparto de la memoria decidido por el usuario: CA-74 cambia y entran CA-78 a CA-81 (`kairos-mem` local primero con sincronización, journal útil, curación de memoria, proveedor intercambiable kairos-mem o claude-mem). Las fases 9 y 20 (K8) quedan pendientes de reestimar con el plan de `kairos-mem` | orquestador |
 
 ---
 

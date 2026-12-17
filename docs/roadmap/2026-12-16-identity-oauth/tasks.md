@@ -712,6 +712,8 @@ test-plan: test-plan.md
 
 **Estado**: borrador · **Hito**: K8-a · **Estimado**: 130,2h (108,5h base) · **Real**: — · **Coste est.**: 6.510 € · **Tokens est.**: 3953 k
 
+> **Reparto de la memoria (2026-12-17, CA-74 y CA-78 a CA-81).** El alcance de K8 crece: `kairos-mem` 1.0 es local primero (almacén, journal, captura, reinyección, búsqueda, depuración y curación de memoria, importación del journal de custom-agents) y sincroniza con Kairos tras el login. Estas fases se reestiman cuando la sesión `kairos-mem` entregue su plan; hasta entonces sus horas son las de la creación del plan.
+
 ### T-29 — Retirar lo que no entra en 1.0 y almacén de tokens por `resource`
 
 - **Descripción**: Fuera de 1.0 (§2.4): puente stdio, `--key-file`, instalador por proyecto y `code_*` (U-1). Almacén `~/.kairos/tokens/` con `0600` o ACL, aviso de carpeta sincronizada y `KAIROS_MEM_TOKEN` solo para CI (§5.3).
@@ -1640,6 +1642,8 @@ test-plan: test-plan.md
 ## Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75)
 
 **Estado**: borrador · **Hito**: K8-b · **Estimado**: 110,4h (92,0h base) · **Real**: — · **Coste est.**: 5.520 € · **Tokens est.**: 3445 k
+
+> **Reparto de la memoria (2026-12-17, CA-74 y CA-78 a CA-81).** El alcance de K8 crece: `kairos-mem` 1.0 es local primero (almacén, journal, captura, reinyección, búsqueda, depuración y curación de memoria, importación del journal de custom-agents) y sincroniza con Kairos tras el login. Estas fases se reestiman cuando la sesión `kairos-mem` entregue su plan; hasta entonces sus horas son las de la creación del plan.
 
 ### T-77 — `kairos-mem login` y `logout`, con reloj controlado y prueba de fuga
 
