@@ -353,6 +353,160 @@ class ForbiddenTests(unittest.TestCase):
         self.assertTrue(compatible(base, mcp(base['tools'][1], base['tools'][0]), 'mcp', []))
 
 
+def api(**operation):
+    return {'paths': {'/a': {'get': {'responses': {'200': {'description': 'ok'}}, **operation}}}}
+
+
+def rules(found):
+    return sorted({item.split()[0] for item in found})
+
+
+class ControlTests(unittest.TestCase):
+    """B1-B4 (T-06 fix1): one test for each control of the rule that no other test breaks (each one was verified by removing the control: the test turns red)."""
+
+    def test_a_request_body_added_to_an_existing_operation_cannot_be_required(self):
+        self.assertEqual(compatible(api(), api(requestBody={'content': {}}), 'openapi', []), [])
+        self.assertEqual(compatible(api(), api(requestBody={'required': False, 'content': {}}), 'openapi', []), [])
+        self.assertEqual(rules(compatible(api(), api(requestBody={'required': True, 'content': {}}), 'openapi', [])), ['F3'])
+
+    def test_a_new_key_of_an_existing_operation_is_a_violation_unless_it_is_an_annotation(self):
+        self.assertEqual(compatible(api(), api(description='New text.'), 'openapi', []), [])
+        self.assertEqual(rules(compatible(api(), api(security=[{'key': []}]), 'openapi', [])), ['F3'])
+        self.assertEqual(rules(compatible(api(), api(callbacks={}), 'openapi', [])), ['F3'])
+
+    def test_a_route_gains_methods_and_texts_but_no_parameters_servers_or_other_keys(self):
+        base = api()
+        grown = copy.deepcopy(base)
+        grown['paths']['/a'].update(post={'responses': {}}, description='The route.')
+        self.assertEqual(compatible(base, grown, 'openapi', []), [])
+        for key, value in (('parameters', [{'name': 'p', 'in': 'query'}]), ('servers', [{'url': 'https://other'}]), ('x-other', 1)):
+            with self.subTest(key=key):
+                broken = copy.deepcopy(base)
+                broken['paths']['/a'][key] = value
+                self.assertEqual(rules(compatible(base, broken, 'openapi', [])), ['F3'])
+        broken = copy.deepcopy(base)
+        broken['paths']['/a']['x-kairos-note'] = 1
+        self.assertEqual(compatible(base, broken, 'openapi', []), [])
+
+    def test_the_root_of_the_openapi_gains_no_security_or_servers(self):
+        base = {'openapi': '3.1.0', 'paths': {}}
+        for key, value in (('security', [{'key': []}]), ('servers', [{'url': 'https://other'}]), ('tags', [{'name': 'a'}]), ('x-other', 1)):
+            with self.subTest(key=key):
+                self.assertEqual(rules(compatible(base, dict(base, **{key: value}), 'openapi', [])), ['F3'])
+        self.assertEqual(compatible(base, dict(base, **{'x-kairos-note': 1}), 'openapi', []), [])
+
+    def test_a_new_section_of_components_is_a_violation(self):
+        base = {'paths': {}, 'components': {'schemas': {}}}
+        grown = {'paths': {}, 'components': {'schemas': {}, 'securitySchemes': {'key': {'type': 'http'}}}}
+        self.assertEqual(rules(compatible(base, grown, 'openapi', [])), ['F3'])
+        self.assertEqual(compatible(base, {'paths': {}, 'components': {'schemas': {}, 'x-kairos-note': 1}}, 'openapi', []), [])
+
+    def test_an_enum_of_a_tool_input_does_not_grow_without_a_registry_entry(self):
+        base = tool('t', {'mode': {'type': 'string', 'enum': ['a', 'b']}}, [])
+        grown = copy.deepcopy(base)
+        grown['inputSchema']['properties']['mode']['enum'].append('c')
+        found = compatible(mcp(base), mcp(grown), 'mcp', [])
+        self.assertEqual(rules(found), ['F1'])
+        self.assertIn('enum changed', found[0])
+        self.assertEqual(compatible(mcp(base), mcp(grown), 'mcp', [entry('G2', 't', ['inputSchema', 'properties', 'mode', 'enum'])]), [])  # granted: the rule of an input enum (at the end)
+        flipped = copy.deepcopy(base)
+        flipped['inputSchema']['properties']['mode']['enum'] = ['b', 'a']
+        self.assertEqual(rules(compatible(mcp(base), mcp(flipped), 'mcp', [])), ['F1'])
+        self.assertEqual(rules(compatible(mcp(base), mcp(flipped), 'mcp', [entry('G2', 't', ['inputSchema', 'properties', 'mode', 'enum'])])), ['F3'])
+
+    def test_headers_and_content_are_growth_of_an_output_only(self):
+        for key in ('headers', 'content'):
+            for direction in ('input', 'both'):
+                with self.subTest(key=key, direction=direction):
+                    self.assertEqual(rules(compatible({'type': 'object'}, {'type': 'object', key: {}}, direction, [])), ['F3'])
+            self.assertEqual(compatible({'type': 'object'}, {'type': 'object', key: {}}, 'output', []), [])
+
+    def test_one_is_not_true_and_a_key_of_another_vendor_is_not_growth(self):
+        self.assertTrue(contract_rule.same_scalar(1, 1.0))
+        self.assertFalse(contract_rule.same_scalar(1, True))
+        self.assertFalse(contract_rule.same_scalar(True, 1))
+        self.assertFalse(contract_rule.same_scalar(0, False))
+        for direction in ('input', 'output', 'both'):
+            with self.subTest(direction=direction):
+                self.assertEqual(rules(compatible({'default': 1}, {'default': True}, direction, [])), ['F2'])
+                self.assertEqual(rules(compatible({'default': False}, {'default': 0}, direction, [])), ['F2'])
+                self.assertEqual(compatible({'default': 1}, {'default': 1.0}, direction, []), [])
+        self.assertEqual(rules(compatible({'type': 'string'}, {'type': 'string', 'x-other': 1}, 'input', [])), ['F3'])
+        self.assertEqual(rules(compatible({'type': 'string'}, {'type': 'string', 'x-other': 1}, 'output', [])), ['F2'])
+        self.assertEqual(compatible({'type': 'string'}, {'type': 'string', 'x-kairos-other': 1}, 'input', []), [])
+
+    def test_a_malformed_entry_of_the_registry_is_an_error(self):
+        import tempfile
+        good = {'rule': 'G2', 'tool': 't', 'path': ['inputSchema', 'properties', 'x']}
+        alias = {'rule': 'G3', 'tool': 't', 'alias': 'a', 'original': 'b'}
+        bad = (('no rule', {'tool': 't', 'path': ['x']}), ('unknown rule', dict(good, rule='G9')), ('F-rule', dict(good, rule='F1')),
+               ('G3 without alias', {key: value for key, value in alias.items() if key != 'alias'}), ('G3 without original', {key: value for key, value in alias.items() if key != 'original'}),
+               ('G3 with empty alias', dict(alias, alias='')), ('no path', {'rule': 'G2', 'tool': 't'}), ('empty path', dict(good, path=[])),
+               ('path is a text', dict(good, path='inputSchema')), ('G6 without path', {'rule': 'G6', 'tool': 't'}))
+        with tempfile.TemporaryDirectory() as directory:
+            for label, item in bad:
+                with self.subTest(label):
+                    path = Path(directory) / 'growth.json'
+                    path.write_text(json.dumps({'growth': [good, item]}), encoding='utf-8')
+                    with self.assertRaises(ValueError):
+                        load_registry(path)
+            path = Path(directory) / 'growth.json'
+            path.write_text(json.dumps({'growth': [good, alias]}), encoding='utf-8')
+            self.assertEqual(load_registry(path), [good, alias])
+
+    def test_an_exact_tool_gains_no_annotation_without_a_registry_entry(self):
+        # B2: the registry decides in a tool, also for the annotations (the oracle only deleted and changed values, it never added)
+        base = tool('t', {'q': {'type': 'string'}})
+        for key, value in (('deprecated', True), ('description', 'New text.'), ('examples', ['x'])):
+            grown = copy.deepcopy(base)
+            grown['inputSchema']['properties']['q'][key] = value
+            path = ['inputSchema', 'properties', 'q', key]
+            with self.subTest(key=key):
+                self.assertEqual(rules(compatible(mcp(base), mcp(grown), 'mcp', [])), ['F2'])
+                self.assertEqual(rules(compatible(mcp(base), mcp(grown), 'mcp', [entry('G6', 'other', path)])), ['F2'])  # another tool
+                self.assertEqual(compatible(mcp(base), mcp(grown), 'mcp', [entry('G6', 't', path)]), [])
+        grown = copy.deepcopy(base)
+        grown['inputSchema']['description'] = 'The input.'
+        self.assertEqual(rules(compatible(mcp(base), mcp(grown), 'mcp', [])), ['F2'])
+        undescribed = {key: value for key, value in base.items() if key != 'description'}
+        self.assertEqual(rules(compatible(mcp(undescribed), mcp(base), 'mcp', [])), ['F2'])
+        self.assertEqual(compatible(mcp(undescribed), mcp(base), 'mcp', [entry('G6', 't', ['description'])]), [])
+        output = tool('t', outputSchema={'type': 'object', 'properties': {'result': {'type': 'string'}}, 'required': ['result']})
+        described = copy.deepcopy(output)
+        described['outputSchema']['properties']['result']['description'] = 'The result.'
+        self.assertEqual(compatible(mcp(output), mcp(described), 'mcp', []), [])  # an output is not exact (G7): it may be described
+
+    def test_only_the_original_of_a_real_alias_may_gain_its_deprecation(self):
+        base, new, registry = AllowedGrowthTests.alias_pair(None)
+        self.assertEqual(compatible(mcp(base), mcp(new), 'mcp', registry), [])
+        other = copy.deepcopy(new)
+        other['inputSchema']['properties']['q'].update(deprecated=True, description='Obsoleto: usa `project`.')
+        self.assertEqual(rules(compatible(mcp(base), mcp(other), 'mcp', registry)), ['F2'])
+        lonely = copy.deepcopy(base)
+        lonely['inputSchema']['properties']['project_id'].update(deprecated=True, description='Obsoleto: usa `project`.')
+        self.assertEqual(rules(compatible(mcp(base), mcp(lonely), 'mcp', registry)), ['F2'])  # the entry is there but the tool has no alias
+
+    def test_the_aliases_of_a_tool_are_the_ones_of_the_registry_and_the_required_list_is_the_one_of_the_base(self):
+        # B3: a grant of a key is not a grant of any content
+        base, new, registry = AllowedGrowthTests.alias_pair(None)
+        registry = registry + [entry('G6', 't', ['x-kairos-alias-required'])]
+        new['x-kairos-alias-required'] = ['project_id', 'q']
+        self.assertEqual(compatible(mcp(base), mcp(new), 'mcp', registry), [])
+        for label, damage in (('another alias', lambda t: t['x-kairos-aliases'].update(q='project_id')), ('an unknown one', lambda t: t['x-kairos-aliases'].update(extra='q')),
+                              ('a text', lambda t: t.update({'x-kairos-aliases': 'project'})), ('empty', lambda t: t.update({'x-kairos-aliases': {}}))):
+            with self.subTest(aliases=label):
+                broken = copy.deepcopy(new)
+                damage(broken)
+                self.assertTrue(compatible(mcp(base), mcp(broken), 'mcp', registry))
+        for label, value in (('shorter', ['q']), ('longer', ['project_id', 'q', 'extra']), ('other order', ['q', 'project_id']), ('empty', []), ('a text', 'q')):
+            with self.subTest(required=label):
+                broken = copy.deepcopy(new)
+                broken['x-kairos-alias-required'] = value
+                found = compatible(mcp(base), mcp(broken), 'mcp', registry)
+                self.assertTrue(found)
+                self.assertTrue(any('x-kairos-alias-required' in item for item in found), found)
+
+
 class AliasComparisonTests(unittest.TestCase):
     """C1 (T-07 fix1): two values of an alias pair are compared without serializing them (the check runs in the event loop, before the input is validated)."""
 
@@ -412,7 +566,8 @@ class RealContractsTests(unittest.TestCase):
                 document = copy.deepcopy(base[name])
                 if commit != '6d8590b' and kind == 'openapi':
                     # both snapshots advertised FastAPI's default 422 for POST /v1/keys, but the route already used the public Error envelope
-                    document['paths']['/v1/keys']['post']['responses'].pop('422')
+                    removed = document['paths']['/v1/keys']['post']['responses'].pop('422')
+                    self.assertEqual(removed, {'description': 'Validation Error', 'content': {'application/json': {'schema': {'$ref': '#/components/schemas/HTTPValidationError'}}}})  # B6: it is FastAPI's default, nothing else
                 with self.subTest(commit=commit, contract=name):
                     self.assertEqual(compatible(document, published[name], kind, registry), [])
 

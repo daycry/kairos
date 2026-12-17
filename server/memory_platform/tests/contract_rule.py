@@ -21,6 +21,8 @@ MAP_KEYS = {'properties', '$defs', 'definitions', 'schemas', 'responses', 'heade
 OUTPUT_GROWTH = ('headers', 'content')
 COMBINATORS = ('anyOf', 'oneOf', 'allOf')
 OPEN_ENUM = 'x-kairos-open-enum'
+HTTP_METHODS = ('get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace')  # the keys of a route that are operations: a new one is G1, any other new key is compared
+ALIAS_REQUIRED = 'x-kairos-alias-required'
 SCHEMA_REF = '#/components/schemas/'
 
 
@@ -125,8 +127,8 @@ class Walker:
             if grant['rule'] == 'G7' and 'result' not in (value.get('required') or []):
                 self.fail('G7', here, '`result` must stay required in an output schema')
             return
-        if kind == 'schema' and key in ANNOTATIONS:
-            return  # G6
+        if kind == 'schema' and key in ANNOTATIONS and not self.exact:
+            return  # G6; in a tool (exact) an annotation is one more key: the registry names it
         if self.exact:
             self.fail('F2', here, 'added, and it is not in the growth registry')
         elif kind == 'map':
@@ -197,7 +199,8 @@ def _grants(name, registry, new=None):
             alias, original = item['alias'], item['original']
             if alias not in properties:
                 continue
-            for path in (('inputSchema', 'properties', alias), ('x-kairos-aliases',), ('x-kairos-endpoint', 'args', alias)):
+            for path in (('inputSchema', 'properties', alias), ('x-kairos-aliases',), ('x-kairos-endpoint', 'args', alias),
+                         ('inputSchema', 'properties', original, 'deprecated'), ('inputSchema', 'properties', original, 'description')):  # the last two: G3 (b), checked by `_alias_violations`
                 grants[path] = item
             drops.setdefault(('inputSchema', 'required'), set()).add(original)
             aliases.append((alias, original))
@@ -220,7 +223,8 @@ def _alias_violations(label, base, new, alias, original):
         found.append(f'G3 {where}: the original must be deprecated with a note that names the alias (b)')
     if alias in new.get('inputSchema', {}).get('required', []):
         found.append(f'G3 {where}: the alias cannot be required (c)')
-    if (new.get('x-kairos-aliases') or {}).get(alias) != original:
+    declared_aliases = new.get('x-kairos-aliases')
+    if not isinstance(declared_aliases, dict) or declared_aliases.get(alias) != original:
         found.append(f'G3 {where}: the tool does not declare it in x-kairos-aliases')
     declared = new.get('x-kairos-endpoint')
     if isinstance(declared, dict) and isinstance(declared.get('args'), dict):
@@ -236,6 +240,10 @@ def compare_tool(base, new, registry, label=''):
     walker.node(base, new, (), 'schema', 'input')
     for alias, original in aliases:
         walker.out.extend(_alias_violations(walker.label, base, new, alias, original))
+    if aliases and new.get('x-kairos-aliases') != dict(aliases) and 'x-kairos-aliases' not in base:
+        walker.fail('G3', ('x-kairos-aliases',), f'it declares {new.get("x-kairos-aliases")!r} and the registry has {dict(aliases)!r}: they must be the same')
+    if ALIAS_REQUIRED in new and ALIAS_REQUIRED not in base and new[ALIAS_REQUIRED] != base.get('inputSchema', {}).get('required', []):
+        walker.fail('G6', (ALIAS_REQUIRED,), f'it must be the `required` list of the base, {base.get("inputSchema", {}).get("required", [])!r}')
     return walker.out
 
 
@@ -325,6 +333,9 @@ def compare_openapi(base, new):
                     walker.added(section, content, new[key], (key,), 'schema', 'both')
         else:
             walker.node(value, new[key], (key,), 'schema', 'both')
+    for key, value in new.items():
+        if key not in base:
+            walker.added(key, value, new, (), 'schema', 'both')  # `security`, `servers`, `tags`: a new key of the root is compared like any other
     return walker.out
 
 
@@ -342,7 +353,7 @@ def _paths(walker, base, new):
             else:
                 walker.node(operation, new[path][method], here, 'schema', 'both')
         for method, operation in new[path].items():
-            if method not in item and method in ('parameters', 'summary', 'description'):
+            if method not in item and method not in HTTP_METHODS:  # a new operation is G1; the other keys of a route (`parameters`, `servers`, texts) are compared
                 walker.added(method, operation, new[path], ('paths', path), 'schema', 'both')
 
 
