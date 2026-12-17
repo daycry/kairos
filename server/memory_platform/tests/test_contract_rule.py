@@ -353,6 +353,27 @@ class ForbiddenTests(unittest.TestCase):
         self.assertTrue(compatible(base, mcp(base['tools'][1], base['tools'][0]), 'mcp', []))
 
 
+class AliasComparisonTests(unittest.TestCase):
+    """C1 (T-07 fix1): two values of an alias pair are compared without serializing them (the check runs in the event loop, before the input is validated)."""
+
+    def test_two_equal_values_are_one_value_but_one_is_not_true_and_a_container_is_a_conflict(self):
+        from unittest.mock import patch
+        from memory_platform import mcp_aliases
+        conflict = mcp_aliases.conflict_message('project_id', 'project')
+        with patch('json.dumps', side_effect=AssertionError('the values are compared without serializing')):
+            for left, right, same in (('a', 'a', True), ('a', 'b', False), (1, 1, True), (1, True, False), (True, 1, False), (True, True, True), (0, False, False),
+                                      (1, 1.0, False), (1.5, 1.5, True), (None, None, True), (None, 0, False), ('1', 1, False)):
+                with self.subTest(left=left, right=right):
+                    self.assertIs(mcp_aliases._same(left, right), same)
+            for container in ({'a': 1}, ['a'], {}, []):
+                with self.subTest(container=container):
+                    self.assertFalse(mcp_aliases._same(container, container))
+                    self.assertFalse(mcp_aliases._same(container, 'a'))
+                    self.assertEqual(mcp_aliases.normalize('list_corpora', {'project': container, 'project_id': container}), (None, conflict))
+            self.assertEqual(mcp_aliases.normalize('work_state_read', {'project': 'a', 'includeClosed': True, 'include_closed': True})[1], None)
+            self.assertIsNotNone(mcp_aliases.normalize('work_state_read', {'project': 'a', 'includeClosed': True, 'include_closed': 1})[1])
+
+
 class RegistryTests(unittest.TestCase):
     def test_the_four_filters_of_the_old_test_are_registry_entries(self):
         registry = load_registry()

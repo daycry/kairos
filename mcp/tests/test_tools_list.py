@@ -203,6 +203,26 @@ class AliasTests(unittest.TestCase):
         self.assertEqual(checks.check({'project': 'a', 'project_id': 'a'}), (None, {'project': 'a'}, None))
         self.assertEqual(checks.check({}), ("Input validation error: 'project' is a required property", None, None))
 
+    def test_two_values_are_compared_without_serializing_them_and_one_is_not_true(self):
+        # C1 and B5 (T-07 fix1): the same comparison as the internal MCP, with the same cases
+        from unittest.mock import patch
+        from kairos_mcp.tools import Checks, same_value
+        conflict = "Input validation error: 'include_closed' and 'includeClosed' are the same argument and were given different values"
+        with patch('json.dumps', side_effect=AssertionError('the values are compared without serializing')):
+            for left, right, same in (('a', 'a', True), ('a', 'b', False), (1, 1, True), (1, True, False), (True, 1, False), (True, True, True), (0, False, False),
+                                      (1, 1.0, False), (1.5, 1.5, True), (None, None, True), (None, 0, False), ('1', 1, False)):
+                with self.subTest(left=left, right=right):
+                    self.assertIs(same_value(left, right), same)
+            for container in ({'a': 1}, ['a'], {}, []):
+                with self.subTest(container=container):
+                    self.assertFalse(same_value(container, container))
+                    self.assertFalse(same_value(container, 'a'))
+            tool = ALIASED['work_state_read']
+            checks = Checks('work_state_read', tool['inputSchema'], tool['x-kairos-aliases'], tool['x-kairos-alias-required'])
+            self.assertEqual(checks.check({'project': 'a', 'includeClosed': True, 'include_closed': 1})[0], conflict)
+            self.assertEqual(checks.check({'project': 'a', 'includeClosed': 1, 'include_closed': True})[0], conflict)
+            self.assertIsNone(checks.check({'project': 'a', 'includeClosed': True, 'include_closed': True})[0])
+
     def test_a_call_with_the_new_or_the_old_names_sends_the_same_request_and_answers_the_same(self):
         from support import Harness
         P = '/v1/projects/proj-a'

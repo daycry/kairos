@@ -12,7 +12,6 @@ What this module does, and where each rule of G3 lives:
 This module has no imports of the server: the exporter and the tests use it without a database.
 """
 import copy
-import json
 
 # `{original: alias}` of each group of tools, the groups of DC-09.
 PROJECT = ('project', 'project_id')
@@ -60,7 +59,11 @@ def deprecation_note(alias):
 
 
 def _same(left, right):
-    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)  # `1` and `true` are different values
+    """Two scalars are the same value when they have the same type and are equal (`1` is not `true`, `1` is not `1.0`); a container is never the same: no argument with an alias is an object or a list, and
+    serializing two of them would cost CPU in the event loop before the input is validated (C1). The same function is in `mcp/kairos_mcp/tools.py`."""
+    if not isinstance(left, (str, bool, int, float, type(None))) or not isinstance(right, (str, bool, int, float, type(None))):
+        return False
+    return type(left) is type(right) and left == right
 
 
 def normalize(tool, arguments):

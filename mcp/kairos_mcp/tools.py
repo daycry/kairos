@@ -1,5 +1,4 @@
 """The MCP server: a low-level `Server` whose tools are the ones of the contract, each call becoming requests to `/v1` as the contract says."""
-import json
 from itertools import islice
 from functools import partial
 from uuid import UUID
@@ -92,6 +91,14 @@ def branches(schema):
         yield from branches(alternative)
 
 
+def same_value(left, right):
+    """The comparison of the two values of an alias pair, the one of `memory_platform/mcp_aliases.py` (C1): scalars of the same type that are equal (`1` is not `true`, `1` is not `1.0`); a container is never
+    the same, so no value is serialized in the event loop before the input is validated."""
+    if not isinstance(left, (str, bool, int, float, type(None))) or not isinstance(right, (str, bool, int, float, type(None))):
+        return False
+    return type(left) is type(right) and left == right
+
+
 class Checks:
     """What a call is checked and normalized with, built once per tool when the server is built (never per request).
 
@@ -128,7 +135,7 @@ class Checks:
             if alias not in arguments:
                 continue
             value = arguments.pop(alias)
-            if original in arguments and json.dumps(arguments[original], sort_keys=True) != json.dumps(value, sort_keys=True):
+            if original in arguments and not same_value(arguments[original], value):
                 return None, f"Input validation error: '{alias}' and '{original}' are the same argument and were given different values"
             arguments[original] = value
         return arguments, None
