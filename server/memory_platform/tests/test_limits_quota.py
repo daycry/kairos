@@ -724,6 +724,9 @@ class KeyLimitsTests(unittest.TestCase):
         # fix3 (C1, B-M1): what is stored does not depend on the global value of the moment of the rotation
         self.assertEqual(strictest({'rate_burst': 500}, None), None, 'a burst of 500 is not stricter than the global 60')
         self.assertEqual(strictest({'rate_burst': 40}, None), {'rate_burst': 40}, 'a stricter own value is kept')
+        self.assertIsNone(strictest({'rate_burst': 60}, None), 'fix4 (B4): an own value equal to the global one is not stricter: the successor follows the global value')
+        self.assertIsNone(strictest(None, {'write_quota_per_day': 9000}), 'whichever side has it')
+        self.assertEqual(strictest({'rate_burst': 59}, None), {'rate_burst': 59}, 'one below the global value is stricter')
         self.assertEqual(strictest({'rate_burst': 40}, {'rate_burst': 500}), {'rate_burst': 40}, 'both own: the strictest, whatever the global value')
         self.assertEqual(strictest({'rate_burst': 500}, {'rate_burst': 800}), {'rate_burst': 500}, 'both own: kept, though above the global value')
         off = dict.fromkeys(defaults, 0)
@@ -962,7 +965,13 @@ class QuotaPersistenceTests(unittest.TestCase):
                     with self.psycopg.connect(self.store.dsn) as c:
                         c.execute("UPDATE memory.api_keys SET expires_at=clock_timestamp()-interval '1 second' WHERE id=%s", (sister['id'],))
                 elif state == 'rotated':  # B-m3 (fix3): the old row of a rotation (`replaced_by`) still counts
-                    self.store.rotate_key(self.admin, sister['id'], 0)
+                    # fix4 (B2): with a grace the old row is alive and keeps `replaced_by`; the successor copied the limits, so clear them: only the old row closes the family
+                    # (a query with `AND replaced_by IS NULL` lets the family create users)
+                    successor = self.store.rotate_key(self.admin, sister['id'], 300)
+                    self.store.set_key_limits(successor['id'], None)
+                    with self.psycopg.connect(self.store.dsn) as c:
+                        self.assertEqual(c.execute('SELECT limits IS NULL, replaced_by FROM memory.api_keys WHERE id=%s', (successor['id'],)).fetchone(), (True, None))
+                        self.assertEqual(c.execute('SELECT limits IS NOT NULL, replaced_by FROM memory.api_keys WHERE id=%s', (sister['id'],)).fetchone(), (True, successor['id']))
                 for name, token in (('root', root['token']), ('plain', plain['token'])):
                     bearer = self.auth.authenticate_bearer(token)
                     with self.assertRaises(Forbidden, msg=name):
