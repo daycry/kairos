@@ -55,7 +55,7 @@ test-plan: test-plan.md
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |------|------------|-------|----------|-----------------------|------------------------|------------------------|-------------------|
-| Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador) | 0 | 5 | 0% | 0 / 21.0h | 0 / 9.4h | 0 / 2.4h | 0 / 2362 k |
+| Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador) | 1 | 5 | 20.0% | 0 / 21.0h | 0 / 9.4h | 0 / 2.4h | 0 / 2362 k |
 | Fase 2 — Regla de contrato por dirección y alias del MCP (CA-02, CA-03, DC-09) | 0 | 3 | 0% | 0 / 72.6h | 0 / 7.5h | 0 / 1.9h | 0 / 1863 k |
 | Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09, CA-77) | 0 | 5 | 0% | 0 / 107.4h | 0 / 10.9h | 0 / 2.7h | 0 / 2757 k |
 | Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14) | 0 | 3 | 0% | 0 / 57.0h | 0 / 5.9h | 0 / 1.5h | 0 / 1463 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **0** | **107** | **0%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
+| **TOTAL** | **1** | **107** | **0.9%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -136,7 +136,7 @@ RED: `scripts/tests/test_measure_v16_indexes.py` falló con FileNotFoundError: s
 ### T-03 — Medición previa de la abstención por defecto en el MCP
 
 - **Descripción**: Banco de recuperación con y sin abstención por defecto en `search` y `context`, más la consulta del informe. Decide si se activa.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 5h · real —
 - **Tiempo IA (ejec.)**: est. 4h · real —
 - **Previsión IA**: 1104 k in / 96 k out tok
@@ -148,10 +148,12 @@ RED: `scripts/tests/test_measure_v16_indexes.py` falló con FileNotFoundError: s
   - lectura: decisión y cifras en «Valores medidos»
 
 **Criterios de aceptación**
-- [ ] Decisión escrita con recall de las dos variantes; si se activa, el recall del banco no baja
+- [x] Decisión escrita con recall de las dos variantes; si se activa, el recall del banco no baja
 
 **Notas**: Patrón: `server/memory_platform/tests/test_abstention.py`.
 Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe gana `default_abstention` y la ejecución imprime `DEFAULT_ABSTENTION_RESULT {json}` (recall@5/10 y MRR de `search` y `context` con la abstención por defecto apagada y encendida, abstención correcta y falsa, `recall_drops` y la consulta «Pinterest permisos»). Comando de medición (el usuario lo ejecuta; Docker no lo ejecuta el implementador): `docker build -f server/memory_platform/Dockerfile --target retrieval-eval --progress=plain .` y copiar de la salida la línea `DEFAULT_ABSTENTION_RESULT`. Falta anotar cifras y decisión en «Valores medidos» de `improvement-plan.md`.
+
+**Medición · 2026-12-17** `docker build -f server/memory_platform/Dockerfile --target retrieval-eval --progress=plain .` sobre `bc39829`: la puerta pasa (suite 2218/0/0, `RETRIEVAL_EVAL_RESULT` con `gate.passed`) y `DEFAULT_ABSTENTION_RESULT` da recall@5 1,000 sin abstención y 0,958 con ella (`recall_drops` en `search` y `context`). Decisión en «Valores medidos» del plan: no se activa por defecto. TDD n/a: banco de medición, pruebas escritas tras el código (5 en `test_default_abstention.py`).
 
 ### T-04 — Contrato de clientes OAuth en borrador y lista cerrada de predicados
 

@@ -205,7 +205,7 @@ Los rellenan las mediciones antes de las tareas que dependen de ellas.
 | Medición | Tarea | Resultado | Decisión |
 |---|---|---|---|
 | Índices candidatos de la versión 16 (CA-67) | T-02 | pendiente | pendiente |
-| Abstención por defecto en el MCP (CA-07) | T-03 | pendiente | pendiente |
+| Abstención por defecto en el MCP (CA-07) | T-03 | 2026-12-17, `bc39829`, banco `retrieval-eval` con el proveedor simulado (umbral 0,2022): `search` y `context` sin abstención recall@5 1,000, recall@10 1,000, MRR 0,972; con abstención por defecto recall@5 0,958, recall@10 0,958, MRR 0,937, abstención correcta 0,50 y falsa 0,042. La consulta del informe («Pinterest permisos») pasa de 10 resultados a `abstained: true` sin resultados. Con `nomic-embed-text` el umbral no está calibrado: on y off coinciden | **No se activa por defecto**: el recall del banco baja (1,000 → 0,958), y CA-07 solo la permite si no baja. T-10 publica `confidence` en `search` y `context` y deja la abstención como opción explícita (`abstain: true`), que el cliente puede pedir |
 | Clientes reales frente al servidor simulado (R-04, P-21) | T-54 | pendiente | pendiente |
 
 ---
