@@ -333,8 +333,8 @@ class AccessMixin:
                 raise Conflict('This key was already rotated')
             token, kid = 'mp_'+secrets.token_urlsafe(48), new_id()
             _, issuer = self._active(c, actor)
-            # The limits of the successor: those of the old key; rotated by a key (of its family), the strictest of the two effective ones (T-100; fix2: a limit one lacks is
-            # the global value of the process, `key_limit_defaults` that `create_app` sets, or of the environment). A session or the bootstrap copies them.
+            # The limits of the successor: those of the old key; rotated by a key (of its family), the strictest of the two (T-100; fix3: a limit that only one has is kept only if stricter
+            # than the global value, else it follows it; the global value of the process, `key_limit_defaults` that `create_app` sets, or of the environment). A session or the bootstrap copies them.
             successor = None
             if issuer:
                 defaults = getattr(self, 'key_limit_defaults', None) or limits.global_key_limits()

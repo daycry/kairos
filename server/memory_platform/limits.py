@@ -451,10 +451,12 @@ def global_key_limits(settings=None):
 
 
 def strictest_key_limits(first, second, defaults):
-    """The limits of the successor of a rotation by a key (T-100; fix2): never less limited than the rotated key nor than the issuer. Each side is completed with its
-    effective values: a limit it lacks is the global one (`defaults`, `global_key_limits`), and a value that `check_key_limits` refuses counts as no limits, as at run time.
-    For each limit that either has, the strictest of the two effective values: the smaller one, and 0 switches a limit off, so it is the least strict. A limit that neither
-    has stays out: the successor follows the global value, as both of them do. None when neither has limits."""
+    """The limits of the successor of a rotation by a key (T-100; fix3): never less limited than the rotated key nor than the issuer, with the global value in force (`defaults`,
+    `global_key_limits`). A value that `check_key_limits` refuses counts as no limits, as at run time. A limit that neither has stays out: the successor follows the global
+    value, as both of them do. For each limit that either has, a key of its own limit replaces the global one in `admit`, so what is stored is what keeps the invariant if the
+    operator lowers the global value later: if a side lacks it (follows the global value), the own value of the other is stored only when it is stricter than the global one
+    (the smaller one; 0 switches a limit off, so it is never stricter); otherwise the successor follows the global value, as that side does. If both have it, the strictest of
+    the two (0 is the least strict). None when nothing is stored."""
     values = []
     for value in (first, second):
         try:
@@ -463,11 +465,15 @@ def strictest_key_limits(first, second, defaults):
             values.append({})
     merged = {}
     for name in KEY_LIMITS:
-        if name not in values[0] and name not in values[1]:
+        own = [side[name] for side in values if name in side]
+        if not own:
             continue
-        numbers = [side.get(name, defaults[name]) for side in values]
-        limited = [number for number in numbers if number]
-        merged[name] = min(limited) if limited else 0
+        limited = [number for number in own if number]
+        strictest = min(limited) if limited else 0
+        if len(own) == 2:
+            merged[name] = strictest
+        elif strictest and (not defaults[name] or strictest < defaults[name]):
+            merged[name] = strictest
     return merged or None
 
 
