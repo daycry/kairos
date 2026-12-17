@@ -24,6 +24,28 @@ generacion:
 > **Estado:** borrador de idea, sin discovery. Se ejecuta **después** de identity-oauth y de memory-learning. Antes de evaluar necesita una spec completa (discovery con el usuario).
 > **Origen:** la revisión de claude-mem y cmem.ai de [memory-learning](../2026-12-17-memory-learning/spec.md) (sección «Ideas de claude-mem y cmem.ai por valorar» y segunda tabla de paridad), y la conversación del 2026-12-17 sobre TeamBrain de cmem.ai: «Lo del Teambrain es interesante, además podría ayudar al canva de la bolitas, tener un super cerebro no?» y «sí, apúntalo en team-workspace».
 
+## Qué es un «equipo» (precisión del usuario, 2026-12-17)
+
+> «Para mí un mapa de equipo sería equipo de desarrollo, equipo de arquitectura, equipo de seguridad,... O estoy equivocado? Esto hay que planificarlo bien»
+
+Un equipo es un **grupo de la organización con un propósito** (desarrollo, arquitectura, seguridad, QA…) que atraviesa varios proyectos, no solo «la gente con la que se comparte un proyecto». Hoy Kairos no tiene ese objeto: los permisos son por persona y proyecto, e identity-oauth deja fuera los roles y grupos de forma expresa. Por eso esta iniciativa necesita **discovery con el usuario antes de evaluar**, y el modelo de grupos debe encajar sobre los permisos por persona y proyecto sin migraciones destructivas.
+
+Lo que habilita:
+
+- **Mapa por equipo:** el cerebro del equipo de seguridad reúne sus hallazgos, decisiones y lecciones de todos sus proyectos.
+- **Mapa entre equipos:** dónde se tocan (p. ej. una decisión de arquitectura que afecta a una amenaza), incluidas las contradicciones entre lo que decide un equipo y lo que exige otro.
+- **Permisos por equipo:** p. ej. «el equipo de seguridad lee todos los proyectos».
+
+Preguntas del discovery:
+
+1. ¿Equipos fijos (desarrollo, arquitectura, seguridad, QA…) o creados libremente por el admin? ¿Quién los gestiona?
+2. ¿Una persona puede estar en varios equipos?
+3. ¿El permiso de equipo sustituye al personal o se suma? ¿Qué gana si chocan?
+4. ¿El Mapa por defecto es el de tu equipo, el de tus proyectos o ambos?
+5. ¿Hay memoria del equipo que no pertenece a ningún proyecto (guías, estándares de seguridad, patrones de arquitectura)?
+6. ¿Cómo etiqueta `kairos-mem` lo que captura: como persona, como miembro de un equipo, o según el proyecto?
+7. ¿Qué escala de Mapa hay que soportar (personas, proyectos, memorias por equipo)?
+
 ## Idea central: el Mapa como cerebro de equipo
 
 Lo que TeamBrain promete en cmem.ai (memoria compartida entre los miembros de un equipo, sin grafo visible), Kairos lo puede dar con grafo, permisos y curación:
