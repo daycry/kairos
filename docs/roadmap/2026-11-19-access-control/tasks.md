@@ -72,8 +72,8 @@ test-plan: test-plan.md
 | Fase 15 — Portal: «Usuarios», alta delegada y paridad (C-08) | 9 | 9 | 100.0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 16 — Identidad: guía probada y extensibilidad (C-05) | 5 | 5 | 100.0% | 0 / 23.4h | 0 / 2.4h | 0 / 0.6h | 0 / 601 k |
 | Fase 17 — Revisión del hito C y revisión de seguridad (C-07) | 5 | 5 | 100.0% | 0 / 27.0h | 0 / 5.3h | 0 / 1.3h | 0 / 1320 k |
-| Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 2 | 4 | 50.0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
-| **TOTAL** | **104** | **106** | **98.1%** | **0 / 616.2h** | **41.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
+| Fase 18 — Cierre del hito C y de la iniciativa: ensayo, versión 0.4.2 y PR | 3 | 4 | 75.0% | 0 / 11.4h | 0 / 1.2h | 0 / 0.3h | 0 / 293 k |
+| **TOTAL** | **105** | **106** | **99.1%** | **0 / 616.2h** | **41.52 / 82.8h** | **0 / 20.7h** | **0 / 20700 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -3055,7 +3055,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 
 - **Descripción**: Migraciones solo aditivas; diff aditivo de `memory-platform.openapi.json` y `kairos-mcp.json` frente a su base, con las mismas herramientas MCP; ninguna prueba contra recursos `knowledge-graphs-*`; nada publicado; suites de servidor, MCP, cliente y portal con 0 fallos y 0 omitidos; manuales al día. Repasar los 43 CA contra sus evidencias; la spec pasa a `implementada`, el plan y el ledger a `completado` y el índice se actualiza. Fuente: CA-37; todos los CA.
 - **Changelog**: Los manuales de configuración, operación y arquitectura reflejan el control de acceso y la privacidad de la 0.4.2.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 3h · real —
 - **Tiempo IA (ejec.)**: est. 0.31h · real —
 - **Supervisión**: est. 0.08h · real —
@@ -3075,18 +3075,20 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
   - `cd web && npm run typecheck && npm test` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Los 43 CA tienen evidencia en `Notas` de su tarea; los verificados solo en local lo dicen
+- [x] Los 43 CA tienen evidencia en `Notas` de su tarea; los verificados solo en local lo dicen
 - [x] `docs/configuration.md`, `docs/operations.md`, `docs/architecture.md` y los CHANGELOG reflejan lo implementado
-- [ ] La spec pasa a `implementada` y el índice del roadmap refleja el cierre
+- [x] La spec pasa a `implementada` y el índice del roadmap refleja el cierre
 
 **Subtareas**
 - [x] Repasar los 43 CA
-- [ ] Actualizar manuales, spec e índice
-- [ ] Ejecutar las comprobaciones finales
+- [x] Actualizar manuales, spec e índice
+- [x] Ejecutar las comprobaciones finales
 
 **Evidencia local · 2026-12-15** Repaso de los 43 criterios en review.md, con referencias a cada tarea. Los manuales y ambos CHANGELOG reflejan la versión local. Faltan la revisión independiente, la validación del ensayo final y el cierre de la spec. Restaurados los campos Archivos originales de T-01 a T-32 desde execution-history.md para el cotejo de alcance. La actualización de retrieval-quality ya formaba parte de 6a0706f. Comparación de c858fa5 a ac61442 sin pérdidas en las 58 operaciones OpenAPI originales, con 9 nuevas y las mismas 34 herramientas MCP. Los 24 recorridos de Chromium pasaron al repetir E2E-04 con la nueva expectativa de inventario.
 
 **Alcance · R1 de cierre (G2) · 2026-12-16** Trabajo fusionado por el usuario fuera del plan (PR #11–#13); revisado en R1 de cierre. Los 28 ficheros que `scope-check` daba fuera de alcance (bases `e9331e5` y `c858fa5`) se añaden a `Archivos`. Lo del PR #11 (búsqueda de tareas, filtros de operaciones y fallos de la cola: `web/tests/work-board.test.mjs`, `client/tests/{artifact.test,container-release,run,suite}.mjs` y los dos ficheros de su carpeta) tiene su propio ledger, [`2026-12-15-operational-visibility`](../2026-12-15-operational-visibility/tasks.md), al que se remite. Lo de #12 y #13 (paquete sin conexión, Portainer, imágenes de GHCR, quickstart, prefijos E5 en `providers.py` y el alta de `admin` en `first_run.py`) no tiene ledger: queda registrado aquí. Las correcciones de seguridad C1 a C5 y las pruebas B5 de la ronda R1 tocan esos mismos ficheros y añaden `requirements-inference.txt` y `test_standalone_first_run.py`.
+
+**Cierre · 2026-12-17** Comprobaciones finales sobre `b6832f2`/`4562677`: servidor 2236/0/0 con PostgreSQL 17.12 (incluye `test_contract_additive`, `test_versions` y migraciones aditivas); `kairos-mcp` 142 OK; cliente `npm test` 934/934, 0 omitidas; portal 138/138 (paso en caché: `web/` sin cambios desde la última ejecución verde); `export-contracts.py` sin diferencias en `kairos-mcp.json` (las dos copias), `mcp-write-tools.json` y OpenAPI; `scope-check --base origin/main` exit 0, 0 fuera de alcance; `ledger-lint` 0 incoherencias; `roadmap-sync` 0 desfases. Ninguna prueba contra recursos `knowledge-graphs-*`; ningún agente publicó. Los 43 CA con evidencia en `review.md` (índice de evidencias, CA-34 a CA-36 ya cerrados por T-99 a T-101). Spec `implementada` e índice del roadmap actualizado.
 
 ### T-106 — Pull request del hito C (solo con OK del usuario)
 
