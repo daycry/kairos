@@ -133,11 +133,13 @@ class StructuredContentTests(unittest.TestCase):
                 else:
                     self.assertNotIn('untrusted', structured)
 
-    def test_an_answer_with_a_field_named_result_gives_only_result_with_the_text(self):
+    def test_an_answer_with_a_field_named_result_gives_its_envelope_and_the_text(self):
+        # T-09 fix2: `untrusted` and `warning` are not lost to the structured content, only the answer's own `result` is not copied.
         case = CASES['list_corpora']
         with serve(case, {'items': [], 'result': {'answer': 'x', 'citations': []}}) as harness:
             result = harness.call('list_corpora', case.args)
-        self.assertEqual(result.structured, {'result': result.text})
+        self.assertEqual(result.structured, {'untrusted': True, 'warning': WARNING, 'result': result.text})
+        self.assertEqual(list(result.structured), ['untrusted', 'warning', 'result'])
         self.assertEqual(json.loads(result.text)['result'], {'answer': 'x', 'citations': []})
 
     def test_an_answer_over_the_budget_gives_only_result_with_the_cut_text(self):

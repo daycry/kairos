@@ -249,7 +249,8 @@ def install_aliases(server):
 def structured_objects(server):
     """DC-09 (T-09 fix1): a tool declared `-> str` gives the same structured content in the internal MCP as in kairos-mcp: the object its JSON text carries, with
     `untrusted` and `warning` where the text has them, and `result` (the text of today) last, so a field of that name in the answer never replaces it. A text that is
-    not an object (`important_workflow`) or was cut at its byte budget (it is not JSON any more) keeps only `{"result": text}`."""
+    not an object (`important_workflow`) or was cut at its byte budget (it is not JSON any more) keeps only `{"result": text}`; an object with a `result` of its own
+    (`corpus_answer`) gives `untrusted` and `warning`, where it has them, and the text as `result`, nothing else (T-09 fix2)."""
     manager = server._tool_manager
     call_tool = manager.call_tool
 
@@ -268,7 +269,8 @@ def structured_objects(server):
             return answer
         if not isinstance(value, dict):
             return answer
-        return (content, {'result': text} if 'result' in value else {**value, 'result': text})
+        envelope = {key: value[key] for key in ('untrusted', 'warning') if key in value}
+        return (content, {**envelope, 'result': text} if 'result' in value else {**value, 'result': text})
     manager.call_tool = shaped
 
 
