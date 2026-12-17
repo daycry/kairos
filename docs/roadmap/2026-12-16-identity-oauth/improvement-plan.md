@@ -75,7 +75,7 @@ generacion:
 |------|------|--------|-------------|-------------------|---------|
 | 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador) | H1 | 5 | 21,0 | 2173 k / 189 k | 1.050 |
 | 2 — Regla de contrato por dirección y alias del MCP (CA-02, CA-03, DC-09) | H1 | 3 | 72,6 | 1714 k / 149 k | 3.630 |
-| 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09) | H1 | 4 | 100,2 | 2366 k / 206 k | 5.010 |
+| 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09, CA-77) | H1 | 5 | 107,4 | 2536 k / 221 k | 5.370 |
 | 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14) | H1 | 3 | 57,0 | 1346 k / 117 k | 2.850 |
 | 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15) | H1 | 4 | 106,2 | 2508 k / 218 k | 5.310 |
 | 6 — Cierre del hito H1: MCP correcto y proyectos propios | H1 | 3 | 12,3 | 867 k / 75 k | 615 |
@@ -99,7 +99,7 @@ generacion:
 | 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | H4 | 6 | 156,6 | 3699 k / 322 k | 7.830 |
 | 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | H4 | 3 | 61,2 | 1445 k / 126 k | 3.060 |
 | 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | H4 | 7 | 77,4 | 2404 k / 209 k | 3.870 |
-| **Total** | | **106** | **2.125,1** | **56005 k / 4870 k** | **106.254 €** |
+| **Total** | | **107** | **2.132,3** | **56175 k / 4885 k** | **106.614 €** |
 
 ---
 
@@ -307,6 +307,7 @@ Cierran las preguntas que el diseño (§7) y `plan-extraccion.md` dejaban al pla
 |-------|--------|-------|
 | 2026-12-16 | Creación del plan sobre `b140fcb`: 105 tareas en 26 fases; hereda la evaluación por bloque y estima K8 con su calibración; usa `plan-extraccion.md` de `kairos-mem` (`cf50419`) | planner |
 | 2026-12-17 | Añade T-106 (CA-76) en la fase 24: reconfigurar la generación de texto desde el portal y `memory-admin` sin deshacer el sellado, a petición del usuario. Suma 16 h base (19,2 h con margen, 960 €, 495 k tokens); las tablas de resumen por bloque y de coste conservan la estimación de creación más este delta | orquestador |
+| 2026-12-17 | Añade T-107 (CA-77) en la fase 3: el servidor descarta `<private>…</private>`, a propuesta de `kairos-mem` (paridad con claude-mem). Suma 6 h base (7,2 h con margen, 360 €, 185 k tokens); la compresión en el cliente queda fuera, para `kairos-mem` 1.x | orquestador |
 
 ---
 

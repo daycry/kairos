@@ -21,7 +21,7 @@ generacion:
 # Identidad y autorización con OAuth (iniciativa identity-oauth)
 
 > **Evaluación:** [evaluation.md](evaluation.md) — go con condiciones, 4 hitos (2026-12-16)
-> **Plan de implementación:** [improvement-plan.md](improvement-plan.md) — 106 tareas en 26 fases (H1 a H4 y K8), ledger en [tasks.md](tasks.md) (2026-12-16)
+> **Plan de implementación:** [improvement-plan.md](improvement-plan.md) — 107 tareas en 26 fases (H1 a H4 y K8), ledger en [tasks.md](tasks.md) (2026-12-16)
 > **Origen:** decisiones del usuario del 2026-12-16 (sección «Decisiones del usuario»); análisis conjunto de las sesiones kairos y custom-agents del 2026-12-16, secciones 2, 3, 4, 6, 7, 9.2, 10 y 10.1; informe de cliente de Social Scheduler, sección «Equipo de Kairos»; análisis de utilidad del portal del 2026-12-16 (K7); especificación de autorización de MCP, revisión 2026-07-28. Si el análisis contradice una decisión del usuario, manda la decisión.
 > **Base:** `main` en `6d8590b`, con access-control integrado (PR #9 y #10).
 
@@ -250,6 +250,7 @@ Hechos del portal de hoy:
   - Cerrar la salida general de `memory-api`, HTTPS público, despliegue real y corte al VPS (Iniciativa 5, con autorización expresa).
   - Publicar en registros externos sin el usuario.
   - Portal: la ruta A7 de validación en un clic, retirar los endpoints `observations`, `rules`, `activity-log` y `history`, y un rediseño visual (colores, tipografía) más allá de la reorganización.
+  - Compresión de observaciones en el cliente con el agente del usuario (paridad con claude-mem): queda para `kairos-mem` 1.x, opcional y nunca por defecto. Para entonces el servidor necesitará un campo de origen del resumen (p. ej. `summary_source: client_llm|heuristic`) y no volver a extraer un resumen que ya viene del cliente.
 
 ## Manejo de errores
 
@@ -391,6 +392,7 @@ Los criterios de portal se prueban en los dos niveles de access-control (DOM de 
 - [ ] CA-74 — (K8) Un único dueño de la captura de sesiones: con `kairos-mem` presente, custom-agents no envía sesiones a Kairos (solo curado, hitos y relaciones del ledger). Fixtures de contrato y `kairos-it.py` se generan en el repo de Kairos con su commit; `kairos-mem` las vendoriza con commit y hash y su CI corre `kairos-it` contra la imagen del servidor fijada por digest.
 - [ ] CA-75 — (K8) `kairos-mem` se instala y funciona solo, sin custom-agents: su repo publica su propio marketplace (Claude Code y Codex) y paquete npm (OpenCode); login, registro del MCP, captura, cola, redacción, `doctor` y skills de uso de memoria no dependen de custom-agents. Prueba de aceptación: instalación limpia de solo `kairos-mem` en los tres clientes con login, captura y búsqueda funcionando. Con custom-agents presente, este solo añade lo suyo por la CLI de CA-73.
 - [ ] CA-76 — (K7) El admin cambia la generación de texto después del alta sin deshacer el sellado: un panel «Generación de texto» en la configuración del portal muestra proveedor, modelo, extracción y respuestas, y si hay clave (nunca la clave), y pide el cambio; lo aplica un trabajo `reconfigure` con privilegios que reabre `provider` y `settings`, valida, escribe, vuelve a sellar con la marca `sealed` y reinicia `memory-api` y `memory-worker`. La API nunca escribe esos volúmenes. El operador hace lo mismo con `memory-admin` en el servidor. Sesión de admin, CSRF y auditoría sin la clave. Prueba de aceptación: en el paquete standalone, activar la extracción con un proveedor simulado tras el alta, comprobar que `sealed()` vuelve a ser verdadero y que una captura con `generate: true` crea su trabajo `extract`; un usuario no admin recibe 403.
+- [ ] CA-77 — (K0) El servidor descarta `<private>…</private>` antes de guardar o indexar, como defensa en profundidad frente a clientes antiguos o de terceros: se aplica en `remember`, `observation_add`, `observation_record_event` y la ingesta de eventos (prompt, entrada y salida de herramientas, resumen), y una etiqueta sin cerrar descarta hasta el final del texto. Los casos `<private>` se añaden a `docs/contracts/redaction-cases.json` y el servidor y `kairos-mem` pasan el mismo corpus. Prueba de aceptación: un evento con un bloque `<private>` y otro sin cerrar se guarda sin ese texto, y una búsqueda de una frase de dentro no devuelve nada.
 
 ## Pruebas
 

@@ -57,7 +57,7 @@ test-plan: test-plan.md
 |------|------------|-------|----------|-----------------------|------------------------|------------------------|-------------------|
 | Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador) | 0 | 5 | 0% | 0 / 21.0h | 0 / 9.4h | 0 / 2.4h | 0 / 2362 k |
 | Fase 2 — Regla de contrato por dirección y alias del MCP (CA-02, CA-03, DC-09) | 0 | 3 | 0% | 0 / 72.6h | 0 / 7.5h | 0 / 1.9h | 0 / 1863 k |
-| Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09) | 0 | 4 | 0% | 0 / 100.2h | 0 / 10.3h | 0 / 2.6h | 0 / 2572 k |
+| Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09, CA-77) | 0 | 5 | 0% | 0 / 107.4h | 0 / 10.9h | 0 / 2.7h | 0 / 2757 k |
 | Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14) | 0 | 3 | 0% | 0 / 57.0h | 0 / 5.9h | 0 / 1.5h | 0 / 1463 k |
 | Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15) | 0 | 4 | 0% | 0 / 106.2h | 0 / 10.9h | 0 / 2.7h | 0 / 2726 k |
 | Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios | 0 | 3 | 0% | 0 / 12.3h | 0 / 3.8h | 0 / 0.9h | 0 / 942 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **0** | **106** | **0%** | **0 / 2125.1h** | **0 / 243.2h** | **0 / 60.8h** | **0 / 60876 k** |
+| **TOTAL** | **0** | **107** | **0%** | **0 / 2132.3h** | **0 / 243.8h** | **0 / 60.9h** | **0 / 61061 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -262,9 +262,9 @@ test-plan: test-plan.md
 
 ---
 
-## Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09)
+## Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09, CA-77)
 
-**Estado**: borrador · **Hito**: H1 · **Estimado**: 100,2h (83,5h base) · **Real**: — · **Coste est.**: 5.010 € · **Tokens est.**: 2572 k
+**Estado**: borrador · **Hito**: H1 · **Estimado**: 107,4h (89,5h base) · **Real**: — · **Coste est.**: 5.370 € · **Tokens est.**: 2757 k
 
 ### T-09 — `structuredContent` con el objeto en las 22 herramientas `-> str`
 
@@ -326,6 +326,27 @@ test-plan: test-plan.md
 - [ ] Revisión a 1,0 × en `/v1/auth/me` y a 0,5 × en Cloudflare
 
 **Notas**: Patrón: `server/memory_platform/models.py:129`.
+
+### T-107 — Descartar `<private>…</private>` en el servidor (CA-77)
+
+- **Descripción**: Filtro común en la ingesta (`remember`, `observation_add`, `observation_record_event` y eventos de captura) que quita los bloques `<private>` y, sin cierre, hasta el final del texto, antes de la redacción, del guardado y del índice. Casos nuevos en `docs/contracts/redaction-cases.json`, compartidos con `kairos-mem`.
+- **Estado**: borrador
+- **Tiempo humano**: est. 6h · real —
+- **Tiempo IA (ejec.)**: est. 0.62h · real —
+- **Previsión IA**: 170 k in / 15 k out tok
+- **Dependencias**: T-08
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/privacy.py`, `server/memory_platform/store_ingest.py`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/test_privacy.py`, `client/tests/redaction-cases.test.mjs`
+- **Cubre (tests)**: CA-77
+- **Verificación**:
+  - `SUITE` → 0 fallos, errores y omitidos
+  - `CONTRACT` → `OK`
+
+**Criterios de aceptación**
+- [ ] Un bloque cerrado y uno sin cerrar no llegan a la base de datos ni al índice
+- [ ] El cliente actual (`client/`) pasa los casos nuevos del corpus compartido o los marca como pendientes de `kairos-mem`
+
+**Notas**: Propuesto por la sesión `kairos-mem` el 2026-12-17 al comparar con claude-mem; el cliente los quita antes de la cola (K8-a).
 
 ### T-12 — Revisión y cierre de fase
 
