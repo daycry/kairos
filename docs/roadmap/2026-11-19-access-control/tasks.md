@@ -2904,6 +2904,7 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
 - **Descripción**: Para S-01, S-02, S-03, S-07, S-08, S-10 y S-11: al menos un test por hallazgo que falla al retirar su control, comprobado con un mutante. La matriz queda en `review.md`. Fuente: CA-36.
 - **Changelog**: Interno: matriz hallazgo → prueba.
 - **Estado**: borrador
+- **Nota**: matriz en `review.md` (7 mutantes rojos y restaurados); 6 pruebas nuevas sin PostgreSQL en `test_review_regressions.py`; 0 parches pendientes.
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 0.41h · real —
 - **Supervisión**: est. 0.10h · real —
@@ -2917,12 +2918,12 @@ Intento 1 (lentes A, B y C, Opus): 1 Important (delegación anunciada a una clav
   - lectura: matriz de siete filas en `review.md` con test, `fichero:línea` del control y evidencia del mutante
 
 **Criterios de aceptación**
-- [ ] Siete hallazgos, cada uno con su test y la evidencia del mutante (control retirado → rojo)
-- [ ] La matriz cita el test y el `fichero:línea` del control
+- [x] Siete hallazgos, cada uno con su test y la evidencia del mutante (control retirado → rojo): ver `review.md`, «Matriz hallazgo → prueba (T-101)»; 0 parches pendientes (sin PostgreSQL)
+- [x] La matriz cita el test y el `fichero:línea` del control
 
 **Subtareas**
-- [ ] Mutante por hallazgo
-- [ ] Escribir la matriz
+- [x] Mutante por hallazgo
+- [x] Escribir la matriz
 
 ### T-102 — Cierre de fase: suites y subida del mínimo
 
