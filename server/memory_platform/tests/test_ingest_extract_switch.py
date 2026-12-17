@@ -71,6 +71,8 @@ class ExtractSwitchTests(unittest.TestCase):
 def put_job(store, actor, pid, state='failed', error_code='extraction_disabled', destination='extract', attempts=1):
     """A job of the project written as the worker leaves it: one item of its own per job, so the unique key of the queue never collides."""
     value = event(pid, event_type='summary', generate=False)
+    with store.transaction() as c:  # a project created without a policy captures nothing (capture_mode off): the fixture opens it to summaries, as create_core does
+        c.execute("UPDATE memory.projects SET policy=jsonb_set(policy,'{capture_mode}','\"summary\"') WHERE id=%s AND policy->>'capture_mode'='off'", (pid,))
     store.ingest_event(actor, value)
     job_id = str(uuid.uuid4())
     with store.transaction() as c:
