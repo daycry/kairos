@@ -6,6 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'server'))
+from memory_platform import mcp_aliases  # no imports of the server inside: the table of the aliases of the MCP tools (DC-09 G3)
 
 P = '/v1/projects/{project_id}'
 C = P + '/corpora'
@@ -124,7 +125,16 @@ def endpoint(name):
     value = ENDPOINTS[name]
     if value == 'local':
         return value
-    return {'method': value[0], 'path': value[1], 'args': value[2], **(value[3] if len(value) > 3 else {})}
+    args = dict(value[2])
+    for alias, original in mcp_aliases.aliases_of(name).items():
+        args[alias] = dict(args[original])  # G3 (e): the alias goes where the original goes
+    return {'method': value[0], 'path': value[1], 'args': args, **(value[3] if len(value) > 3 else {})}
+
+
+def alias_keys(name, server):
+    """The keys a tool with aliases gains (G3): `x-kairos-aliases` (`{alias: original}`) and `x-kairos-alias-required`, the `required` list it had before its original names left it, in its order."""
+    pairs = mcp_aliases.aliases_of(name)
+    return {'x-kairos-aliases': pairs, 'x-kairos-alias-required': server.kairos_alias_required[name]} if pairs else {}
 
 
 def contracts():
@@ -144,7 +154,7 @@ def contracts():
         schemas.setdefault(name, schema)
     return {'memory-platform.openapi.json': openapi,
             'kairos-mcp.json': {'name': 'Kairos', 'transport': 'streamable-http',
-                                'path': '/mcp/', 'x-kairos-translation': TRANSLATION, 'tools': [{**tool.model_dump(mode='json', exclude_none=True), 'x-kairos-endpoint': endpoint(tool.name)} for tool in tools],
+                                'path': '/mcp/', 'x-kairos-translation': TRANSLATION, 'tools': [{**tool.model_dump(mode='json', exclude_none=True), 'x-kairos-endpoint': endpoint(tool.name), **alias_keys(tool.name, app.state.mcp)} for tool in tools],
                                 'result_schemas': {'search': SearchResult.model_json_schema()}}}
 
 

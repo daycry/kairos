@@ -11,7 +11,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # runs as `python -m unittest tests.test_contract_identity` too
-from test_tools_list import additive_violations, make_client, rpc
+from test_tools_list import CONTRACT, additive_violations, make_client, rpc
 
 BASE = json.loads((Path(__file__).parent / 'contract_base_23ced03' / 'kairos-mcp.json').read_text(encoding='utf-8'))['tools']
 PUBLIC_KEYS = ('name', 'description', 'inputSchema', 'annotations')  # what a client sees of a tool
@@ -23,8 +23,25 @@ def public(tool):
     return {key: tool[key] for key in PUBLIC_KEYS}
 
 
-def without_structured(tool):
+NOW = {tool['name']: tool for tool in CONTRACT['tools']}  # what the contract declares of each tool: its aliases are not part of the baseline
+
+
+def without_aliases(tool):
+    """The tool as the baseline had it: no alias property, the originals neither deprecated nor annotated by the note of G3, the `required` list it had."""
     stripped = copy.deepcopy(tool)
+    declared = NOW[tool['name']]
+    schema = stripped['inputSchema']
+    for alias, original in declared.get('x-kairos-aliases', {}).items():
+        del schema['properties'][alias]
+        schema['properties'][original].pop('deprecated')
+        schema['properties'][original].pop('description')
+    if 'x-kairos-alias-required' in declared:
+        schema['required'] = declared['x-kairos-alias-required']
+    return stripped
+
+
+def without_structured(tool):
+    stripped = without_aliases(tool)
     stripped['inputSchema'].get('properties', {}).pop('abstain', None)  # the optional `abstain` of `search` (C-05, Iniciativa 3) is the other property added since 23ced03
     stripped['inputSchema'].get('$defs', {}).get('Payload', {}).get('properties', {}).pop(OPTIONAL_STRUCTURED, None)
     return stripped
@@ -48,7 +65,7 @@ class ContractIdentityTests(unittest.TestCase):
     def test_the_listing_only_gains_against_the_baseline_of_23ced03(self):
         for listed, base in zip(self.listed, BASE):
             with self.subTest(tool=base['name']):
-                self.assertEqual(additive_violations(public(base), public(listed)), [])
+                self.assertEqual(additive_violations(public(base), public(listed), dropped=set(NOW[base['name']].get('x-kairos-aliases', {}).values())), [])
 
     def test_no_existing_key_changes_at_all_against_the_baseline(self):
         # `payload.structured` is the one property the schemas gained since 23ced03; with it taken out the tool is the baseline one, exactly.

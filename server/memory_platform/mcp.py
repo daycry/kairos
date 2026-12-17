@@ -11,6 +11,7 @@ from starlette.responses import JSONResponse
 from .errors import MemoryError, Unauthorized, public_store_failure
 from .observability import LIMIT_REJECTIONS, enforce_logging, log_event, log_failure
 from . import limits
+from . import mcp_aliases
 from . import models as m
 from .agent_tools import untrusted
 
@@ -196,7 +197,29 @@ def create_mcp(retrieval, allowed_origins=(), store=None, settings=None):
         from .corpus_answer_tools import register_corpus_answer_tools
         from .config import Settings
         register_corpus_answer_tools(server, actor, safe, store, settings or Settings('unused'))
+    install_aliases(server)
     return server
+
+
+def install_aliases(server):
+    """DC-09 G3 on the tools already registered: each tool with aliases publishes the schema of `mcp_aliases.publish` and its call is normalized before FastMCP
+    validates it (so the tool runs with the names it always had; two names with different values are an `Input validation error:`). `server.kairos_alias_required` keeps the
+    `required` list the tool had before the original names left it: the exporter writes it in the contract as `x-kairos-alias-required`, so that kairos-mcp can refuse a call
+    without either name with the message of today."""
+    manager = server._tool_manager
+    server.kairos_alias_required = {}
+    for name, tool in manager._tools.items():
+        if mcp_aliases.aliases_of(name):
+            server.kairos_alias_required[name] = list(tool.parameters.get('required', []))
+            tool.parameters = mcp_aliases.publish(name, tool.parameters)
+    call_tool = manager.call_tool
+
+    async def aliased(name, arguments, *args, **options):
+        arguments, conflict = mcp_aliases.normalize(name, arguments)
+        if conflict:
+            raise ValueError(conflict)
+        return await call_tool(name, arguments, *args, **options)
+    manager.call_tool = aliased
 
 
 class AuthenticatedMCP:

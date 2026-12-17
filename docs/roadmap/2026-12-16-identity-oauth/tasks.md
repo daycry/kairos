@@ -246,28 +246,40 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 - Decisiones: (1) una salida sin describir (`{}`) puede pasar a describirse (`/v1/auth/me` 200 gana un `$ref`); (2) `headers` y `content` nuevos en una respuesta son G4; (3) una sección nueva en la raíz de un contrato no cuenta (`result_schemas`, `x-kairos-translation` frente a `6008da0`); (4) la línea base `6d8590b` es idéntica a `docs/contracts` salvo los documentos OAuth, así que solo prueba la regla contra sí misma; las otras dos bases prueban el crecimiento real.
 - Verificación: `test_contract_additive.py` no carga aquí (falta `fastapi`/`psycopg`); sus pruebas del contrato se ejecutaron con los módulos pesados simulados y el exportador sustituido por `docs/contracts` (13 de 15 OK; los 2 fallos son de `models`/`retrieval` simulados). La suite completa y `CONTRACT` los ejecuta el usuario en Docker. `scripts.tests.test_ci_workflow.ContractsJobTests` → 4 OK.
 
+**Suite · 2026-12-17** `2cd4fb6` (T-06, adelanto de T-23 y banco de T-03, con el `Dockerfile` de pruebas copiando el OpenAPI y el mapa de permisos): 2275 pruebas con PostgreSQL, 0 fallos, 0 omitidas. Queda la revisión de fase (T-08) tras T-07.
+
 ### T-07 — Alias del MCP en las dos procedencias según G3
 
 - **Descripción**: `mcp_aliases.py` con las 23 entradas de DC-09; el MCP interno normaliza y publica el esquema G3; el exportador escribe `x-kairos-aliases`; `kairos-mcp` normaliza antes de su validación precompilada.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
 - **Previsión IA**: 340 k in / 30 k out tok
 - **Dependencias**: T-06
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/mcp_aliases.py`, `server/memory_platform/mcp.py`, `server/memory_platform/agent_tools.py`, `scripts/export-contracts.py`, `docs/contracts/kairos-mcp.json`, `mcp/contract/kairos-mcp.json`, `server/memory_platform/tests/contract_growth.json`, `server/memory_platform/tests/test_mcp.py`, `mcp/kairos_mcp/tools.py`, `mcp/kairos_mcp/translate.py`, `mcp/tests/test_tools_list.py`, `mcp/tests/tool_cases.py`
+- **Archivos**: `server/memory_platform/mcp_aliases.py`, `server/memory_platform/mcp.py`, `server/memory_platform/agent_tools.py`, `scripts/export-contracts.py`, `docs/contracts/kairos-mcp.json`, `mcp/contract/kairos-mcp.json`, `server/memory_platform/tests/contract_growth.json`, `server/memory_platform/tests/test_mcp.py`, `mcp/kairos_mcp/tools.py`, `mcp/kairos_mcp/translate.py`, `mcp/tests/test_tools_list.py`, `mcp/tests/tool_cases.py`, `server/memory_platform/tests/contract_rule.py`, `server/memory_platform/tests/test_contract_rule.py`, `server/memory_platform/tests/test_contract_additive.py`, `server/memory_platform/tests/test_tool_endpoint_parity.py`, `mcp/tests/test_contract_identity.py`
+- **Changelog**: Las herramientas del MCP aceptan también `project_id`, `q` e `include_closed`, además de `project`, `projectId`, `query` e `includeClosed` (ahora marcados como obsoletos); con los nombres de siempre todo sigue igual.
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
   - `MCPT` → `OK`
 
 **Criterios de aceptación**
-- [ ] Con el nombre nuevo y con el antiguo, el mismo resultado; con los dos y valores distintos, `Input validation error:`; sin ninguno, el mensaje de hoy
-- [ ] Siguen 34 herramientas con el mismo nombre y orden (CA-03)
-- [ ] Mismas respuestas y mensajes que el MCP interno en los casos de CA-02
-- [ ] Sin `anyOf` nuevo; coste de validación sin regresión (hallazgo de CPU de la Iniciativa 2)
+- [x] Con el nombre nuevo y con el antiguo, el mismo resultado; con los dos y valores distintos, `Input validation error:`; sin ninguno, el mensaje de hoy
+- [x] Siguen 34 herramientas con el mismo nombre y orden (CA-03)
+- [x] Mismas respuestas y mensajes que el MCP interno en los casos de CA-02
+- [x] Sin `anyOf` nuevo; coste de validación sin regresión (hallazgo de CPU de la Iniciativa 2)
 
 **Notas**: Patrón: `server/memory_platform/tests/test_tool_endpoint_parity.py`. Patrón: `mcp/kairos_mcp/tools.py:93-140`.
+
+- TDD: `RED: McpAliasToolTests.test_the_new_and_the_old_names_give_the_same_result_and_the_same_call (el nombre nuevo daba «1 validation error … project Field required») y McpAliasTableTests (ImportError: cannot import name 'mcp_aliases') fallaron · 2026-12-17`; `RED: AliasTests.test_validation_with_either_name_is_the_one_of_the_baseline (TypeError: Checks.__init__() takes 3 positional arguments but 5 were given) y test_the_refusals_reach_no_endpoint_and_say_what_the_internal_mcp_says (devolvía «Resource not found») fallaron · 2026-12-17`; `RED: test_g3_the_registry_entry_alone_does_not_let_the_original_leave_required (AssertionError: [] is not true) falló · 2026-12-17`.
+- Tabla: `mcp_aliases.py` (sin imports del servidor) es la única fuente: `ALIASES`, `entries()` (23), `normalize`, `publish`, `conflict_message`. El MCP interno la instala al final de `create_mcp` (`install_aliases` en `mcp.py`): reescribe el esquema publicado (G3 a, b, c) y envuelve `_tool_manager.call_tool` para normalizar antes de que FastMCP valide. `agent_tools.py` no cambia: las firmas conservan los nombres de hoy, que es lo que hace que el efecto sea el mismo.
+- Contrato: el exportador añade a cada herramienta con alias `x-kairos-aliases` (`{alias: original}`) y `x-kairos-alias-required` (la lista `required` que tenía antes, en su orden: kairos-mcp la repone en su validador para rechazar la llamada sin ningún nombre con el mensaje de hoy y con el mismo desempate de `best_match`); `x-kairos-endpoint.args` lleva el alias con el destino del original (G3 e). `TRANSLATION` no se toca (una lista que cambia de longitud es F1 frente a `6d8590b`). Los dos contratos se regeneraron con `export-contracts.py` (`main()`), con `psycopg` sustituido por un módulo simulado solo para importar; `openapi`, `mcp-tool-permissions.json` y `client/lib/mcp-write-tools.json` salen idénticos.
+- Registro: 23 entradas G3 y una G6 (`x-kairos-alias-required`, 18 herramientas) en `contract_growth.json`.
+- Fallo de la regla corregido (`contract_rule.py`): una entrada G3 concedía quitar el original de `required` aunque la herramienta no tuviera el alias (un daño de `DifferentialTests` pasaba). Ahora la entrada solo cuenta si el alias es una propiedad nueva de la herramienta. `test_contract_rule.py` (la prueba de que el registro tiene los cuatro filtros ignora las entradas G3, que no llevan `path`) y `test_contract_additive.py` (`ToolsListIdentityTests` lee `x-kairos-aliases` del contrato porque `tools/list` no lleva `x-kairos-*`) entran en `Archivos` por necesidad, como `test_tool_endpoint_parity.py` (variantes con los nombres nuevos de los casos de lectura, contra el endpoint con los nombres de hoy) y `mcp/tests/test_contract_identity.py` (la línea base de `23ced03` descuenta los alias).
+- kairos-mcp: `Checks(name, schema, aliases, required)` normaliza (alias -> original; dos nombres con valores distintos, `Input validation error:`) antes de su validación precompilada, que sigue siendo una sola y sin `anyOf` nuevo. Prueba diferencial: para las 18 herramientas, cada llamada (vacía, completa, sin cada obligatorio, con cada propiedad mal tipada) da el mismo `check` con los nombres de hoy sobre el esquema de `23ced03` que con los nuevos. `aliased()` cuesta ~1,5 µs por llamada.
+- Condición (d): el MCP interno (`McpAliasToolTests`, vía HTTP con `AgentStore` simulado) y kairos-mcp (`AliasTests`, con el `/v1` simulado) aceptan el alias y el original con el mismo efecto; el conflicto es el mismo texto en los dos (`CONFLICT` en las dos pruebas); sin ningún nombre cada uno conserva su mensaje de hoy (interno: el de pydantic; kairos-mcp: `'project' is a required property`).
+- Verificación local (sin Docker; `psycopg` simulado para importar): `test_mcp` 23 OK, `test_contract_additive` + `test_mcp_contract_copy` + `test_contract_rule` 71 OK (con `test_mcp`), `test_tool_permissions` 8 OK, `test_mcp_legacy` 6 OK; `mcp/` `unittest discover -s tests` → 148 tests OK (142 antes más los 6 de `AliasTests`). Pendiente en Docker: `SUITE` (incluye `test_tool_endpoint_parity`, ahora con `test_parity_aliased_*` sobre 13 casos de lectura, y los `*Chain` con PostgreSQL), `CONTRACT` y `MCPT`.
 
 ### T-08 — Revisión y cierre de fase
 

@@ -207,6 +207,15 @@ class AllowedGrowthTests(unittest.TestCase):
         new['inputSchema']['properties']['project_id']['description'] = 'Existing text. Obsoleto: usa `project`.'
         self.assertTrue(compatible(mcp(base), mcp(new), 'mcp', registry), 'an existing text is never changed')
 
+    def test_g3_the_registry_entry_alone_does_not_let_the_original_leave_required(self):
+        # T-07: the entry grants the loss of `required` only for a tool that really gained the alias (a damage that drops the same name must still fail)
+        base, new, registry = self.alias_pair()
+        stripped = copy.deepcopy(base)
+        stripped['inputSchema']['required'] = ['q']
+        self.assertTrue(compatible(mcp(base), mcp(stripped), 'mcp', registry))
+        stripped['x-kairos-aliases'] = {'project': 'project_id'}
+        self.assertTrue(compatible(mcp(base), mcp(stripped), 'mcp', registry))  # declaring the alias is not having it
+
     def test_g4_a_new_field_code_or_header_in_an_output_passes_and_losing_a_required_field_does_not(self):
         base = {'type': 'object', 'properties': {'a': {'type': 'string'}}, 'required': ['a']}
         grown = copy.deepcopy(base)
@@ -347,7 +356,7 @@ class ForbiddenTests(unittest.TestCase):
 class RegistryTests(unittest.TestCase):
     def test_the_four_filters_of_the_old_test_are_registry_entries(self):
         registry = load_registry()
-        seen = {(item['rule'], tuple(item['path'])) for item in registry}
+        seen = {(item['rule'], tuple(item['path'])) for item in registry if item['rule'] != 'G3'}  # a G3 entry names an alias and its original, not a path
         self.assertIn(('G2', ('inputSchema', 'properties', 'semantic_budget_ms')), seen)
         self.assertIn(('G2', ('inputSchema', 'properties', 'abstain')), seen)
         self.assertIn(('G2', ('inputSchema', '$defs', 'Payload', 'properties', 'structured')), seen)

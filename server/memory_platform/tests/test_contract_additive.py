@@ -319,6 +319,8 @@ class ToolsListIdentityTests(unittest.TestCase):
     def setUpClass(cls):
         cls.base = json.loads((BASE_23CED03 / 'kairos-mcp.json').read_text(encoding='utf-8'))['tools']
         cls.listings = {'internal': listed_tools(False), 'kairos-mcp': listed_tools(True)}
+        exported = json.loads((Path(__file__).parents[3] / 'docs' / 'contracts' / 'kairos-mcp.json').read_text(encoding='utf-8'))['tools']
+        cls.declared = {tool['name']: {key: value for key, value in tool.items() if key.startswith('x-kairos-alias')} for tool in exported}  # `tools/list` carries no `x-kairos-*`: the contract declares the aliases
 
     def test_both_origins_list_34_tools_in_the_order_of_the_baseline(self):
         for origin, listed in self.listings.items():
@@ -329,7 +331,7 @@ class ToolsListIdentityTests(unittest.TestCase):
         for origin, listed in self.listings.items():
             for tool, base in zip(listed, self.base):
                 with self.subTest(origin=origin, tool=base['name']):
-                    self.assertEqual(compatible(public(base), public(tool), 'tool', REGISTRY), [])
+                    self.assertEqual(compatible(public(base), {**public(tool), **self.declared[base['name']]}, 'tool', REGISTRY), [])
 
     def test_both_origins_list_the_same_content_name_description_input_schema_and_annotations(self):
         internal, kairos = self.listings['internal'], self.listings['kairos-mcp']

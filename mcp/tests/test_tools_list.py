@@ -5,11 +5,13 @@ Spike of the hypothesis of P-05 (spec, Supuestos): the low-level server of `mcp=
 """
 import json
 from pathlib import Path
+import sys
 import unittest
 
 from starlette.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # `support` and the stub API, whichever way the tests are started
 CONTRACT = json.loads((ROOT / 'contract' / 'kairos-mcp.json').read_text(encoding='utf-8'))
 ACCEPT = {'Accept': 'application/json, text/event-stream', 'Authorization': 'Bearer fixture-token'}
 BASE = 'http://localhost:8791'
@@ -20,22 +22,24 @@ def layout(value):
     return ' '.join(value.split()) if isinstance(value, str) else value
 
 
-def additive_violations(base, new, path='$'):
+def additive_violations(base, new, path='$', dropped=()):
     """The rule of `test_contract_additive.py` (the contract of the internal MCP against its base): mappings may gain keys, sequences keep
-    length and order, `required` lists are identical, scalars are equal (text modulo whitespace layout)."""
+    length and order, `required` lists are identical, scalars are equal (text modulo whitespace layout). `dropped` are the originals of the aliases
+    of the tool (G3 (c)): the `required` list of its input schema may lose exactly those."""
     if isinstance(base, dict):
         if not isinstance(new, dict):
             return [path + ': was an object']
         found = []
         for key, value in base.items():
-            found.extend([f'{path}.{key}: removed'] if key not in new else additive_violations(value, new[key], f'{path}.{key}'))
+            found.extend([f'{path}.{key}: removed'] if key not in new else additive_violations(value, new[key], f'{path}.{key}', dropped))
         return found
     if isinstance(base, list):
+        if path.endswith('.required'):
+            expected = [name for name in base if name not in dropped] if path.endswith('.inputSchema.required') else base
+            return [] if new == expected else [path + ': required fields changed']
         if not isinstance(new, list) or len(new) != len(base):
             return [path + ': list changed length']
-        if path.endswith('.required'):
-            return [] if new == base else [path + ': required fields changed']
-        return [problem for index, (old, current) in enumerate(zip(base, new)) for problem in additive_violations(old, current, f'{path}[{index}]')]
+        return [problem for index, (old, current) in enumerate(zip(base, new)) for problem in additive_violations(old, current, f'{path}[{index}]', dropped)]
     return [] if layout(base) == layout(new) else [f'{path}: {base!r} became {new!r}']
 
 
@@ -124,6 +128,108 @@ class TransportTests(unittest.TestCase):
         with TestClient(app, base_url='https://kairos.example.org') as client:
             response = client.post('/mcp/', headers=ACCEPT, json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
         self.assertEqual(response.status_code, 200, response.text)
+
+
+CONFLICT = "Input validation error: 'project_id' and 'project' are the same argument and were given different values"  # the text of the internal MCP too (server test_mcp.py)
+BASE_TOOLS = {tool['name']: tool for tool in json.loads((ROOT / 'tests' / 'contract_base_23ced03' / 'kairos-mcp.json').read_text(encoding='utf-8'))['tools']}
+ALIASED = {tool['name']: tool for tool in CONTRACT['tools'] if tool.get('x-kairos-aliases')}
+
+
+def sample(schema, name=''):
+    """A plausible value of a property schema (the first branch of an `anyOf`)."""
+    schema = schema.get('anyOf', [schema])[0]
+    kind = schema.get('type')
+    if kind == 'string':
+        return 'proj-a' if 'pattern' in schema else '11111111-1111-4111-8111-111111111111' if schema.get('format') == 'uuid' else 'x'
+    return {'integer': 1, 'number': 1, 'boolean': True, 'array': ['x'], 'object': {}}.get(kind, 'x')
+
+
+def argument_sets(schema):
+    """Calls of a tool by the names of the baseline: empty, complete, each required one missing, each property with a wrong type."""
+    properties, required = schema.get('properties', {}), schema.get('required', [])
+    full = {name: sample(properties[name]) for name in required}
+    sets = [{}, full]
+    sets += [{key: value for key, value in full.items() if key != name} for name in required]
+    sets += [{**full, name: ['wrong', 1] if properties[name].get('type') != 'array' else 7} for name in properties if name in full or name in ('query', 'includeClosed', 'limit')]
+    return sets
+
+
+def renamed(arguments, pairs):
+    return {pairs_inverse.get(key, key): value for pairs_inverse in [{original: alias for alias, original in pairs.items()}] for key, value in arguments.items()}
+
+
+class AliasTests(unittest.TestCase):
+    """DC-09 G3 on the side of kairos-mcp (CA-02): the contract declares the aliases, `tools/list` publishes their schema and a call with either name acts the same."""
+
+    def test_the_contract_declares_the_23_aliases_of_dc09(self):
+        pairs = [(name, alias, original) for name, tool in ALIASED.items() for alias, original in tool['x-kairos-aliases'].items()]
+        self.assertEqual(len(pairs), 23)
+        self.assertEqual(len(ALIASED), 18)
+        counts = {}
+        for _, alias, original in pairs:
+            counts[(alias, original)] = counts.get((alias, original), 0) + 1
+        self.assertEqual(counts, {('project_id', 'project'): 15, ('project_id', 'projectId'): 3, ('q', 'query'): 4, ('include_closed', 'includeClosed'): 1})
+        self.assertEqual(len(CONTRACT['tools']), 34)
+
+    def test_the_schema_is_the_one_of_g3_over_the_baseline(self):
+        for name, tool in ALIASED.items():
+            for alias, original in tool['x-kairos-aliases'].items():
+                with self.subTest(tool=name, alias=alias):
+                    old, new = BASE_TOOLS[name]['inputSchema'], tool['inputSchema']
+                    self.assertEqual(new['properties'][alias], old['properties'][original])
+                    self.assertIs(new['properties'][original]['deprecated'], True)
+                    self.assertIn(alias, new['properties'][original]['description'])
+                    self.assertNotIn(alias, new.get('required', []))
+                    self.assertEqual(new['required'], [item for item in old.get('required', []) if item not in tool['x-kairos-aliases'].values()])
+                    self.assertEqual(tool['x-kairos-alias-required'], old.get('required', []))
+                    self.assertEqual(tool['x-kairos-endpoint']['args'][alias], tool['x-kairos-endpoint']['args'][original])
+                    self.assertFalse({'anyOf', 'oneOf', 'allOf'} & set(new))
+
+    def test_validation_with_either_name_is_the_one_of_the_baseline(self):
+        from kairos_mcp.tools import Checks
+        for name, tool in ALIASED.items():
+            old = Checks(name, BASE_TOOLS[name]['inputSchema'])
+            new = Checks(name, tool['inputSchema'], tool['x-kairos-aliases'], tool['x-kairos-alias-required'])
+            for arguments in argument_sets(BASE_TOOLS[name]['inputSchema']):
+                for form in (arguments, renamed(arguments, tool['x-kairos-aliases'])):
+                    with self.subTest(tool=name, arguments=form):
+                        self.assertEqual(new.check(form), old.check(arguments))
+
+    def test_two_names_with_different_values_are_an_input_validation_error_and_equal_ones_are_the_original(self):
+        from kairos_mcp.tools import Checks
+        tool = ALIASED['list_corpora']
+        checks = Checks('list_corpora', tool['inputSchema'], tool['x-kairos-aliases'], tool['x-kairos-alias-required'])
+        self.assertEqual(checks.check({'project': 'a', 'project_id': 'b'}), (CONFLICT, None, None))
+        self.assertEqual(checks.check({'project': 'a', 'project_id': 'a'}), (None, {'project': 'a'}, None))
+        self.assertEqual(checks.check({}), ("Input validation error: 'project' is a required property", None, None))
+
+    def test_a_call_with_the_new_or_the_old_names_sends_the_same_request_and_answers_the_same(self):
+        from support import Harness
+        P = '/v1/projects/proj-a'
+        cases = (('work_state_read', {'project': 'proj-a', 'list': 'plan', 'includeClosed': True}, {'project_id': 'proj-a', 'list': 'plan', 'include_closed': True}, 'GET', P + '/work-state', {'lists': []}),
+                 ('observation_search', {'projectId': 'proj-a', 'query': 'fencing', 'limit': 4}, {'project_id': 'proj-a', 'q': 'fencing', 'limit': 4}, 'GET', P + '/observations/search', {'items': []}),
+                 ('build_corpus', {'project': 'proj-a', 'name': 'c1', 'query': 'fencing'}, {'project_id': 'proj-a', 'name': 'c1', 'q': 'fencing'}, 'POST', P + '/corpora', {'name': 'c1'}),
+                 ('list_corpora', {'project': 'proj-a'}, {'project_id': 'proj-a'}, 'GET', P + '/corpora', {'items': [], 'truncated': False}))
+        for name, old, new, method, route, reply in cases:
+            seen = []
+            for arguments in (old, new, {**old, **new}):
+                with Harness({(method, route): (200, reply)}) as harness:
+                    result = harness.call(name, arguments)
+                    self.assertFalse(result.error, result.text)
+                    request = harness.stub.requests[0]
+                    seen.append((result.text, result.structured, request.method, request.route, request.query, request.body))
+            with self.subTest(tool=name):
+                self.assertEqual(seen[1], seen[0])
+                self.assertEqual(seen[2], seen[0])
+
+    def test_the_refusals_reach_no_endpoint_and_say_what_the_internal_mcp_says(self):
+        from support import Harness
+        with Harness({}) as harness:
+            conflict = harness.call('list_corpora', {'project': 'proj-a', 'project_id': 'proj-b'})
+            missing = harness.call('list_corpora', {})
+            self.assertEqual((conflict.error, conflict.text), (True, CONFLICT))
+            self.assertEqual((missing.error, missing.text), (True, "Input validation error: 'project' is a required property"))
+            self.assertEqual(harness.stub.requests, [])
 
 
 if __name__ == '__main__':

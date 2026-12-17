@@ -186,13 +186,17 @@ def _matches(item, name):
     return wanted == '*' or wanted == name or (isinstance(wanted, list) and name in wanted)
 
 
-def _grants(name, registry):
+def _grants(name, registry, new=None):
+    """What the registry lets the tool `name` gain. A G3 entry only counts when `new` really has the alias as a property: otherwise it would let the original leave `required` (or a key appear) for nothing."""
     grants, drops, aliases = {}, {}, []
+    properties = ((new or {}).get('inputSchema') or {}).get('properties') or {}
     for item in registry or ():
         if not _matches(item, name):
             continue
         if item['rule'] == 'G3':
             alias, original = item['alias'], item['original']
+            if alias not in properties:
+                continue
             for path in (('inputSchema', 'properties', alias), ('x-kairos-aliases',), ('x-kairos-endpoint', 'args', alias)):
                 grants[path] = item
             drops.setdefault(('inputSchema', 'required'), set()).add(original)
@@ -227,7 +231,7 @@ def _alias_violations(label, base, new, alias, original):
 
 
 def compare_tool(base, new, registry, label=''):
-    grants, drops, aliases = _grants(base.get('name'), registry)
+    grants, drops, aliases = _grants(base.get('name'), registry, new)
     walker = Walker(label or f'tools[{base.get("name")}]', True, grants, drops)
     walker.node(base, new, (), 'schema', 'input')
     for alias, original in aliases:
