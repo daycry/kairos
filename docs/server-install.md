@@ -168,6 +168,22 @@ Configura `MEMORY_ALLOWED_ORIGINS` con el origen HTTPS exacto y `MEMORY_COOKIE_S
 
 Comprueba en el VPS la cadena Caddy → `portal-edge` → nginx → API. Cuando el verificador abre sesión, envía una IP de prueba por el puerto local y comprueba la IP guardada en la sesión. Si usas `--verify-key-file`, sigue la comprobación manual de [Claves y acceso](operations.md#claves-y-acceso).
 
+### Cloudflare delante del servidor
+
+Si el dominio pasa por Cloudflare, su **Browser Integrity Check** rechaza las peticiones de los clientes MCP (Claude Code, Codex, OpenCode, `kairos-mcp`) porque no llevan la firma de un navegador. El síntoma es un **403 con el error 1010** (`browser_signature_banned`; también puede ser otro 1xxx, como 1020) en `/mcp`, aunque la credencial sea válida y el servidor esté sano.
+
+Crea **una regla de configuración** (Rules → Configuration Rules) que apague Browser Integrity Check para estas rutas del hostname público (aquí `memory.example.com`):
+
+| Rutas | Para qué |
+|---|---|
+| `/mcp` (y `/mcp/`) | el endpoint MCP |
+| `/.well-known/` | los metadatos de OAuth que leen los clientes |
+| `/oauth/` | el flujo de autorización y el token |
+
+Expresión de ejemplo: `(http.host eq "memory.example.com") and (starts_with(http.request.uri.path, "/mcp") or starts_with(http.request.uri.path, "/.well-known/") or starts_with(http.request.uri.path, "/oauth/"))`, con **Browser Integrity Check: Off**. Si tienes reglas WAF o de «Bot Fight Mode» que también actúan sobre esas rutas, ponles una excepción equivalente. No apagues el control para el resto del dominio: el portal sigue protegido.
+
+**Cómo se reconoce.** `memory-admin probe` (y el servicio `memory-probe`) llaman **`blocked_by_proxy`** a un 403 que trae la cabecera `cf-ray` **y** un error 1xxx de Cloudflare en el cuerpo (`error_code` entre 1000 y 1999, o el texto `error code: 1xxx`), y lo distinguen de `unauthorized`, que es una credencial que el servidor rechazó. Con `blocked_by_proxy` no revoques ni rotes la clave: corrige la regla. Un 403 con `cf-ray` pero sin error 1xxx, o un 1010 sin `cf-ray`, sigue siendo lo que diga el servidor. La sonda no imprime lo que dijo el proxy, solo el código.
+
 ## Actualizar, comprobar y recuperar
 
 En una instalación existente utiliza:

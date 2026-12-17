@@ -132,6 +132,8 @@ class KeyIdentity(Model):
     name: str
     prefix: str
     expires_at: str | None = None
+    project_ids: list[str] = Field(default_factory=list, description='What the key itself reaches (T-11), sorted: a client compares it with what a tool needs to tell a 403 of the scope from a key the server rejected.')
+    scopes: list[PERMISSION] = Field(default_factory=list, description='The permissions the key itself carries (T-11), sorted.')
 
 class Identity(Model):
     """`GET /v1/auth/me`: the actor, a fresh CSRF token for a session (empty for a key), the key of a bearer request and the capabilities (both optional)."""

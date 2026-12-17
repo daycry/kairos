@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 from datetime import datetime, timezone
+import json
 import os
 from pathlib import Path
 import re
@@ -68,7 +69,7 @@ PROVISION_LOCK = 688090884127  # advisory lock: two `probe-provision` at once ne
 STAGES = observability.PROBE_STAGES
 SETUP = 'setup'  # not a stage of the round trip: the configuration of the command (an unreadable key, a bad URL) failed before any request
 CODES = ('unreachable', 'unauthorized', 'rejected', 'server_error', 'timeout', 'job_failed', 'no_embed_job', 'not_found', 'no_result', 'semantic_unavailable',
-         'still_active', 'bad_answer', 'key_unreadable', 'url_invalid', 'timeout_invalid', 'busy', 'interrupted', 'internal_error')
+         'still_active', 'bad_answer', 'blocked_by_proxy', 'key_unreadable', 'url_invalid', 'timeout_invalid', 'busy', 'interrupted', 'internal_error')
 SAFE_NAME = re.compile(r'[A-Za-z0-9_]{1,60}')
 LAST_SUCCESS = re.compile(r'^kairos_probe_last_success_timestamp_seconds\s+([0-9.eE+-]+)\s*$', re.M)
 
@@ -79,6 +80,24 @@ class ProbeError(Exception):
     def __init__(self, code, message=''):
         super().__init__(message or code)
         self.code = code
+
+
+class ProxyBlock(dict):
+    """What `HttpApi` returns as the body of a 403 that the proxy in front of the API (Cloudflare) refused with its own error 1xxx (CA-01, DC-07): empty on purpose, nothing of
+    what the proxy said travels on. A type of its own, so that a body sent by the peer can never pass for it."""
+
+
+def proxy_block(status, headers, text):
+    """True for a 403 that came through Cloudflare (header `cf-ray`) AND carries one of its errors 1xxx (`error_code` 1000-1999 in the JSON, or `error code: 1020` in the text).
+    Either alone is not enough: `cf-ray` only says the request went through the proxy, and a 1010 without it is the server's own answer. The body is read here and not kept."""
+    if status != 403 or not headers.get('cf-ray'):
+        return False
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return bool(re.search(r'error code:\s*1\d{3}\b', text[:2048], re.I))
+    code = data.get('error_code') if isinstance(data, dict) else None
+    return isinstance(code, int) and not isinstance(code, bool) and 1000 <= code <= 1999
 
 
 class StageFailed(Exception):
@@ -138,6 +157,8 @@ class HttpApi:
 
     def call(self, method, path, body=None, timeout=None):
         response = self.client.request(method, path, json=body, timeout=timeout or CALL_TIMEOUT)
+        if proxy_block(response.status_code, response.headers, response.text):
+            return response.status_code, ProxyBlock()
         try:
             data = response.json()
         except ValueError:
@@ -148,7 +169,9 @@ class HttpApi:
         self.client.close()
 
 
-def classify(status):
+def classify(status, data=None):
+    if status == 403 and isinstance(data, ProxyBlock):
+        return 'blocked_by_proxy'  # not a credential the server rejected: the proxy in front of it never let the request through (T-11, CA-01)
     return 'unauthorized' if status in (401, 403) else 'server_error' if status >= 500 or status in (429,) else 'rejected'
 
 
@@ -202,7 +225,7 @@ class Probe:
             status, data = self.call('write', 'POST', '/v1/search', {'project_ids': [self.project], 'q': SWEEP_QUERY, 'limit': SWEEP_LIMIT, 'semantic': False, 'abstain': False},
                                      min(RETIRE_CALL_TIMEOUT, self.remaining(started)))
             if status != 200 or not isinstance(data, dict) or not isinstance(data.get('items'), list):
-                raise StageFailed('write', classify(status) if status != 200 else 'bad_answer', status)
+                raise StageFailed('write', classify(status, data) if status != 200 else 'bad_answer', status)
             for item in data['items']:
                 if not isinstance(item, dict) or not isinstance(item.get('item_id'), str) or not isinstance(item.get('version'), int) or self.remaining(started) <= self.timeout / 2:
                     continue
@@ -221,7 +244,7 @@ class Probe:
         status, data = self.call('write', 'POST', '/v1/events', state['event'], timeout)  # a request that died on the wire (a timeout, a reset) stays ambiguous
         if status not in (200, 202):
             state['ambiguous'] = status >= 500  # a 5xx may have landed before it failed: the retirement tries both versions
-            raise StageFailed('write', classify(status), status)
+            raise StageFailed('write', classify(status, data), status)
         if not isinstance(data, dict) or not isinstance(data.get('jobs'), list):
             state['ambiguous'] = True
             raise StageFailed('write', 'bad_answer', status)
@@ -232,7 +255,7 @@ class Probe:
         while True:
             status, data = self.call('index', 'GET', path, None, self.budget('index', started))
             if status != 200 or not isinstance(data, dict):
-                raise StageFailed('index', classify(status) if status != 200 else 'bad_answer', status)
+                raise StageFailed('index', classify(status, data) if status != 200 else 'bad_answer', status)
             if data.get('found') is False:
                 raise StageFailed('index', 'not_found', status)
             jobs = [job for job in data.get('jobs') or [] if isinstance(job, dict) and job.get('destination') == 'embed']
@@ -254,7 +277,7 @@ class Probe:
         body = {'project_ids': [self.project], 'q': state['semantic_query'], 'limit': 5, 'semantic': True, 'abstain': False}  # `abstain: false` on every search: the default of the server (MEMORY_ABSTAIN_DEFAULT) must not turn a query with no shared word into a failure
         status, data = self.call('search', 'POST', '/v1/search', body, self.budget('search', started))
         if status != 200 or not isinstance(data, dict):
-            raise StageFailed('search', classify(status) if status != 200 else 'bad_answer', status)
+            raise StageFailed('search', classify(status, data) if status != 200 else 'bad_answer', status)
         items, backends = data.get('items'), data.get('backends')
         if not isinstance(items, list) or not isinstance(backends, dict):
             raise StageFailed('search', 'bad_answer', status)
@@ -265,7 +288,7 @@ class Probe:
             raise StageFailed('search', 'no_result', status)
         status, data = self.call('search', 'POST', '/v1/search', dict(body, semantic=False), self.budget('search', started))
         if status != 200 or not isinstance(data, dict) or not isinstance(data.get('items'), list):
-            raise StageFailed('search', classify(status) if status != 200 else 'bad_answer', status)
+            raise StageFailed('search', classify(status, data) if status != 200 else 'bad_answer', status)
         if found(data['items'], state['item_id']):
             raise StageFailed('search', 'semantic_unavailable', status)
 
@@ -288,12 +311,12 @@ class Probe:
                 done = True
                 break
             if status != 409:
-                raise StageFailed('retire', classify(status), status)
+                raise StageFailed('retire', classify(status, data), status)
         query = {'project_ids': [self.project], 'q': state['query'], 'limit': 5, 'semantic': False, 'abstain': False}  # `q` carries the marker of this run, which no other note has
         if not done:
             status, data = self.call('retire', 'POST', '/v1/search', query, left())
             if status != 200 or not isinstance(data, dict) or not isinstance(data.get('items'), list):
-                raise StageFailed('retire', classify(status) if status != 200 else 'bad_answer', status)
+                raise StageFailed('retire', classify(status, data) if status != 200 else 'bad_answer', status)
             for item in data['items']:
                 if isinstance(item, dict) and item.get('item_id') == state['item_id'] and isinstance(item.get('version'), int):
                     status, _ = self.call('retire', 'POST', '/v1/events', self.event('delete', item['item_id'], item['version'] + 1, 'Probe retired', 'retired'), left())
@@ -302,7 +325,7 @@ class Probe:
                 raise StageFailed('retire', 'rejected', 409)
         status, data = self.call('retire', 'POST', '/v1/search', query, left())
         if status != 200 or not isinstance(data, dict) or not isinstance(data.get('items'), list):
-            raise StageFailed('retire', classify(status) if status != 200 else 'bad_answer', status)
+            raise StageFailed('retire', classify(status, data) if status != 200 else 'bad_answer', status)
         if found(data['items'], state['item_id']):
             raise StageFailed('retire', 'still_active', status)
 

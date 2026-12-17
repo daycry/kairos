@@ -1087,6 +1087,29 @@
           "prefix": {
             "title": "Prefix",
             "type": "string"
+          },
+          "project_ids": {
+            "description": "What the key itself reaches (T-11), sorted: a client compares it with what a tool needs to tell a 403 of the scope from a key the server rejected.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Ids",
+            "type": "array"
+          },
+          "scopes": {
+            "description": "The permissions the key itself carries (T-11), sorted.",
+            "items": {
+              "enum": [
+                "read",
+                "write",
+                "admin",
+                "publish",
+                "validate"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
           }
         },
         "required": [

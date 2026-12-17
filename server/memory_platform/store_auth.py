@@ -123,7 +123,8 @@ class AuthMixin:
             key = c.execute('SELECT key.*, root.write_quota_day AS quota_day, root.write_quota_used AS quota_used FROM memory.api_keys key '
                             'JOIN memory.api_keys root ON root.id=COALESCE(key.quota_root_id,key.id) WHERE key.id=%s', (credential_id,)).fetchone()
             actor.update(is_admin=False, key_id=credential_id, scopes=key['scopes'], project_ids=key['project_ids'],
-                         key={'id': key['id'], 'name': key['name'], 'prefix': key['prefix'], 'expires_at': key['expires_at'].isoformat() if key['expires_at'] else None},
+                         key={'id': key['id'], 'name': key['name'], 'prefix': key['prefix'], 'expires_at': key['expires_at'].isoformat() if key['expires_at'] else None,
+                                'project_ids': sorted(key['project_ids']), 'scopes': sorted(key['scopes'])},  # T-11: the reach of the key itself (never the grants of its owner)
                          # for the limits of the request only (`limits.Limits.admit`), never published: the count of its daily quota and its own limits (T-56, T-57)
                          key_quota={'root': key['quota_root_id'] or credential_id, 'day': key['quota_day'], 'used': key['quota_used']}, key_limits=key['limits'])
         else:
