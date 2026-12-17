@@ -52,12 +52,21 @@ async def measure_report_query(retrieval, tool, actor, project):
             'first': [h['title'] for h in answer['items'][:3]]}
 
 
-def compare(results):
-    """Per tool: the change of each recall metric when the abstention is on (negative = it loses recall) and whether any of them went down (CA-07: «el recall del banco no baja»)."""
+UNCALIBRATED_REASON = 'no abstention threshold for the model (threshold None): both variants answer the same, so a recall that does not drop says nothing about activating it'
+
+
+def compare(results, uncalibrated=False):
+    """Per tool: the change of each recall metric when the abstention is on (negative = it loses recall) and whether any of them went down (CA-07: «el recall del banco no baja»).
+
+    Without a calibrated threshold the two variants coincide and ``recall_drops`` would read as a false «can be activated»: it is ``None`` with the reason, and ``uncalibrated`` is true.
+    """
     out = {}
     for tool, variants in results.items():
         delta = {key: round(variants['on'][key] - variants['off'][key], 6) for key in ('recall@1', 'recall@5', 'recall@10', 'mrr')}
-        out[tool] = {'delta': delta, 'recall_drops': any(value < 0 for value in delta.values())}
+        if uncalibrated:
+            out[tool] = {'delta': delta, 'uncalibrated': True, 'recall_drops': None, 'recall_drops_reason': UNCALIBRATED_REASON}
+        else:
+            out[tool] = {'delta': delta, 'uncalibrated': False, 'recall_drops': any(value < 0 for value in delta.values())}
     return out
 
 
@@ -69,7 +78,9 @@ async def measure_default_abstention(actor, project, ids, positives, negatives, 
         for variant in VARIANTS:
             results[tool][variant] = await measure_variant(retrievals[variant], tool, actor, project, ids, positives, negatives)
             report_query[tool][variant] = await measure_report_query(retrievals[variant], tool, actor, project)
-    return {'results': results, 'comparison': compare(results), 'report_query': {'q': REPORT_QUERY, **report_query}}
+    # `retrievals_for` leaves `abstain_thresholds` empty when there is no threshold; stand-ins without settings count as calibrated.
+    uncalibrated = not getattr(getattr(retrievals['on'], 'settings', None), 'abstain_thresholds', {'calibrated': True})
+    return {'results': results, 'uncalibrated': uncalibrated, 'comparison': compare(results, uncalibrated), 'report_query': {'q': REPORT_QUERY, **report_query}}
 
 
 def retrievals_for(store, settings, provider, threshold):
@@ -87,5 +98,5 @@ def result_line(section, model, threshold, simulated):
             for tool, variants in section['results'].items()}
     query = {tool: {variant: {'abstained': a['abstained'], 'items': a['items'], 'abstention': a['abstention']} for variant, a in variants.items()}
              for tool, variants in section['report_query'].items() if tool in TOOLS}
-    return {'model': model, 'threshold': threshold, 'simulated': simulated, 'results': flat, 'recall_drops': {t: c['recall_drops'] for t, c in section['comparison'].items()},
+    return {'model': model, 'threshold': threshold, 'simulated': simulated, 'uncalibrated': bool(section.get('uncalibrated')), 'results': flat, 'recall_drops': {t: c['recall_drops'] for t, c in section['comparison'].items()},
             'report_query': {'q': section['report_query']['q'], **query}}

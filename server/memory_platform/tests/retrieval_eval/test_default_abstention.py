@@ -55,6 +55,33 @@ class DefaultAbstentionTests(unittest.TestCase):
         self.assertFalse(kept['comparison']['context']['recall_drops'])
         self.assertEqual(kept['comparison']['context']['delta'], {'recall@1': 0.0, 'recall@5': 0.0, 'recall@10': 0.0, 'mrr': 0.0})
 
+    def test_without_a_threshold_the_recall_drop_is_unknown_not_false(self):
+        from types import SimpleNamespace
+        best = {**BEST, 'p2': 0.9, 'n1': 0.9}  # nothing abstains: the variants coincide
+        off, on = Fake(False, best), Fake(True, best)
+        for fake, thresholds in ((off, {}), (on, {})):
+            fake.settings = SimpleNamespace(abstain_thresholds=thresholds)
+        section = asyncio.run(da.measure_default_abstention({}, 'proj', IDS, POSITIVES, NEGATIVES, {'off': off, 'on': on}))
+        self.assertTrue(section['uncalibrated'])
+        for tool in ('search', 'context'):
+            comparison = section['comparison'][tool]
+            self.assertTrue(comparison['uncalibrated'])
+            self.assertIsNone(comparison['recall_drops'])
+            self.assertIn('threshold', comparison['recall_drops_reason'])
+        line = da.result_line(section, 'm', None, False)
+        self.assertTrue(line['uncalibrated'])
+        self.assertEqual(line['recall_drops'], {'search': None, 'context': None})
+        self.assertEqual(json.loads(json.dumps(line))['recall_drops']['search'], None)
+
+    def test_with_a_threshold_the_flags_are_calibrated_booleans(self):
+        from types import SimpleNamespace
+        on = Fake(True, BEST)
+        on.settings = SimpleNamespace(abstain_thresholds={'model': 0.5})
+        section = asyncio.run(da.measure_default_abstention({}, 'proj', IDS, POSITIVES, NEGATIVES, {'off': Fake(False, BEST), 'on': on}))
+        self.assertFalse(section['uncalibrated'])
+        self.assertIs(section['comparison']['search']['recall_drops'], True)
+        self.assertFalse(da.result_line(section, 'm', 0.5, True)['uncalibrated'])
+
     def test_the_question_of_the_report_is_asked_in_every_tool_and_variant(self):
         section, _ = self.measure()
         query = section['report_query']
