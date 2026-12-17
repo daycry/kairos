@@ -79,7 +79,7 @@ class QueueIndexMigrationTests(QueueDatabase):
             indexes = self.indexes(c)
         self.assertEqual(additive_violations(before, after), [], 'version 12 only adds')
         self.assertEqual({k: v for k, v in after['columns'].items() if k[0] == 'jobs'}, {k: v for k, v in before['columns'].items() if k[0] == 'jobs'}, 'no column of jobs changed')
-        self.assertEqual({k for k in set(after['indexes']) - set(before['indexes']) if k[0] == 'jobs'}, {('jobs', 'memory_jobs_claim'), ('jobs', 'memory_jobs_running_lease')})  # the indexes of other tables are those of later versions (13)
+        self.assertEqual({k for k in set(after['indexes']) - set(before['indexes']) if k[0] == 'jobs'}, {('jobs', 'memory_jobs_claim'), ('jobs', 'memory_jobs_running_lease'), ('jobs', 'jobs_created'), ('jobs', 'jobs_state_created')})  # later versions add the other indexes: 13 on other tables, 16 (T-13) these two of `jobs`
         self.assertIn('memory_job_queue', indexes, 'the index of version 1 stays')
         claim = indexes['memory_jobs_claim']
         self.assertRegex(claim, r"\(priority, available_at, created_at, id\) WHERE")
@@ -203,8 +203,10 @@ class QueuePlanTests(QueueDatabase):
                 nodes = plan_nodes(c, sql, params)
                 self.assertIn('memory_jobs_running_lease', indexes(nodes), (sql, nodes))
                 self.assertNotIn('Seq Scan', kinds(nodes), (sql, nodes))
-            # Control: with neither index both statements read the whole table.
+            # Control: with neither index both statements read the whole table. Version 16 (T-13) adds two indexes of `jobs` that could also serve them: out too.
             c.execute('DROP INDEX memory.memory_jobs_running_lease')
+            c.execute('DROP INDEX IF EXISTS memory.jobs_state_created')
+            c.execute('DROP INDEX IF EXISTS memory.jobs_created')
             for sql, params in statements:
                 self.assertIn('Seq Scan', kinds(plan_nodes(c, sql, params)), sql)
 

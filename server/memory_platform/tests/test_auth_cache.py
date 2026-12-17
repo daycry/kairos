@@ -1898,6 +1898,7 @@ def store_calls(store, actor, pid, other, key_id):
         'set_user_disabled': lambda: store.set_user_disabled(actor, 'nobody', True), 'replace_grants': lambda: store.replace_grants(actor, 'nobody', []),
         'list_own_sessions': lambda: store.list_own_sessions(actor), 'revoke_other_sessions': lambda: store.revoke_other_sessions(actor), 'revoke_user_sessions': lambda: store.revoke_user_sessions(actor, 'nobody'),
         'list_user_sessions': lambda: store.list_user_sessions(actor, 'nobody'), 'rotate_key': lambda: store.rotate_key(actor, key_id),
+        'transfer_project': lambda: store.transfer_project(actor, pid, 'nobody'),
         'timeline': lambda: store.timeline(actor, {'project_ids': [pid]}),
     }
 
