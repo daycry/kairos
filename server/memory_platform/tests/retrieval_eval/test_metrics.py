@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from memory_platform.config import Settings
+from memory_platform.retrieval import published_score
 from memory_platform.tests.retrieval_eval.fake_embeddings import vectorize
 from memory_platform.tests.retrieval_eval.run import (FAKE_LABEL, HERE, STRUCTURAL_KEYS, _measure, _measure_abstention, abstention_threshold, aggregate, check_dsn, connect_dsn,
                                                       evaluate_abstention, evaluate_gate, load_dataset, load_negatives, mrr, network_observation,
@@ -237,24 +238,36 @@ class MetricTests(unittest.TestCase):
         # a question with no cosine at all is protected: it can never abstain
         self.assertIsNone(pick_threshold([row(True, None)] * 3 + [row(False, 0.9)], 0.70, 0.05))
 
+    def test_pick_threshold_judges_the_published_four_decimal_score_like_the_server(self):
+        # 0.49996 is published as 0.5, the score of the positive: no threshold separates them, as the server sees it (T-10 fix2).
+        def row(negative, best):
+            return {'negative': negative, 'best': best, 'protected': False}
+        rows = [row(True, 0.1), row(True, 0.49996), row(False, 0.5), row(False, 0.9)]
+        self.assertIsNone(pick_threshold(rows, 1.0, 0.0))
+        picked = pick_threshold(rows, 0.5, 0.0)
+        self.assertEqual((picked['correct_abstention'], picked['false_abstention']), (0.5, 0.0))
+        # The curve of the calibration measures the same score.
+        from memory_platform.tests.retrieval_eval.measure_abstention import curve
+        self.assertEqual(curve([row(True, 0.49996)], step=0.5)[0][1], 0.0)
+
     def test_pick_threshold_never_returns_a_threshold_whose_rounding_misses_the_goals(self):
         # Review phase 14, B1: the middle of a window narrower than 1e-4 was rounded to 0.5, where the correct abstention is 0.6 (< 0.70), and still reported as calibrated.
         def row(negative, best):
             return {'negative': negative, 'best': best, 'protected': False}
-        rows = [row(True, b) for b in (0.1, 0.15, 0.2, 0.25, 0.35, 0.45, 0.50001, 0.8, 0.85, 0.95)] + [row(False, b) for b in [0.3, 0.50003] + [0.9] * 18]
+        rows = [row(True, b) for b in (0.1, 0.15, 0.2, 0.25, 0.35, 0.45, 0.5001, 0.8, 0.85, 0.95)] + [row(False, b) for b in [0.3, 0.5003] + [0.9] * 18]
         picked = pick_threshold(rows, 0.70, 0.05)
         self.assertIsNotNone(picked)
 
         def rates(t):
             def rate(group):
-                return sum(1 for r in group if r['best'] < t) / len(group)
+                return sum(1 for r in group if published_score(r['best']) < t) / len(group)
             return rate([r for r in rows if r['negative']]), rate([r for r in rows if not r['negative']])
         correct, false = rates(picked['threshold'])
         self.assertGreaterEqual(correct, 0.70)
         self.assertLessEqual(false, 0.05)
         self.assertEqual((picked['correct_abstention'], picked['false_abstention']), (correct, false))  # the reported rates are those of the reported threshold
-        self.assertGreater(picked['threshold'], 0.50001)
-        self.assertLess(picked['threshold'], 0.50003)
+        self.assertGreater(picked['threshold'], 0.5001)
+        self.assertLess(picked['threshold'], 0.5003)
 
     def test_measure_abstention_counts_correct_and_false_abstentions_from_the_search_answers(self):
         class Search:

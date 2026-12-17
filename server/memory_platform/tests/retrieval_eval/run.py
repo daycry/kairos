@@ -27,6 +27,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from memory_platform.config import Settings, threshold_for
+from memory_platform.retrieval import published_score
 
 HERE = Path(__file__).parent
 LAYERS = ('episodic', 'documental', 'semantic', 'fused')
@@ -189,9 +190,9 @@ def pick_threshold(rows, min_correct, max_false):
 
     def rates(t):
         def rate(group):
-            return sum(1 for r in group if not r['protected'] and r.get('best') is not None and r['best'] < t) / len(group)
+            return sum(1 for r in group if not r['protected'] and r.get('best') is not None and published_score(r['best']) < t) / len(group)
         return rate(negatives), rate(positives)
-    points = sorted({r['best'] for r in rows if r.get('best') is not None})
+    points = sorted({published_score(r['best']) for r in rows if r.get('best') is not None})
     candidates = [(a + b) / 2 for a, b in zip(points, points[1:])] + ([points[-1] + 0.001] if points else [])
     good = [i for i, t in enumerate(candidates) if rates(t)[0] >= min_correct and rates(t)[1] <= max_false]
     if not good:

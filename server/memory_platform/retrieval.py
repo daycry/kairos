@@ -15,6 +15,11 @@ from .providers import Embeddings, canonical, sha
 _VECTOR_EXECUTOR=ThreadPoolExecutor(max_workers=2,thread_name_prefix='kairos-vectors')
 
 
+def published_score(best):
+    """The score as the search publishes it (four decimals): the abstention, `confidence.low` and the calibration all judge this value."""
+    return round(best, 4)
+
+
 def external_ref(data):
     return 'external:'+base64.urlsafe_b64encode(canonical(data).encode()).decode().rstrip('=')
 
@@ -224,7 +229,7 @@ class Retrieval:
         if 'best' not in signal or backends['semantic']['status'] != 'ok' or 'degraded' in answer:
             return
         # `low` and the abstention judge the score as it is published (4 decimals), so a reader who compares `score` with `threshold` gets the same answer.
-        confidence = {'score': round(signal['best'], 4), 'model': signal['model']}
+        confidence = {'score': published_score(signal['best']), 'model': signal['model']}
         threshold = threshold_for(self.settings.abstain_thresholds, signal['model'])
         if threshold is not None:
             confidence.update(threshold=threshold, low=confidence['score'] < threshold)
@@ -241,7 +246,7 @@ class Retrieval:
         threshold = threshold_for(self.settings.abstain_thresholds, signal['model'])
         if threshold is None:
             answer['abstention'] = 'uncalibrated'
-        elif 'best' in signal and round(signal['best'], 4) < threshold and not lexical and all(lexical_complete(v) for name, v in backends.items() if name != 'semantic'):
+        elif 'best' in signal and published_score(signal['best']) < threshold and not lexical and all(lexical_complete(v) for name, v in backends.items() if name != 'semantic'):
             answer['items'], answer['abstained'] = [], True
 
     async def details(self, actor, request):

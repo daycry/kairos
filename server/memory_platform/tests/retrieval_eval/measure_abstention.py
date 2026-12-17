@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from memory_platform.retrieval import published_score
 from memory_platform.tests.retrieval_eval.run import HERE, pick_threshold
 
 PREFIX = 'kairos-calib-'
@@ -47,7 +48,7 @@ def curve(rows, step=0.05):
     negatives, positives = [r for r in rows if r['negative']], [r for r in rows if not r['negative']]
 
     def rate(group, t):
-        return round(sum(1 for r in group if not r['protected'] and r.get('best') is not None and r['best'] < t) / len(group), 4) if group else 0.0
+        return round(sum(1 for r in group if not r['protected'] and r.get('best') is not None and published_score(r['best']) < t) / len(group), 4) if group else 0.0
     return [[round(t / 100, 2), rate(negatives, t / 100), rate(positives, t / 100)] for t in range(int(step * 100), 100, int(step * 100))]
 
 
