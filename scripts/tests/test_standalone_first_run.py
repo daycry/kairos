@@ -279,6 +279,96 @@ class StateSealTests(Volumes):
         self.assertEqual((state/self.first_run.SEAL_MARK).read_text(), 'sealed\n')
         self.assertEqual(sorted(os.listdir(state)), ['installed.json', 'origin', self.first_run.SEAL_MARK], 'no copy is left behind')
 
+    def test_the_copy_of_an_interrupted_seal_of_the_settings_volume_is_removed_and_the_seal_goes_on(self):
+        # fix4 of T-100 (B3): a seal that stopped after writing its copy leaves `installed.json.sealing`; the next one removes it and seals the real file
+        self.path('READY').write_text('{"MEMORY_LLM_MODEL": "m"}')
+        leftover = self.path('STATE')/(self.first_run.READY.name + self.first_run.SEALING)
+        leftover.write_text('half')
+        for job in (self.first_run.seal_state, self.first_run.seal):
+            with self.subTest(job=job.__name__):
+                leftover.write_text('half')
+                job()
+                self.assertEqual(sorted(os.listdir(self.path('STATE'))), ['installed.json', self.first_run.SEAL_MARK], 'the copy is gone and nothing else appeared')
+                self.assertEqual(self.path('READY').read_text(), '{"MEMORY_LLM_MODEL": "m"}')
+                self.path('STATE').joinpath(self.first_run.SEAL_MARK).unlink()
+
+    def test_a_settings_file_over_the_limit_is_refused_and_one_at_the_limit_is_sealed(self):
+        # fix4 of T-100 (C-2): the runtime owned the volume until the seal and may have left a huge (even sparse) file; reading it whole would fill the memory or the disk
+        # at every start
+        limit = self.first_run.MAX_SEAL_BYTES
+        self.assertLessEqual(limit, 1 << 20, 'a small limit: what the setup writes is a few hundred bytes')
+        settings = self.path('STATE')/'origin'
+        settings.write_bytes(b'o' * limit)
+        self.first_run._reseal(settings, 0o444)
+        self.assertEqual(settings.stat().st_size, limit)
+        settings.write_bytes(b'o' * (limit + 1))
+        self.calls.clear()
+        with self.assertRaises(SystemExit) as stop:
+            self.first_run._reseal(settings, 0o444)
+        self.assertIn('origin', str(stop.exception))
+        self.assertIn('too large', str(stop.exception))
+        self.assertEqual(sorted(os.listdir(self.path('STATE'))), ['origin'], 'no copy was started')
+        self.assertEqual(self.file_calls(), [])
+
+    def test_the_size_is_checked_before_anything_is_read_and_the_read_is_bounded(self):
+        # a sparse file as large as the disk allows costs nothing to create: fstat decides first, and a read never asks for more than the limit plus one byte
+        limit = self.first_run.MAX_SEAL_BYTES
+        settings = self.path('STATE')/'origin'
+        settings.write_bytes(b'o')
+        real_fstat, real_fdopen, asked = os.fstat, os.fdopen, []
+
+        class Spy:
+            def __init__(self, file):
+                self.file = file
+
+            def read(self, *args):
+                asked.append(args)
+                return self.file.read(*args)
+
+            def __getattr__(self, name):
+                return getattr(self.file, name)
+
+            def __enter__(self):
+                self.file.__enter__()
+                return self
+
+            def __exit__(self, *args):
+                return self.file.__exit__(*args)
+        huge = lambda fd: SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_size=50 << 30, st_nlink=1, st_uid=0)
+        with patch.object(self.first_run.os, 'fstat', huge), patch.object(self.first_run.os, 'fdopen', lambda *args, **options: Spy(real_fdopen(*args, **options))):
+            with self.assertRaises(SystemExit) as stop:
+                self.first_run._reseal(settings, 0o444)
+        self.assertIn('too large', str(stop.exception))
+        self.assertEqual(asked, [], 'nothing was read')
+        with patch.object(self.first_run.os, 'fdopen', lambda *args, **options: Spy(real_fdopen(*args, **options))):
+            self.first_run._reseal(settings, 0o444)
+        self.assertEqual(asked, [(limit + 1,)], 'one bounded read')
+
+    @unittest.skipIf(os.name == 'nt', 'Windows cannot open a folder; WSL and the suite run it')
+    def test_the_folder_is_synchronized_after_the_replace(self):
+        # fix4 of T-100: without the fsync of the folder the rename can be lost in a crash and the old (runtime-written) file comes back
+        settings = self.path('STATE')/'origin'
+        settings.write_text(ORIGIN + '\n')
+        events = []
+        real_open, real_fsync, real_replace = os.open, os.fsync, Path.replace
+        folders = {}
+
+        def opened(path, *args, **options):
+            fd = real_open(path, *args, **options)
+            folders[fd] = Path(path)
+            return fd
+
+        def replaced(source, target):
+            events.append(('replace', Path(target).name))
+            return real_replace(source, target)
+
+        def synced(fd):
+            events.append(('fsync', folders.get(fd, Path('?')).name))
+            return real_fsync(fd)
+        with patch.object(self.first_run.os, 'open', opened), patch.object(self.first_run.os, 'fsync', synced), patch.object(Path, 'replace', replaced):
+            self.first_run._reseal(settings, 0o444)
+        self.assertEqual(events, [('fsync', 'origin.sealing'), ('replace', 'origin'), ('fsync', 'state')], 'the file, the rename, then the folder')
+
     def test_the_mark_is_removed_first_and_a_seal_that_stops_halfway_leaves_none(self):
         # fix2 of T-100: a mark the runtime planted counts for nothing, and an entry swapped while the folder still was the runtime's stops the seal without a mark
         self.path('READY').write_text('{}')

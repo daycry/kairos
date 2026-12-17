@@ -42,6 +42,7 @@ def atomic(path, value, mode=0o644, uid=None):
 
 SEALING = '.sealing'  # suffix of the copy root writes beside each file before it replaces it
 PROVIDER_NAME = 'generation.json'
+MAX_SEAL_BYTES = 64 * 1024  # fix4 of T-100: what the setup writes is a few hundred bytes; the runtime may have left anything larger (even a sparse file of 50 GB) before the seal
 
 
 def _close(folder, mode):
@@ -56,9 +57,15 @@ def _reseal(path, mode):
     replace they write an inode that no name reaches. Only called once root owns the folder, so nobody else can swap the entry while it is read."""
     nofollow = getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
     with os.fdopen(os.open(path, os.O_RDONLY | nofollow), 'rb') as source:
-        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode):
             raise SystemExit(f'Refusing to seal {path.name}: it is not a regular file.')
-        data = source.read()
+        if info.st_size > MAX_SEAL_BYTES:
+            raise SystemExit(f'Refusing to seal {path.name}: it is too large ({info.st_size} bytes; the setup writes less than {MAX_SEAL_BYTES}). '
+                             'Something other than the setup changed the volume; inspect it before starting Kairos.')
+        data = source.read(MAX_SEAL_BYTES + 1)  # the file may still grow after fstat (a descriptor of the runtime): never read more than the limit
+        if len(data) > MAX_SEAL_BYTES:
+            raise SystemExit(f'Refusing to seal {path.name}: it is too large (it grew while it was read).')
     copy = path.with_name(path.name + SEALING)
     copy.unlink(missing_ok=True)
     with os.fdopen(os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o600), 'wb') as file:
@@ -68,6 +75,12 @@ def _reseal(path, mode):
         os.fchown(file.fileno(), 0, RUNTIME)
         os.fsync(file.fileno())
     copy.replace(path)
+    if os.name == 'posix':  # the folder entry must reach the disk too, or a crash can bring back the file the runtime wrote
+        folder = os.open(path.parent, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
 
 
 def _provider_entries():
