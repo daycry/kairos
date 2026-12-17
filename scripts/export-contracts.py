@@ -157,6 +157,8 @@ def main():
         (destination / name).write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True)+'\n', encoding='utf-8')
     writes = sorted(name for name, kind in MCP_TOOL_CLASSES.items() if kind == 'write')
     (ROOT / 'client/lib/mcp-write-tools.json').write_text(json.dumps(writes, indent=2)+'\n', encoding='utf-8', newline='\n')
+    from memory_platform.tool_permissions import build, dumps
+    (destination / 'mcp-tool-permissions.json').write_text(dumps(build()), encoding='utf-8', newline='\n')
     print('Native HTTP and MCP contracts exported without connecting to services.')
 
 

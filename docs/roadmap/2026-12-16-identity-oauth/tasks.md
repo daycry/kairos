@@ -603,7 +603,7 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 - **Previsión IA**: 453 k in / 39 k out tok
 - **Dependencias**: T-22
 - **Tipo**: devops
-- **Archivos**: `scripts/export-contracts.py`, `docs/contracts/mcp-write-tools.json`, `server/memory_platform/tests/test_limits.py`, `scripts/deploy-memory.py`, `server/memory_platform/tests/test_versions.py`, `server/VERSION`, `mcp/VERSION`, `server/memory_platform/Dockerfile`, `.github/workflows/publish-images.yml`, `docs/contracts/fixtures/`, `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/lifecycle_probe.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/run_postgres.py`
+- **Archivos**: `scripts/export-contracts.py`, `docs/contracts/mcp-write-tools.json`, `docs/contracts/mcp-tool-permissions.json`, `docs/contracts/README.md`, `server/memory_platform/tool_permissions.py`, `server/memory_platform/tests/test_tool_permissions.py`, `server/memory_platform/tests/test_limits.py`, `scripts/deploy-memory.py`, `server/memory_platform/tests/test_versions.py`, `server/VERSION`, `mcp/VERSION`, `server/memory_platform/Dockerfile`, `.github/workflows/publish-images.yml`, `docs/contracts/fixtures/`, `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/lifecycle_probe.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/run_postgres.py`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `python scripts/export-contracts.py --check` → exit 0
@@ -615,7 +615,7 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 - [ ] Cada fichero de `fixtures/` declara origen (commit) y sha256
 - [ ] La suite no ejecuta Node
 
-**Notas**: D-P2. Patrón: `scripts/export-contracts.py:159`, `scripts/deploy-memory.py:99-102`, `test_versions.py:148-169`. Conciliación con `plan-extraccion.md` §2.2: ver «Decisiones del planner» (D-P5).
+**Notas**: Adelanto: mapa herramienta → permiso (`docs/contracts/mcp-tool-permissions.json`, generado por `scripts/export-contracts.py` desde `server/memory_platform/tool_permissions.py`, que lee los `_require` del código; prueba `test_tool_permissions.py`). `client/lib/mcp-write-tools.json` queda como está: su traslado sigue pendiente. D-P2. Patrón: `scripts/export-contracts.py:159`, `scripts/deploy-memory.py:99-102`, `test_versions.py:148-169`. Conciliación con `plan-extraccion.md` §2.2: ver «Decisiones del planner» (D-P5).
 
 ### T-24 — `kairos-it.py`, credencial de servicio y su trabajo de release
 
