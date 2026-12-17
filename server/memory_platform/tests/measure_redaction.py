@@ -260,8 +260,7 @@ TEXT_ERRORS = {
     'pem_missing_end': 'invalid_private_key_block',
     'private_unclosed': 'invalid_private_block',
     'quote_unclosed': 'invalid_secret_assignment',
-    'private_open_spacing': 'invalid_private_block',
-    'private_tail_spacing': 'invalid_private_block',
+    # `private_open_spacing` and `private_tail_spacing` end inside the tag, with no `>`: a tag cut at the end opens a block (fix1, B7), it is not an error.
     'pem_nested_openers': 'invalid_private_key_block',
     'json_depth': 'invalid_capture_text',
     'assignment_quote_run': 'invalid_secret_assignment',

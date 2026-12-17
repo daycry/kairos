@@ -138,12 +138,16 @@ class IngestMixin:
         self.require_permission(actor, event['project_id'], 'write')
         payload = event['payload'] = dict(event['payload'])
         scanned, scanned_keys = set(), {}
+        removed = {}
         try:
-            payload,redacted=sanitize_payload(payload, scanned=scanned, scanned_keys=scanned_keys)
+            payload,redacted=sanitize_payload(payload, scanned=scanned, scanned_keys=scanned_keys, report=removed)
         except MemoryError as exc:
             if payload.get('validation_status')=='validated' and exc.code in {'invalid_private_block','invalid_private_key_block'}:
                 raise MemoryError('sensitive_source_requires_review','Validated sources require privacy review before capture',422) from None
             raise
+        if capture and removed.get('private'):
+            # The fingerprint was checked against the text as sent and is kept in the receipt and the event: a SHA-256 that still covers the private text.
+            raise MemoryError('invalid_private_block','Automatic capture must remove its private blocks before it computes its fingerprint',422)
         if redacted and payload.get('validation_status')=='validated':
             raise MemoryError('sensitive_source_requires_review','Validated sources require privacy review before capture',422)
         if has_sensitive(payload, scanned=scanned, scanned_keys=scanned_keys):

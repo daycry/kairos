@@ -10,6 +10,7 @@ from heapq import merge
 from operator import itemgetter
 import re
 import json
+from contextvars import ContextVar
 from math import log2
 
 from .errors import MemoryError
@@ -19,6 +20,7 @@ PRIVATE='[PRIVADO]'
 REDACTED='[REDACTADO]'
 _CANDIDATE=re.compile(r'<[ \t\r\n\f\v]*(?:/[ \t\r\n\f\v]*)?private\b',re.IGNORECASE | re.ASCII)
 _TAG=re.compile(r'<[ \t\r\n\f\v]*(?:(/)[ \t\r\n\f\v]*)?private[ \t\r\n\f\v]*>',re.IGNORECASE | re.ASCII)
+_CLOSER=re.compile(r'<[ \t\r\n\f\v]*/',re.ASCII)
 _PEM_BEGIN=re.compile(r'-----BEGIN (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----')
 _PEM_END=re.compile(r'-----END (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----')
 _SCHEME_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
@@ -1302,15 +1304,62 @@ def _redact_spans(text, spans):
     return ''.join(parts) + text[position:] if parts else text
 
 
+class _PrivateScope:
+    """What one payload (or one decoded JSON document) knows about its open private block.
+
+    A block opened without its closing tag hides everything that follows it, not only the rest of its own
+    string: the later strings of the same payload are visited in this order, and none of them is known to be public.
+    """
+
+    def __init__(self):
+        self.hidden = False    # an earlier string ended inside a private block
+        self.stripped = False  # some private text has been removed
+
+
+_SCOPE = ContextVar('private_scope', default=None)  # None: the next scan opens its own; False: rescans of clean text, no carry
+
+
+def _rescan(function, *args, **kwargs):
+    """Rescan text that this scan already produced: its private blocks are gone and must not inherit the carry."""
+    token = _SCOPE.set(False)
+    try:
+        return function(*args, **kwargs)
+    finally:
+        _SCOPE.reset(token)
+
+
 def strip_private(text):
     if not isinstance(text,str) or len(text)>MAX_TEXT:
         raise MemoryError('invalid_capture_text','Capture text exceeds its supported bound',422)
+    scope=_SCOPE.get() or None
+    if scope is not None and scope.hidden and text:
+        scope.stripped=True
+        return PRIVATE,True
+    text,changed,opened=_strip_private(text)
+    if scope is not None:
+        scope.stripped=scope.stripped or changed
+        scope.hidden=scope.hidden or opened
+    return text,changed
+
+
+def _strip_private(text):
     parts=[]
     position=0
     depth=0
     changed=False
     for candidate in _CANDIDATE.finditer(text):
         tag=_TAG.match(text,candidate.start())
+        if not tag and text.find('>',candidate.start())<0:
+            # The text ends inside the tag (a tool output cut in the middle of it): an opener opens a block, a closer
+            # outside any block is as stray as a whole one.
+            if _CLOSER.match(text,candidate.start()):
+                if depth==0:
+                    raise MemoryError('invalid_private_block','Private blocks must use balanced private tags',422)
+                continue
+            if depth==0:
+                parts.append(text[position:candidate.start()])
+            depth+=1
+            continue
         if not tag:
             raise MemoryError('invalid_private_block','Private blocks must use balanced private tags',422)
         if not tag.group(1):
@@ -1328,9 +1377,9 @@ def strip_private(text):
     if depth:
         # A block without its closing tag hides the text up to the end: what follows it is not known to be public.
         parts.append(PRIVATE)
-        return ''.join(parts),True
+        return ''.join(parts),True,True
     parts.append(text[position:])
-    return ''.join(parts),changed
+    return ''.join(parts),changed,False
 
 
 class _ScanBudget:
@@ -1469,7 +1518,7 @@ def _stable_json_text(text, original_bytes, budget):
         # Each rescan is decoded work: it spends the allowance of the original text.
         budget.spend(len(candidate))
         try:
-            if not _scan_plain_text(candidate)[1]:
+            if not _rescan(_scan_plain_text, candidate)[1]:
                 return candidate
         except MemoryError:
             continue
@@ -1484,13 +1533,28 @@ def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False, redact_ke
                       tokens_checked=tokens_checked)
 
 
-def _scan_text(text, nesting, budget, budget_only, *, stabilize=False, redact_keys=False, tokens_checked=False):
+def _scan_text(text, nesting, budget, budget_only, **options):
+    if _SCOPE.get() is not None:
+        return _scan_text_in_scope(text, nesting, budget, budget_only, **options)
+    token = _SCOPE.set(_PrivateScope())  # a bare string carries a block across the values of its own JSON
+    try:
+        return _scan_text_in_scope(text, nesting, budget, budget_only, **options)
+    finally:
+        _SCOPE.reset(token)
+
+
+def _scan_text_in_scope(text, nesting, budget, budget_only, *, stabilize=False, redact_keys=False, tokens_checked=False):
     if nesting>8:
         raise MemoryError('invalid_capture_text','Serialized privacy input is too deeply nested',422)
     if not isinstance(text, str) or len(text) > MAX_TEXT:
         raise MemoryError('invalid_capture_text', 'Capture text exceeds its supported bound', 422)
     if nesting and budget is not None:
         budget.spend(len(text))
+    scope = _SCOPE.get() or None
+    if scope is not None and scope.hidden and text and not budget_only:
+        # An earlier string ended inside a private block: whatever this one is, JSON or not, it is hidden whole.
+        scope.stripped = True
+        return PRIVATE, True
     if _JSON_TEXT_START.match(text):
         try:
             decoded = json.loads(text, object_pairs_hook=_json_object, parse_int=_json_integer)
@@ -1551,7 +1615,7 @@ def _stabilize_text(text, nesting, redact_keys, budget):
     # Each pass of decoded text spends the allowance of its original string.
     for _ in range(2):
         try:
-            text, changed = _scan_text(text, nesting, budget, False, redact_keys=redact_keys)
+            text, changed = _rescan(_scan_text, text, nesting, budget, False, redact_keys=redact_keys)
         except MemoryError as error:
             if error.code != 'invalid_secret_assignment':
                 raise
@@ -1563,13 +1627,21 @@ def _stabilize_text(text, nesting, redact_keys, budget):
 
 
 
-def sanitize_payload(payload, *, scanned=None, scanned_keys=None):
-    """Reuse and retain clear strings within the same request."""
+def sanitize_payload(payload, *, scanned=None, scanned_keys=None, report=None):
+    """Reuse and retain clear strings within the same request.
+
+    The text fields are scanned in one order: title, content, problem, correction, evidence, tags and facts (subject,
+    predicate, object, evidence_quote), and inside a string that holds JSON, in document order. A private block left
+    open hides everything after it in that order. `report`, if given, receives `private: True` when any private text
+    was removed.
+    """
     result=copy.deepcopy(payload)
     changed=False
+    scope=_PrivateScope()
+    token=_SCOPE.set(scope)
 
     def scan(value):
-        if scanned is not None and value in scanned:
+        if scanned is not None and value in scanned and not scope.hidden:
             return value, False
         updated, redacted = _sanitize_text(value)
         if scanned is not None and not redacted:
@@ -1583,29 +1655,34 @@ def sanitize_payload(payload, *, scanned=None, scanned_keys=None):
             changed = changed or redacted
             return updated
         return value
-    text_fields = ('title', 'content', 'problem', 'correction')
-    list_fields = ('evidence', 'tags')
-    for key in text_fields:
-        if key in result:
-            result[key]=sanitize(result[key])
-    for key in list_fields:
-        if isinstance(result.get(key),list):
-            result[key]=[sanitize(value) for value in result[key]]
-    facts=[]
-    for fact in result.get('facts',[]) or []:
-        drop=False
-        if isinstance(fact,dict):
-            for key in ('subject','predicate','object','evidence_quote'):
-                if isinstance(fact.get(key),str):
-                    cleaned, redacted = scan(fact[key])
-                    drop = drop or redacted
-                    fact[key]=cleaned
-        if drop:
-            changed=True
-            continue
-        facts.append(fact)
-    if 'facts' in result:
-        result['facts']=facts
+    try:
+        text_fields = ('title', 'content', 'problem', 'correction')
+        list_fields = ('evidence', 'tags')
+        for key in text_fields:
+            if key in result:
+                result[key]=sanitize(result[key])
+        for key in list_fields:
+            if isinstance(result.get(key),list):
+                result[key]=[sanitize(value) for value in result[key]]
+        facts=[]
+        for fact in result.get('facts',[]) or []:
+            drop=False
+            if isinstance(fact,dict):
+                for key in ('subject','predicate','object','evidence_quote'):
+                    if isinstance(fact.get(key),str):
+                        cleaned, redacted = scan(fact[key])
+                        drop = drop or redacted
+                        fact[key]=cleaned
+            if drop:
+                changed=True
+                continue
+            facts.append(fact)
+        if 'facts' in result:
+            result['facts']=facts
+    finally:
+        _SCOPE.reset(token)  # the source and the metadata are rejected, never rewritten: they carry no block of their own
+    if report is not None and scope.stripped:
+        report['private']=True
     if result.get('source') is not None:
         try:
             sensitive=has_sensitive(result['source'], scanned=scanned, scanned_keys=scanned_keys)
