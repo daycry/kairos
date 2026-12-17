@@ -111,7 +111,7 @@ test-plan: test-plan.md
 ### T-02 — Medición previa del coste de los índices de la versión 16
 
 - **Descripción**: Coste de `CREATE INDEX` y p95 de A1 a A3 con cada candidato de DC-05 sobre 1 M memorias, 2 M trabajos y 200 k sesiones. Entra si baja de > 50 ms a < 10 ms y se construye en ≤ 60 s.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 3h · real —
 - **Previsión IA**: 828 k in / 72 k out tok
@@ -127,6 +127,11 @@ test-plan: test-plan.md
 - [ ] Solo contenedores `kairos-oauth-*` desechables, de uno en uno; nada `knowledge-graphs-*`
 
 **Notas**: Patrón: `scripts/measure-scrypt.py` y su test (access-control T-01).
+- **Changelog**: Nueva herramienta de medición del coste y el beneficio de los índices candidatos de la versión 16 sobre un PostgreSQL desechable.
+- **Medición real (código listo 2026-12-17, sin ejecutar)**: `python scripts/measure-v16-indexes.py > v16-indexes.json` (por defecto 1 M memorias, 2 M trabajos, 200 k sesiones; `--reps 30`; contenedor `kairos-oauth-idx-<hex>` con `--network=none`, retirado siempre). En pequeño: `--memories 20000 --jobs 40000 --sessions 4000 --reps 5`. Con el JSON hay que rellenar la tabla «Valores medidos» del plan (criterio de entrada: todas las consultas del candidato de > 50 ms a < 10 ms de p95 y `CREATE INDEX` ≤ 60 s).
+
+
+RED: `scripts/tests/test_measure_v16_indexes.py` falló con FileNotFoundError: scripts/measure-v16-indexes.py no existe (18 errores) · 2026-12-17.
 
 ### T-03 — Medición previa de la abstención por defecto en el MCP
 
