@@ -4,12 +4,17 @@ import hashlib
 import json
 import threading
 import unittest
-from unittest.mock import AsyncMock, Mock
-from memory_platform import models as m
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, Mock, patch
+from memory_platform import models as m, passwords
+from memory_platform.auth import Auth
 from memory_platform.config import Settings
-from memory_platform.errors import Forbidden, MemoryError
+from memory_platform.errors import Forbidden, MemoryError, Unauthorized
 from memory_platform.mcp import AuthenticatedMCP
 from memory_platform.retrieval import Retrieval
+from memory_platform.store_access import AccessMixin
+from memory_platform.store_auth import AuthMixin
 from memory_platform.store import digest
 from memory_platform.tests.test_store import create_core, event
 from memory_platform.worker import Worker
@@ -119,3 +124,124 @@ class MiddlewareConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         provider=Mock(extract=AsyncMock(return_value={'payload':{}}))
         await Worker(store,Settings('unused'),{'extract':provider}).run_once()
         self.assertEqual(store.fail_job.call_args.args,('job',1,'invalid_evidence'))
+
+
+# T-101 (CA-36): PostgreSQL-free tests of the controls of S-02 and S-03. A scripted connection answers each statement by its text and records it, so the
+# test fails when the control is taken out of the code (the matrix is in review.md); the PostgreSQL suites of the same controls stay the end-to-end proof.
+class Result:
+    def __init__(self, rows=(), rowcount=0):
+        self.rows, self.rowcount = list(rows), rowcount
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self):
+        return self.rows
+
+
+class ScriptedStore(AuthMixin, AccessMixin):
+    def __init__(self, answer):
+        self.answer, self.executed = answer, []
+        outer = self
+
+        class Connection:
+            def execute(self, sql, params=()):
+                outer.executed.append((' '.join(sql.split()), params))
+                return outer.answer(' '.join(sql.split()), params) or Result()
+        self.connection = Connection()
+
+    @contextmanager
+    def transaction(self):
+        yield self.connection
+
+    def _audit(self, c, actor, action, project_id=None, resource_id=None):
+        self.executed.append(('AUDIT ' + action, resource_id))
+
+    def _global_admin(self, c, actor):
+        pass
+
+    def _describe(self, c, row, credential_type, credential_id=None):
+        return {'id': row['id'], 'credential_type': credential_type, 'credential_id': credential_id}
+
+    def statements(self, needle):
+        return [sql for sql, _ in self.executed if needle in sql]
+
+
+class LoginBlockTests(unittest.TestCase):
+    """S-02: only the IP of the client blocks a login, never the name; a blocked IP is refused before anything is derived or written."""
+    USER = {'id': 'u1', 'username': 'ana', 'disabled': False}
+
+    def store(self, ip_blocked):
+        self.user = {**self.USER, 'password_hash': passwords.hash_password('synthetic-password-123')}
+
+        def answer(sql, params):
+            if 'count(*) AS n FROM memory.login_attempts' in sql:
+                return Result([{'n': 99}])  # the name has many failures in the window
+            if 'FROM memory.login_attempts WHERE client_ip=' in sql:
+                return Result([{'wait': 30}] if ip_blocked else [])
+            if 'FROM memory.login_attempts WHERE username=' in sql:
+                return Result([{'wait': 900}])  # anything that blocks by name gets this
+            if 'INSERT INTO memory.login_attempts' in sql:
+                return Result([{'id': 7}])
+            if 'FROM memory.actors WHERE username=' in sql or 'FROM memory.actors WHERE id=' in sql:
+                return Result([self.user])
+            if 'INSERT INTO memory.web_sessions' in sql:
+                return Result([{'expires_at': datetime(2030, 1, 1, tzinfo=timezone.utc)}])
+        return ScriptedStore(answer)
+
+    def test_s02_many_failures_of_the_name_do_not_block_a_correct_login_from_a_clean_ip(self):
+        store = self.store(ip_blocked=False)
+        opened = Auth(store).login('ana', 'synthetic-password-123', '192.0.2.20')
+        self.assertTrue(opened['session_token'])
+        self.assertEqual([p for sql, p in store.executed if 'FROM memory.login_attempts WHERE' in sql and 'OFFSET' in sql and 'client_ip=' not in sql], [],
+                         'no statement may ask for the wait of a name')
+
+    def test_s02_a_blocked_ip_is_refused_with_429_before_any_attempt_is_written_or_derived(self):
+        store = self.store(ip_blocked=True)
+        with patch('memory_platform.passwords._derive') as derive:
+            with self.assertRaises(MemoryError) as raised:
+                Auth(store).login('ana', 'synthetic-password-123', '192.0.2.20')
+        self.assertEqual((raised.exception.status_code, raised.exception.code), (429, 'rate_limited'))
+        self.assertEqual(store.statements('INSERT INTO memory.login_attempts'), [])
+        derive.assert_not_called()
+
+
+class CredentialLifecycleTests(unittest.TestCase):
+    """S-03: expiry, disabling and revocation are enforced by the statements that authenticate and by the writers of the lifecycle."""
+    def test_s03_a_key_and_a_session_authenticate_only_when_live_and_their_owner_is_enabled(self):
+        store = ScriptedStore(lambda sql, params: None)
+        for method, table in (('authenticate_bearer', 'api_keys k'), ('authenticate_session', 'web_sessions s')):
+            with self.assertRaises(Unauthorized):
+                getattr(Auth(store, record_use=False), method)('synthetic-token')
+            sql = store.statements(table)[-1]
+            for guard in ('revoked_at IS NULL', 'NOT a.disabled', 'expires_at>clock_timestamp()'):
+                self.assertIn(guard, sql, method)
+
+    def test_s03_a_key_created_with_an_expiry_in_the_past_is_422_and_nothing_is_inserted(self):
+        store = ScriptedStore(lambda sql, params: Result([{'past': True, 'late': False}]) if '<=clock_timestamp() AS past' in sql else None)
+        store._delegate = lambda *args, **kwargs: None
+        with self.assertRaises(MemoryError) as raised:
+            store.create_key({'id': 'u1'}, {'name': 'k', 'project_ids': ['p'], 'scopes': ['read'], 'expires_at': '2000-01-01T00:00:00+00:00'})
+        self.assertEqual((raised.exception.status_code, raised.exception.code), (422, 'invalid_key_expiry'))
+        self.assertEqual(store.statements('INSERT INTO memory.api_keys'), [])
+
+    def test_s03_disabling_a_user_closes_its_live_sessions_in_the_same_transaction(self):
+        def answer(sql, params):
+            if 'SELECT id,username,is_admin,disabled' in sql:
+                return Result([{'id': 'u2', 'username': 'bo', 'is_admin': False, 'disabled': False}])
+            if 'UPDATE memory.web_sessions SET revoked_at' in sql:
+                return Result(rowcount=3)
+        store = ScriptedStore(answer)
+        done = store._set_disabled(store.connection, None, 'u2', True)
+        self.assertEqual((done['disabled'], done['sessions_revoked']), (True, 3))
+        self.assertTrue(store.statements('UPDATE memory.actors SET disabled'))
+
+    def test_s03_the_administrator_revokes_every_live_session_of_a_user(self):
+        def answer(sql, params):
+            if 'FOR NO KEY UPDATE' in sql:
+                return Result([{'id': 'u2'}, {'id': 'u1'}])
+            if 'UPDATE memory.web_sessions SET revoked_at' in sql:
+                return Result(rowcount=2)
+        store = ScriptedStore(answer)
+        self.assertEqual(store.revoke_user_sessions({'id': 'u1'}, 'u2'), {'id': 'u2', 'revoked': 2})
+        self.assertIn('AUDIT sessions.revoked', [sql for sql, _ in store.executed])
