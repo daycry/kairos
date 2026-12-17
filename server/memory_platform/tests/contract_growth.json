@@ -1,0 +1,9 @@
+{
+  "about": "DC-09: every growth of an MCP tool since the base commit, with its rule. A tool is compared exactly: what it gains must be listed here (`tool` is a name, a list of names or `*`; `path` is the key path inside the tool). The G3 entries (aliases) name `alias` and `original` instead of a path.",
+  "growth": [
+    {"rule": "G2", "tool": ["search", "context"], "path": ["inputSchema", "properties", "semantic_budget_ms"], "note": "Optional semantic budget (phase 6 of the retrieval initiative)."},
+    {"rule": "G2", "tool": "search", "path": ["inputSchema", "properties", "abstain"], "note": "Optional abstention of C-05 (Iniciativa 3, M-01)."},
+    {"rule": "G2", "tool": "*", "path": ["inputSchema", "$defs", "Payload", "properties", "structured"], "note": "Optional `payload.structured` of C-05, in every tool that embeds the event schema."},
+    {"rule": "G6", "tool": "*", "path": ["x-kairos-endpoint"], "note": "Where each tool lives in `/v1` (C-02, CA-04)."}
+  ]
+}

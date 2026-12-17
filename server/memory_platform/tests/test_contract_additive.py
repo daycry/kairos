@@ -1,7 +1,7 @@
 """The exported contracts only GROW (CA-29, CA-33): `matched_chunk` is optional and the 34 MCP tools are untouched.
 
-`contracts_base/` holds the contracts of the commit the initiative started from (6008da0, before `matched_chunk`); the
-exporter output is compared against it with a strictly additive rule.
+`contracts_base*/` hold the contracts of the commit each initiative started from (6008da0, 23ced03, 6d8590b); the exporter output is compared against all of them with the
+rule of DC-09, `compatible(base, new, direction, registry)` (`contract_rule.py`, pure functions tested in `test_contract_rule.py`). The growth of the tools is declared in `contract_growth.json`.
 """
 import importlib.util
 import json
@@ -18,12 +18,16 @@ from memory_platform.config import Settings
 from memory_platform.errors import Unauthorized
 from memory_platform.retrieval import hit
 from memory_platform.tests.chain_harness import ChainClient
+from memory_platform.tests.contract_rule import compatible, load_registry, tool_differences
 
 HERE = Path(__file__).parent
 BASE = HERE / 'contracts_base'
 EXPORTER = Path(__file__).parents[3] / 'scripts' / 'export-contracts.py'
 BASE_23CED03 = HERE / 'contracts_base_23ced03'
-BASELINES = {'6008da0': BASE, '23ced03': BASE_23CED03}  # the contracts of the commit each initiative started from; both are kept
+BASE_6D8590B = HERE / 'contracts_base_6d8590b'
+BASELINES = {'6008da0': BASE, '23ced03': BASE_23CED03, '6d8590b': BASE_6D8590B}  # the contracts of the commit each initiative started from; all are kept
+KINDS = {'kairos-mcp.json': 'mcp', 'memory-platform.openapi.json': 'openapi'}
+REGISTRY = load_registry()
 EXPECTED_TOOLS = 34
 
 
@@ -34,63 +38,8 @@ def load_exporter():
     return module
 
 
-def layout(value):
-    """Strings compare without layout: tool descriptions are docstrings, and Python 3.13 strips their indentation while 3.12 (the test image) keeps it."""
-    return ' '.join(value.split()) if isinstance(value, str) else value
-
-
-def additive_violations(base, new, path='$'):
-    """What the new contract removed or changed with respect to the base one (empty = purely additive).
-
-    Mappings may gain keys. Sequences keep their length and order (a tool list cannot lose or reorder a tool); `required`
-    lists must be identical, because a new required field would break existing callers. Scalars (types, defaults, text) are equal
-    (text modulo whitespace layout, see `layout`).
-    """
-    if isinstance(base, dict):
-        if not isinstance(new, dict):
-            return [f'{path}: was an object']
-        found = []
-        for key, value in base.items():
-            if key not in new:
-                found.append(f'{path}.{key}: removed')
-            else:
-                found.extend(additive_violations(value, new[key], f'{path}.{key}'))
-        return found
-    if isinstance(base, list):
-        if not isinstance(new, list) or len(new) != len(base):
-            return [f'{path}: list changed length']
-        if path.endswith('.required'):
-            return [] if new == base else [f'{path}: required fields changed']
-        found = []
-        for index, (old, current) in enumerate(zip(base, new)):
-            found.extend(additive_violations(old, current, f'{path}[{index}]'))
-        return found
-    return [] if layout(base) == layout(new) else [f'{path}: {base!r} became {new!r}']
-
-
 BUDGET_TOOLS = ('search', 'context')
 ENDPOINT_KEY = 'x-kairos-endpoint'  # added by C-02: where each tool lives in `/v1` (CA-04)
-
-
-def without_budget(tool):
-    """The tool with only `semantic_budget_ms` taken out of its input schema (the one input added after the base commit)."""
-    stripped = json.loads(json.dumps(tool))
-    stripped['inputSchema']['properties'].pop('semantic_budget_ms', None)
-    return stripped
-
-
-def without_abstain(tool):
-    """The tool with only the optional `abstain` of C-05 (Iniciativa 3, M-01) taken out of its input schema: `search` is the one tool that gained it."""
-    stripped = json.loads(json.dumps(tool))
-    stripped['inputSchema'].get('properties', {}).pop('abstain', None)
-    return stripped
-
-
-def without_structured(tool):
-    """The tool with only the optional `payload.structured` of C-05 taken out of the event schema it embeds (`$defs.Payload`)."""
-    stripped = json.loads(json.dumps(tool))
-    stripped['inputSchema'].get('$defs', {}).get('Payload', {}).get('properties', {}).pop('structured', None)
-    return stripped
 
 
 def endpoints(declared):
@@ -100,26 +49,6 @@ def endpoints(declared):
         if isinstance(value, dict):
             found.extend(endpoints(value))
     return found
-
-
-def without_endpoint(tool):
-    """The tool with only the additive `x-kairos-endpoint` taken out (the one top-level key added by C-02)."""
-    return {key: value for key, value in tool.items() if key != ENDPOINT_KEY}
-
-
-def tool_differences(base, new, path='$'):
-    """Exact comparison of two tool definitions (text modulo layout): any added, removed or changed key is a difference."""
-    if isinstance(base, dict) and isinstance(new, dict):
-        found = [f'{path}.{key}: added' for key in new if key not in base] + [f'{path}.{key}: removed' for key in base if key not in new]
-        for key in base:
-            if key in new:
-                found.extend(tool_differences(base[key], new[key], f'{path}.{key}'))
-        return found
-    if isinstance(base, list) and isinstance(new, list):
-        if len(base) != len(new):
-            return [f'{path}: list changed length']
-        return [item for index, (old, current) in enumerate(zip(base, new)) for item in tool_differences(old, current, f'{path}[{index}]')]
-    return [] if layout(base) == layout(new) and type(base) is type(new) else [f'{path}: {base!r} became {new!r}']
 
 
 class ContractAdditiveTests(unittest.TestCase):
@@ -154,42 +83,26 @@ class ContractAdditiveTests(unittest.TestCase):
                 self.assertEqual(busy['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
                 self.assertEqual(busy['content']['application/json']['schema']['$ref'], '#/components/schemas/Error')
 
-    def test_the_rule_detects_removals_changes_and_new_required_fields(self):
-        base = {'tools': [{'name': 'a', 'inputSchema': {'required': ['x'], 'properties': {'x': {'default': True}}}}]}
-        grown = json.loads(json.dumps(base))
-        grown['tools'][0]['inputSchema']['properties']['y'] = {'type': 'string'}
-        grown['extra'] = {'new': 1}
-        self.assertEqual(additive_violations(base, grown), [])
-        for damage in (lambda v: v['tools'].append({'name': 'b'}),
-                       lambda v: v['tools'].pop(),
-                       lambda v: v['tools'][0]['inputSchema']['properties']['x'].update(default=False),
-                       lambda v: v['tools'][0]['inputSchema']['properties'].pop('x'),
-                       lambda v: v['tools'][0]['inputSchema']['required'].append('y'),
-                       lambda v: v['tools'][0].update(name='renamed')):
-            broken = json.loads(json.dumps(grown))
-            damage(broken)
-            self.assertTrue(additive_violations(base, broken), broken)
-
     def test_the_base_snapshot_is_the_contract_before_matched_chunk(self):
         self.assertEqual(set(self.base), {'kairos-mcp.json', 'memory-platform.openapi.json'})
         self.assertNotIn('matched_chunk', json.dumps(self.base))
         self.assertEqual(len(self.base['kairos-mcp.json']['tools']), EXPECTED_TOOLS)
 
     def assert_contract_additive(self, name, baseline, exported, context):
-        if name == 'memory-platform.openapi.json':
-            # Both snapshots advertised FastAPI's default for POST /v1/keys, but the
-            # route already used the public Error envelope via its validation handler.
+        if name == 'memory-platform.openapi.json' and context[0] != '6d8590b':
+            # The first two snapshots advertised FastAPI's default for POST /v1/keys, but the
+            # route already used the public Error envelope via its validation handler (6d8590b documents it).
             baseline = json.loads(json.dumps(baseline))
             responses = baseline['paths']['/v1/keys']['post']['responses']
             self.assertEqual(responses.pop('422'), {
                 'description': 'Validation Error',
                 'content': {'application/json': {'schema': {'$ref': '#/components/schemas/HTTPValidationError'}}},
             })
-        self.assertEqual(additive_violations(baseline, json.loads(json.dumps(exported))), [], context)
+        self.assertEqual(compatible(baseline, json.loads(json.dumps(exported)), KINDS[name], REGISTRY), [], context)
 
     def test_ca33_the_exported_contracts_only_gain_and_still_have_thirty_four_tools(self):
         for name, value in self.exported.items():
-            self.assert_contract_additive(name, self.base[name], value, name)
+            self.assert_contract_additive(name, self.base[name], value, ('6008da0', name))
         tools = self.exported['kairos-mcp.json']['tools']
         self.assertEqual(len(tools), EXPECTED_TOOLS)
         self.assertEqual([tool['name'] for tool in tools], [tool['name'] for tool in self.base['kairos-mcp.json']['tools']])
@@ -214,16 +127,14 @@ class ContractAdditiveTests(unittest.TestCase):
         with self.assertRaises(Exception):
             hit(dict(plain, matched_chunk={'ordinal': -1, 'char_start': 0, 'char_end': 1}))
 
-    def test_every_tool_keeps_its_exact_contract_except_the_optional_budget_of_search_and_context(self):
-        # Exact equality (not only "additive"): a key that restricts the input (`maximum`, `additionalProperties`, `minLength`,
-        # `dependentRequired`...) would pass an additive rule and still break callers. The one legitimate change of the 34 tools
-        # is the optional `semantic_budget_ms` of `search` and `context` (review of phase 6): it is taken out and the rest compared.
+    def test_every_tool_keeps_its_exact_contract_except_what_the_registry_declares(self):
+        # Exact comparison (not only "additive"): a key that restricts the input (`maximum`, `additionalProperties`, `minLength`, `dependentRequired`...) would pass an additive rule and still break callers.
+        # The tools are compared by `compatible(..., 'mcp', registry)`: whatever they gain (the optional `semantic_budget_ms` of `search` and `context`, `abstain`, `payload.structured`, `x-kairos-endpoint`)
+        # is an entry of `contract_growth.json`.
         before = {tool['name']: tool for tool in self.base['kairos-mcp.json']['tools']}
         after = {tool['name']: tool for tool in self.exported['kairos-mcp.json']['tools']}
         self.assertEqual(list(before), list(after))
-        for name in before:
-            current = without_endpoint(without_structured(without_abstain(without_budget(after[name]) if name in BUDGET_TOOLS else after[name])))
-            self.assertEqual(tool_differences(before[name], current), [], name)
+        self.assertEqual(compatible(self.base['kairos-mcp.json'], self.exported['kairos-mcp.json'], 'mcp', REGISTRY), [])
         for name in BUDGET_TOOLS:
             schema = after[name]['inputSchema']
             self.assertEqual(set(schema['properties']) - set(before[name]['inputSchema']['properties']), {'semantic_budget_ms'} | ({'abstain'} if name == 'search' else set()), name)
@@ -274,11 +185,11 @@ class ContractAdditiveTests(unittest.TestCase):
             for name, value in self.exported.items():
                 self.assert_contract_additive(name, base[name], value, (commit, name))
             self.assertEqual([tool['name'] for tool in self.exported['kairos-mcp.json']['tools']], [tool['name'] for tool in base['kairos-mcp.json']['tools']], commit)
-        # `23ced03` already had the optional budget of search and context: against it, no existing key of any tool changes at all
+        # `23ced03` already had the optional budget of search and context: against it, no existing key of any tool changes at all and the tools only gain what the registry declares
         latest = {tool['name']: tool for tool in json.loads((BASE_23CED03 / 'kairos-mcp.json').read_text(encoding='utf-8'))['tools']}
         self.assertTrue(all('semantic_budget_ms' in latest[name]['inputSchema']['properties'] for name in BUDGET_TOOLS))
         for tool in self.exported['kairos-mcp.json']['tools']:
-            self.assertEqual(tool_differences(latest[tool['name']], without_endpoint(without_structured(without_abstain(tool)))), [], tool['name'])
+            self.assertEqual(compatible(latest[tool['name']], tool, 'tool', REGISTRY), [], tool['name'])
         # the existing routes keep their operations: every (path, method) of the baseline is still there with its parameters and body
         base_paths = json.loads((BASE_23CED03 / 'memory-platform.openapi.json').read_text(encoding='utf-8'))['paths']
         paths = self.exported['memory-platform.openapi.json']['paths']
@@ -348,14 +259,14 @@ class ContractAdditiveTests(unittest.TestCase):
 
         before = next(tool for tool in self.base['kairos-mcp.json']['tools'] if tool['name'] == 'search')
         exported = next(tool for tool in self.exported['kairos-mcp.json']['tools'] if tool['name'] == 'search')
-        self.assertEqual(tool_differences(before, without_endpoint(without_abstain(without_budget(exported)))), [])
+        self.assertEqual(compatible(before, exported, 'tool', REGISTRY), [])
         for name, damage in (('maximum', lambda s: s['properties']['limit'].update(maximum=3)),
                              ('additionalProperties', lambda s: s.update(additionalProperties=False)),
                              ('minLength', lambda s: s['properties']['q'].update(minLength=5)),
                              ('dependentRequired', lambda s: s.update(dependentRequired={'layers': ['q']}))):
             broken = json.loads(json.dumps(exported))
             damage(broken['inputSchema'])
-            self.assertTrue(tool_differences(before, without_endpoint(without_abstain(without_budget(broken)))), name)
+            self.assertTrue(compatible(before, broken, 'tool', REGISTRY), name)
 
     def test_ca29_abstain_abstained_and_abstention_are_optional_in_both_contracts_and_the_search_result(self):
         # C-05 (P-04): the parameter and the two answer fields only appear when asked for; `result_schemas.search` has `additionalProperties: false`
@@ -402,7 +313,7 @@ def listed_tools(chain):
 
 
 class ToolsListIdentityTests(unittest.TestCase):
-    """T-69 (CA-10, CA-29): the same rule runs over `tools/list` of the internal MCP and of kairos-mcp against the contract of `23ced03`."""
+    """T-69 (CA-10, CA-29): the same rule (`compatible`, DC-09) runs over `tools/list` of the internal MCP and of kairos-mcp against the contract of `23ced03`."""
 
     @classmethod
     def setUpClass(cls):
@@ -414,12 +325,11 @@ class ToolsListIdentityTests(unittest.TestCase):
             self.assertEqual(len(listed), EXPECTED_TOOLS, origin)
             self.assertEqual([tool['name'] for tool in listed], [tool['name'] for tool in self.base], origin)
 
-    def test_both_origins_pass_the_additive_rule_and_keep_every_existing_key_against_the_baseline(self):
+    def test_both_origins_pass_the_rule_and_keep_every_existing_key_against_the_baseline(self):
         for origin, listed in self.listings.items():
             for tool, base in zip(listed, self.base):
                 with self.subTest(origin=origin, tool=base['name']):
-                    self.assertEqual(additive_violations(public(base), public(tool)), [])
-                    self.assertEqual(tool_differences(public(base), public(without_structured(without_abstain(tool)))), [])
+                    self.assertEqual(compatible(public(base), public(tool), 'tool', REGISTRY), [])
 
     def test_both_origins_list_the_same_content_name_description_input_schema_and_annotations(self):
         internal, kairos = self.listings['internal'], self.listings['kairos-mcp']
@@ -431,8 +341,7 @@ class ToolsListIdentityTests(unittest.TestCase):
         for index in (0, EXPECTED_TOOLS // 2, EXPECTED_TOOLS - 1):
             mutated = copy.deepcopy(self.listings['kairos-mcp'][index])
             mutated['description'] = mutated['description'][:-1] + ('!' if not mutated['description'].endswith('!') else '?')
-            self.assertTrue(additive_violations(public(self.base[index]), public(mutated)), self.base[index]['name'])
-            self.assertTrue(tool_differences(public(self.base[index]), public(without_structured(without_abstain(mutated)))), self.base[index]['name'])
+            self.assertTrue(compatible(public(self.base[index]), public(mutated), 'tool', REGISTRY), self.base[index]['name'])
 
     def test_the_copy_of_the_baseline_kept_with_kairos_mcp_is_this_one(self):
         copied = Path(__file__).resolve().parents[3] / 'mcp' / 'tests' / 'contract_base_23ced03' / 'kairos-mcp.json'

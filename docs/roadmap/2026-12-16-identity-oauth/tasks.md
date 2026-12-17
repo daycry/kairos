@@ -218,13 +218,14 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 ### T-06 — Regla `compatible()` por dirección, registro de crecimientos y línea base `6d8590b`
 
 - **Descripción**: `compatible(base, nuevo, dirección, registro)` con G1-G7 y F1-F6 (DC-09) sustituye a `additive_violations` y los filtros `without_*`; registro `contract_growth.json`; línea base `contracts_base_6d8590b`.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 18h · real —
 - **Tiempo IA (ejec.)**: est. 1.85h · real —
 - **Previsión IA**: 510 k in / 44 k out tok
 - **Dependencias**: T-05
 - **Tipo**: test
-- **Archivos**: `server/memory_platform/tests/test_contract_additive.py`, `server/memory_platform/tests/contract_growth.json`, `server/memory_platform/tests/contracts_base_6d8590b/`, `.github/workflows/ci.yml`
+- **Archivos**: `server/memory_platform/tests/test_contract_additive.py`, `server/memory_platform/tests/contract_growth.json`, `server/memory_platform/tests/contracts_base_6d8590b/`, `.github/workflows/ci.yml`, `server/memory_platform/tests/contract_rule.py`, `server/memory_platform/tests/test_contract_rule.py`
+- **Changelog**: Las pruebas de contrato comprueban cada cambio de la API según su dirección (entrada o salida) y lo registran en `contract_growth.json`; ningún cliente existente se rompe.
 - **Verificación**:
   - `CONTRACT` → `OK`
   - lectura: un caso de mutación por cada G1-G7 y F1-F6, en rojo al retirar su control (`RED:` en `Notas`)
@@ -235,6 +236,13 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 - [ ] Se revisa como código de seguridad (diseño §6)
 
 **Notas**: Patrón: `server/memory_platform/tests/test_contract_additive.py:42-120`. Incluye 8 h base sobre la evaluación (diseño DC-09).
+- TDD: `RED: test_contract_rule (ImportError: cannot import name 'contract_rule' from 'memory_platform.tests') falló · 2026-12-17`; verde con `PYTHONPATH=server python3 -m unittest memory_platform.tests.test_contract_rule` → 25 tests OK.
+- Alcance: la lógica pura vive en `contract_rule.py` (sin `psycopg`, `fastapi` ni app) y se prueba en `test_contract_rule.py`; `test_contract_additive.py` la importa. Los dos ficheros nuevos se añaden a `Archivos` por necesidad (la tarea pedía poder probar sin base de datos).
+- Mutantes: la regla antigua queda como oráculo en `test_contract_rule.py`. Sobre `6d8590b`: MCP 4899 daños (clave quitada, elemento de lista quitado, escalar cambiado), todos detectados por la antigua y por la nueva (0 fallos); OpenAPI 7296, igual (0 fallos).
+- Controles retirados uno a uno en `contract_rule.py` (F1, F2, F3, F4, F5, G2, G3, G5 apertura y prefijo, G6 espacios, G7, registro, dirección `both`): cada retirada pone en rojo al menos una prueba. F6, G1 y el orden de parámetros tienen una segunda barrera (nombres/longitud y comparación del nodo), así que retirar solo uno no se nota: es defensa en profundidad.
+- Registro `contract_growth.json`: `semantic_budget_ms` (search, context), `abstain` (search), `payload.structured` (`*`) y `x-kairos-endpoint` (`*`). Los G3 (alias) se declaran con `alias`/`original` en T-07.
+- Decisiones: (1) una salida sin describir (`{}`) puede pasar a describirse (`/v1/auth/me` 200 gana un `$ref`); (2) `headers` y `content` nuevos en una respuesta son G4; (3) una sección nueva en la raíz de un contrato no cuenta (`result_schemas`, `x-kairos-translation` frente a `6008da0`); (4) la línea base `6d8590b` es idéntica a `docs/contracts` salvo los documentos OAuth, así que solo prueba la regla contra sí misma; las otras dos bases prueban el crecimiento real.
+- Verificación: `test_contract_additive.py` no carga aquí (falta `fastapi`/`psycopg`); sus pruebas del contrato se ejecutaron con los módulos pesados simulados y el exportador sustituido por `docs/contracts` (13 de 15 OK; los 2 fallos son de `models`/`retrieval` simulados). La suite completa y `CONTRACT` los ejecuta el usuario en Docker. `scripts.tests.test_ci_workflow.ContractsJobTests` → 4 OK.
 
 ### T-07 — Alias del MCP en las dos procedencias según G3
 

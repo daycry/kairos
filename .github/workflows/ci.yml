@@ -138,7 +138,7 @@ jobs:
         run: docker build --target test -f web/Dockerfile -t kairos-web-test:ci .
 
   contracts:
-    # The MCP and OpenAPI contracts may only grow (test_contract_additive) and the exported files must match the versioned ones.
+    # The MCP and OpenAPI contracts may only grow, by direction (compatible() of DC-09, test_contract_additive) and the exported files must match the versioned ones.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -150,7 +150,9 @@ jobs:
           python-version: '3.13'
       - name: Install the server dependencies
         run: pip install --no-cache-dir -r server/memory_platform/requirements.txt
-      - name: Additive diff against the contracts of server/memory_platform/tests/contracts_base (T-26 reassigns that base)
+      - name: Rule of compatibility (DC-09, pure functions) and its mutants
+        run: PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_rule
+      - name: Compatibility of the exported contracts against every baseline (server/memory_platform/tests/contracts_base, contracts_base_23ced03 and contracts_base_6d8590b) and the growth registry
         run: PYTHONPATH=server python -m unittest memory_platform.tests.test_contract_additive
       - name: Exported contracts equal the versioned ones
         run: |
