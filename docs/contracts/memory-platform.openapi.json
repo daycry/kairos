@@ -5696,6 +5696,16 @@
             },
             "description": "No such project for this caller, or user_not_found: the user does not exist or is disabled"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "project_quota_exceeded: The receiver already owns MEMORY_PROJECTS_PER_USER projects (not asked of the global administrator). personal_project_not_transferable: A personal project has no other owner"
+          },
           "422": {
             "content": {
               "application/json": {

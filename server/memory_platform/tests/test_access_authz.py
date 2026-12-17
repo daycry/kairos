@@ -9,6 +9,7 @@ import json
 import unittest
 
 from memory_platform import config, limits
+from memory_platform.errors import Forbidden
 from memory_platform.tests import test_passwords as pw
 from memory_platform.tests.test_capabilities import ALL_SCOPES, CapabilitiesFixture, access_routes, application
 
@@ -122,6 +123,8 @@ class ProjectOwnerSurfaceTests(unittest.TestCase):
         self.assertLessEqual({'200', '401', '403', '404'}, set(operation['responses']))
         body = operation['requestBody']['content']['application/json']['schema']
         self.assertEqual(schema['components']['schemas'][body['$ref'].rsplit('/', 1)[1]]['required'], ['actor_id'])
+        self.assertIn('409', operation['responses'])
+        self.assertIn('personal_project_not_transferable', operation['responses']['409']['description'])
         self.assertIn('409', schema['paths']['/v1/projects']['post']['responses'], 'the quota is published: 409 project_quota_exceeded')
         self.assertIn('project_quota_exceeded', schema['paths']['/v1/projects']['post']['responses']['409']['description'])
 
@@ -251,6 +254,47 @@ class ProjectOwnerTests(AccessAuthzFixture):
         self.assertEqual(done.status_code, 200, done.text)
         self.assertEqual((self.owner('legacy'), 'admin' in self.grants(cai, 'legacy')), (cai, True))
         self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='project.transferred' AND project_id='legacy'"), 1)
+
+    def test_a_transfer_does_not_dodge_the_quota_of_the_giver_nor_overfill_the_receiver(self):
+        self.store.projects_per_user = 2
+        client, headers = self.session('ana')
+        for project in ('t1', 't2'):
+            self.assertEqual(self.create(client, headers, project).status_code, 200)
+        cai = self.ids('cai')
+        self.assertEqual(self.transfer(client, headers, 't1', cai).status_code, 200, 'cai has room')
+        self.assertEqual(self.create(client, headers, 't3').status_code, 200, 'ana gave one away, so she may create one')
+        self.assertEqual(self.create(client, headers, 't4').status_code, 409)
+        cai_client, cai_headers = self.session('cai')
+        self.assertEqual(self.create(cai_client, cai_headers, 'c1').status_code, 200)
+        full = self.transfer(client, headers, 't2', cai)
+        self.assertEqual((full.status_code, full.json()['error']['code']), (409, 'project_quota_exceeded'), full.text)
+        self.assertEqual(self.owner('t2'), self.ids('ana'), 'the refused transfer left the owner as it was')
+        self.assertEqual(self.transfer(cai_client, cai_headers, 't1', cai).status_code, 200, 'the owner that already owns it is not counted twice')
+        root, root_headers = self.root()
+        self.assertEqual(self.transfer(root, root_headers, 't2', cai).status_code, 200, 'the global administrator transfers without quota')
+        self.assertEqual(self.count('SELECT count(*) FROM memory.projects WHERE owner_actor_id=%s', cai), 3)
+
+    def test_a_personal_project_is_not_transferable(self):
+        client, headers = self.session('ana')
+        self.create(client, headers, 'mine')
+        self.observer.execute("UPDATE memory.projects SET personal=true WHERE id='mine'")
+        refused = self.transfer(client, headers, 'mine', self.ids('cai'))
+        self.assertEqual((refused.status_code, refused.json()['error']['code']), (409, 'personal_project_not_transferable'), refused.text)
+        root, root_headers = self.root()
+        self.assertEqual(self.transfer(root, root_headers, 'mine', self.ids('cai')).status_code, 409, 'nor by the global administrator')
+        self.assertEqual(self.owner('mine'), self.ids('ana'))
+
+    def test_two_transfers_of_one_project_at_once_make_one_and_the_loser_is_403(self):
+        client, headers = self.session('ana')
+        self.create(client, headers, 'mine')
+        ana = self.auth.login('ana', pw.PASSWORD, '198.51.100.231')['actor']
+        cai, bea = self.ids('cai'), self.ids('bea')
+        waited, first, second = self.run_pair(lambda: self.store.transfer_project(ana, 'mine', cai), lambda: self.store.transfer_project(ana, 'mine', bea), 'project.transferred')
+        self.assertTrue(waited, 'the second transfer waits for the row of the project')
+        self.assertEqual(first['owner_actor_id'], cai)
+        self.assertIsInstance(second, Forbidden, repr(second))
+        self.assertEqual(self.owner('mine'), cai)
+        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='project.transferred' AND project_id='mine'"), 1)
 
     def test_the_projects_of_0_4_2_have_no_owner_and_the_global_administrator_manages_them_as_before(self):
         self.seed_legacy()

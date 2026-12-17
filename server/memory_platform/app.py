@@ -50,6 +50,7 @@ PROJECT_OWNER_ERRORS = {
     401: ACCESS_ERRORS[401],
     403: {'model': m.Error, 'description': 'Not the owner of the project nor the global administrator (a project without owner is the global administrator\'s), a key, or a session without an allowed origin and the CSRF token'},
     404: {'model': m.Error, 'description': 'No such project for this caller, or user_not_found: the user does not exist or is disabled'},
+    409: {'model': m.Error, 'description': 'project_quota_exceeded: The receiver already owns MEMORY_PROJECTS_PER_USER projects (not asked of the global administrator). personal_project_not_transferable: A personal project has no other owner'},
 }
 KEY_EXPIRY_ERROR = {
     'model': m.Error,
