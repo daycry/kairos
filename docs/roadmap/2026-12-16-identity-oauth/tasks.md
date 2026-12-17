@@ -131,7 +131,7 @@ test-plan: test-plan.md
 ### T-03 — Medición previa de la abstención por defecto en el MCP
 
 - **Descripción**: Banco de recuperación con y sin abstención por defecto en `search` y `context`, más la consulta del informe. Decide si se activa.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 5h · real —
 - **Tiempo IA (ejec.)**: est. 4h · real —
 - **Previsión IA**: 1104 k in / 96 k out tok
@@ -146,6 +146,7 @@ test-plan: test-plan.md
 - [ ] Decisión escrita con recall de las dos variantes; si se activa, el recall del banco no baja
 
 **Notas**: Patrón: `server/memory_platform/tests/test_abstention.py`.
+Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe gana `default_abstention` y la ejecución imprime `DEFAULT_ABSTENTION_RESULT {json}` (recall@5/10 y MRR de `search` y `context` con la abstención por defecto apagada y encendida, abstención correcta y falsa, `recall_drops` y la consulta «Pinterest permisos»). Comando de medición (el usuario lo ejecuta; Docker no lo ejecuta el implementador): `docker build -f server/memory_platform/Dockerfile --target retrieval-eval --progress=plain .` y copiar de la salida la línea `DEFAULT_ABSTENTION_RESULT`. Falta anotar cifras y decisión en «Valores medidos» de `improvement-plan.md`.
 
 ### T-04 — Contrato de clientes OAuth en borrador y lista cerrada de predicados
 

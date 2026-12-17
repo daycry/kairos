@@ -560,12 +560,15 @@ def build_report(dsn, test_dsn, dataset_path, negatives_path=None, thresholds=No
     async def go():
         await _index(store, project, provider, settings)
         layers, query_backends = await _measure(store, actor, project, ids, questions, provider, settings)
-        return layers, query_backends, await _measure_abstention(store, actor, project, questions, negatives, provider, settings, threshold)
-    layers, query_backends, abstention = asyncio.run(go())
+        from memory_platform.tests.retrieval_eval import default_abstention as da
+        measured = await _measure_abstention(store, actor, project, questions, negatives, provider, settings, threshold)
+        return layers, query_backends, measured, await da.measure_default_abstention(actor, project, ids, questions, negatives, da.retrievals_for(store, settings, provider, threshold))
+    layers, query_backends, abstention, default_abstention = asyncio.run(go())
     abstention['simulated'] = label == FAKE_LABEL
     return {'dataset': Path(dataset_path).stem, 'dataset_sha256': digest, 'negatives_sha256': negatives_digest, 'product_database_accessed': False,
             'embedding_provider': label, 'model': settings.embedding_model, 'limit': LIMIT,
-            'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'layers': layers, 'query_backends': query_backends, 'abstention': abstention}
+            'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'layers': layers, 'query_backends': query_backends, 'abstention': abstention,
+            'default_abstention': default_abstention}
 
 
 def run(report_path=None, dataset=None, thresholds=None, baseline=None, dsn=None, test_dsn=None, negatives=None):
@@ -591,6 +594,10 @@ def run(report_path=None, dataset=None, thresholds=None, baseline=None, dsn=None
     if report_path:
         Path(report_path).write_text(json.dumps(first, sort_keys=True, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     print('RETRIEVAL_EVAL_RESULT ' + json.dumps(first, sort_keys=True, ensure_ascii=False), flush=True)
+    if 'default_abstention' in first:  # the comparable line of T-03 (identity-oauth); reports built by hand in the tests do not carry it
+        from memory_platform.tests.retrieval_eval.default_abstention import result_line
+        print('DEFAULT_ABSTENTION_RESULT ' + json.dumps(result_line(first['default_abstention'], first['model'], first['abstention']['threshold'], first['abstention']['simulated']),
+                                                        sort_keys=True, ensure_ascii=False), flush=True)
     return first
 
 
