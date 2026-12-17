@@ -21,6 +21,8 @@ REDACTED='[REDACTADO]'
 _CANDIDATE=re.compile(r'<[ \t\r\n\f\v]*(?:/[ \t\r\n\f\v]*)?private\b',re.IGNORECASE | re.ASCII)
 _TAG=re.compile(r'<[ \t\r\n\f\v]*(?:(/)[ \t\r\n\f\v]*)?private[ \t\r\n\f\v]*>',re.IGNORECASE | re.ASCII)
 _CLOSER=re.compile(r'<[ \t\r\n\f\v]*/',re.ASCII)
+# A tag cut by the end of the text: nothing after `private` but the end, or white space and the start of its attributes.
+_CUT_TAG=re.compile(r'<[ \t\r\n\f\v]*(?:/[ \t\r\n\f\v]*)?private(?:[ \t\r\n\f\v][^<>]*)?\Z',re.IGNORECASE | re.ASCII)
 _PEM_BEGIN=re.compile(r'-----BEGIN (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----')
 _PEM_END=re.compile(r'-----END (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----')
 _SCHEME_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
@@ -101,7 +103,7 @@ _WIDE_SEPARATORS = {'\uff1d': '=', '\uff1a': '=', '\ufe66': '='}
 _FORM_NAME = r'(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})'
 # os.environ['NAME'] = v, process.env["NAME"] = v, ENV['NAME'] = v, and += v.
 _INDEXED_ASSIGNMENT = re.compile(
-    r'''\[[ \t]*(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*\][ \t]*\+?=(?![=~])[ \t]*''')
+    r'''\[[ \t]*(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*\][ \t\u00a0\u202f\u3000]*\+?[=\uff1d\ufe66](?![=~])[ \t\u00a0\u202f\u3000]*''')
 # setenv('NAME', 'v'), os.Setenv, putenv, env::set_var, SetEnvironmentVariable,
 # setdefault and System.setProperty.
 _SETTER_CALL = re.compile(
@@ -112,26 +114,27 @@ _SETTER_CALL = re.compile(
 # set NAME v (cmd, fish with short or long flags) and setenv NAME v (csh) at
 # the start of a command. Only upper-case environment names, so prose keeps its words.
 _SHELL_SET = re.compile(
-    r'(?:^|(?<=[\r\n;&|(]))[ \t]*(?:set|setenv)(?:[ \t]+--?[A-Za-z][A-Za-z-]*)*[ \t]+'
-    r'(?P<name>[A-Z_][A-Z0-9_]{2,127})[ \t]+(?=[^ \t\r\n=])'
+    r'(?:^|(?<=[\r\n;&|(]))[ \t]*(?:set|setenv)(?P<flags>(?:[ \t]+--?[A-Za-z][A-Za-z-]*)*)[ \t]+'
+    r'(?P<name>[A-Za-z_][A-Za-z0-9_]{2,127})[ \t]+(?=[^ \t\r\n=])'
 )
 # Set-Item -Path Env:NAME -Value v and New-Item Env:NAME v (PowerShell).
 _ENV_ITEM = re.compile(
-    r'''(?<![A-Za-z0-9_-])(?:Set|New)-Item[ \t]+(?:-(?:Path|LiteralPath)[ \t]+)?(?P<quote>["']?)Env:'''
+    r'''(?<![A-Za-z0-9_-])(?:Set|New)-Item[ \t]+(?:-(?:Path|LiteralPath)[ \t]+)?(?P<quote>["']?)Env:\\?'''
     + _FORM_NAME + r'''(?P=quote)[ \t]+(?:-Value[ \t]+)?(?=[^ \t\r\n])''',
     re.IGNORECASE | re.ASCII,
 )
 # <add key="NAME" value="v"/> and <param name="NAME" value="v"/>.
 _XML_SETTING = re.compile(
     r'''(?<![A-Za-z0-9_:.-])(?:key|name)[ \t\r\n]*=[ \t\r\n]*(?P<quote>["'])''' + _FORM_NAME
-    + r'''(?P=quote)[ \t\r\n]+value[ \t\r\n]*=[ \t\r\n]*(?=["'])''',
+    + r'''(?P=quote)(?:[ \t\r\n]+[A-Za-z_][A-Za-z0-9_:.-]*[ \t\r\n]*=[ \t\r\n]*(?:"[^"<>]*"|'[^'<>]*')){0,16}'''
+    + r'''[ \t\r\n]+value[ \t\r\n]*=[ \t\r\n]*(?=["'])''',
     re.IGNORECASE | re.ASCII,
 )
 # <NAME>v</NAME> and <ns:NAME>v</ns:NAME>: an element whose text runs straight
 # to its own closing tag.
 _XML_ELEMENT = re.compile(
     r'<(?P<prefix>(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}:)?)' + _FORM_NAME
-    + r'(?:[ \t\r\n][^<>]*)?(?<!/)>(?=[^<]*</(?P=prefix)(?P=name)[ \t\r\n]*>)')
+    + r'(?:[ \t\r\n][^<>]*)?(?<!/)>(?=<!\[CDATA\[|[^<]*</(?P=prefix)(?P=name)[ \t\r\n]*>)')
 # <property name="NAME">v</property>, <entry key="NAME">v</entry> and
 # <add value="v" key="NAME"/>: a start tag with attributes, read one tag at a time.
 _XML_START_TAG = re.compile(r'<(?P<tag>[A-Za-z_][A-Za-z0-9_.:-]{0,127})[ \t\r\n](?P<attributes>[^<>]*)>')
@@ -141,6 +144,7 @@ _XML_KEY_ATTRIBUTE = re.compile(
 )
 _XML_VALUE_ATTRIBUTE = re.compile(r'''(?<![A-Za-z0-9_:.-])value[ \t\r\n]*=[ \t\r\n]*(?=["'])''', re.IGNORECASE | re.ASCII)
 _XML_CLOSE_END = re.compile(r'[ \t\r\n]*>')
+_XML_INNER_START = re.compile(r'[ \t\r\n]*<[A-Za-z_][A-Za-z0-9_.:-]{0,127}(?:[ \t\r\n][^<>]*)?(?<!/)>')
 _NAMED_SECRET_SUFFIX = re.compile(r'_(?:key|pass)\Z', re.IGNORECASE | re.ASCII)
 _NON_SECRET_KEYS = frozenset(name + '_key' for name in (
     'public', 'cache', 'partition', 'foreign', 'idempotency', 'primary',
@@ -375,6 +379,8 @@ def _named_forms(text):
                           match.end(), separator, None))
     if 'set' in text:
         for match in _SHELL_SET.finditer(text):
+            if not match['flags'] and not match['name'].isupper():
+                continue  # without a flag only an upper-case name, so that prose keeps its words
             forms.append((match.start('name'), match.start('name'), match.end('name'),
                           match.end(), '=', None))
     if ':' in text:
@@ -404,7 +410,9 @@ def _xml_attribute_forms(text):
                 value = _XML_VALUE_ATTRIBUTE.search(attributes, 0, attribute.start())
                 following = text.find('<', tag.end())
                 name = tag['tag']
-                closed = bool(not attributes.endswith('/') and following >= 0
+                # A self-closing tag has no text of its own: only what touches it, up to a closing tag of its name.
+                closed = bool(following >= 0 and (not attributes.endswith('/') or (
+                              following > tag.end() and text[tag.end()] not in _ASCII_SPACE))
                               and text.startswith('/', following + 1) and text.startswith(name, following + 2)
                               and _XML_CLOSE_END.match(text, following + 2 + len(name)))
             if value is not None and value.start() < attribute.start():
@@ -413,6 +421,9 @@ def _xml_attribute_forms(text):
             if closed:
                 # After the tag, so a value attribute before the key is read first.
                 yield tag.end() - 1, name_start, name_end, tag.end(), '>', None
+            elif not attributes.endswith('/') and (inner := _XML_INNER_START.match(text, tag.end())):
+                # <property name="NAME"><value>v</value></property>: the text of the element inside.
+                yield tag.end() - 1, name_start, name_end, inner.end(), '>', None
 
 
 def _is_json_member(text, match_start, name_start, name_end, separator):
@@ -771,6 +782,8 @@ def _assignments(text):
     position=0; parts=[]; changed=False
     public_names = set()
     unclosed = set()
+    cdata_missing = False
+    plain = (0, 0)  # the span of the last unquoted value this scan redacted
     lines = _YamlLines(text)
     names = _assignment_names(text)
     if '-' in text:
@@ -780,7 +793,10 @@ def _assignments(text):
         names = merge(names, forms, key=itemgetter(0))
     for match_start, name_start, name_end, begin, separator, normalized in names:
         # Even the shortest secret names (pwd and dsn) need three raw characters.
-        if match_start < position or name_end - name_start < 3:
+        if name_end - name_start < 3:
+            continue
+        if match_start < position and not (plain[0] <= name_start < plain[1] and begin >= position):
+            # An unquoted value that ran over the header of another assignment does not hide it: that one is read too.
             continue
         name = text[name_start:name_end]
         if name in public_names:
@@ -797,7 +813,16 @@ def _assignments(text):
         if separator == '>':
             # The text of an XML element with a secret name, up to its closing
             # tag. Only a placeholder for the whole text keeps it.
-            end = text.find('<', begin)
+            if text.startswith('<![CDATA[', begin):
+                begin += 9
+                end = -1 if cdata_missing else text.find(']]>', begin)
+                cdata_missing = end < 0
+            else:
+                end = text.find('<', begin)
+            if end < 0:
+                end = text.find('<', begin)
+            if end < 0:
+                end = len(text)
             value = text[begin:end]
             if (value.strip(_ASCII_SPACE) and not _SAFE_VALUE.fullmatch(value)
                     and not (pass_name and value.lower() in ('true', 'false'))):
@@ -919,6 +944,7 @@ def _assignments(text):
                         end = max(begin, key_start)
                     elif end + 1 == len(text) or text[end + 1] in _ASCII_SPACE or text[end + 1] in ',;&}]':
                         end = max(begin, _backslash_start(text, end))
+                plain = (begin, end)
         if end <= begin or _SAFE_VALUE.fullmatch(text[begin:end]):
             continue
         if quote and pass_name and text[begin:end].lower() in ('true', 'false'):
@@ -1349,9 +1375,9 @@ def _strip_private(text):
     changed=False
     for candidate in _CANDIDATE.finditer(text):
         tag=_TAG.match(text,candidate.start())
-        if not tag and text.find('>',candidate.start())<0:
+        if not tag and _CUT_TAG.match(text,candidate.start()):
             # The text ends inside the tag (a tool output cut in the middle of it): an opener opens a block, a closer
-            # outside any block is as stray as a whole one.
+            # outside any block is as stray as a whole one. A malformed tag with more text after it is rejected below.
             if _CLOSER.match(text,candidate.start()):
                 if depth==0:
                     raise MemoryError('invalid_private_block','Private blocks must use balanced private tags',422)
@@ -1412,16 +1438,35 @@ def _json_index(key):
 class _JsonObject(dict):
     def __init__(self, pairs):
         super().__init__()
-        self.shadowed = []
-        for key, value in pairs:
-            if key in self:
-                self.shadowed.append((key, self[key]))
+        self.pairs = list(pairs)  # every member, in document order
+        for key, value in self.pairs:
             self[key] = value
 
 
 def _json_object(pairs):
     value = dict(pairs)
     return value if len(value) == len(pairs) else _JsonObject(pairs)
+
+
+def _open_in_redacted(value):
+    """A value replaced whole by a marker is still read: a `<private>` left open inside it opens the block."""
+    scope = _SCOPE.get() or None
+    if scope is None:
+        return
+    pending = [(value, 0)]
+    while pending and not scope.hidden:
+        current, depth = pending.pop()
+        if depth > 16:
+            raise MemoryError('invalid_capture_text', 'Privacy input exceeds its supported bound', 422)
+        if isinstance(current, str):
+            if '<' in current:
+                _, _, opened = _strip_private(current)
+                if opened:
+                    scope.hidden = scope.stripped = True
+        elif isinstance(current, dict):
+            pending.extend((child, depth + 1) for child in reversed(list(current.values())))
+        elif isinstance(current, list):
+            pending.extend((child, depth + 1) for child in reversed(current))
 
 
 def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
@@ -1431,6 +1476,7 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
         nonlocal changed
         if _secret_member(key, child) or (not budget_only and _entropy_member(key, child)):
             changed = True
+            _open_in_redacted(child)
             return REDACTED
         return visit(child, depth + 1)
 
@@ -1443,7 +1489,9 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
             if secret_after is not None:
                 _sanitize_text(item, nesting, budget, budget_only=True)
                 changed = True
-                return _sanitize_text(item[:secret_after] + REDACTED)[0]
+                clean = _sanitize_text(item[:secret_after] + REDACTED)[0]
+                _open_in_redacted(item[secret_after:])
+                return clean
             clean, redacted = _sanitize_text(item, nesting, budget, budget_only=budget_only, redact_keys=redact_keys)
             changed |= redacted
             return clean
@@ -1458,12 +1506,16 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
             indexes = []
             suffix = 1
             reserved = None
-            if isinstance(item, _JsonObject):
-                # If any value changes, the emitted object uses its last values.
-                for key, child in item.shadowed:
+            members = {}
+            pairs = item.pairs if isinstance(item, _JsonObject) else list(item.items())
+            last = {key: index for index, (key, _) in enumerate(pairs)}
+            for position, (key, child) in enumerate(pairs):
+                if last[key] != position:
+                    # A shadowed member is visited where the document has it; if any value changes, the emitted
+                    # object uses the last value of each name.
                     _sanitize_text(key, nesting, budget, budget_only=True)
                     visit_member(key, child, depth)
-            for key, child in item.items():
+                    continue
                 if redact_keys and not budget_only:
                     public_key, redacted = _sanitize_key(key, nesting, budget)
                 else:
@@ -1480,7 +1532,10 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
                     reserved.add(identity)
                 elif not budget_only and _json_index(key):
                     indexes.append(key)
-                output[public_key] = visit_member(key, child, depth)
+                members[key] = (public_key, visit_member(key, child, depth))
+            for key in item:
+                public_key, value = members[key]
+                output[public_key] = value
             if indexes:
                 ordered = {key: output[key] for key in sorted(indexes, key=int)}
                 ordered.update(output)
@@ -1627,12 +1682,26 @@ def _stabilize_text(text, nesting, redact_keys, budget):
 
 
 
+def _hide_strings(value, depth=0):
+    """The strings of a value that follows an open private block, in the shape they had: only the strings change."""
+    if depth > 16:
+        raise MemoryError('invalid_capture_text', 'Privacy input exceeds its supported bound', 422)
+    if isinstance(value, str):
+        return PRIVATE if value else value
+    if isinstance(value, dict):
+        return {key: _hide_strings(child, depth + 1) for key, child in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_hide_strings(child, depth + 1) for child in value]
+    return value
+
+
 def sanitize_payload(payload, *, scanned=None, scanned_keys=None, report=None):
     """Reuse and retain clear strings within the same request.
 
     The text fields are scanned in one order: title, content, problem, correction, evidence, tags and facts (subject,
     predicate, object, evidence_quote), and inside a string that holds JSON, in document order. A private block left
-    open hides everything after it in that order. `report`, if given, receives `private: True` when any private text
+    open hides everything after it in that order, up to the strings of `structured` (after the facts); the
+    classification and the source are not rewritten. `report`, if given, receives `private: True` when any private text
     was removed.
     """
     result=copy.deepcopy(payload)
@@ -1683,6 +1752,9 @@ def sanitize_payload(payload, *, scanned=None, scanned_keys=None, report=None):
         _SCOPE.reset(token)  # the source and the metadata are rejected, never rewritten: they carry no block of their own
     if report is not None and scope.stripped:
         report['private']=True
+    if scope.hidden and result.get('structured') is not None:
+        result['structured']=_hide_strings(result['structured'])
+        changed=True
     if result.get('source') is not None:
         try:
             sensitive=has_sensitive(result['source'], scanned=scanned, scanned_keys=scanned_keys)

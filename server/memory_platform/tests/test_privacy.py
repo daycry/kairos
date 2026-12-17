@@ -257,6 +257,82 @@ class PrivacyUnitTests(unittest.TestCase):
         clean,_=sanitize_payload({'title':'t','content':json.dumps({'k':'v <private>'}),'problem':secret})
         self.assertEqual((json.loads(clean['content']),clean['problem']),({'k':'v [PRIVADO]'},'[PRIVADO]'))
 
+    def test_a_block_opened_inside_a_redacted_value_stays_open_for_what_follows(self):
+        secret='hunter2'
+        cases=(
+            {'content':'{"api_key":"<private> rest"}','evidence':['later '+secret]},
+            {'content':'{"password":"x <private>","b":"'+secret+'"}','evidence':['after']},
+            {'content':json.dumps(['curl','-u','user:pw <private>','later '+secret]),'evidence':['after']},
+            {'content':json.dumps({'k':'Ab3dE6gH9jK2mN5pQ8sT1vW4x <private>'}),'evidence':['later '+secret]},
+        )
+        for payload in cases:
+            with self.subTest(payload=payload):
+                report={}
+                clean,changed=sanitize_payload(payload,report=report)
+                self.assertTrue(changed)
+                self.assertEqual(report,{'private':True})
+                self.assertNotIn(secret,json.dumps(clean))
+                self.assertNotIn('rest',json.dumps(clean))
+                self.assertEqual(clean['evidence'],['[PRIVADO]'])
+        # A closed block inside the redacted value hides nothing after it and is not a private block of the payload.
+        report={}
+        clean,_=sanitize_payload({'content':'{"api_key":"<private>x</private>"}','evidence':['kept']},report=report)
+        self.assertEqual((clean['evidence'],report),(['kept'],{}))
+
+    def test_only_a_tag_cut_at_the_very_end_opens_a_block(self):
+        for text in ('use <private-key b','a <private-x','<private-'):
+            with self.subTest(text=text),self.assertRaises(MemoryError) as caught:
+                strip_private(text)
+            self.assertEqual((caught.exception.status,caught.exception.code),(422,'invalid_private_block'))
+        for text in ('use <private-key b -> c','a <private x> b','a <private b <','a </private\t'):
+            with self.subTest(text=text),self.assertRaises(MemoryError):
+                strip_private(text)
+        for text,expected in (('a <private',('a [PRIVADO]',True)),('a <private\n',('a [PRIVADO]',True)),
+                              ('a <private k="v',('a [PRIVADO]',True))):
+            with self.subTest(text=text):
+                self.assertEqual(strip_private(text),expected)
+        with self.assertRaises(MemoryError):
+            sanitize_payload({'title':'use <private-key b','content':'whole content'})
+
+    def test_duplicate_json_members_are_visited_in_document_order(self):
+        secret='hunter2'
+        text='{"z":"public","b":"<private>","b":"ok","c":"'+secret+'"}'
+        clean=privacy._sanitize_text(text)[0]
+        self.assertNotIn(secret,clean)
+        self.assertEqual(json.loads(clean)['z'],'public')
+        text='{"a":"x","b":"1","b":"<private>","c":"'+secret+'"}'
+        clean=json.loads(privacy._sanitize_text(text)[0])
+        self.assertEqual(clean['a'],'x')
+        self.assertNotIn(secret,json.dumps(clean))
+        # The emitted members keep the position of their first occurrence and the value of their last.
+        clean=privacy._sanitize_text('{"b":"1","c":"x <private>","b":"2"}')[0]
+        self.assertEqual(clean,'{"[PRIVADO]":"[PRIVADO]","c":"x [PRIVADO]"}')  # the last "b" comes after the block
+        clean=privacy._sanitize_text('{"b":"1","c":"password=x","b":"2"}')[0]
+        self.assertEqual(clean,'{"b":"2","c":"password=[REDACTADO]"}')
+
+    def test_an_open_block_hides_the_strings_of_structured_after_the_facts(self):
+        secret='hunter2'
+        payload={'title':'t <private>','content':'c','structured':{'schema':'session-summary.v1','items':[secret,{'k':secret}],'n':3},
+                 'category':'decision'}
+        report={}
+        clean,_=sanitize_payload(payload,report=report)
+        self.assertEqual(report,{'private':True})
+        self.assertNotIn(secret,json.dumps(clean))
+        self.assertEqual(clean['structured'],{'schema':'[PRIVADO]','items':['[PRIVADO]',{'k':'[PRIVADO]'}],'n':3})
+        self.assertEqual(clean['category'],'decision')
+        # The block opened in the facts reaches it too, and a payload without a block keeps it as it was.
+        clean,_=sanitize_payload({'facts':[{'subject':'s <private>','predicate':'p','object':'o'}],'structured':{'a':secret}})
+        self.assertEqual(clean['structured'],{'a':'[PRIVADO]'})
+        same={'title':'t','structured':{'a':secret,'b':[1,'x']}}
+        self.assertEqual(sanitize_payload(same),(same,False))
+        # A block closed before it hides nothing of structured.
+        clean,_=sanitize_payload({'title':'a <private>x</private>','structured':{'a':'public'}})
+        self.assertEqual(clean['structured'],{'a':'public'})
+        # A malformed tag inside the metadata is still rejected.
+        for payload in ({'category':'a </private>'},{'structured':{'a':'a </private>'}}):
+            with self.subTest(payload=payload),self.assertRaises(MemoryError):
+                sanitize_payload(payload)
+
     def test_capture_with_private_text_is_rejected_because_its_fingerprint_covers_it(self):
         pid='fixture-project'
         for content in ('public <private>hunter2</private> tail','public <private>hunter2 and the rest','cut <private'):

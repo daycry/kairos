@@ -15,7 +15,7 @@ CONTRACT = Path(__file__).resolve().parents[3] / 'docs/contracts/redaction-cases
 
 
 def validate_contract_metadata(contract):
-    if (set(contract) != {'schema', 'cases', 'token_boundaries', 'notes'}
+    if (set(contract) - {'payload_cases'} != {'schema', 'cases', 'token_boundaries', 'notes'}
             or contract['schema'] != 'kairos/redaction-cases/v2'
             or not isinstance(contract['notes'], str) or not contract['notes']):
         raise ValueError('Expected the redaction-cases v2 schema')
@@ -606,6 +606,55 @@ class RedactionCasesTests(unittest.TestCase):
         self.assertTrue(privacy._string_opens("b'a z", 1, 0, "'"))
         self.assertTrue(privacy._string_opens("rb'a z", 2, 0, "'"))
         self.assertFalse(privacy._string_opens("xb'a ", 2, 0, "'"))
+
+    def test_shared_payload_cases(self):
+        # Whole captures: the fields are scanned in one order, title, content, problem, correction, evidence, tags,
+        # facts and structured, and a private block left open hides everything after it.
+        contract = json.loads(CONTRACT.read_text(encoding='utf-8'))
+        validate_contract_metadata(contract)
+        cases = contract['payload_cases']
+        self.assertGreaterEqual(len(cases), 10)
+        fields = {'title', 'content', 'problem', 'correction', 'evidence', 'tags', 'facts', 'structured', 'category'}
+        seen = set()
+        errors = 0
+
+        def marked(value):
+            if isinstance(value, str):
+                return value.replace('[REDACTED]', REDACTED).replace('[PRIVATE]', privacy.PRIVATE)
+            if isinstance(value, list):
+                return [marked(item) for item in value]
+            if isinstance(value, dict):
+                return {key: marked(item) for key, item in value.items()}
+            return value
+
+        for case in cases:
+            self.assertIn(set(case) - {'client_pending'}, ({'id', 'payload', 'must_remove', 'expect', 'private'},
+                                                           {'id', 'payload', 'must_remove', 'error'}))
+            if 'client_pending' in case:
+                self.assertEqual(case['client_pending'], 'kairos-mem')
+            self.assertTrue(isinstance(case['id'], str) and case['id'] and case['id'] not in seen)
+            seen.add(case['id'])
+            self.assertTrue(case['payload'] and set(case['payload']) <= fields, case['id'])
+            serialized = json.dumps(case['payload'], ensure_ascii=False)
+            for part in case['must_remove']:
+                self.assertIn(part, serialized)
+            with self.subTest(case=case['id']):
+                report = {}
+                if 'error' in case:
+                    errors += 1
+                    with self.assertRaises(MemoryError) as error:
+                        sanitize_payload(case['payload'], report=report)
+                    self.assertEqual(error.exception.code, case['error'])
+                    continue
+                self.assertEqual(list(case['expect']), [key for key in case['payload'] if key in case['expect']])
+                output, changed = sanitize_payload(case['payload'], report=report)
+                self.assertEqual(output, marked(case['expect']))
+                self.assertEqual(report.get('private', False), case['private'])
+                for part in case['must_remove']:
+                    self.assertNotIn(part, json.dumps(output, ensure_ascii=False))
+                # What the capture leaves is stable: a second pass changes nothing.
+                self.assertEqual(sanitize_payload(output), (output, False))
+        self.assertGreaterEqual(errors, 2)
 
     def test_shared_redaction_cases(self):
         contract = json.loads(CONTRACT.read_text(encoding='utf-8'))

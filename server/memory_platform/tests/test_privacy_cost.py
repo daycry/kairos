@@ -503,7 +503,8 @@ class PrivacyCostTests(unittest.TestCase):
             result = privacy._json_object(pairs)
             self.assertEqual(len(result), count)
             self.assertEqual(result['field0'], -1)
-            self.assertEqual(result.shadowed, [('field0', 0)])
+            self.assertEqual(len(result.pairs), count + 1)
+            self.assertEqual(result.pairs[0], ('field0', 0))
             return operations
 
         small, large = probes(128), probes(512)
