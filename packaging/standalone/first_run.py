@@ -40,25 +40,75 @@ def atomic(path, value, mode=0o644, uid=None):
     tmp.replace(path)
 
 
-def seal_provider():
-    """After the first-run setup, the provider volume becomes read-only for the runtime: root owns it and the runtime group only reads it. memory-api keeps the mount
-    (Compose cannot drop it once the setup is done) but can no longer change the private settings that inference uses. Owner first: root may then change the modes
-    without CAP_FOWNER. The `seal` job runs it as soon as the setup ends and `prepare` at every start.
+SEALING = '.sealing'  # suffix of the copy root writes beside each file before it replaces it
+PROVIDER_NAME = 'generation.json'
 
-    The runtime owned the folder until the first line, so it may have left a link in place of `generation.json`: nothing here follows links (CWE-59), and anything
-    but the single regular file the setup wrote stops the seal. Once root owns the folder (0550), the runtime can no longer swap its entries."""
-    os.chown(PRIVATE, 0, RUNTIME, follow_symlinks=False)
-    os.chmod(PRIVATE, 0o550)
-    settings = PRIVATE / 'generation.json'
-    try:
-        info = os.lstat(settings)
-    except FileNotFoundError:
-        return
+
+def _close(folder, mode):
+    """Owner first: root may then change the modes without CAP_FOWNER. From here the runtime can no longer create, remove or swap an entry of the folder."""
+    os.chown(folder, 0, RUNTIME, follow_symlinks=False)
+    os.chmod(folder, mode)
+
+
+def _reseal(path, mode):
+    """C2 of fix3 of T-100: root writes a copy of the file in a NEW inode (owner root, group runtime, `mode`) and replaces the file with it. Changing the owner and the mode
+    of the existing file in place would leave alive every descriptor that the runtime opened for writing before: it would keep writing the sealed file. After the
+    replace they write an inode that no name reaches. Only called once root owns the folder, so nobody else can swap the entry while it is read."""
+    nofollow = getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+    with os.fdopen(os.open(path, os.O_RDONLY | nofollow), 'rb') as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise SystemExit(f'Refusing to seal {path.name}: it is not a regular file.')
+        data = source.read()
+    copy = path.with_name(path.name + SEALING)
+    copy.unlink(missing_ok=True)
+    with os.fdopen(os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o600), 'wb') as file:
+        file.write(data)
+        file.flush()
+        os.fchmod(file.fileno(), mode)
+        os.fchown(file.fileno(), 0, RUNTIME)
+        os.fsync(file.fileno())
+    copy.replace(path)
+
+
+def _provider_entries():
+    """Every entry of the provider volume; SystemExit, naming it, for the first one that is not `generation.json` (or the copy of an interrupted seal, which is removed
+    afterwards)."""
+    names = sorted(os.listdir(PRIVATE))
+    for name in names:
+        if name not in (PROVIDER_NAME, PROVIDER_NAME + SEALING):
+            raise SystemExit(f'Refusing to seal the provider volume: {name} is not expected there (only generation.json). '
+                             'Something other than the setup changed the volume; inspect it before starting Kairos.')
+    return names
+
+
+def _provider_file():
+    """With the folder already closed: the settings file to seal, or None when the setup has not written one. SystemExit if the volume holds anything else."""
+    with suppress(OSError):
+        (PRIVATE / (PROVIDER_NAME + SEALING)).unlink(missing_ok=True)  # the copy of an interrupted seal
+    names = _provider_entries()
+    if PROVIDER_NAME + SEALING in names:
+        raise SystemExit(f'Refusing to seal the provider volume: {PROVIDER_NAME + SEALING} is not a file that can be removed. Inspect the volume before starting Kairos.')
+    if not names:
+        return None
+    info = os.lstat(PRIVATE / PROVIDER_NAME)
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise SystemExit('Refusing to seal the provider volume: generation.json is not a regular file (a link or a folder). '
                          'Something other than the setup changed the volume; inspect it before starting Kairos.')
-    os.chown(settings, 0, RUNTIME, follow_symlinks=False)
-    os.chmod(settings, 0o440)
+    return PRIVATE / PROVIDER_NAME
+
+
+def seal_provider():
+    """After the first-run setup, the provider volume becomes read-only for the runtime: root owns it and the runtime group only reads it. memory-api keeps the mount
+    (Compose cannot drop it once the setup is done) but can no longer change the private settings that inference uses. The `seal` job runs it as soon as the setup
+    ends and `prepare` at every start.
+
+    The runtime owned the folder until the first line, so it may have left a link in place of `generation.json`, or anything else: nothing here follows links (CWE-59),
+    and anything but the single regular file the setup wrote stops the seal. Once root owns the folder (0550), the runtime can no longer swap its entries. The file is
+    replaced by a copy in a new inode (`_reseal`), so a descriptor the runtime kept open cannot write it afterwards."""
+    _close(PRIVATE, 0o550)
+    settings = _provider_file()
+    if settings:
+        _reseal(settings, 0o440)
 
 
 def _state_entries():
@@ -74,28 +124,49 @@ def _state_entries():
     return entries
 
 
+def _state_files():
+    """With the folder already closed: the entries to seal. The mark goes first (see `seal_state`); SystemExit if any entry is not a single regular file."""
+    (STATE / SEAL_MARK).unlink(missing_ok=True)
+    for name in os.listdir(STATE):
+        if name.endswith(SEALING):
+            with suppress(OSError):
+                (STATE / name).unlink(missing_ok=True)  # the copy of an interrupted seal
+    return _state_entries()
+
+
+def _seal_state_files(entries):
+    for entry in entries:
+        _reseal(entry, 0o444)
+    atomic(STATE / SEAL_MARK, 'sealed\n', 0o444, 0)
+
+
 def seal_state():
     """T-100 S2-1: the settings volume holds installed.json, the environment of api and worker, and the origin that memory-mcp trusts. The setup wrote it as the
     runtime; afterwards root owns it and nobody writes it, so a compromised memory-api can neither change those settings nor hide installed.json to make the next
-    start reopen the volumes. Everyone still reads it (the web proxy runs as another uid). Same rules as `seal_provider`: owner first and no links followed.
+    start reopen the volume. Everyone still reads it (the web proxy runs as another uid). Same rules as `seal_provider`: owner first, no links followed and each file
+    replaced by a copy in a new inode.
 
     fix2 of T-100: every entry is checked before anything is sealed, so a planted one stops the seal with the volume as it was. Checked again once root owns the
     folder (the runtime could swap an entry until then), and only then are the entries sealed. The mark `sealed`, which `sealed()` requires, is removed first (the
     runtime may have planted one) and written by root at the very end: a seal that stopped halfway never looks complete."""
     _state_entries()
-    os.chown(STATE, 0, RUNTIME, follow_symlinks=False)
-    os.chmod(STATE, 0o555)
-    (STATE / SEAL_MARK).unlink(missing_ok=True)
-    for entry in _state_entries():
-        os.chown(entry, 0, RUNTIME, follow_symlinks=False)
-        os.chmod(entry, 0o444)
-    atomic(STATE / SEAL_MARK, 'sealed\n', 0o444, 0)
+    _close(STATE, 0o555)
+    _seal_state_files(_state_files())
 
 
 def seal():
-    _state_entries()  # a planted entry in the settings volume stops the seal before either volume is touched
-    seal_provider()
-    seal_state()
+    """Every refusal comes before the first change to any file (fix3 of T-100). The entries of both volumes are checked first; then both folders are closed to the
+    runtime (the first changes: owner and mode of the two folders); then everything is checked again, since the runtime could plant an entry until each folder was closed;
+    and only then is any file replaced. An entry planted at any moment stops the seal with both folders closed and every file as it was: without the mark of
+    `seal_state`, `sealed()` stays False, the API does not start and the next start repeats the seal."""
+    _state_entries()
+    _provider_entries()
+    _close(PRIVATE, 0o550)
+    _close(STATE, 0o555)
+    settings, entries = _provider_file(), _state_files()
+    if settings:
+        _reseal(settings, 0o440)
+    _seal_state_files(entries)
 
 
 def _sealed(folder):
@@ -116,9 +187,10 @@ def sealed():
             return False
         names = os.listdir(STATE)
         files = [STATE / name for name in names]
-        settings = PRIVATE / 'generation.json'
-        if os.path.lexists(settings):
-            files.append(settings)
+        provider = os.listdir(PRIVATE)
+        if any(name != PROVIDER_NAME for name in provider):
+            return False  # fix3 of T-100: nothing but generation.json lives in the provider volume
+        files += [PRIVATE / name for name in provider]
         return SEAL_MARK in names and all(_sealed_file(path) for path in files)
     except OSError:
         return False

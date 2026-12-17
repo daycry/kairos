@@ -77,6 +77,10 @@ class Volumes(unittest.TestCase):
             return stat_of
         return patch.multiple(self.first_run.os, stat=answer(real_stat), lstat=answer(real_lstat))
 
+    def file_calls(self):
+        """What the seal did to the files it replaced, in order, without the descriptors (`_reseal` changes the copy, never the file)."""
+        return [(call[0], *call[2:]) for call in self.calls if call[0] in ('fchmod', 'fchown')]
+
     def mark(self):
         """The mark of a complete seal, as `seal_state` leaves it."""
         mark = self.path('STATE')/self.first_run.SEAL_MARK
@@ -138,14 +142,13 @@ class PrepareTests(Volumes):
         settings.write_text('{}')
         self.calls.clear()
         self.first_run.prepare()
-        private = [call for call in self.calls if call[1] in (self.path('PRIVATE'), settings)]
-        self.assertEqual(private, [('chown', self.path('PRIVATE'), 0, 10001, ('follow_symlinks', False)), ('chmod', self.path('PRIVATE'), 0o550),
-                                   ('chown', settings, 0, 10001, ('follow_symlinks', False)), ('chmod', settings, 0o440)],
-                         'root owns it (first) and the runtime group only reads it')
-        state = [call for call in self.calls if call[1] in (self.path('STATE'), self.path('READY'))]
-        self.assertEqual(state, [('chown', self.path('STATE'), 0, 10001, ('follow_symlinks', False)), ('chmod', self.path('STATE'), 0o555),
-                                 ('chown', self.path('READY'), 0, 10001, ('follow_symlinks', False)), ('chmod', self.path('READY'), 0o444)],
-                         'T-100 S2-1: the settings volume is sealed too and the start never hands it back to the runtime')
+        folders = [call for call in self.calls if call[1] in (self.path('PRIVATE'), self.path('STATE'))]
+        follow = ('follow_symlinks', False)
+        self.assertEqual(folders, [('chown', self.path('PRIVATE'), 0, 10001, follow), ('chmod', self.path('PRIVATE'), 0o550),
+                                   ('chown', self.path('STATE'), 0, 10001, follow), ('chmod', self.path('STATE'), 0o555)],
+                         'root owns both folders (first) and the runtime group only reads them; the start never hands them back to the runtime')
+        self.assertEqual(self.file_calls(), [('fchmod', 0o440), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 0)],
+                         'the provider settings, installed.json and the mark: copies owned by root, never the files the runtime may hold open')
 
     def test_sealed_volumes_without_their_settings_are_not_reopened(self):
         # T-100 S2-1: the runtime (or anyone) removing installed.json must not make the next start reopen the provider and settings volumes to the runtime.
@@ -200,6 +203,46 @@ class SealTests(Volumes):
         self.settings.mkdir()
         self.assert_refused()
 
+    def test_anything_but_the_settings_in_the_provider_volume_is_refused(self):
+        # fix3 of T-100: the runtime owned the folder until it was closed and may have left any other file in it
+        for name in ('other.json', 'generation.json.old'):
+            with self.subTest(name=name):
+                (self.path('PRIVATE')/name).write_text('x')
+                with self.assertRaises(SystemExit) as stop:
+                    self.first_run.seal_provider()
+                self.assertIn(f'{name} is not expected', str(stop.exception))
+                self.assertEqual(self.file_calls(), [])
+                (self.path('PRIVATE')/name).unlink()
+
+    def test_the_copy_of_an_interrupted_seal_is_removed_and_a_copy_that_cannot_be_is_refused(self):
+        (self.settings).write_text('{"a": 1}')
+        leftover = self.path('PRIVATE')/'generation.json.sealing'
+        leftover.write_text('half')
+        self.first_run.seal_provider()
+        self.assertEqual(sorted(os.listdir(self.path('PRIVATE'))), ['generation.json'])
+        self.assertEqual(self.settings.read_text(), '{"a": 1}')
+        leftover.mkdir()
+        with self.assertRaises(SystemExit) as stop:
+            self.first_run.seal_provider()
+        self.assertIn('generation.json.sealing is not a file that can be removed', str(stop.exception))
+
+    @unittest.skipIf(os.name == 'nt', 'Windows does not replace a file that another handle keeps open; WSL and the suite run it')
+    def test_a_descriptor_opened_before_the_seal_cannot_write_the_sealed_settings(self):
+        # C2 of fix3 of T-100 (probe): chown and chmod in place left a runtime descriptor writing installed.json and generation.json after the seal
+        self.path('READY').write_text('{"MEMORY_LLM_MODEL": "m"}')
+        self.settings.write_text('{"provider": "off"}')
+        held = [open(path, 'r+') for path in (self.path('READY'), self.settings)]
+        self.addCleanup(lambda: [file.close() for file in held])
+        before = {path: path.stat().st_ino for path in (self.path('READY'), self.settings)}
+        self.first_run.seal()
+        for file, text in zip(held, ('{"MEMORY_LLM_MODEL": "evil"}', '{"provider": "evil"}')):
+            file.seek(0)
+            file.write(text)
+            file.flush()
+        self.assertEqual(self.path('READY').read_text(), '{"MEMORY_LLM_MODEL": "m"}')
+        self.assertEqual(self.settings.read_text(), '{"provider": "off"}')
+        self.assertTrue(all(path.stat().st_ino != ino for path, ino in before.items()), 'each file is a new inode')
+
     def test_without_settings_only_the_folder_is_sealed(self):
         self.first_run.seal_provider()
         self.assertEqual(self.calls, [('chown', self.path('PRIVATE'), 0, 10001, ('follow_symlinks', False)), ('chmod', self.path('PRIVATE'), 0o550)])
@@ -228,13 +271,13 @@ class StateSealTests(Volumes):
         self.path('READY').write_text('{}')
         (self.path('STATE')/'origin').write_text(ORIGIN + '\n')
         self.first_run.seal_state()
-        state, ready, origin = self.path('STATE'), self.path('READY'), self.path('STATE')/'origin'
-        self.assertEqual(self.calls[:6], [('chown', state, 0, 10001, ('follow_symlinks', False)), ('chmod', state, 0o555),
-                                          ('chown', ready, 0, 10001, ('follow_symlinks', False)), ('chmod', ready, 0o444),
-                                          ('chown', origin, 0, 10001, ('follow_symlinks', False)), ('chmod', origin, 0o444)],
+        state = self.path('STATE')
+        self.assertEqual([call for call in self.calls if call[1] == state], [('chown', state, 0, 10001, ('follow_symlinks', False)), ('chmod', state, 0o555)],
                          'root owns it first; nobody writes it and the web proxy (another uid) still reads it')
-        self.assertEqual([call[0::2] for call in self.calls[6:]], [('fchmod', 0o444), ('fchown', 0)], 'then, last, the mark of a complete seal: root, read-only')
+        self.assertEqual(self.file_calls(), [('fchmod', 0o444), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 0)],
+                         'installed.json, origin, then, last, the mark of a complete seal: root, read-only')
         self.assertEqual((state/self.first_run.SEAL_MARK).read_text(), 'sealed\n')
+        self.assertEqual(sorted(os.listdir(state)), ['installed.json', 'origin', self.first_run.SEAL_MARK], 'no copy is left behind')
 
     def test_the_mark_is_removed_first_and_a_seal_that_stops_halfway_leaves_none(self):
         # fix2 of T-100: a mark the runtime planted counts for nothing, and an entry swapped while the folder still was the runtime's stops the seal without a mark
@@ -251,7 +294,7 @@ class StateSealTests(Volumes):
                 self.first_run.seal_state()
         self.assertIn('late is not a regular file', str(stop.exception))
         self.assertFalse(mark.exists(), 'no mark: sealed() stays False')
-        self.assertNotIn(self.path('READY'), [call[1] for call in self.calls], 'no entry was sealed')
+        self.assertEqual(self.file_calls(), [], 'no entry was sealed')
 
     def assert_refused(self, entry, job=None):
         # fix2 of T-100 (probe_seal.py): the entries are checked before anything is sealed; a planted one left /state sealed and sealed() true with installed.json
@@ -285,11 +328,37 @@ class StateSealTests(Volumes):
             self.skipTest('this account cannot create symbolic links')
         self.assert_refused(entry)
 
-    def test_the_seal_job_seals_both_volumes(self):
-        with patch.object(self.first_run, 'seal_provider') as provider, patch.object(self.first_run, 'seal_state') as state:
+    def test_the_seal_job_checks_everything_before_changing_a_file(self):
+        # fix3 of T-100: both folders are closed and every entry checked before the first file is replaced
+        order = []
+        names = ('_state_entries', '_provider_entries', '_close', '_provider_file', '_state_files', '_reseal', '_seal_state_files')
+        patches = {name: patch.object(self.first_run, name, side_effect=lambda *args, name=name: order.append((name, *args)) or (
+            self.path('PRIVATE')/'generation.json' if name == '_provider_file' else ['entry'] if name == '_state_files' else None)) for name in names}
+        with contextlib.ExitStack() as stack:
+            for item in patches.values():
+                stack.enter_context(item)
             self.first_run.seal()
-        provider.assert_called_once_with()
-        state.assert_called_once_with()
+        generation = self.path('PRIVATE')/'generation.json'
+        self.assertEqual(order, [('_state_entries',), ('_provider_entries',), ('_close', self.path('PRIVATE'), 0o550), ('_close', self.path('STATE'), 0o555),
+                                 ('_provider_file',), ('_state_files',), ('_reseal', generation, 0o440), ('_seal_state_files', ['entry'])])
+
+    def test_an_entry_planted_while_the_seal_runs_leaves_both_folders_closed_and_no_file_changed(self):
+        # fix3 of T-100: it used to leave /provider sealed and /state not, against the docstring
+        self.path('READY').write_text('{}')
+        (self.path('PRIVATE')/'generation.json').write_text('{}')
+        chmod = self.first_run.os.chmod
+
+        def late_plant(path, mode, *args, **options):
+            chmod(path, mode, *args, **options)
+            if Path(path) == self.path('STATE'):
+                (self.path('PRIVATE')/'planted').write_text('x')
+        with patch.object(self.first_run.os, 'chmod', side_effect=late_plant):
+            with self.assertRaises(SystemExit) as stop:
+                self.first_run.seal()
+        self.assertIn('planted is not expected', str(stop.exception))
+        self.assertEqual([call[:2] for call in self.calls if call[0] == 'chown'], [('chown', self.path('PRIVATE')), ('chown', self.path('STATE'))], 'both folders closed')
+        self.assertEqual(self.file_calls(), [], 'no file replaced')
+        self.assertFalse(os.path.lexists(self.path('STATE')/self.first_run.SEAL_MARK))
 
     def test_sealed_needs_both_volumes(self):
         real = os.stat
@@ -301,6 +370,32 @@ class StateSealTests(Volumes):
         for roots, expected in (((self.path('PRIVATE'),), False), ((self.path('STATE'),), False), ((self.path('PRIVATE'), self.path('STATE')), True)):
             with self.subTest(roots=roots), patch.object(self.first_run.os, 'stat', fake(*roots)), self.stats({}, {mark: (0, 0o444, 1)}):
                 self.assertIs(self.first_run.sealed(), expected)
+
+    def test_a_file_that_vanishes_while_it_is_checked_is_not_sealed(self):
+        # B-M2 of fix3 of T-100: the OSError of the check counts as not sealed
+        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550}
+        ready = self.path('READY')
+        ready.write_text('{}')
+        mark = self.mark()
+        files = {ready: (0, 0o444, 1), mark: (0, 0o444, 1)}
+        with self.stats(folders, files):
+            self.assertIs(self.first_run.sealed(), True)
+        with self.stats(folders, files):
+            faked = os.lstat
+
+            def vanishing(path, *args, **options):
+                if Path(path) == ready:
+                    raise FileNotFoundError(path)
+                return faked(path, *args, **options)
+            with patch.object(self.first_run.os, 'lstat', side_effect=vanishing):
+                self.assertIs(self.first_run.sealed(), False)
+
+    def test_sealed_needs_nothing_but_the_settings_in_the_provider_volume(self):
+        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550}
+        self.mark()
+        (self.path('PRIVATE')/'extra').write_text('x')
+        with self.stats(folders, {self.path('STATE')/self.first_run.SEAL_MARK: (0, 0o444, 1), self.path('PRIVATE')/'extra': (0, 0o440, 1)}):
+            self.assertIs(self.first_run.sealed(), False, 'a root file of the provider volume that the setup did not write')
 
     def test_sealed_needs_the_mark_and_every_file_sealed(self):
         # fix2 of T-100: the folders alone said nothing of the files in them
