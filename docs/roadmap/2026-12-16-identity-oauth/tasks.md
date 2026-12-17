@@ -2173,6 +2173,8 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 **Criterios de aceptación**
 - [ ] Nunca se usa el cliente ni el dominio del despliegue
 
+**Cliente creado · 2026-12-17** El usuario creó el cliente OAuth de Google de prueba con el orquestador. Sus datos (proyecto, `client_id`, URIs) y el secreto se guardan fuera del repositorio, por decisión del usuario.
+
 ### T-100 — Revisión de seguridad del diff completo
 
 - **Descripción**: Instancia de Opus con contexto propio y lentes de OIDC, autorización, CIMD, invitaciones, tokens, recurso, salida y `kairos-mem`; cero altos abiertos y cada medio decidido.
