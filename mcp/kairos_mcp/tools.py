@@ -92,11 +92,13 @@ def branches(schema):
 
 
 def same_value(left, right):
-    """The comparison of the two values of an alias pair, the one of `memory_platform/mcp_aliases.py` (C1): scalars of the same type that are equal (`1` is not `true`, `1` is not `1.0`); a container is never
-    the same, so no value is serialized in the event loop before the input is validated."""
-    if not isinstance(left, (str, bool, int, float, type(None))) or not isinstance(right, (str, bool, int, float, type(None))):
+    """The comparison of the two values of an alias pair, the same as the internal MCP's (C1): values of the same type that are equal (`1` is not `true`, `1` is not `1.0`); two containers of the same type are
+    compared with `==` after their lengths, and no value is serialized in the event loop before the input is validated, so the same wrong value under both names reaches the validation."""
+    if type(left) is not type(right):
         return False
-    return type(left) is type(right) and left == right
+    if isinstance(left, (dict, list)) and len(left) != len(right):
+        return False
+    return left == right
 
 
 class Checks:

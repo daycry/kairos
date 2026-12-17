@@ -521,9 +521,13 @@ class AliasComparisonTests(unittest.TestCase):
                     self.assertIs(mcp_aliases._same(left, right), same)
             for container in ({'a': 1}, ['a'], {}, []):
                 with self.subTest(container=container):
-                    self.assertFalse(mcp_aliases._same(container, container))
+                    self.assertTrue(mcp_aliases._same(container, copy.deepcopy(container)))
                     self.assertFalse(mcp_aliases._same(container, 'a'))
-                    self.assertEqual(mcp_aliases.normalize('list_corpora', {'project': container, 'project_id': container}), (None, conflict))
+                    self.assertEqual(mcp_aliases.normalize('list_corpora', {'project': container, 'project_id': copy.deepcopy(container)})[1], None)
+            self.assertFalse(mcp_aliases._same({'a': 1}, {'a': 2}))
+            self.assertFalse(mcp_aliases._same({'a': 1}, ['a']))
+            self.assertFalse(mcp_aliases._same([], {}))
+            self.assertEqual(mcp_aliases.normalize('list_corpora', {'project': ['a'], 'project_id': ['b']}), (None, conflict))
             self.assertEqual(mcp_aliases.normalize('work_state_read', {'project': 'a', 'includeClosed': True, 'include_closed': True})[1], None)
             self.assertIsNotNone(mcp_aliases.normalize('work_state_read', {'project': 'a', 'includeClosed': True, 'include_closed': 1})[1])
 

@@ -59,11 +59,13 @@ def deprecation_note(alias):
 
 
 def _same(left, right):
-    """Two scalars are the same value when they have the same type and are equal (`1` is not `true`, `1` is not `1.0`); a container is never the same: no argument with an alias is an object or a list, and
-    serializing two of them would cost CPU in the event loop before the input is validated (C1). The same function is in `mcp/kairos_mcp/tools.py`."""
-    if not isinstance(left, (str, bool, int, float, type(None))) or not isinstance(right, (str, bool, int, float, type(None))):
+    """Two values are the same when they have the same type and are equal (`1` is not `true`, `1` is not `1.0`); two containers of the same type are compared with `==` after their lengths, never serialized
+    (that would cost CPU in the event loop before the input is validated, C1), so the same wrong value under both names reaches the validation. The same function is in `mcp/kairos_mcp/tools.py`."""
+    if type(left) is not type(right):
         return False
-    return type(left) is type(right) and left == right
+    if isinstance(left, (dict, list)) and len(left) != len(right):
+        return False
+    return left == right
 
 
 def normalize(tool, arguments):

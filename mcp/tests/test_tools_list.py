@@ -3,6 +3,7 @@
 Spike of the hypothesis of P-05 (spec, Supuestos): the low-level server of `mcp==1.27.1` serves an arbitrary `inputSchema` (the `$defs`,
 `pattern` and `anyOf` of the Pydantic models) through `Tool(...)`, validates a call against it and does not rewrite it.
 """
+import copy
 import json
 from pathlib import Path
 import sys
@@ -215,8 +216,12 @@ class AliasTests(unittest.TestCase):
                     self.assertIs(same_value(left, right), same)
             for container in ({'a': 1}, ['a'], {}, []):
                 with self.subTest(container=container):
-                    self.assertFalse(same_value(container, container))
+                    self.assertTrue(same_value(container, copy.deepcopy(container)))
                     self.assertFalse(same_value(container, 'a'))
+            self.assertFalse(same_value({'a': 1}, {'a': 2}))
+            self.assertFalse(same_value({'a': 1}, ['a']))
+            self.assertFalse(same_value([], {}))
+            self.assertFalse(same_value(['a'], ['a', 'b']))
             tool = ALIASED['work_state_read']
             checks = Checks('work_state_read', tool['inputSchema'], tool['x-kairos-aliases'], tool['x-kairos-alias-required'])
             self.assertEqual(checks.check({'project': 'a', 'includeClosed': True, 'include_closed': 1})[0], conflict)
