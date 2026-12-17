@@ -456,7 +456,7 @@ Se revisó el rango `619aa09..433805e` de la rama B con GPT-6.3 Astra en context
 - **D2:** la tabla toma las rutas de la app, no prefijos fijos.
 - **Archivo del ledger:** el texto completo de las tareas del hito A (fases 1 a 6) pasa a `execution-history.md` con su SHA-256; quedan estado, tiempos, criterios y subtareas.
 
-## Hito B — diff completo (T-68, en revisión)
+## Hito B — diff completo (T-68, cerrada en las rondas R1 y R2)
 
 El rango desde la referencia local de main hasta el inicio de esta sesión es `75c96383..e9331e5`. Incluye los hitos A y B y la fase 13. El historial de T-68 conserva los dos ciclos anteriores y las correcciones hasta `e9331e5`. La revisión del 15 de diciembre cubre la integración funcional de esos cambios. Quedan pendientes las comprobaciones independientes del plan sobre el conjunto del diff.
 
@@ -466,7 +466,7 @@ El rango desde la referencia local de main hasta el inicio de esta sesión es `7
 | Reintentos y cobro | Aclarado que la espera de un cuerpo grande ocurre antes del cobro. Se conserva la distinción entre 429, 422 de privacidad y los demás errores de validación. | `docs/integration.md`, `client/tests/dispatcher.test.mjs`, `server/memory_platform/tests/test_limits_cost.py` |
 | Actualización | Se mantienen las migraciones existentes 13, 14 y 15 sin cambios en esta sesión. El cliente admite actualizar desde 0.4.1. Los dos CHANGELOG recogen los errores de configuración y los límites por defecto. | `client/tests/lifecycle.test.mjs`, `server/memory_platform/tests/test_migrations_additive.py` |
 
-## Hito C — diff completo (T-98, en revisión)
+## Hito C — diff completo (T-98, cerrada en las rondas R1 y R2)
 
 ### Revisión funcional del portal y de la guía
 
@@ -507,9 +507,9 @@ Las referencias corresponden a [las tareas](tasks.md) y a [las notas de ejecuci�
 | CA-22 a CA-27 | T-36 y T-37 contienen las mediciones previas. T-43 a T-46 y T-49 a T-51 recogen el corpus compartido, los patrones, la tabla de rutas y el contrato. |
 | CA-28 a CA-30 | T-93 y T-94 contrastan la guía con el servidor y las operaciones MCP de la integración. |
 | CA-31 a CA-33 | T-38 a T-40 y T-67 contienen las comprobaciones del despliegue y de los ficheros locales. |
-| CA-34 a CA-36 | Pendientes de T-99 a T-101. Falta la revisión independiente y la evidencia de las correcciones y mutaciones que exige el plan. |
+| CA-34 a CA-36 | T-99 (revisión independiente, 0 altos), T-100 (arreglos con cinco rondas revisadas) y T-101 (matriz hallazgo → prueba con mutantes). |
 | CA-37 | T-69, T-82, T-91, T-96, T-102 y T-105. Las comprobaciones parciales quedan registradas en cada tarea. Falta el cierre global. |
-| CA-38 | T-02, T-03 y T-72 a T-73 cubren el resolvedor y las capacidades. T-95 contiene la nota de extensibilidad pendiente de validación independiente en T-99. |
+| CA-38 | T-02, T-03 y T-72 a T-73 cubren el resolvedor y las capacidades. T-95 contiene la nota de extensibilidad, validada por T-99 con dos precisiones. |
 | CA-39 a CA-42 | T-78 a T-81 y T-84 a T-90. Pasaron los cuatro recorridos del portal en Chromium. |
 | CA-43 | T-88. La tabla de la guía concuerda con las 46 operaciones detectadas en TypeScript y OpenAPI. |
 
@@ -593,6 +593,23 @@ Lentes B y C de la ronda R2 sobre el fix1 (`6d8590b..a81004c`): 0 Critical, 1 Im
 | C3 | El CHANGELOG atribuía el PR #13 y `publish-images.yml` a la release v0.4.2, cuya etiqueta (`5ae1442`) solo llega al #12. | La cabecera y `[0.4.2]` dicen PR #9 a #12. El #13 (`kairos-compose.yaml` del registro y el workflow con el que se publicaron las cinco imágenes `0.4.2-*`) pasa a «Sin publicar». La nota de T-104 y G1 se corrigen igual. | `test_versions.py` sigue en verde. |
 
 Ventana que queda: desde que la API sirve el asistente hasta que `seal` toma el volumen, `memory-api` es dueño de `/provider`. En ese tiempo solo corre el código del alta, que al terminar lo deja en 0500. La aplicación nunca arranca con el volumen a su nombre. Los mutantes P22 y P23, sobre el workflow de imágenes, siguen vivos: el workflow no tiene prueba ejecutable sin Actions, fuera del alcance de este fix.
+
+## Revisión de seguridad independiente (T-99) y sus arreglos (T-100)
+
+- **Fecha**: 2026-12-16 y 2026-12-17.
+- **Quién**: revisores Opus 5.5 de contexto fresco, distintos de los implementadores; arreglos con el implementer de Claude (Opus), por indicación del usuario («no uses codex hasta que no te avise»). `usage-meter` no está en el repositorio: la medición por revisor no consta.
+- **T-99**: S1 (servidor y acceso) y S2 (cliente, portal y despliegue) sobre `c858fa5..87868a8`, las seis áreas de la superficie y los siete hallazgos de la auditoría en alcance. **0 altos, 0 medios, 6 bajos** (S1-1a/b, S1-2, S1-3, S2-1, S2-2, S2-3) con `fichero:línea`; la nota de extensibilidad de CA-38(c) queda **válida** con dos precisiones (SSO sin contraseña frente a `password_hash NOT NULL`; la receta de roles omite los cercos `FOR SHARE`). Detalle en [execution-history.md](execution-history.md#t-99-y-t-100--revisión-de-seguridad-independiente-y-arreglos--2026-12-16).
+
+| Ronda | Diff revisado | Lentes | Hallazgos | Arreglo |
+|---|---|---|---|---|
+| T-100 | arreglos de los 6 bajos (`7e98533`, `cf68ffd`, `ef0af0e`, `9fe0880`, `78862b9`) | B y C | 0 Critical; 4 Important (sucesora menos limitada; sellado de `/state` a medias; dos reglas sin prueba) y Minor | fix2 (`fc3b3ee`, `548d690`, `0d1e29f`, `23f50e3`) |
+| fix2 | `576f0d8..dbf2160` | B y C | 0 altos; 2 medios (la sucesora fija el global vigente; `seal` no invalida descriptores abiertos), 3 bajos y 4 Minor | fix3 (`2f3a430`, `306c9cf`, `e5b0311`) |
+| fix3 | `dbf2160..e5b0311` | B y C | 0 altos; 1 medio/Important en las dos lentes (el propietario amplio no se lee: `icacls /save` no escribe `O:`), 1 Important (prueba de la hermana rotada), bajos y Minor | fix4 (`249d404`, `34d1429`, `930b527`, `72f2266`) |
+| fix4 | `249d404..72f2266` | B y C | 0 de seguridad; 1 Minor (el rechazo por tamaño llegaba tras re-sellar un fichero) y una incoherencia del README | fix5 (`d70a505`, `740665e`), revisado por el orquestador |
+
+**Residual aceptado (decisión del orquestador, 2026-12-17, delegada por `/goal`):** un cambio posterior del valor global de límites puede dejar la sucesora de una rotación por encima de la emisora (si el global sube) o sin bajar con él (si conserva un propio más estricto). Rotar nunca da más margen que el que tenía la clave rotada al rotar. Cerrarlo exigiría que `admit` aplicara `min(propio, global)`, un cambio de semántica para todas las claves. Documentado en `docs/operations.md`.
+
+**Comprobaciones**: suite del servidor con PostgreSQL 2236/0/0 sobre el fix4 (`72f2266`), y suite final de cierre; mutante de la familia (`AND replaced_by IS NULL`) en rojo contra PostgreSQL; dos ensayos del paquete standalone (`kairos-pkg-rehearsal`) y el ensayo de cierre `kairos-acc-c` (T-103). **No queda ningún hallazgo alto ni medio abierto.**
 
 ## Matriz hallazgo → prueba (T-101)
 
