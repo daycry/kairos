@@ -102,7 +102,12 @@ class ChainReviewTests(unittest.TestCase):
             self.assertFalse(result.get('isError'), result)
             self.assertIs(data(result)['untrusted'], True)
         self.assertEqual(data(chain), data(internal))
-        self.assertEqual(chain['structuredContent'], internal['structuredContent'])  # DC-09: the object and `result`, the same from both provenances
+        # DC-09: the same object and the same `result` from both provenances. `result` is the JSON text of each origin, whose key order is not part of the
+        # contract, so it is compared parsed; every other key of the structured content must be equal as it is.
+        import json
+        strip = lambda content: {key: value for key, value in content.items() if key != 'result'}
+        self.assertEqual(strip(chain['structuredContent']), strip(internal['structuredContent']))
+        self.assertEqual(json.loads(chain['structuredContent']['result']), json.loads(internal['structuredContent']['result']))
 
     def test_initialize_with_a_credential_the_server_does_not_know_is_a_401_in_both(self):
         params = {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 'chain', 'version': '1'}}
