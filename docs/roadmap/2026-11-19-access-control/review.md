@@ -456,7 +456,7 @@ Se revisó el rango `619aa09..433805e` de la rama B con GPT-6.3 Astra en context
 - **D2:** la tabla toma las rutas de la app, no prefijos fijos.
 - **Archivo del ledger:** el texto completo de las tareas del hito A (fases 1 a 6) pasa a `execution-history.md` con su SHA-256; quedan estado, tiempos, criterios y subtareas.
 
-## Hito B — diff completo (T-68, en revisión)
+## Hito B — diff completo (T-68, cerrada en las rondas R1 y R2)
 
 El rango desde la referencia local de main hasta el inicio de esta sesión es `75c96383..e9331e5`. Incluye los hitos A y B y la fase 13. El historial de T-68 conserva los dos ciclos anteriores y las correcciones hasta `e9331e5`. La revisión del 15 de diciembre cubre la integración funcional de esos cambios. Quedan pendientes las comprobaciones independientes del plan sobre el conjunto del diff.
 
@@ -466,7 +466,7 @@ El rango desde la referencia local de main hasta el inicio de esta sesión es `7
 | Reintentos y cobro | Aclarado que la espera de un cuerpo grande ocurre antes del cobro. Se conserva la distinción entre 429, 422 de privacidad y los demás errores de validación. | `docs/integration.md`, `client/tests/dispatcher.test.mjs`, `server/memory_platform/tests/test_limits_cost.py` |
 | Actualización | Se mantienen las migraciones existentes 13, 14 y 15 sin cambios en esta sesión. El cliente admite actualizar desde 0.4.1. Los dos CHANGELOG recogen los errores de configuración y los límites por defecto. | `client/tests/lifecycle.test.mjs`, `server/memory_platform/tests/test_migrations_additive.py` |
 
-## Hito C — diff completo (T-98, en revisión)
+## Hito C — diff completo (T-98, cerrada en las rondas R1 y R2)
 
 ### Revisión funcional del portal y de la guía
 
@@ -507,9 +507,9 @@ Las referencias corresponden a [las tareas](tasks.md) y a [las notas de ejecuci�
 | CA-22 a CA-27 | T-36 y T-37 contienen las mediciones previas. T-43 a T-46 y T-49 a T-51 recogen el corpus compartido, los patrones, la tabla de rutas y el contrato. |
 | CA-28 a CA-30 | T-93 y T-94 contrastan la guía con el servidor y las operaciones MCP de la integración. |
 | CA-31 a CA-33 | T-38 a T-40 y T-67 contienen las comprobaciones del despliegue y de los ficheros locales. |
-| CA-34 a CA-36 | Pendientes de T-99 a T-101. Falta la revisión independiente y la evidencia de las correcciones y mutaciones que exige el plan. |
+| CA-34 a CA-36 | T-99 (revisión independiente, 0 altos), T-100 (arreglos con cinco rondas revisadas) y T-101 (matriz hallazgo → prueba con mutantes). |
 | CA-37 | T-69, T-82, T-91, T-96, T-102 y T-105. Las comprobaciones parciales quedan registradas en cada tarea. Falta el cierre global. |
-| CA-38 | T-02, T-03 y T-72 a T-73 cubren el resolvedor y las capacidades. T-95 contiene la nota de extensibilidad pendiente de validación independiente en T-99. |
+| CA-38 | T-02, T-03 y T-72 a T-73 cubren el resolvedor y las capacidades. T-95 contiene la nota de extensibilidad, validada por T-99 con dos precisiones. |
 | CA-39 a CA-42 | T-78 a T-81 y T-84 a T-90. Pasaron los cuatro recorridos del portal en Chromium. |
 | CA-43 | T-88. La tabla de la guía concuerda con las 46 operaciones detectadas en TypeScript y OpenAPI. |
 
@@ -524,7 +524,7 @@ Los dos PR se abrieron como borradores con autorización expresa. La fusión en 
 
 Las dos últimas columnas son subconjuntos de la suite del servidor. Ambas ejecuciones terminaron sin fallos, errores ni omisiones. En el #10 también pasaron las 922 pruebas del cliente, las 142 de MCP, las 119 del portal y las 274 de scripts en Linux. La ejecución de Windows omitió una prueba de procesos exclusiva de POSIX, cubierta en Linux.
 
-Quedan abiertas las revisiones de T-68, T-83, T-92, T-97 y T-98, la revisión independiente y sus comprobaciones posteriores (T-99 a T-102), el ensayo de T-103 y el cierre de T-105 y T-106. La apertura de los borradores no acredita esos pasos.
+Quedan abiertas las revisiones de T-68, T-83, T-92, T-97 y T-98, la revisión independiente y sus comprobaciones posteriores (T-99 a T-102), el ensayo de T-103 y el cierre de T-105 y T-106. La apertura de los borradores no acredita esos pasos. **Actualización 2026-12-17:** todas cerradas en `feat/access-control-close` (T-68 a T-105); solo queda T-106, la PR de cierre.
 
 ### Revisión con GPT-6.3 Astra de los PR #9 y #10
 
@@ -561,3 +561,66 @@ E2E-04 pasó tras el ajuste del inventario. El resultado final en `ac61442` fue 
 El índice enlazaba `identity.md`, pero el generador omitía la guía de la lista de páginas. El enlace quedaba inactivo y la guía faltaba en el ZIP. Las 28 comprobaciones anteriores recorrían solo los documentos generados. La nueva prueba falló sobre la imagen anterior por la ausencia de `docs/identity.md` en el ZIP.
 
 Tras incluir la guía en el generador y la navegación, Chromium completó 30 comprobaciones sobre 15 páginas. La prueba abrió `identidad.html` desde la tabla del índice y confirmó su título a 1280 y 375 píxeles. No hubo solicitudes externas ni errores del navegador. Astra 6.3 dio un dictamen funcional favorable sobre el cambio y su prueba.
+
+## Ronda R1 de cierre — desviaciones declaradas (fix1)
+
+Rama `feat/access-control-close` desde `origin/main` (`6d8590b`). Las lentes A, B y C de la ronda R1 revisaron `27a46a2..e9331e5` (fix2 de T-68) y `e9331e5..6d8590b`, las fases 14 a 16 que implementó Codex y los PR #11 a #13. Esta sección recoge las desviaciones que el fix1 declara; los hallazgos, su registro de lentes y el veredicto van en la cabecera de la ronda.
+
+| # | Desviación | Decisión (delegada, `/goal` 2026-12-16) | Dónde queda |
+|---|---|---|---|
+| G1 | **Publicación hecha por el usuario.** El 16 de diciembre el usuario publicó la release «Kairos 0.4.2 · Memoria compartida para tus agentes» (Latest, etiqueta `v0.4.2` en `5ae1442`, con el ZIP sin conexión) y las cinco imágenes `ghcr.io/daycry/kairos:0.4.2-*`. CA-37 y T-104 prohibían publicar a los agentes, y el CHANGELOG decía que el paquete y las imágenes seguían sin publicar. | No se deshace nada. Ambos CHANGELOG fechan `[0.4.2]` el 16 de diciembre, mueven allí lo publicado (PR #11 y #12; el #13 llegó después de la etiqueta y queda en «Sin publicar», ver R2) y dejan en «Sin publicar» lo de esta ronda. T-104 vuelve a `en-progreso` con el criterio «Sin `npm publish` ni `docker push`» en `[ ]`, declarado. | T-104, T-105, CHANGELOG.md, CHANGELOG.es.md, `test_versions.py` |
+| G2 | **PR #11 a #13 sin ledger en esta iniciativa.** `scope-check` daba 28 ficheros fuera de alcance. | Trabajo fusionado por el usuario fuera del plan (PR #11–#13); revisado en R1 de cierre. Los 28 van a `Archivos` de T-105; lo del #11 remite a su ledger `2026-12-15-operational-visibility`. `scope-check` sale con 0 desde `origin/main`, `e9331e5` y `c858fa5`. | T-105 |
+| G3 | **Fusión adelantada de los PR #9 y #10.** El usuario los fusionó el 16 de diciembre (`f64b805` a las 09:13 y `eda79b4` a las 09:16) con T-68, T-83, T-92, T-97, T-98 y T-99 a T-103 abiertas; «Resultados de integración del 15 de diciembre» condicionaba la fusión a esas revisiones. | Se registra aquí, en T-70, en T-106 y en el índice del roadmap. Las revisiones pendientes se cierran en esta rama. | T-70, T-106, `docs/roadmap/README.md` |
+| G4 | **«Mis claves» para quien no administra.** DC-8 preveía que un usuario sin `admin` no viera controles de administración; el portal le muestra «Mis claves» con su inventario propio. No emite ni delega: el servidor decide con su 403. | Se declara (`design.md` no se toca). | T-86 |
+| G4 | **`GET /v1/users/directory` fuera del diseño.** D-05 solo preveía `GET /v1/users` sin cambios. La ruta nueva es aditiva en el OpenAPI y solo la ve la administración general. | Se declara (`design.md` no se toca). E2E-04 vigila ahora esa ruta (fix1 de Y). | T-85 |
+| G5 | **El portal decide write, publish y validate por la unión de `actor.scopes`.** Solo se retiraron las decisiones de administración (la búsqueda del test pasa). write, publish y validate siguen saliendo de la unión de `actor.scopes`. Queda como deuda declarada: cada ruta del servidor decide con su 403. Se resuelve en la iniciativa identity-oauth (K1, permisos por proyecto al compartir). | `actor.scopes` es la unión de los permisos de todos los proyectos (`store_auth.py:120`) y `/v1/auth/me` solo publica por proyecto los permisos de administración: sin un campo nuevo en `capabilities` el portal no puede decidir por proyecto. | T-86 (nota del criterio, `[x]`) |
+| G6 | **Puertas de fase no respetadas (cierre conjunto de las fases 14 a 16).** T-84 y T-93 se cerraron antes que T-83 y T-92; T-82, T-91 y T-96 citan la misma CI (#10, `8ef7db0`); T-102 tenía el criterio marcado con su comprobación pendiente; las Verificaciones de T-102 y T-105 quedaron cortadas al archivar. | Notas en cada tarea. T-102 vuelve a `[ ]` y ambas Verificaciones se reponen desde `execution-history.md`. | T-82, T-84, T-91, T-93, T-96, T-102, T-105 |
+| G7 | **El README perdió el recuento de pruebas**, uno de los cuatro sitios del mínimo. | Se repone con 2213, la suite base de `main` (`6d8590b`) del orquestador: 0 fallos y 0 omitidas. El mínimo de los cuatro sitios lo fija la suite final de la ronda. | `README.md` |
+| C1 | **El volumen del proveedor sigue montado con escritura en `memory-api` tras el alta.** Compose no puede retirar un montaje después del alta. | `prepare` lo sella en el siguiente arranque (root:10001, 0550 y 0440: el runtime solo lee) y el alta deja de escribirlo (0500) nada más terminar. Riesgo residual declarado: hasta el primer reinicio del stack tras el alta, un `memory-api` comprometido podría volver a dar escritura al directorio, del que es dueño. **Superado en el fix2 (R2, C1):** ya no espera a un reinicio. | `first_run.py`, `test_standalone_first_run.py` |
+| C5 | **Recuperación del administrador en el paquete.** El stack del paquete no tiene `memory-admin`. | El mismo operador corre en `memory-api` con el fichero por la entrada estándar; la vía de Compose del repositorio pide propietario o grupo del uid 10001 en lugar de `o+r`. La prueba del comando completo con PostgreSQL la corre la suite del servidor. | `docs/identity.md`, `test_identity_guide.py` |
+
+## Ronda R2 de cierre — fix2
+
+Lentes B y C de la ronda R2 sobre el fix1 (`6d8590b..a81004c`): 0 Critical, 1 Important (B1) y 6 Minor. El fix2 los corrige en `feat/access-control-close`.
+
+| # | Hallazgo | Corrección | Prueba y mutantes |
+|---|---|---|---|
+| B1 | La prueba de `bundle.py` solo buscaba texto: el `kairos-compose.yaml` podía salir sin `@sha256:` en silencio (P15 a P19 vivos). | `bundle.main(argv)` para poder ejecutar la orden. | `BundleTests` ejecuta `write_stack`, `main` y `build('inference')` con digests sintéticos y Docker grabado. Comprueba que cada imagen lleva `@sha256:` y que `kairos-compose.yaml.sha256` nombra el fichero y verifica. Sin `--digests`, la orden sale con 2 y no escribe nada, y `requirements-inference.txt` llega al contexto de build. Mueren P15, P16, P17, P18 y P19. |
+| B3 | `read_digests` sin caso de digest largo (P12 vivo). | El código ya usaba `fullmatch`. | Caso de 65 dígitos hexadecimales: muere P12. |
+| B4 | La guarda de la guía C5 aceptaba `0644`, `0444`, `a+r` y la retirada del aviso (D1 a D4 vivos). | — | `test_identity_guide.py` lee los modos de la sección de recuperación y rechaza cualquiera legible por otros (octal con el bit 0o004 o simbólico con `o`, `a` o sin destinatario y `+r`/`=r`). También exige el aviso. Mueren D1 a D5. |
+| C1 | El sellado de `/provider` solo ocurría en un nuevo `compose up`: tras el alta, `memory-api` (dueño del volumen) pasaba a ser la aplicación con escritura sobre él, también tras un reinicio del host. | Trabajo nuevo `seal` del stack: root y sin red, `CHOWN` y `DAC_OVERRIDE`, solo `settings:ro` y `provider`. Espera a `installed.json`, llama a `seal_provider()` y termina. `memory-api` no hace `execv` hasta que `/provider` es de root y nadie puede escribirlo (`sealed()`). Si en 300 s sigue sin sellar, sale y su política de reinicio lo repite. Nada depende de `seal`. | `MainTests` comprueba que el trabajo espera al alta y sella, que la API pasa a la aplicación solo tras `sealed()`, que se detiene si nunca se sella y que el worker no espera. `test_a_root_job_seals…` cubre el servicio. Mueren N05 a N14. Sonda real en WSL con root: tras el sellado, el uid 10001 no puede cambiar el modo, borrar ni abrir para escribir. |
+| C2 | `seal_provider` seguía enlaces: un enlace plantado en `generation.json` hacia `/pg/password` lo dejaba en root:10001 0440 (CWE-59). | Primero sella la carpeta (`chown` sin seguir enlaces y 0550). Después, `lstat` de `generation.json`: si no es un fichero regular con un solo enlace, se detiene con un error claro. `chown` con `follow_symlinks=False`. | `SealTests`: enlace, enlace roto, enlace duro y carpeta en lugar del fichero. La sonda de la lente C sobre el código nuevo sale con 1 y la víctima conserva 999:999 0400. Mueren N01 (en Linux), N02, N03, N04 y N15. |
+| C3 | El CHANGELOG atribuía el PR #13 y `publish-images.yml` a la release v0.4.2, cuya etiqueta (`5ae1442`) solo llega al #12. | La cabecera y `[0.4.2]` dicen PR #9 a #12. El #13 (`kairos-compose.yaml` del registro y el workflow con el que se publicaron las cinco imágenes `0.4.2-*`) pasa a «Sin publicar». La nota de T-104 y G1 se corrigen igual. | `test_versions.py` sigue en verde. |
+
+Ventana que queda: desde que la API sirve el asistente hasta que `seal` toma el volumen, `memory-api` es dueño de `/provider`. En ese tiempo solo corre el código del alta, que al terminar lo deja en 0500. La aplicación nunca arranca con el volumen a su nombre. Los mutantes P22 y P23, sobre el workflow de imágenes, siguen vivos: el workflow no tiene prueba ejecutable sin Actions, fuera del alcance de este fix.
+
+## Revisión de seguridad independiente (T-99) y sus arreglos (T-100)
+
+- **Fecha**: 2026-12-16 y 2026-12-17.
+- **Quién**: revisores Opus 5.5 de contexto fresco, distintos de los implementadores; arreglos con el implementer de Claude (Opus), por indicación del usuario («no uses codex hasta que no te avise»). `usage-meter` no está en el repositorio: la medición por revisor no consta.
+- **T-99**: S1 (servidor y acceso) y S2 (cliente, portal y despliegue) sobre `c858fa5..87868a8`, las seis áreas de la superficie y los siete hallazgos de la auditoría en alcance. **0 altos, 0 medios, 6 bajos** (S1-1a/b, S1-2, S1-3, S2-1, S2-2, S2-3) con `fichero:línea`; la nota de extensibilidad de CA-38(c) queda **válida** con dos precisiones (SSO sin contraseña frente a `password_hash NOT NULL`; la receta de roles omite los cercos `FOR SHARE`). Detalle en [execution-history.md](execution-history.md#t-99-y-t-100--revisión-de-seguridad-independiente-y-arreglos--2026-12-16).
+
+| Ronda | Diff revisado | Lentes | Hallazgos | Arreglo |
+|---|---|---|---|---|
+| T-100 | arreglos de los 6 bajos (`7e98533`, `cf68ffd`, `ef0af0e`, `9fe0880`, `78862b9`) | B y C | 0 Critical; 4 Important (sucesora menos limitada; sellado de `/state` a medias; dos reglas sin prueba) y Minor | fix2 (`fc3b3ee`, `548d690`, `0d1e29f`, `23f50e3`) |
+| fix2 | `576f0d8..dbf2160` | B y C | 0 altos; 2 medios (la sucesora fija el global vigente; `seal` no invalida descriptores abiertos), 3 bajos y 4 Minor | fix3 (`2f3a430`, `306c9cf`, `e5b0311`) |
+| fix3 | `dbf2160..e5b0311` | B y C | 0 altos; 1 medio/Important en las dos lentes (el propietario amplio no se lee: `icacls /save` no escribe `O:`), 1 Important (prueba de la hermana rotada), bajos y Minor | fix4 (`249d404`, `34d1429`, `930b527`, `72f2266`) |
+| fix4 | `249d404..72f2266` | B y C | 0 de seguridad; 1 Minor (el rechazo por tamaño llegaba tras re-sellar un fichero) y una incoherencia del README | fix5 (`d70a505`, `740665e`), revisado por el orquestador |
+
+**Residual aceptado (decisión del orquestador, 2026-12-17, delegada por `/goal`):** un cambio posterior del valor global de límites puede dejar la sucesora de una rotación por encima de la emisora (si el global sube) o sin bajar con él (si conserva un propio más estricto). Rotar nunca da más margen que el que tenía la clave rotada al rotar. Cerrarlo exigiría que `admit` aplicara `min(propio, global)`, un cambio de semántica para todas las claves. Documentado en `docs/operations.md`.
+
+**Comprobaciones**: suite del servidor con PostgreSQL 2236/0/0 sobre el fix4 (`72f2266`), y suite final de cierre; mutante de la familia (`AND replaced_by IS NULL`) en rojo contra PostgreSQL; dos ensayos del paquete standalone (`kairos-pkg-rehearsal`) y el ensayo de cierre `kairos-acc-c` (T-103). **No queda ningún hallazgo alto ni medio abierto.**
+
+## Matriz hallazgo → prueba (T-101)
+
+CA-36: cada hallazgo de la auditoría tiene al menos una prueba que se pone roja al retirar su control. Cada mutante se aplicó sobre un único fichero de código, se ejecutó la prueba (con `PYTHONPATH=server` y los stubs de `psycopg`) y se restauró el fichero. Ninguna prueba de la matriz necesita PostgreSQL, así que no hay parches pendientes. `T-101` solo añade pruebas nuevas en `LoginBlockTests` y `CredentialLifecycleTests` (`test_review_regressions.py`); el resto ya existía.
+
+| Hallazgo | Control (`fichero:línea`) | Prueba(s) | Mutante aplicado | Evidencia |
+|---|---|---|---|---|
+| S-01 redacción | `privacy.py:1066` (`_TOKEN_PREFIX`), `:1528` (curl), `:142` (`_pass`/`_key`); cliente `privacy.mjs:940`, `:1414`, `:26` | `test_redaction_cases.RedactionCasesTests.test_shared_redaction_cases` (casos `sk-live`, `glpat`, `hf`, `mp`, `curl-short-user`, `secret-key`, `db-pass` de `redaction-cases.json`); `client/tests/redaction-cases.test.mjs` | Servidor: `_prefix_spans` sin patrón; curl sin redactar; sufijo `_pass`/`_key` retirado. Cliente: `prefixSpans` vacío; `curlPasswordSpans` omitido; `_key`/`_pass` retirado | Rojo en los siete casos: servidor (prefijos: `glpat`, `hf`, `mp`, `sk-live`; curl: `curl-short-user`; nombres: `secret-key`, `db-pass`). Cliente: 50, 68 y 35 casos rojos de 736; los mismos ids |
+| S-02 bloqueo de login | `limits.py:795` (`check_ip`: solo la IP bloquea); `app.py:138` (`client_address`, IP real tras el proxy) | `test_review_regressions.LoginBlockTests` (2 pruebas, sin PostgreSQL); `test_client_ip.AddressTests` | `check_ip` suma la espera por nombre; `check_ip` sin `raise`; `client_address` devuelve siempre el peer | Rojo: la primera prueba de `LoginBlockTests` (el nombre bloquea), la segunda (IP bloqueada sin 429), y 7 pruebas de `AddressTests` |
+| S-03 ciclo de vida | `auth.py:92`, `:119` (caducidad, revocación y `NOT a.disabled`); `store_auth.py:385` (caducidad pasada, 422); `store_access.py:204` (deshabilitar cierra sesiones), `:286` (revocar sesiones) | `test_review_regressions.CredentialLifecycleTests` (4 pruebas, sin PostgreSQL) | Sin `expires_at` en la clave; sin `NOT a.disabled` en la clave y en la sesión; `if judged['past']` → `False`; deshabilitar sin cerrar sesiones; `closed = 0` al revocar | Rojo en `test_s03_a_key_and_a_session_authenticate…` (3 mutantes), `…a_key_created_with_an_expiry_in_the_past…`, `…disabling_a_user_closes…` y `…the_administrator_revokes…`. Las suites con PostgreSQL (`test_access_*`, `test_revocation_matrix`) siguen como prueba de extremo a extremo |
+| S-07 scrypt | `passwords.py:28` (`DEFAULT_PARAMS = 2**17`), `:138` (rehash de los hashes viejos) | `test_passwords.PasswordFunctionTests.test_the_default_cost_is_the_one_measured_in_t01`, `ProductionCostTests` (2), `CheckLoginTests` | `DEFAULT_PARAMS = (2**14, 8, 1)`; `check_login` sin devolver el hash nuevo | Rojo: 3 pruebas con el coste a 2^14; una con el rehash retirado |
+| S-08 límites por clave | `limits.py:716` (cubo por credencial), `:197` (clave del cubo), `:539` (tope de flujos por credencial) | `test_limits.RateLimitRouteTests.test_k1_over_its_rate_gets_429_with_retry_after_while_k2_gets_200`; `test_limits.RateBucketTests` (`test_a_credential_spends_its_burst…`); `test_limits_streams.StreamLeaseTests` | Cubo compartido (`'shared'` en lugar de la credencial, en `:716` y en `:197`); `if False and …` en el tope de flujos | Rojo: `429 != 200` para K2; `RateBucketTests` con `rate_limited` inesperado; 5 de 6 pruebas de `StreamLeaseTests` |
+| S-10 secretos fuera del repo | `deploy-memory.py:696` (repo y carpeta sincronizada), `docker-compose.yml:380` (sin `./secrets` por defecto) | `test_deploy_secret_dir.SecretDirectoryTests`; `test_compose_limits.SecretFileTests.test_all_three_bindings_require_the_external_secret_directory` | Sin la comprobación del repo; sin la de carpeta sincronizada; `memory_dsn` con `./secrets/dsn` | Rojo: 3 pruebas (repo), 3 pruebas (sincronizada) y la prueba de Compose |
+| S-11 permisos de la clave | `client/lib/files.mjs:67` (`key_file_too_open`) | `client/tests/mcp.test.mjs`: «POSIX key modes 0644 and 0640 refuse before sending and 0600 works» y «install and doctor reject an open POSIX key by error code» | `info.mode & 0o000` en lugar de `0o077` | Rojo: 2 pruebas falladas de 28 |

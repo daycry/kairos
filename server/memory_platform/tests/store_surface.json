@@ -46,7 +46,7 @@
     "_delegate": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, c, actor, projects, scopes, *, issue_key=False)"
+      "signature": "(self, c, actor, projects, scopes, *, issue_key=False, family=None)"
     },
     "_describe": {
       "contextmanager": false,
@@ -54,6 +54,11 @@
       "signature": "(self, c, row, credential_type, credential_id=None)"
     },
     "_global_admin": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor)"
+    },
+    "_issue_users": {
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, actor)"

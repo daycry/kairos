@@ -2,14 +2,25 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-La versión local de servidor, kairos-mcp y el CLI `@daycry/kairos` es la 0.4.2. No se ha publicado el paquete ni las imágenes. La 0.5.0 queda reservada para retirar el MCP interno.
+Servidor, kairos-mcp y el CLI `@daycry/kairos` están en la versión 0.4.2. El 16 de diciembre de 2026 el responsable publicó la release v0.4.2 de GitHub (etiqueta en `5ae1442`, con el ZIP sin conexión), que contiene los PR #9 a #12. Después fusionó el PR #13 y, con su workflow `publish-images.yml`, publicó las cinco imágenes `ghcr.io/daycry/kairos:0.4.2-*`; el código del #13 no está en ninguna release. Este registro no recoge ninguna publicación del CLI en npm. La 0.5.0 queda reservada para retirar el MCP interno.
 
 ## [Sin publicar]
 
+- **Instalación desde el registro (PR #13, fusionado después de la etiqueta `v0.4.2`).** `kairos-compose.yaml` instala el stack en un host Docker o Portainer con las imágenes de `ghcr.io/daycry/kairos`, que publica el workflow `publish-images.yml`. Las cinco imágenes `0.4.2-*` ya están publicadas con él, pero la release v0.4.2 no incluye este código. [Instalación del servidor](docs/server-install.md).
+- **Paquete de instalación rápida.** `KAIROS_TRUSTED_PROXIES` define los proxies cuya `X-Forwarded-For` acepta la API; por defecto siguen siendo el proxy web y la pasarela de entrada. Al terminar el alta, el trabajo `seal` deja en solo lectura para los servicios el volumen con la clave del proveedor de IA, y la API no empieza a servir hasta entonces: ya no hace falta volver a arrancar el stack.
+- **Integridad de la release.** Desde la próxima versión, `kairos-compose.yaml` fija cada imagen por su digest y viaja con `kairos-compose.yaml.sha256`. La imagen de inferencia solo instala paquetes con un hash conocido.
+- **Guía de identidad.** La recuperación del administrador ya no pide un fichero de contraseña legible por todos y funciona también en el paquete de instalación rápida.
+- **Familias de claves (revisión de seguridad de cierre).** Una clave con límites propios, o cuya familia los tenga, no puede dar de alta usuarios. Una clave solo rota claves de su familia y la sucesora toma, campo a campo, el límite más estricto entre la clave rotada y la emisora; el lado sin límite propio sigue al valor global en vez de congelarlo. [Operación](docs/operations.md).
+- **Volúmenes sellados del paquete de instalación rápida.** El trabajo `seal` comprueba los dos volúmenes antes de cambiar nada (solo ficheros normales, únicamente `generation.json` en el del proveedor, como mucho 64 KiB cada uno), reescribe cada fichero en un inodo nuevo de root, de modo que un descriptor abierto antes ya no llega a él, y deja una marca `sealed`; la API solo arranca con el sellado completo.
+- **Permisos del fichero de clave en Windows.** `kairos doctor` avisa `key_file_acl_open` cuando el fichero de la clave es legible por grupos amplios (Todos, Usuarios autenticados, Usuarios, Invitados, Usuarios del dominio y otros) o tiene un propietario amplio sin restricción de Derechos de propietario, y `key_file_acl_unknown` cuando no se pueden leer los permisos.
+
+## [0.4.2] - 2026-12-16
+
+### Añadido — Instalación rápida y visibilidad operativa (PR #11 y #12)
+
+- Kairos se instala en un único host Docker o Portainer con un ZIP sin conexión y un asistente para la contraseña de `admin` y el proveedor de IA opcional. [Instalación del servidor](docs/server-install.md).
 - **Portal.** Mi trabajo busca también en los campos de cada tarea y conserva las confirmaciones al filtrar. Operaciones permite filtrar por estado y buscar sin distinguir tildes.
 - **Cliente.** `kairos status` añade `attention` con hasta 20 fallos pendientes, aunque ya no figuren entre los últimos cambios.
-
-## [0.4.2] - 2026-12-15
 
 ### Añadido — Gestión de acceso en el portal (`access-control`, hito C)
 

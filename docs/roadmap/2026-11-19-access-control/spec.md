@@ -1,7 +1,7 @@
 ---
 spec: access-control
 descripcion: Control de acceso y privacidad de Kairos — ciclo de vida de contraseñas, usuarios, sesiones y claves, login que no se bloquea entre clientes, límites por clave, redacción de secretos ampliada y compartida entre servidor y cliente, modelo de identidad con guía de alta y baja, y superficie de secretos acotada.
-estado: aprobada          # borrador | aprobada | implementada | obsoleta
+estado: implementada      # borrador | aprobada | implementada | obsoleta
 creado: 2026-11-19
 actualizado: 2026-11-20
 evaluacion: evaluation.md

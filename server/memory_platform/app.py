@@ -276,6 +276,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     app.state.settings = settings
     # The limits of this process (DC-2, DC-3; CA-17): `identity()` below and the internal MCP charge the same object, one bucket per credential for both doors.
     app.state.limits = limits.Limits(settings, save=lambda key_id, day, used: save_write_quota(store, key_id, day, used))
+    store.key_limit_defaults = limits.global_key_limits(settings)  # what a key lacks when another rotates it (`rotate_key`, fix2 of T-100): the global values of this process
     proxies = trusted_proxies(getattr(settings, 'trusted_proxies', ()) or ())
 
     def client_ip(request):

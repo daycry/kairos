@@ -70,3 +70,22 @@ for (const password of [true, false]) test('refresh sessions after ' + (password
   assert.match(app.mount.textContent, /Sesión actual/); assert.match(app.mount.textContent, /192\.0\.2\.1/);
   assert.doesNotMatch(app.mount.textContent, /192\.0\.2\.2/);
 });
+
+// Fix1 of the closing review (R1, lens B): the password fields are emptied before the answer and when the view goes away.
+test('password fields are empty while the change request is pending', async () => {
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const app = await account(path => path === '/v1/auth/password' ? pending : undefined);
+  await app.fill('current_password', 'fixture-previous'); await app.fill('new_password', 'fixture-next-long');
+  const click = app.click('Cambiar contraseña');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(app.named('current_password').value, ''); assert.equal(app.named('new_password').value, '');
+  finish({ changed: true }); await click;
+});
+
+test('leaving my account clears the typed passwords', async () => {
+  const app = await account();
+  const fields = [await app.fill('current_password', 'fixture-previous'), await app.fill('new_password', 'fixture-next-long')];
+  await app.click('Salir');
+  assert.deepEqual(fields.map(input => input.value), ['', '']);
+});
