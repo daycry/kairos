@@ -51,6 +51,13 @@ def _close(folder, mode):
     os.chmod(folder, mode)
 
 
+def _check_size(name, info):
+    """fix5 of T-100: the size is refused with the rest of the checks, before the first change to any file (`_reseal` keeps its own bounded read as a second defence)."""
+    if stat.S_ISREG(info.st_mode) and info.st_size > MAX_SEAL_BYTES:
+        raise SystemExit(f'Refusing to seal {name}: it is too large ({info.st_size} bytes; the setup writes less than {MAX_SEAL_BYTES}). '
+                         'Something other than the setup changed the volume; inspect it before starting Kairos.')
+
+
 def _reseal(path, mode):
     """C2 of fix3 of T-100: root writes a copy of the file in a NEW inode (owner root, group runtime, `mode`) and replaces the file with it. Changing the owner and the mode
     of the existing file in place would leave alive every descriptor that the runtime opened for writing before: it would keep writing the sealed file. After the
@@ -91,6 +98,9 @@ def _provider_entries():
         if name not in (PROVIDER_NAME, PROVIDER_NAME + SEALING):
             raise SystemExit(f'Refusing to seal the provider volume: {name} is not expected there (only generation.json). '
                              'Something other than the setup changed the volume; inspect it before starting Kairos.')
+    if PROVIDER_NAME in names:
+        with suppress(FileNotFoundError):
+            _check_size(PROVIDER_NAME, os.lstat(PRIVATE / PROVIDER_NAME))
     return names
 
 
@@ -133,6 +143,7 @@ def _state_entries():
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise SystemExit(f'Refusing to seal the settings volume: {name} is not a regular file (a link or a folder). '
                              'Something other than the setup changed the volume; inspect it before starting Kairos.')
+        _check_size(name, info)
         entries.append(entry)
     return entries
 

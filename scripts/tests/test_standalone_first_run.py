@@ -426,6 +426,50 @@ class StateSealTests(Volumes):
             self.skipTest('this account cannot create symbolic links')
         self.assert_refused(entry)
 
+    def snapshot(self):
+        return {str(p): (p.lstat().st_ino, p.read_bytes()) for folder in ('STATE', 'PRIVATE') for p in self.path(folder).iterdir()}
+
+    def test_a_file_over_the_limit_in_either_volume_stops_the_seal_before_any_file_changes(self):
+        # fix5 of T-100: the size used to be refused inside `_reseal`, after the other files had been replaced
+        limit = self.first_run.MAX_SEAL_BYTES
+        for volume, big in (('STATE', 'installed.json'), ('PRIVATE', 'generation.json')):
+            with self.subTest(volume=volume):
+                for folder in ('STATE', 'PRIVATE'):
+                    for old in self.path(folder).iterdir():
+                        old.unlink()
+                (self.path('STATE')/'origin').write_text(ORIGIN + '\n')
+                (self.path('PRIVATE')/'generation.json').write_text('{}')
+                if volume == 'STATE':
+                    (self.path('STATE')/big).write_bytes(b'x' * (limit + 1))
+                else:
+                    (self.path('PRIVATE')/big).write_bytes(b'x' * (limit + 1))
+                before = self.snapshot()
+                self.calls.clear()
+                with self.assertRaises(SystemExit) as stop:
+                    self.first_run.seal()
+                self.assertIn('too large', str(stop.exception))
+                self.assertEqual(self.snapshot(), before, 'no file changed (inode and content)')
+                self.assertEqual(self.file_calls(), [])
+                self.assertEqual([c for c in self.calls if c[0] in ('chown', 'chmod')], [], 'refused before the folders were closed')
+
+    def test_a_file_that_grows_over_the_limit_while_the_folders_are_closed_still_changes_no_file(self):
+        limit = self.first_run.MAX_SEAL_BYTES
+        (self.path('STATE')/'origin').write_text(ORIGIN + '\n')
+        (self.path('PRIVATE')/'generation.json').write_text('{}')
+        chmod = self.first_run.os.chmod
+
+        def late_grow(path, mode, *args, **options):
+            chmod(path, mode, *args, **options)
+            if Path(path) == self.path('STATE'):
+                (self.path('STATE')/'origin').write_bytes(b'x' * (limit + 1))
+        before = self.snapshot()
+        with patch.object(self.first_run.os, 'chmod', side_effect=late_grow):
+            with self.assertRaises(SystemExit):
+                self.first_run.seal()
+        after = self.snapshot()
+        self.assertEqual(after[str(self.path('PRIVATE')/'generation.json')], before[str(self.path('PRIVATE')/'generation.json')])
+        self.assertEqual(self.file_calls(), [])
+
     def test_the_seal_job_checks_everything_before_changing_a_file(self):
         # fix3 of T-100: both folders are closed and every entry checked before the first file is replaced
         order = []
