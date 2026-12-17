@@ -283,10 +283,11 @@ class StateSealTests(Volumes):
         # fix4 of T-100 (B3): a seal that stopped after writing its copy leaves `installed.json.sealing`; the next one removes it and seals the real file
         self.path('READY').write_text('{"MEMORY_LLM_MODEL": "m"}')
         leftover = self.path('STATE')/(self.first_run.READY.name + self.first_run.SEALING)
-        leftover.write_text('half')
+        others = [self.path('STATE')/'origin.sealing', leftover]  # the copy of a file that is not there (any more) too
         for job in (self.first_run.seal_state, self.first_run.seal):
             with self.subTest(job=job.__name__):
-                leftover.write_text('half')
+                for other in others:
+                    other.write_text('half')
                 job()
                 self.assertEqual(sorted(os.listdir(self.path('STATE'))), ['installed.json', self.first_run.SEAL_MARK], 'the copy is gone and nothing else appeared')
                 self.assertEqual(self.path('READY').read_text(), '{"MEMORY_LLM_MODEL": "m"}')
@@ -343,6 +344,13 @@ class StateSealTests(Volumes):
         with patch.object(self.first_run.os, 'fdopen', lambda *args, **options: Spy(real_fdopen(*args, **options))):
             self.first_run._reseal(settings, 0o444)
         self.assertEqual(asked, [(limit + 1,)], 'one bounded read')
+        # a file that grows after fstat (the runtime may keep a descriptor open): the bounded read still refuses it
+        settings.write_bytes(b'o' * (limit + 10))
+        small = lambda fd: SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_size=1, st_nlink=1, st_uid=0)
+        with patch.object(self.first_run.os, 'fstat', small), self.assertRaises(SystemExit) as stop:
+            self.first_run._reseal(settings, 0o444)
+        self.assertIn('too large', str(stop.exception))
+        self.assertEqual(sorted(os.listdir(self.path('STATE'))), ['origin'], 'no copy was left behind')
 
     @unittest.skipIf(os.name == 'nt', 'Windows cannot open a folder; WSL and the suite run it')
     def test_the_folder_is_synchronized_after_the_replace(self):
