@@ -636,17 +636,17 @@ El contrato va en `docs/contracts/kairos-oauth-clients.md`, con estado «borrado
   - **`kairos-mem login`**: por defecto, redirección a loopback con PKCE; con `--device`, el flujo de dispositivo. Usa el cliente preregistrado `kairos-mem`, que sustituye a `kairos-cli` de D-06, y el contrato de DC-13. Guarda el token en un fichero de su estado, con los permisos de fichero que hoy aplica `files.mjs`, y guarda lo que devuelve `/v1/auth/me` en su almacén privado; ni esa respuesta ni el token son una interfaz.
   - **`kairos-mem doctor`**: avisa 14 días antes de que caduque el token y detecta el bloqueo de Cloudflare (DC-07). Ningún mensaje muestra el token.
   - **Skills** para usar la memoria.
-- **CLI de contrato entre plugins (CA-73).** Es la versión 1. Su esquema de entradas y salidas se publica en el repositorio de `kairos-mem`, en `contract/cli.v1.json`:
+- **CLI de contrato entre plugins (CA-73).** Es la versión 1. Su esquema de entradas y salidas se publica en el repositorio de `kairos-mem`, en `contracts/cli/v1/` (esquemas JSON y ejemplos; el campo `contract` es la cadena `"1"`):
 
 | Orden | Salida con éxito (stdout, JSON) | Fallo |
 |---|---|---|
 | `kairos-mem token --resource <url>` | `{"token": "mpo_…", "expires_at": "…"}` | Salida ≠ 0 y `{"error": "not_logged_in" \| "expired" \| "resource_mismatch"}` |
 | `kairos-mem call <tool> --json` | El resultado MCP de la herramienta, con los argumentos leídos de stdin | Salida ≠ 0 y el error de la herramienta |
 | `kairos-mem status --json --root <dir>` | `{logged_in, resource, project_id, scopes, expires_at, capture}` y, de forma aditiva, `kind`, `permissions` del proyecto enlazado, `features` (`server_extraction`, `fact_predicates`, `temporal_projection`) y `checked_at` | Salida con el código tipado de CA-73 |
-| `kairos-mem version --json` | `{"version": "x.y.z", "contract": 1}` | — |
+| `kairos-mem version --json` | `{"version": "x.y.z", "contract": "1"}` | — |
 
   - **Descubrimiento**, en este orden: `KAIROS_MEM_BIN`, el `PATH` y `~/.kairos/install.json`.
-  - **El formato del token y el sitio donde se guarda son privados** de `kairos-mem`. custom-agents solo llama a `status` y `call` (CA-73), nunca a `token`, y nunca lee el fichero.
+  - **El formato del token y el sitio donde se guarda son privados** de `kairos-mem`. custom-agents solo llama a `status` y `call` (CA-73) y a las operaciones del proveedor de memoria (`contracts/memory/v1/`, CA-81), nunca a `token`, y nunca lee el fichero.
   - `resource_mismatch` aparece cuando el token guardado es de otro Kairos (DC-06, recurso normalizado).
 - **Un solo dueño de la captura (CA-74).** Si `kairos-mem` está presente (lo dice `version --json`), custom-agents no envía sesiones. Solo envía el contenido curado, los hitos y las relaciones del ledger, con `kairos-mem call`. El servidor no cambia por esto, porque ya deduplica por `event_id`.
 - **Pruebas entre repositorios.** El origen de todo es el monorepo de Kairos. `kairos-mem` copia lo que necesita en su propio repositorio, anotando el commit de origen y el hash de cada fichero.
@@ -847,7 +847,7 @@ La tabla corresponde a la opción recomendada, O1. Con O3, `oauth_routes.py`, `o
 | `docs/architecture.md`, `docs/identity.md`, `docs/configuration.md`, `docs/operations.md`, `docs/integration.md`, `docs/manual.md`, `docs/release-cli.md`, `docs/install.md`, `CHANGELOG*.md` | Documentación de CA-53, CA-68, CA-70 y del traslado del cliente | modificado |
 | `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.examples.json` | Contrato de clientes OAuth (DC-13) | nuevo |
 
-Fuera de este repositorio, en `kairos-mem` (K8): manifiestos de plugin de los tres clientes, `login`, `token`, `call`, `version`, `contract/cli.v1.json`, skills y una CI con `kairos-it` contra la imagen fijada por digest.
+Fuera de este repositorio, en `kairos-mem` (K8): manifiestos de plugin de los tres clientes, `login`, `token`, `call`, `version`, `contracts/cli/v1/`, `contracts/memory/v1/` (proveedor de memoria, CA-81), skills y una CI con `kairos-it` contra la imagen fijada por digest.
 
 ## 6. Riesgos y mitigaciones
 

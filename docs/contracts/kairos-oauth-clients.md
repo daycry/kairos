@@ -8,6 +8,7 @@
 | **Examples** | [`kairos-oauth-clients.examples.json`](kairos-oauth-clients.examples.json) |
 | **Test** | CA-48: T-71 compares every example with the answer of an isolated server. Until then, the examples are only checked as valid JSON |
 | **Implementers** | `kairos-mem` (DC-17), the only first-party client. custom-agents 5.0.0 does not implement it (see «Clean cut») |
+| **Related contracts** | CLI v1 (`contracts/cli/v1/`) and memory provider v1 (`contracts/memory/v1/README.md`), both published by [`daycry/kairos-mem`](https://github.com/daycry/kairos-mem), not by this repository |
 
 This contract describes how a client of Kairos gets and uses an OAuth token. It is written for the only first-party client, `kairos-mem`. Third-party MCP clients (Claude Code, Codex, OpenCode) follow the same RFCs, but they register through CIMD or DCR (CA-30, CA-31), which this contract does not cover.
 
@@ -17,9 +18,16 @@ Every value in this document and in the examples is synthetic: `https://kairos.e
 
 `kairos-mem` 1.0.0 only uses `mpo_` tokens obtained through the flows below, and custom-agents 5.0.0 only reaches Kairos through `kairos-mem`. Neither falls back to an `mp_` key. The server keeps accepting the `mp_` keys that already exist (CA-44), but these clients no longer use them.
 
-**custom-agents 5.0.0 never runs OAuth**, with or without `kairos-mem`: it has no `client_id`, no login and no token of its own, and it requires `kairos-mem` only when a project enables the `kairos` adapter; without that adapter custom-agents does not need `kairos-mem` (memory backends are optional). It only uses the `kairos-mem` contract CLI, version 1 (CA-73): `kairos-mem status --json --root <dir>` to learn the state of the login and what the server allows (§9), and `kairos-mem call <tool> --json` to call a tool. custom-agents never calls `kairos-mem token`, never calls `/v1/auth/me` and never reads the store where `kairos-mem` keeps its token. The token format and where it is stored are private to `kairos-mem`. The CLI contract itself is owned and published by the `kairos-mem` repository (`contracts/cli/v1/`, `contract: "1"`), not by this document.
+**custom-agents 5.0.0 never runs OAuth**, with or without `kairos-mem`: it has no `client_id`, no login and no token of its own. It does not talk to Kairos directly. It talks to a **memory provider** through a versioned contract agreed between `kairos-mem` and custom-agents (CA-81): save, search, context, status and candidates (with `ack`), plus the enricher extension. That contract is owned and published by the `kairos-mem` repository, in `contracts/memory/v1/README.md` (draft agreed at commit `0e3496a` of `daycry/kairos-mem`, or later); this document does not duplicate it. `kairos-mem` is the native provider; claude-mem is the alternative one, through an adapter on the custom-agents side, and it never reaches Kairos. Without a provider, custom-agents keeps working with its ledger and its curated canon, without session memory.
 
-> DC-13 said that custom-agents asks for the token with `kairos-mem token`, and that it runs OAuth itself with its own `client_id` when `kairos-mem` is missing. CA-73 (commit `b140fcb`) replaced the first with `status` and `call`, and the custom-agents session of 2026-12-16 dropped the second: custom-agents 5.0.0 does no OAuth at all. This contract follows both.
+What this contract needs from that provider contract, and nothing else:
+
+- **Local first (CA-78).** Logging in is optional. `kairos-mem` saves, searches and injects context on the user's disk without an account, and syncs with Kairos only after `kairos-mem login`. `logged_in: false` is a normal state of local-only memory, never an error, and the provider operations never return `expired`, `insufficient_scope`, `rejected` or `uncertain`: a sync problem shows in `status.sync` and in `kairos-mem doctor`, and does not block custom-agents.
+- **What custom-agents sends to Kairos (CA-74).** custom-agents no longer sends sessions. Only the curated canon, the milestones and the relations of the ledger reach Kairos, always through the provider and with an idempotent `event_id`. The canon goes through `kairos-mem call publish_document` (CLI v1); milestones and relations go through `memory save`, which the provider translates to `facts` (§11) and `payload.category`.
+- **Discovery and calls.** custom-agents finds `kairos-mem` as the CLI v1 says, negotiates with `kairos-mem version --json` (`contracts.memory: "1"`), and keeps using `kairos-mem status --json --root <dir>` (§9) and `kairos-mem call <tool> --json` for what only makes sense with Kairos. It never calls `kairos-mem token`, never calls `/v1/auth/me` and never reads the store where `kairos-mem` keeps its token. The token format and where it is stored are private to `kairos-mem`.
+- **Who owns each contract.** The CLI contract (`contracts/cli/v1/`, `contract: "1"`) and the memory provider contract (`contracts/memory/v1/`) belong to the `kairos-mem` repository, not to this document.
+
+> DC-13 said that custom-agents asks for the token with `kairos-mem token`, and that it runs OAuth itself with its own `client_id` when `kairos-mem` is missing. CA-73 (commit `b140fcb`) replaced the first with `status` and `call`, and the custom-agents session of 2026-12-16 dropped the second: custom-agents 5.0.0 does no OAuth at all. The agreement of 2026-12-17 (CA-81) then put a memory provider contract between custom-agents and `kairos-mem`, so the custom-agents adapter named `kairos` no longer exists: it is the provider `kairos-mem`. This contract follows all three.
 
 ## 1. Discovery
 
@@ -157,9 +165,10 @@ The clients of this contract only hold `oauth` tokens. They may still meet the o
 - The consent starts with no project selected, and only offers projects where the user has every permission of the level (CA-34). The token carries only the projects and the level the user chose.
 - The `scope` of the token answer is the granted OAuth scope; `key.scopes` in `/v1/auth/me` is the list of permissions it maps to.
 - Each user holds at most two tokens on a machine, for one Kairos, and they belong to two different clients:
-  - **the token of `kairos-mem`**, from `kairos-mem login`, with `resource=<url>`. It is the only token of `kairos-mem` and serves its hooks, its outbox, its processes and `kairos-mem call`. It asks for `read write` only if the user publishes or captures;
+  - **the token of `kairos-mem`**, from `kairos-mem login`, with `resource=<url>`. It is the only token of `kairos-mem` and serves its hooks, its outbox, its processes and `kairos-mem call`. It asks for `read write`, because syncing is capturing (it uploads local memory through the outbox) and, when the user curates, it also needs the permissions of §7 «Memory curation». A user who never logs in keeps memory in local only (CA-78) and has no token at all;
   - **the MCP token**, which the MCP client (Claude Code, Codex, OpenCode) gets itself with its own OAuth, as a third-party client. `kairos-mem` registers the MCP without a header and never hands it its token (DC-17).
-- **custom-agents has no token.** Its `/setup` does not run OAuth: it checks the login with `kairos-mem status` and reaches Kairos with `kairos-mem call`, which use the token of `kairos-mem`.
+- **custom-agents has no token.** Its `/setup` does not run OAuth: it asks the memory provider for its state, checks the login with `kairos-mem status` and reaches Kairos through the provider and `kairos-mem call`, which use the token of `kairos-mem`. With claude-mem as provider there is no Kairos token at all.
+- **Memory curation (CA-80).** Validating or correcting an observation, replacing what is obsolete and forgetting it, done from `kairos-mem`, ask Kairos for `validate` (to change `validation_status`) and for the permission that covers deleting in the project, which the user must hold and approve in the consent. Today that is `write`, because a delete is an event of type `delete`; if CA-80 adds a separate delete permission, this table and the consent will list it. A token approved with a lower level gets 403 on those calls, and the answer is exit 6 `insufficient_scope` (§10). Promoting a candidate to the canon is not a Kairos action: only `knowledge-curator` writes `docs/knowledge/approved/`.
 - **There is exactly one login: `kairos-mem login`.** No other plugin, hook or process implements a second login, a second `client_id` or a copy of the token; one that needs Kairos outside the MCP goes through `kairos-mem call`.
 
 ## 8. Endpoints
@@ -232,8 +241,10 @@ The clients of this contract only hold `oauth` tokens. They may still meet the o
 - The body of the 401 is the usual one of Kairos: `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": "…"}`.
 - **Losing access to a project** is not a 401: the token stays valid for its other projects. The next request in that project gets (CA-11, CA-35):
   - **404** `not_found` when the project is not in `key.project_ids` of the token, or when the user no longer holds any permission in it (access removed, project transferred or deleted). The 404 does not tell an unknown project from one the credential may not see;
-  - **403** `forbidden` when the user still holds some permission in the project but not the one the request needs (the level was lowered, for example from Lectura y escritura to Lectura), or when `key.scopes` of the token lack it.
-- **The client treats both as a permanent rejection of that send, not as a transient failure**: `kairos-mem` ends with exit 7 (`rejected`, CA-73), not exit 5 (`transient`), and does not retry it, because the same request gets the same answer until someone shares the project again. Running the login again does not change it either, unless the project was shared again and approved in a new consent. A 403 with `cf-ray` and a Cloudflare 1xxx body is the proxy (§8), not this case.
+  - **403** `forbidden` when the user still holds some permission in the project but not the one the request needs (the level was lowered, for example from Lectura y escritura to Lectura).
+- **A 404 or a 403 of that kind is a permanent rejection of that send, not a transient failure**: `kairos-mem` ends with exit 7 (`rejected`, CA-73), not exit 5 (`transient`), and does not retry it, because the same request gets the same answer until someone shares the project again. Running the login again does not change it, unless the project was shared again and approved in a new consent. **What the queue already holds for that project is kept in local and never deleted**: the entries stay in the local store (CA-78), searchable and injected as context as before, and the client marks them rejected for the server instead of dropping them. They go up again only if access to the project returns. A 403 with `cf-ray` and a Cloudflare 1xxx body is the proxy (§8), not this case.
+- **A 403 for lack of a permission of the token** (`key.scopes` does not include what the request needs, for example a token approved with Lectura used to write or to validate) is **not** the case above: it is exit 6 `insufficient_scope`, and a new login with «Lectura y escritura» (`kairos-mem login --scope write`) solves it. The client tells the two 403 apart with the permissions it already has (`key.scopes` and `capabilities.projects.<id>.permissions` of `/v1/auth/me`), never with the body text.
+- **Without a valid token, `kairos-mem` goes on in local.** An expired or revoked token (401, exit 3 `expired`), or no token at all (exit 2 `not_logged_in`), stops the sync, not the memory: hooks keep capturing, search and context keep working on the local store, and the queue keeps everything pending until the next `kairos-mem login`. The login is optional and `logged_in: false` is a normal state (CA-78), not an error to show to the user.
 - The client warns **14 days before `key.expires_at`** (`kairos-mem doctor`). No message ever shows the token.
 
 ### Errors of `/oauth/token` (RFC 6749 §5.2, RFC 8628 §3.5, RFC 8707)
@@ -269,7 +280,7 @@ The vendoring chain is **Kairos → `kairos-mem` → custom-agents**. `kairos-me
 
 - `docs/contracts/kairos-mcp.json`;
 - `docs/contracts/mcp-write-tools.json` (today `client/lib/`; moves in K8, DC-17);
-- `docs/contracts/redaction-cases.json`;
+- `docs/contracts/redaction-cases.json` (custom-agents does not receive it through `kairos-mem`: see below);
 - `docs/contracts/privacy-budget-cases.json` (today in `server/memory_platform/tests/` and `client/tests/`; moves to `docs/contracts/` in K8);
 - `mcp/tests/limit-messages.json` (moves to `docs/contracts/` in K8);
 - this contract, `docs/contracts/kairos-oauth-clients.md`, and its `docs/contracts/kairos-oauth-clients.examples.json`;
@@ -277,7 +288,9 @@ The vendoring chain is **Kairos → `kairos-mem` → custom-agents**. `kairos-me
 - the golden events of `docs/contracts/fixtures/` (their first version comes from this repository; from K8-b on, the `kairos-mem` CI regenerates them and this repository vendors them back, D-P5);
 - `scripts/kairos-it.py`: run with `--base-url`, `--credential-file` and `--project`; prints a JSON with each check and the final line `OK N comprobaciones`; runs against the release stack pinned by digest with `--embed-stub` (DC-17).
 
-custom-agents vendors what it needs from `kairos-mem`, with its own record of source commit and hashes, never from this repository. Neither repository runs the other's code in its CI.
+custom-agents vendors what it needs from `kairos-mem` (the CLI contract `contracts/cli/v1/` and the memory contract `contracts/memory/v1/`), with its own record of source commit and hashes. Neither repository runs the other's code in its CI.
+
+**The exception is `redaction-cases.json`.** custom-agents redacts secrets outside the memory too (CA-81), with its own redaction, so it must pass the same corpus even when `kairos-mem` is not installed. It therefore vendors `docs/contracts/redaction-cases.json` **directly from this repository**, with its own record of source commit and sha256, and does not read it from the `vendor/kairos/` of `kairos-mem`. Both plugins pass the same corpus, from the same source, and a change in the corpus reaches each of them by its own vendoring.
 
 ## 13. Server version
 

@@ -497,6 +497,45 @@
       }
     },
     {
+      "id": "auth-me-no-temporal-projection",
+      "section": "9",
+      "description": "A project that does not project facts: the facts a client sends are stored but not drawn on the Map (CA-71).",
+      "request": {"method": "GET", "path": "/v1/auth/me", "headers": {"Authorization": "Bearer {access_token}"}},
+      "response": {
+        "status": 200,
+        "body_subset": true,
+        "body": {
+          "capabilities": {
+            "projects": {"kairos": {"permissions": ["read", "write", "publish", "validate"]}},
+            "features": {"version": 1, "fact_predicates": 1, "projects": {"kairos": {"temporal_projection": false}}}
+          }
+        }
+      }
+    },
+    {
+      "id": "project-access-lost-not-found",
+      "section": "10",
+      "description": "The user lost every permission in the project (or it was transferred or deleted). The token is still valid for its other projects. The client ends with exit 7 rejected, keeps what is queued in local and does not retry.",
+      "request": {"method": "GET", "path": "/v1/projects/{lost_project_id}/capture-policy", "headers": {"Authorization": "Bearer {access_token}"}},
+      "response": {
+        "status": 404,
+        "body_subset": true,
+        "body": {"error": {"code": "not_found"}},
+        "absent": ["body.access_token"]
+      }
+    },
+    {
+      "id": "project-access-lost-forbidden",
+      "section": "10",
+      "description": "The user still has some permission in the project but not the one the request needs (the level was lowered from Lectura y escritura to Lectura). Exit 7 rejected, the queue is kept in local. Not to be confused with a token whose key.scopes lack the permission, which is exit 6 insufficient_scope.",
+      "request": {"method": "POST", "path": "/v1/events", "headers": {"Authorization": "Bearer {access_token}"}},
+      "response": {
+        "status": 403,
+        "body_subset": true,
+        "body": {"error": {"code": "forbidden"}}
+      }
+    },
+    {
       "id": "v1-without-token",
       "section": "10",
       "request": {"method": "GET", "path": "/v1/auth/me"},
