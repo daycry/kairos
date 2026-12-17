@@ -477,7 +477,8 @@ class ToolEndpointParityTests(unittest.TestCase):
                 schema = resolve(found['requestBody']['content']['application/json']['schema'])
                 named = {r['name'] for r in body if 'name' in r}
                 self.assertLessEqual(named, set(schema.get('properties', {})), name)
-                self.assertTrue(len(named) == len(body) or len(body) == 1, (name, 'a whole body cannot be mixed with fields'))
+                # T-07: an alias and its original map to the same body field, so names may repeat; what is forbidden is mixing a whole body with fields.
+                self.assertTrue(all('name' in r for r in body) or len(body) == 1, (name, 'a whole body cannot be mixed with fields'))
             for fixed in rule.get('fixed', []):
                 self.assertIn('value', fixed, name)
             for where in rule['args'].values():
