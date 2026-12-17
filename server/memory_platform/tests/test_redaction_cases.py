@@ -379,7 +379,8 @@ class RedactionCasesTests(unittest.TestCase):
                 self.assertEqual(redact_log(text), REDACTED)
 
     def test_log_hides_text_when_privacy_rejects_it(self):
-        self.assertEqual(redact_log('fixture <private>hidden'), REDACTED)
+        self.assertEqual(redact_log('fixture <private data-x>hidden'), REDACTED)
+        self.assertEqual(redact_log('fixture <private>hidden'), 'fixture ' + privacy.PRIVATE)
 
     def test_log_hides_every_truncated_json_line_and_scans_plain_text(self):
         # A long client-library line, built at run time: JSON without any backslash.
@@ -619,8 +620,10 @@ class RedactionCasesTests(unittest.TestCase):
         required = {'id', 'input', 'must_remove', 'must_keep'}
         for case in cases:
             self.assertIsInstance(case, dict)
-            self.assertIn(set(case), (required, required | {'expect'}, required | {'expect', 'expect_server'},
+            self.assertIn(set(case) - {'client_pending'}, (required, required | {'expect'}, required | {'expect', 'expect_server'},
                                       required | {'error'}))
+            if 'client_pending' in case:
+                self.assertEqual(case['client_pending'], 'kairos-mem')
             self.assertIsInstance(case['id'], str)
             self.assertTrue(case['id'] and case['id'] not in seen)
             seen.add(case['id'])

@@ -187,9 +187,28 @@ class PrivacyUnitTests(unittest.TestCase):
     def test_private_blocks_are_literal_nested_and_balanced(self):
         self.assertEqual(strip_private('public <PrIvAtE>hidden <private>nested</private></PRIVATE> visible'),('public [PRIVADO] visible',True))
         self.assertEqual(strip_private('<b>Plain HTML</b>'),('<b>Plain HTML</b>',False))
-        for text in ('before <private>never save','stray </private>','<private data-x>hidden</private>','<private'):
+        for text in ('stray </private>','<private data-x>hidden</private>','<private'):
             with self.subTest(text=text),self.assertRaises(MemoryError):
                 strip_private(text)
+
+    def test_unclosed_private_block_discards_the_text_to_the_end(self):
+        self.assertEqual(strip_private('before <private>never save'),('before [PRIVADO]',True))
+        self.assertEqual(strip_private('a <private>x</private> b <PRIVATE>never\nsave\nmore'),('a [PRIVADO] b [PRIVADO]',True))
+        self.assertEqual(strip_private('a <private>x <private>y</private> still hidden'),('a [PRIVADO]',True))
+        self.assertEqual(strip_private('<private>everything'),('[PRIVADO]',True))
+
+    def test_private_text_is_dropped_from_every_text_field_of_a_capture(self):
+        secret='NEVER_SAVED_123'
+        for tail in (f'<private>{secret}</private> public',f' public <private>{secret} and the rest'):
+            body={'tool':'bash','status':'completed','detail':'Keep '+tail}
+            payload={'title':'T '+tail,'content':json.dumps(body),'problem':'P '+tail,'correction':'C '+tail,'evidence':['E '+tail],'tags':['capture:full','g '+tail]}
+            with self.subTest(tail=tail):
+                clean,changed=sanitize_payload(payload)
+                self.assertTrue(changed)
+                self.assertNotIn(secret,json.dumps(clean))
+                self.assertIn('[PRIVADO]',clean['title'])
+                self.assertEqual(json.loads(clean['content'])['tool'],'bash')
+                self.assertFalse(has_sensitive(clean))
 
     def test_recognized_credentials_are_redacted_without_rewriting_placeholders(self):
         samples=['sk-proj-'+'Z'*48,'AKIA'+'Z'*16,'Bearer '+'Z'*42,'Bearer eyJ'+'z'*12+'.'+'q'*16+'.'+'r'*16,'-----BEGIN PRIVATE KEY-----\naGVsbG8=\n-----END PRIVATE KEY-----','password="longSyntheticCredential123"']
@@ -354,6 +373,24 @@ class PrivacyPostgresTests(unittest.TestCase):
         reader=Auth(store).authenticate_bearer(store.create_key(actor,{'name':'read','project_ids':[pid],'scopes':['read']})['token'])
         with self.assertRaises(NotFound):
             store.list_activity(reader,other,generated['next_cursor'])
+
+    def test_unclosed_private_block_never_reaches_the_database_or_the_index(self):
+        store,actor,pid=create_core()
+        private='synthetic-unclosed-'+uuid.uuid4().hex
+        value=event(pid,payload={'title':'Safe title','content':f'public <private>{private} and the rest of the text','evidence':['fixture://safe']})
+        first=store.ingest_event(actor,value)
+        self.assertTrue(first['redacted'])
+        with store.transaction() as c:
+            data={
+                'events':c.execute('SELECT body,receipt FROM memory.events WHERE project_id=%s',(pid,)).fetchall(),
+                'versions':c.execute('SELECT body FROM memory.item_versions WHERE project_id=%s',(pid,)).fetchall(),
+                'items':c.execute('SELECT payload FROM memory.memory_items WHERE project_id=%s',(pid,)).fetchall(),
+                'jobs':c.execute('SELECT * FROM memory.jobs WHERE project_id=%s',(pid,)).fetchall(),
+            }
+        persisted=json.dumps(data,default=str)
+        self.assertNotIn(private,persisted)
+        self.assertNotIn('the rest of the text',persisted)
+        self.assertIn('public [PRIVADO]',persisted)
 
     def test_capture_redacts_before_canon_jobs_history_and_activity(self):
         store,actor,pid=create_core()

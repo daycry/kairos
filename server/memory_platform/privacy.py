@@ -1326,7 +1326,9 @@ def strip_private(text):
                 position=tag.end()
                 changed=True
     if depth:
-        raise MemoryError('invalid_private_block','Private blocks must use balanced private tags',422)
+        # A block without its closing tag hides the text up to the end: what follows it is not known to be public.
+        parts.append(PRIVATE)
+        return ''.join(parts),True
     parts.append(text[position:])
     return ''.join(parts),changed
 

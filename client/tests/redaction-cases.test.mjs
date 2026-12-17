@@ -502,11 +502,13 @@ test('shared redaction cases', async t => {
   assert.ok(Array.isArray(contract.cases) && contract.cases.length >= 40);
   const seen = new Set();
   let unchanged = 0;
+  let pending = 0;
   for (const sample of contract.cases) {
     const fields = ['id', 'input', 'must_keep', 'must_remove'];
     if (Object.hasOwn(sample, 'error')) fields.push('error');
     if (Object.hasOwn(sample, 'expect')) fields.push('expect');
     if (Object.hasOwn(sample, 'expect_server')) fields.push('expect_server');
+    if (Object.hasOwn(sample, 'client_pending')) fields.push('client_pending');
     assert.deepEqual(Object.keys(sample).sort(), fields.sort());
     assert.ok(typeof sample.id === 'string' && sample.id && !seen.has(sample.id));
     seen.add(sample.id);
@@ -519,6 +521,12 @@ test('shared redaction cases', async t => {
     if (Object.hasOwn(sample, 'expect_server')) {
       assert.equal(sample.expect_server.replaceAll('[REDACTADO]', '[REDACTED]'),
         sample.expect.replaceAll('[REDACTADO]', '[REDACTED]'), sample.id);
+    }
+    if (Object.hasOwn(sample, 'client_pending')) {
+      // Server-first behavior (T-107): the client that must follow is kairos-mem, not this legacy one.
+      assert.equal(sample.client_pending, 'kairos-mem');
+      pending++;
+      continue;
     }
     if (Object.hasOwn(sample, 'error')) {
       assert.equal(typeof sample.error, 'string');
@@ -539,4 +547,5 @@ test('shared redaction cases', async t => {
     });
   }
   assert.ok(unchanged >= 15);
+  assert.ok(pending >= 5);
 });
