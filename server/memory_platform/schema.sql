@@ -335,8 +335,8 @@ $quota_family$;
 -- `extended_store.py`. Additive only: no table, row or existing column is touched and a previous release ignores everything new. `api_keys.kind` has a CONSTANT default, so the
 -- rows of today become `legacy` without rewriting the table (it is only scanned once by the CHECK), and so do `projects.personal` and `projects.owner_actor_id` (NULL).
 -- The indexes are not built with CONCURRENTLY on purpose: `Store.migrate()` runs ALL of schema.sql in ONE transaction, where it is not allowed (as for versions 11 and 12). The first run
--- takes SHARE on `memory.memory_items` and `memory.jobs` (their writes wait, reads do not) and ACCESS EXCLUSIVE, for an instant, on `api_keys` and `projects`, until the COMMIT of the
--- whole migration; `lock_timeout` makes it fail whole, and repeatable, instead of waiting for ever. The block is skipped once version 16 is registered and every piece exists, so a
+-- takes SHARE on `memory.memory_items` and `memory.jobs` (their writes wait, reads do not) until the COMMIT of the whole migration and, from the `ALTER TABLE` that closes the block
+-- (placed after the indexes on purpose), ACCESS EXCLUSIVE on `api_keys` and `projects` until that same COMMIT: reads and writes of those two tables wait only for the last statements; `lock_timeout` makes it fail whole, and repeatable, instead of waiting for ever. The block is skipped once version 16 is registered and every piece exists, so a
 -- repeated `admin migrate` takes no strong lock. Window measured in T-02 (2 to 14 s per index over 1 M and 2 M rows) and how to run it: docs/operations.md.
 SET LOCAL lock_timeout = '5s';
 DO $identityschema$
@@ -385,14 +385,15 @@ BEGIN
         code_hash text UNIQUE, device_code_hash text UNIQUE, user_code_hash text UNIQUE, interval_seconds integer, last_poll_at timestamptz,
         created_at timestamptz NOT NULL DEFAULT clock_timestamp(), expires_at timestamptz NOT NULL, decided_at timestamptz, exchanged_at timestamptz, key_id text);
     CREATE INDEX IF NOT EXISTS oauth_grants_status_expiry ON memory.oauth_grants(status, expires_at);
-    ALTER TABLE memory.api_keys ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'legacy' CHECK (kind IN ('legacy', 'oauth', 'ci', 'service')),
-        ADD COLUMN IF NOT EXISTS client_id text, ADD COLUMN IF NOT EXISTS client_name text, ADD COLUMN IF NOT EXISTS resource text, ADD COLUMN IF NOT EXISTS grant_id text;
-    ALTER TABLE memory.projects ADD COLUMN IF NOT EXISTS owner_actor_id text REFERENCES memory.actors(id), ADD COLUMN IF NOT EXISTS personal boolean NOT NULL DEFAULT false;
-    CREATE INDEX IF NOT EXISTS projects_owner ON memory.projects(owner_actor_id) WHERE owner_actor_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS memory_items_superseded ON memory.memory_items(project_id, superseded_by) WHERE superseded_by IS NOT NULL;
     CREATE INDEX IF NOT EXISTS memory_items_occurred ON memory.memory_items(project_id, occurred_at, id) WHERE NOT deleted AND superseded_by IS NULL;
     CREATE INDEX IF NOT EXISTS jobs_created ON memory.jobs(project_id, created_at, id);
     CREATE INDEX IF NOT EXISTS jobs_state_created ON memory.jobs(project_id, state, created_at, id);
+    -- the ACCESS EXCLUSIVE locks go LAST: a lock is held to the COMMIT, so the reads of `api_keys` and `projects` wait only for the statements below, not for the indexes above
+    ALTER TABLE memory.api_keys ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'legacy' CHECK (kind IN ('legacy', 'oauth', 'ci', 'service')),
+        ADD COLUMN IF NOT EXISTS client_id text, ADD COLUMN IF NOT EXISTS client_name text, ADD COLUMN IF NOT EXISTS resource text, ADD COLUMN IF NOT EXISTS grant_id text;
+    ALTER TABLE memory.projects ADD COLUMN IF NOT EXISTS owner_actor_id text REFERENCES memory.actors(id), ADD COLUMN IF NOT EXISTS personal boolean NOT NULL DEFAULT false;
+    CREATE INDEX IF NOT EXISTS projects_owner ON memory.projects(owner_actor_id) WHERE owner_actor_id IS NOT NULL;
     INSERT INTO memory.schema_versions(version) VALUES (16) ON CONFLICT (version) DO NOTHING;
 END
 $identityschema$;

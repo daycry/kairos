@@ -206,6 +206,17 @@ class StaticTests(unittest.TestCase):
                 registered.add(int(re.search(r'VALUES\s*\(\s*(\d+)\s*\)', statement, re.IGNORECASE).group(1)))
         self.assertTrue(set(range(1, 13)) <= registered, registered)
 
+    def test_version_16_takes_its_exclusive_locks_last(self):
+        """Fix1 of phase 4: the lock of an `ALTER TABLE` is held to the COMMIT, so the ones of `api_keys` and `projects` (ACCESS EXCLUSIVE) go AFTER the four slow indexes of
+        `memory_items` and `jobs`: the reads of those two tables are never blocked while an index is built."""
+        text = (PACKAGE / 'schema.sql').read_text(encoding='utf-8')
+        block = ' '.join(re.search(r"DO \$identityschema\$.*?\$identityschema\$;", text, re.DOTALL).group(0).split())
+        slow = max(block.index(ddl) for ddl in ('CREATE INDEX IF NOT EXISTS memory_items_superseded', 'CREATE INDEX IF NOT EXISTS memory_items_occurred',
+                                                'CREATE INDEX IF NOT EXISTS jobs_created', 'CREATE INDEX IF NOT EXISTS jobs_state_created'))
+        for table in ('api_keys', 'projects'):
+            self.assertGreater(block.index('ALTER TABLE memory.%s ' % table), slow, table)
+        self.assertGreater(block.index('CREATE INDEX IF NOT EXISTS projects_owner'), block.index('ALTER TABLE memory.projects '), 'the index needs the column')
+
     def test_version_16_is_one_guarded_do_block_with_the_indexes_t02_admitted(self):
         """DC-05: the whole of version 16 in ONE `DO` block that no milestone reopens, `lock_timeout` before it, and exactly the four indexes T-02 admitted (not `sessions`)."""
         text = (PACKAGE / 'schema.sql').read_text(encoding='utf-8')
