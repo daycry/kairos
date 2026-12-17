@@ -55,7 +55,7 @@ test-plan: test-plan.md
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |------|------------|-------|----------|-----------------------|------------------------|------------------------|-------------------|
-| Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador) | 1 | 5 | 20.0% | 0 / 21.0h | 0 / 9.4h | 0 / 2.4h | 0 / 2362 k |
+| Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador) | 2 | 5 | 40.0% | 0 / 21.0h | 0 / 9.4h | 0 / 2.4h | 0 / 2362 k |
 | Fase 2 — Regla de contrato por dirección y alias del MCP (CA-02, CA-03, DC-09) | 0 | 3 | 0% | 0 / 72.6h | 0 / 7.5h | 0 / 1.9h | 0 / 1863 k |
 | Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09, CA-77) | 0 | 5 | 0% | 0 / 107.4h | 0 / 10.9h | 0 / 2.7h | 0 / 2757 k |
 | Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14) | 0 | 3 | 0% | 0 / 57.0h | 0 / 5.9h | 0 / 1.5h | 0 / 1463 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **1** | **107** | **0.9%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
+| **TOTAL** | **2** | **107** | **1.9%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -111,7 +111,7 @@ test-plan: test-plan.md
 ### T-02 — Medición previa del coste de los índices de la versión 16
 
 - **Descripción**: Coste de `CREATE INDEX` y p95 de A1 a A3 con cada candidato de DC-05 sobre 1 M memorias, 2 M trabajos y 200 k sesiones. Entra si baja de > 50 ms a < 10 ms y se construye en ≤ 60 s.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 3h · real —
 - **Previsión IA**: 828 k in / 72 k out tok
@@ -123,8 +123,8 @@ test-plan: test-plan.md
   - lectura: tabla «Valores medidos» del plan con cada candidato, su p95 y la decisión
 
 **Criterios de aceptación**
-- [ ] Medido antes de T-13; un candidato que no entra no se crea en esta iniciativa
-- [ ] Solo contenedores `kairos-oauth-*` desechables, de uno en uno; nada `knowledge-graphs-*`
+- [x] Medido antes de T-13; un candidato que no entra no se crea en esta iniciativa
+- [x] Solo contenedores `kairos-oauth-*` desechables, de uno en uno; nada `knowledge-graphs-*`
 
 **Notas**: Patrón: `scripts/measure-scrypt.py` y su test (access-control T-01).
 - **Changelog**: Nueva herramienta de medición del coste y el beneficio de los índices candidatos de la versión 16 sobre un PostgreSQL desechable.
@@ -132,6 +132,8 @@ test-plan: test-plan.md
 
 
 RED: `scripts/tests/test_measure_v16_indexes.py` falló con FileNotFoundError: scripts/measure-v16-indexes.py no existe (18 errores) · 2026-12-17.
+
+**Medición · 2026-12-17** Pasada pequeña (20 k/40 k/4 k) y completa (1 M/2 M/200 k, 30 repeticiones) con `python scripts/measure-v16-indexes.py`, un contenedor `kairos-oauth-idx-*` cada vez y retirado al acabar (contenedores e imágenes `kairos-oauth-idx` a 0). Entran 3 de 5 candidatos; resultados y decisión en «Valores medidos» del plan y en `measurements/v16-indexes.json`.
 
 ### T-03 — Medición previa de la abstención por defecto en el MCP
 
