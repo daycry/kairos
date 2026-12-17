@@ -110,6 +110,8 @@ def reprocess_extraction(store,actor,project_id):
         if not getattr(store,'extraction_enabled',False):
             raise Conflict('Extraction is disabled on this server')
         rows=c.execute("UPDATE memory.jobs SET state='pending',error_code=NULL,attempts=0,lease_until=NULL,available_at=clock_timestamp() WHERE project_id=%s AND destination='extract' AND state='failed' AND error_code='extraction_disabled' RETURNING id",(project_id,)).fetchall()
+        invalidate_auth(c)  # the UPDATE may have waited for row locks while the key was revoked: the permission is read again, and a refusal rolls the UPDATE back (as `retry_job` does)
+        store._require(c,actor,project_id,'admin')
         if rows:
             store._audit(c,actor,'extraction.reprocessed',project_id)
         return {'project_id':project_id,'reprocessed':len(rows)}

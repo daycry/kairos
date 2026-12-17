@@ -1,15 +1,18 @@
 """MEMORY_EXTRACT_ENABLED (CA-14, P-03): with extraction off a `generate: true` event is accepted without an `extract` job."""
+import asyncio
 import copy
 import os
 import unittest
 import uuid
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import Conflict, Forbidden, NotFound
 from memory_platform.store import Store
 from memory_platform.store_jobs import reprocess_extraction
-from memory_platform.tests.test_store import create_core, event
+from memory_platform.tests.test_store import create_core, event, extraction_receipt
+from memory_platform.worker import Worker
 
 
 def destinations(store, item_id):
@@ -172,6 +175,59 @@ class ExtractionReprocessTests(unittest.TestCase):
         with self.store.transaction() as c:
             row = c.execute("SELECT count(*) AS n FROM memory.audit_events WHERE project_id=%s AND action='extraction.reprocessed'", (self.pid,)).fetchone()
         self.assertEqual(row['n'], 1)
+
+
+class ReprocessRecheckTests(unittest.TestCase):
+    """No database: the permission is read again after the UPDATE, which may have waited for row locks, and a refusal rolls the UPDATE back."""
+    def test_a_permission_revoked_while_the_update_waited_rolls_it_back_and_audits_nothing(self):
+        store = Mock(extraction_enabled=True)
+        context = MagicMock()
+        connection = context.__enter__.return_value
+        connection.execute.return_value.fetchall.return_value = [{'id': 'job'}]
+        store.transaction.return_value = context
+        store._require.side_effect = [None, Forbidden()]
+        with self.assertRaises(Forbidden):
+            reprocess_extraction(store, {'id': 'admin'}, 'fixture')
+        self.assertEqual(store._require.call_count, 2)
+        self.assertEqual([call.args[3] for call in store._require.call_args_list], ['admin', 'admin'])
+        store._audit.assert_not_called()
+        self.assertIsNotNone(context.__exit__.call_args.args[0])  # leaves the transaction with the exception: the context manager rolls back
+        self.assertEqual(connection.execute.call_count, 1)
+
+    def test_a_still_valid_permission_audits_once(self):
+        store = Mock(extraction_enabled=True)
+        context = MagicMock()
+        context.__enter__.return_value.execute.return_value.fetchall.return_value = [{'id': 'a'}, {'id': 'b'}]
+        store.transaction.return_value = context
+        self.assertEqual(reprocess_extraction(store, {'id': 'admin'}, 'fixture'), {'project_id': 'fixture', 'reprocessed': 2})
+        self.assertEqual(store._require.call_count, 2)
+        store._audit.assert_called_once()
+
+
+class ReprocessedJobTests(unittest.TestCase):
+    """B5 (needs PostgreSQL): a reprocessed job is claimed by the worker and, with the provider on, produces facts."""
+    def setUp(self):
+        self.store, self.actor, self.pid = create_core(extraction=True)
+
+    def test_the_worker_claims_the_reprocessed_job_and_the_provider_produces_facts(self):
+        job_id = put_job(self.store, self.actor, self.pid)
+        self.assertEqual(reprocess_extraction(self.store, self.actor, self.pid)['reprocessed'], 1)
+        provider = Mock(extract=AsyncMock(return_value=extraction_receipt()))
+        settings = Settings(os.environ['MEMORY_TEST_DSN'], extract_enabled=True)
+        worker = Worker(self.store, settings, {'extract': provider}, worker_id='reprocess-test')
+
+        async def drain():
+            for _ in range(50):  # a shared database may hold jobs of other tests: stop as soon as this one is closed
+                if job(self.store, job_id)['state'] == 'succeeded' or not await worker.run_once():
+                    return
+        asyncio.run(drain())
+        self.assertEqual(job(self.store, job_id)['state'], 'succeeded')
+        provider.extract.assert_awaited()
+        with self.store.transaction() as c:
+            item = c.execute('SELECT item_id FROM memory.jobs WHERE id=%s', (job_id,)).fetchone()['item_id']
+            derived = c.execute('SELECT payload FROM memory.memory_items WHERE project_id=%s AND parent_item_id=%s AND NOT deleted', (self.pid, item)).fetchall()
+        self.assertEqual(len(derived), 1)
+        self.assertTrue(derived[0]['payload']['facts'])
 
 
 if __name__ == '__main__':
