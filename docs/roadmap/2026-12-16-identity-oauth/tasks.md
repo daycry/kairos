@@ -63,7 +63,7 @@ test-plan: test-plan.md
 | Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios | 0 | 3 | 0% | 0 / 12.3h | 0 / 3.8h | 0 / 0.9h | 0 / 942 k |
 | Fase 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17) | 0 | 3 | 0% | 0 / 58.2h | 0 / 6.0h | 0 / 1.5h | 0 / 1494 k |
 | Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1) | 0 | 3 | 0% | 0 / 31.2h | 0 / 3.2h | 0 / 0.8h | 0 / 801 k |
-| Fase 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75) | 0 | 6 | 0% | 0 / 130.2h | 0 / 15.8h | 0 / 4.0h | 0 / 3953 k |
+| Fase 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75) | 0 | 6 | 0% | 0 / 247.2h | 0 / 30.0h | 0 / 7.6h | 0 / 7505 k |
 | Fase 10 — Salida controlada y configuración de Google (CA-21, CA-49, DC-08) | 0 | 3 | 0% | 0 / 70.2h | 0 / 7.2h | 0 / 1.8h | 0 / 1802 k |
 | Fase 11 — Login con Google (CA-16 a CA-18, DC-01, DC-02) | 0 | 5 | 0% | 0 / 125.4h | 0 / 12.9h | 0 / 3.2h | 0 / 3219 k |
 | Fase 12 — Sin contraseñas y «Mi cuenta» (CA-19, CA-20) | 0 | 3 | 0% | 0 / 43.8h | 0 / 4.5h | 0 / 1.1h | 0 / 1124 k |
@@ -74,14 +74,14 @@ test-plan: test-plan.md
 | Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 0 | 6 | 0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
 | Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | 0 | 5 | 0% | 0 / 142.8h | 0 / 14.7h | 0 / 3.7h | 0 / 3665 k |
 | Fase 19 — Cierre del hito H3: OAuth para clientes | 0 | 4 | 0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
-| Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 0 | 6 | 0% | 0 / 110.4h | 0 / 13.8h | 0 / 3.4h | 0 / 3445 k |
+| Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 0 | 6 | 0% | 0 / 168.0h | 0 / 21.0h | 0 / 5.2h | 0 / 5242 k |
 | Fase 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | 0 | 3 | 0% | 0 / 93.0h | 0 / 9.5h | 0 / 2.4h | 0 / 2387 k |
 | Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | 0 | 2 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | 0 | 3 | 0% | 0 / 87.0h | 0 / 8.9h | 0 / 2.2h | 0 / 2233 k |
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **0** | **107** | **0%** | **0 / 2132.3h** | **0 / 243.8h** | **0 / 60.9h** | **0 / 61061 k** |
+| **TOTAL** | **0** | **107** | **0%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -710,9 +710,9 @@ test-plan: test-plan.md
 
 ## Fase 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75)
 
-**Estado**: borrador · **Hito**: K8-a · **Estimado**: 130,2h (108,5h base) · **Real**: — · **Coste est.**: 6.510 € · **Tokens est.**: 3953 k
+**Estado**: borrador · **Hito**: K8-a · **Estimado**: 247,2h (206,0h base) · **Real**: — · **Coste est.**: 12.360 € · **Tokens est.**: 7505 k
 
-> **Reparto de la memoria (2026-12-17, CA-74 y CA-78 a CA-81).** El alcance de K8 crece: `kairos-mem` 1.0 es local primero (almacén, journal, captura, reinyección, búsqueda, depuración y curación de memoria, importación del journal de custom-agents) y sincroniza con Kairos tras el login. Estas fases se reestiman cuando la sesión `kairos-mem` entregue su plan; hasta entonces sus horas son las de la creación del plan.
+> **Reparto de la memoria (2026-12-17, CA-74 y CA-78 a CA-81).** El alcance de K8 crece: `kairos-mem` 1.0 es local primero (almacén, journal, captura, reinyección, búsqueda, depuración y curación de memoria, importación del journal de custom-agents) y sincroniza con Kairos tras el login. Reestimado con el plan de `kairos-mem` (`plan-extraccion.md` §8, commit c657f24): fase 9 = bloque L local primero (L1 almacén 12 h, L2 port del journal 34, L3 filtros 10, L4 depurar e importación 10, L5 contexto 8, L6 búsqueda 10, L7 curación 18, L8 contrato de memoria 10, L9 `<private>` 3, revisión 25) + F2 (66 h); fase 20 = 92 h previstas + S1 sincronización 16, S2 búsqueda `scope all` 8, S3 curación del portal 10, S4 aceptación con segunda máquina 4, revisión 10. El bloque L no depende de H1 ni de H3 y puede empezar ya.
 
 ### T-29 — Retirar lo que no entra en 1.0 y almacén de tokens por `resource`
 
@@ -1641,9 +1641,9 @@ test-plan: test-plan.md
 
 ## Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75)
 
-**Estado**: borrador · **Hito**: K8-b · **Estimado**: 110,4h (92,0h base) · **Real**: — · **Coste est.**: 5.520 € · **Tokens est.**: 3445 k
+**Estado**: borrador · **Hito**: K8-b · **Estimado**: 168,0h (140,0h base) · **Real**: — · **Coste est.**: 8.400 € · **Tokens est.**: 5242 k
 
-> **Reparto de la memoria (2026-12-17, CA-74 y CA-78 a CA-81).** El alcance de K8 crece: `kairos-mem` 1.0 es local primero (almacén, journal, captura, reinyección, búsqueda, depuración y curación de memoria, importación del journal de custom-agents) y sincroniza con Kairos tras el login. Estas fases se reestiman cuando la sesión `kairos-mem` entregue su plan; hasta entonces sus horas son las de la creación del plan.
+> **Reparto de la memoria (2026-12-17, CA-74 y CA-78 a CA-81).** El alcance de K8 crece: `kairos-mem` 1.0 es local primero (almacén, journal, captura, reinyección, búsqueda, depuración y curación de memoria, importación del journal de custom-agents) y sincroniza con Kairos tras el login. Reestimado con el plan de `kairos-mem` (`plan-extraccion.md` §8, commit c657f24): fase 9 = bloque L local primero (L1 almacén 12 h, L2 port del journal 34, L3 filtros 10, L4 depurar e importación 10, L5 contexto 8, L6 búsqueda 10, L7 curación 18, L8 contrato de memoria 10, L9 `<private>` 3, revisión 25) + F2 (66 h); fase 20 = 92 h previstas + S1 sincronización 16, S2 búsqueda `scope all` 8, S3 curación del portal 10, S4 aceptación con segunda máquina 4, revisión 10. El bloque L no depende de H1 ni de H3 y puede empezar ya.
 
 ### T-77 — `kairos-mem login` y `logout`, con reloj controlado y prueba de fuga
 

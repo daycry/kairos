@@ -81,7 +81,7 @@ generacion:
 | 6 — Cierre del hito H1: MCP correcto y proyectos propios | H1 | 3 | 12,3 | 867 k / 75 k | 615 |
 | 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17) | K8-a | 3 | 58,2 | 1374 k / 120 k | 2.910 |
 | 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1) | K8-a | 3 | 31,2 | 737 k / 64 k | 1.560 |
-| 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75) | K8-a | 6 | 130,2 | 3637 k / 316 k | 6.510 |
+| 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75) | K8-a | 6 | 247,2 | 6905 k / 600 k | 12.360 |
 | 10 — Salida controlada y configuración de Google (CA-21, CA-49, DC-08) | H2 | 3 | 70,2 | 1658 k / 144 k | 3.510 |
 | 11 — Login con Google (CA-16 a CA-18, DC-01, DC-02) | H2 | 5 | 125,4 | 2961 k / 257 k | 6.270 |
 | 12 — Sin contraseñas y «Mi cuenta» (CA-19, CA-20) | H2 | 3 | 43,8 | 1034 k / 90 k | 2.190 |
@@ -92,14 +92,14 @@ generacion:
 | 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | H3 | 6 | 190,7 | 4503 k / 392 k | 9.534 |
 | 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | H3 | 5 | 142,8 | 3372 k / 293 k | 7.140 |
 | 19 — Cierre del hito H3: OAuth para clientes | H3 | 4 | 17,7 | 995 k / 86 k | 885 |
-| 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | K8-b | 6 | 110,4 | 3169 k / 276 k | 5.520 |
+| 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | K8-b | 6 | 168,0 | 4822 k / 420 k | 8.400 |
 | 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | H4 | 3 | 93,0 | 2196 k / 191 k | 4.650 |
 | 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | H4 | 2 | 54,6 | 1289 k / 112 k | 2.730 |
 | 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | H4 | 3 | 87,0 | 2054 k / 179 k | 4.350 |
 | 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | H4 | 6 | 156,6 | 3699 k / 322 k | 7.830 |
 | 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | H4 | 3 | 61,2 | 1445 k / 126 k | 3.060 |
 | 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | H4 | 7 | 77,4 | 2404 k / 209 k | 3.870 |
-| **Total** | | **107** | **2.132,3** | **56175 k / 4885 k** | **106.614 €** |
+| **Total** | | **107** | **2.306,9** | **61096 k / 5313 k** | **115.344 €** |
 
 ---
 
@@ -309,6 +309,7 @@ Cierran las preguntas que el diseño (§7) y `plan-extraccion.md` dejaban al pla
 | 2026-12-17 | Añade T-106 (CA-76) en la fase 24: reconfigurar la generación de texto desde el portal y `memory-admin` sin deshacer el sellado, a petición del usuario. Suma 16 h base (19,2 h con margen, 960 €, 495 k tokens); las tablas de resumen por bloque y de coste conservan la estimación de creación más este delta | orquestador |
 | 2026-12-17 | Añade T-107 (CA-77) en la fase 3: el servidor descarta `<private>…</private>`, a propuesta de `kairos-mem` (paridad con claude-mem). Suma 6 h base (7,2 h con margen, 360 €, 185 k tokens); la compresión en el cliente queda fuera, para `kairos-mem` 1.x | orquestador |
 | 2026-12-17 | Reparto de la memoria decidido por el usuario: CA-74 cambia y entran CA-78 a CA-81 (`kairos-mem` local primero con sincronización, journal útil, curación de memoria, proveedor intercambiable kairos-mem o claude-mem). Las fases 9 y 20 (K8) quedan pendientes de reestimar con el plan de `kairos-mem` | orquestador |
+| 2026-12-17 | Reestimación de K8 con el plan local primero de `kairos-mem` (c657f24): fase 9 de 108,5 a 206 h base, fase 20 de 92 a 140 h base; +174,6 h con margen y +8.730 € | orquestador |
 
 ---
 
