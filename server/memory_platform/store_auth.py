@@ -244,8 +244,13 @@ class AuthMixin:
             except (Forbidden, NotFound):
                 allowed = False
             policy = c.execute('SELECT policy FROM memory.projects WHERE id=%s FOR SHARE', (project_id,)).fetchone()['policy']
+            # T-10 (CA-05): what the extraction does for this project. `unknown` waits for a worker like `pending` and `running`; `disabled_jobs` is what `.../extraction/reprocess` revives.
+            counts = c.execute("""SELECT count(*) FILTER (WHERE state IN ('pending','running','unknown')) AS pending,
+                                         count(*) FILTER (WHERE state='failed' AND error_code='extraction_disabled') AS disabled
+                                  FROM memory.jobs WHERE project_id=%s AND destination='extract' AND state IN ('pending','running','unknown','failed')""", (project_id,)).fetchone()
             return {'project_id': project_id, 'capture_mode': policy['capture_mode'],
-                    'capture_allowed': allowed and policy['capture_mode'] != 'off'}
+                    'capture_allowed': allowed and policy['capture_mode'] != 'off',
+                    'extraction': {'server_enabled': bool(getattr(self, 'extraction_enabled', False)), 'pending_jobs': counts['pending'], 'disabled_jobs': counts['disabled']}}
 
     def set_policy(self, actor, project_id, policy):
         policy = as_dict(policy)

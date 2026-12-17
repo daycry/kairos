@@ -89,6 +89,7 @@ NO_TEXT_WRITES = {
     ('POST', '/v1/auth/password'),
     ('POST', '/v1/auth/sessions/revoke-others'),
     ('PUT', PROJECT + '/policy'),
+    ('POST', PROJECT + '/extraction/reprocess'),
     ('POST', PROJECT + '/observations/get'),
     ('POST', CORPUS + '/prime'),
     ('POST', CORPUS + '/rebuild'),

@@ -312,7 +312,7 @@ class ParityEndpointTests(unittest.TestCase):
         for headers, allowed in ((self.writer, True), (self.reader, False)):
             response = self.client.get(url, headers=headers)
             self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(response.json(), {'project_id': self.pid, 'capture_mode': 'summary', 'capture_allowed': allowed})
+            self.assertEqual(response.json(), {'project_id': self.pid, 'capture_mode': 'summary', 'capture_allowed': allowed, 'extraction': {'server_enabled': False, 'pending_jobs': 0, 'disabled_jobs': 0}})
             self.assertSame(response.json(), self.tool(headers, 'capture_policy', {'project_id': self.pid}))
         self.store.set_policy(self.admin, self.pid, {'capture_mode': 'off', 'temporal_projection': False})
         self.assertSame(self.client.get(url, headers=self.writer).json(), self.tool(self.writer, 'capture_policy', {'project_id': self.pid}))
@@ -324,6 +324,27 @@ class ParityEndpointTests(unittest.TestCase):
         self.assertEqual(self.client.get(url, headers=none).status_code, 403)
         # `GET .../policy` keeps its own shape
         self.assertEqual(set(self.client.get(self.prefix + '/policy', headers=self.writer).json()), {'capture_mode', 'temporal_projection'})
+
+    def test_extraction_reprocess_is_for_the_admin_of_the_project_and_needs_the_extraction_on(self):
+        """T-10, CA-06: `POST .../extraction/reprocess`; the policy shows the jobs before and after."""
+        from memory_platform.tests.test_ingest_extract_switch import put_job
+        url = self.prefix + '/extraction/reprocess'
+        admin = self.headers(['read', 'write', 'admin'])
+        put_job(self.store, self.admin, self.pid)
+        put_job(self.store, self.admin, self.other)
+        self.assertEqual(self.client.post(url).status_code, 401)
+        self.assertEqual(self.client.post(url, headers=self.writer).status_code, 403)  # `write` is not `admin`
+        self.assertEqual(self.client.post(url, headers=self.foreign).status_code, 404)
+        off = self.client.post(url, headers=admin)
+        self.assertEqual((off.status_code, off.json()['error']['code']), (409, 'conflict'), off.text)
+        self.assertEqual(self.client.get(self.prefix + '/capture-policy', headers=admin).json()['extraction'], {'server_enabled': False, 'pending_jobs': 0, 'disabled_jobs': 1})
+        self.store.extraction_enabled = True
+        done = self.client.post(url, headers=admin)
+        self.assertEqual((done.status_code, done.json()), (200, {'project_id': self.pid, 'reprocessed': 1}), done.text)
+        self.assertEqual(self.client.post(url, headers=admin).json()['reprocessed'], 0)  # idempotent
+        self.assertEqual(self.client.get(self.prefix + '/capture-policy', headers=admin).json()['extraction'], {'server_enabled': True, 'pending_jobs': 1, 'disabled_jobs': 0})
+        other = self.client.get('/v1/projects/' + self.other + '/capture-policy', headers=self.headers(['read'], [self.other])).json()
+        self.assertEqual(other['extraction']['disabled_jobs'], 1)  # the job of the other project stayed as it was
 
     def test_event_status_by_project_reconciles_like_the_tool_in_one_call(self):
         import uuid

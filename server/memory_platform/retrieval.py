@@ -212,9 +212,22 @@ class Retrieval:
         reason = backends['semantic'].get('reason')
         if reason and all(v['status'] in ('ok', 'off') for name, v in backends.items() if name != 'semantic'):
             answer['degraded'] = {'layer': 'semantic', 'reason': reason}
+        self._confidence(answer, signal, backends)
         if request.abstain if request.abstain is not None else self.settings.abstain_default:
             self._abstain(answer, signal, backends, any(values for layer, values, _ in results if layer != 'semantic'))
         return answer
+
+    def _confidence(self, answer, signal, backends):
+        """`confidence` (T-10, CA-07): the best cosine of the semantic layer with its model and, when the model has one, the abstention threshold and whether the score is under it.
+        Only a complete semantic answer with a hit has one: a layer that is off, degraded or truncated says nothing about how good the best match was. It is read, never acted on:
+        abstention stays a choice of the request (`abstain`) and of the server setting (T-03 measured that on by default would lower the recall of the bench)."""
+        if 'best' not in signal or backends['semantic']['status'] != 'ok' or 'degraded' in answer:
+            return
+        confidence = {'score': round(signal['best'], 4), 'model': signal['model']}
+        threshold = threshold_for(self.settings.abstain_thresholds, signal['model'])
+        if threshold is not None:
+            confidence.update(threshold=threshold, low=signal['best'] < threshold)
+        answer['confidence'] = confidence
 
     def _abstain(self, answer, signal, backends, lexical):
         """Abstention (docs/architecture.md, "Abstención: la señal"): `abstained: true` and no items only with a complete semantic answer whose best

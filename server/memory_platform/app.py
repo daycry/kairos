@@ -17,7 +17,7 @@ from . import models as m
 from . import observability
 from . import schemas
 from .auth import Auth, login_name_digest, save_write_quota
-from . import limits, passwords
+from . import limits, passwords, store_jobs
 from .config import Settings, trusted_proxies
 from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure
 from .store import Store
@@ -478,6 +478,12 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     @app.get('/v1/projects/{project_id}/capture-policy', operation_id='kairos_capture_policy', response_model=m.CapturePolicy)
     def capture_policy(project_id: str, actor=Depends(identity)):
         return store.capture_policy(actor, project_id)
+
+    @app.post('/v1/projects/{project_id}/extraction/reprocess', operation_id='kairos_extraction_reprocess', response_model=m.ExtractionReprocess,
+              responses={409: {'model': m.Error, 'description': 'conflict: the extraction is off in the server (MEMORY_EXTRACT_ENABLED); nothing changes'}})
+    def extraction_reprocess(project_id: str, actor=Depends(identity)):
+        # `admin` of the project (T-10, CA-06, DC-16): its `extraction_disabled` jobs go back to `pending` with one UPDATE; asking again finds none.
+        return store_jobs.reprocess_extraction(store, actor, project_id)
 
     @app.put('/v1/projects/{project_id}/policy', operation_id='memory_put_policy')
     def put_policy(project_id: str, payload: m.Policy, actor=Depends(identity)):

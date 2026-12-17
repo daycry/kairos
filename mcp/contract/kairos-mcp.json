@@ -4,6 +4,54 @@
   "result_schemas": {
     "search": {
       "$defs": {
+        "Confidence": {
+          "additionalProperties": false,
+          "description": "How good the best semantic match of a search was (T-10, CA-07). Only a complete semantic answer has one; with abstention off (the default) it is the way to judge the answer.",
+          "properties": {
+            "low": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional: true when the score is below the threshold (the answer `abstain: true` gives is `abstained`); absent without a threshold",
+              "title": "Low"
+            },
+            "model": {
+              "description": "Embeddings model that scored it",
+              "title": "Model",
+              "type": "string"
+            },
+            "score": {
+              "description": "Best cosine similarity of the semantic layer, four decimals",
+              "title": "Score",
+              "type": "number"
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional: the abstention threshold of that model; absent when the model has none",
+              "title": "Threshold"
+            }
+          },
+          "required": [
+            "score",
+            "model"
+          ],
+          "title": "Confidence",
+          "type": "object"
+        },
         "Degraded": {
           "additionalProperties": false,
           "description": "Present when only the semantic layer fell short of what was asked: the lexical answer is complete and valid, but it is not the hybrid one.",
@@ -293,6 +341,18 @@
           "additionalProperties": true,
           "title": "Backends",
           "type": "object"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Confidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional: how good the best semantic match was; present only when the semantic layer answered completely (`context` carries the same field)"
         },
         "degraded": {
           "anyOf": [

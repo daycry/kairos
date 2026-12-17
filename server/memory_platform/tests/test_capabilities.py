@@ -64,7 +64,7 @@ NOT_ACCESS = {
         'kairos_work_state_read', 'kairos_rules', 'memory_search', 'memory_sessions', 'memory_stats', 'memory_timeline', 'kairos_tool_uses'),
     'the writes of memory and of the capture policy of a project, decided per project by the resolver (`_require`); they change no access': (
         'memory_ingest_event', 'memory_retry_job', 'kairos_observation_add', 'kairos_observation_event', 'kairos_build_corpus', 'kairos_corpus_answer',
-        'kairos_prime_corpus', 'kairos_rebuild_corpus', 'memory_publish_document', 'memory_delete_document', 'memory_put_policy', 'kairos_team_work_write',
+        'kairos_prime_corpus', 'kairos_rebuild_corpus', 'memory_publish_document', 'memory_delete_document', 'memory_put_policy', 'kairos_extraction_reprocess', 'kairos_team_work_write',
         'kairos_work_state_write'),
 }
 NOT_ACCESS_IDS = {operation for operations in NOT_ACCESS.values() for operation in operations}

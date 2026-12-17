@@ -111,7 +111,7 @@ class DurableMCPTests(ChainMode, unittest.TestCase):
             self.assertTrue(foreign.get('isError'))
             self.store.set_policy(self.admin, self.pid, {'capture_mode': 'off', 'temporal_projection': False})
             _, result = call(client, self.headers, 'capture_policy', {'project_id': self.pid})
-            self.assertEqual(value(result), {**ENVELOPE, 'project_id': self.pid, 'capture_mode': 'off', 'capture_allowed': False})
+            self.assertEqual(value(result), {**ENVELOPE, 'project_id': self.pid, 'capture_mode': 'off', 'capture_allowed': False, 'extraction': {'server_enabled': False, 'pending_jobs': 0, 'disabled_jobs': 0}})
             with self.store.transaction() as c:
                 self.assertEqual(c.execute('SELECT count(*) AS n FROM memory.events WHERE project_id=%s', (self.pid,)).fetchone()['n'], 0)
 

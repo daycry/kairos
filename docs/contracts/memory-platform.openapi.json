@@ -170,6 +170,9 @@
             "title": "Capture Mode",
             "type": "string"
           },
+          "extraction": {
+            "$ref": "#/components/schemas/ExtractionStatus"
+          },
           "project_id": {
             "title": "Project Id",
             "type": "string"
@@ -178,9 +181,58 @@
         "required": [
           "project_id",
           "capture_mode",
-          "capture_allowed"
+          "capture_allowed",
+          "extraction"
         ],
         "title": "CapturePolicy",
+        "type": "object"
+      },
+      "Confidence": {
+        "additionalProperties": false,
+        "description": "How good the best semantic match of a search was (T-10, CA-07). Only a complete semantic answer has one; with abstention off (the default) it is the way to judge the answer.",
+        "properties": {
+          "low": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional: true when the score is below the threshold (the answer `abstain: true` gives is `abstained`); absent without a threshold",
+            "title": "Low"
+          },
+          "model": {
+            "description": "Embeddings model that scored it",
+            "title": "Model",
+            "type": "string"
+          },
+          "score": {
+            "description": "Best cosine similarity of the semantic layer, four decimals",
+            "title": "Score",
+            "type": "number"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional: the abstention threshold of that model; absent when the model has none",
+            "title": "Threshold"
+          }
+        },
+        "required": [
+          "score",
+          "model"
+        ],
+        "title": "Confidence",
         "type": "object"
       },
       "Context": {
@@ -773,6 +825,57 @@
           "payload"
         ],
         "title": "Event",
+        "type": "object"
+      },
+      "ExtractionReprocess": {
+        "additionalProperties": false,
+        "description": "`POST .../extraction/reprocess`: how many `extraction_disabled` jobs went back to `pending`; asking again finds none (0).",
+        "properties": {
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "reprocessed": {
+            "minimum": 0,
+            "title": "Reprocessed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "reprocessed"
+        ],
+        "title": "ExtractionReprocess",
+        "type": "object"
+      },
+      "ExtractionStatus": {
+        "additionalProperties": false,
+        "description": "What the extraction of facts does for a project (T-10, CA-05): the portal warns when the box «keep facts and relations» has no effect.",
+        "properties": {
+          "disabled_jobs": {
+            "description": "`extract` jobs of this project failed with `extraction_disabled`: `POST .../extraction/reprocess` puts them back in the queue once the extraction is on",
+            "minimum": 0,
+            "title": "Disabled Jobs",
+            "type": "integer"
+          },
+          "pending_jobs": {
+            "description": "`extract` jobs of this project that wait or run",
+            "minimum": 0,
+            "title": "Pending Jobs",
+            "type": "integer"
+          },
+          "server_enabled": {
+            "description": "MEMORY_EXTRACT_ENABLED of the server: false means a capture with `generate` is accepted and no `extract` job is created",
+            "title": "Server Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "server_enabled",
+          "pending_jobs",
+          "disabled_jobs"
+        ],
+        "title": "ExtractionStatus",
         "type": "object"
       },
       "Fact": {
@@ -1780,6 +1883,18 @@
             "additionalProperties": true,
             "title": "Backends",
             "type": "object"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Confidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional: how good the best semantic match was; present only when the semantic layer answered completely (`context` carries the same field)"
           },
           "degraded": {
             "anyOf": [
@@ -5073,6 +5188,74 @@
           }
         },
         "summary": "Event Status"
+      }
+    },
+    "/v1/projects/{project_id}/extraction/reprocess": {
+      "post": {
+        "operationId": "kairos_extraction_reprocess",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractionReprocess"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "conflict: the extraction is off in the server (MEMORY_EXTRACT_ENABLED); nothing changes"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Extraction Reprocess"
       }
     },
     "/v1/projects/{project_id}/manifest": {

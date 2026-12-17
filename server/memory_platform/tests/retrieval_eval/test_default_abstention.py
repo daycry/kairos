@@ -89,7 +89,7 @@ class DefaultAbstentionTests(unittest.TestCase):
         self.assertIs(query['search']['off']['abstained'], False)
         self.assertIs(query['search']['on']['abstained'], True)
         self.assertEqual((query['context']['on']['items'], query['context']['off']['items']), (0, 1))
-        self.assertIsNone(query['search']['on']['confidence'])  # `confidence` arrives with T-10
+        self.assertIsNone(query['search']['on']['confidence'])  # the fake retrieval has none; the real one is checked in test_confidence.py (T-10)
 
     def test_the_printed_line_is_flat_comparable_json(self):
         section, _ = self.measure()

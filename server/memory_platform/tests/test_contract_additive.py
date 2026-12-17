@@ -118,6 +118,21 @@ class ContractAdditiveTests(unittest.TestCase):
         # Fields of the public hit that were already optional keep that status.
         self.assertTrue({'ref', 'layer', 'project_id', 'item_id', 'title', 'excerpt'}.issubset(set(mcp['$defs']['Hit']['required'])))
 
+    def test_t10_confidence_is_an_optional_output_and_the_extraction_has_its_own_status_and_route(self):
+        """T-10 (CA-05 to CA-07): `confidence` is optional in the result of `search` (and so of `context`); the capture policy gains `extraction`; the reprocess route is new. All growth of outputs: no registry entry."""
+        mcp = self.exported['kairos-mcp.json']['result_schemas']['search']
+        openapi = self.exported['memory-platform.openapi.json']
+        for result in (mcp, openapi['components']['schemas']['SearchResult']):
+            self.assertIn('confidence', result['properties'])
+            self.assertNotIn('confidence', result['required'])
+        self.assertEqual(sorted(mcp['$defs']['Confidence']['required']), ['model', 'score'])
+        schemas = openapi['components']['schemas']
+        self.assertIn('extraction', schemas['CapturePolicy']['required'])
+        self.assertEqual(sorted(schemas['ExtractionStatus']['properties']), ['disabled_jobs', 'pending_jobs', 'server_enabled'])
+        post = openapi['paths']['/v1/projects/{project_id}/extraction/reprocess']['post']
+        self.assertEqual((post['operationId'], sorted(post['responses'])), ('kairos_extraction_reprocess', ['200', '409', '422', '429']))
+        self.assertEqual(len(self.exported['kairos-mcp.json']['tools']), EXPECTED_TOOLS)
+
     def test_ca29_hits_without_a_fragment_omit_the_field_and_ref_keeps_its_format(self):
         plain = hit({'ref': 'documental:p:i:1', 'layer': 'documental', 'project_id': 'p', 'item_id': 'i', 'title': 'T', 'excerpt': 'x', 'validation_status': 'validated', 'version': 1})
         self.assertNotIn('matched_chunk', plain)

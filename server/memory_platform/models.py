@@ -36,10 +36,22 @@ class Login(Model):
     username: Annotated[str, Field(max_length=LOGIN_USERNAME_MAX_LENGTH)]
     password: Annotated[str, Field(max_length=1024)]
 
+class ExtractionStatus(Model):
+    """What the extraction of facts does for a project (T-10, CA-05): the portal warns when the box «keep facts and relations» has no effect."""
+    server_enabled: bool = Field(description='MEMORY_EXTRACT_ENABLED of the server: false means a capture with `generate` is accepted and no `extract` job is created')
+    pending_jobs: Annotated[int, Field(ge=0)] = Field(description='`extract` jobs of this project that wait or run')
+    disabled_jobs: Annotated[int, Field(ge=0)] = Field(description='`extract` jobs of this project failed with `extraction_disabled`: `POST .../extraction/reprocess` puts them back in the queue once the extraction is on')
+
 class CapturePolicy(Model):
     project_id: str
     capture_mode: Literal['off', 'summary', 'full']
     capture_allowed: bool
+    extraction: ExtractionStatus
+
+class ExtractionReprocess(Model):
+    """`POST .../extraction/reprocess`: how many `extraction_disabled` jobs went back to `pending`; asking again finds none (0)."""
+    project_id: str
+    reprocessed: Annotated[int, Field(ge=0)]
 
 class WorkStateChange(Model):
     list: Annotated[str, Field(min_length=1, max_length=200)]
@@ -310,6 +322,13 @@ class Degraded(Model):
     layer: Literal['semantic']
     reason: Literal['timeout', 'provider_error', 'store_error', 'no_vectors', 'embeddings_disabled'] = Field(description='timeout: the embeddings query deadline (or the request semantic_budget_ms) ran out; provider_error: the embeddings provider failed; store_error: the database failed while searching vectors (both with status unavailable, partial true); no_vectors: nothing is embedded for these projects; embeddings_disabled: the server runs without embeddings (status off)')
 
+class Confidence(Model):
+    """How good the best semantic match of a search was (T-10, CA-07). Only a complete semantic answer has one; with abstention off (the default) it is the way to judge the answer."""
+    score: float = Field(description='Best cosine similarity of the semantic layer, four decimals')
+    model: str = Field(description='Embeddings model that scored it')
+    threshold: float | None = Field(None, description='Optional: the abstention threshold of that model; absent when the model has none')
+    low: bool | None = Field(None, description='Optional: true when the score is below the threshold (the answer `abstain: true` gives is `abstained`); absent without a threshold')
+
 class SearchResult(Model):
     items: Annotated[list[Hit], Field(max_length=100)]
     backends: dict[str, Any]
@@ -317,6 +336,7 @@ class SearchResult(Model):
     degraded: Degraded | None = Field(None, description='Optional: present only when the semantic layer alone fell short; `partial` keeps its meaning')
     abstained: bool | None = Field(None, description='Optional: present only when abstention is active; true means nothing relevant was found and `items` is empty')
     abstention: Literal['uncalibrated'] | None = Field(None, description='Optional: `uncalibrated` when abstention was asked for but the embeddings model has no threshold, so the answer is the normal one')
+    confidence: Confidence | None = Field(None, description='Optional: how good the best semantic match was; present only when the semantic layer answered completely (`context` carries the same field)')
 
 class Details(Model):
     refs: Annotated[list[Annotated[str, Field(max_length=4000)]], Field(max_length=20, min_length=1)]
