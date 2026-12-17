@@ -92,13 +92,25 @@ def branches(schema):
 
 
 def same_value(left, right):
-    """The comparison of the two values of an alias pair, the same as the internal MCP's (C1): values of the same type that are equal (`1` is not `true`, `1` is not `1.0`); two containers of the same type are
-    compared with `==` after their lengths, and no value is serialized in the event loop before the input is validated, so the same wrong value under both names reaches the validation."""
-    if type(left) is not type(right):
-        return False
-    if isinstance(left, (dict, list)) and len(left) != len(right):
-        return False
-    return left == right
+    """Two values are the same when they have the same type at every level and are equal (`1` is not `true`, `1` is not `1.0`, `{"a": 1}` is not `{"a": true}`): two containers of the same type
+    have the same length and the same keys, and their values are the same in turn. It is walked with a stack, never serialized and never recursive (the check runs in the event loop before the
+    input is validated, C1), so the same wrong value under both names reaches the validation. The same function is in `mcp_aliases.py` of the server."""
+    pending = [(left, right)]
+    while pending:
+        left, right = pending.pop()
+        if type(left) is not type(right):
+            return False
+        if isinstance(left, dict):
+            if len(left) != len(right) or any(key not in right for key in left):
+                return False
+            pending.extend((value, right[key]) for key, value in left.items())
+        elif isinstance(left, list):
+            if len(left) != len(right):
+                return False
+            pending.extend(zip(left, right))
+        elif left != right:
+            return False
+    return True
 
 
 class Checks:

@@ -59,13 +59,25 @@ def deprecation_note(alias):
 
 
 def _same(left, right):
-    """Two values are the same when they have the same type and are equal (`1` is not `true`, `1` is not `1.0`); two containers of the same type are compared with `==` after their lengths, never serialized
-    (that would cost CPU in the event loop before the input is validated, C1), so the same wrong value under both names reaches the validation. The same function is in `mcp/kairos_mcp/tools.py`."""
-    if type(left) is not type(right):
-        return False
-    if isinstance(left, (dict, list)) and len(left) != len(right):
-        return False
-    return left == right
+    """Two values are the same when they have the same type at every level and are equal (`1` is not `true`, `1` is not `1.0`, `{"a": 1}` is not `{"a": true}`): two containers of the same type
+    have the same length and the same keys, and their values are the same in turn. It is walked with a stack, never serialized and never recursive (the check runs in the event loop before the
+    input is validated, C1), so the same wrong value under both names reaches the validation. The same function is in `mcp/kairos_mcp/tools.py`."""
+    pending = [(left, right)]
+    while pending:
+        left, right = pending.pop()
+        if type(left) is not type(right):
+            return False
+        if isinstance(left, dict):
+            if len(left) != len(right) or any(key not in right for key in left):
+                return False
+            pending.extend((value, right[key]) for key, value in left.items())
+        elif isinstance(left, list):
+            if len(left) != len(right):
+                return False
+            pending.extend(zip(left, right))
+        elif left != right:
+            return False
+    return True
 
 
 def normalize(tool, arguments):

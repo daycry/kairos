@@ -527,6 +527,16 @@ class AliasComparisonTests(unittest.TestCase):
             self.assertFalse(mcp_aliases._same({'a': 1}, {'a': 2}))
             self.assertFalse(mcp_aliases._same({'a': 1}, ['a']))
             self.assertFalse(mcp_aliases._same([], {}))
+            for left, right in (({'a': 1}, {'a': True}), ([1], [True]), ({'a': [1, {'b': 0}]}, {'a': [1, {'b': False}]}), ([1.0], [1]), ({'a': {'b': [None]}}, {'a': {'b': [0]}}),
+                                ({'a': 1}, {'b': 1}), ({'a': 1, 'b': 2}, {'a': 1}), ([[1, 2]], [[1, 2, 3]]), ([{'a': 1}], [{'a': '1'}])):
+                with self.subTest(nested_left=left, nested_right=right):
+                    self.assertFalse(mcp_aliases._same(left, right))
+                    self.assertFalse(mcp_aliases._same(right, left))
+            self.assertTrue(mcp_aliases._same({'a': [1, {'b': None, 'c': 'x'}], 'd': True}, {'d': True, 'a': [1, {'c': 'x', 'b': None}]}))  # the order of the keys is not a difference
+            deep_left = deep_right = 1
+            for _ in range(5000):
+                deep_left, deep_right = [deep_left], [deep_right]
+            self.assertTrue(mcp_aliases._same(deep_left, deep_right))  # a nested input is compared without recursion
             self.assertEqual(mcp_aliases.normalize('list_corpora', {'project': ['a'], 'project_id': ['b']}), (None, conflict))
             self.assertEqual(mcp_aliases.normalize('work_state_read', {'project': 'a', 'includeClosed': True, 'include_closed': True})[1], None)
             self.assertIsNotNone(mcp_aliases.normalize('work_state_read', {'project': 'a', 'includeClosed': True, 'include_closed': 1})[1])

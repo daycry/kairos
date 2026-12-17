@@ -222,6 +222,16 @@ class AliasTests(unittest.TestCase):
             self.assertFalse(same_value({'a': 1}, ['a']))
             self.assertFalse(same_value([], {}))
             self.assertFalse(same_value(['a'], ['a', 'b']))
+            for left, right in (({'a': 1}, {'a': True}), ([1], [True]), ({'a': [1, {'b': 0}]}, {'a': [1, {'b': False}]}), ([1.0], [1]), ({'a': {'b': [None]}}, {'a': {'b': [0]}}),
+                                ({'a': 1}, {'b': 1}), ({'a': 1, 'b': 2}, {'a': 1}), ([[1, 2]], [[1, 2, 3]]), ([{'a': 1}], [{'a': '1'}])):
+                with self.subTest(nested_left=left, nested_right=right):
+                    self.assertFalse(same_value(left, right))
+                    self.assertFalse(same_value(right, left))
+            self.assertTrue(same_value({'a': [1, {'b': None, 'c': 'x'}], 'd': True}, {'d': True, 'a': [1, {'c': 'x', 'b': None}]}))  # the order of the keys is not a difference
+            deep_left = deep_right = 1
+            for _ in range(5000):
+                deep_left, deep_right = [deep_left], [deep_right]
+            self.assertTrue(same_value(deep_left, deep_right))  # a nested input is compared without recursion
             tool = ALIASED['work_state_read']
             checks = Checks('work_state_read', tool['inputSchema'], tool['x-kairos-aliases'], tool['x-kairos-alias-required'])
             self.assertEqual(checks.check({'project': 'a', 'includeClosed': True, 'include_closed': 1})[0], conflict)
