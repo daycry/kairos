@@ -5,6 +5,7 @@ Una fila por iniciativa. Las iniciativas anteriores al flujo spec → evaluació
 | Fecha | Slug | Estado | Coste estimado | Spec | Evaluación | Plan |
 |---|---|---|---|---|---|---|
 | 2026-12-17 | memory-learning | spec `aprobada` (después de identity-oauth) | No estimado | [spec](2026-12-17-memory-learning/spec.md) | — | — |
+| 2026-12-17 | team-workspace | spec `borrador` de idea (después de identity-oauth y memory-learning): el Mapa como cerebro de equipo | No estimado | [spec](2026-12-17-team-workspace/spec.md) | — | — |
 | 2026-12-16 | identity-oauth | planificada | No estimado | [spec](2026-12-16-identity-oauth/spec.md) | [eval](2026-12-16-identity-oauth/evaluation.md) | [plan](2026-12-16-identity-oauth/improvement-plan.md) |
 | 2026-11-04 | native-product | ledger (ver tareas) | — | — | — | [`tasks.md`](2026-11-04-native-product/tasks.md) |
 | 2026-11-05 | automatic-memory | ledger (ver tareas) | — | — | — | [`tasks.md`](2026-11-05-automatic-memory/tasks.md) |
