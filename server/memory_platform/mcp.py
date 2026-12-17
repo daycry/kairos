@@ -13,7 +13,7 @@ from .observability import LIMIT_REJECTIONS, enforce_logging, log_event, log_fai
 from . import limits
 from . import mcp_aliases
 from . import models as m
-from .agent_tools import untrusted
+from .agent_tools import TRUNCATION, untrusted
 
 _actor = ContextVar('memory_mcp_actor', default=None)
 _refund = ContextVar('memory_mcp_refund', default=None)  # the write of the quota the request was charged, given back once if the redaction refuses it (fix1 of T-68, H12)
@@ -198,6 +198,7 @@ def create_mcp(retrieval, allowed_origins=(), store=None, settings=None):
         from .config import Settings
         register_corpus_answer_tools(server, actor, safe, store, settings or Settings('unused'))
     install_aliases(server)
+    structured_objects(server)
     return server
 
 
@@ -220,6 +221,29 @@ def install_aliases(server):
             raise ValueError(conflict)
         return await call_tool(name, arguments, *args, **options)
     manager.call_tool = aliased
+
+def structured_objects(server):
+    """DC-09 (T-09 fix1): a tool declared `-> str` gives the same structured content in the internal MCP as in kairos-mcp: the object its JSON text carries, with
+    `untrusted` and `warning` where the text has them, and `result` (the text of today) last, so a field of that name in the answer never replaces it. A text that is
+    not an object (`important_workflow`) or was cut at its byte budget (it is not JSON any more) keeps only `{"result": text}`."""
+    manager = server._tool_manager
+    call_tool = manager.call_tool
+
+    async def shaped(name, arguments, *args, **options):
+        answer = await call_tool(name, arguments, *args, **options)
+        tool = manager._tools.get(name)
+        if not (tool and tool.fn_metadata.wrap_output and isinstance(answer, tuple) and len(answer) == 2):
+            return answer
+        content, structured = answer
+        text = structured.get('result') if isinstance(structured, dict) and set(structured) == {'result'} else None
+        if not isinstance(text, str) or text.endswith(TRUNCATION):
+            return answer
+        try:
+            value = json.loads(text)
+        except ValueError:
+            return answer
+        return (content, {**value, 'result': text}) if isinstance(value, dict) else answer
+    manager.call_tool = shaped
 
 
 class AuthenticatedMCP:

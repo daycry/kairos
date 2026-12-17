@@ -35,6 +35,7 @@ from memory_platform import mcp_aliases
 from memory_platform.config import Settings
 from memory_platform.extended_store import ExtendedStore
 from memory_platform.store import digest
+from memory_platform.tests.chain_harness import tool_data
 from memory_platform.tests.llm_spy import ChatSpy
 from memory_platform.tests.test_store import create_core, event
 
@@ -307,13 +308,7 @@ class Scenario:
         result = response.json()['result']
         if result.get('isError'):
             return 'error', re.sub(r'^Error executing tool \w+: ', '', result['content'][0]['text'])  # FastMCP's framing, not the service message
-        structured = result.get('structuredContent')
-        if isinstance(structured, dict) and set(structured) == {'result'} and isinstance(structured['result'], str):
-            try:
-                return 'ok', json.loads(structured['result'])  # the tools declared `-> str` wrap their JSON text
-            except ValueError:
-                return 'ok', structured['result']  # `important_workflow` is plain text
-        return 'ok', structured if isinstance(structured, dict) else json.loads(result['content'][0]['text'])
+        return 'ok', tool_data(result)  # the tools declared `-> str` carry their JSON text and its object next to `result`; `important_workflow` is plain text
 
 
 def cases(s):
