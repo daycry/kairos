@@ -296,7 +296,8 @@ class AccessMixin:
         the owner or the global administrator (403). The row of the project is held `FOR NO KEY UPDATE` (two transfers wait for each other and the second reads the owner the first left)
         and the row of the new owner `FOR SHARE` (a disabling waits), the cache is emptied and the caller is authorized AGAIN, and only then is the receiver judged: 404 `user_not_found`
         for one that does not exist or is disabled (said only to someone already authorized). A personal project is 409 `personal_project_not_transferable`; unless the caller is the global
-        administrator, the receiver must have room in ITS quota (`project_quota_exceeded`, counted under its advisory lock, so a transfer cannot dodge the limit of the owner who gives it away). The event `project.transferred` carries `{"from": <old owner or null>, "to": <new owner>}`
+        administrator, the receiver must have room in ITS quota (`project_quota_exceeded`, counted under its advisory lock, so a transfer cannot dodge the limit of the owner who gives it away; a lock taken only
+        after the second authorization, because the administrator lost the role during the waits, is one more wait: the cache is emptied and the caller authorized once more after it). The event `project.transferred` carries `{"from": <old owner or null>, "to": <new owner>}`
         in `resource_id`, as `grants.replaced` does."""
         def authorize(c):
             _, key = self._active(c, actor)
@@ -322,6 +323,9 @@ class AccessMixin:
             if receiver and not unlimited and not locked:
                 # The global administrator lost the role during the waits: the quota is counted now, so under the lock too.
                 c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('project-quota:' + new_owner,))
+                # Waiting for it is one more window (CWE-367): a caller revoked meanwhile must not go on.
+                invalidate_auth(c)
+                unlimited = authorize(c)
             current = c.execute('SELECT owner_actor_id,personal FROM memory.projects WHERE id=%s', (project_id,)).fetchone()
             if not receiver or receiver['disabled']:
                 raise MemoryError('user_not_found', 'User not found', 404)
