@@ -159,11 +159,13 @@ _FIELD_END = re.compile(r'[,;|\r\n]|(?<=[ \t])[A-Za-z_][A-Za-z0-9_.-]*=')
 # rule that lets through what the fine ones redact is a way out for whoever builds a text that costs enough (CWE-200).
 # It is a count, not a clock, so the same text always ends the same way, and the scan stops as soon as it is over. The
 # patterns themselves are not counted: the pattern guards of the tests read them.
-# The budget is the text's: its strings, its stabilization and its rescans share it. What the texts of the tests cost, in units
-# for each character (all the passes of a text): the corpus 1.4, the stress families 2.5, the words of the patterns 1, the
-# random texts 6.5, `Set-Item "':` repeated 2.7 and 24 long words for each Set-Item of a line 42 (the most; a word counts a
-# quarter of a unit for each character, it is one pattern run): 256 leaves a margin of 6 over the most, and
-# UnitsPerCharacterTests keeps every family under half of it.
+# The budget is the text's: its strings, its stabilization and its rescans share it, whoever opens the scope (sanitize_payload
+# too). What the texts of the tests cost, in units for each character (all the passes of a text): the corpus 1.4, the stress
+# families 3.2, the words of the patterns 1, the random texts 9.6, `Set-Item "':` repeated 4.9, and the most, 24 long words for
+# each Set-Item of a line, 163 (a word of PowerShell counts one unit for each character that it reads: a quarter of it hid
+# the real cost, 3 times the time that the budget said). A denser text of that family is refused, not slow. A unit measures
+# time: UnitCoherenceTests keeps every family within 8 times the median and what the budget admits of a family within 12 us for
+# each character; UnitsPerCharacterTests keeps every other family under half of the budget.
 _WORK_FACTOR = 256
 _WORK_BASE = 20000
 _WORK = ContextVar('privacy_work', default=None)
@@ -267,7 +269,6 @@ _COMMAND_STOP = re.compile(r'[\r\n;&|]')
 _MYSQL_BLANKS = ' \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000'
 _MYSQL_ARGUMENT = re.compile(r"""\"[^\"\r\n]*\"|'[^'\r\n]*'|[^\s;&|\"']+""")
 _MYSQL_TAKES_VALUE = re.compile(r'-[huPDSe]\Z')
-_MYSQL_VALUE_STOPS = {closer: re.compile('[' + ' \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\r\n' + closer + ']') for closer in ('', '"', "'", '`')}
 _MYSQL_ANY_PASSWORD = re.compile('[' + _MYSQL_BLANKS + ']-p(?=[^' + _MYSQL_BLANKS + r'\r\n])')
 # ENV NAME value and ARG NAME value (Dockerfile): the rest of the line is the value.
 # In upper case it is the instruction; in lower case only a name in upper case counts (`env token rotation` is prose).
@@ -636,7 +637,7 @@ def _named_forms(text):
                     opener = text[begin.start() - 1] if begin.start() and text[begin.start() - 1] in '"\'`' else ''
                     found, reach = _mysql_password_forms(text, *command, opener)
                     separator = 'mp' + opener if opener else '='
-                    forms.extend((start, start, end, end, separator, 'password') for start, end in found)
+                    forms.extend((start, start, end, begin, separator, 'password') for start, end, begin in found)
     if 'ENV' in text or 'ARG' in text or 'env' in text or 'arg' in text:
         reach = 0
         for match in _DOCKER_ENV.finditer(text):
@@ -791,9 +792,7 @@ def _env_item_forms(text):
                 word = _word_at(_PS_WORD, text, gap.end()) if gap else None
                 entry = read[position] = (word.span(), bool(_PS_NEXT_COMMAND.match(text, word.start(), word.end()))) if word else None
                 if word:
-                    # A word is one pattern run at C speed: a quarter of a unit for each character it reads (a window of
-                    # 4096 for each of 330 commands of a line is real work, but not the cost of a Python step each).
-                    _spend((word.end() - word.start()) // 4 + 1)
+                    _spend(word.end() - word.start() + 1)
             if not entry or entry[1]:
                 break
             words.append(entry[0])
@@ -896,24 +895,67 @@ def _mysql_command_at(text, position):
     return None
 
 
+def _closes(text, index, closer):
+    """Whether the quote at index closes a stretch opened by `closer`: a backslash escapes a double quote and a backtick, and
+    `'\''` (a quote, an escaped quote, a quote) goes on inside a single-quoted stretch."""
+    if text[index:index + 1] != closer:
+        return False
+    if closer == "'":
+        return not (text.startswith("'\\''", index) or (index >= 2 and text.startswith("\\''", index - 1)))
+    slashes = index - _backslash_start(text, index)
+    return slashes % 2 == 0
+
+
+_PASTED_AFTER = frozenset(_MYSQL_BLANKS + '\r\n.,;:!?)]}>"\'`')  # what can follow a closing quote without being pasted to it
+
+
+def _mysql_value_end(text, begin, closer):
+    """Where the password of a mysql command inside a quoted stretch (`closer` is its quote) ends: at white space, at the end of
+    the line, or at the quote that closes the stretch, unless a word is pasted right after that quote (shell concatenation:
+    `"mysql -pS3c"r3t"`), which goes on. A value that starts with an escaped quote (`\"S3cr3t\"`) or with a quote of the other
+    kind is read up to its own closing one.
+    """
+    limit = min(len(text), begin + _WINDOW)
+    position = begin
+    slashes = 0
+    while text.startswith('\\', begin + slashes):
+        slashes += 1
+    quote = text[begin + slashes:begin + slashes + 1]
+    if quote in ('"', "'") and (slashes or quote != closer):
+        found = text.find('\\' * slashes + quote, begin + slashes + 1, limit)
+        if found >= 0 and not _LINE_END_CHARS.search(text, begin, found):
+            position = found + slashes + 1
+    while position < limit:
+        character = text[position]
+        if character in _MYSQL_BLANKS or character in '\r\n':
+            break
+        if closer == "'" and text.startswith("'\\''", position):
+            position += 4
+            continue
+        if character == closer and _closes(text, position, closer):
+            following = text[position + 1:position + 2]
+            if following and following not in _PASTED_AFTER:
+                position += 1  # a word pasted after the closing quote is part of the value
+                continue
+            break
+        position += 1
+    return position
+
+
 def _mysql_password_forms(text, position, dump, opener=''):
     """The -p of a mysql command whose name ends at position: its arguments are options (and the word after -h, -u, -P, -D,
     -S, -e), and one word that is not an option (a database; eight for mysqldump and its kind). The words are read up to the
     end of the command or the window. Past the window nothing is known of the line, so every -pVALUE of it is a password.
 
-    A command inside a quoted stretch (`opener`: a quote or a backtick before it) ends at the next quote of its kind or at the
-    end of the line: a -p right before it, or before white space, has no value (`mysql -p` in a Markdown note).
+    A command inside a quoted stretch (`opener`: a quote or a backtick before it) is read as any other, so that nothing that
+    is read without it is missed. The opener decides only two things: a -p that is followed by the closing quote has no value
+    (`mysql -p` in a Markdown note) unless a word is pasted after that quote (`bash -c "mysql -p"S3cr3t`: the value is that
+    word), and where the value ends (_mysql_value_end).
 
-    With the (start, end) of each -p, and where the reading ended: the commands that start before it are inside it.
+    With the (start, end, begin of the value) of each -p, and where the reading ended: the commands that start before it are
+    inside it.
     """
     limit = position + _WINDOW
-    region = limit
-    if opener:
-        closer = text.find(opener, position, limit)
-        stop = _LINE_END_CHARS.search(text, position, limit)
-        ends = [end for end in (closer, stop.start() if stop else -1) if end >= 0]
-        if ends:
-            region = min(ends)
     allowed = 8 if dump else 1
     words = 0
     takes = False
@@ -921,14 +963,12 @@ def _mysql_password_forms(text, position, dump, opener=''):
         start = position
         while start < len(text) and text[start] in _MYSQL_BLANKS:
             start += 1
-        if start >= region:
-            if region < limit:
-                return [], position  # the closing quote or the end of the line: nothing after it
+        if start >= limit:
             break
         glued = start == position and text.startswith(('"', "'"), start)
         if start >= len(text) or (start == position and not glued):
             return [], position
-        token = _MYSQL_ARGUMENT.match(text, start, min(limit, region))
+        token = _MYSQL_ARGUMENT.match(text, start, limit)
         if not token:
             if text[start] in '"\'':
                 break  # a string that does not close in the window or the line
@@ -936,8 +976,14 @@ def _mysql_password_forms(text, position, dump, opener=''):
         position = token.end()
         _spend(position - start + 1)
         word = token[0]
-        if word.startswith('-p') and (len(word) > 2 or (text.startswith(('"', "'"), position) and position < region)):
-            return [(start - 1, start + 2)], position
+        if word.startswith('-p') and (len(word) > 2 or text.startswith(('"', "'"), position)):
+            after = start + 2
+            if opener and not glued and _closes(text, after, opener):
+                following = text[after + 1:after + 2]
+                if following and following not in _PASTED_AFTER:
+                    return [(start - 1, start + 2, after + 1)], position
+                return [], position
+            return [(start - 1, start + 2, after)], position
         if glued:
             continue
         if takes and not word.startswith('-'):
@@ -949,9 +995,9 @@ def _mysql_password_forms(text, position, dump, opener=''):
             if words > allowed:
                 return [], position
     end = _LINE_END_CHARS.search(text, position)
-    end = min(end.start() if end else len(text), region if region < limit else len(text))
+    end = end.start() if end else len(text)
     _spend(end - position + 1)
-    return [(found.start(), found.start() + 3) for found in _MYSQL_ANY_PASSWORD.finditer(text, position, end)], end
+    return [(found.start(), found.start() + 3, found.start() + 3) for found in _MYSQL_ANY_PASSWORD.finditer(text, position, end)], end
 
 
 def _word_at(pattern, text, position):
@@ -1539,13 +1585,7 @@ def _assignments(text):
             if separator[:2] == 'mp':
                 # The password of a mysql command inside a quoted stretch: up to white space or the closing quote of the
                 # stretch (separator[2:]), never past the end of the line; a quoted password up to its own quote.
-                inner = text[begin:begin + 1]
-                if inner in ('"', "'") and inner != separator[2:] and (nested := text.find(inner, begin + 1, begin + _WINDOW)) >= 0 \
-                        and not _LINE_END_CHARS.search(text, begin, nested):
-                    end = nested + 1
-                else:
-                    stop = _MYSQL_VALUE_STOPS[separator[2:]].search(text, begin)
-                    end = stop.start() if stop else len(text)
+                end = _mysql_value_end(text, begin, separator[2:])
             elif separator in _QUOTE_STOPS:
                 line = scan.eols(begin)
                 bound = line.start() if line else len(text)
@@ -2497,17 +2537,20 @@ def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False, redact_ke
 
 
 def _scan_text(text, nesting, budget, budget_only, **options):
-    if _SCOPE.get() is not None:
-        return _scan_text_in_scope(text, nesting, budget, budget_only, **options)
-    token = _SCOPE.set(_PrivateScope())  # a bare string carries a block across the values of its own JSON
-    # The work budget is the text's, not each pass's: the scans of its own strings, its stabilization and its rescans share it.
+    # The work budget is the text's, not each pass's: its own strings, its stabilization and its rescans share it. It is opened
+    # here, whether or not the caller (sanitize_payload) has a scope of its own, by the first scan of a string.
     work = _WORK.set([_WORK_FACTOR * (len(text) if isinstance(text, str) else 0) + _WORK_BASE]) if _WORK.get() is None else None
     try:
-        return _scan_text_in_scope(text, nesting, budget, budget_only, **options)
+        if _SCOPE.get() is not None:
+            return _scan_text_in_scope(text, nesting, budget, budget_only, **options)
+        token = _SCOPE.set(_PrivateScope())  # a bare string carries a block across the values of its own JSON
+        try:
+            return _scan_text_in_scope(text, nesting, budget, budget_only, **options)
+        finally:
+            _SCOPE.reset(token)
     finally:
         if work is not None:
             _WORK.reset(work)
-        _SCOPE.reset(token)
 
 
 def _scan_text_in_scope(text, nesting, budget, budget_only, *, stabilize=False, redact_keys=False, tokens_checked=False):

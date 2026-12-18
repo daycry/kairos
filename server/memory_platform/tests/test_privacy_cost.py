@@ -975,6 +975,27 @@ class WorkBudgetTests(unittest.TestCase):
         with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', total[0]):
             self.assertTrue(_sanitize_text(text)[1])
 
+    def test_sanitize_payload_opens_one_budget_for_each_string_and_its_passes(self):
+        # fix 11: sanitize_payload sets its own scope, so `_scan_text` used to return before it opened a budget and every pass and
+        # every JSON string opened one of its own.
+        text = 'password=x\nplain line\n' * 200
+        nested = json.dumps({'note': text, 'other': 'password=y\nz\n' * 50})
+        for content in (text, nested):
+            with self.subTest(content=content[:20]):
+                total, real = [0], privacy._spend
+
+                def counting(amount=1):
+                    total[0] += amount
+                    real(amount)
+
+                with patch.object(privacy, '_spend', counting):
+                    sanitize_payload({'content': content})
+                with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', total[0] - 1):
+                    with self.assertRaises(MemoryError):
+                        sanitize_payload({'content': content})
+                with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', total[0]):
+                    sanitize_payload({'content': content})
+
     def test_the_ingestion_does_not_scan_again_what_sanitize_payload_produced(self):
         scanned, scanned_keys = set(), {}
         payload = {'title': 't', 'content': 'a\npassword=Hunter2 x\nb', 'facts': []}
@@ -1077,6 +1098,66 @@ class FailClosedCallersTests(unittest.TestCase):
         self.assertEqual(privacy.redact_log(self.TEXT), privacy.REDACTED)
 
 
+class UnitCoherenceTests(unittest.TestCase):
+    """fix 11: a unit has to measure real cost. A word of PowerShell counted a quarter of a unit for each character and the budget
+    admitted three times the time that it said (8 to 12 s for a megabyte): nothing told it from the other units because every
+    family was checked against the budget, not against the clock."""
+
+    BLOCK = ':\n' + ("Set-Item `''" * 400)[:4000]  # 24 words of a line that fill the window, for each Set-Item of it
+
+    def measure(self, text):
+        total, real = [0], privacy._spend
+
+        def counting(amount=1):
+            total[0] += amount
+            real(amount)
+
+        with patch.object(privacy, '_spend', counting):
+            try:
+                _sanitize_text(text)
+            except MemoryError:
+                pass
+        best = min(self.seconds(text) for _ in range(3))
+        return total[0] / len(text), best / len(text)
+
+    @staticmethod
+    def seconds(text):
+        started = time.perf_counter()
+        try:
+            _sanitize_text(text)
+        except MemoryError:
+            pass
+        return time.perf_counter() - started
+
+    def families(self):
+        for name, make in FIX5_STRESS.items():
+            yield 'stress:' + name, make(16384)
+        for index, text in enumerate(random_cost_texts(RANDOM_COST_SEED, RANDOM_COST_COUNT, 16384)):
+            if index % 8 == 0:
+                yield 'random:%d' % index, text
+        for unit in ('Set-Item "\':', 'Set-Item `"', ';timeout -x', 'Set-Item \\"{'):
+            yield 'worst:' + unit, (unit * 20000)[:16384]
+        yield 'block', self.BLOCK * 4
+
+    def test_the_long_word_family_stays_inside_the_budget_and_is_the_most_expensive(self):
+        units, _ = self.measure(self.BLOCK * 4)
+        self.assertTrue(100 < units < privacy._WORK_FACTOR, units)  # a denser one is refused, not slow
+
+    def test_no_family_costs_more_time_for_its_units_than_eight_times_the_rest_and_the_budget_bounds_the_time(self):
+        rows = {name: self.measure(text) for name, text in self.families()}
+        heavy = {name: (units, seconds) for name, (units, seconds) in rows.items() if units >= 2}
+        self.assertGreaterEqual(len(heavy), 8)
+        per_unit = {name: seconds / units for name, (units, seconds) in heavy.items()}
+        median = sorted(per_unit.values())[len(per_unit) // 2]
+        # Seen: 2.8 to 4.7 times the median, always a random text (whose cost is mostly what the loops do not count): a unit that
+        # weighs far less than the work that it stands for, like the quarter of fix 10, would not stay inside 8.
+        self.assertEqual({name: round(value / median, 1) for name, value in per_unit.items() if value > 8 * median}, {})
+        # What the budget admits of a family whose cost is its units costs at most this for each character: 12 us = 12 s for a MB.
+        dense = {name: per_unit[name] * privacy._WORK_FACTOR for name, (units, _) in heavy.items() if units >= 20}
+        self.assertTrue(dense)
+        self.assertEqual({name: value for name, value in dense.items() if value > 12e-6}, {})
+
+
 class UnitsPerCharacterTests(unittest.TestCase):
     """The work that the loops count, for each character, of every family that the tests use: none may come near the budget (a
     half of it at most), so that a legitimate text, or one that someone has made as costly as the worst known, is never refused."""
@@ -1114,8 +1195,6 @@ class UnitsPerCharacterTests(unittest.TestCase):
         self.assert_cheap('words', (((s + w + t), ((s + w + t) * 2048)[:2048]) for w in words for s, t in forms))
 
     def test_the_chained_quotes_and_the_worst_known_texts(self):
-        block = ':\n' + ("Set-Item `''" * 400)[:4000]  # 24 words of a line that fill the window, for each Set-Item of it: 42 units
-        self.assert_cheap('block', (('block', block * 16),))
         units = ('Set-Item "\':', '"a"\'b\'', '"a"\'b\'c"d"\'e\'', 'Set-Item `"', ';timeout -x', "x\"'y:", "'\"", 'password="\'a',
                  "a'\"b:", "$('\"", '`"\'', 'Set-Item \\"{')
         self.assert_cheap('worst', ((unit, (unit * 20000)[:16384]) for unit in units))
