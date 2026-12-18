@@ -1583,6 +1583,8 @@ def _sanitize_key(key, nesting=0, budget=None):
         # Token-bearing property names lose the entire name. Still check the
         # decoded scan budget, including any serialized descendants of the key.
         _sanitize_text(key, nesting, budget, budget_only=True)
+        # A `<private>` left open inside the name hides what follows it, as in a redacted value.
+        _open_in_redacted(key)
         return REDACTED, True
     return _sanitize_text(key, nesting, budget, tokens_checked=True)
 
@@ -1621,8 +1623,15 @@ def _open_in_redacted(value):
                 _, _, opened = _strip_private(current)
                 if opened:
                     scope.hidden = scope.stripped = True
+            if _JSON_TEXT_START.match(current):
+                # A string that holds JSON: its own strings escape what the raw text does not show (\u003c).
+                try:
+                    pending.append((json.loads(current, parse_int=_json_integer), depth + 1))
+                except (ValueError, RecursionError):
+                    pass
         elif isinstance(current, dict):
-            pending.extend((child, depth + 1) for child in reversed(list(current.values())))
+            members = [part for pair in current.items() for part in pair]
+            pending.extend((child, depth + 1) for child in reversed(members))
         elif isinstance(current, list):
             pending.extend((child, depth + 1) for child in reversed(current))
 
@@ -1670,8 +1679,12 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
             for position, (key, child) in enumerate(pairs):
                 if last[key] != position:
                     # A shadowed member is visited where the document has it; if any value changes, the emitted
-                    # object uses the last value of each name.
-                    _sanitize_text(key, nesting, budget, budget_only=True)
+                    # object uses the last value of each name. Its name is read as the last one is, so a `<private>`
+                    # left open there opens the block at the first member.
+                    if redact_keys and not budget_only:
+                        _sanitize_key(key, nesting, budget)
+                    else:
+                        _sanitize_text(key, nesting, budget, budget_only=True)
                     visit_member(key, child, depth)
                     continue
                 if redact_keys and not budget_only:
@@ -1927,6 +1940,9 @@ def sanitize_payload(payload, *, scanned=None, scanned_keys=None, report=None):
     metadata = {key: value for key, value in result.items()
                 if key not in (*text_fields, *list_fields, 'facts', 'source')}
     if metadata:
+        # The answer is not used on purpose: these values are kept as they come (a sensitive string in `structured` is
+        # not an error). The walk is for what it raises: the bounds of the tree and of the scan, and a malformed or
+        # stray private tag, which rejects the capture.
         has_sensitive(metadata, scanned=scanned, scanned_keys=scanned_keys)
     return result,changed
 
