@@ -161,16 +161,33 @@ class ProjectGrant(Model):
     project_id: Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]
     permissions: Annotated[list[PERMISSION], Field(min_length=1, max_length=5)]
 
+class ProjectCapabilities(Model):
+    """What the credential may do in ONE project (T-17, CA-15). `permissions`: its own, from `read`, `write`, `publish` and `validate` (a key carries only what it was given; the union of the scopes of
+    its user says nothing of a project): decide the controls of writing, publishing and validating with this, per project. `share` (a session): the levels it may hand on there (`PUT .../members/{id}`).
+    `owner` (a session): it may transfer the project (`PUT .../owner`). Absent means no."""
+    permissions: list[Literal['read', 'write', 'publish', 'validate']]
+    share: list[Literal['read', 'write', 'read_write']] = Field(default_factory=list)
+    owner: bool = False
+
+class ProjectQuota(Model):
+    """The projects the user owns (the personal one does not count) and how many it may (`MEMORY_PROJECTS_PER_USER`); absent for the global administrator and for a key."""
+    used: Annotated[int, Field(ge=0)]
+    limit: Annotated[int, Field(ge=1)]
+
 class Capabilities(Model):
     """`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);
     `delegate`: per project id, the permissions it may hand on to a new user; `delegate_keys`: those it may hand on to a new key (the same map, except for a key
     with an expiry, which may issue keys but never users). The portal shows controls from it; each route still decides."""
-    actions: list[Literal['account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage']]
+    actions: list[Annotated[Literal['account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage', 'apps.manage', 'invites.manage', 'tokens.ci'],
+                            Field(description='An action of the instance the credential may run. The list grows (G5): ignore the values you do not know. `account.password` is no longer published.',
+                                  json_schema_extra={'x-kairos-open-enum': True})]]
     delegate: dict[str, list[PERMISSION]]
     # fix2 of the review of phase 13: an expiring key may issue keys, but each no later than itself (else 422 `invalid_key_expiry`, store_auth.create_key).
     delegate_keys: Annotated[dict[str, list[PERMISSION]], Field(description='Per project id, the permissions the credential may hand on to a new key (`POST /v1/keys`). '
                              'A key with an expiry may issue keys, but each must expire no later than it: a new key without `expires_at`, or with a later one, is 422 '
                              '`invalid_key_expiry`.')]
+    projects: dict[str, ProjectCapabilities] = Field(default_factory=dict, description='Per project id the credential sees: its own permissions there and, for a session, the levels it may share and whether it may transfer the project (T-17).')
+    project_quota: ProjectQuota | None = Field(default=None, description='The projects the user owns against its quota (T-17); absent for the global administrator, for a key and when the quota is off.')
 
 class KeyIdentity(Model):
     """The key a request was made with (DC-7): never the token."""

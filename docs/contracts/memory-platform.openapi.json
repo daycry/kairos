@@ -98,14 +98,19 @@
         "properties": {
           "actions": {
             "items": {
+              "description": "An action of the instance the credential may run. The list grows (G5): ignore the values you do not know. `account.password` is no longer published.",
               "enum": [
                 "account.password",
                 "account.sessions",
                 "projects.create",
                 "users.list",
-                "users.manage"
+                "users.manage",
+                "apps.manage",
+                "invites.manage",
+                "tokens.ci"
               ],
-              "type": "string"
+              "type": "string",
+              "x-kairos-open-enum": true
             },
             "title": "Actions",
             "type": "array"
@@ -143,6 +148,25 @@
             },
             "description": "Per project id, the permissions the credential may hand on to a new key (`POST /v1/keys`). A key with an expiry may issue keys, but each must expire no later than it: a new key without `expires_at`, or with a later one, is 422 `invalid_key_expiry`.",
             "title": "Delegate Keys",
+            "type": "object"
+          },
+          "project_quota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectQuota"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The projects the user owns against its quota (T-17); absent for the global administrator, for a key and when the quota is off."
+          },
+          "projects": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProjectCapabilities"
+            },
+            "description": "Per project id the credential sees: its own permissions there and, for a session, the levels it may share and whether it may transfer the project (T-17).",
+            "title": "Projects",
             "type": "object"
           }
         },
@@ -1678,6 +1702,47 @@
         "title": "Policy",
         "type": "object"
       },
+      "ProjectCapabilities": {
+        "additionalProperties": false,
+        "description": "What the credential may do in ONE project (T-17, CA-15). `permissions`: its own, from `read`, `write`, `publish` and `validate` (a key carries only what it was given; the union of the scopes of\nits user says nothing of a project): decide the controls of writing, publishing and validating with this, per project. `share` (a session): the levels it may hand on there (`PUT .../members/{id}`).\n`owner` (a session): it may transfer the project (`PUT .../owner`). Absent means no.",
+        "properties": {
+          "owner": {
+            "default": false,
+            "title": "Owner",
+            "type": "boolean"
+          },
+          "permissions": {
+            "items": {
+              "enum": [
+                "read",
+                "write",
+                "publish",
+                "validate"
+              ],
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "share": {
+            "items": {
+              "enum": [
+                "read",
+                "write",
+                "read_write"
+              ],
+              "type": "string"
+            },
+            "title": "Share",
+            "type": "array"
+          }
+        },
+        "required": [
+          "permissions"
+        ],
+        "title": "ProjectCapabilities",
+        "type": "object"
+      },
       "ProjectGrant": {
         "additionalProperties": false,
         "properties": {
@@ -1865,6 +1930,28 @@
           "actor_id"
         ],
         "title": "ProjectOwnerInput",
+        "type": "object"
+      },
+      "ProjectQuota": {
+        "additionalProperties": false,
+        "description": "The projects the user owns (the personal one does not count) and how many it may (`MEMORY_PROJECTS_PER_USER`); absent for the global administrator and for a key.",
+        "properties": {
+          "limit": {
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "used": {
+            "minimum": 0.0,
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used",
+          "limit"
+        ],
+        "title": "ProjectQuota",
         "type": "object"
       },
       "Search": {

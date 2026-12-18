@@ -22,11 +22,20 @@ from memory_platform import store_auth
 from memory_platform.app import create_app
 from memory_platform.auth import SCOPES
 from memory_platform.config import Settings
+from memory_platform.errors import Forbidden, NotFound
 from memory_platform.store import Store
 from memory_platform.tests import test_passwords as pw
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 
-ACTIONS = ('account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage')
+# The actions the resolver publishes today. The vocabulary of the contract is wider (`VOCABULARY`, an open enum: G5): `account.password` is retired from the capabilities (T-17: «Mi cuenta» opens with
+# `account.sessions`; the route stays until T-43 answers 410) and the three new actions are published by the task that creates the route they open, because a capability published for a route that
+# does not exist is false (`published <=> the route is not 403`).
+ACTIONS = ('account.sessions', 'projects.create', 'users.list', 'users.manage')
+RETIRED_ACTIONS = ('account.password',)
+NOT_YET_PUBLISHED = {'invites.manage': 'T-46 (`/v1/invitations`)', 'tokens.ci': 'T-69 (`POST /v1/keys` as a token of CI)', 'apps.manage': 'T-70 (connected applications)'}
+VOCABULARY = ('account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage', 'apps.manage', 'invites.manage', 'tokens.ci')
+PROJECT_PERMISSIONS = ['publish', 'read', 'validate', 'write']  # what `projects.<id>.permissions` may hold, sorted
+LEVELS = ['read', 'read_write', 'write']  # what `projects.<id>.share` may hold, sorted
 ALL_SCOPES = sorted(SCOPES)
 # The expiry of the expiring keys of the profiles, and the one of every key a profile issues (no later than the first: an expiring key may not issue a later one).
 ISSUER_EXPIRY, CHILD_EXPIRY = '2999-01-01T00:00:00+00:00', '2998-01-01T00:00:00+00:00'
@@ -36,11 +45,11 @@ ACTION_ROUTES = {
     'users.manage': [('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/users/{user_id}/sessions'), ('POST', '/v1/users/{user_id}/sessions/revoke')],
     'projects.create': [('POST', '/v1/projects')],
     'account.sessions': [('GET', '/v1/auth/sessions'), ('POST', '/v1/auth/sessions/revoke-others')],
-    'account.password': [('POST', '/v1/auth/password')],
 }
 # The routes that issue a credential for a project: allowed only with each permission asked under `delegate[project]`.
 DELEGATE_ROUTES = [('POST', '/v1/users'), ('POST', '/v1/keys')]
-# The routes of the members of a project (T-16, CA-12): decided per project by `_delegate` (an administrator of the project, with a session, never a key). T-17 publishes the capability as the `share` of `projects.<id>`.
+# The routes of the members of a project (T-16, CA-12): decided per project by `_delegate` (an administrator of the project, with a session, never a key). The capability is the `share` of
+# `projects.<id>` (the levels it may hand on there), checked against these routes in `SharedTests`.
 SHARE_ROUTES = [('GET', '/v1/projects/{project_id}/members'), ('PUT', '/v1/projects/{project_id}/members/{actor_id}'), ('DELETE', '/v1/projects/{project_id}/members/{actor_id}')]
 # The access routes that need no capability, and why (reviewed list: a new access route must be added to a table above or here, with its reason).
 NO_CAPABILITY = {
@@ -51,6 +60,7 @@ NO_CAPABILITY = {
     ('POST', '/v1/keys/{key_id}/rotate'): 'the owner of the key or the global administrator; decided per key (404 for anyone else)',
     ('DELETE', '/v1/keys/{key_id}'): 'the owner of the key or an administrator of each of its projects; decided per key',
     ('GET', '/v1/users/lookup'): 'any session asks for one user by an exact e-mail or username; a key is 403; limited per user (T-16, CA-13); never a list',
+    ('POST', '/v1/auth/password'): 'any session that proves its current password; no longer published as a capability (T-17), the route stays until T-43 answers 410',
     ('PUT', '/v1/projects/{project_id}/owner'): 'the owner of the project or the global administrator, with a session; decided per project (T-14; T-17 publishes `owner` under `projects.<id>`)',
 }
 
@@ -196,14 +206,30 @@ PROFILES = ('global administrator', 'project administrator', 'user', 'key of the
 # (actions, delegate to a new user, delegate to a new key)
 EXPECTED = {
     'global administrator': (list(ACTIONS), {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}, {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}),
-    'project administrator': (['account.password', 'account.sessions', 'projects.create'], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # `admin` on a project implies every permission there
-    'user': (['account.password', 'account.sessions', 'projects.create'], {}, {}),  # any session creates projects (T-14, CA-10); a key never does
+    'project administrator': (['account.sessions', 'projects.create'], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # `admin` on a project implies every permission there
+    'user': (['account.sessions', 'projects.create'], {}, {}),  # any session creates projects (T-14, CA-10); a key never does
     'key of the global administrator': ([], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # bounded by its projects; a key never manages users nor its account
     'key of a project administrator': ([], {'p1': ['admin', 'read']}, {'p1': ['admin', 'read']}),  # bounded by its permissions
     'read key of a project administrator': ([], {}, {}),  # no `admin` in the key: nothing to delegate
     'expiring key of a project administrator': ([], {}, {'p1': ['admin', 'read']}),  # keys (no later than itself), never users: `create_user` refuses an expiring key
     'expiring read key of a project administrator': ([], {}, {}),
 }
+
+
+# `projects` of each profile (T-17): the permissions of THIS credential per visible project, and for a session `share` (the levels it may hand on) and `owner` (it may transfer the project). p1 and
+# p2 are projects of the administrator: no owner. A user that is neither the administrator nor owner of the project has neither of the two, and the key of the administrator has no session.
+ALL_FOUR = PROJECT_PERMISSIONS
+PROJECTS = {
+    'global administrator': {'p1': {'permissions': ALL_FOUR, 'share': LEVELS, 'owner': True}, 'p2': {'permissions': ALL_FOUR, 'share': LEVELS, 'owner': True}},
+    'project administrator': {'p1': {'permissions': ALL_FOUR, 'share': LEVELS}},
+    'user': {'p1': {'permissions': ['read']}},
+    'key of the global administrator': {'p1': {'permissions': ALL_FOUR}},
+    'key of a project administrator': {'p1': {'permissions': ALL_FOUR}},  # `admin` in the key implies every permission there
+    'read key of a project administrator': {'p1': {'permissions': ['read']}},
+    'expiring key of a project administrator': {'p1': {'permissions': ALL_FOUR}},
+    'expiring read key of a project administrator': {'p1': {'permissions': ['read']}},
+}
+QUOTA = {'project administrator': {'used': 0, 'limit': 10}, 'user': {'used': 0, 'limit': 10}}  # the administrator has no quota and a key creates no project
 
 
 class CapabilitiesTests(CapabilitiesFixture):
@@ -213,12 +239,15 @@ class CapabilitiesTests(CapabilitiesFixture):
                 client, headers, username = self.profile(name)
                 capabilities = self.me(client, headers, username)['capabilities']
                 actions, delegate, delegate_keys = EXPECTED[name]
-                self.assertEqual(capabilities, {'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys})
+                self.assertEqual(capabilities, {'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys, 'projects': PROJECTS[name],
+                                                **({'project_quota': QUOTA[name]} if name in QUOTA else {})})
+                self.assertFalse({'account.password', 'apps.manage', 'invites.manage', 'tokens.ci'} & set(capabilities['actions']), 'retired or not yet published')
                 if username is None:
-                    self.assertFalse({'users.list', 'users.manage', 'account.password', 'account.sessions'} & set(capabilities['actions']))
+                    self.assertFalse({'users.list', 'users.manage', 'account.sessions'} & set(capabilities['actions']))
+                    self.assertFalse([p for p in capabilities['projects'].values() if 'share' in p or 'owner' in p], 'a key never shares nor transfers')
 
     def test_an_absent_action_is_403_on_each_of_its_routes_and_a_present_one_is_not(self):
-        order = ('users.list', 'users.manage', 'projects.create', 'account.sessions', 'account.password')  # the change of password last: it closes nothing of this session
+        order = ('users.list', 'users.manage', 'projects.create', 'account.sessions')
         for name in PROFILES:
             client, headers, username = self.profile(name)
             published = set(self.me(client, headers, username)['capabilities']['actions'])
@@ -255,7 +284,8 @@ class CapabilitiesTests(CapabilitiesFixture):
 
     def test_a_capability_published_by_mistake_opens_no_route(self):
         # The mutant of the table: the resolver publishes every action and every delegation; the routes still answer 403 (or the 404 of a project not seen).
-        everything = {'actions': list(ACTIONS), 'delegate': {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}, 'delegate_keys': {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}}
+        everything = {'actions': list(VOCABULARY), 'delegate': {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}, 'delegate_keys': {'p1': ALL_SCOPES, 'p2': ALL_SCOPES},
+                      'projects': {'p1': {'permissions': ALL_FOUR, 'share': LEVELS, 'owner': True}, 'p2': {'permissions': ALL_FOUR, 'share': LEVELS, 'owner': True}}, 'project_quota': {'used': 0, 'limit': 10}}
         with patch.object(Store, '_capabilities', lambda self, c, actor: everything):
             client, headers, username = self.profile('expiring key of a project administrator')
             self.assertEqual(self.me(client, headers, username)['capabilities'], everything)
@@ -306,6 +336,139 @@ class CapabilitiesTests(CapabilitiesFixture):
                 response = self.client().get('/v1/auth/me', **sent)
                 self.assertEqual(response.status_code, 401, response.text)
                 self.assertNotIn('capabilities', response.text)
+
+
+class ProjectCapabilitiesTests(CapabilitiesFixture):
+    """T-17 (CA-15, DC-04): `capabilities.projects.<id>` and `project_quota` say what the server does, and the server does it. Needs PostgreSQL."""
+
+    def ids(self, username):
+        return self.observer.execute('SELECT id FROM memory.actors WHERE username=%s', (username,)).fetchone()[0]
+
+    def projects(self, client, headers, username):
+        return self.me(client, headers, username)['capabilities'].get('projects', {})
+
+    def test_with_write_in_one_project_and_read_in_another_the_second_has_no_publish_or_validate(self):
+        # the union of the scopes of the user (`actor.scopes`) says write, publish and validate everywhere; the project says otherwise
+        self.store.replace_grants(self.admin, self.cai, [{'project_id': 'p1', 'permissions': ['read', 'write', 'publish', 'validate']}, {'project_id': 'p2', 'permissions': ['read']}])
+        self.passwords['cai'] = pw.PASSWORD
+        client, headers = self.session('cai')
+        me = self.me(client, headers, 'cai')
+        self.assertEqual(me['actor']['scopes'], ['publish', 'read', 'validate', 'write'], 'the union misleads: that is what `projects` is for')
+        projects = me['capabilities']['projects']
+        self.assertEqual(projects['p1']['permissions'], PROJECT_PERMISSIONS)
+        self.assertEqual(projects['p2']['permissions'], ['read'])
+        actor = self.auth.login('cai', pw.PASSWORD, '198.51.100.240')['actor']
+        for permission in PROJECT_PERMISSIONS:  # what the resolver itself says, permission by permission
+            self.store.require_permission(actor, 'p1', permission)
+            if permission == 'read':
+                self.store.require_permission(actor, 'p2', permission)
+            else:
+                with self.assertRaises(Forbidden, msg=permission):
+                    self.store.require_permission(actor, 'p2', permission)
+
+    def test_the_permissions_of_a_key_are_those_of_the_key_in_the_project_and_not_the_ones_of_its_owner(self):
+        self.store.replace_grants(self.admin, self.cai, [{'project_id': 'p1', 'permissions': ['read', 'write', 'publish', 'validate', 'admin']}, {'project_id': 'p2', 'permissions': ['read', 'write', 'admin']}])
+        self.passwords['cai'] = pw.PASSWORD
+        token = self.key('cai', ['read', 'write'], ['p1', 'p2'])
+        client = self.client()
+        projects = self.me(client, {'Authorization': 'Bearer ' + token}, None)['capabilities']['projects']
+        self.assertEqual({k: v['permissions'] for k, v in projects.items()}, {'p1': ['read', 'write'], 'p2': ['read', 'write']}, 'neither publish nor validate: the key carries neither')
+
+    def test_every_published_permission_is_allowed_by_the_server_and_every_absent_one_is_not(self):
+        for name in PROFILES:
+            client, headers, username = self.profile(name)
+            published = self.projects(client, headers, username)
+            actor = self.auth.login(username, self.passwords[username], '198.51.100.241')['actor'] if username else None
+            for project in ('p1', 'p2'):
+                for permission in PROJECT_PERMISSIONS:
+                    with self.subTest(profile=name, project=project, permission=permission):
+                        if actor is None:
+                            continue
+                        try:
+                            self.store.require_permission(actor, project, permission)
+                            allowed = True
+                        except (Forbidden, NotFound):
+                            allowed = False
+                        self.assertEqual(permission in published.get(project, {}).get('permissions', []), allowed)
+
+    def test_a_key_is_checked_by_the_resolver_as_well(self):
+        for name in ('key of the global administrator', 'key of a project administrator', 'read key of a project administrator'):
+            client, headers, _ = self.profile(name)
+            published = self.projects(client, headers, None)
+            actor = self.auth.authenticate_bearer(headers['Authorization'].split(' ', 1)[1])
+            for project in ('p1', 'p2'):
+                for permission in PROJECT_PERMISSIONS:
+                    with self.subTest(profile=name, project=project, permission=permission):
+                        try:
+                            self.store.require_permission(actor, project, permission)
+                            allowed = True
+                        except (Forbidden, NotFound):
+                            allowed = False
+                        self.assertEqual(permission in published.get(project, {}).get('permissions', []), allowed)
+
+    def test_share_and_owner_are_published_exactly_where_the_routes_of_the_members_and_the_transfer_allow_them(self):
+        # an owner, an administrator of the project that is not its owner, a member with every permission but `admin`, and a reader; each asks the real routes with a user that does not exist:
+        # authorized, the answer is the 404 `user_not_found`; not authorized, a 403 or the 404 `not_found` of a project it does not see
+        self.passwords.update(dan=pw.PASSWORD)
+        self.store.create_user(self.admin, {'username': 'dan', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']})
+        owner, owner_headers = self.session('ana')
+        self.assertEqual(owner.post('/v1/projects', json={'id': 'mine', 'title': 'Mine'}, headers=owner_headers).status_code, 200)
+        for user, level in (('bea', 'admin'), ('cai', 'read_write'), ('dan', 'read')):
+            if level == 'admin':
+                self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'mine','admin')", (self.ids(user),))
+            else:
+                self.assertEqual(owner.put('/v1/projects/mine/members/%s' % self.ids(user), json={'level': level}, headers=owner_headers).status_code, 200)
+        expected = {'ana': {'share': LEVELS, 'owner': True}, 'bea': {'share': LEVELS}, 'cai': {}, 'dan': {}, 'root-user': {'share': LEVELS, 'owner': True}}
+        for username, want in expected.items():
+            client, headers = self.session(username, self.passwords.get(username, pw.PASSWORD))
+            shown = self.projects(client, headers, username).get('mine', {})
+            with self.subTest(user=username):
+                self.assertEqual({k: v for k, v in shown.items() if k in ('share', 'owner')}, want)
+            for level in LEVELS:
+                with self.subTest(user=username, share=level):
+                    response = client.put('/v1/projects/mine/members/no-such-user', json={'level': level}, headers=headers)
+                    if level in want.get('share', []):
+                        self.assertEqual((response.status_code, response.json()['error']['code']), (404, 'user_not_found'), response.text)
+                    else:
+                        self.assertIn(response.status_code, (403, 404))
+                        self.assertNotEqual(response.json()['error']['code'], 'user_not_found')
+            with self.subTest(user=username, owner=True):
+                response = client.put('/v1/projects/mine/owner', json={'actor_id': 'no-such-user'}, headers=headers)
+                if want.get('owner'):
+                    self.assertEqual((response.status_code, response.json()['error']['code']), (404, 'user_not_found'), response.text)
+                else:
+                    self.assertIn(response.status_code, (403, 404))
+                    self.assertNotEqual(response.json()['error']['code'], 'user_not_found')
+
+    def test_a_personal_project_is_not_published_as_transferable(self):
+        client, headers = self.session('ana')
+        client.post('/v1/projects', json={'id': 'mine', 'title': 'Mine'}, headers=headers)
+        self.assertTrue(self.projects(client, headers, 'ana')['mine']['owner'])
+        self.observer.execute("UPDATE memory.projects SET personal=true WHERE id='mine'")
+        shown = self.projects(client, headers, 'ana')['mine']
+        self.assertNotIn('owner', shown)
+        self.assertEqual(client.put('/v1/projects/mine/owner', json={'actor_id': self.ids('cai')}, headers=headers).status_code, 409, 'the route refuses it as well')
+
+    def test_a_permission_taken_away_leaves_the_next_capabilities_at_once(self):
+        client, headers = self.session('ana')
+        self.assertEqual(self.projects(client, headers, 'ana')['p1']['permissions'], ['read'])
+        self.store.replace_grants(self.admin, self.ids('ana'), [])
+        self.assertEqual(self.projects(client, headers, 'ana'), {})
+
+    def test_the_quota_is_the_projects_owned_without_the_personal_one_and_only_a_user_with_a_session_has_it(self):
+        self.store.projects_per_user = 3
+        client, headers = self.session('ana')
+        self.assertEqual(self.me(client, headers, 'ana')['capabilities']['project_quota'], {'used': 0, 'limit': 3})
+        for project in ('q1', 'q2'):
+            self.assertEqual(client.post('/v1/projects', json={'id': project, 'title': 'Q'}, headers=headers).status_code, 200)
+        self.assertEqual(self.me(client, headers, 'ana')['capabilities']['project_quota'], {'used': 2, 'limit': 3})
+        self.observer.execute("UPDATE memory.projects SET personal=true WHERE id='q1'")
+        self.assertEqual(self.me(client, headers, 'ana')['capabilities']['project_quota'], {'used': 1, 'limit': 3})
+        self.store.projects_per_user = 0
+        self.assertNotIn('project_quota', self.me(client, headers, 'ana')['capabilities'], 'no quota: nothing to show')
+        self.store.projects_per_user = 3
+        root, root_headers = self.root()
+        self.assertNotIn('project_quota', self.me(root, root_headers, 'root-user')['capabilities'])
 
 
 class CapabilityTableTests(unittest.TestCase):
@@ -361,9 +524,19 @@ class CapabilityTableTests(unittest.TestCase):
         self.assertIn('capabilities', model['properties'])
         self.assertNotIn('capabilities', model.get('required', []))
         capabilities = schema['components']['schemas']['Capabilities']
-        self.assertEqual(sorted(capabilities['properties']), ['actions', 'delegate', 'delegate_keys'])
-        self.assertEqual(sorted(capabilities['required']), ['actions', 'delegate', 'delegate_keys'])
-        self.assertEqual(sorted(capabilities['properties']['actions']['items']['enum']), sorted(ACTIONS))
+        self.assertEqual(sorted(capabilities['properties']), ['actions', 'delegate', 'delegate_keys', 'project_quota', 'projects'])
+        self.assertEqual(sorted(capabilities['required']), ['actions', 'delegate', 'delegate_keys'], 'the new fields are optional (G4)')
+        actions = capabilities['properties']['actions']['items']
+        self.assertEqual(actions['enum'], list(VOCABULARY), 'the new values go at the end of the list (G5)')
+        self.assertIs(actions.get('x-kairos-open-enum'), True, 'an output enum that grows is open (G5): the client ignores the values it does not know')
+        self.assertIn('ignore', actions['description'].lower())
+        self.assertEqual(sorted(set(VOCABULARY) - set(ACTIONS)), sorted(set(RETIRED_ACTIONS) | set(NOT_YET_PUBLISHED)), 'every value outside the published ones is retired or waits for its route')
+        project = schema['components']['schemas']['ProjectCapabilities']
+        self.assertEqual(sorted(project['properties']), ['owner', 'permissions', 'share'])
+        self.assertEqual(project['required'], ['permissions'])
+        self.assertEqual(sorted(project['properties']['permissions']['items']['enum']), PROJECT_PERMISSIONS)
+        self.assertEqual(sorted(project['properties']['share']['items']['enum']), LEVELS)
+        self.assertEqual(sorted(schema['components']['schemas']['ProjectQuota']['properties']), ['limit', 'used'])
 
 
 if __name__ == '__main__':

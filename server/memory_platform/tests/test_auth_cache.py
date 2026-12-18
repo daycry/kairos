@@ -284,7 +284,7 @@ LOCK = re.compile(r'pg_(try_)?advisory_(xact_)?lock|\bFOR\s+(NO\s+KEY\s+UPDATE|U
 WRITE_VERB = r'(?<!FOR )(?<!DO )(?<!KEY )(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?)\s+(?:ONLY\s+)?'  # not the `FOR UPDATE` / `DO UPDATE` of a lock or an upsert
 PERMISSION_WRITE = re.compile(WRITE_VERB + r'memory\.(actors|api_keys|web_sessions|project_grants|projects)\b', re.I)
 COMPOSED_WRITE = re.compile(WRITE_VERB + r'(?:memory\.)?(?![A-Za-z_])', re.I)  # a write whose table is not spelled out: a placeholder, a `{}`, a variable
-RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', 'require_permission', '_authorized', '_generation', '_protect_validated', '_corpus'}
+RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', '_transfer_authorize', 'require_permission', '_authorized', '_generation', '_protect_validated', '_corpus'}
 SELF_REFRESHING = {'_authorized', '_generation', '_protect_validated'}  # each one empties the cache after its own waits and before its checks (this walk proves it of each)
 EMPTIES = 'invalidate_auth'
 CHANGED = '_access_changed'  # `store_access.py`: audits a change of access and calls `invalidate_auth`; a writer that ends in it has emptied the cache
@@ -458,7 +458,7 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
 class EveryTransactionTests(unittest.TestCase):
     """The walk over the transactions of the package: each function that opens one (`.transaction()`) resolves permissions through the cached helpers, or is one of the reviewed few that
     do not and why. A new transaction that skips the permission check, or that resolves it with its own query, fails here."""
-    RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', '_visible_projects', '_admin_somewhere', 'require_permission', '_authorized', '_generation'}
+    RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', '_transfer_authorize', '_visible_projects', '_admin_somewhere', 'require_permission', '_authorized', '_generation'}
     NOT_REQUEST_PATHS = {
         ('admin.py', 'store_fingerprints'): 'operator command on a direct connection', ('admin.py', 'inspect_store'): 'operator command', ('admin.py', 'content_manifest'): 'operator command',
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',

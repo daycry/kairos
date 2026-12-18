@@ -88,10 +88,25 @@
       "kind": "function",
       "signature": "(self, c, row, receipt, *, scanned=None, scanned_keys=None)"
     },
+    "_may_share": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id, level)"
+    },
+    "_may_transfer": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id)"
+    },
     "_native_fact": {
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, row)"
+    },
+    "_project_quota": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor)"
     },
     "_protect_validated": {
       "contextmanager": false,
@@ -112,6 +127,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, actor, project_id, permissions)"
+    },
+    "_transfer_authorize": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id)"
     },
     "_unit": {
       "contextmanager": false,

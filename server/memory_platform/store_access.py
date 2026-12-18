@@ -16,7 +16,7 @@ from . import limits, passwords
 from .auth import cleanup_attempt, lock_attempts, token_hash
 from .auth_scope import invalidate_auth
 from .errors import Conflict, Forbidden, MemoryError, NotFound
-from .store_auth import SHARE_LEVELS, audit_issuance_credential
+from .store_auth import OWNED_PROJECTS, SHARE_LEVELS, audit_issuance_credential
 from .store_common import as_dict, canonical, new_id
 
 # `POST /v1/auth/password`: at most this many CORRECT changes per user in the last 15 minutes (fix1 of the review of phase 2, gap 1). The failures have their own limit (10 per user or per IP,
@@ -294,6 +294,54 @@ class AccessMixin:
             self._access_changed(c, actor, 'sessions.revoked', resource_id=user_id)
         return {'id': user_id, 'revoked': closed}
 
+    def _transfer_authorize(self, c, actor, project_id):
+        """The one rule of `PUT /v1/projects/{id}/owner` and of the `owner` of `capabilities` (T-17): a session (or the bootstrap actor), never a key, that `_delegate` admits for `admin` on the project (404 for
+        one it does not see, 403 for one without `admin`), and then the owner or the global administrator (403). Returns whether it is the global administrator (it has no quota)."""
+        _, key = self._active(c, actor)
+        if key or actor.get('credential_type') not in ('session', 'bootstrap'):
+            raise Forbidden('Only a signed-in session may transfer a project')
+        self._delegate(c, actor, [project_id], ['admin'])
+        try:
+            self._global_admin(c, actor)
+        except Forbidden:
+            if c.execute('SELECT owner_actor_id FROM memory.projects WHERE id=%s', (project_id,)).fetchone()['owner_actor_id'] != actor['id']:
+                raise Forbidden('Only the owner of the project or the global administrator may transfer it') from None
+            return False
+        return True  # the global administrator: no quota
+
+    def _may_transfer(self, c, actor, project_id):
+        """Whether `_transfer_authorize` admits the caller (what `capabilities` publishes as `owner`)."""
+        try:
+            self._transfer_authorize(c, actor, project_id)
+        except (Forbidden, NotFound):
+            return False
+        return True
+
+    def _may_share(self, c, actor, project_id, level):
+        """Whether `_share_authorize` admits the caller to hand on `level` on the project (what `capabilities` publishes as `share`)."""
+        try:
+            self._share_authorize(c, actor, project_id, SHARE_LEVELS[level])
+        except (Forbidden, NotFound):
+            return False
+        return True
+
+    def _project_quota(self, c, actor):
+        """`capabilities.project_quota`: the projects the caller owns (the personal one does not count) against `MEMORY_PROJECTS_PER_USER`, for the callers `create_project` applies the quota to: a
+        session or the bootstrap actor that is not the global administrator, with a quota (0 switches it off). None for anyone else: a key creates no project and the administrator has no quota."""
+        _, key = self._active(c, actor)
+        if key or actor.get('credential_type') not in ('session', 'bootstrap'):
+            return None
+        try:
+            self._global_admin(c, actor)
+        except Forbidden:
+            pass
+        else:
+            return None
+        quota = getattr(self, 'projects_per_user', DEFAULT_PROJECTS_PER_USER)
+        if not quota:
+            return None
+        return {'used': c.execute(OWNED_PROJECTS, (actor['id'],)).fetchone()['n'], 'limit': quota}
+
     def transfer_project(self, actor, project_id, new_owner):
         """`PUT /v1/projects/{id}/owner` (T-14, CA-12, CA-14, DC-04): the owner of the project or the global administrator, with a session (or the bootstrap actor), makes `new_owner` the
         owner. The new owner receives `admin` on the project; the old one keeps the permissions it had. A project of 0.4.2 has no owner: only the global administrator assigns the first.
@@ -306,17 +354,7 @@ class AccessMixin:
         after the second authorization, because the administrator lost the role during the waits, is one more wait: the cache is emptied and the caller authorized once more after it). The event `project.transferred` carries `{"from": <old owner or null>, "to": <new owner>}`
         in `resource_id`, as `grants.replaced` does."""
         def authorize(c):
-            _, key = self._active(c, actor)
-            if key or actor.get('credential_type') not in ('session', 'bootstrap'):
-                raise Forbidden('Only a signed-in session may transfer a project')
-            self._delegate(c, actor, [project_id], ['admin'])
-            try:
-                self._global_admin(c, actor)
-            except Forbidden:
-                if c.execute('SELECT owner_actor_id FROM memory.projects WHERE id=%s', (project_id,)).fetchone()['owner_actor_id'] != actor['id']:
-                    raise Forbidden('Only the owner of the project or the global administrator may transfer it') from None
-                return False
-            return True  # the global administrator: no quota
+            return self._transfer_authorize(c, actor, project_id)
         with self.transaction() as c:
             unlimited = authorize(c)  # before any lock: a caller that may not never waits for, nor makes wait, anyone
             c.execute('SELECT 1 FROM memory.projects WHERE id=%s FOR NO KEY UPDATE', (project_id,))
@@ -339,7 +377,7 @@ class AccessMixin:
                 raise MemoryError('personal_project_not_transferable', 'A personal project cannot be transferred', 409)
             quota = getattr(self, 'projects_per_user', DEFAULT_PROJECTS_PER_USER)
             if not unlimited and quota and current['owner_actor_id'] != new_owner \
-                    and c.execute('SELECT count(*) AS n FROM memory.projects WHERE owner_actor_id=%s AND NOT personal', (new_owner,)).fetchone()['n'] >= quota:
+                    and c.execute(OWNED_PROJECTS, (new_owner,)).fetchone()['n'] >= quota:
                 raise MemoryError('project_quota_exceeded', 'The project quota of the receiver is spent', 409)
             c.execute('UPDATE memory.projects SET owner_actor_id=%s WHERE id=%s', (new_owner, project_id))
             c.execute("INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,'admin') ON CONFLICT DO NOTHING", (new_owner, project_id))
