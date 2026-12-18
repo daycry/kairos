@@ -84,7 +84,7 @@ _SECRET_NAME=re.compile(r'(?:^|_)(?:password|passwd|pwd|passphrase|secret|token|
 _NAME_INITIAL = frozenset(_SCHEME_LETTERS + '_')
 _NAME_CHARS = _NAME_INITIAL | frozenset('0123456789.-')
 _FLAG_ASSIGNMENT = re.compile(
-    r'(?<![^ \t\r\n\f\v"\';({])(?P<dash>--?)(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})'
+    r'(?<![^ \t\r\n\f\v"\';({=])(?P<dash>--?)(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})'
     r'(?:(?P<equals>=)|[ \t]+(?=[^=\s]))', re.ASCII,
 )
 _DEFAULT_ASSIGNMENT = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*:-(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})=')
@@ -154,11 +154,17 @@ _ASCII_SPACE = ' \t\r\n\f\v'
 _PASS_SUFFIX = re.compile(r'_pass\Z', re.IGNORECASE | re.ASCII)
 _PASS_BOOLEAN = re.compile(r'(?:true|false)(?=\Z|[ \t\r\n\f\v;,)}\]&])', re.IGNORECASE | re.ASCII)
 _SAFE_VALUE=re.compile(r'^(?:\[(?:REDACTED|REDACTADO)\]|REDACTED|REDACTADO|changeme|replace[_ -]?me|example-placeholder-value|<(?:REDACTED|SECRET|PASSWORD|TOKEN|API_KEY|YOUR_[A-Z_]+)>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$',re.IGNORECASE | re.ASCII)
+# A placeholder is the whole value: the end of the text, a separator or a closing quote follows it. Text after it
+# belongs to the value, so `[REDACTED]hunter2xyz` is a value.
 _ASSIGNMENT_PLACEHOLDER = re.compile(
-    r"""\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\}(?=$|[ \t\r\n\f\v,;)&}\]"']|\\+["'])""",
+    r"""(?:\[(?:REDACTED|REDACTADO)\]|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?=$|[ \t\r\n\f\v,;)&}\]<>"']|\\+["']|\\[nrtfv])""",
     re.IGNORECASE | re.ASCII,
 )
 _ASSIGNMENT_QUOTE = re.compile(r"""(\\*)(["'])""")
+_MARKER_OPEN = re.compile(r'\[(?:REDACTED|REDACTADO)', re.IGNORECASE | re.ASCII)
+# What can follow a quote that closes an outer string. Any other character means that the quote opens a string
+# glued to the value, after a prefix, a placeholder or text: `f"x"`, `${X}"x"`, `abc"x"`.
+_QUOTE_CLOSERS = frozenset(_ASCII_SPACE + ',;&}])>|:<\\')
 _PLACEHOLDER_OPEN = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*')
 _ASSIGNMENT_END = re.compile(r"""[ \t\r\n\f\v;,)&}\]"']""")
 _QUOTED_NAME_AHEAD = re.compile(
@@ -830,12 +836,12 @@ def _assignments(text):
                 position = end
                 changed = True
             continue
-        if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
+        if _clean_placeholder(text, begin):
             continue
         basic_password = None
         if separator in ':=' and name.lower() == 'authorization':
             scheme = _BASIC_SCHEME.match(text, begin)
-            if scheme and _ASSIGNMENT_PLACEHOLDER.match(text, scheme.end()):
+            if scheme and _clean_placeholder(text, scheme.end()):
                 continue
             credentials = _BASIC_VALUE.match(text, scheme.end()) if scheme and separator == ':' else None
             if credentials:
@@ -849,7 +855,7 @@ def _assignments(text):
         yaml = separator == ':'
         if yaml and (property_prefix := _YAML_PROPERTY.match(text, begin)):
             begin = property_prefix.end()
-            if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
+            if _clean_placeholder(text, begin):
                 continue
         block = _yaml_secret_block(text, match_start, begin) if yaml else None
         if block:
@@ -891,7 +897,7 @@ def _assignments(text):
         if yaml and (dash := _YAML_SAME_LINE_ITEM.match(text, begin)) and not _YAML_BREAK.search(text, name_end, begin):
             # A dash and a space after the name start an item value on the same line.
             begin = dash.end()
-            if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
+            if _clean_placeholder(text, begin):
                 continue
         quote = _ASSIGNMENT_QUOTE.match(text, begin)
         if quote:
@@ -901,7 +907,7 @@ def _assignments(text):
                     raise MemoryError('invalid_secret_assignment','Secret assignments must have balanced quotes',422)
                 begin = quote.end()
                 quote = None
-                if _ASSIGNMENT_PLACEHOLDER.match(text, begin):
+                if _clean_placeholder(text, begin):
                     continue
             else:
                 begin = quote.end() + (2 if not quote[1] and text.startswith(quote[2] * 2, quote.end()) else 0)
@@ -916,7 +922,9 @@ def _assignments(text):
             if escaped_space and text.startswith(('[', '{'), escaped_space.end()):
                 # Inside a string, escaped line breaks can separate a name from its list or object.
                 begin = escaped_space.end()
-            if text.startswith(('[', '{'), begin):
+                if _clean_placeholder(text, begin):
+                    continue
+            if text.startswith(('[', '{'), begin) and not _MARKER_OPEN.match(text, begin):
                 # A list or object value is redacted whole, up to its balanced closer.
                 container = True
                 level = name_start - 1 - _backslash_start(text, name_start - 1) if text[name_start - 1:name_start] == '"' else 0
@@ -931,19 +939,27 @@ def _assignments(text):
                 while True:
                     stop = _ASSIGNMENT_END.search(text, search)
                     end = stop.start() if stop else len(text)
-                    # The closing brace of a ${NAME} placeholder inside the value does not end it.
-                    opener = text.rfind('${', search, end) if stop and stop[0] == '}' else -1
-                    if opener < 0 or not _PLACEHOLDER_OPEN.fullmatch(text, opener, end):
-                        break
-                    search = end + 1
-                if stop and stop[0] in _NAME_QUOTES:
-                    if _QUOTED_NAME_AHEAD.match(text, end):
-                        key_start = _backslash_start(text, end)
-                        if key_start > begin and text[key_start - 1] in '{[':
-                            key_start -= 1
-                        end = max(begin, key_start)
-                    elif end + 1 == len(text) or text[end + 1] in _ASCII_SPACE or text[end + 1] in ',;&}]':
-                        end = max(begin, _backslash_start(text, end))
+                    if stop and stop[0] in '}]':
+                        # The closing brace of a ${NAME} placeholder or the bracket of a marker inside the value does not end it.
+                        opener = text.rfind('${' if stop[0] == '}' else '[', search, end)
+                        if opener >= 0 and (_PLACEHOLDER_OPEN if stop[0] == '}' else _MARKER_OPEN).fullmatch(text, opener, end):
+                            search = end + 1
+                            continue
+                    elif stop and stop[0] in _NAME_QUOTES:
+                        if _QUOTED_NAME_AHEAD.match(text, end):
+                            key_start = _backslash_start(text, end)
+                            if key_start > begin and text[key_start - 1] in '{[':
+                                key_start -= 1
+                            end = max(begin, key_start)
+                        elif end + 1 == len(text) or text[end + 1] in _QUOTE_CLOSERS:
+                            end = max(begin, _backslash_start(text, end))
+                        else:
+                            # A string glued to the value, after a prefix, a placeholder or text: the value runs to its closing quote.
+                            pasted = _pasted_string_end(text, begin, end, unclosed)
+                            if pasted is not None:
+                                search = end = pasted
+                                continue
+                    break
                 plain = (begin, end)
         if end <= begin or _SAFE_VALUE.fullmatch(text[begin:end]):
             continue
@@ -977,6 +993,41 @@ def _assignment_quote_end(text, opener, unclosed):
                 return closing - width
         unclosed.add(key)
     return -1
+
+
+def _opens_pasted_string(text, position):
+    """Whether position holds a quote, with its backslashes, that opens a string glued to what precedes it."""
+    quote = _ASSIGNMENT_QUOTE.match(text, position)
+    return bool(quote) and quote.end() < len(text) and text[quote.end()] not in _QUOTE_CLOSERS
+
+
+def _clean_placeholder(text, position):
+    """A placeholder that is the whole value: no string follows it glued to it.
+
+    A quote after our own marker is where an earlier redaction of the same text stopped (the value ended at an
+    escaped quote), so the rescan of that text does not read it as a string glued to the marker.
+    """
+    match = _ASSIGNMENT_PLACEHOLDER.match(text, position)
+    if match and match[0].upper() != REDACTED.upper() and _opens_pasted_string(text, match.end()):
+        return None
+    return match
+
+
+def _pasted_string_end(text, begin, end, unclosed):
+    """Where the string glued to an unquoted value ends, for the quote at end (its backslashes start after begin).
+
+    The value goes up to the closing quote. A plain quote that never closes leaves the value to the next separator.
+    An escaped quote that never closes is the end of an outer string, not the start of one: None, the value stops there.
+    """
+    opener = _ASSIGNMENT_QUOTE.match(text, max(begin, _backslash_start(text, end)))
+    closing = _assignment_quote_end(text, opener, unclosed)
+    if closing >= 0:
+        slashes, quote = opener.groups()
+        return closing + (3 if not slashes and text.startswith(quote * 2, opener.end()) else len(slashes) + 1)
+    if opener[1]:
+        return None
+    stop = _ASSIGNMENT_END.search(text, opener.end())
+    return stop.start() if stop else len(text)
 
 
 def _quote_positions(text, delimiter, start):
