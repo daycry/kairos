@@ -569,7 +569,7 @@ RANDOM_HEADS = (
 RANDOM_OPENERS = (
     '"', "'", '`', '`"', "`'", '\\"', "\\'", '\\\\"', '"""', '$(', '${', '$(cat f)', '`a`', '<a>', '</a>', '<a/>', '<!--',
     '-->', '<![CDATA[', ']]>', '/>', '>', '<', '=', ':', ',', ';', '|', '&', '\u00a0', '\u3000', '\u2003', '\n', '\r\n',
-    '\t', '\\n', '{', '}', '[', ']', '(', ')', '-x ', '-Value ', '-Value:', 'Env:', '/M ', ' ', '  ', '<<A\n', 'A\n',
+    '\t', '\\n', '{', '}', '[', ']', '(', ')', '-x ', '-Value ', '-Value:', 'Env:', '/M ', ' ', '  ', '<<A\n', 'A\n', '\t' * 64, ' ' * 200,
 )
 RANDOM_FILLERS = ('a', 'x ', 'abc', '12', 'word ', 'foo=bar ', '_', '.', 'name=', 'Secret ', 'hunter2 ')
 # One head of every family of rules, and the openers that leave something open: the first texts are every head with every
@@ -583,8 +583,12 @@ RANDOM_CORE_HEADS = (
 )
 RANDOM_HOT_OPENERS = (
     '"', "'", '`', '`"', '\\"', '\\\\"', '$(', '${', '$(cat f)', '<a>', '<!--', '<![CDATA[', '\n', '\u2003',
+    '"' + ' ' * 64, "'" + ' \t' * 32,
 )
 
+
+# Runs of blanks as long as the text: after a head and an open string (CWE-1333: a pattern that backtracks over a run).
+RANDOM_RUNS = (' ', '\t', ' \t', '\u00a0', '\r\n ')
 
 # Characters and words that switch rules on (a rule is not tried on a text without them): every text starts with them,
 # so that a short text does not skip a rule that a long one runs.
@@ -603,6 +607,9 @@ def random_cost_texts(seed, count, size):
             unit = (RANDOM_CORE_HEADS[index % core] + RANDOM_HOT_OPENERS[index // core]
                     + ''.join([generator.choice(RANDOM_OPENERS)] * (generator.random() < .5))
                     + ''.join([generator.choice(RANDOM_FILLERS)] * (generator.random() < .5)))
+        elif index < core * len(RANDOM_HOT_OPENERS) + len(RANDOM_RUNS):
+            run = RANDOM_RUNS[index - core * len(RANDOM_HOT_OPENERS)]
+            unit = RANDOM_CORE_HEADS[generator.randrange(core)] + generator.choice('"\'`') + 'x' + run * size
         else:
             unit = ''.join(
                 [generator.choice(RANDOM_HEADS)] * (generator.random() < .8)

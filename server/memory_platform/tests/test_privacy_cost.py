@@ -1,6 +1,9 @@
+import inspect
 import json
+import re
 import sys
 import time
+import types
 import unittest
 from statistics import median
 from unittest.mock import patch
@@ -16,7 +19,7 @@ from memory_platform.tests.measure_redaction import (
 )
 
 RANDOM_COST_SEED = 20261218
-RANDOM_COST_COUNT = 400
+RANDOM_COST_COUNT = 460
 
 
 def quoted_field_names(quote, names):
@@ -650,8 +653,8 @@ class PrivacyCostTests(unittest.TestCase):
                 assert_ratio_within(self, lambda: cpu(large) / cpu(small), 40, samples=3, retry_samples=5)
 
     def test_random_texts_of_every_rule_grow_linearly_with_sixteen_times_the_text(self):
-        # 400 texts, always the same ones (seed 20261218): the first 392 are each of 28 heads (what a rule starts on) with
-        # each of 14 openers (what leaves a string, a word or a line open) repeated, and the rest are random. Each text is
+        # 460 texts, always the same ones (seed 20261218): the first 448 are each of 28 heads (what a rule starts on) with
+        # each of 16 openers (two of them long runs of blanks) (what leaves a string, a word or a line open) repeated, and the rest are random. Each text is
         # measured at 1,024 characters and at 16,384 (16 times more). A scan that reads the rest of the text from each match
         # costs about 256 times more, a linear one about 16 (up to 55 measured: the scan repeats a few times). A text over
         # the bound is measured again with more samples, and only that decides.
@@ -702,6 +705,96 @@ class PrivacyCostTests(unittest.TestCase):
                 self._assert_scaling(name, sample)
 
 
+def compiled_patterns(module):
+    """Every compiled regular expression that a module holds: in a name, a dict, a tuple, a list or a set."""
+    found, seen = [], set()
+
+    def visit(value, depth=0):
+        if isinstance(value, re.Pattern):
+            if id(value) not in seen:
+                seen.add(id(value))
+                found.append(value)
+        elif depth < 3 and isinstance(value, dict):
+            for item in value.values():
+                visit(item, depth + 1)
+        elif depth < 3 and isinstance(value, (tuple, list, set, frozenset)):
+            for item in value:
+                visit(item, depth + 1)
+
+    for value in vars(module).values():
+        visit(value)
+    return found
+
+
+def anchored_patterns(module):
+    """The patterns of a module that its source only ever applies at a position (`.match`, `.fullmatch`): searched
+    for, they would be quadratic by their nature (`(?:[^"\\\\]|\\\\.)*"` fails from every start), so they are read where the
+    code reads them."""
+    source = inspect.getsource(module)
+    anchored = set()
+    for name, value in vars(module).items():
+        patterns = compiled_patterns(types.SimpleNamespace(**{name: value}))
+        if not patterns:
+            continue
+        mentions = len(re.findall(r'\b%s\b' % re.escape(name), source)) - 1  # the line that defines it
+        reads = len(re.findall(r'\b%s\b(?:\[[^\n]*?\])?\.(?:match|fullmatch)\(' % re.escape(name), source))
+        if mentions and reads == mentions:
+            anchored.update(id(pattern) for pattern in patterns)
+    return anchored
+
+
+class PatternGuardTests(unittest.TestCase):
+    """T-107 fix7: no regular expression of privacy.py may backtrack over a run (CWE-1333). Three fixes in a row each added
+    a quadratic search through a pattern; this reads every pattern, not the rules that someone thought of."""
+
+    UNITS = (' ', '\t', 'a', '"', "'", '\\', '`', '=', ':', '$(', '<a ', '\n', ' \t', 'a ', 'a=', '="', ',', ';', '|', '-',
+             '<', '>', '(', '[', '{', '/', '.', '\u00a0', '\r\n', '</a>', '${', '\\"')
+    PREFIXES = ('', 'password=', 'Set-Item Env:API_TOKEN ', 'set -x API_TOKEN ', 'mysql ')
+    SMALL, MIDDLE, LARGE, BOUND, FLOOR, SLOW = 2048, 8192, 32768, 64, .0005, .05
+
+    @staticmethod
+    def seconds(pattern, text, samples, anchored=False, position=0):
+        times = []
+        for _ in range(samples):
+            started = time.perf_counter()
+            if anchored:
+                pattern.match(text, position)
+            else:
+                for _ in pattern.finditer(text):
+                    pass
+            times.append(time.perf_counter() - started)
+        return min(times)
+
+    def test_the_module_holds_patterns_and_they_are_found_by_introspection(self):
+        patterns = compiled_patterns(privacy)
+        self.assertGreater(len(patterns), 100)
+        self.assertIn(privacy._FIELD_END, patterns)
+        self.assertIn(privacy._QUOTE_STOPS['qc'], patterns)
+
+    def test_every_pattern_grows_linearly_on_runs_of_one_unit_with_sixteen_times_the_text(self):
+        patterns, anchored = compiled_patterns(privacy), anchored_patterns(privacy)
+        self.assertGreater(len(anchored), 5)
+        slow = []
+        for pattern in patterns:
+            here = id(pattern) in anchored
+            for prefix in self.PREFIXES:
+                for unit in self.UNITS:
+                    texts = [(prefix + unit * size)[:size] for size in (self.SMALL, self.MIDDLE, self.LARGE)]
+                    start = len(prefix) if here else 0
+                    small = max(self.seconds(pattern, texts[0], 3, here, start), self.FLOOR)
+                    # Four times the text costs about 4 times as much, or 16 times if the cost is quadratic: only what
+                    # grows faster than 10 is measured at 16 times the text.
+                    if self.seconds(pattern, texts[1], 1, here, start) / small < 10:
+                        continue
+                    if self.seconds(pattern, texts[2], 1, here, start) / small > self.BOUND:
+                        slow.append((pattern.pattern[:70], prefix, unit))
+                        break
+                else:
+                    continue
+                break
+        self.assertEqual(slow, [])
+
+
 class WindowTests(unittest.TestCase):
     """T-107 fix6: what a search reads from its start stops at the window, and what goes past it is redacted all the same."""
 
@@ -717,9 +810,37 @@ class WindowTests(unittest.TestCase):
         output = self.redacted('token=' + 'A' * 10000 + ' next', 'AAAA')
         self.assertEqual(output, 'token=[REDACTADO] next')
 
-    def test_a_pasted_string_that_closes_past_the_window_is_redacted_up_to_the_field_end(self):
-        output = self.redacted('password=a"' + 'x' * 6000 + '", user=bob', 'xxxx')
+    def test_a_pasted_string_that_does_not_close_is_redacted_up_to_the_field_end_inside_the_window(self):
+        output = self.redacted('password=a"' + 'x' * 3000 + ', user=bob', 'xxxx')
         self.assertEqual(output, 'password=[REDACTADO], user=bob')
+
+    def test_a_pasted_string_whose_separator_is_past_the_window_is_redacted_to_the_end_of_the_line(self):
+        output = self.redacted('password=a"' + 'w' * 4200 + ',S"\nuser=bob', 'S"', 'wwww')
+        self.assertEqual(output, 'password=[REDACTADO]\nuser=bob')
+
+    def test_a_long_run_of_blanks_after_an_unclosed_string_costs_what_a_scan_costs(self):
+        for blanks in (' ', ' \t'):
+            started = time.perf_counter()
+            _sanitize_text('password=a"x' + blanks * 32768 + '\n')
+            self.assertLess(time.perf_counter() - started, 2, repr(blanks))
+
+    def test_a_gap_of_blanks_longer_than_the_window_does_not_end_a_command(self):
+        self.redacted('Set-Item Env:API_TOKEN' + ' ' * 4200 + 'Hunter2', 'Hunter2')
+        self.redacted('set -x API_TOKEN a' + ' ' * 4200 + 'Hunter2', 'Hunter2')
+
+    def test_the_first_word_of_a_set_command_is_all_of_it_with_its_escapes(self):
+        for command in ('set -x API_TOKEN', 'set -gx API_TOKEN', 'setx API_TOKEN', 'SET API_TOKEN', 'ENV API_TOKEN'):
+            with self.subTest(command=command):
+                self.assertEqual(self.redacted(command + ' a\\ Hunter2', 'Hunter2'), command + ' [REDACTADO]')
+
+    def test_mysql_finds_its_password_after_many_options_and_after_a_long_value(self):
+        self.redacted('mysql ' + '--opt ' * 11 + '-pHunter2', 'Hunter2')
+        self.redacted('mysql -e "' + 'x' * 1030 + '" -pHunter2', 'Hunter2')
+        self.redacted('mysql ' + '--opt ' * 2000 + '-pHunter2', 'Hunter2')
+
+    def test_mysql_arguments_past_the_window_redact_every_attached_password_of_the_line(self):
+        output = self.redacted('mysql -e "' + 'x' * 5000 + '" ' + 'a ' * 3 + '-pHunter2 next\nmysql docs mention -pedantic', 'Hunter2')
+        self.assertTrue(output.endswith('\nmysql docs mention -pedantic'))
 
     def test_a_powershell_value_longer_than_the_window_takes_the_rest_of_the_line(self):
         output = self.redacted('Set-Item -Path Env:API_TOKEN -Value "' + 'a' * 6000 + '" ; echo ok\nnext', 'aaaa')
