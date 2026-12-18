@@ -103,20 +103,33 @@ _WIDE_SEPARATORS = {'\uff1d': '=', '\uff1a': '=', '\ufe66': '='}
 _FORM_NAME = r'(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})'
 # os.environ['NAME'] = v, process.env["NAME"] = v, ENV['NAME'] = v, and += v.
 _INDEXED_ASSIGNMENT = re.compile(
-    r'''\[[ \t]*(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*\][ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*\+?[=\uff1d\ufe66](?![=~])[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*''')
+    r'''\[[ \t]*(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*\][ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*(?:\+|\|\|)?[=\uff1d\ufe66](?![=~])[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*''')
 # setenv('NAME', 'v'), os.Setenv, putenv, env::set_var, SetEnvironmentVariable,
 # setdefault and System.setProperty.
 _SETTER_CALL = re.compile(
-    r'''(?<![A-Za-z0-9_])(?:setenv|putenv|set_var|SetEnvironmentVariable|setdefault|setProperty)[ \t]*\([ \t]*'''
+    r'''(?<![A-Za-z0-9_])(?:ENV\.(?:store|fetch)|setenv|putenv|set_var|SetEnvironmentVariable|setdefault|setProperty)[ \t]*\([ \t]*'''
     r'''(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*,[ \t]*(?=["'])''',
     re.IGNORECASE | re.ASCII,
 )
-# set NAME v (cmd, fish with short or long flags) and setenv NAME v (csh) at
-# the start of a command. Only upper-case environment names, so prose keeps its words.
+# set NAME v (cmd, fish with short or long flags), SET NAME v (cmd) and setenv NAME v (csh) at the start of a
+# command. `set` takes only an upper-case environment name without a flag, so that prose keeps its words.
 _SHELL_SET = re.compile(
-    r'(?:^|(?<=[\r\n;&|(]))[ \t]*(?:set|setenv)(?P<flags>(?:[ \t]+--?[A-Za-z][A-Za-z-]*)*)[ \t]+'
+    r'(?:^|(?<=[\r\n;&|(]))[ \t]*(?P<command>set|setenv|SET|SETENV)(?P<flags>(?:[ \t]+--?[A-Za-z][A-Za-z-]*)*)[ \t]+'
     r'(?P<name>[A-Za-z_][A-Za-z0-9_]{2,127})[ \t]+(?=[^ \t\r\n=])'
 )
+# ENV NAME value and ARG NAME value (Dockerfile): the rest of the line is the value.
+_DOCKER_ENV = re.compile(
+    r'(?:^|(?<=[\r\n]))[ \t]*(?:ENV|ARG)[ \t]+(?P<name>[A-Za-z_][A-Za-z0-9_]{2,127})[ \t]+(?=[^= \t\r\n])'
+)
+# ENV.fetch("NAME") { "v" } and ENV.fetch('NAME') do "v" end (Ruby): the default is a value.
+_ENV_FETCH_BLOCK = re.compile(
+    r'''(?<![A-Za-z0-9_])ENV\.fetch[ \t]*\([ \t]*(?P<quote>["'])''' + _FORM_NAME
+    + r'''(?P=quote)[ \t]*\)[ \t]*(?:\{|do\b)[ \t\r\n]*(?:\|[^|\r\n]*\|[ \t\r\n]*)?(?=["'])''',
+    re.ASCII,
+)
+# A command substitution inside an unquoted value.
+_SUBSTITUTION = re.compile(r'\$\(|`')
+_PARENTHESES = re.compile(r'[()]')
 # Set-Item -Path Env:NAME -Value v and New-Item Env:NAME v (PowerShell).
 _ENV_ITEM = re.compile(
     r'''(?<![A-Za-z0-9_-])(?:Set|New|Add)-(?:Item|Content)[ \t]+(?:-(?:Path|LiteralPath)[ \t]+)?(?P<quote>["']?)Env:[\\/]?'''
@@ -409,16 +422,18 @@ def _named_forms(text):
         for match in pattern.finditer(text):
             forms.append((match.start('quote'), match.start('name'), match.end('name'),
                           match.end(), separator, None))
-    if 'set' in text:
+    if 'set' in text or 'SET' in text:
         for match in _SHELL_SET.finditer(text):
-            if not match['flags'] and not match['name'].isupper():
+            if (not match['flags'] and not match['name'].isupper()
+                    and match['command'] not in ('setenv', 'SETENV', 'SET')):
                 continue  # without a flag only an upper-case name, so that prose keeps its words
-            name_start, name_end = match.span('name')
-            forms.append((name_start, name_start, name_end, match.end(), '=', None))
-            if _secret_name(_normalize_name(match['name'])):
-                # A fish list: the words after the first are elements of the same variable.
-                forms.extend((item, name_start, name_end, item, '=', None)
-                             for item in _set_list_items(text, match.end()))
+            forms.extend(_word_list_forms(text, match))
+    if 'ENV' in text or 'ARG' in text:
+        for match in _DOCKER_ENV.finditer(text):
+            forms.extend(_word_list_forms(text, match))
+    if 'fetch' in text:
+        for match in _ENV_FETCH_BLOCK.finditer(text):
+            forms.append((match.start('quote'), match.start('name'), match.end('name'), match.end(), '=', None))
     if ':' in text:
         for match in _ENV_ITEM.finditer(text):
             forms.append((match.start('name'), match.start('name'), match.end('name'),
@@ -493,6 +508,36 @@ def _xml_content_texts(text, position, name, missing):
             continue
         position = token.end()
     return found
+
+
+def _word_list_forms(text, match):
+    """The forms of `set NAME a b`: the first word, and the others when the name is secret (fish lists, Dockerfile ENV)."""
+    name_start, name_end = match.span('name')
+    yield name_start, name_start, name_end, match.end(), '=', None
+    if _secret_name(_normalize_name(match['name'])):
+        for item in _set_list_items(text, match.end()):
+            yield item, name_start, name_end, item, '=', None
+
+
+def _substitution_end(text, substitution, missing):
+    """Where the command substitution that starts at the match ends, or -1 if it never closes."""
+    start = substitution.end()
+    if start >= missing.get(substitution[0], len(text) + 1):
+        return -1
+    if substitution[0] == '`':
+        end = text.find('`', start)
+        end = end + 1 if end >= 0 else -1
+    else:
+        depth = 1
+        end = -1
+        for paren in _PARENTHESES.finditer(text, start):
+            depth += 1 if paren[0] == '(' else -1
+            if not depth:
+                end = paren.end()
+                break
+    if end < 0:
+        missing[substitution[0]] = start
+    return end
 
 
 def _set_list_items(text, position):
@@ -894,6 +939,7 @@ def _assignments(text):
     position=0; parts=[]; changed=False
     public_names = set()
     unclosed = set()
+    substitution_missing = {}
     cdata_missing = False
     plain = (0, 0)  # the span of the last unquoted value this scan redacted
     lines = _YamlLines(text)
@@ -1046,6 +1092,11 @@ def _assignments(text):
                 while True:
                     stop = _ASSIGNMENT_END.search(text, search)
                     end = stop.start() if stop else len(text)
+                    substitution = _SUBSTITUTION.search(text, search, end)
+                    if substitution and (closed := _substitution_end(text, substitution, substitution_missing)) >= 0:
+                        # $(cat file) and `cat file` are part of the value, with the text glued after them.
+                        search = closed
+                        continue
                     if stop and stop[0] in '}]':
                         # The closing brace of a ${NAME} placeholder or the bracket of a marker inside the value does not end it.
                         opener = text.rfind('${' if stop[0] == '}' else '[', search, end)
