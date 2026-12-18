@@ -607,7 +607,7 @@ STATE_CHANGING = frozenset(('POST', 'PUT', 'PATCH', 'DELETE'))
 # `invalid_capture_text` is raised by `privacy.py` only (a test keeps it so): the redaction could not scan the text. `invalid_agent_input` also answers bounds and shapes, so only
 # the one the redaction raised (a secret in `work-state`, `team-work` or a corpus, `agent_store.refused`) carries the mark `redaction` and is given back (fix2 of T-68, J5).
 REDACTION_REFUSALS = frozenset(('sensitive_source_requires_review', 'capture_tree_too_large', 'invalid_private_block', 'invalid_private_key_block', 'invalid_secret_assignment',
-                                'invalid_capture_text'))
+                                'invalid_capture_text', 'redaction_budget_exceeded'))
 
 
 def redaction_refusal(error):

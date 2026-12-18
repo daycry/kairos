@@ -153,18 +153,20 @@ _WINDOW = 4096
 # space is read by it: a pattern that did backtracked over every run (CWE-1333).
 _FIELD_END = re.compile(r'[,;|\r\n]|(?<=[ \t])[A-Za-z_][A-Za-z0-9_.-]*=')
 # The work budget, independent of the rules: the loops of the scan of a text count what they read (an iteration, the
-# characters of a word or a token), and a text that costs more than _WORK_FACTOR times its length plus _WORK_BASE is not read
-# any further: every line that holds a word of a secret is redacted whole (_conservative_lines). It is a count, not a clock,
-# so the same text always ends the same way. The patterns themselves are not counted: the pattern guard of the tests reads them.
-_WORK_FACTOR = 64
+# characters of a word or a token), and a text that costs more than _WORK_FACTOR units for each of its characters plus
+# _WORK_BASE is refused: `redaction_budget_exceeded`, a 422 like `invalid_private_block`, so nothing is stored and nothing is
+# left in clear (has_sensitive says True, redact_log hides the line). It does not fall back to a coarser reading: a coarser
+# rule that lets through what the fine ones redact is a way out for whoever builds a text that costs enough (CWE-200).
+# It is a count, not a clock, so the same text always ends the same way, and the scan stops as soon as it is over. The
+# patterns themselves are not counted: the pattern guards of the tests read them.
+# What the texts of the tests cost, in units for each character (all the passes of a text): the corpus 2, the stress families
+# 24, the words of the patterns 1, `Set-Item "':` repeated 70 and the random texts 97 (`Set-Item \\"{` repeated, the most):
+# 256 leaves a margin of 2.6 over the most, and UnitsPerCharacterTests keeps every family under half of it.
+_WORK_FACTOR = 256
 _WORK_BASE = 20000
 _WORK = ContextVar('privacy_work', default=None)
 _LOG = logging.getLogger(__name__)
 WORK_LIMIT_HITS = 0  # how many texts went over the budget since the start (a metric: no text in it)
-_SENSITIVE_WORD = re.compile(
-    r'password|passwd|pwd|passphrase|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key|authorization|cookie'
-    r'|dsn|connection[_-]?string|pgpassword|_auth|bearer|mysql|mariadb|sshpass|docker[ \t]+login|\.netrc|pgpass|signature'
-    r'|-p[^\s]', re.IGNORECASE)
 
 
 class _WorkExceeded(Exception):
@@ -179,20 +181,17 @@ def _spend(amount=1):
             raise _WorkExceeded()
 
 
-def _conservative_lines(text):
-    """The text with every line that holds a word of a secret replaced whole by the marker. Read once, from left to right."""
-    parts, position = [], 0
-    for found in _SENSITIVE_WORD.finditer(text):
-        if found.start() < position:
-            continue
-        start = max(text.rfind('\n', position, found.start()), text.rfind('\r', position, found.start())) + 1
-        start = max(start, position)
-        line = _LINE_END_CHARS.search(text, found.end())
-        end = line.start() if line else len(text)
-        if text[start:end] != REDACTED:
-            parts.extend([text[position:start], REDACTED])
-            position = end
-    return ''.join(parts) + text[position:]
+def work_units(text):
+    """The units of work that the loops of the assignment scan count for a text (the calibration and the tests read it)."""
+    work = _WORK.set([1 << 60])
+    try:
+        _assignments(text)
+    except MemoryError:
+        pass
+    finally:
+        spent = (1 << 60) - _WORK.get()[0]
+        _WORK.reset(work)
+    return spent
 # A .pgpass line: exactly five fields, host:port:database:user:password, whose password may hold escaped colons.
 # The host is a name with a letter, an IPv4 address or *, the port is 1-65535 or *, and a line of hexadecimal groups
 # (an IPv6 address, a MAC address) or a time stamp is not one (_pgpass_line).
@@ -206,10 +205,12 @@ _PGPASS_HOST = re.compile(
     r'(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*')
 # A version (v1) or a word of prose in a field is not a host, a database or a user.
 # The output of grep -n (`compose.yaml:7:image:redis:7`): a file name, a line number below 1024 and two more fields.
+# Code and text only: a script, an environment or a configuration file (sh, bash, zsh, ps1, env, ini, cfg, conf, toml, yaml,
+# json, properties) can hold a pasted .pgpass line, so a host with one of those is a host (`backup.sh:22:prod:admin:pw`).
 _PGPASS_FILES = frozenset((
-    'yaml', 'yml', 'xml', 'json', 'md', 'txt', 'html', 'htm', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java',
-    'kt', 'c', 'h', 'cpp', 'hpp', 'cc', 'cs', 'php', 'rb', 'sh', 'bash', 'toml', 'ini', 'cfg', 'conf', 'env', 'sql', 'css',
-    'scss', 'log', 'csv', 'lock', 'gradle', 'properties', 'tf', 'proto', 'vue', 'swift', 'pl', 'lua', 'rst', 'tex',
+    'xml', 'md', 'txt', 'html', 'htm', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java', 'kt', 'c', 'h', 'cpp',
+    'hpp', 'cc', 'cs', 'php', 'rb', 'sql', 'css', 'scss', 'log', 'csv', 'lock', 'gradle', 'tf', 'proto', 'vue', 'swift', 'pl',
+    'lua', 'rst', 'tex',
 ))
 _PGPASS_VERSION = re.compile(r'[vV][0-9]+(?:\.[0-9]+)*\Z')
 _PGPASS_WORDS = frozenset((
@@ -247,7 +248,7 @@ _PASSWORD_FLAG = re.compile(
 # that run it (sudo -u mysql, env X=1, nohup, timeout 5) or docker exec. A command starts at the beginning of the text, of a
 # line, or after ; & | ( or a quote; the wrappers and its arguments are read word by word (_mysql_command_at,
 # _mysql_password_forms), never with a pattern that can take the next command's words for its own.
-_MYSQL_START = re.compile(r"""(?:^|(?<=[\r\n;&|("']))[ \t]*""")
+_MYSQL_START = re.compile(r"""(?:^|(?<=[\r\n;&|("'`]))[ \t]*""")
 _MYSQL_WORD = re.compile(
     r"""(?:(?<=["'])[^"'\r\n]{0,260}?[/\\]|[^\s;&|"'<>()=`]*[/\\])?"""
     r"""(?:(?P<dump>mysql(?:dump|check|import|show)|mariadb-(?:dump|check|import|show))"""
@@ -837,9 +838,12 @@ def _env_item_forms(text):
 def _mysql_command_at(text, position):
     """Where the name of the mysql command that starts at position ends, and whether it is mysqldump or its kind; None if
     the words from position are not a mysql command. Before it can come wrappers (sudo -u mysql, env X=1, timeout -k 1 5s,
-    nohup...) with their options, assignments and numbers, or `docker exec ...`: at most ten words are read."""
+    nohup...) with their options, assignments and numbers, or `docker exec ...`, as many as fit in the window."""
     value_next = False
-    for step in range(10):
+    origin = position
+    step = -1
+    while position - origin < _WINDOW:
+        step += 1
         found = _MYSQL_WORD.match(text, position)
         if found:
             return found.end(), bool(found['dump'])
@@ -2532,9 +2536,8 @@ def _scan_plain_text(text, *, tokens_checked=False):
     except _WorkExceeded:
         global WORK_LIMIT_HITS
         WORK_LIMIT_HITS += 1
-        _LOG.warning('privacy work budget exceeded: %d characters read line by line', len(text))
-        assigned_text = _conservative_lines(text)
-        assigned = assigned_text != text
+        _LOG.warning('privacy work budget exceeded: %d characters refused', len(text))
+        raise MemoryError('redaction_budget_exceeded', 'The text costs too much to redact; it cannot be stored', 422) from None
     finally:
         _WORK.reset(work)
     updated = _redact_spans(assigned_text, _entropy_spans(assigned_text))
@@ -2686,7 +2689,12 @@ def has_sensitive(value, *, scanned=None, scanned_keys=None):
             raise MemoryError('invalid_capture_text','Privacy input exceeds its supported bound',422)
         if isinstance(current,str):
             if scanned is None or current not in scanned:
-                redacted = _sanitize_text(current)[1]
+                try:
+                    redacted = _sanitize_text(current)[1]
+                except MemoryError as error:
+                    if error.code != 'redaction_budget_exceeded':
+                        raise
+                    redacted = True  # a text that costs too much is not given the benefit of the doubt
                 sensitive |= redacted
                 if scanned is not None and not redacted:
                     scanned.add(current)

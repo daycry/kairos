@@ -5,6 +5,7 @@ import sys
 import time
 import types
 import unittest
+import unittest.mock
 from statistics import median
 from unittest.mock import patch
 
@@ -902,32 +903,75 @@ class PatternGuardTests(unittest.TestCase):
 
 
 class WorkBudgetTests(unittest.TestCase):
-    """T-107 fix8: the loops of a scan count what they read, and a text that costs more than 64 times its length plus 20,000
-    is read line by line: every line with a word of a secret is redacted whole. A count, not a clock: the same text always
-    ends the same way."""
+    """T-107 fix9: the loops of a scan count what they read, and a text that costs more than 256 units for each character plus
+    20,000 is refused (`redaction_budget_exceeded`, 422): nothing is stored, nothing is left in clear. There is no coarser
+    reading to fall back to (it let through what the fine rules redact: CWE-200)."""
 
     TEXT = 'user=bob\npassword=a"b c\nplain line\nAPI_TOKEN=x y\r\nmysql -pS\nlast'
+    LEGIT = ('Deploy notes\nDB_PASS=Hunter2aaa\nSTRIPE_KEY: Hunter2bbb\ndb.example.com:5432:prod:admin:Hunter2ccc\n'
+             '<connection>\n  <password>\n    Hunter2ddd\n  </password>\n</connection>\nFetched page follows:\n')
 
-    def test_a_text_over_the_budget_redacts_every_line_with_a_secret_word_whole(self):
+    def tight(self):
+        return patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', 0)
+
+    def test_a_text_over_the_budget_is_refused_with_a_422(self):
         before = privacy.WORK_LIMIT_HITS
-        with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', 0), \
-                self.assertLogs('memory_platform.privacy', 'WARNING') as logged:
-            output, changed = _sanitize_text(self.TEXT)
-        self.assertTrue(changed)
-        self.assertEqual(output, 'user=bob\n[REDACTADO]\nplain line\n[REDACTADO]\r\n[REDACTADO]\nlast')
-        self.assertGreaterEqual(privacy.WORK_LIMIT_HITS, before + 1)
+        factor, base = self.tight()
+        with factor, base, self.assertLogs('memory_platform.privacy', 'WARNING') as logged:
+            with self.assertRaises(MemoryError) as caught:
+                _sanitize_text(self.TEXT)
+        self.assertEqual((caught.exception.code, caught.exception.status_code), ('redaction_budget_exceeded', 422))
+        self.assertEqual(privacy.WORK_LIMIT_HITS, before + 1)
         self.assertNotIn('password', ''.join(logged.output))  # the log has no text in it
 
-    def test_the_conservative_output_is_stable(self):
-        with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', 0):
-            output = _sanitize_text(self.TEXT)[0]
-            self.assertEqual(_sanitize_text(output)[0], output)
-        self.assertEqual(_sanitize_text(output)[0], output)
+    def test_has_sensitive_says_yes_to_a_text_over_the_budget_and_does_not_remember_it(self):
+        factor, base = self.tight()
+        scanned = set()
+        with factor, base:
+            self.assertTrue(has_sensitive(self.TEXT, scanned=scanned))
+            self.assertTrue(has_sensitive({'a': ['plain', self.TEXT]}, scanned=scanned))
+        self.assertNotIn(self.TEXT, scanned)
+        self.assertFalse(has_sensitive('plain words'))
+
+    def test_a_log_line_over_the_budget_is_hidden_and_a_payload_is_refused(self):
+        factor, base = self.tight()
+        with factor, base:
+            self.assertEqual(privacy.redact_log(self.TEXT), privacy.REDACTED)
+            with self.assertRaises(MemoryError) as caught:
+                sanitize_payload({'content': self.TEXT})
+        self.assertEqual(caught.exception.code, 'redaction_budget_exceeded')
+
+    def test_the_scan_stops_as_soon_as_the_budget_is_over(self):
+        spent = []
+        real = privacy._spend
+
+        def counting(amount=1):
+            spent.append(amount)
+            real(amount)
+
+        text = 'password=x ' * 20000
+        with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', 1000), patch.object(privacy, '_spend', counting):
+            with self.assertRaises(MemoryError):
+                _sanitize_text(text)
+        self.assertLessEqual(sum(spent), 1000 + privacy._WINDOW + 1)  # the last count, at most one window
 
     def test_the_same_text_ends_the_same_way_every_time(self):
-        with patch.object(privacy, '_WORK_FACTOR', 1), patch.object(privacy, '_WORK_BASE', 50):
-            first = _sanitize_text('set -x API_TOKEN a\n' * 40)
-            self.assertEqual(_sanitize_text('set -x API_TOKEN a\n' * 40), first)
+        with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', 50):
+            for _ in range(2):
+                with self.assertRaises(MemoryError):
+                    _sanitize_text('set -x API_TOKEN a\n' * 40)
+
+    def test_a_text_that_forces_the_most_work_does_not_make_the_rules_fall_back_to_less(self):
+        # fix 9: `Set-Item "':` repeated costs 72 units for each character; at 64 it went over the budget and the coarser reading let
+        # DB_PASS, STRIPE_KEY, .pgpass and XML through. Now the budget is 256 and the fine rules read all of it.
+        for size in (2048, 8192, 32768):
+            with self.subTest(size=size):
+                before = privacy.WORK_LIMIT_HITS
+                output, changed = _sanitize_text(self.LEGIT + ('Set-Item "\':' * (size // 12 + 1))[:size])
+                self.assertTrue(changed)
+                self.assertEqual(privacy.WORK_LIMIT_HITS, before)
+                for secret in ('aaa', 'bbb', 'ccc', 'ddd'):
+                    self.assertNotIn('Hunter2' + secret, output)
 
     def test_a_text_of_the_corpus_stays_far_from_the_budget(self):
         before = privacy.WORK_LIMIT_HITS
@@ -935,21 +979,111 @@ class WorkBudgetTests(unittest.TestCase):
             _sanitize_text(text)
         self.assertEqual(privacy.WORK_LIMIT_HITS, before)
 
-    def test_a_scan_that_has_lost_its_window_goes_over_the_budget_and_ends_stable(self):
-        before = privacy.WORK_LIMIT_HITS
+    def test_a_scan_that_has_lost_its_window_goes_over_the_budget(self):
         # The word and the window of fix 5 (a backtick did not escape a quote, nothing stopped a word): every Set-Item reads the
         # line to its end.
         old_word = re.compile(r'''(?:"(?:[^"`\r\n]|`.)*"?|'[^'\r\n]*'?|[^ \t\r\n;&|"'])+''')
         with patch.object(privacy, '_WINDOW', 1 << 30), patch.object(privacy, '_PS_WORD', old_word):
-            output, changed = _sanitize_text('Set-Item `"' * 3000 + ':')
-        self.assertGreater(privacy.WORK_LIMIT_HITS, before)
-        self.assertEqual(_sanitize_text(output)[0], output)
+            with self.assertRaises(MemoryError) as caught:
+                _sanitize_text('Set-Item `"' * 3000 + ':')
+        self.assertEqual(caught.exception.code, 'redaction_budget_exceeded')
 
     def test_a_mysql_command_inside_the_words_of_another_is_not_read_again(self):
         started = time.perf_counter()
         _sanitize_text('-p\n' + '(mysql -h ' * 20000)
         self.assertLess(time.perf_counter() - started, 3)
         self.assertEqual(_sanitize_text('(mysql -h db -pHunter2)')[0], '(mysql -h db -p[REDACTADO])')
+
+    def test_the_wrappers_of_mysql_are_not_cut_at_ten_words(self):
+        for text in ('sudo ' * 12 + 'mysql -pHunter2', 'sudo nice nohup env A=1 time command watch xargs stdbuf setsid mysql -pHunter2'):
+            with self.subTest(text=text[:30]):
+                self.assertNotIn('Hunter2', _sanitize_text(text)[0])
+
+
+class FailClosedCallersTests(unittest.TestCase):
+    """Every place that scans a text answers a text over the budget with a refusal, never with the text: ingestion and extraction
+    (422 `redaction_budget_exceeded`), a published document, the text of agent state, the metadata of auth, the evidence and the
+    answers of a corpus, and a log line."""
+
+    TEXT = 'password=a b'
+
+    def tight(self):
+        stack = unittest.mock.patch.object(privacy, '_WORK_FACTOR', 0), unittest.mock.patch.object(privacy, '_WORK_BASE', 0)
+        for patcher in stack:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_an_event_payload_and_an_extraction_are_refused_with_the_code(self):
+        from memory_platform.store_ingest import _prepare_extract
+        self.tight()
+        for call in (lambda: sanitize_payload({'content': self.TEXT}),
+                     lambda: _prepare_extract({'payload': {'title': 't', 'content': self.TEXT}})):
+            with self.assertRaises(MemoryError) as caught:
+                call()
+            self.assertEqual((caught.exception.code, caught.exception.status_code), ('redaction_budget_exceeded', 422))
+
+    def test_a_document_is_sent_to_review_and_agent_state_and_auth_metadata_are_refused(self):
+        from unittest.mock import Mock
+        from memory_platform import agent_store, store_auth
+        from memory_platform.store_documents import DocumentsMixin
+        self.tight()
+        with self.assertRaises(MemoryError) as caught:
+            DocumentsMixin.publish_document(Mock(), {'id': 'a'}, 'p', {'content': self.TEXT})
+        self.assertEqual(caught.exception.code, 'sensitive_source_requires_review')
+        with self.assertRaises(MemoryError) as caught:
+            agent_store.text(self.TEXT, 'label')
+        self.assertEqual(caught.exception.code, 'invalid_agent_input')
+        with self.assertRaises(MemoryError) as caught:
+            store_auth._require_public_metadata(self.TEXT)
+        self.assertEqual(caught.exception.code, 'invalid_request')
+
+    def test_corpus_text_and_log_lines_are_taken_for_sensitive(self):
+        from memory_platform import corpus_answers
+        self.tight()
+        self.assertTrue(corpus_answers._unsafe_text(self.TEXT))
+        self.assertEqual(privacy.redact_log(self.TEXT), privacy.REDACTED)
+
+
+class UnitsPerCharacterTests(unittest.TestCase):
+    """The work that the loops count, for each character, of every family that the tests use: none may come near the budget (a
+    half of it at most), so that a legitimate text, or one that someone has made as costly as the worst known, is never refused."""
+
+    def units(self, text):
+        total = [0]
+        real = privacy._spend
+
+        def counting(amount=1):
+            total[0] += amount
+            real(amount)
+
+        with patch.object(privacy, '_spend', counting):
+            try:
+                _sanitize_text(text)
+            except MemoryError:
+                pass
+        return total[0] / max(1, len(text))
+
+    def assert_cheap(self, name, texts):
+        limit = privacy._WORK_FACTOR / 2
+        for label, text in texts:
+            with self.subTest(family=name, text=str(label)[:40]):
+                self.assertLessEqual(self.units(text), limit)
+
+    def test_the_stress_families(self):
+        self.assert_cheap('stress', ((name, make(16384)) for name, make in FIX5_STRESS.items()))
+
+    def test_the_random_texts(self):
+        self.assert_cheap('random', enumerate(random_cost_texts(RANDOM_COST_SEED, RANDOM_COST_COUNT, 16384)))
+
+    def test_the_words_of_the_patterns(self):
+        words = LiteralGuardTests('test_the_words_of_the_patterns_are_found').literals()
+        forms = ((';', ' -x'), (' ', ''), ('"', ' a'), ('\n', ' -x '))
+        self.assert_cheap('words', (((s + w + t), ((s + w + t) * 2048)[:2048]) for w in words for s, t in forms))
+
+    def test_the_chained_quotes_and_the_worst_known_texts(self):
+        units = ('Set-Item "\':', '"a"\'b\'', '"a"\'b\'c"d"\'e\'', 'Set-Item `"', ';timeout -x', "x\"'y:", "'\"", 'password="\'a',
+                 "a'\"b:", "$('\"", '`"\'', 'Set-Item \\"{')
+        self.assert_cheap('worst', ((unit, (unit * 20000)[:16384]) for unit in units))
 
 
 TEXT_WITH_KEYS = 'token=abc password: "x y" Authorization: Bearer abcdefghijklmnop\n' * 300

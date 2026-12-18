@@ -2218,7 +2218,6 @@
     {"id": "f7-mysql-behind-watch", "input": "watch mysql -phunter2xyz", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "watch mysql -p[REDACTED]", "client_pending": "kairos-mem"},
     {"id": "f7-mysql-behind-timeout", "input": "timeout 5 mysql -u root -phunter2xyz", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "timeout 5 mysql -u root -p[REDACTED]", "client_pending": "kairos-mem"},
     {"id": "f7-mysqldump-database-and-three-tables", "input": "mysqldump -u root db t1 t2 t3 -phunter2xyz", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "mysqldump -u root db t1 t2 t3 -p[REDACTED]", "client_pending": "kairos-mem"},
-    {"id": "f8-pgpass-negative-grep-yaml", "input": "compose.yaml:7:image:redis:7", "must_remove": [], "must_keep": [], "expect": "compose.yaml:7:image:redis:7"},
     {"id": "f8-pgpass-negative-grep-xml", "input": "pom.xml:12:groupId:org:example", "must_remove": [], "must_keep": [], "expect": "pom.xml:12:groupId:org:example"},
     {"id": "f8-pgpass-negative-grep-markdown", "input": "notes.md:1:TODO:refactor:auth", "must_remove": [], "must_keep": [], "expect": "notes.md:1:TODO:refactor:auth"},
     {"id": "f8-pgpass-negative-grep-html", "input": "index.html:42:div:span:hello", "must_remove": [], "must_keep": [], "expect": "index.html:42:div:span:hello"},
@@ -2228,7 +2227,13 @@
     {"id": "f8-mysql-behind-timeout-with-options", "input": "timeout -k 1 5s mysql -phunter2xyz", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "timeout -k 1 5s mysql -p[REDACTED]", "client_pending": "kairos-mem"},
     {"id": "f8-mysql-behind-four-wrappers", "input": "sudo nice -n 5 nohup env A=1 mysql -phunter2xyz", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "sudo nice -n 5 nohup env A=1 mysql -p[REDACTED]", "client_pending": "kairos-mem"},
     {"id": "f8-mysql-nbsp-before-the-password", "input": "mysql -u root -phunter2xyz", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "mysql -u root -p[REDACTED]", "client_pending": "kairos-mem"},
-    {"id": "f8-mysql-nested-in-a-subshell", "input": "(mysql -h db -phunter2xyz)", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "(mysql -h db -p[REDACTED])", "client_pending": "kairos-mem"}
+    {"id": "f8-mysql-nested-in-a-subshell", "input": "(mysql -h db -phunter2xyz)", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "(mysql -h db -p[REDACTED])", "client_pending": "kairos-mem"},
+    {"id": "f9-pgpass-yaml-host-is-a-host", "input": "compose.yaml:7:image:redis:hunter2xyz", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "compose.yaml:7:image:redis:[REDACTED]", "client_pending": "kairos-mem"},
+    {"id": "f9-pgpass-script-host-is-a-host", "input": "backup.sh:22:prod:admin:hunter2xyz", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "backup.sh:22:prod:admin:[REDACTED]", "client_pending": "kairos-mem"},
+    {"id": "f9-pgpass-env-host-is-a-host", "input": "app.env:80:prod:admin:hunter2xyz", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "app.env:80:prod:admin:[REDACTED]", "client_pending": "kairos-mem"},
+    {"id": "f9-pgpass-ini-host-is-a-host", "input": "db.ini:80:prod:admin:hunter2xyz", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "db.ini:80:prod:admin:[REDACTED]", "client_pending": "kairos-mem"},
+    {"id": "f9-mysql-behind-twelve-wrappers", "input": "sudo sudo sudo sudo sudo sudo sudo sudo sudo sudo sudo sudo mysql -phunter2xyz", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "sudo sudo sudo sudo sudo sudo sudo sudo sudo sudo sudo sudo mysql -p[REDACTED]", "client_pending": "kairos-mem"},
+    {"id": "f9-mysql-inside-backticks", "input": "`mysql -phunter2xyz`", "must_remove": ["hunter2xyz"], "must_keep": [], "expect": "`mysql -p[REDACTED]", "client_pending": "kairos-mem"}
   ],
   "payload_cases": [
     {"id": "payload-open-block-in-title-hides-every-later-field", "payload": {"title": "login <private>", "content": "pass hunter2xyz", "problem": "p hunter2xyz", "correction": "c hunter2xyz", "evidence": ["a <private>", "hunter2xyz again"], "tags": ["t hunter2xyz"], "facts": [{"subject": "s hunter2xyz", "predicate": "x", "object": "y", "evidence_quote": "q"}]}, "must_remove": ["hunter2xyz"], "expect": {"title": "login [PRIVATE]", "content": "[PRIVATE]", "problem": "[PRIVATE]", "correction": "[PRIVATE]", "evidence": ["[PRIVATE]", "[PRIVATE]"], "tags": ["[PRIVATE]"], "facts": []}, "private": true, "client_pending": "kairos-mem"},
