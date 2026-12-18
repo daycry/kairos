@@ -11,8 +11,8 @@ from memory_platform.privacy import (
     _assignments, _curl_password_spans, _prefix_spans, _sanitize_text, has_sensitive, sanitize_payload,
 )
 from memory_platform.tests.measure_redaction import (
-    CURRENT_COST_SAMPLES, ESCAPED_NAME_STRESS, NAMED_FORM_STRESS, PHASE_8_PATTERN_STRESS, TEXT_ERRORS, TEXT_STRESS,
-    cost_input, distinct_names, filled,
+    CURRENT_COST_SAMPLES, ESCAPED_NAME_STRESS, FIX5_LARGE, FIX5_STRESS, NAMED_FORM_STRESS, PHASE_8_PATTERN_STRESS,
+    TEXT_ERRORS, TEXT_STRESS, cost_input, distinct_names, filled,
 )
 
 
@@ -181,7 +181,8 @@ class PrivacyCostTests(unittest.TestCase):
         name128 = r'9\u0041' + 'a' * 117 + '_TOKEN'
         name129 = r'9\u0041' + 'a' * 118 + '_TOKEN'
         cases = (
-            (r'password=x:\"token="fixture"', 'password=[REDACTADO]"token="[REDACTADO]"'),
+            # An escaped quote that never closes ends an outer string: the backslashes stay outside the value.
+            (r'password=x:\"token="fixture"', r'password=[REDACTADO]\"token="[REDACTADO]"'),
             ('password=fixture\r\nordinary', 'password=[REDACTADO]\r\nordinary'),
             ('token=${FIXTURE}\r\nordinary', 'token=${FIXTURE}\r\nordinary'),
             ('prefix ' + name128 + '=fixture', 'prefix ' + name128 + '=[REDACTADO]'),
@@ -621,6 +622,29 @@ class PrivacyCostTests(unittest.TestCase):
         for name, sample in samples.items():
             with self.subTest(family=name):
                 self._assert_scaling(name, sample)
+
+    def test_every_form_of_fixes_3_to_5_grows_linearly_with_sixteen_times_the_text(self):
+        # A scan that reads the rest of the text after each match grows with the square of the size: sixteen times
+        # the text costs about 256 times. A linear one costs about 16 times (up to 25 measured on a quiet host).
+        def cpu(text):
+            total, calls = 0.0, 0
+            # Windows counts process CPU in 15.6 ms ticks.
+            while total < .05:
+                started = time.process_time()
+                try:
+                    _sanitize_text(text)
+                except MemoryError:
+                    pass  # an unbalanced quote is an error that costs what a scan costs
+                total += time.process_time() - started
+                calls += 1
+            return total / calls
+
+        for name, make in FIX5_STRESS.items():
+            with self.subTest(family=name):
+                size = FIX5_LARGE.get(name, 65536)
+                small, large = make(size // 16), make(size)
+                self.assertEqual((len(small), len(large)), (size // 16, size))
+                assert_ratio_within(self, lambda: cpu(large) / cpu(small), 40, samples=3, retry_samples=5)
 
     def test_wrapped_curl_argv_and_java_properties_scale_with_document_size(self):
         # One long wrapper list, with and without curl, raw and decoded; items whose

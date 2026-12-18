@@ -330,6 +330,79 @@ NAMED_FORM_STRESS = {
     'named_narrow_space_chain': filled('', 'DB_PASS\u202f=\u202fx '),
 }
 
+def repeated(unit, head=''):
+    """A text of `size` characters made of a head and the unit repeated, cut at the size."""
+    return lambda size: (head + unit * (size // len(unit) + 1))[:size]
+
+
+# Forms whose cost grew with the number of distinct names, or with the rest of the text after each match, and every
+# rule added by fixes 3 to 5. Each text is measured at 4,096 and 65,536 characters (16 times more).
+FIX5_STRESS = {
+    'glued_substitutions': repeated('`a`', 'password='),
+    'glued_dollar_substitutions': repeated('$(a)', 'password='),
+    'glued_substitutions_with_spaces': repeated('password=`a` '),
+    'self_closed_distinct_names': lambda size: ''.join('<t%d key="password"/>x ' % index for index in range(size))[:size],
+    'void_distinct_names': lambda size: ''.join('<meta name="token" content=a%d>' % index for index in range(size))[:size],
+    'self_closed_same_name': repeated('<t key="password"/>x '),
+    'self_closed_distinct_gt_attribute': lambda size: ''.join(
+        '<t%d key="password" a=">"/>x ' % index for index in range(size))[:size],
+    'elements_open': repeated('<p name="token">x '),
+    'elements_unclosed': repeated('<a>', '<entry key="password">'),
+    'xml_text_elements': repeated('a<!--x-->', '<password>'),
+    'xml_text_elements_open': repeated('<password>a'),
+    'xml_cdata': repeated('<password> <![CDATA[x]]>'),
+    'xml_attribute_lists': repeated('a="x" ', 'key="password" '),
+    'sshpass': repeated('sshpass '),
+    'sshpass_attached': repeated('sshpass -pa '),
+    'mysql': repeated('mysql x '),
+    'mysql_options': repeated('mysql -h a -u b '),
+    'docker_login': repeated('docker login '),
+    'netrc_logins': repeated('login a ', 'machine h '),
+    'netrc_machines': repeated('machine h login a '),
+    'netrc_prose': repeated('machine a '),
+    'pgpass_empty': repeated('a:1:b:c:\n'),
+    'pgpass_long_password': repeated('c', 'a:1:b:'),
+    'pgpass_lines': repeated('host.example:5432:db:user:pass\n'),
+    'pgpass_six_fields': repeated('a:1:b:c:d:e\n'),
+    'pgpass_long_fields': repeated('a', 'a:1:b:c:d' + ':'),
+    'cmd_set_words': repeated('a ', 'SET API_TOKEN='),
+    'cmd_set_lines': repeated('SET API_TOKEN=a\n'),
+    'cmd_set_quoted': repeated('set "API_TOKEN=a b\n'),
+    'cmd_set_quoted_closed': repeated('set "API_TOKEN=a b" & '),
+    'substitution_unclosed': repeated('password=$(a "b '),
+    'substitution_nested': lambda size: ('password=$(' + '(' * size + ')' * size)[:size],
+    'substitution_closed': repeated('password=$(x)y '),
+    'backticks_open': repeated('password=`'),
+    'fish_list': repeated(' a', 'set -x API_TOKEN'),
+    'dockerfile_env_list': repeated(' a', 'ENV API_TOKEN'),
+    'dockerfile_env_lowercase': repeated('env token a\n'),
+    'pasted_strings': repeated('password=a"b'),
+    'pasted_strings_with_words': repeated('password=a" x x x x x x x x x x x x x x x x x x x x'),
+    'pasted_strings_single': repeated("password=a'b ", ""),
+    'pasted_strings_lines': repeated('password=a"b\n'),
+    'pasted_strings_heredoc': repeated('cat <<EOF\npassword=a"b\n'),
+    'pasted_strings_unclosed_heredoc': repeated('<<EOF\npassword=a"b\n'),
+    'env_item_value_first': repeated('x ', 'Set-Item -Value '),
+    'env_item_values': repeated('Set-Item -Value x '),
+    'env_item_parameters': repeated('-Force ', 'Set-Item -Path Env:API_TOKEN '),
+    'env_item_repeated': repeated('Set-Item -Path Env:API_TOKEN -Force -Value x\n'),
+    'config_set_flags': repeated('-a ', 'npm config set '),
+    'config_set_path': repeated('a/', 'npm config set '),
+    'openssl_pass': repeated('-pass '),
+    'openssl_pass_quoted': repeated('-pass "pass:a '),
+    'authorization_schemes': repeated('Proxy-Authorization: Digest a=b, c="d"\n'),
+    'authorization_scheme_words': repeated('X-Api-Authorization: ApiKey '),
+    'env_fetch': repeated('ENV.fetch("API_TOKEN") '),
+    'braced_env': repeated('${env:API_TOKEN} '),
+    'wide_spaces': lambda size: ('password' + '\u2003' * size + 'x')[:size],
+    'wide_spaces_names': repeated('password\u2003', ''),
+    'wide_spaces_set': repeated('ENV API_TOKEN\u00a0a\n'),
+}
+
+# The size of the long text (the short one is a sixteenth of it) where it is not 65,536: a search for each distinct
+# name over the rest of the text runs at C speed and only stands out on a long text.
+FIX5_LARGE = {'self_closed_distinct_names': 262144, 'self_closed_distinct_gt_attribute': 262144}
+
 SECRET_NAMES = ('password passwd pwd passphrase secret token credential credentials apiKey api_key '
                 'accessKey accessKeyId access_key_id secret-access-key access.token clientSecret private_key '
                 'connection_string authorization cookie dsn pgpassword')
