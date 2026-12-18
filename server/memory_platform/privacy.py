@@ -76,10 +76,11 @@ _CURL_CLEAN_PASSWORD = re.compile(
 _NUMERIC_USER = re.compile(r'[0-9]+:[0-9]+\Z')
 # The schemes of an Authorization header, Proxy-Authorization and X-*-Authorization; the credential is what follows.
 _BASIC_SCHEME = re.compile(
-    r'(?:Basic|Bearer|Token|Digest|ApiKey|Negotiate|NTLM|Bot|Hawk|OAuth|SharedKey)[ \t]+', re.IGNORECASE | re.ASCII)
+    r'(?:Basic|Bearer|Token|Digest|ApiKey|Negotiate|NTLM|Bot|Hawk|OAuth|SharedKeyLite|SharedKey|AWS4-HMAC-SHA256)[ \t]+',
+    re.IGNORECASE | re.ASCII)
 _AUTHORIZATION_NAME = re.compile(r'(?:^|[-_])authorization\Z', re.IGNORECASE | re.ASCII)
 # Their credentials are a list of parameters: all of the line.
-_LINE_SCHEMES = frozenset(('digest', 'hawk', 'oauth'))
+_LINE_SCHEMES = frozenset(('digest', 'hawk', 'oauth', 'aws4-hmac-sha256'))
 _BASIC_VALUE = re.compile(r'''[A-Za-z0-9+/]+={0,2}(?=$|[ \t\r\n\f\v,;&}\]"'])''')
 # A continuation has a full base64 quantum and an indentation or padding signal.
 _BASIC_CONTINUATION = re.compile(r'(?:\r\n|[\r\n])([ \t]*)([A-Za-z0-9+/]{8,}={0,2})(?=[ \t]*(?:[\r\n]|$))')
@@ -139,6 +140,16 @@ _QUOTE_STOPS = {
     'qs': re.compile(r"'"),
 }
 _LINE_END_CHARS = re.compile(r'[\r\n]')
+# The window: the most that a search which can extend itself (a word, glued pieces, a string glued to a value, the end of a
+# line, a closer) reads from where it starts. What goes past it is not read for more structure: a string that has not
+# closed by then is taken as unclosed, so that the value is redacted up to the next field separator or the end of the line
+# and the scan goes on from there. The longest word of the corpus is 215 characters (its longest text 246) and a JWT, a SAS token
+# or an Authorization header is under 2 KiB, so 4 KiB leaves the real values whole, and a scan costs at most the window squared
+# for each match.
+_WINDOW = 4096
+# Where an unclosed string glued to a value ends: a field separator (, ; |), the white space before the next name= or the
+# end of the line.
+_FIELD_END = re.compile(r'[,;|\r\n]|[ \t]+(?=[A-Za-z_][A-Za-z0-9_.-]*=)')
 # A .pgpass line: exactly five fields, host:port:database:user:password, whose password may hold escaped colons.
 # The host is a name with a letter, an IPv4 address or *, the port is 1-65535 or *, and a line of hexadecimal groups
 # (an IPv6 address, a MAC address) or a time stamp is not one (_pgpass_line).
@@ -147,7 +158,22 @@ _PGPASS = re.compile(
     r'(?P<password>(?:\\.|[^:\r\n\\])+)(?=\r|\n|\Z)'
 )
 _PGPASS_HOST = re.compile(
-    r'\*|(?:[0-9]{1,3}\.){3}[0-9]{1,3}|(?![0-9]{4}-[0-9]{2}-[0-9]{2})(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9._-]+')
+    r'\*|(?:[0-9]{1,3}\.){3}[0-9]{1,3}'
+    r'|(?![0-9]{4}-[0-9]{2}-[0-9]{2})(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?'
+    r'(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*')
+# A file name (build.log), a version (v1) or a word of prose in a field is not a host, a database or a user.
+_PGPASS_EXTENSIONS = frozenset((
+    'log', 'txt', 'md', 'json', 'yml', 'yaml', 'csv', 'xml', 'ini', 'cfg', 'conf', 'py', 'js', 'mjs', 'ts', 'sh', 'sql',
+    'bak', 'tmp', 'out', 'lock', 'toml', 'html', 'htm', 'rst', 'pdf', 'zip', 'gz', 'tar', 'png', 'jpg', 'rb', 'go', 'rs',
+    'java', 'c', 'h', 'cpp', 'cs', 'php', 'pl', 'ps1', 'bat', 'cmd', 'exe', 'dll', 'so', 'jar', 'war', 'whl', 'pyc',
+))
+_PGPASS_VERSION = re.compile(r'[vV][0-9]+(?:\.[0-9]+)*\Z')
+_PGPASS_WORDS = frozenset((
+    'fix', 'fixme', 'todo', 'this', 'that', 'these', 'those', 'later', 'soon', 'here', 'there', 'now', 'then', 'done', 'ok',
+    'note', 'notes', 'release', 'release-notes', 'releases', 'changelog', 'bug', 'bugs', 'issue', 'issues', 'see', 'and',
+    'the', 'for', 'with', 'wip', 'tbd', 'tba', 'next', 'step', 'steps', 'later', 'hack', 'xxx', 'warn', 'warning', 'error',
+    'info', 'debug', 'ticket', 'item', 'line', 'page', 'section', 'chapter', 'version',
+))
 _PGPASS_PORT = re.compile(r'\*|[1-9][0-9]{0,4}')
 _PGPASS_HEX = re.compile(r'[0-9A-Fa-f]{1,4}')
 # A .netrc entry: machine HOST or default, with login, account and port, and its password.
@@ -173,12 +199,30 @@ _PASSWORD_FLAG = re.compile(
 # mysql -pv, mysqladmin and mysqldump: a command (at the start of a line, after a separator or a quote, behind sudo or
 # docker exec) whose words before -p are options and the values of -h, -u, -P, -D, -S and -e. Prose that mentions
 # mysql and then -pedantic is not one.
-_MYSQL_OPTION = r'''(?:-[huPDSe][ \t]+(?!-)[^\s;&|]+|--[A-Za-z][A-Za-z0-9-]*(?:=[^\s;&|]*)?|-[A-Za-z0-9][^\s;&|]*)'''
-_MYSQL_PASSWORD = re.compile(
-    r'''(?:^|(?<=[\r\n;&|("']))[ \t]*(?:(?:sudo|exec|time|nohup|command)[ \t]+)*'''
-    r'''(?:(?:docker|podman|kubectl)[ \t]+exec[^\r\n;&|]{0,200}?[ \t])?'''
-    r'''mysql(?:admin|dump)?(?![A-Za-z0-9_-])(?:[ \t]+''' + _MYSQL_OPTION + r'''){0,32}?(?P<name>[ \t]-p)(?=[^ \t\r\n])''',
-)
+_MYSQL_VALUE = r'''(?:"[^"\r\n]{0,1024}"|'[^'\r\n]{0,1024}'|[^\s;&|"']+)'''
+_MYSQL_OPTION = (r'''(?:-[huPDSe][ \t]+(?!-)''' + _MYSQL_VALUE + r'''|--[A-Za-z][A-Za-z0-9-]*(?:=''' + _MYSQL_VALUE
+                 + r''')?|-[A-Za-z0-9][^\s;&|]*)''')
+# A command of the family at any path (/usr/bin/mysql, "C:\Program Files\MySQL\bin\mysql.exe") with or without .exe, behind
+# the wrappers that run it (sudo -u mysql, env X=1, nohup), with a database name among its options (mysqldump and the other
+# tools that take tables: the database and two more words). Prose with two words after the command is not one.
+_MYSQL_WRAPPER = (r'''(?:(?:sudo|doas|env|exec|time|nohup|command|nice)'''
+                  r'''(?:[ \t]+(?:-[A-Za-z-]+(?:[ \t]+(?!-)[^\s;&|]+)?|[A-Za-z_][A-Za-z0-9_]*=[^\s;&|]*)){0,6}[ \t]+){0,3}''')
+
+
+def _mysql_password(names, words):
+    """The pattern for the commands `names`, whose arguments are options and up to `words` words that are not options."""
+    options = r'''(?:[ \t]+''' + _MYSQL_OPTION + r'''){0,10}?'''
+    return re.compile(
+        r'''(?:^|(?<=[\r\n;&|("']))[ \t]*''' + _MYSQL_WRAPPER
+        + r'''(?:(?:docker|podman|kubectl)[ \t]+exec[^\r\n;&|]{0,200}?[ \t])?'''
+        + r'''(?:(?<=["'])[^"'\r\n]{0,260}?[/\\]|[^\s;&|"'<>()=]*[/\\])?(?:''' + names + r''')(?:\.exe)?["']?(?![A-Za-z0-9_.-])'''
+        + options + r'''(?:[ \t]+(?!-)''' + _MYSQL_VALUE + options + r'''){0,%d}(?P<name>[ \t]-p)(?=[^ \t\r\n])''' % words,
+    )
+
+
+_MYSQL_PASSWORD = _mysql_password(r'''mysql(?:admin|slap|pump|binlog)?|mariadb(?:-(?:admin|slap|binlog))?''', 1)
+_MYSQL_DUMP_PASSWORD = _mysql_password(
+    r'''mysql(?:dump|check|import|show)|mariadb-(?:dump|check|import|show)''', 3)
 # ENV NAME value and ARG NAME value (Dockerfile): the rest of the line is the value.
 # In upper case it is the instruction; in lower case only a name in upper case counts (`env token rotation` is prose).
 _DOCKER_ENV = re.compile(
@@ -199,7 +243,8 @@ _SUBSTITUTION_TOKEN = re.compile(r'''"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[()]''', re.D
 # in any order and -Value:v attaches its value.
 _PS_COMMAND = re.compile(r'(?<![A-Za-z0-9_-])(?:Set|New|Add)-(?:Item|Content)(?=[ \t])', re.IGNORECASE | re.ASCII)
 _PS_NEXT_COMMAND = re.compile(r'(?:Set|New|Add)-(?:Item|Content)\Z', re.IGNORECASE | re.ASCII)
-_PS_WORD = re.compile(r'''(?:"(?:[^"`\r\n]|`.)*"?|'[^'\r\n]*'?|[^ \t\r\n;&|"'])+''')
+# A word is its pieces glued together; a backtick escapes the character after it (a quote outside a string too).
+_PS_WORD = re.compile(r'''(?:"(?:[^"`\r\n]|`.)*"?|'[^'\r\n]*'?|`[^\r\n]|[^ \t\r\n;&|"'`])+''')
 _PS_GAP = re.compile(r'[' + _SP + r']+')
 _PS_PARAMETER = re.compile(r'-(?P<name>[A-Za-z]+)(?P<colon>:)?', re.ASCII)
 _PS_TAKES_ARGUMENT = frozenset((
@@ -217,9 +262,10 @@ _BRACED_ENV = re.compile(
 # The words of a fish list after `set -x NAME`: every one is an element.
 # A word is its pieces glued together: `abc"x"` is one word, so that the redaction of a first word with a glued string
 # leaves the same text for the second pass.
-_SET_WORD = re.compile(r'''(?:"(?:[^"\\\r\n]|\\.)*"?|'[^'\r\n]*'?|[^ \t\r\n;&|"'])+''')
+_SET_WORD = re.compile(r'''(?:"(?:[^"\\\r\n]|\\.)*"?|'[^'\r\n]*'?|\\[^\r\n]|[^ \t\r\n;&|"'\\])+''')
 _SETX_OPTION = re.compile(r'/[A-Za-z]\Z')
 _SET_GAP = re.compile(r'[' + _SP + r']+')
+_SET_REST = re.compile(r'[^' + _SPN + r';&|]*')
 # <add key="NAME" value="v"/> and <param name="NAME" value="v"/>.
 _XML_SETTING = re.compile(
     r'''(?<![A-Za-z0-9_:.-])(?:key|name)[ \t\r\n]*=[ \t\r\n]*(?P<quote>["'])''' + _FORM_NAME
@@ -502,12 +548,16 @@ def _named_forms(text):
             forms.append((match.start('quote'), match.start('name'), match.end('name'),
                           match.end(), separator, None))
     if 'set' in text or 'SET' in text:
+        reach = 0
         for match in _SHELL_SET.finditer(text):
             if (not match['flags'] and not match['name'].isupper()
                     and match['command'] not in ('setenv', 'SETENV', 'setx', 'SETX', 'SET')):
                 continue  # without a flag only an upper-case name, so that prose keeps its words
+            if match.start() < reach:
+                continue  # inside a word that filled the window: it is not read for more commands
             # The words after the value of setx are options (/M, /S server) as soon as one starts with a slash and a letter.
-            forms.extend(_word_list_forms(text, match, match['command'] in ('setx', 'SETX')))
+            found, reach = _word_list_forms(text, match, match['command'] in ('setx', 'SETX'))
+            forms.extend(found)
     if 'SET' in text or 'set' in text:
         for match in _CMD_SET.finditer(text):
             if _secret_name(_normalize_name(match['name'])):
@@ -531,12 +581,15 @@ def _named_forms(text):
     if '-p' in text:
         for match in _PASSWORD_FLAG.finditer(text):
             forms.append((match.start('name'), match.start('name'), match.end('name'), match.end(), '=', 'password'))
-        for match in _MYSQL_PASSWORD.finditer(text):
-            forms.append((match.start('name'), match.start('name'), match.end('name'), match.end(), '=', 'password'))
+        for pattern in (_MYSQL_PASSWORD, _MYSQL_DUMP_PASSWORD):
+            for match in pattern.finditer(text):
+                forms.append((match.start('name'), match.start('name'), match.end('name'), match.end(), '=', 'password'))
     if 'ENV' in text or 'ARG' in text or 'env' in text or 'arg' in text:
+        reach = 0
         for match in _DOCKER_ENV.finditer(text):
-            if match['command'].isupper() or match['name'].isupper():
-                forms.extend(_word_list_forms(text, match))
+            if (match['command'].isupper() or match['name'].isupper()) and match.start() >= reach:
+                found, reach = _word_list_forms(text, match)
+                forms.extend(found)
     if 'fetch' in text:
         for match in _ENV_FETCH_BLOCK.finditer(text):
             forms.append((match.start('quote'), match.start('name'), match.end('name'), match.end(), '=', None))
@@ -596,7 +649,7 @@ def _xml_content_texts(text, position, name, missing, require_close=False):
             found.append(position)
         if mark < 0:
             break
-        token = _XML_TOKEN.match(text, mark)
+        token = _XML_TOKEN.match(text, mark, mark + _WINDOW)
         if not token:
             break
         if token['closing'] is not None:
@@ -630,10 +683,20 @@ def _xml_content_texts(text, position, name, missing, require_close=False):
 
 
 def _pgpass_line(match):
-    """Whether a line of five fields is a .pgpass entry: a host, a port, and not a time stamp or a hexadecimal sequence."""
-    if (not _PGPASS_HOST.fullmatch(match['host']) or not _PGPASS_PORT.fullmatch(match['port'])
+    """Whether a line of five fields is a .pgpass entry: a host (a DNS name, an IPv4 address or *, not a file or a version),
+    a port, a database and a user that are names (with a letter, or *, and not a word of prose), and not a time stamp or a
+    hexadecimal sequence. Fields of a single line are all there is to go by: a line of prose with five colons has words."""
+    host = match['host']
+    if (not _PGPASS_HOST.fullmatch(host) or not _PGPASS_PORT.fullmatch(match['port'])
             or (match['port'] != '*' and int(match['port']) > 65535)):
         return False
+    if '.' in host and host.rsplit('.', 1)[1].lower() in _PGPASS_EXTENSIONS:
+        return False
+    if _PGPASS_VERSION.match(host):
+        return False
+    for field in (match['database'], match['user']):
+        if field != '*' and (not any(character.isalpha() for character in field) or field.lower() in _PGPASS_WORDS):
+            return False
     fields = (match['host'], match['port'], match['database'], match['user'], match['password'])
     return not all(_PGPASS_HEX.fullmatch(field) for field in fields)
 
@@ -649,18 +712,26 @@ def _ps_argument_kind(name):
 def _env_item_forms(text):
     """Set-Item, New-Item, Set-Content and Add-Content on an environment variable: the name, and the value where it is.
 
-    The words of the command are read up to its end, parameters in any order, with -Value:v attached or apart.
+    The words of the command are read up to its end, parameters in any order, with -Value:v attached or apart. A word reads
+    no further than the window, and the commands inside one that fills it are not read. (A command inside a shorter word,
+    as in `Set-Content setup.ps1 'Set-Item Env:API_TOKEN x'`, is read: its value is a secret all the same.)
     """
+    reach = 0
     for command in _PS_COMMAND.finditer(text):
+        if command.start() < reach:
+            continue
         position = command.end()
         words = []
         while len(words) < 24:
-            gap = _PS_GAP.match(text, position)
-            word = _PS_WORD.match(text, gap.end()) if gap else None
+            gap = _PS_GAP.match(text, position, position + _WINDOW)
+            word = _word_at(_PS_WORD, text, gap.end()) if gap else None
             if not word or _PS_NEXT_COMMAND.match(text, word.start(), word.end()):
                 break
             words.append(word.span())
             position = word.end()
+            if position - word.start() >= _WINDOW:
+                reach = position
+                break
         path = name = value = None
         positional = []
         index = 0
@@ -705,18 +776,28 @@ def _env_item_forms(text):
         else:
             continue
         if value[0] >= name_end:
-            yield name_start, name_start, name_end, value[0], '=', None
+            yield name_start, name_start, name_end, value[0], 'ps', None
         else:
-            yield value[0], name_start, name_end, value[0], '=', None
+            yield value[0], name_start, name_end, value[0], 'ps', None
+
+
+def _word_at(pattern, text, position):
+    """pattern.match from position, reading no further than the window."""
+    return pattern.match(text, position, position + _WINDOW)
 
 
 def _word_list_forms(text, match, options=False):
-    """The forms of `set NAME a b`: the first word, and the others when the name is secret (fish lists, Dockerfile ENV)."""
+    """The forms of `set NAME a b`: the first word, and the others when the name is secret (fish lists, Dockerfile ENV).
+
+    With the position where a word that fills the window ends (0 if none): the commands that start before it are inside it.
+    """
     name_start, name_end = match.span('name')
-    yield name_start, name_start, name_end, match.end(), '=', None
+    forms = [(name_start, name_start, name_end, match.end(), '=', None)]
+    reach = 0
     if _secret_name(_normalize_name(match['name'])):
-        for item in _set_list_items(text, match.end(), options):
-            yield item, name_start, name_end, item, '=', None
+        items, reach = _set_list_items(text, match.end(), options)
+        forms.extend((item, name_start, name_end, item, '=', None) for item in items)
+    return forms, reach
 
 
 def _substitution_end(text, substitution, missing):
@@ -742,15 +823,27 @@ def _substitution_end(text, substitution, missing):
 
 
 def _set_list_items(text, position, options=False):
-    """Where the words after the first one of a `set` command begin, up to the end of the command (or the first /X option)."""
-    word = _SET_WORD.match(text, position)
+    """Where the words after the first one of a `set` command begin, up to the end of the command (or the first /X option).
+
+    A word that fills the window is cut there: what is left of it is read as an item of its own (it is redacted too),
+    and the list goes on after it. With the position where the last of those words ends, or 0: the commands that start
+    before it are inside it.
+    """
+    items = []
+    reach = 0
+    word = _word_at(_SET_WORD, text, position)
     while word:
-        gap = _SET_GAP.match(text, word.end())
-        word = _SET_WORD.match(text, gap.end()) if gap else None
+        end = word.end()
+        if end - word.start() >= _WINDOW:
+            items.append(end)
+            end = reach = _SET_REST.match(text, end).end()
+        gap = _SET_GAP.match(text, end, end + _WINDOW)
+        word = _word_at(_SET_WORD, text, gap.end()) if gap else None
         if word and not text.startswith('#', word.start()) and not (options and _SETX_OPTION.match(text, word.start(), word.end())):
-            yield word.start()
+            items.append(word.start())
         else:
-            return
+            break
+    return items, reach
 
 
 def _xml_attribute_forms(text):
@@ -1178,14 +1271,17 @@ _HEREDOC = re.compile(r'''<<-?[ \t]*(["']?)([A-Za-z_][A-Za-z0-9_]*)\1[^\r\n]*(?:
 
 
 def _heredoc_spans(text):
-    """The bodies of the here-documents (<<EOF ... EOF): a string there can run over lines. One that never ends runs to the end."""
+    """The bodies of the here-documents (<<EOF ... EOF): a string there can run over lines. One that never ends, or whose
+    end is past the window, is read to the window (a string after it is read within its line, and an unclosed one is
+    redacted to its end)."""
     spans = []
     position = 0
     while match := _HEREDOC.search(text, position):
         word = match[2]
         search = match.end()
-        end = len(text)
-        while (index := text.find(word, search)) >= 0:
+        limit = min(len(text), search + _WINDOW)
+        end = limit
+        while (index := text.find(word, search, limit)) >= 0:
             search = index + len(word)
             start = index
             while start > match.end() and index - start < 256 and text[start - 1] in ' \t':
@@ -1208,7 +1304,13 @@ class _Scan:
         self.text = text
         self.ends = _Finder(_ASSIGNMENT_END, text)
         self.eols = _Finder(_LINE_END_CHARS, text)
+        self.fields = _Finder(_FIELD_END, text)
         self._heredocs = None
+
+    def line_limit(self, position):
+        """Where the line that holds position ends, or the window after it if that is first."""
+        line = self.eols(position)
+        return min(line.start() if line else len(self.text), position + _WINDOW)
 
     def in_heredoc(self, position):
         if self._heredocs is None:
@@ -1269,6 +1371,24 @@ def _assignments(text):
                 position = end
                 changed = True
             continue
+        if separator == 'ps':
+            # A PowerShell value: the word that the command read, without the quotes that wrap it (a quote escaped with a
+            # backtick, or doubled, does not close it).
+            word = _word_at(_PS_WORD, text, begin)
+            if word:
+                end = word.end()
+                if end - word.start() >= _WINDOW:
+                    line = scan.eols(end)  # cut by the window: the rest of the line is redacted with it
+                    end = line.start() if line else len(text)
+                if text[begin] in _NAME_QUOTES:
+                    begin += 1
+                    if end > begin and text[end - 1] in _NAME_QUOTES and text[end - 2] != '`':
+                        end -= 1
+                if end > begin and not _SAFE_VALUE.fullmatch(text[begin:end]):
+                    parts.extend([text[position:begin], REDACTED])
+                    position = end
+                    changed = True
+            continue
         if separator == 'a':
             # An unquoted attribute value, up to white space or the end of the tag.
             found = _XML_UNQUOTED.match(text, begin)
@@ -1305,12 +1425,12 @@ def _assignments(text):
                 position = end
                 changed = True
             continue
-        if _clean_placeholder(text, begin):
+        if _clean_placeholder(text, begin, scan, unclosed):
             continue
         basic_password = None
         if separator in ':=' and _AUTHORIZATION_NAME.search(name):
             scheme = _BASIC_SCHEME.match(text, begin)
-            if scheme and _clean_placeholder(text, scheme.end()):
+            if scheme and _clean_placeholder(text, scheme.end(), scan, unclosed):
                 continue
             credentials = (_BASIC_VALUE.match(text, scheme.end())
                            if scheme and separator == ':' and scheme[0][:5].lower() == 'basic' else None)
@@ -1335,7 +1455,7 @@ def _assignments(text):
         yaml = separator == ':'
         if yaml and (property_prefix := _YAML_PROPERTY.match(text, begin)):
             begin = property_prefix.end()
-            if _clean_placeholder(text, begin):
+            if _clean_placeholder(text, begin, scan, unclosed):
                 continue
         block = _yaml_secret_block(text, match_start, begin) if yaml else None
         if block:
@@ -1377,7 +1497,7 @@ def _assignments(text):
         if yaml and (dash := _YAML_SAME_LINE_ITEM.match(text, begin)) and not _YAML_BREAK.search(text, name_end, begin):
             # A dash and a space after the name start an item value on the same line.
             begin = dash.end()
-            if _clean_placeholder(text, begin):
+            if _clean_placeholder(text, begin, scan, unclosed):
                 continue
         quote = _ASSIGNMENT_QUOTE.match(text, begin)
         if quote:
@@ -1387,7 +1507,7 @@ def _assignments(text):
                     raise MemoryError('invalid_secret_assignment','Secret assignments must have balanced quotes',422)
                 begin = quote.end()
                 quote = None
-                if _clean_placeholder(text, begin):
+                if _clean_placeholder(text, begin, scan, unclosed):
                     continue
             else:
                 begin = quote.end() + (2 if not quote[1] and text.startswith(quote[2] * 2, quote.end()) else 0)
@@ -1402,7 +1522,7 @@ def _assignments(text):
             if escaped_space and text.startswith(('[', '{'), escaped_space.end()):
                 # Inside a string, escaped line breaks can separate a name from its list or object.
                 begin = escaped_space.end()
-                if _clean_placeholder(text, begin):
+                if _clean_placeholder(text, begin, scan, unclosed):
                     continue
             if text.startswith(('[', '{'), begin) and not _MARKER_OPEN.match(text, begin):
                 # A list or object value is redacted whole, up to its balanced closer.
@@ -1446,9 +1566,11 @@ def _assignments(text):
                             end = max(begin, _backslash_start(text, end))
                         else:
                             # A string glued to the value, after a prefix, a placeholder or text: the value runs to its closing quote.
-                            pasted = _pasted_string_end(text, begin, end, unclosed, scan)
+                            pasted, final = _pasted_string_end(text, begin, end, unclosed, scan)
                             if pasted is not None:
                                 search = end = pasted
+                                if final:
+                                    break
                                 continue
                             # An escaped quote that never closes ends an outer string: the value stops before its
                             # backslashes, so that the output keeps no quote that a second pass reads as a string.
@@ -1493,55 +1615,59 @@ def _assignment_quote_end(text, opener, unclosed, until=None):
     return -1
 
 
-def _opens_pasted_string(text, position):
+def _opens_pasted_string(text, position, scan, unclosed):
     """Whether position holds a quote, with its backslashes, that opens a string glued to what precedes it.
 
-    An escaped quote opens one only if it closes within the line: otherwise it ends an outer string.
+    An escaped quote opens one only if it closes within the line (and the window): otherwise it ends an outer string.
     """
     quote = _ASSIGNMENT_QUOTE.match(text, position)
     if not quote or quote.end() >= len(text) or text[quote.end()] in _QUOTE_CLOSERS:
         return False
     if quote[1]:
-        line = _LINE_END_CHARS.search(text, quote.end())
-        return _assignment_quote_end(text, quote, set(), line.start() if line else len(text)) >= 0
+        return _assignment_quote_end(text, quote, unclosed, scan.line_limit(quote.end())) >= 0
     return True
 
 
-def _clean_placeholder(text, position):
+def _clean_placeholder(text, position, scan, unclosed):
     """A placeholder that is the whole value: no string follows it glued to it.
 
     A quote after our own marker is where an earlier redaction of the same text stopped (the value ended at an
     escaped quote), so the rescan of that text does not read it as a string glued to the marker.
     """
     match = _ASSIGNMENT_PLACEHOLDER.match(text, position)
-    if match and match[0].upper() != REDACTED.upper() and _opens_pasted_string(text, match.end()):
+    if match and match[0].upper() != REDACTED.upper() and _opens_pasted_string(text, match.end(), scan, unclosed):
         return None
     return match
 
 
 def _pasted_string_end(text, begin, end, unclosed, scan):
-    """Where the string glued to an unquoted value ends, for the quote at end (its backslashes start after begin).
+    """Where the string glued to an unquoted value ends, for the quote at end (its backslashes start after begin), and
+    whether that is the end of the value.
 
-    The value goes up to the closing quote, in the same line unless the string is a triple-quoted one or is in a
-    here-document. A plain quote that never closes leaves the value to the end of the line (to the next separator if the
-    string can run over lines). An escaped quote that never closes is the end of an outer string, not the start of one:
-    None, and the value stops before its backslashes.
+    The value goes up to the closing quote, in the same line (and the window) unless the string is a triple-quoted one or
+    is in a here-document: then the value may go on. A plain quote that never closes ends the value at the first field
+    separator (, ; |, white space before the next name=) or at the end of the line, whichever comes first (to the next
+    separator if the string can run over lines). An escaped quote that never closes is the end of an outer string, not the
+    start of one: None, and the value stops before its backslashes.
     """
     opener = _ASSIGNMENT_QUOTE.match(text, max(begin, _backslash_start(text, end)))
     slashes, quote = opener.groups()
     until = None
     if not (not slashes and text.startswith(quote * 2, opener.end())) and not scan.in_heredoc(opener.start()):
-        line = scan.eols(opener.end())
-        until = line.start() if line else len(text)
+        until = scan.line_limit(opener.end())
     closing = _assignment_quote_end(text, opener, unclosed, until)
     if closing >= 0:
-        return closing + (3 if not slashes and text.startswith(quote * 2, opener.end()) else len(slashes) + 1)
+        return closing + (3 if not slashes and text.startswith(quote * 2, opener.end()) else len(slashes) + 1), False
     if slashes:
-        return None
+        return None, False
     if until is not None:
-        return until
+        field = scan.fields(opener.end())
+        stop = field.start() if field else len(text)
+        while stop > opener.end() and text[stop - 1] in ' \t':
+            stop -= 1
+        return stop, True
     stop = scan.ends(opener.end())
-    return stop.start() if stop else len(text)
+    return (stop.start() if stop else len(text)), False
 
 
 def _quote_positions(text, delimiter, start):

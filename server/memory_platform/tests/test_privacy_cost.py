@@ -12,8 +12,11 @@ from memory_platform.privacy import (
 )
 from memory_platform.tests.measure_redaction import (
     CURRENT_COST_SAMPLES, ESCAPED_NAME_STRESS, FIX5_LARGE, FIX5_STRESS, NAMED_FORM_STRESS, PHASE_8_PATTERN_STRESS,
-    TEXT_ERRORS, TEXT_STRESS, cost_input, distinct_names, filled,
+    TEXT_ERRORS, TEXT_STRESS, cost_input, distinct_names, filled, random_cost_texts, RANDOM_GATES,
 )
+
+RANDOM_COST_SEED = 20261218
+RANDOM_COST_COUNT = 400
 
 
 def quoted_field_names(quote, names):
@@ -646,6 +649,39 @@ class PrivacyCostTests(unittest.TestCase):
                 self.assertEqual((len(small), len(large)), (size // 16, size))
                 assert_ratio_within(self, lambda: cpu(large) / cpu(small), 40, samples=3, retry_samples=5)
 
+    def test_random_texts_of_every_rule_grow_linearly_with_sixteen_times_the_text(self):
+        # 400 texts, always the same ones (seed 20261218): the first 392 are each of 28 heads (what a rule starts on) with
+        # each of 14 openers (what leaves a string, a word or a line open) repeated, and the rest are random. Each text is
+        # measured at 1,024 characters and at 16,384 (16 times more). A scan that reads the rest of the text from each match
+        # costs about 256 times more, a linear one about 16 (up to 55 measured: the scan repeats a few times). A text over
+        # the bound is measured again with more samples, and only that decides.
+        # The window is 64 here: a search bounded by the window costs the window squared for each match, which is a
+        # quadratic growth up to the window and a linear one after it, so the texts are many windows long.
+        small_size, large_size, bound, floor = 1024, 16384, 100, .001
+
+        def best(text, samples):
+            times = []
+            for _ in range(samples):
+                started = time.perf_counter()
+                try:
+                    _sanitize_text(text)
+                except MemoryError:
+                    pass  # an unbalanced quote is an error that costs what a scan costs
+                times.append(time.perf_counter() - started)
+            return min(times)
+
+        smalls = random_cost_texts(RANDOM_COST_SEED, RANDOM_COST_COUNT, small_size)
+        larges = random_cost_texts(RANDOM_COST_SEED, RANDOM_COST_COUNT, large_size)
+        self.assertEqual(len(set(larges)), RANDOM_COST_COUNT)
+        slow = []
+        with patch.object(privacy, '_WINDOW', 64, create=True):
+            for index, (small, large) in enumerate(zip(smalls, larges)):
+                if best(large, 1) / max(best(small, 3), floor) > bound:
+                    again = best(large, 3) / max(best(small, 5), floor)
+                    if again > bound:
+                        slow.append((index, round(again), large[len(RANDOM_GATES):][:60]))
+        self.assertEqual(slow, [])
+
     def test_wrapped_curl_argv_and_java_properties_scale_with_document_size(self):
         # One long wrapper list, with and without curl, raw and decoded; items whose
         # brackets could start other lists; and many Java properties.
@@ -664,3 +700,39 @@ class PrivacyCostTests(unittest.TestCase):
             with self.subTest(family=name):
                 self.assertEqual(_sanitize_text(sample(16384))[1], redacted)
                 self._assert_scaling(name, sample)
+
+
+class WindowTests(unittest.TestCase):
+    """T-107 fix6: what a search reads from its start stops at the window, and what goes past it is redacted all the same."""
+
+    def redacted(self, text, *secrets):
+        output, changed = _sanitize_text(text)
+        self.assertTrue(changed)
+        for secret in secrets:
+            self.assertNotIn(secret, output)
+        self.assertEqual(_sanitize_text(output)[0], output)  # the second pass leaves it as it is
+        return output
+
+    def test_a_value_longer_than_the_window_is_redacted_whole(self):
+        output = self.redacted('token=' + 'A' * 10000 + ' next', 'AAAA')
+        self.assertEqual(output, 'token=[REDACTADO] next')
+
+    def test_a_pasted_string_that_closes_past_the_window_is_redacted_up_to_the_field_end(self):
+        output = self.redacted('password=a"' + 'x' * 6000 + '", user=bob', 'xxxx')
+        self.assertEqual(output, 'password=[REDACTADO], user=bob')
+
+    def test_a_powershell_value_longer_than_the_window_takes_the_rest_of_the_line(self):
+        output = self.redacted('Set-Item -Path Env:API_TOKEN -Value "' + 'a' * 6000 + '" ; echo ok\nnext', 'aaaa')
+        self.assertTrue(output.endswith('\nnext'))
+
+    def test_a_word_of_a_fish_list_longer_than_the_window_does_not_end_the_list(self):
+        output = self.redacted('set -x API_TOKEN a ' + 'b' * 5000 + ' hunter2xyz', 'bbbb', 'hunter2xyz')
+        self.assertEqual(output, 'set -x API_TOKEN [REDACTADO] [REDACTADO] [REDACTADO]')
+
+    def test_a_command_that_starts_inside_a_word_that_fills_the_window_is_skipped(self):
+        started = time.perf_counter()
+        _sanitize_text('Set-Item `"' * 6000 + ':')
+        self.assertLess(time.perf_counter() - started, 5)
+
+    def test_the_window_is_4096(self):
+        self.assertEqual(privacy._WINDOW, 4096)

@@ -397,6 +397,27 @@ FIX5_STRESS = {
     'wide_spaces': lambda size: ('password' + '\u2003' * size + 'x')[:size],
     'wide_spaces_names': repeated('password\u2003', ''),
     'wide_spaces_set': repeated('ENV API_TOKEN\u00a0a\n'),
+    # Fix 6: a word, a glued string or a line end that is searched for from each match must stop at the window.
+    'ps_unclosed_backtick': repeated('Set-Item `"', ':'),
+    'ps_unclosed_backtick_env': repeated('Set-Item -Path Env:API_TOKEN -Value `"', ':'),
+    'ps_value_backtick_quotes': repeated('Set-Item Env:API_TOKEN "a `"b" '),
+    'fish_unclosed_escaped_quote': repeated(';set -x FOO \\"'),
+    'fish_unclosed_escaped_quote_secret': repeated(';set -x API_TOKEN a \\"'),
+    'setx_unclosed_escaped_quote': repeated(';setx API_TOKEN a \\"'),
+    'cmd_upper_set_unclosed_escaped_quote': repeated(';SET API_TOKEN a \\"'),
+    'placeholder_escaped_pairs': repeated('password=${X}\\"x ', ':'),
+    'placeholder_escaped_unclosed': repeated('password=${X}\\"x '),
+    'placeholder_changeme_escaped': repeated('password=changeme\\"x '),
+    'unclosed_pasted_strings': repeated('password=a"b '),
+    'unclosed_pasted_strings_fields': repeated('password=a"b, '),
+    'mysql_paths': repeated('/usr/bin/mysql -h a -u b -e "x" '),
+    'mysql_quoted_values': repeated('mysql -u "a b" -e "'),
+    'mysql_wrappers': repeated('sudo -u a env X=1 nohup '),
+    'mysqldump_words': repeated('mysqldump -h a -u b x y z '),
+    'pgpass_prose': repeated('TODO:1:fix:this:later\n'),
+    'pgpass_files': repeated('build.log:2026:12:18:ok\n'),
+    'authorization_aws4': repeated('X-A-Authorization: AWS4-HMAC-SHA256 Credential=a, Signature=b\n'),
+    'authorization_sharedkeylite': repeated('X-A-Authorization: SharedKeyLite a:b '),
 }
 
 # The size of the long text (the short one is a sixteenth of it) where it is not 65,536: a search for each distinct
@@ -528,3 +549,69 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
+
+
+# Fix 6: random texts built from the pieces of every rule. A text repeats a short unit made of a head (what a rule starts
+# on), openers (what leaves a word, a string or a line open) and filler, with a piece of the whole pool now and then.
+RANDOM_HEADS = (
+    'password=', 'password: ', 'token=', 'API_TOKEN=', 'api_key="', "secret='", 'passwd = ', 'Set-Item ',
+    'Set-Item -Path Env:API_TOKEN -Value ', 'Set-Content Env:DB_PASS ', 'New-Item -Path Env: -Name DB_PASS -Value ',
+    ';set -x API_TOKEN ', ';setx API_TOKEN ', ';SET API_TOKEN ', 'set "API_TOKEN=', 'set API_TOKEN=', 'ENV API_TOKEN ',
+    'ARG DB_PASS ', 'export DB_PASS=', 'setenv API_TOKEN ', '<password>', '<entry key="password">',
+    '<add key="DB_PASS" value="', '<property name="token">', 'key="password" ', 'mysql -h a -u b ', 'mysql db -p',
+    '/usr/bin/mysql -e "x" -p', 'sshpass -p', 'docker login -p', 'machine h login ', 'Authorization: Digest ',
+    'Authorization: Basic ', 'Authorization: AWS4-HMAC-SHA256 ', 'Authorization: SharedKeyLite ', '-pass pass:',
+    'curl -u a:', 'localhost:5432:db:user:', 'a:1:b:c:', 'TODO:1:fix:', 'os.environ["DB_PASS"] = ',
+    "setenv('DB_PASS', ", 'ENV.fetch("API_TOKEN") ', '${env:API_TOKEN} = ', '--password ', '-Dpassword=', '<<EOF\n',
+    '"password": ', '- token: ', 'token:\n  ', 'secret: |\n  ', 'postgres://u:', 'Bearer ', 'eyJ', 'AKIA', '<private>',
+    '[REDACTED]', '${X}',
+)
+RANDOM_OPENERS = (
+    '"', "'", '`', '`"', "`'", '\\"', "\\'", '\\\\"', '"""', '$(', '${', '$(cat f)', '`a`', '<a>', '</a>', '<a/>', '<!--',
+    '-->', '<![CDATA[', ']]>', '/>', '>', '<', '=', ':', ',', ';', '|', '&', '\u00a0', '\u3000', '\u2003', '\n', '\r\n',
+    '\t', '\\n', '{', '}', '[', ']', '(', ')', '-x ', '-Value ', '-Value:', 'Env:', '/M ', ' ', '  ', '<<A\n', 'A\n',
+)
+RANDOM_FILLERS = ('a', 'x ', 'abc', '12', 'word ', 'foo=bar ', '_', '.', 'name=', 'Secret ', 'hunter2 ')
+# One head of every family of rules, and the openers that leave something open: the first texts are every head with every
+# one of them, so that no rule is left out by chance.
+RANDOM_CORE_HEADS = (
+    'password=', 'password: ', 'api_key="', 'Set-Item -Path Env:API_TOKEN -Value ', 'Set-Item ', ';set -x API_TOKEN ',
+    ';setx API_TOKEN ', ';SET API_TOKEN ', 'set "API_TOKEN=', 'ENV API_TOKEN ', 'password=${X}', '<password>',
+    '<entry key="password">', '<add key="DB_PASS" value="', 'mysql db -p', 'sshpass -p', 'machine h login ',
+    'Authorization: Digest ', 'Authorization: Basic ', '-pass pass:', 'curl -u a:', 'localhost:5432:db:user:',
+    'os.environ["DB_PASS"] = ', "setenv('DB_PASS', ", 'token:\n  ', '<<EOF\n', 'postgres://u:', 'Bearer ',
+)
+RANDOM_HOT_OPENERS = (
+    '"', "'", '`', '`"', '\\"', '\\\\"', '$(', '${', '$(cat f)', '<a>', '<!--', '<![CDATA[', '\n', '\u2003',
+)
+
+
+# Characters and words that switch rules on (a rule is not tried on a text without them): every text starts with them,
+# so that a short text does not skip a rule that a long one runs.
+RANDOM_GATES = ':=<[(${</ -p -pass password set SET ENV ARG fetch -\n'
+
+
+def random_cost_texts(seed, count, size):
+    """`count` texts of `size` characters, the same ones for the same seed."""
+    pool = RANDOM_HEADS + RANDOM_OPENERS + RANDOM_FILLERS
+    texts = []
+    core = len(RANDOM_CORE_HEADS)
+    for index in range(count):
+        # Each text has its own generator, so that the text of a size starts as the text of another size does.
+        generator = random.Random(seed * 1000003 + index)
+        if index < core * len(RANDOM_HOT_OPENERS):
+            unit = (RANDOM_CORE_HEADS[index % core] + RANDOM_HOT_OPENERS[index // core]
+                    + ''.join([generator.choice(RANDOM_OPENERS)] * (generator.random() < .5))
+                    + ''.join([generator.choice(RANDOM_FILLERS)] * (generator.random() < .5)))
+        else:
+            unit = ''.join(
+                [generator.choice(RANDOM_HEADS)] * (generator.random() < .8)
+                + [generator.choice(RANDOM_OPENERS) for _ in range(generator.randint(1, 3))]
+                + [generator.choice(RANDOM_FILLERS)] * generator.randint(0, 1))
+        parts, total = [], 0
+        while total < size:
+            piece = generator.choice(pool) if generator.random() < .01 else unit
+            parts.append(piece)
+            total += len(piece)
+        texts.append((RANDOM_GATES + ''.join(parts))[:size])
+    return texts
