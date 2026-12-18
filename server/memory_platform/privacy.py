@@ -985,6 +985,7 @@ def _closes(text, index, closer):
     return slashes % 2 == 0
 
 
+_PASTED_AFTER_TICK = frozenset(('',) + tuple(_MYSQL_BLANKS) + tuple('\r\n.,;:!?)]}>"\'`'))  # what follows a run of backticks without being a word glued to it
 _PASTED_AFTER = frozenset(_MYSQL_BLANKS + '\r\n.,;:!?)]}>"\'`')  # what can follow a closing quote without being pasted to it
 
 
@@ -2100,7 +2101,7 @@ def _assignments(text):
                     substitution = _SUBSTITUTION.search(text, search, end)
                     if substitution and tick_run and substitution[0] == '`':
                         first, run = _tick_run(text, substitution.start())
-                        content = (first == begin or text[begin] == '`') and text[first + run:first + run + 1].isalnum()  # `token=`/`secret=`: no value
+                        content = (first == begin or text[begin] == '`') and text[first + run:first + run + 1] not in _PASTED_AFTER_TICK
                         if run == tick_run and not content:
                             end = first  # the run that closes the code span (but not a run with a word after it when the value itself starts with a backtick)
                             break

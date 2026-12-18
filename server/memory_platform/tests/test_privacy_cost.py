@@ -1294,9 +1294,13 @@ class LineContextTests(unittest.TestCase):
         self.assertEqual(_sanitize_text('password: Qx7a;Wv8b')[0], 'password: [REDACTADO]')
         self.assertEqual(_sanitize_text('  - password: Qx7a&Wv8b # keep')[0], '  - password: [REDACTADO] # keep')
 
-    def test_an_empty_name_in_a_code_span_does_not_eat_the_next_span(self):
-        text = 'usa `token=`/`secret=` en el fichero'
-        self.assertEqual(_sanitize_text(text)[0], text)
+    def test_a_value_glued_to_the_closing_of_an_empty_name_is_redacted_whatever_its_first_character(self):
+        # fix 18: only a blank or a closer after the run means no value. A value that starts with a sign is a value.
+        for lead in ('/', '-', '_', '+', '$', '@', '#', '%', '~', '*', '=', '^', '|', '\\', '<'):
+            for text in ('Use `API_TOKEN=`%saB3xYz9Qx7a in the env' % lead, '`token=`%sQx7aWv8b`' % lead):
+                output = _sanitize_text(text)[0]
+                self.assertNotIn('Qx7a', output, text)
+                self.assertEqual(_sanitize_text(output)[0], output)
         self.assertEqual(_sanitize_text('`password=`Qx7a`Wv8b`')[0], '`password=[REDACTADO]`')
 
 
