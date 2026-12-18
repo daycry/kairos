@@ -1,5 +1,6 @@
 import inspect
 import json
+import random
 import re
 import sys
 import time
@@ -902,6 +903,85 @@ class PatternGuardTests(unittest.TestCase):
         self.assertEqual(slow, [])
 
 
+class ShellWordPropertyTests(unittest.TestCase):
+    """T-107 fix12: the value of a password is a whole shell word. A secret split in 2 or 3 pieces that the shell glues (an
+    escaped blank or tab, empty quotes, quoted pieces next to each other, `$(...)`, `${...}`) is placed in each command and
+    setter of the corpus, bare and inside the quotes of a `bash -c`, `sh -c`, `ssh db`, `docker exec ... sh -c` or a backtick,
+    with a prefix and a suffix drawn with a fixed seed. No piece of 4 or more characters may be left in the output, and the
+    output is the same on a second pass. The declared limits are the two lists below: nothing else is allowed."""
+
+    SEED = 20261218
+    JOINERS = {
+        'escaped blank': lambda ps: '\\ '.join(ps), 'escaped tab': lambda ps: '\\\t'.join(ps),
+        'empty dq': lambda ps: '""'.join(ps), 'empty sq': lambda ps: "''".join(ps),
+        'dq then sq': lambda ps: ''.join(['"%s"' % ps[0]] + ["'%s'" % p for p in ps[1:]]),
+        'sq then dq': lambda ps: ''.join(["'%s'" % ps[0]] + ['"%s"' % p for p in ps[1:]]),
+        'sq sq': lambda ps: ''.join("'%s'" % p for p in ps), 'dq dq': lambda ps: ''.join('"%s"' % p for p in ps),
+        'subst': lambda ps: ''.join(['$(echo %s)' % ps[0]] + ps[1:]), 'param': lambda ps: '${X}'.join(ps),
+        'one dq': lambda ps: '"%s"' % ' '.join(ps), 'one sq': lambda ps: "'%s'" % ' '.join(ps),
+        'plain+dq': lambda ps: ps[0] + ''.join('"%s"' % p for p in ps[1:]),
+        'plain+sq': lambda ps: ps[0] + ''.join("'%s'" % p for p in ps[1:]), 'plain': lambda ps: ''.join(ps),
+    }
+    OUTER = ('', '"', "'", '`')
+    WRAPS = ('', 'bash -c ', 'sh -c ', 'ssh db ', 'docker exec db sh -c ', 'echo ')
+    MYSQL = ('mysql -p{w}', 'mysql -u root -p{w}', 'mysql -p{w} app', 'mysql -h db -p{w} -e x', 'mysqldump -u r -p{w} db > d.sql')
+    SETTERS = {
+        'export': 'export API_TOKEN={w}', 'set -x': 'set -x API_TOKEN {w}', 'ENV': 'ENV API_TOKEN {w}',
+        'Set-Item': 'Set-Item -Path Env:API_TOKEN -Value {w}', '--password': 'tool --password={w}',
+        'PGPASSWORD': 'PGPASSWORD={w} psql', 'Authorization': 'Authorization: Bearer {w}', 'assignment': 'password={w}',
+    }
+    PREFIXES = ('', 'cd /tmp; ', 'echo start\n', 'x=1 && ')
+    SUFFIXES = ('', ' && echo done', '\nnext line', ' # note')
+    ALPHABET = 'QWERTYUPASDFGHJKLZXCVBNMqwertyupasdfghjkzxcvbnm23456789'
+
+    def variants(self):
+        generator = random.Random(self.SEED)
+        for count in (2, 3):
+            for joiner_name, joiner in self.JOINERS.items():
+                for outer in self.OUTER:
+                    for wrap in self.WRAPS:
+                        pieces = [''.join(generator.choice(self.ALPHABET) for _ in range(generator.randint(4, 7))) for _ in range(count)]
+                        word = joiner(pieces)
+                        if wrap and not outer:
+                            continue  # `bash -c mysql ...` is not a command string
+                        context = (generator.choice(self.PREFIXES), generator.choice(self.SUFFIXES))
+                        for body in self.MYSQL:
+                            if joiner_name in ('one dq', 'one sq') and outer == word[0]:
+                                continue  # declared (1): the blank splits the word after the closing quote
+                            yield ('mysql', joiner_name, outer, wrap), pieces, context[0] + wrap + outer + body.format(w=word) + outer + context[1]
+                        for name, setter in self.SETTERS.items():
+                            if outer == '`' or (wrap and not outer):
+                                continue
+                            if name == 'ENV' and (outer or wrap or context[0] not in ('', 'echo start\n')):
+                                continue  # declared (2): a Dockerfile instruction starts a line, it is not part of a command string
+                            if name == 'Set-Item' and joiner_name in ('escaped blank', 'escaped tab'):
+                                continue  # declared (3): a backslash does not escape in PowerShell
+                            yield (name, joiner_name, outer, wrap), pieces, context[0] + wrap + outer + setter.format(w=word) + outer + context[1]
+
+    def test_no_piece_of_a_secret_that_the_shell_glues_is_left(self):
+        count, leaks, unstable = 0, [], []
+        for key, pieces, text in self.variants():
+            count += 1
+            try:
+                output = _sanitize_text(text)[0]
+            except MemoryError:
+                continue  # a refusal leaves nothing
+            if any(piece in output for piece in pieces):
+                leaks.append((key, text, output))
+            elif output != _sanitize_text(output)[0]:
+                unstable.append((text, output))
+        self.assertGreater(count, 5000)
+        self.assertEqual(leaks[:5], [])
+        self.assertEqual(unstable[:5], [])
+
+    def test_the_word_pasted_after_the_closing_quote_is_redacted_whole(self):
+        # declared (1): `bash -c "mysql -p"Qx7a Wv8b""` is the argument Qx7a and then Wv8b, another argument
+        output = _sanitize_text('bash -c "mysql -p"Qx7a Wv8b""')[0]
+        self.assertNotIn('Qx7a', output)
+        output = _sanitize_text("sh -c 'mysql -p'Qx7a Wv8b''")[0]
+        self.assertNotIn('Qx7a', output)
+
+
 class WorkBudgetTests(unittest.TestCase):
     """T-107 fix9: the loops of a scan count what they read, and a text that costs more than 256 units for each character plus
     20,000 is refused (`redaction_budget_exceeded`, 422): nothing is stored, nothing is left in clear. There is no coarser
@@ -1117,7 +1197,7 @@ class UnitCoherenceTests(unittest.TestCase):
                 _sanitize_text(text)
             except MemoryError:
                 pass
-        best = min(self.seconds(text) for _ in range(3))
+        best = min(self.seconds(text) for _ in range(5))  # the least of 5: a loaded host raises one, not all
         return total[0] / len(text), best / len(text)
 
     @staticmethod
@@ -1152,10 +1232,12 @@ class UnitCoherenceTests(unittest.TestCase):
         # Seen: 2.8 to 4.7 times the median, always a random text (whose cost is mostly what the loops do not count): a unit that
         # weighs far less than the work that it stands for, like the quarter of fix 10, would not stay inside 8.
         self.assertEqual({name: round(value / median, 1) for name, value in per_unit.items() if value > 8 * median}, {})
-        # What the budget admits of a family whose cost is its units costs at most this for each character: 12 us = 12 s for a MB.
+        # What the budget admits of a family whose cost is its units costs at most this for each character: 6 us = 6 s for a MB
+        # (the blocks of long words: 3.3 us on a quiet host, 6.4 under load; a unit that weighs half of what it should gives 6.6 and
+        # a quarter 13: fix 10 hid 3 times the time that the budget said).
         dense = {name: per_unit[name] * privacy._WORK_FACTOR for name, (units, _) in heavy.items() if units >= 20}
         self.assertTrue(dense)
-        self.assertEqual({name: value for name, value in dense.items() if value > 12e-6}, {})
+        self.assertEqual({name: value for name, value in dense.items() if value > 6e-6}, {})
 
 
 class UnitsPerCharacterTests(unittest.TestCase):

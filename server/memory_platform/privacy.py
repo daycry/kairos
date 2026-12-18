@@ -125,7 +125,7 @@ _SETTER_CALL = re.compile(
 # set NAME v (cmd, fish with short or long flags), SET NAME v (cmd) and setenv NAME v (csh) at the start of a
 # command. `set` takes only an upper-case environment name without a flag, so that prose keeps its words.
 _SHELL_SET = re.compile(
-    r'(?:^|(?<=[\r\n;&|(]))[ \t]*(?P<command>set|setenv|setx|SET|SETENV|SETX)(?P<flags>(?:[' + _SP + r']+--?[A-Za-z][A-Za-z-]*)*)[' + _SP + r']+'
+    r'(?:^|(?<=[\r\n;&|(\x22\x27\x60]))[ \t]*(?P<command>set|setenv|setx|SET|SETENV|SETX)(?P<flags>(?:[' + _SP + r']+--?[A-Za-z][A-Za-z-]*)*)[' + _SP + r']+'
     r'(?P<name>[A-Za-z_][A-Za-z0-9_]{2,127})[' + _SP + r']+(?=[^' + _SPN + r'=])'
 )
 # SET NAME=a b (cmd): the value is the rest of the line, or up to & or |.
@@ -291,7 +291,7 @@ _SUBSTITUTION_TOKEN = re.compile(r'''"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[()]''', re.D
 _PS_COMMAND = re.compile(r'(?<![A-Za-z0-9_-])(?:Set|New|Add)-(?:Item|Content)(?=[ \t])', re.IGNORECASE | re.ASCII)
 _PS_NEXT_COMMAND = re.compile(r'(?:Set|New|Add)-(?:Item|Content)\Z', re.IGNORECASE | re.ASCII)
 # A word is its pieces glued together; a backtick escapes the character after it (a quote outside a string too).
-_PS_WORD = re.compile(r'''(?:"(?:[^"`\r\n]|`.)*"?|'[^'\r\n]*'?|`[^\r\n]|[^ \t\r\n;&|"'`])+''')
+_PS_WORD = re.compile(r'''(?:"(?:[^"`\r\n]|`.)*"?|'[^'\r\n]*'?|`[^\r\n]|\$\([^)\r\n]{0,256}\)|[^ \t\r\n;&|"'`])+''')
 _PS_GAP = re.compile(r'[' + _SP + r']+')
 _PS_PARAMETER = re.compile(r'-(?P<name>[A-Za-z]+)(?P<colon>:)?', re.ASCII)
 _PS_TAKES_ARGUMENT = frozenset((
@@ -909,37 +909,84 @@ def _closes(text, index, closer):
 _PASTED_AFTER = frozenset(_MYSQL_BLANKS + '\r\n.,;:!?)]}>"\'`')  # what can follow a closing quote without being pasted to it
 
 
-def _mysql_value_end(text, begin, closer):
-    """Where the password of a mysql command inside a quoted stretch (`closer` is its quote) ends: at white space, at the end of
-    the line, or at the quote that closes the stretch, unless a word is pasted right after that quote (shell concatenation:
-    `"mysql -pS3c"r3t"`), which goes on. A value that starts with an escaped quote (`\"S3cr3t\"`) or with a quote of the other
-    kind is read up to its own closing one.
+def _quoted_end(text, start, quote, limit):
+    """Where the stretch that opens at start (a quote) ends, just after its closing quote, or -1 if it does not close in the
+    line: a backslash escapes a double quote and a backtick."""
+    index = start + 1
+    while index < limit:
+        found = text.find(quote, index, limit)
+        if found < 0 or _LINE_END_CHARS.search(text, index, found):
+            return -1
+        if quote == "'" or _closes(text, found, quote):
+            return found + 1
+        index = found + 1
+    return -1
+
+
+def _shell_word_end(text, begin, closer=''):
+    """Where the shell word that starts at begin ends: at a blank that is not escaped, at the end of the line or at a separator
+    (; & | < > and a bare parenthesis) outside quotes. Its parts can be glued, as the shell does: text, a backslash and a blank
+    or a tab, a stretch in "double" or 'single' quotes or in backticks, $(...) and ${...}, an escaped quote that opens a nested
+    stretch (backslash and quote, S3cr3t, backslash and quote) and a single quote, backslash, single quote, single quote.
+    Inside a stretch quoted with `closer` (a command of `bash -c "..."`) the closing quote ends the word, unless a character
+    of a word, or another quote that closes later in the line, follows it: that is the shell gluing the next piece to the
+    string (`"mysql -pQx7a"'Wv8b'`). It reads no further than the window.
     """
     limit = min(len(text), begin + _WINDOW)
     position = begin
-    slashes = 0
-    while text.startswith('\\', begin + slashes):
-        slashes += 1
-    quote = text[begin + slashes:begin + slashes + 1]
-    if quote in ('"', "'") and (slashes or quote != closer):
-        found = text.find('\\' * slashes + quote, begin + slashes + 1, limit)
-        if found >= 0 and not _LINE_END_CHARS.search(text, begin, found):
-            position = found + slashes + 1
     while position < limit:
         character = text[position]
         if character in _MYSQL_BLANKS or character in '\r\n':
             break
+        if character == '\\':
+            slashes = 0
+            while text.startswith('\\', position + slashes):
+                slashes += 1
+            quote = text[position + slashes:position + slashes + 1]
+            if quote in ('"', "'", '`'):
+                found = text.find('\\' * slashes + quote, position + slashes + 1, limit)
+                if found >= 0 and not _LINE_END_CHARS.search(text, position, found):
+                    position = found + slashes + 1  # an escaped quote opens a nested stretch
+                    continue
+            position += 2  # an escaped blank, tab or character
+            continue
         if closer == "'" and text.startswith("'\\''", position):
             position += 4
             continue
         if character == closer and _closes(text, position, closer):
             following = text[position + 1:position + 2]
             if following and following not in _PASTED_AFTER:
-                position += 1  # a word pasted after the closing quote is part of the value
+                position += 1  # a character of a word pasted after the closing quote: part of the value
+                continue
+            later = text.find(following, position + 2, limit) if following in ('"', "'", '`') else -1
+            if later >= 0 and not _LINE_END_CHARS.search(text, position, later):
+                position += 1  # a stretch pasted after the closing quote
                 continue
             break
+        if character in ('"', "'", '`'):
+            end = _quoted_end(text, position, character, limit)
+            if end < 0:
+                break
+            position = end
+            continue
+        if character == '$' and text[position + 1:position + 2] in ('(', '{'):
+            opening, closing = ('(', ')') if text[position + 1] == '(' else ('{', '}')
+            depth, index = 1, position + 2
+            while index < limit and depth and text[index] not in '\r\n':
+                depth += (text[index] == opening) - (text[index] == closing)
+                index += 1
+            position = index if not depth else position + 2
+            continue
+        if character in ';&|<>()':
+            break
         position += 1
+    _spend(position - begin + 1)
     return position
+
+
+def _mysql_value_end(text, begin, closer):
+    """Where the password of a mysql command inside a quoted stretch ends: its shell word (_shell_word_end)."""
+    return _shell_word_end(text, begin, closer)
 
 
 def _mysql_password_forms(text, position, dump, opener=''):
@@ -1610,10 +1657,12 @@ def _assignments(text):
                 if end - word.start() >= _WINDOW:
                     line = scan.eols(end)  # cut by the window: the rest of the line is redacted with it
                     end = line.start() if line else len(text)
-                if text[begin] in _NAME_QUOTES:
-                    begin += 1
-                    if end > begin and text[end - 1] in _NAME_QUOTES and text[end - 2] != '`':
-                        end -= 1
+                lead = text[begin]
+                if lead in _NAME_QUOTES and end - begin >= 2 and text[end - 1] == lead and text[end - 2] != '`':
+                    begin += 1  # one stretch in quotes: the quotes stay
+                    end -= 1
+                # Anything else (`"a"'b'`, a quote that does not close) is redacted with its quotes: a quote left alone would
+                # open a string that a second scan reads to the end of the line.
                 if end > begin and not _SAFE_VALUE.fullmatch(text[begin:end]):
                     parts.extend([text[position:begin], REDACTED])
                     position = end
@@ -1822,6 +1871,16 @@ def _assignments(text):
         if quote and pass_name and text[begin:end].lower() in ('true', 'false'):
             continue
         parts.extend([text[position:begin],replacement]); position=end; changed=True
+        if quote and not container and not yaml:
+            # The shell glues what follows a closing quote to the string: "a"'b', 'a''b', "a"b, "a"$(b). That is still the value.
+            close_end = end + (3 if (not quote[1] and text.startswith(quote[2] * 2, quote.end())) else len(quote[1]) + 1)
+            following = text[close_end:close_end + 1]
+            if following and (following.isalnum() or following in '_"\'`'
+                              or (following == '$' and text[close_end + 1:close_end + 2] in ('(', '{'))):
+                tail = _shell_word_end(text, close_end)
+                if tail > close_end:
+                    parts.append(text[end:close_end])
+                    position = tail
         if yaml and not quote and not scalar and not container:
             continuation = _yaml_plain_continuation(text, match_start, end)
             if continuation:
