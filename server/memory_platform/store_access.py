@@ -314,10 +314,14 @@ class AccessMixin:
             unlimited = authorize(c)  # before any lock: a caller that may not never waits for, nor makes wait, anyone
             c.execute('SELECT 1 FROM memory.projects WHERE id=%s FOR NO KEY UPDATE', (project_id,))
             receiver = c.execute('SELECT id,disabled FROM memory.actors WHERE id=%s FOR SHARE', (new_owner,)).fetchone()
-            if receiver and not unlimited:  # the quota of the RECEIVER, under the lock `create_project` takes (one advisory lock per transaction, taken after the project row: no cycle)
+            locked = bool(receiver and not unlimited)
+            if locked:  # the quota of the RECEIVER, under the lock `create_project` takes (one advisory lock per transaction, taken after the project row: no cycle)
                 c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('project-quota:' + new_owner,))
             invalidate_auth(c)
-            unlimited = authorize(c)  # again, after the waits
+            unlimited = authorize(c)  # again, after the waits: this answer, not the first, decides whether the quota counts
+            if receiver and not unlimited and not locked:
+                # The global administrator lost the role during the waits: the quota is counted now, so under the lock too.
+                c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('project-quota:' + new_owner,))
             current = c.execute('SELECT owner_actor_id,personal FROM memory.projects WHERE id=%s', (project_id,)).fetchone()
             if not receiver or receiver['disabled']:
                 raise MemoryError('user_not_found', 'User not found', 404)
