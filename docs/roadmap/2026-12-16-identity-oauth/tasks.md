@@ -520,30 +520,41 @@ RED: `scripts/tests/test_measure_v16_indexes.py` falló con FileNotFoundError: s
 
 ## Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15)
 
-**Estado**: borrador · **Hito**: H1 · **Estimado**: 106,2h (88,5h base) · **Real**: — · **Coste est.**: 5.310 € · **Tokens est.**: 2726 k
+**Estado**: en-progreso · **Hito**: H1 · **Estimado**: 106,2h (88,5h base) · **Real**: — · **Coste est.**: 5.310 € · **Tokens est.**: 2726 k
 
 ### T-16 — Miembros por `_delegate` y búsqueda exacta
 
 - **Descripción**: Rutas de miembros de DC-04 por `_delegate` y `_access_changed`, niveles sin `admin`, 409 con el propietario; `GET /v1/users/lookup` exacto, como mucho uno, 404 fijo.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 19h · real —
 - **Tiempo IA (ejec.)**: est. 1.95h · real —
 - **Previsión IA**: 538 k in / 47 k out tok
 - **Dependencias**: T-15
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_access_users.py`
+- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_access_users.py`, `server/memory_platform/store_identity.py`, `server/memory_platform/store.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/store_surface.json`, `docker-compose.yml`, `docs/configuration.md`
+- **Changelog**: El administrador de un proyecto lo comparte con otros usuarios en tres niveles (nunca como administrador) y busca a un usuario por su correo o nombre de usuario exactos.
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] Quitar el acceso da 404/403 a la sesión y a los tokens del miembro en la petición siguiente
-- [ ] Quien no tiene `admin` en el proyecto recibe 403
-- [ ] Ninguna ruta nueva lista usuarios a quien no es admin global
+- [x] Quitar el acceso da 404/403 a la sesión y a los tokens del miembro en la petición siguiente — `MemberTests.test_removing_the_access_closes_the_session_and_the_keys_of_the_member_on_the_next_request`: tras `DELETE .../members/{id}` la sesión y la clave del miembro reciben 403 o 404 en el proyecto en la petición siguiente, y al bajarlo a `read` la clave pierde `write` (403); commit `e708a3b`
+- [x] Quien no tiene `admin` en el proyecto recibe 403 — `MemberTests.test_who_may_share_and_with_what_nobody_grants_more_than_it_has`: un miembro con los cuatro permisos sin `admin` recibe 403 en PUT, DELETE y GET de miembros, quien no ve el proyecto 404 y toda clave 403 (también la del admin global); `test_every_share_goes_through_delegate_with_the_permissions_of_the_level` comprueba que cada ruta pregunta a `_delegate` con los permisos del nivel; `test_no_route_gives_admin_by_sharing_whatever_the_body_says` (ninguna forma de cuerpo da `admin`: 422)
+- [x] Ninguna ruta nueva lista usuarios a quien no es admin global — `LookupTests` (10 pruebas): una sola coincidencia exacta de correo (sin distinguir mayúsculas, en `actor_identities`) o de usuario, nunca prefijo, patrón ni lista; un correo de dos usuarios no es respuesta; mismo 404 `user_not_found` para ausente, deshabilitado y ambiguo; solo sesión (clave 403); límite por usuario con 429 (un fallo cuenta); `/v1/users` y `/v1/users/directory` siguen en 403 para un usuario y el modelo de respuesta tiene dos campos. `GET .../members` lista solo a quien tiene permisos en el proyecto que el solicitante administra
 
 **Notas**: Si `store_access.py` supera ~700 líneas, partir en mixins que terminen en `_access_changed` y declararlo (diseño §6).
 
+**Notas · 2026-12-18** # T-16 notas (decisiones donde el diseño no fija el detalle)  - `store_access.py` queda en ~490 líneas: no se parte. El lookup no escribe permisos: vive en `store_identity.py` (mixin nuevo `IdentityMixin`, añadido a `Store`), como pide el diseño para lo que no es un escritor de permisos. Las rutas van en `app.py` (como las de T-14), no en `routes_identity.py`. - Rutas: `GET /v1/projects/{id}/members` (`memory_project_members`, lectura), `PUT .../members/{actor_id}` `{level}` (`memory_set_member`, escritura) y `DELETE .../members/{actor_id}` (`memory_remove_member`, escritura): respuestas `{items:[{actor_id, username, level, permissions, owner}]}`, `{actor_id, username, level, permissions, owner}` y `{project_id, actor_id, removed}`; `GET /v1/users/lookup?q=` (`memory_user_lookup`, lectura) `{actor_id, username}`. Auditoría nueva: `member.set` y `member.removed` (en `resource_id` `{"after","before","user"}`, como `grants.replaced`). - Todas pasan por `_share_authorize` = sesión o bootstrap (una clave es 403, también la del admin global) + `_delegate(proyecto, permisos del nivel)`: pide `admin` y cada permiso, así nadie concede más de lo que tiene y ningún nivel incluye `admin` (el modelo solo admite `read`, `write`, `read_write`: el resto es 422). Antes de cualquier bloqueo y otra vez después (fila del proyecto, luego filas del miembro y del solicitante por id, `FOR NO KEY UPDATE`, caché vaciada): mismo orden que `transfer_project`, sin esperas en círculo. - `PUT` sustituye los permisos del miembro salvo `admin`: un `admin` que ya tenía se conserva (quitarlo es `DELETE`). El propietario es 409 `project_owner` tanto en `DELETE` (diseño) como en `PUT` (decisión mía: sus permisos no son un nivel). Un usuario inexistente o deshabilitado es 404 `user_not_found` en `PUT` (solo a quien ya está autorizado); `DELETE` de quien no tiene nada en el proyecto es el mismo 404, y se puede quitar a un usuario deshabilitado. - `GET .../members` solo para el admin del proyecto y solo lista a quien tiene algún permiso en él: es la ruta de DC-04 y no lista usuarios fuera del proyecto; nunca devuelve correos. - Lookup: `actor_identities.email` no es único (restricción 3 de la v16). Un correo busca por `lower(email)` y gana sobre un usuario que se escriba igual (el correo lo demostró el proveedor, el usuario lo eligió el admin); varias filas de un mismo actor son una respuesta; filas de actores distintos no son respuesta (404 fijo, no se elige uno); el deshabilitado no se encuentra. Límite por usuario: 30 preguntas por ventana del login (`limits.USER_LOOKUPS_PER_WINDOW`, 429 `rate_limited`), contadas en `login_attempts` bajo una clave propia y un candado consultivo; el fallo (404) también cuenta porque el 404 se lanza tras confirmar la transacción. - Pendiente de T-14 resuelto: `MEMORY_PROJECTS_PER_USER` en `docs/configuration.md` y `docker-compose.yml` (servicio `memory-api`). - Ficheros fuera de `Archivos` declarados arriba: `store.py` (mixin), `store_auth.py` (`SHARE_LEVELS`), `test_auth_cache.py` (entradas de `READ_EXCEPTIONS`, `store_calls`, `ACCESS_ROUTES` y `RESOLVERS` para los métodos nuevos), `test_capabilities.py` (tablas), `store_surface.json`, `docker-compose.yml`, `docs/configuration.md`. - Contrato (kairos-mem y custom-agents): rutas nuevas, todas aditivas; ninguna herramienta MCP cambia.
+
+**Cierre · 2026-12-18** Commit `e708a3b`. Suites Docker (etapa `test` con PostgreSQL 17, módulos tocados): 528 pruebas, 0 fallos, 0 errores, 0 omitidas (`test_auth_cache`, `test_capabilities`, `test_access_authz`, `test_access_users`, `test_contract_additive`, `test_contract_rule`, `test_store_surface`, `test_compose_limits`, `test_limits`, `test_limits_cost`, `test_metrics`, `test_probe`, `test_deploy`, `test_mcp_contract_copy`, `test_migrations_additive`). `CONTRACT` OK. La suite completa va al cierre de T-18.
+
 **Restricciones de la versión 16 para T-16 a T-19 · 2026-12-18** (sin cambio de esquema): (1) `oauth_grants.user_code_hash UNIQUE` incluye las filas viejas (caducadas o terminadas): al generar un `user_code` hay que reintentar con otro si colisiona, o purgar las filas viejas antes. (2) `pending_links_open_email` (único sobre `lower(email)` donde `consumed_at IS NULL AND revoked_at IS NULL`) no excluye los caducados: un enlace caducado sigue bloqueando otro nuevo para ese correo, hay que revocarlo (`revoked_at`) antes de crear otro. (3) `actor_identities_email` (`lower(email)`) NO es único: la búsqueda por correo puede devolver varias filas (varios issuers o subjects, o actores) y debe resolver los duplicados (rechazar si son de actores distintos o elegir de forma determinista).
+
+
+RED: `server/memory_platform/tests/test_access_authz.py::MemberTests` falló con las rutas de miembros no existen: 404 y 405 en cada petición de PUT/DELETE/GET .../members · 2026-12-18.
+
+
+RED: `server/memory_platform/tests/test_access_users.py::LookupTests` falló con GET /v1/users/lookup no existe: 404/405 donde se esperaba 200, 404 user_not_found o 429 · 2026-12-18.
 
 ### T-17 — `capabilities`: acciones nuevas, `projects.<id>` y `project_quota`
 
