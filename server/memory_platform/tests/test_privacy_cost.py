@@ -1,3 +1,5 @@
+import difflib
+import gzip
 import hashlib
 import inspect
 import json
@@ -949,7 +951,7 @@ class ShellWordPropertyTests(unittest.TestCase):
         'trailing escape': lambda ps: ''.join(ps) + '\\',
         'dq then unclosed sq': lambda ps: '"%s"' % ps[0] + "'" + ''.join(ps[1:]),
     }
-    OUTER = ('', '"', "'", '`')
+    OUTER = ('', '"', "'", '`', '``', '```')  # the last two are code spans of 2 and 3 backticks (CommonMark)
     WRAPS = ('', 'bash -c ', 'sh -c ', 'ssh db ', 'docker exec db sh -c ', 'echo ')
     MYSQL = ('mysql -p{w}', 'mysql -u root -p{w}', 'mysql -p{w} app', 'mysql -h db -p{w} -e x', 'mysqldump -u r -p{w} db > d.sql')
     SETTERS = {
@@ -973,11 +975,13 @@ class ShellWordPropertyTests(unittest.TestCase):
                         if wrap and not outer:
                             continue  # `bash -c mysql ...` is not a command string
                         context = (generator.choice(self.PREFIXES), generator.choice(self.SUFFIXES))
-                        for body in self.MYSQL:
+                        for body in self.MYSQL if outer not in ('``', '```') else ():  # declared (4): mysql in a span of 2 or 3 ticks
                             yield ('mysql', joiner_name, outer, wrap), pieces, context[0] + wrap + outer + body.format(w=word) + outer + context[1]
                         for name, setter in self.SETTERS.items():
-                            if outer == '`' or (wrap and not outer):
+                            if wrap and not outer:
                                 continue
+                            if outer[:1] == '`' and wrap:
+                                continue  # a code span is not the argument of a command
                             if name == 'ENV' and (outer or wrap or context[0] not in ('', 'echo start\n')) and not declared:
                                 continue  # declared (2): a Dockerfile instruction starts a line, it is not part of a command string
                             if name == 'Set-Item' and joiner_name in ('escaped blank', 'escaped tab') and not declared:
@@ -1033,46 +1037,126 @@ class ShellWordPropertyTests(unittest.TestCase):
                     self.assertIn(kept, output)
 
 
-class MarkdownOracleTests(unittest.TestCase):
-    """T-107 fix14: the redaction does not eat the text of the documents. The sections of every .md file of the repository went
-    through `5e49eab` (markdown_oracle.txt, made by shell_word_oracle.py): a section that it left as it was has to be left as it is,
-    and one that it changed cannot lose more text now. (The variants of ShellWordPropertyTests are the other oracle: not less.)
-    Fix 13 read a backtick after a closing quote as a piece pasted to the string and a `password="x"` in a code span took the rest
-    of the line, a table row, a paragraph: 9 sections of execution-history.md."""
+def kept_characters(original, output):
+    """The indexes of the characters of `original` that `output` keeps: the blocks of three characters or more that the two have in
+    common, aligned with difflib (a marker that the redaction writes shares at most a letter or two with what it replaces)."""
+    kept = set()
+    for block in difflib.SequenceMatcher(None, original, output, autojunk=False).get_matching_blocks():
+        if block.size >= 3:
+            kept.update(range(block.a, block.a + block.size))
+    return kept
 
-    # The sections that lose more text than with 5e49eab and are right to: input digest -> why.
+
+class MarkdownOracleTests(unittest.TestCase):
+    """T-107 fixes 14 and 15: the redaction does not eat the text of the documents. markdown_oracle.json.gz holds the sections of the
+    .md files of the repository (made by shell_word_oracle.py) and what `5e49eab` did to each. Self-contained: it does not read the
+    documents (a test image does not have them, and they change). Every character that `5e49eab` kept has to be kept now (the text
+    that is kept, not its length: `token=abc def` that becomes two markers grows). Fix 13 read a backtick after a closing quote as a
+    piece pasted to the string and a `password="x"` in a code span took the rest of the line, a table row, a paragraph. (The variants
+    of ShellWordPropertyTests are the other oracle: not less.)"""
+
+    # The sections that lose text that 5e49eab kept and are right to: digest of the section -> why. A section is skipped (and counted).
     IMPROVEMENTS = {
         # token: [a]b -> [REDACTADO]b before, which a second scan took for a value and changed again: the word glued to the list is
         # part of it now (fix 14). The section of the documentation that shows the case loses the `b`.
         '719b6b1c36': 'a word glued to a redacted list is part of the value',
+        # DB_PASS=${X}valor left `}valor` in clear (a placeholder and a word after it): the value is all of it now (fix 7)
+        '3b846e5333': 'a placeholder followed by a word is a value',
+        # The paragraph of configuration.md that lists the forms that the redaction reads, with its own examples: a line of 14 KB with
+        # unclosed quotes (`"<entry key=\\"password\\">valor</entry>"`) that both versions redact at length. The new one reads a quote
+        # that does not close to the end of the line (fix 13: the value is never cut short of what is not understood).
+        '019145709e': 'a line of 14 KB of examples of unclosed strings: read to its end',
     }
 
-    def test_no_section_of_the_markdown_of_the_repository_is_redacted_more_than_by_5e49eab(self):
-        from memory_platform.tests.shell_word_oracle import digest, markdown_sections
-        oracle = {}
-        for line in (Path(__file__).parent / 'markdown_oracle.txt').read_text(encoding='utf-8').split('\n'):
-            if line:
-                parts = line.split(' ')
-                oracle[parts[0]] = (parts[1], int(parts[2])) if len(parts) == 3 else None
-        self.assertGreater(len(oracle), 8000)
-        seen, more = 0, []
-        for section in markdown_sections(Path(__file__).resolve().parents[3]):
-            key = digest(section)
-            if key not in oracle or key in self.IMPROVEMENTS:
-                continue  # a section written after the oracle: it is not known what 5e49eab did
-            seen += 1
+    def test_no_section_of_the_markdown_of_the_repository_loses_text_that_5e49eab_kept(self):
+        from memory_platform.tests.shell_word_oracle import digest
+        entries = json.loads(gzip.decompress((Path(__file__).parent / 'markdown_oracle.json.gz').read_bytes()).decode('utf-8'))
+        skipped = [entry for entry in entries if digest(entry[0]) in self.IMPROVEMENTS]
+        self.assertEqual(len(skipped), len(self.IMPROVEMENTS))  # every improvement is in the oracle, and none is listed twice
+        compared, lost = 0, []
+        for entry in entries:
+            if digest(entry[0]) in self.IMPROVEMENTS:
+                continue
+            compared += 1
+            section, before = entry[0], entry[1] if len(entry) == 2 else entry[0]
             try:
                 output = _sanitize_text(section)[0]
             except MemoryError:
-                output = '[refused]'  # what the oracle writes for a section that is refused (an open <private> block...)
-            before = oracle[key]
-            if before is None:
-                if output != section:
-                    more.append((key, section[:80], output[:80]))
-            elif digest(output) != before[0] and len(output) < before[1]:
-                more.append((key, section[:80], output[:80]))
-        self.assertGreater(seen, 7000)
-        self.assertEqual(more[:5], [])
+                output = '[refused]'
+            if output == before:
+                continue
+            if output == '[refused]' or before == '[refused]':
+                if output != before:
+                    lost.append((digest(section), section[:80], output[:80]))
+                continue
+            old = kept_characters(section, before)
+            new = kept_characters(section, output)
+            gone = [index for index in sorted(old - new) if not section[index].isspace()]
+            if gone:
+                lost.append((digest(section), section[max(0, gone[0] - 30):gone[0] + 30], len(gone)))
+        self.assertEqual(compared, len(entries) - len(skipped))
+        self.assertGreater(compared, 8000)
+        self.assertEqual(lost[:5], [])
+
+    def test_the_kept_characters_are_the_text_that_is_not_in_a_marker(self):
+        self.assertEqual(sorted(kept_characters('token=abc def', 'token=[REDACTADO] [REDACTADO]')), [0, 1, 2, 3, 4, 5])
+        self.assertEqual(sorted(kept_characters('a password=hunter2 tail text', 'a password=[REDACTADO] tail text')), list(range(11)) + list(range(18, 28)))
+        self.assertEqual(sorted(kept_characters('x', '[REDACTADO]')), [])
+
+
+class BudgetNeverEscapesTests(unittest.TestCase):
+    """fix 15: the end of the budget comes out of every public function of privacy.py as the domain error (422), whatever scan it
+    happens in. `_WorkExceeded` is a MemoryError with its code: a private exception outside the try of the assignments (a scan of
+    tokens, the key of a JSON member) came out of sanitize_payload and the API answered 503, with no refund of the quota."""
+
+    KNOWN = ('redaction_budget_exceeded', 'invalid_capture_text', 'capture_tree_too_large', 'invalid_private_block',
+             'invalid_private_key_block', 'invalid_secret_assignment')
+
+    @staticmethod
+    def texts():
+        fake = 'xghp_' + 'A' * 20 + ' '
+        value = 'password=x\n' + "Set-Item '\\u0041:" * (4000 // 17)
+        wexc = '{' + json.dumps('a') + ':' + json.dumps(value) + ',' + json.dumps(fake * 101) + ':1}'  # 6.9 KB
+        return {'json with a key of tokens': wexc, 'set list': 'set -x API_TOKEN ' + 'a ' * 800, 'quotes': 'password="x"' + '$(' * 400,
+                'mysql': 'bash -c "mysql -p' + "'" * 300 + '"', 'plain': 'token=abc def', 'tokens': ('ghp_' + 'A' * 36 + ' ') * 50}
+
+    def calls(self, text):
+        payload = {'title': 't', 'content': text, 'tags': [text], 'facts': [{'subject': text}], 'structured': {text: text}}
+        return {'_sanitize_text': lambda: _sanitize_text(text), 'sanitize_payload': lambda: sanitize_payload(payload),
+                'sanitize_payload keys': lambda: sanitize_payload({'content': 'x', 'structured': {text: 1}}),
+                'has_sensitive text': lambda: has_sensitive(text), 'has_sensitive payload': lambda: has_sensitive(payload),
+                'redact_log': lambda: privacy.redact_log(text), 'strip_private': lambda: privacy.strip_private(text)}
+
+    def test_only_a_result_or_a_422_of_the_domain_comes_out(self):
+        escaped, checked = [], 0
+        for name, text in self.texts().items():
+            for base in (0, 50, 500, 3000, 12000, 40000, 160000, 600000):
+                with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', base):
+                    for function, call in self.calls(text).items():
+                        checked += 1
+                        try:
+                            call()
+                        except MemoryError as error:
+                            if error.code not in self.KNOWN or error.status_code != 422:
+                                escaped.append((name, base, function, error.code))
+                        except Exception as error:  # nothing else may come out
+                            escaped.append((name, base, function, type(error).__name__))
+        self.assertGreater(checked, 300)
+        self.assertEqual(escaped, [])
+
+    def test_the_exhausted_budget_is_the_error_of_the_domain_and_is_counted(self):
+        before = privacy.WORK_LIMIT_HITS
+        with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', 0):
+            with self.assertRaises(MemoryError) as caught:
+                sanitize_payload({'content': 'token=abc def'})
+        self.assertEqual((caught.exception.code, caught.exception.status_code), ('redaction_budget_exceeded', 422))
+        self.assertGreater(privacy.WORK_LIMIT_HITS, before)
+
+    def test_the_json_of_the_report_is_accepted_with_the_budget_of_a_text(self):
+        # fix 15 (c): 6.9 KB of JSON (a key with 101 tokens, a value with 235 `Set-Item` commands) was accepted before the cost of
+        # the turns of the words and is accepted now: 43% of the budget, not the 101% that the turn of 150 units gave it.
+        text = self.texts()['json with a key of tokens']
+        self.assertTrue(sanitize_payload({'title': 't', 'content': text})[1])
 
 
 class WorkBudgetTests(unittest.TestCase):
@@ -1284,10 +1368,11 @@ class UnitCoherenceTests(unittest.TestCase):
     ROUNDS = 6
     # What the budget admits of a family whose cost is all counted work, for each character, in times the time of a character of
     # prose, on a quiet host (the same under 12 busy loops to within 27%): a weight of a half gives twice and one of a quarter four
-    # times, so a family is out at 1.6 times its own value, and none may pass 45 (the time of the worst is under 32).
-    EXPECTED = {'block': 17, 'set after a quote': 17, 'set after a quote, many words': 19, 'plain set': 29}
-    ADMITTED = 45
-    TIMES = 1.6
+    # times, so a family is out at 1.7 times its own value (a loaded host moves it 1.5 at most), and none may pass 70. (The extreme one, a list of words of 1 to 3
+    # characters, is 50: its words are cheap in units, 85 and 50, and a megabyte of it at the full budget takes 10 s.)
+    EXPECTED = {'block': 18, 'set after a quote': 18, 'set after a quote, many words': 24, 'plain set': 50}
+    ADMITTED = 70
+    TIMES = 1.7
 
     def families(self):
         for index, (name, make) in enumerate(FIX5_STRESS.items()):
@@ -1366,9 +1451,8 @@ class UnitCoherenceTests(unittest.TestCase):
             weighted = [0]
 
             def weighed(amount=1, divisor=divisor):
-                amount = max(1, amount // divisor)
-                weighted[0] += amount
-                real(amount)
+                weighted[0] += amount / divisor  # every unit weighing that, exactly (the integer part would drop the small ones)
+                real(max(1, amount // divisor))
 
             with self.subTest(weight='1/%d' % divisor):
                 with patch.object(privacy, '_spend', weighed):
@@ -1524,6 +1608,14 @@ class UnitsPerCharacterTests(unittest.TestCase):
             self.units((unit * 20000)[:16384])
         for name in self.ADVERSARIAL:
             self.units(FIX5_STRESS[name](16384))
+
+    def test_the_realistic_texts_stay_under_half_of_the_budget(self):
+        # fix 15: `set -gx GITHUB_TOKEN` and 30 words of 1 or 2 characters on each line cost 248 units for each character (97% of
+        # the budget); lists of `set`, ENV, XML, JSON, logs, YAML, .env and PowerShell are written and pasted all day.
+        from memory_platform.tests.measure_redaction import realistic_texts
+        texts = realistic_texts()
+        self.assertGreaterEqual(len(texts), 15)
+        self.assert_below('realistic', texts.items(), .5)
 
     def test_the_words_of_the_patterns(self):
         words = LiteralGuardTests('test_the_words_of_the_patterns_are_found').literals()

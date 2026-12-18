@@ -622,3 +622,41 @@ def random_cost_texts(seed, count, size):
             total += len(piece)
         texts.append((RANDOM_GATES + ''.join(parts))[:size])
     return texts
+
+
+def realistic_texts(size=16384, seed=7):
+    """Texts of the kinds that people write and paste (fix 15): lists of `set` with short words, `ENV k=v`, XML, JSON, logs, YAML,
+    .env and PowerShell. None of them may cost more than half of the work budget."""
+    generator = random.Random(seed)
+
+    def words(count, low, high):
+        return ' '.join(''.join(generator.choice('abcdefgh') for _ in range(generator.randint(low, high))) for _ in range(count))
+
+    def lines(make):
+        out, total = [], 0
+        while total < size:
+            line = make()
+            out.append(line)
+            total += len(line) + 1
+        return '\n'.join(out)[:size]
+
+    return {
+        'set secret, 30 words of 1-2': lines(lambda: 'set -gx GITHUB_TOKEN ' + words(30, 1, 2)),
+        'set secret, 30 words of 1': lines(lambda: 'set -gx GITHUB_TOKEN ' + words(30, 1, 1)),
+        'set secret, words of 3-8': lines(lambda: 'set -gx API_TOKENS ' + words(12, 3, 8)),
+        'set path': lines(lambda: 'set -gx PATH ' + words(30, 1, 2)),
+        'dockerfile ENV pairs': lines(lambda: 'ENV A_TOKEN=x B=y C=zz D=w E=vv'),
+        'dockerfile ENV list': lines(lambda: 'ENV API_KEY ' + words(10, 2, 6)),
+        'xml config': lines(lambda: '<add key="%s" value="%s"/>' % (words(1, 3, 8), words(1, 3, 8))),
+        'xml password elements': lines(lambda: '<password>%s</password><name>%s</name>' % (words(1, 5, 9), words(1, 3, 6))),
+        'json': lines(lambda: json.dumps({words(1, 3, 6): [generator.randint(1, 99), words(1, 2, 5)], words(1, 3, 6): {'x': generator.randint(1, 9)}})),
+        'log k=v': lines(lambda: ' '.join('%s=%s' % (words(1, 3, 6), words(1, 1, 5)) for _ in range(5))),
+        'log k=v with token': lines(lambda: 'level=info token=%s msg=%s user=%s' % (words(1, 8, 12), words(1, 3, 6), words(1, 3, 6))),
+        'yaml': lines(lambda: '%s:\n  %s: %s\n  %s: [%s, %s]' % (words(1, 3, 6), words(1, 3, 6), words(1, 2, 8), words(1, 3, 6), words(1, 1, 4), words(1, 1, 4))),
+        'yaml secrets': lines(lambda: 'db:\n  password: %s\n  user: %s' % (words(1, 6, 10), words(1, 3, 6))),
+        '.env': lines(lambda: '%s=%s' % (words(1, 3, 8).upper(), words(1, 2, 9))),
+        '.env secrets': lines(lambda: 'API_TOKEN_%s=%s' % (words(1, 2, 4).upper(), words(1, 8, 20))),
+        'powershell env': lines(lambda: 'Set-Item -Path Env:API_TOKEN -Value %s' % words(1, 6, 12)),
+        'powershell words': lines(lambda: 'Set-Item Env:API_TOKEN ' + words(10, 1, 3)),
+        'prose': lines(lambda: 'Then run the command and check the output for the token value, it is a good idea'),
+    }

@@ -172,13 +172,23 @@ _WORK_BASE = 20000
 # character of a pattern run (fix 14: a `set` after a quote read the words of the line again, 2 characters and 3 us each, at 2
 # units a turn: 125 times the time of prose for 256 units of budget). The value is the time of a turn over the time of a unit.
 _STEP = 150
+# The turn of a loop over the words of a line (a regex, a few tests): a third of a turn of the analysis. And what the tight loop of a
+# run of plain words of a list costs for each word.
+_STEP_WORD = 50
+_STEP_ITEM = 85
+_PLAIN_WORD = re.compile(r'[^"\'`\\$]+')
 _WORK = ContextVar('privacy_work', default=None)
 _LOG = logging.getLogger(__name__)
 WORK_LIMIT_HITS = 0  # how many texts went over the budget since the start (a metric: no text in it)
 
 
-class _WorkExceeded(Exception):
-    pass
+class _WorkExceeded(MemoryError):
+    """The budget is over. It is the domain error itself (422 `redaction_budget_exceeded`), not a private exception that each
+    border has to convert: whatever scan raises it, from wherever it is called, it comes out as what the API answers (fix 15: a
+    scan of tokens and keys, outside the try of the assignments, let a private one out as a 503)."""
+
+    def __init__(self):
+        super().__init__('redaction_budget_exceeded', 'The text costs too much to redact; it cannot be stored', 422)
 
 
 def _spend(amount=1):
@@ -186,6 +196,9 @@ def _spend(amount=1):
     if work is not None:
         work[0] -= amount
         if work[0] < 0:
+            global WORK_LIMIT_HITS
+            WORK_LIMIT_HITS += 1
+            _LOG.warning('privacy work budget exceeded')  # no text in the log
             raise _WorkExceeded()
 
 
@@ -609,6 +622,8 @@ def _named_forms(text):
                 continue  # inside a word that filled the window: it is not read for more commands
             # The words after the value of setx are options (/M, /S server) as soon as one starts with a slash and a letter.
             opener = text[match.start() - 1] if match.start() and text[match.start() - 1] in '"\'`' else ''
+            if opener == '`':
+                opener = '`' * _tick_run(text, match.start() - 1)[1]  # a code span of two or three backticks
             found, reach = _word_list_forms(text, match, match['command'] in ('setx', 'SETX'), opener)
             forms.extend(found)
     if 'SET' in text or 'set' in text:
@@ -795,14 +810,14 @@ def _env_item_forms(text):
         _spend(_STEP)
         while len(words) < 24:
             if position in read:
-                _spend(_STEP)
+                _spend(_STEP_WORD)
                 entry = read[position]
             else:
                 gap = _PS_GAP.match(text, position)
                 word = _word_at(_PS_WORD, text, gap.end()) if gap else None
                 entry = read[position] = (word.span(), bool(_PS_NEXT_COMMAND.match(text, word.start(), word.end()))) if word else None
                 if word:
-                    _spend(word.end() - word.start() + 1 + _STEP)
+                    _spend(word.end() - word.start() + 1 + _STEP_WORD)
             if not entry or entry[1]:
                 break
             words.append(entry[0])
@@ -874,7 +889,7 @@ def _mysql_command_at(text, position):
         token = _SHELL_TOKEN.match(text, position)
         if not token:
             return None
-        _spend(len(token[0]) + 1 + _STEP)
+        _spend(len(token[0]) + 1 + _STEP_WORD)
         word = token[0]
         if not step and word not in _MYSQL_WRAPPERS and word not in _MYSQL_RUNNERS:
             return None
@@ -935,8 +950,47 @@ def _line_end(text, start):
     return end
 
 
+def _tick_run(text, index):
+    """The (start, length) of the run of backticks that holds index."""
+    start = index
+    while start and text[start - 1] == '`':
+        start -= 1
+    end = index
+    while end < len(text) and text[end] == '`':
+        end += 1
+    return start, end - start
+
+
+def _open_ticks(text, position):
+    """The length of the run of backticks that a code span has before position (one blank may follow it), or 0."""
+    index = position
+    if index and text[index - 1] in ' \t':
+        index -= 1
+    if index and text[index - 1] == '`':
+        return _tick_run(text, index - 1)[1]
+    return 0
+
+
+def _tick_close(text, start, length):
+    """The index of the run of exactly `length` backticks that closes a code span (CommonMark: a longer or shorter run inside is
+    content), within the window and the line, or -1."""
+    limit = min(len(text), start + _WINDOW)
+    index = start
+    while (found := _find(text, '`', index, limit)) >= 0:
+        if _crosses_line(text, start, found):
+            return -1
+        first, run = _tick_run(text, found)
+        if first >= found and run == length:
+            return found
+        index = found + max(1, first + run - found)
+    return -1
+
+
 def _closing_index(text, start, closer):
-    """The index of the quote that closes a stretch opened with `closer` before start, or -1 (within the window and the line)."""
+    """The index of the quote that closes a stretch opened with `closer` before start, or -1 (within the window and the line). A
+    closer of backticks is a code span: the run of exactly that many closes it."""
+    if closer[:1] == '`':
+        return _tick_close(text, start, len(closer))
     limit = min(len(text), start + _WINDOW)
     index = start
     while (found := _find(text, closer, index, limit)) >= 0:
@@ -1096,7 +1150,7 @@ def _mysql_password_forms(text, position, dump, opener=''):
                 break  # a string that does not close in the window or the line
             return [], position
         position = token.end()
-        _spend(position - start + 1 + _STEP)
+        _spend(position - start + 1 + _STEP_WORD)
         word = token[0]
         if word.startswith('-p') and (len(word) > 2 or text.startswith(('"', "'"), position)):
             after = start + 2
@@ -1130,14 +1184,28 @@ def _word_at(pattern, text, position):
 def _word_list_forms(text, match, options=False, closer=''):
     """The forms of `set NAME a b`: the first word, and the others when the name is secret (fish lists, Dockerfile ENV).
 
-    With the position where a word that fills the window ends (0 if none): the commands that start before it are inside it.
+    The plain words of the list (no quote, backslash, `$` or backtick) go in runs, one form for each run: they are redacted
+    in a tight loop of `_assignments`, and a list of a thousand short words costs what its characters and its words cost, not a
+    turn of the whole analysis for each. A word with a quote or an escape keeps a form of its own, so that its quotes stay.
+
+    With the position where the last word read ends: the commands that start before it are inside it.
     """
     name_start, name_end = match.span('name')
     forms = [(name_start, name_start, name_end, match.end(), 'sw' + closer, None)]
     reach = 0
     if _secret_name(_normalize_name(match['name'])):
-        items, reach = _set_list_items(text, match.end(), options, closer)
-        forms.extend((item, name_start, name_end, item, '=', None) for item in items)
+        spans, reach = _set_list_items(text, match.end(), options, closer)
+        run = []
+        for start, end in spans:
+            if _PLAIN_WORD.fullmatch(text, start, end):
+                run.append((start, end))
+                continue
+            if run:
+                forms.append((run[0][0], name_start, name_end, run[0][0], 'sl', tuple(run)))
+                run = []
+            forms.append((start, name_start, name_end, start, '=', None))
+        if run:
+            forms.append((run[0][0], name_start, name_end, run[0][0], 'sl', tuple(run)))
     return forms, reach
 
 
@@ -1165,35 +1233,35 @@ def _substitution_end(text, substitution, missing):
 
 
 def _set_list_items(text, position, options=False, closer=''):
-    """Where the words after the first one of a `set` command begin, up to the end of the command (or the first /X option).
+    """The words after the first one of a `set` command, as (start, end), up to the end of the command (or the first /X option).
 
-    A word that fills the window is cut there: what is left of it is read as an item of its own (it is redacted too),
-    and the list goes on after it. With the position where the last of those words ends, or 0: the commands that start
-    before it are inside it.
+    A word that fills the window is cut there and goes on to the next blank (a word of the list all the same). With the position
+    where the last word read ends: the commands that start before it are inside it.
     """
-    items = []
+    spans = []
     reach = 0
     stop = len(text)
     if closer:  # a command inside a quoted stretch (`say "set -x DB_PASS x" and "more"`): its words end with the stretch
         found = _closing_index(text, position, closer)
         if found >= 0:
             stop = found
-    word = _word_at(_SET_WORD, text, position)
+    word = _word_at(_SET_WORD, text, position)  # the first word is the value of the first form, not an item
+    first = True
     while word:
-        end = word.end()
-        _spend(end - word.start() + 1 + _STEP)
-        if end - word.start() >= _WINDOW:
-            items.append(end)
-            end = reach = _SET_REST.match(text, end).end()
+        start, end = word.span()
+        _spend(end - start + 1 + _STEP_WORD)
+        if end - start >= _WINDOW:
+            end = _SET_REST.match(text, end).end()
+        if not first:
+            spans.append((start, end))
+        first = False
         reach = max(reach, end)  # what is read of the line as a list is not read again for a `set` that is inside it
         gap = _SET_GAP.match(text, end)
         word = _word_at(_SET_WORD, text, gap.end()) if gap else None
-        if (word and word.start() < stop and not text.startswith('#', word.start())
+        if not (word and word.start() < stop and not text.startswith('#', word.start())
                 and not (options and _SETX_OPTION.match(text, word.start(), word.end()))):
-            items.append(word.start())
-        else:
             break
-    return items, reach
+    return spans, reach
 
 
 def _xml_attribute_forms(text):
@@ -1691,6 +1759,17 @@ def _assignments(text):
         # Even the shortest secret names (pwd and dsn) need three raw characters.
         if name_end - name_start < 3:
             continue
+        if separator == 'sl':
+            # A run of plain words of a list after a secret name: each is a value, redacted whole unless it is a placeholder (the
+            # words that a value before the run has read are not read again: they are before `position`).
+            for start, end in normalized:
+                _spend(end - start + 1 + _STEP_ITEM)
+                if (start >= position and not _SAFE_VALUE.fullmatch(text[start:end])
+                        and not _ASSIGNMENT_PLACEHOLDER.match(text, start, end)):  # a marker with a `)` after it is the marker
+                    parts.extend([text[position:start], REDACTED])
+                    position = end
+                    changed = True
+            continue
         if match_start < position and not (plain[0] <= name_start < plain[1] and begin >= position):
             # An unquoted value that ran over the header of another assignment does not hide it: that one is read too.
             continue
@@ -1704,7 +1783,7 @@ def _assignments(text):
             separator = '='
         # In a code span (a Markdown note: `password=x`, `set -x A_TOKEN x`) the backtick that follows closes the span: it is not
         # the start of a command substitution that runs to the end of the line.
-        tick_span = word_closer == '`' or (match_start > 0 and text[match_start - 1] == '`')
+        tick_run = len(word_closer) if word_closer[:1] == '`' else _open_ticks(text, match_start)
         if normalized is None:
             normalized = _normalize_name(name)
         if not _secret_name(normalized):
@@ -1918,9 +1997,13 @@ def _assignments(text):
                         search = end + 1  # a space escaped with a backslash (`export X=a\\ b`) is part of the value
                         continue
                     substitution = _SUBSTITUTION.search(text, search, end)
-                    if substitution and tick_span and substitution[0] == '`':
-                        end = substitution.start()
-                        break
+                    if substitution and tick_run and substitution[0] == '`':
+                        first, run = _tick_run(text, substitution.start())
+                        if run == tick_run:
+                            end = first  # the run that closes the code span
+                            break
+                        search = first + run  # any other run of backticks inside the span is part of the value
+                        continue
                     if substitution:
                         closed = _substitution_end(text, substitution, substitution_missing)
                         if closed >= 0:
@@ -2778,11 +2861,6 @@ def _scan_plain_text(text, *, tokens_checked=False):
     work = _WORK.set([_WORK_FACTOR * len(text) + _WORK_BASE]) if _WORK.get() is None else None
     try:
         assigned_text, assigned = _assignments(text)
-    except _WorkExceeded:
-        global WORK_LIMIT_HITS
-        WORK_LIMIT_HITS += 1
-        _LOG.warning('privacy work budget exceeded: %d characters refused', len(text))
-        raise MemoryError('redaction_budget_exceeded', 'The text costs too much to redact; it cannot be stored', 422) from None
     finally:
         if work is not None:
             _WORK.reset(work)
