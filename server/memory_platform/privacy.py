@@ -168,6 +168,10 @@ _FIELD_END = re.compile(r'[,;|\r\n]|(?<=[ \t])[A-Za-z_][A-Za-z0-9_.-]*=')
 # each character; UnitsPerCharacterTests keeps every other family under half of the budget.
 _WORK_FACTOR = 256
 _WORK_BASE = 20000
+# What each turn of a loop of the analyzers costs on top of the characters that it reads: a Python step is some 100 times a
+# character of a pattern run (fix 14: a `set` after a quote read the words of the line again, 2 characters and 3 us each, at 2
+# units a turn: 125 times the time of prose for 256 units of budget). The value is the time of a turn over the time of a unit.
+_STEP = 150
 _WORK = ContextVar('privacy_work', default=None)
 _LOG = logging.getLogger(__name__)
 WORK_LIMIT_HITS = 0  # how many texts went over the budget since the start (a metric: no text in it)
@@ -494,7 +498,7 @@ def _escaped_name(text, starts, end):
 def _flag_names(text, pattern):
     if '-' not in text:
         return
-    for match in pattern.finditer(text):
+    for match in _matches(pattern, text):
         equals = pattern is _DEFAULT_ASSIGNMENT or match['equals']
         if not equals and match['dash'] != '--':
             continue
@@ -537,6 +541,7 @@ def _assignment_names(text):
         start = end
         name_start = None
         escaped_starts = []
+        _spend(_STEP)  # a separator that may have a name before it: up to 128 steps back from it
         for length in range(1, 129):
             if (start >= 6 and text.startswith('\\u', start - 6)
                     and all(text[index] in _HEX_CHARS for index in range(start - 4, start))):
@@ -591,12 +596,12 @@ def _named_forms(text):
     if '=' in text:
         patterns.append((_XML_SETTING, '='))
     for pattern, separator in patterns:
-        for match in pattern.finditer(text):
+        for match in _matches(pattern, text):
             forms.append((match.start('quote'), match.start('name'), match.end('name'),
                           match.end(), separator, None))
     if 'set' in text or 'SET' in text:
         reach = 0
-        for match in _SHELL_SET.finditer(text):
+        for match in _matches(_SHELL_SET, text):
             if (not match['flags'] and not match['name'].isupper()
                     and match['command'] not in ('setenv', 'SETENV', 'setx', 'SETX', 'SET')):
                 continue  # without a flag only an upper-case name, so that prose keeps its words
@@ -607,30 +612,30 @@ def _named_forms(text):
             found, reach = _word_list_forms(text, match, match['command'] in ('setx', 'SETX'), opener)
             forms.extend(found)
     if 'SET' in text or 'set' in text:
-        for match in _CMD_SET.finditer(text):
+        for match in _matches(_CMD_SET, text):
             if _secret_name(_normalize_name(match['name'])):
                 forms.append((match.start('name') - (2 if match['quote'] else 1), match.start('name'), match.end('name'),
                               match.end(), 'qc' if match['quote'] else 'm', None))
     if text.count(':') >= 4:
-        for match in _PGPASS.finditer(text):
+        for match in _matches(_PGPASS, text):
             if _pgpass_line(match):
                 forms.append((match.start('name'), match.start('name'), match.end('name'), match.start('password'),
                               'l', 'password'))
     if 'password' in text:
-        for match in _NETRC.finditer(text):
+        for match in _matches(_NETRC, text):
             forms.append((match.start('name'), match.start('name'), match.end('name'), match.end(), '=', None))
     if 'set' in text:
-        for match in _CONFIG_SET.finditer(text):
+        for match in _matches(_CONFIG_SET, text):
             forms.append((match.start('name'), match.start('name'), match.end('name'), match.end(), '=', None))
     if '-pass' in text:
-        for match in _OPENSSL_PASS.finditer(text):
+        for match in _matches(_OPENSSL_PASS, text):
             forms.append((match.start('name'), match.start('name'), match.end('name'), match.end(),
                           {'"': 'qd', "'": 'qs'}.get(match['quote'], '='), 'password'))
     if '-p' in text:
-        for match in _PASSWORD_FLAG.finditer(text):
+        for match in _matches(_PASSWORD_FLAG, text):
             forms.append((match.start('name'), match.start('name'), match.end('name'), match.end(), '=', 'password'))
         reach = 0
-        for begin in _MYSQL_START.finditer(text):
+        for begin in _matches(_MYSQL_START, text):
             if begin.end() >= reach:
                 command = _mysql_command_at(text, begin.end())
                 if command:
@@ -645,20 +650,20 @@ def _named_forms(text):
                         forms.extend([(start, start, end, value, separator, 'password')])
     if 'ENV' in text or 'ARG' in text or 'env' in text or 'arg' in text:
         reach = 0
-        for match in _DOCKER_ENV.finditer(text):
+        for match in _matches(_DOCKER_ENV, text):
             if (match['command'].isupper() or match['name'].isupper()) and match.start() >= reach:
                 found, reach = _word_list_forms(text, match)
                 forms.extend(found)
     if 'fetch' in text:
-        for match in _ENV_FETCH_BLOCK.finditer(text):
+        for match in _matches(_ENV_FETCH_BLOCK, text):
             forms.append((match.start('quote'), match.start('name'), match.end('name'), match.end(), '=', None))
     if ':' in text:
         forms.extend(_env_item_forms(text))
     if '${' in text:
-        for match in _BRACED_ENV.finditer(text):
+        for match in _matches(_BRACED_ENV, text):
             forms.append((match.start(), match.start('name'), match.end('name'), match.end(), '=', None))
     if '</' in text or '<![CDATA[' in text:
-        for match in _XML_ELEMENT.finditer(text):
+        for match in _matches(_XML_ELEMENT, text):
             forms.append((match.start(), match.start('name'), match.end('name'),
                           match.end(), '>', None))
     if '<' in text and '=' in text:
@@ -703,7 +708,7 @@ def _xml_content_texts(text, position, name, missing, require_close=False):
     closed = False
     names = [name]
     for _ in range(_XML_WALK):
-        _spend()
+        _spend(_STEP)
         mark = text.find('<', position)
         if _NOT_BLANK.search(text, position, mark if mark >= 0 else len(text)):
             found.append(position)
@@ -787,17 +792,17 @@ def _env_item_forms(text):
             continue
         position = command.end()
         words = []
-        _spend()
+        _spend(_STEP)
         while len(words) < 24:
             if position in read:
-                _spend()
+                _spend(_STEP)
                 entry = read[position]
             else:
                 gap = _PS_GAP.match(text, position)
                 word = _word_at(_PS_WORD, text, gap.end()) if gap else None
                 entry = read[position] = (word.span(), bool(_PS_NEXT_COMMAND.match(text, word.start(), word.end()))) if word else None
                 if word:
-                    _spend(word.end() - word.start() + 1)
+                    _spend(word.end() - word.start() + 1 + _STEP)
             if not entry or entry[1]:
                 break
             words.append(entry[0])
@@ -869,7 +874,7 @@ def _mysql_command_at(text, position):
         token = _SHELL_TOKEN.match(text, position)
         if not token:
             return None
-        _spend(len(token[0]) + 1)
+        _spend(len(token[0]) + 1 + _STEP)
         word = token[0]
         if not step and word not in _MYSQL_WRAPPERS and word not in _MYSQL_RUNNERS:
             return None
@@ -935,12 +940,26 @@ def _closing_index(text, start, closer):
     limit = min(len(text), start + _WINDOW)
     index = start
     while (found := _find(text, closer, index, limit)) >= 0:
-        if _LINE_END_CHARS.search(text, start, found):
+        if _crosses_line(text, start, found):
             return -1
         if _closes(text, found, closer):
             return found
         index = found + 1
     return -1
+
+
+def _crosses_line(text, start, end):
+    """Whether there is a line break in text[start:end], charged for the characters that it reads."""
+    match = _LINE_END_CHARS.search(text, start, end)
+    _spend((match.start() if match else max(end, start)) - start + 1)
+    return match is not None
+
+
+def _matches(pattern, text):
+    """pattern.finditer, charged a turn for each match: what the loops do for each of them is Python."""
+    for match in pattern.finditer(text):
+        _spend(_STEP)
+        yield match
 
 
 def _quoted_end(text, start, quote, limit):
@@ -949,7 +968,7 @@ def _quoted_end(text, start, quote, limit):
     index = start + 1
     while index < limit:
         found = _find(text, quote, index, limit)
-        if found < 0 or _LINE_END_CHARS.search(text, index, found):
+        if found < 0 or _crosses_line(text, index, found):
             return -1
         if quote == "'" or _closes(text, found, quote):
             return found + 1
@@ -983,7 +1002,7 @@ def _shell_word_end(text, begin, closer=''):
             quote = text[position + slashes:position + slashes + 1]
             if quote in ('"', "'", '`'):
                 found = _find(text, '\\' * slashes + quote, position + slashes + 1, limit)
-                if found >= 0 and not _LINE_END_CHARS.search(text, position, found):
+                if found >= 0 and not _crosses_line(text, position, found):
                     position = found + slashes + 1  # an escaped quote opens a nested stretch
                     continue
             position += 2  # an escaped blank, tab or character (or the end of the text: a backslash at the end ends the word)
@@ -1077,7 +1096,7 @@ def _mysql_password_forms(text, position, dump, opener=''):
                 break  # a string that does not close in the window or the line
             return [], position
         position = token.end()
-        _spend(position - start + 1)
+        _spend(position - start + 1 + _STEP)
         word = token[0]
         if word.startswith('-p') and (len(word) > 2 or text.startswith(('"', "'"), position)):
             after = start + 2
@@ -1134,7 +1153,7 @@ def _substitution_end(text, substitution, missing):
         depth = 1
         end = -1
         for token in _SUBSTITUTION_TOKEN.finditer(text, start):
-            _spend()
+            _spend(_STEP)
             if token[0] in '()':
                 depth += 1 if token[0] == '(' else -1
                 if not depth:
@@ -1162,10 +1181,11 @@ def _set_list_items(text, position, options=False, closer=''):
     word = _word_at(_SET_WORD, text, position)
     while word:
         end = word.end()
-        _spend(end - word.start() + 1)
+        _spend(end - word.start() + 1 + _STEP)
         if end - word.start() >= _WINDOW:
             items.append(end)
             end = reach = _SET_REST.match(text, end).end()
+        reach = max(reach, end)  # what is read of the line as a list is not read again for a `set` that is inside it
         gap = _SET_GAP.match(text, end)
         word = _word_at(_SET_WORD, text, gap.end()) if gap else None
         if (word and word.start() < stop and not text.startswith('#', word.start())
@@ -1179,7 +1199,7 @@ def _set_list_items(text, position, options=False, closer=''):
 def _xml_attribute_forms(text):
     """The text of an element named by its key, name or property attribute, and its value attributes."""
     missing = {}
-    for tag in _XML_START_TAG.finditer(text):
+    for tag in _matches(_XML_START_TAG, text):
         attributes = tag['attributes']
         if not _XML_KEY_HINT.search(attributes):
             continue
@@ -1613,7 +1633,7 @@ def _heredoc_spans(text):
         limit = min(len(text), search + _WINDOW)
         end = limit
         while (index := text.find(word, search, limit)) >= 0:
-            _spend()
+            _spend(_STEP)
             search = index + len(word)
             start = index
             while start > match.end() and index - start < 256 and text[start - 1] in ' \t':
@@ -1667,7 +1687,7 @@ def _assignments(text):
     if forms:
         names = merge(names, forms, key=itemgetter(0))
     for match_start, name_start, name_end, begin, separator, normalized in names:
-        _spend()
+        _spend(_STEP)
         # Even the shortest secret names (pwd and dsn) need three raw characters.
         if name_end - name_start < 3:
             continue
@@ -1678,9 +1698,13 @@ def _assignments(text):
         if name in public_names:
             continue
         word_value = separator[:2] == 'sw'  # the first word of set, setx, SET, ENV: all of it, with its escapes
+        word_closer = ''
         if word_value:
             word_closer = separator[2:]  # the quote of the stretch that the command is in, if it is in one
             separator = '='
+        # In a code span (a Markdown note: `password=x`, `set -x A_TOKEN x`) the backtick that follows closes the span: it is not
+        # the start of a command substitution that runs to the end of the line.
+        tick_span = word_closer == '`' or (match_start > 0 and text[match_start - 1] == '`')
         if normalized is None:
             normalized = _normalize_name(name)
         if not _secret_name(normalized):
@@ -1700,7 +1724,7 @@ def _assignments(text):
                 end = _mysql_value_end(text, begin, separator[2:])
                 if separator[:2] == 'mq' and not _SAFE_VALUE.fullmatch(text[begin:end]):
                     closing = _find(text, separator[2:], begin, min(len(text), begin + _WINDOW))
-                    if closing >= 0 and not _LINE_END_CHARS.search(text, begin, closing):
+                    if closing >= 0 and not _crosses_line(text, begin, closing):
                         end = max(end, closing)
             elif separator in _QUOTE_STOPS:
                 line = scan.eols(begin)
@@ -1877,6 +1901,8 @@ def _assignments(text):
                 container = True
                 level = name_start - 1 - _backslash_start(text, name_start - 1) if text[name_start - 1:name_start] == '"' else 0
                 end = _container_end(text, begin, level if level % 2 else 0)
+                if end < len(text) and (text[end].isalnum() or text[end] in '_"\'$'):
+                    end = _shell_word_end(text, end)  # `token: [a]b`: the word glued to the list is the value too (stable: fix 14)
             elif scalar:
                 if scalar[0] == 'null' or (pass_name and scalar[0] in ('true', 'false')):
                     continue
@@ -1885,13 +1911,16 @@ def _assignments(text):
             else:
                 search = basic_password if basic_password is not None else begin
                 while True:
-                    _spend()
+                    _spend(_STEP)
                     stop = scan.ends(search)
                     end = stop.start() if stop else len(text)
                     if stop and stop[0] in ' \t' and (end - _backslash_start(text, end)) % 2:
                         search = end + 1  # a space escaped with a backslash (`export X=a\\ b`) is part of the value
                         continue
                     substitution = _SUBSTITUTION.search(text, search, end)
+                    if substitution and tick_span and substitution[0] == '`':
+                        end = substitution.start()
+                        break
                     if substitution:
                         closed = _substitution_end(text, substitution, substitution_missing)
                         if closed >= 0:
@@ -1949,7 +1978,7 @@ def _assignments(text):
             # The shell glues what follows a closing quote to the string: "a"'b', 'a''b', "a"b, "a"$(b). That is still the value.
             close_end = end + (3 if (not quote[1] and text.startswith(quote[2] * 2, quote.end())) else len(quote[1]) + 1)
             following = text[close_end:close_end + 1]
-            if following and (following.isalnum() or following in '_"\'`$'):
+            if following and (following.isalnum() or following in '_"\'$'):
                 tail = _shell_word_end(text, close_end)
                 if tail > close_end:
                     parts.append(text[end:close_end])
@@ -2095,7 +2124,7 @@ def _left_boundary(text, start, extra='', word=None):
 
 
 def _pattern_spans(text, pattern, word):
-    for match in pattern.finditer(text):
+    for match in _matches(pattern, text):
         if _left_boundary(text, match.start(), word=word):
             yield match.span()
 
