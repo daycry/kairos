@@ -95,15 +95,15 @@ _HEX_CHARS = frozenset('0123456789abcdefABCDEF')
 # U+FF1A) and the small equals sign (U+FE66) act as a plain equals sign, and
 # += appends a value as = assigns it.
 _ASSIGNMENT_SEPARATOR = re.compile(
-    r'''[A-Za-z0-9_.'"-][ \t\r\n\f\v\u00a0\u202f\u3000]*(?:\+(?==))?(=>|[=:\uff1d\uff1a\ufe66])'''
-    r'''[ \t\r\n\f\v\u00a0\u202f\u3000]*''')
+    r'''[A-Za-z0-9_.'"-][ \t\r\n\f\v\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*(?:\+(?==))?(=>|[=:\uff1d\uff1a\ufe66])'''
+    r'''[ \t\r\n\f\v\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*''')
 _WIDE_SEPARATORS = {'\uff1d': '=', '\uff1a': '=', '\ufe66': '='}
 # Named forms without a separator after the name. Each one yields the same
 # tuple as an assignment, so the value rules (quotes, placeholders) still apply.
 _FORM_NAME = r'(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})'
 # os.environ['NAME'] = v, process.env["NAME"] = v, ENV['NAME'] = v, and += v.
 _INDEXED_ASSIGNMENT = re.compile(
-    r'''\[[ \t]*(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*\][ \t\u00a0\u202f\u3000]*\+?[=\uff1d\ufe66](?![=~])[ \t\u00a0\u202f\u3000]*''')
+    r'''\[[ \t]*(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)[ \t]*\][ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*\+?[=\uff1d\ufe66](?![=~])[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*''')
 # setenv('NAME', 'v'), os.Setenv, putenv, env::set_var, SetEnvironmentVariable,
 # setdefault and System.setProperty.
 _SETTER_CALL = re.compile(
@@ -119,10 +119,26 @@ _SHELL_SET = re.compile(
 )
 # Set-Item -Path Env:NAME -Value v and New-Item Env:NAME v (PowerShell).
 _ENV_ITEM = re.compile(
-    r'''(?<![A-Za-z0-9_-])(?:Set|New)-Item[ \t]+(?:-(?:Path|LiteralPath)[ \t]+)?(?P<quote>["']?)Env:\\?'''
+    r'''(?<![A-Za-z0-9_-])(?:Set|New|Add)-(?:Item|Content)[ \t]+(?:-(?:Path|LiteralPath)[ \t]+)?(?P<quote>["']?)Env:[\\/]?'''
     + _FORM_NAME + r'''(?P=quote)[ \t]+(?:-Value[ \t]+)?(?=[^ \t\r\n])''',
     re.IGNORECASE | re.ASCII,
 )
+# Set-Item -Value v -Path Env:NAME: the value comes first, and the match ends where it begins.
+_ENV_ITEM_VALUE_FIRST = re.compile(
+    r'''(?<![A-Za-z0-9_-])(?:Set|New|Add)-(?:Item|Content)[ \t]+(?:-Force[ \t]+)*-Value[ \t]+'''
+    r'''(?=(?:"[^"\r\n]*"|'[^'\r\n]*'|[^ \t\r\n"']+)[ \t]+-(?:Path|LiteralPath)[ \t]+["']?Env:[\\/]?'''
+    + _FORM_NAME + r''')''',
+    re.IGNORECASE | re.ASCII,
+)
+# ${env:NAME} = v (PowerShell).
+_BRACED_ENV = re.compile(
+    r'''\$\{env:''' + _FORM_NAME + r'''\}[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*\+?=(?![=~])'''
+    r'''[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*''',
+    re.IGNORECASE | re.ASCII,
+)
+# The words of a fish list after `set -x NAME`: every one is an element.
+_SET_WORD = re.compile(r'''"(?:[^"\\\r\n]|\\.)*"?|'[^'\r\n]*'?|[^ \t\r\n;&|"']+''')
+_SET_GAP = re.compile(r'[ \t]+')
 # <add key="NAME" value="v"/> and <param name="NAME" value="v"/>.
 _XML_SETTING = re.compile(
     r'''(?<![A-Za-z0-9_:.-])(?:key|name)[ \t\r\n]*=[ \t\r\n]*(?P<quote>["'])''' + _FORM_NAME
@@ -397,12 +413,21 @@ def _named_forms(text):
         for match in _SHELL_SET.finditer(text):
             if not match['flags'] and not match['name'].isupper():
                 continue  # without a flag only an upper-case name, so that prose keeps its words
-            forms.append((match.start('name'), match.start('name'), match.end('name'),
-                          match.end(), '=', None))
+            name_start, name_end = match.span('name')
+            forms.append((name_start, name_start, name_end, match.end(), '=', None))
+            if _secret_name(_normalize_name(match['name'])):
+                # A fish list: the words after the first are elements of the same variable.
+                forms.extend((item, name_start, name_end, item, '=', None)
+                             for item in _set_list_items(text, match.end()))
     if ':' in text:
         for match in _ENV_ITEM.finditer(text):
             forms.append((match.start('name'), match.start('name'), match.end('name'),
                           match.end(), '=', None))
+        for match in _ENV_ITEM_VALUE_FIRST.finditer(text):
+            forms.append((match.end(), match.start('name'), match.end('name'), match.end(), '=', None))
+    if '${' in text:
+        for match in _BRACED_ENV.finditer(text):
+            forms.append((match.start(), match.start('name'), match.end('name'), match.end(), '=', None))
     if '</' in text or '<![CDATA[' in text:
         for match in _XML_ELEMENT.finditer(text):
             forms.append((match.start(), match.start('name'), match.end('name'),
@@ -468,6 +493,18 @@ def _xml_content_texts(text, position, name, missing):
             continue
         position = token.end()
     return found
+
+
+def _set_list_items(text, position):
+    """Where the words after the first one of a `set` command begin, up to the end of the command."""
+    word = _SET_WORD.match(text, position)
+    while word:
+        gap = _SET_GAP.match(text, word.end())
+        word = _SET_WORD.match(text, gap.end()) if gap else None
+        if word and not text.startswith('#', word.start()):
+            yield word.start()
+        else:
+            return
 
 
 def _xml_attribute_forms(text):
