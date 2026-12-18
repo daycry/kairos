@@ -55,10 +55,10 @@ test-plan: test-plan.md
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |------|------------|-------|----------|-----------------------|------------------------|------------------------|-------------------|
-| Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador) | 3 | 5 | 60.0% | 0 / 21.0h | 0 / 9.4h | 0 / 2.4h | 0 / 2362 k |
-| Fase 2 — Regla de contrato por dirección y alias del MCP (CA-02, CA-03, DC-09) | 0 | 3 | 0% | 0 / 72.6h | 0 / 7.5h | 0 / 1.9h | 0 / 1863 k |
-| Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09, CA-77) | 0 | 5 | 0% | 0 / 107.4h | 0 / 10.9h | 0 / 2.7h | 0 / 2757 k |
-| Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14) | 0 | 3 | 0% | 0 / 57.0h | 0 / 5.9h | 0 / 1.5h | 0 / 1463 k |
+| Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador) | 5 | 5 | 100.0% | 0 / 21.0h | 0 / 9.4h | 0 / 2.4h | 0 / 2362 k |
+| Fase 2 — Regla de contrato por dirección y alias del MCP (CA-02, CA-03, DC-09) | 3 | 3 | 100.0% | 0 / 72.6h | 0 / 7.5h | 0 / 1.9h | 0 / 1863 k |
+| Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09, CA-77) | 5 | 5 | 100.0% | 0 / 107.4h | 0 / 10.9h | 0 / 2.7h | 0 / 2757 k |
+| Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14) | 3 | 3 | 100.0% | 0 / 57.0h | 0 / 5.9h | 0 / 1.5h | 0 / 1463 k |
 | Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15) | 0 | 4 | 0% | 0 / 106.2h | 0 / 10.9h | 0 / 2.7h | 0 / 2726 k |
 | Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios | 0 | 3 | 0% | 0 / 12.3h | 0 / 3.8h | 0 / 0.9h | 0 / 942 k |
 | Fase 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17) | 0 | 3 | 0% | 0 / 58.2h | 0 / 6.0h | 0 / 1.5h | 0 / 1494 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **3** | **107** | **2.8%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
+| **TOTAL** | **16** | **107** | **15.0%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -89,7 +89,7 @@ test-plan: test-plan.md
 
 ## Fase 1 — Puerta de entrada y mediciones de H1 (CA-07, CA-67, CA-48 borrador)
 
-**Estado**: en-progreso · **Hito**: H1 · **Estimado**: 21,0h (17,5h base) · **Real**: — · **Coste est.**: 1.050 € · **Tokens est.**: 2362 k
+**Estado**: completado · **Hito**: H1 · **Estimado**: 21,0h (17,5h base) · **Real**: — · **Coste est.**: 1.050 € · **Tokens est.**: 2362 k
 
 ### T-01 — Puerta de entrada: access-control cerrada y rama al día
 
@@ -146,11 +146,12 @@ RED: `scripts/tests/test_measure_v16_indexes.py` falló con FileNotFoundError: s
 - **Descripción**: Banco de recuperación con y sin abstención por defecto en `search` y `context`, más la consulta del informe. Decide si se activa.
 - **Estado**: completado
 - **Tiempo humano**: est. 5h · real —
-- **Tiempo IA (ejec.)**: est. 4h · real —
+- **Tiempo IA (ejec.)**: est. 4h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 1104 k in / 96 k out tok
 - **Dependencias**: T-01
 - **Tipo**: measure
 - **Archivos**: `server/memory_platform/tests/retrieval_eval/`, `docs/roadmap/2026-12-16-identity-oauth/improvement-plan.md`
+- **Changelog**: Nueva medición del recall de `search` y `context` con y sin abstención por defecto; la abstención sigue siendo opcional porque el recall bajaría.
 - **Verificación**:
   - `docker build -f server/memory_platform/Dockerfile --target retrieval-eval --progress=plain .` → la puerta pasa y anota recall con y sin abstención
   - lectura: decisión y cifras en «Valores medidos»
@@ -158,8 +159,7 @@ RED: `scripts/tests/test_measure_v16_indexes.py` falló con FileNotFoundError: s
 **Criterios de aceptación**
 - [x] Decisión escrita con recall de las dos variantes; si se activa, el recall del banco no baja
 
-**Notas**: Patrón: `server/memory_platform/tests/test_abstention.py`.
-Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe gana `default_abstention` y la ejecución imprime `DEFAULT_ABSTENTION_RESULT {json}` (recall@5/10 y MRR de `search` y `context` con la abstención por defecto apagada y encendida, abstención correcta y falsa, `recall_drops` y la consulta «Pinterest permisos»). Comando de medición (el usuario lo ejecuta; Docker no lo ejecuta el implementador): `docker build -f server/memory_platform/Dockerfile --target retrieval-eval --progress=plain .` y copiar de la salida la línea `DEFAULT_ABSTENTION_RESULT`. Falta anotar cifras y decisión en «Valores medidos» de `improvement-plan.md`.
+**Notas**: Patrón: `server/memory_platform/tests/test_abstention.py`. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `e102d764996e`.
 
 **Medición · 2026-12-17** `docker build -f server/memory_platform/Dockerfile --target retrieval-eval --progress=plain .` sobre `bc39829`: la puerta pasa (suite 2218/0/0, `RETRIEVAL_EVAL_RESULT` con `gate.passed`) y `DEFAULT_ABSTENTION_RESULT` da recall@5 1,000 sin abstención y 0,958 con ella (`recall_drops` en `search` y `context`). Decisión en «Valores medidos» del plan: no se activa por defecto. TDD n/a: banco de medición, pruebas escritas tras el código (5 en `test_default_abstention.py`).
 
@@ -168,9 +168,9 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 ### T-04 — Contrato de clientes OAuth en borrador y lista cerrada de predicados
 
 - **Descripción**: `kairos-oauth-clients.md` en «borrador» con los once puntos de DC-13 (cliente `kairos-mem`, CLI de CA-73 de `b140fcb`) y la lista versionada de predicados de CA-70 en `docs/integration.md`.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 5h · real —
-- **Tiempo IA (ejec.)**: est. 0.51h · real —
+- **Tiempo IA (ejec.)**: est. 0.51h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 142 k in / 12 k out tok
 - **Dependencias**: T-01
 - **Tipo**: docs
@@ -184,45 +184,43 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 - [x] El contrato dice «borrador hasta H3» y remite a `design.md` DC-13; su test llega en T-71
 - [x] La lista de predicados lleva versión y la regla «desconocido = texto libre»
 
-**Notas**: 3 h vienen de K5 (contrato) y 2 h de K7 (lista de CA-70): se adelantan, no se añaden.
-- TDD n/a: solo documento; la prueba contra el servidor aislado es T-71 (CA-48).
-- usage-meter: `{"inicio": "2026-12-16T19:12:52Z", "fin": "2026-12-16T19:18:59Z", "fuente": "estimado", "tokens_reales": null}` (sin transcripciones; tokens no medidos).
-- Puerta T-01 (2026-12-16): `grep -n "^estado:" docs/roadmap/2026-11-19-access-control/spec.md` → `4:estado: aprobada` (no `implementada`); `git merge-base --is-ancestor origin/main HEAD` → exit 0, `origin/main` = `6d8590b`. Access-control no está cerrada: el documento está hecho, pero T-04 sigue `en-progreso` hasta que T-01 cierre. No toca `store_auth.py`, `store_access.py` ni `auth.py`.
-- Verificación (2026-12-16): `python -c "import json;json.load(open('docs/contracts/kairos-oauth-clients.examples.json'))"` → exit 0. Lectura: §1-§13 cubren los once puntos de DC-13; 38 ejemplos (tras la corrección) con `id` único y sección existente; `docs/integration.md` «Predicados estructurales, versión 1» con los seis de CA-70.
-- Decisiones del borrador (para la revisión de fase): (1) custom-agents usa `status` y `call`, no `token` (CA-73, `b140fcb`); (2) `resource` sigue DC-06 (autorización: falta → `invalid_request`, ajeno → `invalid_target`; `/oauth/token`: distinto de la concesión → `invalid_grant`, ajeno → `invalid_target`); (3) el «uso previsto» de cada predicado y la regla «una versión nueva solo añade predicados» son propuesta mía, a confirmar con custom-agents; (4) el formato de los ejemplos (`variable`, `match`, `absent`, `body_subset`) es propuesta para el test de T-71.
-- Corrección 2026-12-16 (custom-agents, kairos-mem): solo `kairos-mem` es cliente propio (`custom-agents` → `invalid_client`); un login, `resource=<url>`; `status` con `permissions`, `features`, `kind`; 404/403 → exit 7; predicados sin negociación; §12 Kairos → kairos-mem → custom-agents. Decisión: loopback con ruta idéntica (`/callback`) y puerto libre, no «cualquier ruta» (RFC 9700).
-- fix1 Parte Y (2026-12-17, revisión B+C): contrato alineado con CA-78 (login opcional, `logged_in:false` normal, 401/caducado sigue en local, la cola conserva lo pendiente, sincronizar pide `read write`), CA-74, CA-80 (`validate` y permiso de borrado, hoy `write`), CA-81 (proveedor de memoria de `daycry/kairos-mem` `contracts/memory/v1/`, commit `0e3496a`; claude-mem alternativo; `redaction-cases.json` lo vendoriza custom-agents directo de Kairos) e I2 (403 por `key.scopes` = salida 6 `insufficient_scope`, no 7). m3: se adopta lo fijado por `kairos-mem` (`contracts/cli/v1/`, `"contract": "1"` cadena) y se alinea `design.md`. Ejemplos nuevos: `auth-me-no-temporal-projection`, `project-access-lost-not-found`, `project-access-lost-forbidden` (41 en total, JSON válido).
+**Notas**: 3 h vienen de K5 (contrato) y 2 h de K7 (lista de CA-70): se adelantan, no se añaden. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `038355e73ed2`.
+
+**Cierre · 2026-12-18** Commits `e50859b` (borrador del contrato OAuth y lista de predicados), `15c7c73` (`kairos-mem` único cliente propio, redirecciones, recursos, pérdida de acceso y versiones de predicados), `45af6e4` (custom-agents necesita `kairos-mem` solo si un proyecto activa el adaptador `kairos`) y `4061f89` (fix1 de la revisión de fase: memoria local-first, contrato del proveedor de memoria y salida `insufficient_scope`). Verificación: `python -c "import json;json.load(open('docs/contracts/kairos-oauth-clients.examples.json'))"` → exit 0; los once puntos de DC-13 en §1-§13 y los seis predicados de CA-70 con su versión 1 en `docs/integration.md`.
 
 ### T-05 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 2,5 h de revisión + 0,5 h de cierre. Superficie: scripts de medición (que no toquen recursos vivos) y coherencia del contrato borrador con DC-13 y CA-73.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 3h · real —
-- **Tiempo IA (ejec.)**: est. 0.31h · real —
+- **Tiempo IA (ejec.)**: est. 0.31h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 85 k in / 7 k out tok
 - **Dependencias**: T-01, T-02, T-03, T-04
 - **Tipo**: review
 - **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Changelog**: Sin cambios para quien usa el proyecto: revisión de las mediciones del esquema 16 y del contrato OAuth en borrador; el mínimo de pruebas de CI sube a 2440.
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - lectura: `review.md` sin Critical ni Important abiertos
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido — Revisión B+C de la fase 1: 0 Critical y 2 Important (el rechazo del índice `memory_items (project_id, occurred_at, id)` y la consulta A1 inventada; la coherencia del contrato borrador con CA-78 a CA-81), más Menores (m4 a m6). Cerrados en el fix1: `ca898a9` y `a190164` (consultas reales de DC-11, densidad realista, `VACUUM`, limpieza comprobada; entran cuatro candidatos), `e755c27` (`recall_drops: null` sin umbral calibrado) y `4061f89` (contrato). Sin `review.md` aparte: el resumen está en estas notas. Suite `2cd4fb6` 2275/0/0 (y las posteriores, abajo); el mínimo de CI sube de 2236 a 2440 en `ci.yml`, `test_ci_workflow.py`, `operations.md` y `README.md` (`scripts.tests.test_ci_workflow` OK)
+
+**Cierre · 2026-12-18** Fase 1 cerrada. Suites Docker (PostgreSQL 17, etapa `test`): `2cd4fb6` 2275/0/0; `29e4232` 2379/0/0; `2807427` 2440/0/0; `fdda6b9` 2449 con 1 fallo de la regla estática B-01 (cerrado en el fix17 de T-107, comprobado en la imagen); `4e00680` y posteriores: pendiente del resultado que anota el orquestador.
 
 ---
 
 ## Fase 2 — Regla de contrato por dirección y alias del MCP (CA-02, CA-03, DC-09)
 
-**Estado**: borrador · **Hito**: H1 · **Estimado**: 72,6h (60,5h base) · **Real**: — · **Coste est.**: 3.630 € · **Tokens est.**: 1863 k
+**Estado**: completado · **Hito**: H1 · **Estimado**: 72,6h (60,5h base) · **Real**: — · **Coste est.**: 3.630 € · **Tokens est.**: 1863 k
 
 ### T-06 — Regla `compatible()` por dirección, registro de crecimientos y línea base `6d8590b`
 
 - **Descripción**: `compatible(base, nuevo, dirección, registro)` con G1-G7 y F1-F6 (DC-09) sustituye a `additive_violations` y los filtros `without_*`; registro `contract_growth.json`; línea base `contracts_base_6d8590b`.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 18h · real —
-- **Tiempo IA (ejec.)**: est. 1.85h · real —
+- **Tiempo IA (ejec.)**: est. 1.85h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 510 k in / 44 k out tok
 - **Dependencias**: T-05
 - **Tipo**: test
@@ -233,28 +231,22 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
   - lectura: un caso de mutación por cada G1-G7 y F1-F6, en rojo al retirar su control (`RED:` en `Notas`)
 
 **Criterios de aceptación**
-- [ ] Los filtros `semantic_budget_ms`, `abstain`, `structured` y `x-kairos-endpoint` pasan a ser entradas del registro
-- [ ] Un `anyOf` en la raíz de un `inputSchema` MCP es violación (F5)
-- [ ] Se revisa como código de seguridad (diseño §6)
+- [x] Los filtros `semantic_budget_ms`, `abstain`, `structured` y `x-kairos-endpoint` pasan a ser entradas del registro — Registro `contract_growth.json` con `semantic_budget_ms` (search, context), `abstain` (search), `payload.structured` (`*`) y `x-kairos-endpoint` (`*`); `test_contract_rule` 39 OK; commit `214e79b`
+- [x] Un `anyOf` en la raíz de un `inputSchema` MCP es violación (F5) — F5 en `contract_rule.py` y su control retirado en rojo (`ControlTests`, `RED:` en Notas); commits `214e79b` y `59a38ab`
+- [x] Se revisa como código de seguridad (diseño §6) — Revisión de fase con las lentes B y C: nueve controles sin prueba cubiertos y cada uno en rojo al retirarlo, B2 a B4 corregidos (`59a38ab`, fix1); suite `2cd4fb6` 2275/0/0
 
-**Notas**: Patrón: `server/memory_platform/tests/test_contract_additive.py:42-120`. Incluye 8 h base sobre la evaluación (diseño DC-09).
-- TDD: `RED: test_contract_rule (ImportError: cannot import name 'contract_rule' from 'memory_platform.tests') falló · 2026-12-17`; verde con `PYTHONPATH=server python3 -m unittest memory_platform.tests.test_contract_rule` → 25 tests OK.
-- Alcance: la lógica pura vive en `contract_rule.py` (sin `psycopg`, `fastapi` ni app) y se prueba en `test_contract_rule.py`; `test_contract_additive.py` la importa. Los dos ficheros nuevos se añaden a `Archivos` por necesidad (la tarea pedía poder probar sin base de datos).
-- Mutantes: la regla antigua queda como oráculo en `test_contract_rule.py`. Sobre `6d8590b`: MCP 4899 daños (clave quitada, elemento de lista quitado, escalar cambiado), todos detectados por la antigua y por la nueva (0 fallos); OpenAPI 7296, igual (0 fallos).
-- Controles retirados uno a uno en `contract_rule.py` (F1, F2, F3, F4, F5, G2, G3, G5 apertura y prefijo, G6 espacios, G7, registro, dirección `both`): cada retirada pone en rojo al menos una prueba. F6, G1 y el orden de parámetros tienen una segunda barrera (nombres/longitud y comparación del nodo), así que retirar solo uno no se nota: es defensa en profundidad.
-- Registro `contract_growth.json`: `semantic_budget_ms` (search, context), `abstain` (search), `payload.structured` (`*`) y `x-kairos-endpoint` (`*`). Los G3 (alias) se declaran con `alias`/`original` en T-07.
-- Decisiones: (1) una salida sin describir (`{}`) puede pasar a describirse (`/v1/auth/me` 200 gana un `$ref`); (2) `headers` y `content` nuevos en una respuesta son G4; (3) una sección nueva en la raíz de un contrato no cuenta (`result_schemas`, `x-kairos-translation` frente a `6008da0`); (4) la línea base `6d8590b` es idéntica a `docs/contracts` salvo los documentos OAuth, así que solo prueba la regla contra sí misma; las otras dos bases prueban el crecimiento real.
-- Verificación: `test_contract_additive.py` no carga aquí (falta `fastapi`/`psycopg`); sus pruebas del contrato se ejecutaron con los módulos pesados simulados y el exportador sustituido por `docs/contracts` (13 de 15 OK; los 2 fallos son de `models`/`retrieval` simulados). La suite completa y `CONTRACT` los ejecuta el usuario en Docker. `scripts.tests.test_ci_workflow.ContractsJobTests` → 4 OK.
-- fix1 (revisión de fase, lentes B y C): 9 controles sin prueba cubiertos (B1: `requestBody` obligatorio, clave nueva en operación, claves nuevas de ruta, sección nueva de `components`, enum de herramienta sin registro, `headers`/`content` en entrada, `1` frente a `True`, `x-otro`, registro mal formado), cada uno rojo al retirarlo; B2 en una herramienta hasta `description`/`deprecated`/`examples` exigen entrada del registro (el original de un alias lo recibe de su G3); B3 `x-kairos-aliases` = entradas G3 y `x-kairos-alias-required` = `required` de la base; B4 claves nuevas en la raíz del OpenAPI y de ruta se comparan (`security`, `servers`: F3); B6 el parche del 422 comprueba el valor que quita. 39 pruebas OK; 17 mutantes, 17 en rojo. Una clave `summary` nueva de ruta sigue siendo F3 (como antes).
+**Notas**: Patrón: `server/memory_platform/tests/test_contract_additive.py:42-120`. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `95cb1cd7ecb8`.
 
 **Suite · 2026-12-17** `2cd4fb6` (T-06, adelanto de T-23 y banco de T-03, con el `Dockerfile` de pruebas copiando el OpenAPI y el mapa de permisos): 2275 pruebas con PostgreSQL, 0 fallos, 0 omitidas. Queda la revisión de fase (T-08) tras T-07.
+
+**Cierre · 2026-12-18** Commits `214e79b` y `59a38ab`. Contra `6d8590b`: 4899 daños del MCP y 7296 del OpenAPI, todos detectados por la regla antigua y por la nueva.
 
 ### T-07 — Alias del MCP en las dos procedencias según G3
 
 - **Descripción**: `mcp_aliases.py` con las 23 entradas de DC-09; el MCP interno normaliza y publica el esquema G3; el exportador escribe `x-kairos-aliases`; `kairos-mcp` normaliza antes de su validación precompilada.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 12h · real —
-- **Tiempo IA (ejec.)**: est. 1.23h · real —
+- **Tiempo IA (ejec.)**: est. 1.23h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 340 k in / 30 k out tok
 - **Dependencias**: T-06
 - **Tipo**: backend
@@ -286,47 +278,53 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 
 **Notas fix2 · 2026-12-17** T-07 fix2: _same/same_value compare same-type containers with == (len first), no json.dumps; mention of the server package removed from tools.py docstring. Tests: mcp test_tools_list, test_review1, test_health, test_untrusted OK; server test_contract_rule OK.
 
+**Cierre · 2026-12-18** Commits `278eacf`, `097da1d`, `958f6db` (fix1: comparación sin serializar) y `e939812` y `0414740` (fix1 y fix2 de la fase 3: dos contenedores del mismo tipo son un valor igual en los dos MCP). Verificación: `test_mcp` 23 OK, `test_contract_additive` + `test_mcp_contract_copy` + `test_contract_rule` 71 OK, `mcp/` `unittest discover` 148 OK; 34 herramientas, mismo orden (CA-03).
+
 ### T-08 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 30,0 h de revisión + 0,5 h de cierre. Superficie: regla de contrato (que no deje pasar daños que hoy detecta) y equivalencia de las dos procedencias del MCP.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 30.5h · real —
-- **Tiempo IA (ejec.)**: est. 3.13h · real —
+- **Tiempo IA (ejec.)**: est. 3.13h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 864 k in / 75 k out tok
 - **Dependencias**: T-06, T-07
 - **Tipo**: review
 - **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`, `docs/contracts/kairos-mcp.json`
+- **Changelog**: Sin cambios para quien usa el proyecto: revisión de la regla de contrato y de la equivalencia de los dos MCP.
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - lectura: `review.md` sin Critical ni Important abiertos
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido — Revisión B+C de la fase 2: 0 Critical; T-06 con 9 controles sin prueba y B2 a B4 (anotaciones, `x-kairos-aliases`, raíz del OpenAPI) y T-07 con C1 y B5 (alias comparados sin serializar). Cerrados en `59a38ab`, `958f6db`, `e939812` y `0414740`; una entrada G3 concedía quitar `required` sin que el alias existiera y se corrigió con prueba. Sin `review.md` aparte. Suites `2cd4fb6` 2275/0/0 y las posteriores; el mínimo de CI queda en 2440 (ver T-05)
+
+**Cierre · 2026-12-18** Fase 2 cerrada. Límite declarado: `F6`, `G1` y el orden de parámetros tienen una segunda barrera, así que retirar solo un control no se nota (defensa en profundidad).
 
 ---
 
 ## Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09, CA-77)
 
-**Estado**: borrador · **Hito**: H1 · **Estimado**: 107,4h (89,5h base) · **Real**: — · **Coste est.**: 5.370 € · **Tokens est.**: 2757 k
+**Estado**: completado · **Hito**: H1 · **Estimado**: 107,4h (89,5h base) · **Real**: — · **Coste est.**: 5.370 € · **Tokens est.**: 2757 k
 
 ### T-09 — `structuredContent` con el objeto en las 22 herramientas `-> str`
 
 - **Descripción**: Objeto más `result` con el texto de hoy si cabe en el presupuesto, envuelto con `untrusted` donde hoy se envuelve; `outputSchema` con campos opcionales (G7). DC-09.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 18h · real —
-- **Tiempo IA (ejec.)**: est. 1.85h · real —
+- **Tiempo IA (ejec.)**: est. 1.85h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 510 k in / 44 k out tok
 - **Dependencias**: T-08
 - **Tipo**: backend
 - **Archivos**: `mcp/kairos_mcp/translate.py`, `mcp/kairos_mcp/untrusted.py`, `scripts/export-contracts.py`, `docs/contracts/kairos-mcp.json`, `mcp/contract/kairos-mcp.json`, `server/memory_platform/tests/contract_growth.json`, `mcp/tests/test_untrusted.py`
+- **Changelog**: Las 22 herramientas del MCP que devolvían solo texto dan también el resultado como objeto en `structuredContent`, con `result` y el texto de siempre.
 - **Verificación**:
   - `MCPT` → `OK`
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] `result` sigue en `required` y con el texto de hoy en las 22 herramientas
-- [ ] Sin presupuesto, solo `result`, como las herramientas de objeto
+- [x] `result` sigue en `required` y con el texto de hoy en las 22 herramientas — `result` sigue en `required` con el texto de hoy: `shape_result` en `translate.py` (`73050d7`), `mcp/` `test_untrusted` y paridad interna/`kairos-mcp` (`2a09d95`, `398d5e4`, `fc5acc0`); `CONTRACT` OK
+- [x] Sin presupuesto, solo `result`, como las herramientas de objeto — Sin presupuesto (texto truncado o que no es un objeto JSON) solo `result`, y un objeto con `result` propio da solo el texto (`2c12246`, fix1 parte Y); `5443126` (fix2) conserva `untrusted` y `warning` de `corpus_answer` y `corpus_answer_status` en los dos MCP
 
 **Notas**: Patrón: `mcp/kairos_mcp/translate.py:166-174,218-222`.
 
@@ -336,24 +334,27 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 
 **Notas fix1 Y · 2026-12-17** # fix1 fase 3, parte Y (MCP)  - B1: un objeto con `result` propio da solo `{result: texto}` en el MCP interno (`mcp.py: structured_objects`) y en kairos-mcp (`translate.py: shape_result`). Guardas: objeto real de `CorpusAnswers._public`, y valores con `result` en herramientas TEXT. Excepcion anotada en design.md DC-09. - B2: `memory_platform.mcp.with_output_fields` es la unica funcion; la usan el MCP interno (`publish_output_fields`) y el exportador. `tools/list` interno == contrato exportado == kairos-mcp (prueba nueva en ToolsListIdentityTests). El contrato exportado NO cambia (ya llevaba untrusted/warning). DECISION PENDIENTE: `additionalProperties: true` se probo y la regla de DC-09 (F2, "new constraint or key" en el outputSchema) lo rechaza; no se escribe (true es el valor por defecto). Para declararlo habria que ampliar la regla/registro. - B3: `same_value` / `_same` iterativos (pila), tipo estricto por nivel, mismas claves y longitud; sin recursion (5000 niveles). - Duplicacion: `UNTRUSTED_WRITES` (query_corpus) en mcp.py refleja `untrusted` del endpoint; la prueba de igualdad entre procedencias lo guarda. - Pendiente Docker: nada. kairos-mem / custom-agents: nada (contrato exportado sin cambios; cambia solo el structuredContent de corpus_answer*). - `docs/contracts/memory-platform.openapi.json` y `redaction-cases.json` aparecen modificados por la parte X, no por Y.
 
+**Cierre · 2026-12-18** Commits `73050d7`, `2a09d95`, `398d5e4`, `fc5acc0`, `2c12246`, `5443126`. Suites Docker (PostgreSQL 17, etapa `test`): `2cd4fb6` 2275/0/0; `29e4232` 2379/0/0; `2807427` 2440/0/0; `fdda6b9` 2449 con 1 fallo de la regla estática B-01 (cerrado en el fix17 de T-107, comprobado en la imagen); `4e00680` y posteriores: pendiente del resultado que anota el orquestador.
+
 ### T-10 — Extracción visible, reproceso y `confidence`
 
 - **Descripción**: `capture-policy` gana `extraction`; `POST …/extraction/reprocess` devuelve a `pending` los trabajos `extraction_disabled` con un `UPDATE` (409 si está apagada); `confidence` opcional en `search` y `context` con la decisión de T-03. DC-16.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 20h · real —
-- **Tiempo IA (ejec.)**: est. 2.05h · real —
+- **Tiempo IA (ejec.)**: est. 2.05h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 567 k in / 49 k out tok
 - **Dependencias**: T-08, T-03
 - **Tipo**: backend
 - **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/models.py`, `server/memory_platform/worker.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_ingest_extract_switch.py`, `server/memory_platform/store.py`, `docs/contracts/kairos-mcp.json`, `server/memory_platform/tests/test_abstention.py`
+- **Changelog**: `search` y `context` informan de la `confidence` de la mejor coincidencia semántica; la política de captura muestra el estado de la extracción y un administrador puede reprocesar los trabajos que quedaron desactivados.
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] Pedirlo dos veces no duplica trabajos; nunca toca otro proyecto (CA-06)
-- [ ] La operación nueva tiene clase en `ROUTE_CLASSES`
-- [ ] Si se activa la abstención, la consulta del informe devuelve `abstained: true` o `confidence` bajo el umbral
+- [x] Pedirlo dos veces no duplica trabajos; nunca toca otro proyecto (CA-06) — Un solo `UPDATE` idempotente, limitado al proyecto y con 409 si la extracción está apagada; `ExtractionReprocessTests` (`test_ingest_extract_switch`) y, en el fix1 (`83e6340`), el permiso `admin` se comprueba otra vez tras esperar las filas
+- [x] La operación nueva tiene clase en `ROUTE_CLASSES` — `kairos_extraction_reprocess` con clase `write` en `ROUTE_CLASSES` (`RouteClassTableTests`); commit `8529a5a`
+- [x] Si se activa la abstención, la consulta del informe devuelve `abstained: true` o `confidence` bajo el umbral — `confidence` baja o `abstained` con el umbral: la puntuación publicada de cuatro decimales es la que juzga el umbral (`c3f8f19`, fix1) y la calibración usa la misma función compartida (`425d338`, fix2); `test_confidence` 10 OK
 
 **Notas**: Patrón: `server/memory_platform/app.py:477` y `limits.py:50`. El aviso del portal va en T-91.
 
@@ -361,46 +362,52 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 
 **Notas fix1 (fixtures) · 2026-12-17** T-10 fix1: put_job (test_ingest_extract_switch.py) pone capture_mode=summary en proyectos con captura off antes de ingerir (los proyectos creados con create_project no traen politica). Sin cambios en el servidor. T-11 fix1: docs/operations.md (CRLF) nombra `blocked_by_proxy` en la tabla de etapas y en un parrafo, con remision a docs/server-install.md. Sin ejecutar (sin psycopg/Docker).
 
+**Cierre · 2026-12-18** Commits `8529a5a`, `83e6340`, `7b2f3e8`, `c3f8f19` y `425d338`. La abstención por defecto sigue apagada (decisión de T-03). Suites Docker (PostgreSQL 17, etapa `test`): `2cd4fb6` 2275/0/0; `29e4232` 2379/0/0; `2807427` 2440/0/0; `fdda6b9` 2449 con 1 fallo de la regla estática B-01 (cerrado en el fix17 de T-107, comprobado en la imagen); `4e00680` y posteriores: pendiente del resultado que anota el orquestador.
+
 ### T-11 — `/v1/auth/me` con `project_ids` y `scopes` en `key`, y Cloudflare
 
 - **Descripción**: `key` gana `project_ids` y `scopes`. Guía de Cloudflare; sonda y `memory-admin` llaman «bloqueado por el proxy» a un 403 con `cf-ray` y error 1xxx (DC-07).
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 10h · real —
-- **Tiempo IA (ejec.)**: est. 1.03h · real —
+- **Tiempo IA (ejec.)**: est. 1.03h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 283 k in / 25 k out tok
 - **Dependencias**: T-08
 - **Tipo**: backend
 - **Archivos**: `server/memory_platform/models.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/probe.py`, `server/memory_platform/admin.py`, `docs/contracts/memory-platform.openapi.json`, `docs/server-install.md`, `server/memory_platform/tests/test_probe.py`, `server/memory_platform/tests/test_access_keys.py`
+- **Changelog**: `/v1/auth/me` informa de los proyectos y ámbitos de la propia clave, y la sonda llama «bloqueado por el proxy» a un 403 de Cloudflare en lugar de una credencial rechazada.
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] Test con respuesta simulada de Cloudflare distinto de «credencial rechazada»
-- [ ] Revisión a 1,0 × en `/v1/auth/me` y a 0,5 × en Cloudflare
+- [x] Test con respuesta simulada de Cloudflare distinto de «credencial rechazada» — Prueba con una respuesta simulada de Cloudflare (403, `cf-ray`, error 1xxx) que da `blocked_by_proxy` y no «credencial rechazada»; commit `a9a94bd`
+- [x] Revisión a 1,0 × en `/v1/auth/me` y a 0,5 × en Cloudflare — Revisión de la fase 3 con las lentes B y C: `/v1/auth/me` a 1,0 × y la guía de Cloudflare a 0,5 ×; sin hallazgos Critical; el manual de la sonda nombra `blocked_by_proxy` y remite a la guía (`1f08cbc`, fix1)
 
 **Notas**: Patrón: `server/memory_platform/models.py:129`.
 
 **Notas · 2026-12-17** T-11 (B), commit a9a94bd. `key` de `/v1/auth/me` gana `project_ids` y `scopes` (ordenados, alcance de la propia clave, no los grants del dueño; store_auth._describe + models.KeyIdentity, ambos con valor por defecto, así que son opcionales en el OpenAPI y la regla DC-09 lo acepta sin entrada en contract_growth.json). OpenAPI: solo KeyIdentity, +23 líneas. Sonda: `ProxyBlock` + `proxy_block()`; un 403 con `cf-ray` y error 1xxx (JSON `error_code` 1000-1999 o texto `error code: 1xxx`) es el código `blocked_by_proxy` (no `unauthorized`); `admin probe` añade una pista al veredicto. Guía: sección «Cloudflare delante del servidor» en docs/server-install.md. Rojo: AttributeError ProxyBlock / KeyError http_status / veredicto sin pista (psycopg simulado). Verde: HttpApiTests, RoundTripTests y CommandTests de test_probe (62 ok; 1 fallo previo de rutas Windows en heartbeat_path) y test_contract_rule (39 OK); la regla `compatible` da [] contra la base 6d8590b. Pendiente en Docker: test_access_keys (me con project_ids/scopes), test_contract_additive y la suite. Criterio «Revisión 1,0x /v1/auth/me y 0,5x Cloudflare»: pendiente del orquestador.
 
+**Cierre · 2026-12-18** Commits `a9a94bd` y `1f08cbc`. Suites Docker (PostgreSQL 17, etapa `test`): `2cd4fb6` 2275/0/0; `29e4232` 2379/0/0; `2807427` 2440/0/0; `fdda6b9` 2449 con 1 fallo de la regla estática B-01 (cerrado en el fix17 de T-107, comprobado en la imagen); `4e00680` y posteriores: pendiente del resultado que anota el orquestador.
+
 ### T-107 — Descartar `<private>…</private>` en el servidor (CA-77)
 
 - **Descripción**: Filtro común en la ingesta (`remember`, `observation_add`, `observation_record_event` y eventos de captura) que quita los bloques `<private>` y, sin cierre, hasta el final del texto, antes de la redacción, del guardado y del índice. Casos nuevos en `docs/contracts/redaction-cases.json`, compartidos con `kairos-mem`.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 6h · real —
-- **Tiempo IA (ejec.)**: est. 0.62h · real —
+- **Tiempo IA (ejec.)**: est. 0.62h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 170 k in / 15 k out tok
 - **Dependencias**: T-08
 - **Tipo**: backend
 - **Archivos**: `server/memory_platform/privacy.py`, `server/memory_platform/store_ingest.py`, `docs/contracts/redaction-cases.json`, `server/memory_platform/tests/test_privacy.py`, `client/tests/redaction-cases.test.mjs`
 - **Cubre (tests)**: CA-77
+- **Changelog**: El servidor descarta los bloques `<private>` (también el que no se cierra, hasta el final del texto) antes de redactar, guardar e indexar; la redacción de secretos reconoce más formas y su coste está acotado.
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] Un bloque cerrado y uno sin cerrar no llegan a la base de datos ni al índice
-- [ ] El cliente actual (`client/`) pasa los casos nuevos del corpus compartido o los marca como pendientes de `kairos-mem`
+- [x] Un bloque cerrado y uno sin cerrar no llegan a la base de datos ni al índice — Un bloque cerrado y uno sin cerrar no llegan a la base de datos ni al índice: `strip_private` antes de la redacción en toda ingesta (`9881e52`); el bloque abierto oculta todo lo que sigue en el orden de recorrido del payload, también dentro de un valor redactado o de un JSON decodificado (fix1 y fix2)
+- [x] El cliente actual (`client/`) pasa los casos nuevos del corpus compartido o los marca como pendientes de `kairos-mem` — `node --test client/tests/redaction-cases.test.mjs` 853/853: los casos que el cliente actual no cumple llevan `client_pending: "kairos-mem"`; corpus `docs/contracts/redaction-cases.json` con sha256 `9facd459a11a442ee58c4b03d8726bde8ae35df589c44d4e43f520a66ebf0ea5`
 
 **Notas**: Propuesto por la sesión `kairos-mem` el 2026-12-17 al comparar con claude-mem; el cliente los quita antes de la cola (K8-a).
 
@@ -410,90 +417,104 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 
 **Notas fix2 · 2026-12-17** # Fix2 de la fase 3 (identity-oauth): notas  ## T-107 fix2 (privacy) 1. **Bloque abierto dentro de un valor redactado.** `_open_in_redacted(valor)` lee el valor original antes de sustituirlo por `[REDACTADO]` (miembro secreto, miembro de alta entropía, argumento de contraseña de curl: se lee `item[secret_after:]`). Si abre un bloque, `scope.hidden` y `scope.stripped` quedan marcados: lo posterior se oculta y `report.private` es True (C2 rechaza). Un bloque cerrado dentro del valor no marca nada. Recorre dicts y listas anidadas (profundidad 16). 2. **Etiqueta cortada por posición.** `_CUT_TAG`: solo cuenta si desde `<` hasta el FINAL de la cadena queda `<`, espacios, `/`? , `private` y, o nada, o espacio + `[^<>]*` (`<private`, `<private `, `<private k="v`). `<private-key b` (con o sin `>` detrás) es 422. Nota: `<private >` es una etiqueta completa válida (abre bloque), no una malformada. 3. **Duplicados en orden de documento.** `_JsonObject.pairs` guarda todos los miembros; `_json_clean` recorre `pairs` una sola vez, en orden de documento (los no últimos solo gastan presupuesto y se visitan, el valor emitido es el último, en la posición del primero). Efecto: el sufijo `#n` de claves redactadas que chocan se numera por orden de última aparición. `shadowed` desaparece (test_privacy_cost adaptado). 4. **Corpus `payload_cases`** (sección opcional del contrato): `{id, payload, must_remove, expect, private}` o `{id, payload, must_remove, error}`, más `client_pending`. El orden de campos del payload: `title, content, problem, correction, evidence, tags, facts, structured` (`category` no se reescribe). `expect` es el payload saneado con `[PRIVATE]`/`[REDACTED]`; `private` es `report['private']`. 13 casos, todos `client_pending: kairos-mem` (el cliente 0.4 sanea un texto, no una captura). Validado en `test_shared_payload_cases` (servidor) y en el test del cliente (forma + pendiente). 5. **`structured`.** Si el bloque sigue abierto tras `facts`, las cadenas de valor de `structured` pasan a `[PRIVADO]` (claves y números intactos; `_hide_strings`). `category` y `source` no se reescriben.  ## Hallazgo nuevo: fuga por valor sin comillas que absorbe otra cabecera - Causa: en `_assignments`, el valor sin comillas termina en espacio o comilla; si contiene el nombre de otra asignación sensible, esa candidata se saltaba (`match_start < position`). Arreglo: se registra `plain=(begin,end)` del último valor sin comillas redactado y una candidata cuyo nombre cae dentro y cuyo valor empieza en o tras `position` se lee también (las dos se redactan). - Comprobado: **no lo causó T-107**. Con la copia de `9881e52^` salen las mismas salidas con fuga (`set -gx API_TOKEN password="…"` → `[REDACTADO]"hunter2xyz"`), contra lo que decía el aviso. - Variantes sin detectar, ahora cubiertas: `<add key=… xdt:Transform=… value=…/>` (hasta 16 atributos entre clave y valor, acotado por coste), `<password><![CDATA[…]]></password>`, `<property name="password"><value>…</value></property>`, `Set-Item Env:\NAME '…'`, `os.environ[...] ﹦ '…'` y `＝` (con espacios Unicode), `set -x api_token x` (nombre en minúsculas solo si hay una opción; sin ella solo mayúsculas, así `set up the token later` no cambia), `<entry key="api_token" />x</entry>` (solo texto pegado a la etiqueta autocerrada; `<property name="password"/> stays outside </property>` sigue sin redactarse). - Corpus: 14 casos de fuga y variantes (`named-…`), 2 negativos, 3 de `private-block-…` y 2 de error de etiqueta cortada. Los que el cliente 0.4 no cumple llevan `client_pending`: todos los de fuga/variantes y los de bloque abierto en valor redactado/duplicados; cumplen sin pendiente los 2 negativos y los 2 errores. - Coste: una primera versión de `_XML_SETTING` con `(...)*` era cuadrática en `name="password" ` repetido (`test_privacy_cost`, ratio 14 > 8); acotada a `{0,16}`. `test_privacy_cost` pasa.  ## T-10 fix2 `published_score(best)` (= `round(best, 4)`) vive en `retrieval.py`; lo usan el servidor (confidence.score, abstención) y la calibración (`pick_threshold`: puntos y tasas; `curve`). Se puso en `retrieval.py` y no en `config.py` porque `config.py` tiene cambios sin commitear de otro trabajo (projects_per_user). Con scores publicados iguales ningún umbral separa negativo y positivo: el test B1 se adaptó (ventana 0.5001–0.5003, mínimo representable).  ## T-09 fix2 `corpus_answer`/`corpus_answer_status` (objeto con `result` propio): `structuredContent = {untrusted, warning (si lo hay), result: texto}` en `translate.py` y `mcp.py`. Nunca copia el `result` del objeto. Tests de las dos procedencias actualizados.  ## Para kairos-mem - Replicar el corpus completo, incluida `payload_cases` (una captura entera con un orden de campos), y `structured`. - Un `<private>` abierto dentro del valor de un secreto / entropía / curl abre el bloque. - Etiqueta cortada: solo al final de la cadena. - Miembros JSON duplicados en orden de documento. - Fuga de asignación anidada y las variantes XML/PowerShell/Unicode listadas. - structuredContent de corpus_answer con envelope.  ## Pendiente / observaciones - El worktree tiene cambios ajenos sin commitear (access/projects: app.py, config.py, limits.py, models.py, store_*.py, openapi.json, schema…). No los he tocado ni commiteado. `test_redaction_routes.test_all_mutating_routes_have_a_classification` falla por la ruta `PUT /v1/projects/{id}/owner` de ese trabajo, no por esto. - `test_privacy.py` estaba con LF en el árbol y CRLF en el índice; lo he dejado en CRLF como el índice. - Sin Docker: las pruebas PostgreSQL siguen sin ejecutarse.
 
+**Cierre · 2026-12-18** Se cerró con 18 rondas de revisión sobre la redacción (fix1 a fix18; 25 commits `T-107 fix…`), por decisión del usuario el 2026-12-18 al no quedar nada Critical. Resultado: ventana de 4 KiB para toda búsqueda que pueda extenderse, presupuesto de trabajo por texto (422 `redaction_budget_exceeded`), borde común que falla cerrado, prueba de coste aleatoria con semilla fija, prueba de equivalencia por posición y oráculos de `5e49eab`. Lo que queda fuera está declarado en `docs/configuration.md`, «Límites conocidos de la redacción» (`5f0aa3b`). Suites Docker (PostgreSQL 17, etapa `test`): `2cd4fb6` 2275/0/0; `29e4232` 2379/0/0; `2807427` 2440/0/0; `fdda6b9` 2449 con 1 fallo de la regla estática B-01 (cerrado en el fix17 de T-107, comprobado en la imagen); `4e00680` y posteriores: pendiente del resultado que anota el orquestador.
+
 ### T-12 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 35,0 h de revisión + 0,5 h de cierre. Superficie: contrato visible para clientes (`structuredContent`, `/v1/auth/me`) y aislamiento del reproceso por proyecto.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 35.5h · real —
-- **Tiempo IA (ejec.)**: est. 3.64h · real —
+- **Tiempo IA (ejec.)**: est. 3.64h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 1006 k in / 87 k out tok
 - **Dependencias**: T-09, T-10, T-11
 - **Tipo**: review
 - **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Changelog**: Sin cambios para quien usa el proyecto: revisión de la fase 3 (`structuredContent`, `/v1/auth/me`, reproceso y redacción).
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - lectura: `review.md` sin Critical ni Important abiertos
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido — Revisión B+C de la fase 3: 0 Critical y 0 High; 1 Medium (C1: un `<private>` sin cerrar ocultaba solo su cadena), 2 Important de B (un objeto con `result` propio y el permiso del reproceso tras la espera) y Menores, corregidos en fix1 y fix2 (`2a09d95`, `2c12246`, `5443126`, `83e6340`, `c3f8f19`, `425d338`); después, 16 rondas más de revisión sobre la redacción de T-107 hasta no quedar nada Critical (el usuario cerró la T-107 el 2026-12-18) con los límites declarados en `configuration.md`. Sin `review.md` aparte. Suites `29e4232` 2379/0/0 y `2807427` 2440/0/0; mínimo de CI en 2440 (ver T-05)
+
+**Cierre · 2026-12-18** Fase 3 cerrada. Suites Docker (PostgreSQL 17, etapa `test`): `2cd4fb6` 2275/0/0; `29e4232` 2379/0/0; `2807427` 2440/0/0; `fdda6b9` 2449 con 1 fallo de la regla estática B-01 (cerrado en el fix17 de T-107, comprobado en la imagen); `4e00680` y posteriores: pendiente del resultado que anota el orquestador.
 
 ---
 
 ## Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14)
 
-**Estado**: borrador · **Hito**: H1 · **Estimado**: 57,0h (47,5h base) · **Real**: — · **Coste est.**: 2.850 € · **Tokens est.**: 1463 k
+**Estado**: completado · **Hito**: H1 · **Estimado**: 57,0h (47,5h base) · **Real**: — · **Coste est.**: 2.850 € · **Tokens est.**: 1463 k
 
 ### T-13 — Versión 16 entera y aditiva
 
 - **Descripción**: Bloque `DO` de la versión 16 con todo DC-05 (solo los índices admitidos en T-02) y `archived_at` en las listas. Ningún hito la reabre.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 10h · real —
-- **Tiempo IA (ejec.)**: est. 1.03h · real —
+- **Tiempo IA (ejec.)**: est. 1.03h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 283 k in / 25 k out tok
 - **Dependencias**: T-12, T-02
 - **Tipo**: db
 - **Archivos**: `server/memory_platform/schema.sql`, `server/memory_platform/agent_store.py`, `server/memory_platform/extended_store.py`, `server/memory_platform/tests/test_migrations_additive.py`, `server/memory_platform/tests/schema_history.py`, `docs/operations.md`
+- **Changelog**: La versión 16 del esquema añade, solo con altas, las tablas de identidad, invitaciones y OAuth, el propietario del proyecto, el tipo de credencial y cuatro índices; el despliegue la aplica con una ventana de mantenimiento breve.
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] `test_migrations_additive.py` pasa con la versión 16 en el catálogo
-- [ ] Las filas de `api_keys` quedan `legacy` por `DEFAULT` constante, sin reescribir la tabla
-- [ ] Ventana de mantenimiento declarada en `docs/operations.md` con el tiempo medido
+- [x] `test_migrations_additive.py` pasa con la versión 16 en el catálogo — `test_migrations_additive` con la versión 16 en el catálogo (`AccessSchemaTests` y `VersionRegistrationTests`, delta exacto) dentro de las suites Docker `29e4232` 2379/0/0 y `2807427` 2440/0/0; commits `44f7abd` y `b1345da`
+- [x] Las filas de `api_keys` quedan `legacy` por `DEFAULT` constante, sin reescribir la tabla — Las filas de `api_keys` quedan `legacy` por `DEFAULT` constante: la prueba compara `relfilenode` y no hay reescritura de `api_keys`, `projects`, `jobs` ni `memory_items`
+- [x] Ventana de mantenimiento declarada en `docs/operations.md` con el tiempo medido — Ventana de mantenimiento en `docs/operations.md` con los tiempos medidos (`memory_items` ~5 s, `jobs` ~19 s, bloqueo SHARE) y, tras el fix1 (`ed8aa54`), con lo que bloquea cada sentencia y los `ALTER` con `ACCESS EXCLUSIVE` de `api_keys` y `projects` al final del bloque
 
 **Notas**: Patrón: `server/memory_platform/schema.sql:307-327` (versión 15).
 
 **Notas · 2026-12-17** # T-13 notas (no escritas en el ledger)  Decisiones de DC-05 donde el diseño no fija el detalle: - `actor_identities.email` admite NULL (la busqueda exacta usa `lower(email)`; un proveedor sin correo no rompe la fila). - `oidc_states.invitation_id` tiene FK a `invitations(id)`; `oauth_grants.actor_id` FK a `actors`; `oauth_grants.key_id` y `api_keys.grant_id` son `text` sin FK (referencia circular entre ambas tablas). - `projects.owner_actor_id` FK a `actors` (NULL: los proyectos de 0.4.2 quedan sin propietario) y `personal boolean NOT NULL DEFAULT false`; indice parcial `projects_owner`. - `archived_at` de las dos listas va en `agent_store.SCHEMA` / `extended_store.SCHEMA` dentro de un `DO` con guarda sobre `information_schema.columns` (un `ADD COLUMN IF NOT EXISTS` toma ACCESS EXCLUSIVE aunque exista, y esas SCHEMA corren en cada migrate). - `CREATE INDEX CONCURRENTLY` no cabe: `Store.migrate()` ejecuta todo `schema.sql` en una transaccion. Se documenta el bloqueo SHARE (memory_items ~5 s, jobs ~19 s de construccion medida) en `docs/operations.md`. - Nombres de indices: memory_items_superseded, memory_items_occurred, jobs_created, jobs_state_created, projects_owner, actor_identities_actor/_email, pending_links_open_email, oidc_states_expiry, oauth_grants_status_expiry. - Sin indice de `sessions` (no admitido por T-02); un test estatico y otro de catalogo lo comprueban.  Pruebas: - Estaticas ejecutadas aqui (con `memory_platform.store` simulado, porque faltan starlette y psycopg): `StaticTests` 6/6 OK. Esquema validado con pglast 7.24 (schema.sql, cuerpo del DO de la v16 y las dos SCHEMA). - Pendientes con PostgreSQL (`MEMORY_TEST_DSN`): `python -m unittest memory_platform.tests.test_migrations_additive` (clases `AccessSchemaTests` y `VersionRegistrationTests`). Nuevos: `test_version_16_registers_once_...`, `test_version_16_constraints_...`; modificados: delta exacto del catalogo (ahora con las tablas, columnas e indices de la v16 y sin reescritura de `api_keys`/`projects`/`jobs`/`memory_items` por `relfilenode`), `test_upgrade_from_release_041...`, y el fixture `seed_release_041` (quita `archived_at` para modelar 0.4.1). - Riesgo a mirar si falla: el texto exacto de `pg_get_indexdef` de `memory_items_occurred` (`WHERE ((NOT deleted) AND (superseded_by IS NULL))`) y el default `'legacy'::text`. - `test_backup_hardening` recorre `information_schema.tables`; las tablas nuevas deberian entrar sin cambios, pero conviene lanzar la suite completa. - TDD: el test estatico nuevo se escribio antes del codigo, pero no se pudo ver en rojo (el modulo no importaba sin dependencias); la linea RED queda pendiente de la ejecucion con Docker.
 
+**Cierre · 2026-12-18** Commits `44f7abd`, `b1345da` y `ed8aa54`. Sin índice de `sessions` (no admitido en T-02). Suites Docker (PostgreSQL 17, etapa `test`): `2cd4fb6` 2275/0/0; `29e4232` 2379/0/0; `2807427` 2440/0/0; `fdda6b9` 2449 con 1 fallo de la regla estática B-01 (cerrado en el fix17 de T-107, comprobado en la imagen); `4e00680` y posteriores: pendiente del resultado que anota el orquestador.
+
 ### T-14 — Propietario, cuota, transferencia y asignación
 
 - **Descripción**: `POST /v1/projects` con cualquier sesión y cuota bajo candado; el creador es propietario con los cinco permisos; `PUT …/owner` transfiere y da `admin` al nuevo. Los proyectos de 0.4.2 quedan sin propietario. DC-04.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 16h · real —
-- **Tiempo IA (ejec.)**: est. 1.64h · real —
+- **Tiempo IA (ejec.)**: est. 1.64h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 453 k in / 39 k out tok
 - **Dependencias**: T-13
 - **Tipo**: backend
 - **Archivos**: `server/memory_platform/store_auth.py`, `server/memory_platform/store_access.py`, `server/memory_platform/app.py`, `server/memory_platform/config.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/limits.py`
+- **Changelog**: Cualquier usuario con sesión puede crear proyectos (hasta 10 por defecto) y es su propietario; el propietario o el administrador general puede transferir la propiedad.
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] 409 `project_quota_exceeded` al superar la cuota; el personal no cuenta y el admin global no tiene cuota
-- [ ] Test con datos sembrados de 0.4.2: sin propietario y gestionables por el admin global como hoy
+- [x] 409 `project_quota_exceeded` al superar la cuota; el personal no cuenta y el admin global no tiene cuota — 409 `project_quota_exceeded` al superar la cuota, el personal no cuenta y el administrador global no tiene cuota: `ProjectOwnerTests` (`test_access_authz`), cuota bajo `pg_advisory_xact_lock`; `974087d`, y en la transferencia la cuota del receptor bajo el candado (`120d7f6`, `60510ab`) y autorización de nuevo tras el candado tardío (`d485eaa`, `test_transfer_quota_lock` 7 OK)
+- [x] Test con datos sembrados de 0.4.2: sin propietario y gestionables por el admin global como hoy — `ProjectOwnerTests` con datos sembrados de 0.4.2: sin propietario y gestionables por el administrador global como hoy; un proyecto personal no se transfiere y dos transferencias simultáneas dejan una (`120d7f6`)
 
 **Notas**: Patrón: `store_auth.py:214` y `store_access.py:63` (`_access_changed`).
 
 **Notas · 2026-12-17** # T-14 — notas para el ledger (no escrito: lo apunta el orquestador)  ## Decisiones - `POST /v1/projects`: cualquier sesión o el actor bootstrap; una clave/token da 403. Quien no es admin global: propietario (`owner_actor_id`), los 5 permisos, cuota `MEMORY_PROJECTS_PER_USER` (10; 0 = sin cuota) bajo `pg_advisory_xact_lock('project-quota:<id>')` + fila del actor `FOR SHARE`, caché vaciada y credencial revalidada tras la espera. Cuenta `owner_actor_id=<id> AND NOT personal`. - El admin global crea como en 0.4.2: sin propietario y sin grants (probe-provisioning y varios tests cuentan `project_grants` y no deben cambiar); asigna propietario con `PUT .../owner`. Si se quiere que el admin también quede de propietario es un cambio de una línea, pero rompe `test_probe_provisioning` (cuenta 0 grants) y los fixtures con `list_users`. - `PUT /v1/projects/{id}/owner` `{actor_id}` -> `{project_id, owner_actor_id}`: propietario o admin global, con sesión/bootstrap (clave = 403). Pasa por `_delegate(.., ['admin'])` (404 si no ve el proyecto, 403 sin `admin`), después propietario-o-admin (403; un proyecto de 0.4.2 sin propietario solo lo asigna el admin global). Bloqueo `FOR NO KEY UPDATE` del proyecto y `FOR SHARE` del receptor, `invalidate_auth` y reautorización. Receptor inexistente o deshabilitado: 404 `user_not_found` (solo a quien ya está autorizado). Nuevo propietario: grant `admin`; el anterior conserva lo suyo. Auditoría `project.transferred` (`resource_id` = `{"from":..,"to":..}`). - No se aplica cuota al receptor de una transferencia (el admin asigna sin límite; entre usuarios no abre ninguna vía nueva de crear proyectos). - `capabilities.actions`: `projects.create` sale ahora para cualquier sesión/bootstrap (antes solo admin global): es lo que exige la tabla de `test_capabilities` (publicado <=> la ruta no da 403). `share`, `owner`, `projects.<id>` y `project_quota` quedan para T-17. - `create_project` se queda en `store_auth.py` (ya registrado como escritor en `test_auth_cache`); termina en `_access_changed` (audita `project.created` + vacía caché). `transfer_project` vive en `store_access.py` y termina en `_access_changed`.  ## Ficheros fuera de `Archivos` de T-14 (declarar en el ledger) - `server/memory_platform/tests/test_capabilities.py` (tabla `NO_CAPABILITY` con la ruta nueva; `EXPECTED` de sesiones con `projects.create`). - `server/memory_platform/tests/store_surface.json` (método público nuevo `transfer_project`; `test_store_surface`).  ## Pendiente en Docker (`SUITE`) - `ProjectOwnerTests` (test_access_authz): crear y ser propietario, clave 403, cuota (personal no cuenta, admin sin cuota), carrera de dos creaciones (candado), transferencia, quién puede y a quién, admin asigna propietario, datos sembrados de 0.4.2. - `CsrfTests` ahora recorre también `PUT /v1/projects/{id}/owner`. - `test_capabilities` completo (perfiles con DB), `test_auth_cache` (necesita `pglast`: paseos estáticos de escritores, bloqueos y `ResolverBoundaryTests`), `test_probe_provisioning`, `test_store`. - Documentación (para `documenter`): `MEMORY_PROJECTS_PER_USER` en `docs/configuration.md` y `docker-compose.yml` (no propagada aún), `docs/identity.md`/`docs/operations.md` (quién crea proyectos, transferencia, 409 `project_quota_exceeded`, 404 `user_not_found`).  ## Contrato (kairos-mem y custom-agents) - Nuevo: `PUT /v1/projects/{project_id}/owner` (cuerpo `{actor_id}`, respuesta `{project_id, owner_actor_id}`; 401/403/404; `memory_transfer_project`, clase write). - `POST /v1/projects`: solo documenta 401/403/409 (`conflict` / `project_quota_exceeded`); el cuerpo y la respuesta no cambian. Ya no es solo del admin global: una sesión de usuario crea (403 para claves/tokens). - `GET /v1/auth/me`: `capabilities.actions` incluye `projects.create` para toda sesión. - Auditoría nueva: `project.transferred`.  ## Changelog Cualquier usuario con sesión puede crear proyectos (hasta 10 por defecto) y es su propietario; el propietario o el administrador general puede transferir la propiedad.
 
+**Cierre · 2026-12-18** Commits `974087d`, `120d7f6`, `60510ab` y `d485eaa`. Pendiente de la documentación de `MEMORY_PROJECTS_PER_USER` en `configuration.md` y `docker-compose.yml` (la propaga el documentador). Suites Docker (PostgreSQL 17, etapa `test`): `2cd4fb6` 2275/0/0; `29e4232` 2379/0/0; `2807427` 2440/0/0; `fdda6b9` 2449 con 1 fallo de la regla estática B-01 (cerrado en el fix17 de T-107, comprobado en la imagen); `4e00680` y posteriores: pendiente del resultado que anota el orquestador.
+
 ### T-15 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 21,0 h de revisión + 0,5 h de cierre. Superficie: esquema (solo añade) y escritores nuevos de permisos dentro de `store_access.py`.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 21.5h · real —
-- **Tiempo IA (ejec.)**: est. 2.21h · real —
+- **Tiempo IA (ejec.)**: est. 2.21h · real — (sin medida: no hay marcadores de usage-meter de esta tarea y la carpeta de transcripciones no está disponible; los commits van del 2026-12-16 al 2026-12-18)
 - **Previsión IA**: 609 k in / 53 k out tok
 - **Dependencias**: T-13, T-14
 - **Tipo**: review
 - **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Changelog**: Sin cambios para quien usa el proyecto: revisión del esquema 16 y de los escritores nuevos de permisos.
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - lectura: `review.md` sin Critical ni Important abiertos
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido — Revisión B+C de la fase 4: sin Critical; fix1 de T-13 (`ed8aa54`: los `ALTER` con `ACCESS EXCLUSIVE` van al final y la ventana nombra lo que bloquea cada sentencia) y de T-14 (`120d7f6`: cuota del receptor, proyecto personal intransferible, transferencias simultáneas; `60510ab`: cuota bajo el candado si el administrador perdió el rol en las esperas; `d485eaa`: CWE-367, el candado tardío invalida la caché y autoriza otra vez). Sin `review.md` aparte. Suites `29e4232` 2379/0/0 y `2807427` 2440/0/0; mínimo de CI en 2440 (ver T-05)
+
+**Cierre · 2026-12-18** Fase 4 cerrada. Restricciones de la versión 16 para T-16 a T-19 en las notas de T-16. Suites Docker (PostgreSQL 17, etapa `test`): `2cd4fb6` 2275/0/0; `29e4232` 2379/0/0; `2807427` 2440/0/0; `fdda6b9` 2449 con 1 fallo de la regla estática B-01 (cerrado en el fix17 de T-107, comprobado en la imagen); `4e00680` y posteriores: pendiente del resultado que anota el orquestador.
 
 ---
 
@@ -522,6 +543,8 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 
 **Notas**: Si `store_access.py` supera ~700 líneas, partir en mixins que terminen en `_access_changed` y declararlo (diseño §6).
 
+**Restricciones de la versión 16 para T-16 a T-19 · 2026-12-18** (sin cambio de esquema): (1) `oauth_grants.user_code_hash UNIQUE` incluye las filas viejas (caducadas o terminadas): al generar un `user_code` hay que reintentar con otro si colisiona, o purgar las filas viejas antes. (2) `pending_links_open_email` (único sobre `lower(email)` donde `consumed_at IS NULL AND revoked_at IS NULL`) no excluye los caducados: un enlace caducado sigue bloqueando otro nuevo para ese correo, hay que revocarlo (`revoked_at`) antes de crear otro. (3) `actor_identities_email` (`lower(email)`) NO es único: la búsqueda por correo puede devolver varias filas (varios issuers o subjects, o actores) y debe resolver los duplicados (rechazar si son de actores distintos o elegir de forma determinista).
+
 ### T-17 — `capabilities`: acciones nuevas, `projects.<id>` y `project_quota`
 
 - **Descripción**: Acciones nuevas, `projects.<id>.permissions` de la credencial (vía `_require`), `share` y `owner` con sesión, `project_quota`; `account.password` deja de publicarse. Salda G5 de access-control. DC-04.
@@ -542,6 +565,8 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 
 **Notas**: Patrón: `store_auth.py:153-183`. 4 h base sobre la evaluación por la ampliación de CA-15 (`89c0619`).
 
+**Restricciones de la versión 16** (`user_code_hash` único con filas viejas, `pending_links_open_email` con caducados y `actor_identities_email` no único): ver las notas de T-16.
+
 ### T-18 — Caché de permisos, recorrido del resolvedor y pruebas integrales de K1
 
 - **Descripción**: Los escritores nuevos vacían la caché de `auth_scope.py`; `test_auth_cache.py` cubre los módulos nuevos; pruebas de extremo a extremo de K1.
@@ -558,6 +583,8 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 - [ ] Un escritor nuevo sin `_access_changed` deja el test en rojo (mutante comprobado)
 
 **Notas**: Patrón: `server/memory_platform/tests/test_auth_cache.py` (guarda de access-control T-02).
+
+**Restricciones de la versión 16** (`user_code_hash` único con filas viejas, `pending_links_open_email` con caducados y `actor_identities_email` no único): ver las notas de T-16.
 
 ### T-19 — Revisión y cierre de fase
 
@@ -576,6 +603,8 @@ Preparado (sin medir): `default_abstention.py` y su test en el banco; el informe
 
 **Criterios de aceptación**
 - [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+**Restricciones de la versión 16** (`user_code_hash` único con filas viejas, `pending_links_open_email` con caducados y `actor_identities_email` no único): ver las notas de T-16.
 
 ---
 
