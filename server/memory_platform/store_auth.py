@@ -20,6 +20,9 @@ from .store_common import as_dict, canonical, new_id, clean
 GLOBAL_ADMIN_ACTIONS = ('users.list', 'users.manage')
 SESSION_ACTIONS = ('account.password', 'account.sessions')
 PROJECT_PERMISSIONS = ('admin', 'publish', 'read', 'validate', 'write')  # what the creator of a project, and its new owner on a transfer (`admin` alone), receive
+# The levels of sharing a project (T-16, DC-04): what each hands to the member. None includes `admin`, so sharing never makes an administrator. `_delegate` is asked for these permissions, so
+# nobody hands on more than it has; `capabilities.projects.<id>.share` publishes the levels it admits.
+SHARE_LEVELS = {'read': ('read',), 'write': ('publish', 'validate', 'write'), 'read_write': ('publish', 'read', 'validate', 'write')}
 
 
 def _require_public_metadata(*values):

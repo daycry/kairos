@@ -6,6 +6,8 @@ from .config import LOGIN_USERNAME_MAX_LENGTH
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+PERMISSION = Literal['read', 'write', 'admin', 'publish', 'validate']
+
 class ErrorBody(BaseModel):
     # The envelope every refusal of the API answers with (`app.error`): a stable code and a fixed message; `retry_after`, whole seconds, when the answer carries `Retry-After`
     # (a 429 of `limits.py`, a 503 `login_busy`). Open to more fields (no `extra="forbid"`): an answer may grow.
@@ -35,6 +37,32 @@ class ProjectOwnerInput(Model):
 class ProjectOwner(Model):
     project_id: str
     owner_actor_id: str
+
+class MemberInput(Model):
+    """`PUT /v1/projects/{id}/members/{actor_id}`: the level of the member. `admin` is not a level: nobody becomes an administrator of a project by being shared with it."""
+    level: Literal['read', 'write', 'read_write']
+
+class ProjectMember(Model):
+    """A member of a project: its permissions there, the `level` they amount to (`read`, `write` or `read_write`; null for an administrator with no more, or a mix an older route left) and
+    whether it is the owner. Never an e-mail."""
+    actor_id: str
+    username: str
+    level: Literal['read', 'write', 'read_write'] | None = None
+    permissions: list[PERMISSION]
+    owner: bool
+
+class ProjectMembers(Model):
+    items: list[ProjectMember]
+
+class MemberRemoved(Model):
+    project_id: str
+    actor_id: str
+    removed: bool
+
+class UserLookup(Model):
+    """`GET /v1/users/lookup`: the one user an exact e-mail or username names. Nothing else of the user."""
+    actor_id: str
+    username: str
 
 class Policy(Model):
     capture_mode: Literal['off', 'summary', 'full']
@@ -128,8 +156,6 @@ class PasswordChange(Model):
 class UserUpdate(Model):
     """`PATCH /v1/users/{id}`: what changes of the user. Every field is optional so that the body may grow; one with nothing to change is 422 `invalid_user_update`."""
     disabled: Annotated[bool, Field(strict=True)] | None = None
-
-PERMISSION = Literal['read', 'write', 'admin', 'publish', 'validate']
 
 class ProjectGrant(Model):
     project_id: Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]

@@ -7,6 +7,7 @@ delegation of decision 6 (`test_api_limits.py:147-149` passes untouched).
 """
 import json
 import unittest
+from unittest.mock import patch
 
 from memory_platform import config, limits
 from memory_platform.errors import Forbidden
@@ -140,8 +141,8 @@ class ProjectOwnerSurfaceTests(unittest.TestCase):
             config.Settings('unused', projects_per_user=-1)
 
 
-class ProjectOwnerTests(AccessAuthzFixture):
-    """CA-10, CA-12 and CA-14 (DC-04): who creates a project, the quota, the transfer and the projects of 0.4.2. Needs PostgreSQL."""
+class OwnerHelpers:
+    """What the tests of the owner and of the members need from the fixture (no tests of its own)."""
 
     def ids(self, username):
         return self.observer.execute('SELECT id FROM memory.actors WHERE username=%s', (username,)).fetchone()[0]
@@ -162,6 +163,10 @@ class ProjectOwnerTests(AccessAuthzFixture):
         """A project as 0.4.2 left it: no owner, not personal, with a read grant of ana (rows written below the API, as the migration found them)."""
         self.observer.execute("INSERT INTO memory.projects(id,title,policy,mapping) VALUES(%s,'Legacy','{\"capture_mode\":\"off\",\"temporal_projection\":false}'::jsonb,'{}'::jsonb)", (project,))
         self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,%s,'read')", (self.ids('ana'), project))
+
+
+class ProjectOwnerTests(OwnerHelpers, AccessAuthzFixture):
+    """CA-10, CA-12 and CA-14 (DC-04): who creates a project, the quota, the transfer and the projects of 0.4.2. Needs PostgreSQL."""
 
     def test_a_user_without_is_admin_creates_a_project_and_owns_it_with_the_five_permissions(self):
         client, headers = self.session('ana')
@@ -313,6 +318,176 @@ class ProjectOwnerTests(AccessAuthzFixture):
         self.assertEqual(self.transfer(bea, bea_headers, 'p1', self.bea).status_code, 403)
         self.assertEqual(self.owner('p1'), None)
         self.assertEqual(self.count('SELECT count(*) FROM memory.projects WHERE owner_actor_id IS NOT NULL'), 0, 'nothing of 0.4.2 got an owner by itself')
+
+
+LEVELS = {'read': ['read'], 'write': ['publish', 'validate', 'write'], 'read_write': ['publish', 'read', 'validate', 'write']}
+
+
+class MemberTests(OwnerHelpers, AccessAuthzFixture):
+    """CA-11 and CA-12 (T-16, DC-04): who shares a project, with what, and what taking the access away does. Needs PostgreSQL."""
+
+    def member_url(self, project, user):
+        return '/v1/projects/%s/members/%s' % (project, user)
+
+    def share(self, client, headers, project, user, level):
+        return client.put(self.member_url(project, user), json={'level': level}, headers=headers)
+
+    def unshare(self, client, headers, project, user):
+        return client.delete(self.member_url(project, user), headers=headers)
+
+    def owned(self, project='mine'):
+        client, headers = self.session('ana')
+        self.assertEqual(self.create(client, headers, project).status_code, 200)
+        return client, headers
+
+    def test_the_owner_shares_with_each_level_and_the_member_gets_exactly_its_permissions_and_never_admin(self):
+        client, headers = self.owned()
+        cai = self.ids('cai')
+        cai_client, _ = self.session('cai')
+        self.assertNotIn('mine', [p['id'] for p in cai_client.get('/v1/projects').json()['projects']])
+        for level, permissions in LEVELS.items():
+            with self.subTest(level=level):
+                done = self.share(client, headers, 'mine', cai, level)
+                self.assertEqual(done.status_code, 200, done.text)
+                self.assertEqual((done.json()['actor_id'], done.json()['level'], done.json()['permissions'], done.json()['owner']), (cai, level, permissions, False))
+                self.assertEqual(self.grants(cai, 'mine'), permissions)
+                self.assertIn('mine', [p['id'] for p in cai_client.get('/v1/projects').json()['projects']], 'the member sees it in /v1/projects')
+        self.assertEqual(self.count("SELECT count(*) FROM memory.project_grants WHERE project_id='mine' AND permission='admin'"), 1, 'only the owner has admin')
+        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='member.set' AND project_id='mine' AND actor_id=%s", self.ids('ana')), 3)
+
+    def test_no_route_gives_admin_by_sharing_whatever_the_body_says(self):
+        client, headers = self.owned()
+        cai = self.ids('cai')
+        for body in ({'level': 'admin'}, {'level': 'read', 'permissions': ['admin']}, {'permissions': ['admin']}, {'level': ['admin']}, {'level': 'ADMIN'}, {}):
+            with self.subTest(body=body):
+                self.assertEqual(client.put(self.member_url('mine', cai), json=body, headers=headers).status_code, 422)
+        self.assertEqual(self.grants(cai, 'mine'), [])
+        self.assertEqual(self.count("SELECT count(*) FROM memory.project_grants WHERE project_id='mine' AND permission='admin'"), 1)
+
+    def test_a_new_level_replaces_the_old_permissions_and_keeps_an_admin_the_member_already_had(self):
+        client, headers = self.owned()
+        cai, bea = self.ids('cai'), self.ids('bea')
+        self.share(client, headers, 'mine', cai, 'read_write')
+        self.share(client, headers, 'mine', cai, 'read')
+        self.assertEqual(self.grants(cai, 'mine'), ['read'])
+        self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'mine','admin'),(%s,'mine','read')", (bea, bea))  # an administrator that is not the owner
+        done = self.share(client, headers, 'mine', bea, 'write')
+        self.assertEqual(done.status_code, 200, done.text)
+        self.assertEqual(self.grants(bea, 'mine'), ['admin', 'publish', 'validate', 'write'], 'the admin of a member is not touched by a level; the old `read` went')
+
+    def test_who_may_share_and_with_what_nobody_grants_more_than_it_has(self):
+        client, headers = self.owned()
+        cai, ana = self.ids('cai'), self.ids('ana')
+        self.share(client, headers, 'mine', cai, 'read_write')
+        member, member_headers = self.session('cai')
+        for call in (lambda: self.share(member, member_headers, 'mine', ana, 'read'), lambda: self.unshare(member, member_headers, 'mine', ana), lambda: member.get('/v1/projects/mine/members')):
+            self.assertEqual(call().status_code, 403, 'four permissions but not `admin`: no sharing')
+        outsider, outsider_headers = self.session('bea')
+        for call in (lambda: self.share(outsider, outsider_headers, 'mine', ana, 'read'), lambda: self.unshare(outsider, outsider_headers, 'mine', ana), lambda: outsider.get('/v1/projects/mine/members')):
+            self.assertEqual(call().status_code, 404, 'a project the caller does not see is a project that does not exist')
+        self.assertEqual(self.share(client, headers, 'nothing-here', cai, 'read').status_code, 404)
+        self.assertEqual(self.grants(ana, 'mine'), ['admin', 'publish', 'read', 'validate', 'write'])
+        for name in ('key of the global administrator', 'key of a project administrator'):
+            key_client, key_headers, _ = self.profile(name)
+            for call in (lambda: self.share(key_client, key_headers, 'p1', ana, 'read'), lambda: self.unshare(key_client, key_headers, 'p1', cai),
+                         lambda: key_client.get('/v1/projects/p1/members', headers=key_headers)):
+                self.assertEqual(call().status_code, 403, 'a key never shares, whatever it carries (%s)' % name)
+        self.assertEqual(self.grants(self.ids('ana'), 'p1'), ['read'], 'no key changed a grant of p1')
+
+    def test_every_share_goes_through_delegate_with_the_permissions_of_the_level(self):
+        client, headers = self.owned()
+        asked = []
+        real = type(self.store)._delegate
+
+        def spy(store, c, actor, projects, scopes, **kwargs):
+            asked.append((tuple(projects), tuple(sorted(scopes))))
+            return real(store, c, actor, projects, scopes, **kwargs)
+        with patch.object(type(self.store), '_delegate', spy):
+            self.share(client, headers, 'mine', self.ids('cai'), 'write')
+            self.unshare(client, headers, 'mine', self.ids('cai'))
+            client.get('/v1/projects/mine/members')
+        self.assertIn((('mine',), ('publish', 'validate', 'write')), asked)
+        self.assertIn((('mine',), ('admin',)), asked)
+        self.assertTrue(asked, 'the routes asked `_delegate`')
+
+    def test_removing_the_access_closes_the_session_and_the_keys_of_the_member_on_the_next_request(self):
+        client, headers = self.owned()
+        cai = self.ids('cai')
+        self.share(client, headers, 'mine', cai, 'read_write')
+        member, member_headers = self.session('cai')
+        actor = self.auth.login('cai', pw.PASSWORD, '198.51.100.232')['actor']
+        self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'mine','admin')", (cai,))  # a key is issued by an administrator: cai is one for a moment, then it is a member again
+        key = self.store.create_key(actor, {'name': 'k', 'project_ids': ['mine'], 'scopes': ['read', 'write']})
+        self.observer.execute("DELETE FROM memory.project_grants WHERE actor_id=%s AND project_id='mine' AND permission='admin'", (cai,))
+        key_headers = {'Authorization': 'Bearer ' + key['token']}
+        keyed = self.client()
+        self.assertEqual((member.get('/v1/projects/mine/policy').status_code, keyed.get('/v1/projects/mine/policy', headers=key_headers).status_code), (200, 200))
+        holder = self.auth.authenticate_bearer(key['token'])
+        self.store.require_permission(holder, 'mine', 'write')
+        self.share(client, headers, 'mine', cai, 'read')  # down to `read`: the key keeps what is left of it
+        with self.assertRaises(Forbidden):
+            self.store.require_permission(holder, 'mine', 'write')
+        self.assertEqual(keyed.get('/v1/projects/mine/policy', headers=key_headers).status_code, 200)
+        removed = self.unshare(client, headers, 'mine', cai)
+        self.assertEqual((removed.status_code, removed.json()), (200, {'project_id': 'mine', 'actor_id': cai, 'removed': True}), removed.text)
+        for who, call in (('session', lambda: member.get('/v1/projects/mine/policy')), ('key', lambda: keyed.get('/v1/projects/mine/policy', headers=key_headers))):
+            self.assertIn(call().status_code, (403, 404), who)
+        self.assertEqual(self.grants(cai, 'mine'), [])
+        self.assertNotIn('mine', [p['id'] for p in member.get('/v1/projects').json()['projects']])
+        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='member.removed' AND project_id='mine' AND actor_id=%s", self.ids('ana')), 1)
+
+    def test_the_owner_cannot_be_removed_or_changed_and_an_unknown_or_disabled_user_is_404(self):
+        client, headers = self.owned()
+        ana, cai = self.ids('ana'), self.ids('cai')
+        self.share(client, headers, 'mine', cai, 'read_write')
+        self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'mine','admin')", (cai,))  # an administrator of the project that is not its owner
+        admin, admin_headers = self.session('cai')
+        for who, call in (('owner by owner', lambda: self.unshare(client, headers, 'mine', ana)), ('owner by administrator', lambda: self.unshare(admin, admin_headers, 'mine', ana))):
+            refused = call()
+            self.assertEqual((refused.status_code, refused.json()['error']['code']), (409, 'project_owner'), (who, refused.text))
+        self.assertEqual(self.share(admin, admin_headers, 'mine', ana, 'read').status_code, 409)
+        self.assertEqual(self.grants(ana, 'mine'), ['admin', 'publish', 'read', 'validate', 'write'])
+        self.assertEqual(self.unshare(client, headers, 'mine', self.ids('bea')).status_code, 404, 'bea has nothing here to take away')
+        missing = self.share(client, headers, 'mine', 'no-such-actor', 'read')
+        self.assertEqual((missing.status_code, missing.json()['error']['code']), (404, 'user_not_found'))
+        self.observer.execute('UPDATE memory.actors SET disabled=true WHERE id=%s', (self.ids('bea'),))
+        self.assertEqual(self.share(client, headers, 'mine', self.ids('bea'), 'read').status_code, 404, 'a disabled user cannot be shared with')
+        self.assertEqual(self.grants(self.ids('bea'), 'mine'), [])
+        self.assertEqual(self.unshare(admin, admin_headers, 'mine', ana).status_code, 409)
+
+    def test_the_global_administrator_and_a_project_administrator_of_a_legacy_project_share_it(self):
+        self.seed_legacy()
+        root, root_headers = self.root()
+        cai = self.ids('cai')
+        self.assertEqual(self.share(root, root_headers, 'legacy', cai, 'write').status_code, 200)
+        self.assertEqual(self.grants(cai, 'legacy'), ['publish', 'validate', 'write'])
+        bea, bea_headers = self.session('bea')  # `admin` on p1, a project with no owner
+        self.assertEqual(self.share(bea, bea_headers, 'p1', cai, 'read').status_code, 200)
+        listed = bea.get('/v1/projects/p1/members')
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertEqual({(m['username'], m['owner']) for m in listed.json()['items']}, {('ana', False), ('bea', False), ('cai', False)})
+        self.assertEqual(self.unshare(root, root_headers, 'legacy', cai).status_code, 200)
+
+    def test_the_list_of_members_says_who_is_the_owner_and_each_level_and_has_no_other_field(self):
+        client, headers = self.owned()
+        self.share(client, headers, 'mine', self.ids('cai'), 'write')
+        listed = client.get('/v1/projects/mine/members')
+        self.assertEqual(listed.status_code, 200, listed.text)
+        items = {m['username']: m for m in listed.json()['items']}
+        self.assertEqual(sorted(items), ['ana', 'cai'])
+        self.assertEqual(sorted(items['ana']), ['actor_id', 'level', 'owner', 'permissions', 'username'])
+        self.assertEqual((items['ana']['owner'], items['ana']['level'], items['ana']['permissions']), (True, 'read_write', ['admin', 'publish', 'read', 'validate', 'write']), 'the level is that of the non-admin permissions')
+        self.assertEqual((items['cai']['owner'], items['cai']['level'], items['cai']['permissions']), (False, 'write', LEVELS['write']))
+
+    def test_two_changes_of_one_member_at_once_leave_the_one_that_ran_last_whole(self):
+        client, headers = self.owned()
+        ana = self.auth.login('ana', pw.PASSWORD, '198.51.100.233')['actor']
+        cai = self.ids('cai')
+        waited, first, second = self.run_pair(lambda: self.store.set_member(ana, 'mine', cai, 'read_write'), lambda: self.store.set_member(ana, 'mine', cai, 'read'), 'member.set')
+        self.assertTrue(waited, 'the second change waits for the row of the project')
+        self.assertNotIsInstance(first, BaseException, first)
+        self.assertNotIsInstance(second, BaseException, second)
+        self.assertEqual(self.grants(cai, 'mine'), ['read'], 'the second change ran after the first and replaced all of it: never a mix')
 
 
 if __name__ == '__main__':

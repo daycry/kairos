@@ -40,6 +40,8 @@ ACTION_ROUTES = {
 }
 # The routes that issue a credential for a project: allowed only with each permission asked under `delegate[project]`.
 DELEGATE_ROUTES = [('POST', '/v1/users'), ('POST', '/v1/keys')]
+# The routes of the members of a project (T-16, CA-12): decided per project by `_delegate` (an administrator of the project, with a session, never a key). T-17 publishes the capability as the `share` of `projects.<id>`.
+SHARE_ROUTES = [('GET', '/v1/projects/{project_id}/members'), ('PUT', '/v1/projects/{project_id}/members/{actor_id}'), ('DELETE', '/v1/projects/{project_id}/members/{actor_id}')]
 # The access routes that need no capability, and why (reviewed list: a new access route must be added to a table above or here, with its reason).
 NO_CAPABILITY = {
     ('POST', '/v1/auth/login'): 'proves a password; no credential yet',
@@ -48,6 +50,7 @@ NO_CAPABILITY = {
     ('GET', '/v1/keys'): 'the caller lists its own keys (the global administrator every key); decided per key, not per capability',
     ('POST', '/v1/keys/{key_id}/rotate'): 'the owner of the key or the global administrator; decided per key (404 for anyone else)',
     ('DELETE', '/v1/keys/{key_id}'): 'the owner of the key or an administrator of each of its projects; decided per key',
+    ('GET', '/v1/users/lookup'): 'any session asks for one user by an exact e-mail or username; a key is 403; limited per user (T-16, CA-13); never a list',
     ('PUT', '/v1/projects/{project_id}/owner'): 'the owner of the project or the global administrator, with a session; decided per project (T-14; T-17 publishes `owner` under `projects.<id>`)',
 }
 
@@ -96,7 +99,7 @@ def access_routes(app):
 
 def unmapped(app):
     """(access routes under no table, routes of the tables the application no longer has); a stale operation of `NOT_ACCESS` counts as a stale route."""
-    mapped = {route for routes in ACTION_ROUTES.values() for route in routes} | set(DELEGATE_ROUTES) | set(NO_CAPABILITY)
+    mapped = {route for routes in ACTION_ROUTES.values() for route in routes} | set(DELEGATE_ROUTES) | set(SHARE_ROUTES) | set(NO_CAPABILITY)
     operations = {route.operation_id for route in app.routes if isinstance(route, APIRoute)}
     return sorted(access_routes(app) - mapped), sorted(mapped - access_routes(app)) + sorted(NOT_ACCESS_IDS - operations)
 

@@ -284,7 +284,7 @@ LOCK = re.compile(r'pg_(try_)?advisory_(xact_)?lock|\bFOR\s+(NO\s+KEY\s+UPDATE|U
 WRITE_VERB = r'(?<!FOR )(?<!DO )(?<!KEY )(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?)\s+(?:ONLY\s+)?'  # not the `FOR UPDATE` / `DO UPDATE` of a lock or an upsert
 PERMISSION_WRITE = re.compile(WRITE_VERB + r'memory\.(actors|api_keys|web_sessions|project_grants|projects)\b', re.I)
 COMPOSED_WRITE = re.compile(WRITE_VERB + r'(?:memory\.)?(?![A-Za-z_])', re.I)  # a write whose table is not spelled out: a placeholder, a `{}`, a variable
-RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', 'require_permission', '_authorized', '_generation', '_protect_validated', '_corpus'}
+RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', 'require_permission', '_authorized', '_generation', '_protect_validated', '_corpus'}
 SELF_REFRESHING = {'_authorized', '_generation', '_protect_validated'}  # each one empties the cache after its own waits and before its checks (this walk proves it of each)
 EMPTIES = 'invalidate_auth'
 CHANGED = '_access_changed'  # `store_access.py`: audits a change of access and calls `invalidate_auth`; a writer that ends in it has emptied the cache
@@ -458,7 +458,7 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
 class EveryTransactionTests(unittest.TestCase):
     """The walk over the transactions of the package: each function that opens one (`.transaction()`) resolves permissions through the cached helpers, or is one of the reviewed few that
     do not and why. A new transaction that skips the permission check, or that resolves it with its own query, fails here."""
-    RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_visible_projects', '_admin_somewhere', 'require_permission', '_authorized', '_generation'}
+    RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', '_visible_projects', '_admin_somewhere', 'require_permission', '_authorized', '_generation'}
     NOT_REQUEST_PATHS = {
         ('admin.py', 'store_fingerprints'): 'operator command on a direct connection', ('admin.py', 'inspect_store'): 'operator command', ('admin.py', 'content_manifest'): 'operator command',
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',
@@ -515,6 +515,10 @@ READ_EXCEPTIONS = {
     ('store_auth.py', 'AuthMixin.bootstrap_user'): ({'is_admin'}, False, 'first start only: writes `is_admin=true` of the first actor and returns the row it stored; it decides no access (the advisory lock and the `Conflict` when an actor exists limit it to the first run)'),
     ('store_access.py', 'AccessMixin._set_disabled'): ({'is_admin'}, False, 'reads `is_admin` of the TARGET user and counts the active administrators, to keep at least one (409); the caller is decided by `_global_admin` before and again after the locks, not by this read'),
     ('store_access.py', 'AccessMixin.replace_grants'): ({'project_grants'}, False, 'reads the grants of the TARGET user (the resource it replaces) only to audit the ones before; the caller is decided by `_global_admin`, before and again after the locks'),
+    # T-16 (CA-12, DC-04): the members of a project. The grants read are those of the project the caller administers (`list_members`) or of the member the caller changes (the resource, to audit what it had).
+    ('store_access.py', 'AccessMixin.list_members'): ({'project_grants'}, False, 'lists the grants of the project as the resource shown, to someone `_share_authorize` (the resolver: `_delegate` for `admin`) admitted; it decides no access'),
+    ('store_access.py', 'AccessMixin.set_member'): ({'project_grants'}, False, 'reads the grants of the member it changes (the resource) only to audit the ones before and to keep its `admin`; the caller is decided by `_share_authorize` before and again after the locks'),
+    ('store_access.py', 'AccessMixin.remove_member'): ({'project_grants'}, False, 'reads the grants of the member it removes (the resource) to audit the ones before and to answer 404 when there are none; the caller is decided by `_share_authorize` before and again after the locks'),
     # T-20, listed in DC-1 with `list_keys` and `revoke_key` («la rotación nueva»): the key read is the resource rotated, not the credential of the caller
     ('store_access.py', 'AccessMixin.rotate_key'): ({'api_keys'}, False, 'reads the key it rotates as the resource (its owner, to lock that row and to tell the owner from anyone else; its name, projects, permissions and state, to copy them and to refuse a revoked, expired or rotated one); the caller is decided by `_active`, by `_global_admin` when it is not the owner and by `_delegate` on the projects and permissions of that key, before the locks and again after them'),
     ('probe.py', 'probe_state'): ({'project_grants', 'is_admin'}, False, _PROBE + 'it reads whether the probe project already has grants of another actor and whether the service actor is an administrator, to refuse to adopt them'),
@@ -1899,6 +1903,8 @@ def store_calls(store, actor, pid, other, key_id):
         'list_own_sessions': lambda: store.list_own_sessions(actor), 'revoke_other_sessions': lambda: store.revoke_other_sessions(actor), 'revoke_user_sessions': lambda: store.revoke_user_sessions(actor, 'nobody'),
         'list_user_sessions': lambda: store.list_user_sessions(actor, 'nobody'), 'rotate_key': lambda: store.rotate_key(actor, key_id),
         'transfer_project': lambda: store.transfer_project(actor, pid, 'nobody'),
+        'list_members': lambda: store.list_members(actor, pid), 'set_member': lambda: store.set_member(actor, pid, 'nobody', 'read'), 'remove_member': lambda: store.remove_member(actor, pid, 'nobody'),
+        'lookup_user': lambda: store.lookup_user(actor, 'nobody'),
         'timeline': lambda: store.timeline(actor, {'project_ids': [pid]}),
     }
 
@@ -1991,7 +1997,7 @@ class RouteTableTests(Fixture):
 # the eight that were there before is here (`GET /v1/users/{user_id}/sessions`: fix1 of the review of phase 3, gap 10, CA-42).
 ACCESS_ROUTES = (('GET', '/v1/users/directory'), ('POST', '/v1/auth/password'), ('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/auth/sessions'),
                  ('POST', '/v1/auth/sessions/revoke-others'), ('POST', '/v1/users/{user_id}/sessions/revoke'), ('GET', '/v1/users/{user_id}/sessions'),
-                 ('POST', '/v1/keys/{key_id}/rotate'))
+                 ('POST', '/v1/keys/{key_id}/rotate'), ('GET', '/v1/users/lookup'))
 EARLIER_ACCOUNT_ROUTES = {('POST', '/v1/auth/login'), ('GET', '/v1/auth/me'), ('POST', '/v1/auth/logout'), ('GET', '/v1/users'), ('POST', '/v1/users'),
                           ('GET', '/v1/keys'), ('POST', '/v1/keys'), ('DELETE', '/v1/keys/{key_id}')}
 ORIGIN = 'http://127.0.0.1:5173'

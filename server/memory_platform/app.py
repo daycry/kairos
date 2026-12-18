@@ -52,6 +52,23 @@ PROJECT_OWNER_ERRORS = {
     404: {'model': m.Error, 'description': 'No such project for this caller, or user_not_found: the user does not exist or is disabled'},
     409: {'model': m.Error, 'description': 'project_quota_exceeded: The receiver already owns MEMORY_PROJECTS_PER_USER projects (not asked of the global administrator). personal_project_not_transferable: A personal project has no other owner'},
 }
+# The members of a project (T-16, DC-04): `_delegate` decides (404 for a project the caller does not see, 403 for one without `admin`; a key never shares).
+MEMBER_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'An administrator of the project is needed (a user without `admin` there), a key, or a session without an allowed origin and the CSRF token'},
+    404: {'model': m.Error, 'description': 'No such project for this caller, or user_not_found: the user does not exist, is disabled (not for DELETE) or holds nothing in the project (DELETE)'},
+}
+MEMBER_WRITE_ERRORS = {
+    **MEMBER_ERRORS,
+    409: {'model': m.Error, 'description': 'project_owner: The owner of a project keeps all its permissions; transfer the project to change them'},
+    422: {'model': m.Error, 'description': 'invalid_request: The level is not read, write or read_write (`admin` is never a level)'},
+}
+# `GET /v1/users/lookup` (T-16, CA-13): the one fixed 404, and the limit per user.
+LOOKUP_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'A key: only a signed-in session looks a user up'},
+    404: {'model': m.Error, 'description': 'user_not_found: nobody has exactly that e-mail or username, it belongs to more than one user, or the user is disabled; the same body in every case'},
+}
 KEY_EXPIRY_ERROR = {
     'model': m.Error,
     'description': 'invalid_key_expiry: The expiry is outside the allowed range or exceeds the issuing key\'s expiry. invalid_request: Invalid request body',
@@ -62,6 +79,7 @@ RATE_LIMIT_ERROR = {
     'description': 'rate_limited: client rate limit exceeded',
     'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}},
 }
+LOOKUP_ERRORS[429] = {**RATE_LIMIT_ERROR, 'description': 'rate_limited: the user asked more than `limits.USER_LOOKUPS_PER_WINDOW` times in the window of the login (a miss counts like a hit), or spent the bucket of its credential'}
 PASSWORD_LIMIT_ERROR = {
     **RATE_LIMIT_ERROR,
     'description': 'rate_limited: too many failed attempts for the client or user. too_many_attempts: too many successful password changes',
@@ -485,6 +503,21 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # CA-12, CA-14: the owner or the global administrator, with a session; the new owner gets `admin` and the old one keeps its permissions.
         return store.transfer_project(actor, project_id, payload.actor_id)
 
+    @app.get('/v1/projects/{project_id}/members', operation_id='memory_project_members', response_model=m.ProjectMembers, responses=MEMBER_ERRORS)
+    def project_members(project_id: str, actor=Depends(identity)):
+        # T-16: for an administrator of the project, with a session; only those who hold a permission there are listed.
+        return {'items': store.list_members(actor, project_id)}
+
+    @app.put('/v1/projects/{project_id}/members/{actor_id}', operation_id='memory_set_member', response_model=m.ProjectMember, responses=MEMBER_WRITE_ERRORS)
+    def set_member(project_id: str, actor_id: str, payload: m.MemberInput, actor=Depends(identity)):
+        # CA-11, CA-12: share at a level; the member gets exactly its permissions, never `admin`, and `_delegate` asks the caller for each of them.
+        return store.set_member(actor, project_id, actor_id, payload.level)
+
+    @app.delete('/v1/projects/{project_id}/members/{actor_id}', operation_id='memory_remove_member', response_model=m.MemberRemoved, responses=MEMBER_WRITE_ERRORS)
+    def remove_member(project_id: str, actor_id: str, actor=Depends(identity)):
+        # The member's session and keys lose the project on their next request; the owner is a 409.
+        return store.remove_member(actor, project_id, actor_id)
+
     @app.get('/v1/projects/{project_id}/policy', operation_id='memory_get_policy')
     def policy(project_id: str, actor=Depends(identity)):
         return store.get_policy(actor, project_id)
@@ -639,6 +672,11 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     @app.get('/v1/users', operation_id='memory_users')
     def users(actor=Depends(identity)):
         return {'items': store.list_users(actor)}
+
+    @app.get('/v1/users/lookup', operation_id='memory_user_lookup', response_model=m.UserLookup, responses=LOOKUP_ERRORS)
+    def user_lookup(q: str = Query(min_length=1, max_length=320), actor=Depends(identity)):
+        # CA-13: one user at most, by an exact e-mail or username; for a session, with a limit per user; the same 404 body for every miss.
+        return store.lookup_user(actor, q)
 
     @app.get('/v1/users/directory', operation_id='memory_user_directory', response_model=m.UserDirectory)
     def user_directory(actor=Depends(identity)):
