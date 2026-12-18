@@ -1043,10 +1043,11 @@ class PunctuationJoinTests(unittest.TestCase):
     not a letter or a digit, and by some Unicode (a no-break space, a line separator, an ideographic space, a zero-width space, an
     accented letter), at each of the three positions, in each setter and inside each quote or backtick: no piece may survive.
     The declared limits, each with the shell that justifies it:
-      - `;` and `&` end a command in the shell: `set -x K a;b` is the setter and then the command `b` (the same as `5e49eab`).
+      - `;` and `&` end a command in the shell: `set -x K a;b` is the setter and then the command `b` (the same as `5e49eab`); not in `ENV`.
       - for `export` only the first word is a value (the next words are names, not values), and `, ) } ]` end an assignment value in
         structured text (`{"k": a}`, `(k=a)`), the generic end of every version.
-      - `ENV` is a Dockerfile instruction: inside a quote it is text, and the only way it is read is bare."""
+      - `ENV` is a Dockerfile instruction: inside a quote it is text, and the only way it is read is bare. It is not shell: `;` and `&` do
+        not end its words (fix 17)."""
 
     PUNCTUATION = tuple('|%#!~@&*+,./:;<=>?[]^{}-_()$') + ('\u00e9', '\u00b7', '\u00a0', '\u2028', '\u3000', '\u200b')
     SETTERS = ('set -x API_TOKEN {w}', 'set -gx API_TOKEN {w}', 'setx API_TOKEN {w}', 'ENV API_TOKEN {w}', 'export API_TOKEN={w}')
@@ -1055,7 +1056,7 @@ class PunctuationJoinTests(unittest.TestCase):
     A, B = 'Qx7a', 'Wv8b'
 
     def declared(self, char, setter, outer, position):
-        if char in ';&' and setter.split()[0] in ('set', 'setx', 'ENV'):
+        if char in ';&' and setter.split()[0] in ('set', 'setx'):
             return True
         if setter.startswith('export') and (position != 'first' or char in ';&,)}]'):
             return True
@@ -1181,8 +1182,148 @@ class PublicBorderTests(unittest.TestCase):
             logger.warning('connect password=Qx7aWv8bKj9c failed')
         self.assertNotIn('Qx7a', stderr.getvalue())
         self.assertNotIn('Qx7a', stream.getvalue())
-        self.assertIn('[REDACTADO]', stream.getvalue())
-        self.assertEqual(json.loads(stream.getvalue())['msg'], '[REDACTADO]')
+        lines = stream.getvalue().splitlines()
+        self.assertTrue(lines)
+        for line in lines:  # the record, and the trace that the formatter leaves of its own failure (its type, no text)
+            self.assertEqual(json.loads(line)['msg'], '[REDACTADO]')
+        self.assertNotIn('boom', stream.getvalue())
+
+
+class PositionEquivalenceTests(unittest.TestCase):
+    """T-107 fix17: where a value that is a shell word ends does not depend on the position of the word. The same secret, joined by each
+    form of ShellWordPropertyTests and by each sign of PunctuationJoinTests, is put in each position (the first word of `set`, the second,
+    the last of a list, `NAME=` inside the list, `setx`, `export`, the `-p` of mysql, the `-Value` of Set-Item, a plain `password=`), bare
+    and inside a string of `"` or `'` with a word glued after its closing quote (`fish -c "set -x K a Qx7a"Wv8b`). All of them redact the
+    same: no piece survives, in any position. The path of the first word, the one of the words after it (also in runs) and `NAME=` share
+    `_word_limit` and `_shell_word_end`; a position that does its own end is a hole that this test finds.
+    Declared limits, each with its justification:
+      - a backtick span is Markdown, not shell: what is glued after its closing is text and stays (`mysql -pS` + backtick + `"keep"`);
+      - a joiner that holds the quote of the string closes the string (in the shell the rest is another word): not read as a command inside;
+      - a backslash at the end escapes the closing quote of the string: it does not close;
+      - PowerShell does not escape a blank with a backslash (`Set-Item -Value a\\ b`);
+      - mysql: a bare `(`, `<` and `>` end a word in the shell, and a Unicode blank separates the arguments of a mysql command (it is prose around it)."""
+
+    POSITIONS = {
+        'first': 'set -x API_TOKEN {w}', 'second': 'set -x API_TOKEN a {w}', 'last': 'set -x API_TOKEN a b c {w}', 'KEY=': 'set -x API_TOKEN a K={w}',
+        'setx': 'setx API_TOKEN a {w}', 'export': 'export API_TOKEN={w}', 'mysql': 'mysql -u r -p{w}',
+        'Set-Item': 'Set-Item -Path Env:API_TOKEN -Value {w}', 'assign': 'password={w}',
+    }
+    A, B, TAIL = 'Qx7a', 'Zk3m', 'Wv8b'
+
+    def declared(self, joiner, word, outer, position):
+        if outer and (outer in word or joiner == 'trailing escape'):
+            return True
+        return position == 'Set-Item' and joiner in ('escaped blank', 'escaped tab')
+
+    def test_the_same_secret_is_redacted_in_every_position(self):
+        leaks, count = [], 0
+        for joiner, join in ShellWordPropertyTests.JOINERS.items():
+            word = join([self.A, self.B])
+            for outer in ('', '"', "'"):
+                for tail in ('', self.TAIL) if outer else ('',):
+                    for position, shape in self.POSITIONS.items():
+                        if self.declared(joiner, word, outer, position):
+                            continue
+                        text = outer + shape.format(w=word) + outer + tail
+                        count += 1
+                        try:
+                            output = _sanitize_text(text)[0]
+                        except MemoryError:
+                            continue
+                        left = [piece for piece in (self.A, self.B, self.TAIL) if piece in output]
+                        if left:
+                            leaks.append((position, joiner, text, output))
+        self.assertGreater(count, 600)
+        self.assertEqual(leaks[:5], [])
+
+    def test_a_sign_that_joins_two_pieces_is_the_same_in_every_position(self):
+        leaks, count = [], 0
+        for char in PunctuationJoinTests.PUNCTUATION:
+            for outer in ('', '"', "'"):
+                for position, shape in self.POSITIONS.items():
+                    word = self.A + char + self.B
+                    declared = ((char in ';&' and position in ('first', 'second', 'last', 'KEY=', 'setx'))
+                                or (position in ('export', 'assign', 'mysql', 'Set-Item') and char in ';&,)}]|')
+                                or (position == 'mysql' and (char in '<>(' or char in privacy._MYSQL_BLANKS))
+                                or (position == 'Set-Item' and char in '()'))
+                    if declared:
+                        continue
+                    text = outer + shape.format(w=word) + outer
+                    count += 1
+                    try:
+                        output = _sanitize_text(text)[0]
+                    except MemoryError:
+                        continue
+                    if self.A in output or self.B in output:
+                        leaks.append((position, char, text, output))
+        self.assertGreater(count, 700)
+        self.assertEqual(leaks[:8], [])
+
+    def test_the_word_glued_after_the_closing_quote_of_the_list_is_part_of_the_last_word(self):
+        for text in ('fish -c "set -x API_TOKEN a Qx7a"Wv8b', "fish -c 'set -x API_TOKEN a Qx7a'Wv8b",
+                     'fish -c "set -x API_TOKEN a K=Qx7a"Wv8b', 'fish -c "set -x API_TOKEN a b c Qx7a"Wv8b'):
+            output = _sanitize_text(text)[0]
+            self.assertNotIn('Qx7a', output)
+            self.assertNotIn('Wv8b', output)
+        # a closing quote that nothing is glued to ends the word, and the text after it stays
+        self.assertEqual(_sanitize_text('say "set -x API_TOKEN a Qx7a" and more')[0], 'say "set -x API_TOKEN [REDACTADO] [REDACTADO]" and more')
+
+
+class LineContextTests(unittest.TestCase):
+    """T-107 fix17: the end of a value depends on what it is in, not only on the characters. `ENV` of a Dockerfile is not shell (`;` and `&`
+    do not end it); the first thing on a line (.env, ini, `ENV KEY=VALUE`, YAML) is not inline structured text (`,` does not end it)."""
+
+    def test_dockerfile_env_is_not_shell(self):
+        for text, expected in (('ENV API_TOKEN Qx7a;Wv8b', 'ENV API_TOKEN [REDACTADO]'), ('ENV API_TOKEN Qx7a&Wv8b', 'ENV API_TOKEN [REDACTADO]'),
+                               ('ENV API_TOKEN a Qx7a;Wv8b', 'ENV API_TOKEN [REDACTADO] [REDACTADO]'),
+                               ('ENV API_TOKEN Qx7a;Wv8b\nRUN echo hi', 'ENV API_TOKEN [REDACTADO]\nRUN echo hi'),
+                               ('ENV API_TOKEN=Qx7a;Wv8b B=2', 'ENV API_TOKEN=[REDACTADO] B=2')):
+            self.assertEqual(_sanitize_text(text)[0], expected)
+
+    def test_the_first_assignment_of_a_line_is_a_dotenv_value(self):
+        for text, expected in (('API_TOKEN=Qx7a,Wv8b', 'API_TOKEN=[REDACTADO]'), ('export API_TOKEN=Qx7a,Wv8b x', 'export API_TOKEN=[REDACTADO] x'),
+                               ('first\n  API_TOKEN=Qx7a;Wv8b\nnext', 'first\n  API_TOKEN=[REDACTADO]\nnext'),
+                               ('password=abc, then restart', 'password=[REDACTADO], then restart'),
+                               ('password=abc;user=bob', 'password=[REDACTADO];user=bob')):
+            self.assertEqual(_sanitize_text(text)[0], expected)
+        # inline (a JSON, an argument list, the middle of a line) the delimiters still end it
+        self.assertEqual(_sanitize_text('{"a": 1, password=Qx7a,Wv8b}')[0], '{"a": 1, password=[REDACTADO],Wv8b}')
+        self.assertEqual(_sanitize_text('x token=Qx7a)password="Kj9c"')[0], 'x token=[REDACTADO])password="[REDACTADO]"')
+
+    def test_a_yaml_plain_value_goes_through_semicolon_and_ampersand(self):
+        self.assertEqual(_sanitize_text('password: Qx7a;Wv8b')[0], 'password: [REDACTADO]')
+        self.assertEqual(_sanitize_text('  - password: Qx7a&Wv8b # keep')[0], '  - password: [REDACTADO] # keep')
+
+    def test_an_empty_name_in_a_code_span_does_not_eat_the_next_span(self):
+        text = 'usa `token=`/`secret=` en el fichero'
+        self.assertEqual(_sanitize_text(text)[0], text)
+        self.assertEqual(_sanitize_text('`password=`Qx7a`Wv8b`')[0], '`password=[REDACTADO]`')
+
+
+class SignatureErrorsAreNotRefusalsTests(unittest.TestCase):
+    """T-107 fix17: the border answers closed what is born inside the analysis, not the bugs of the caller: an argument that does not exist or
+    a payload that is not a dict is a TypeError (it is seen and fixed), not a 422 that refunds the quota. And the counters are in /metrics."""
+
+    def test_errors_of_signature_propagate(self):
+        with self.assertRaises(TypeError):
+            sanitize_payload({}, bogus=1)
+        with self.assertRaises(TypeError):
+            sanitize_payload(None)
+        with self.assertRaises(TypeError):
+            has_sensitive()
+        with self.assertRaises(TypeError):
+            privacy.redact_log('a', 'b')
+
+    def test_the_counters_of_the_redaction_are_served_by_metrics(self):
+        from memory_platform import observability
+        text = observability.render_metrics().decode('utf-8')
+        self.assertIn('kairos_redaction_unexpected_errors_total', text)
+        self.assertIn('kairos_redaction_budget_exceeded_total', text)
+        before = privacy.UNEXPECTED_ERRORS
+        with patch.object(privacy, '_sanitize_text', side_effect=IndexError('x')):
+            self.assertIs(has_sensitive({'content': 'x'}), True)
+        self.assertEqual(privacy.UNEXPECTED_ERRORS, before + 1)
+        self.assertIn('kairos_redaction_unexpected_errors_total %s' % float(before + 1), observability.render_metrics().decode('utf-8'))
 
 
 def kept_characters(original, output):

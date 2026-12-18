@@ -12,6 +12,7 @@ from operator import itemgetter
 import re
 import json
 import functools
+import inspect
 import logging
 from contextvars import ContextVar
 from math import log2
@@ -181,6 +182,16 @@ _STEP_ITEM = 85
 # them (`a|b` is one value, the one that the generic path gives it), so the first word, the words of a list and `NAME=` end alike.
 _ITEM_TAIL = re.compile(r'[^ \t\r\n\f\v;,)&}\]"\']*')
 _PLAIN_WORD = re.compile(r'[^"\'`\\$]+')
+# ENV and ARG of a Dockerfile are not shell: no command ends at ; or &, no structure at , ) } ]. A word ends at a blank outside the quotes.
+_DOCKER_WORD = re.compile(r'''(?:"(?:[^"\\\r\n]|\\.)*"?|'[^'\r\n]*'?|\\[^\r\n]|[^ \t\r\n"'\\])+''')
+_DOCKER_TAIL = re.compile(r'[^ \t\r\n\f\v"\']*')
+# The value of an assignment that is the first thing on its line (.env, ini, YAML, ENV KEY=VALUE of a Dockerfile) is not inline structured text:
+# its plain word goes on through `;`, `,` and `&` (unless the next field, `name=`, follows) up to a blank, a quote, a backslash or a `) } ]`
+# (the paths that read those keep them). Where the line starts is looked for within 200 characters.
+_LINE_HEAD = re.compile(r'[ \t]*(?:export[ \t]+)?\Z')
+_DOCKER_HEAD = re.compile(r'[ \t]*(?:ENV|ARG)[ \t]+(?:[A-Za-z_][A-Za-z0-9_.-]*=[^ \t\r\n"\']*[ \t]+)*\Z')
+_YAML_HEAD = re.compile(r'[ \t]*(?:-[ \t]+)*\Z')
+_LINE_VALUE = re.compile(r'''(?:[^ \t\r\n"'\\)}\];,&]|[;,&](?![A-Za-z_][A-Za-z0-9_.-]*=))+''')
 _WORK = ContextVar('privacy_work', default=None)
 _LOG = logging.getLogger(__name__)
 WORK_LIMIT_HITS = 0  # how many texts went over the budget since the start (a metric: no text in it)
@@ -209,7 +220,7 @@ def _spend(amount=1):
 UNEXPECTED_ERRORS = 0  # how many times a public function met an exception that nobody foresaw (a metric: no text in it)
 
 
-def _fail_closed(closed, log=True):
+def _fail_closed(closed, log=True, types=None):
     """The border of a public function of this module (fix 16). The errors of the domain (MemoryError, the 422 of the redaction) go
     through as they are. Any other exception, one that nobody foresaw (an IndexError at the end of a text), is the end of a scan that
     cannot say what a text holds, so it is answered as a text that was not scanned is: `'refuse'` raises the 422 `invalid_capture_text`
@@ -217,8 +228,15 @@ def _fail_closed(closed, log=True):
     predicate that asks if a text is sensitive, the marker for a line of log). It is counted and logged by type, never with text.
     Whoever adds a public function decorates it: tests/test_privacy_cost.py walks them all."""
     def decorate(function):
+        signature = inspect.signature(function)
+        expected = types or {}
+
         @functools.wraps(function)
         def guarded(*args, **kwargs):
+            bound = signature.bind(*args, **kwargs)  # an error of the caller (an argument that does not exist, a payload that is no dict)
+            for name, kind in expected.items():      # is a TypeError, not a refusal of the text
+                if not isinstance(bound.arguments.get(name), kind):
+                    raise TypeError('%s takes %s' % (name, kind.__name__))
             try:
                 return function(*args, **kwargs)
             except MemoryError:
@@ -703,7 +721,7 @@ def _named_forms(text):
         reach = 0
         for match in _matches(_DOCKER_ENV, text):
             if (match['command'].isupper() or match['name'].isupper()) and match.start() >= reach:
-                found, reach = _word_list_forms(text, match)
+                found, reach = _word_list_forms(text, match, docker=True)
                 forms.extend(found)
     if 'fetch' in text:
         for match in _matches(_ENV_FETCH_BLOCK, text):
@@ -967,7 +985,6 @@ def _closes(text, index, closer):
     return slashes % 2 == 0
 
 
-_PASTED_AFTER_TICK = frozenset(('',) + tuple(_MYSQL_BLANKS) + tuple('\r\n.,;:!?)]}>"\'`'))
 _PASTED_AFTER = frozenset(_MYSQL_BLANKS + '\r\n.,;:!?)]}>"\'`')  # what can follow a closing quote without being pasted to it
 
 
@@ -1218,7 +1235,7 @@ def _word_at(pattern, text, position):
     return pattern.match(text, position, position + _WINDOW)
 
 
-def _word_list_forms(text, match, options=False, closer=''):
+def _word_list_forms(text, match, options=False, closer='', docker=False):
     """The forms of `set NAME a b`: the first word, and the others when the name is secret (fish lists, Dockerfile ENV).
 
     The plain words of the list (no quote, backslash, `$` or backtick) go in runs, one form for each run: they are redacted
@@ -1228,10 +1245,10 @@ def _word_list_forms(text, match, options=False, closer=''):
     With the position where the last word read ends: the commands that start before it are inside it.
     """
     name_start, name_end = match.span('name')
-    forms = [(name_start, name_start, name_end, match.end(), 'sw' + closer, None)]
+    forms = [(name_start, name_start, name_end, match.end(), ('sd' if docker else 'sw') + closer, None)]
     reach = 0
     if _secret_name(_normalize_name(match['name'])):
-        spans, reach = _set_list_items(text, match.end(), options, closer)
+        spans, reach = _set_list_items(text, match.end(), options, closer, docker)
         run = []
         for start, end in spans:
             if _PLAIN_WORD.fullmatch(text, start, end):
@@ -1269,7 +1286,50 @@ def _substitution_end(text, substitution, missing):
     return end
 
 
-def _set_list_items(text, position, options=False, closer=''):
+def _line_value_end(text, name_start, begin, separator):
+    """Where the value ends when the assignment is the first thing on its line (see _LINE_HEAD), or `begin` when it is not (the inline
+    end of the other paths holds). `NAME=` of .env, ini and `ENV KEY=VALUE`, and `NAME:` of YAML: the plain word, through `;`, `,` and `&`
+    (a plain scalar of YAML with blanks keeps its first-word rule and its continuation lines)."""
+    if separator not in ('=', ':'):
+        return begin
+    low = max(0, name_start - 200)
+    line = text.rfind('\n', low, name_start)
+    if line < 0 and low:
+        return begin
+    head = text[line + 1:name_start]
+    if separator == ':':
+        if not _YAML_HEAD.match(head) or text[begin:begin + 1] in ('-', '#', '&', '!', '*', '[', '{', '|', '>'):
+            return begin
+    elif not (_LINE_HEAD.match(head) or _DOCKER_HEAD.match(head)):
+        return begin
+    word = _LINE_VALUE.match(text, begin, min(len(text), begin + _WINDOW))
+    if not word:
+        return begin
+    end = word.end()
+    if end - begin >= _WINDOW:
+        end = _SET_REST.match(text, end).end()
+    _spend(end - begin + 1)
+    if end > begin + 1 and text[end - 1] in ',;&' and (end == len(text) or text[end] in _SPN + '\r\n'):
+        end -= 1  # the punctuation that closes the word is not part of it
+    return end
+
+
+def _word_limit(text, start, end, stop, closer):
+    """Where a word that starts at start and would end at end stops when it is inside a quoted stretch that closes at stop (-1: it
+    does not close): the one place that decides how a word of a command meets the closing of its stretch, for the first word of `set`,
+    for each word of its list (the run of plain words too) and for `NAME=`. The closing quote ends the word, unless the shell glues
+    something to it (`fish -c "set -x K a Qx7a"Wv8b`): then the word goes on to the end of what is glued, as `_shell_word_end` says
+    (the same rule as the `-p` of mysql). A code span (backticks) is Markdown, not shell: what follows its closing is text."""
+    if not start < stop < end:
+        return end
+    if closer[:1] != '`':
+        glued = _shell_word_end(text, start, closer)
+        if glued > stop:
+            return max(glued, stop)
+    return stop
+
+
+def _set_list_items(text, position, options=False, closer='', docker=False):
     """The words after the first one of a `set` command, as (start, end), up to the end of the command (or the first /X option).
 
     A word that fills the window is cut there and goes on to the next blank (a word of the list all the same). With the position
@@ -1282,22 +1342,22 @@ def _set_list_items(text, position, options=False, closer=''):
         found = _closing_index(text, position, closer)
         if found >= 0:
             stop = found
-    word = _word_at(_SET_WORD, text, position)  # the first word is the value of the first form, not an item
+    pattern, tail = (_DOCKER_WORD, _DOCKER_TAIL) if docker else (_SET_WORD, _ITEM_TAIL)
+    word = _word_at(pattern, text, position)  # the first word is the value of the first form, not an item
     first = True
     while word:
         start, end = word.span()
         _spend(end - start + 1 + _STEP_WORD)
         if end - start >= _WINDOW:
             end = _SET_REST.match(text, end).end()
-        end = _ITEM_TAIL.match(text, end, end + _WINDOW).end()
-        if start < stop < end:
-            end = stop  # the closing of the code span or the string is not part of the last word (and a second scan is the same)
+        end = tail.match(text, end, end + _WINDOW).end()
+        end = _word_limit(text, start, end, stop, closer)  # the closing of the stretch is not part of the last word (unless something is glued to it)
         if not first:
             spans.append((start, end))
         first = False
         reach = max(reach, end)  # what is read of the line as a list is not read again for a `set` that is inside it
         gap = _SET_GAP.match(text, end)
-        word = _word_at(_SET_WORD, text, gap.end()) if gap else None
+        word = _word_at(pattern, text, gap.end()) if gap else None
         if not (word and word.start() < stop and not text.startswith('#', word.start())
                 and not (options and _SETX_OPTION.match(text, word.start(), word.end()))):
             break
@@ -1816,7 +1876,8 @@ def _assignments(text):
         name = text[name_start:name_end]
         if name in public_names:
             continue
-        word_value = separator[:2] == 'sw'  # the first word of set, setx, SET, ENV: all of it, with its escapes
+        word_value = separator[:2] in ('sw', 'sd')  # the first word of set, setx, SET, ENV: all of it, with its escapes
+        docker = separator[:2] == 'sd'
         word_closer = ''
         if word_value:
             word_closer = separator[2:]  # the quote of the stretch that the command is in, if it is in one
@@ -2039,7 +2100,7 @@ def _assignments(text):
                     substitution = _SUBSTITUTION.search(text, search, end)
                     if substitution and tick_run and substitution[0] == '`':
                         first, run = _tick_run(text, substitution.start())
-                        content = (first == begin or text[begin] == '`') and text[first + run:first + run + 1] not in _PASTED_AFTER_TICK
+                        content = (first == begin or text[begin] == '`') and text[first + run:first + run + 1].isalnum()  # `token=`/`secret=`: no value
                         if run == tick_run and not content:
                             end = first  # the run that closes the code span (but not a run with a word after it when the value itself starts with a backtick)
                             break
@@ -2081,14 +2142,14 @@ def _assignments(text):
                             # backslashes, so that the output keeps no quote that a second pass reads as a string.
                             end = max(begin, _backslash_start(text, end))
                     break
+                if not word_value:
+                    end = max(end, _line_value_end(text, name_start, begin, separator))
                 if word_value:
-                    word = _word_at(_SET_WORD, text, begin)
+                    word = _word_at(_DOCKER_WORD if docker else _SET_WORD, text, begin)
                     if word and word.end() > end:
-                        word_end = _ITEM_TAIL.match(text, word.end(), word.end() + _WINDOW).end()
+                        word_end = (_DOCKER_TAIL if docker else _ITEM_TAIL).match(text, word.end(), word.end() + _WINDOW).end()
                         if word_closer:  # `say "set -x A_TOKEN b" and "c"`: the word ends where the string ends
-                            stop = _closing_index(text, begin, word_closer)
-                            if 0 <= stop < word_end:
-                                word_end = stop
+                            word_end = _word_limit(text, begin, word_end, _closing_index(text, begin, word_closer), word_closer)
                         end = max(end, word_end)
                         if end - begin >= _WINDOW:
                             end = _SET_REST.match(text, end).end()
@@ -2942,7 +3003,7 @@ def _hide_strings(value, depth=0):
     return value
 
 
-@_fail_closed('refuse')
+@_fail_closed('refuse', types={'payload': dict})
 def sanitize_payload(payload, *, scanned=None, scanned_keys=None, report=None):
     """Reuse and retain clear strings within the same request.
 

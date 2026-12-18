@@ -176,7 +176,7 @@ class PrivacyUnitTests(unittest.TestCase):
                 self.assertTrue(changed)
                 self.assertNotIn(secret,clean['content'])
                 if 'alpha,beta' in text:
-                    self.assertEqual(clean['content'], 'APP_PASSWORD=[REDACTADO],beta;gamma')
+                    self.assertEqual(clean['content'], 'APP_PASSWORD=[REDACTADO]')  # fix 17: the first thing on a line is a .env value, `,` and `;` do not end it
                 self.assertFalse(has_sensitive(clean))
                 self.assertEqual(sanitize_payload(clean),(clean,False))
         self.assertTrue(has_sensitive({'result':[{'DB_PASSWORD':secret,'dbPassword':secret}]}))
