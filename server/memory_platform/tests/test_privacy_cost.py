@@ -1037,6 +1037,154 @@ class ShellWordPropertyTests(unittest.TestCase):
                     self.assertIn(kept, output)
 
 
+class PunctuationJoinTests(unittest.TestCase):
+    """T-107 fix16: a word of a list of `set`, `setx` or `ENV` ends where the first word of the list ends (and where `NAME=` ends), in the
+    three paths (the first word, the run of plain words, `KEY=value`). Two secret pieces joined by each printable ASCII character that is
+    not a letter or a digit, and by some Unicode (a no-break space, a line separator, an ideographic space, a zero-width space, an
+    accented letter), at each of the three positions, in each setter and inside each quote or backtick: no piece may survive.
+    The declared limits, each with the shell that justifies it:
+      - `;` and `&` end a command in the shell: `set -x K a;b` is the setter and then the command `b` (the same as `5e49eab`).
+      - for `export` only the first word is a value (the next words are names, not values), and `, ) } ]` end an assignment value in
+        structured text (`{"k": a}`, `(k=a)`), the generic end of every version.
+      - `ENV` is a Dockerfile instruction: inside a quote it is text, and the only way it is read is bare."""
+
+    PUNCTUATION = tuple('|%#!~@&*+,./:;<=>?[]^{}-_()$') + ('\u00e9', '\u00b7', '\u00a0', '\u2028', '\u3000', '\u200b')
+    SETTERS = ('set -x API_TOKEN {w}', 'set -gx API_TOKEN {w}', 'setx API_TOKEN {w}', 'ENV API_TOKEN {w}', 'export API_TOKEN={w}')
+    OUTER = ('', '"', "'", '`', '``')
+    POSITIONS = {'first': '{p}', 'run word': 'a {p}', 'KEY=': 'a K={p}'}
+    A, B = 'Qx7a', 'Wv8b'
+
+    def declared(self, char, setter, outer, position):
+        if char in ';&' and setter.split()[0] in ('set', 'setx', 'ENV'):
+            return True
+        if setter.startswith('export') and (position != 'first' or char in ';&,)}]'):
+            return True
+        return setter.startswith('ENV') and bool(outer)
+
+    def test_no_piece_survives_whatever_joins_two_pieces(self):
+        leaks, count = [], 0
+        for char in self.PUNCTUATION:
+            for outer in self.OUTER:
+                for setter in self.SETTERS:
+                    for position, shape in self.POSITIONS.items():
+                        if self.declared(char, setter, outer, position):
+                            continue
+                        word = shape.format(p=self.A + char + self.B)
+                        text = outer + setter.format(w=word) + outer
+                        count += 1
+                        try:
+                            output = _sanitize_text(text)[0]
+                        except MemoryError:
+                            continue
+                        if self.A in output or self.B in output:
+                            leaks.append((text, output))
+                        elif _sanitize_text(output)[0] != output:
+                            leaks.append((text, output, 'second pass'))
+        self.assertGreater(count, 1000)
+        self.assertEqual(leaks[:5], [])
+
+    def test_the_words_of_a_span_of_two_or_three_backticks_do_not_eat_its_closer(self):
+        for ticks in ('``', '```'):
+            text = ticks + 'set -x API_TOKEN Qx7a` Wv8b' + ticks + ' Kj9c'
+            output = _sanitize_text(text)[0]
+            self.assertEqual(output, ticks + 'set -x API_TOKEN [REDACTADO] [REDACTADO]' + ticks + ' Kj9c')
+            self.assertEqual(_sanitize_text(output)[0], output)
+
+    def test_a_value_that_starts_with_a_backtick_in_a_span_is_redacted_whole(self):
+        for text, expected in (('` password=`Qx7a`Wv8b `', '` password=[REDACTADO] `'), ('`password=`Qx7a`Wv8b`', '`password=[REDACTADO]`'),
+                               ('a `password=`Qx7a`Wv8b` b', 'a `password=[REDACTADO]` b')):
+            self.assertEqual(_sanitize_text(text)[0], expected)
+
+
+class PublicBorderTests(unittest.TestCase):
+    """T-107 fix16: no exception that nobody foresaw leaves a public function of privacy.py. A common border (`_fail_closed`) answers it
+    with the closed failure of its path: the 422 for a payload, `True` for a predicate, the marker for a line of log. And the log
+    formatter never emits the original text, not even when the redaction itself fails (`logging.handleError` prints the raw record)."""
+
+    MEASUREMENT = {'work_units'}  # the calibration of the cost reads it; no text of a request goes through it
+    SEED = 20261219
+    SPECIAL = '\\\'"`$(){}[]=:;|&# \t\n<>-,.%'
+    PIECES = ('mysql -p', 'mysqldump -u root -p', 'set -x API_TOKEN ', 'setx ', 'ENV API_TOKEN ', 'export API_TOKEN=', 'password=', 'token: ',
+              'Set-Item -Path Env:API_TOKEN -Value ', 'Authorization: Bearer ', '--password=', 'bash -c ', '$(echo ', '${X', 'a:b:c:d:e',
+              '{"password": "', '[', '<token>', '</token>', '<<EOF\n', '```', '``', '`', '"', "'", '\\', '\\ ', 'Qx7a', 'Wv8b')
+
+    def texts(self, count):
+        generator = random.Random(self.SEED)
+        for _ in range(count):
+            text = ''.join(generator.choice(self.PIECES) if generator.random() < .6 else generator.choice(self.SPECIAL)
+                           for _ in range(generator.randint(1, 14)))
+            yield text
+            for index, char in enumerate(text):
+                if char in self.SPECIAL:
+                    yield text[:index + 1]  # cut right after each special character
+
+    def test_every_public_function_wears_the_border(self):
+        public = [name for name, member in vars(privacy).items()
+                  if inspect.isfunction(member) and member.__module__ == privacy.__name__ and not name.startswith('_')]
+        self.assertIn('sanitize_payload', public)
+        self.assertEqual([name for name in public if name not in self.MEASUREMENT and not hasattr(getattr(privacy, name), 'fail_closed')], [])
+        for name in ('_entropy_member', '_secret_member'):  # the ones that other modules import
+            self.assertTrue(hasattr(getattr(privacy, name), 'fail_closed'), name)
+
+    def test_a_trailing_escape_after_a_mysql_password_flag_does_not_raise(self):
+        for text in ('"mysql -p\\', "'mysql -p\\", '`mysql -p\\', 'mysql -p\\', '"mysqldump -u r -p\\'):
+            _sanitize_text(text)  # an IndexError here was caught by nobody
+            self.assertNotIn('Qx7a', _sanitize_text(text + 'Qx7a')[0])
+
+    def test_an_unforeseen_exception_is_a_closed_failure_in_each_public_function(self):
+        with patch.object(privacy, '_scan_text', side_effect=IndexError('boom Qx7a')), patch.object(privacy, '_sanitize_text', side_effect=IndexError('boom Qx7a')):
+            before = privacy.UNEXPECTED_ERRORS
+            with self.assertRaises(MemoryError) as raised:
+                sanitize_payload({'content': 'x'})
+            self.assertEqual((raised.exception.status, raised.exception.code), (422, 'invalid_capture_text'))
+            self.assertNotIn('Qx7a', str(raised.exception))
+            self.assertIs(has_sensitive({'content': 'x'}), True)
+            self.assertEqual(privacy.redact_log('line Qx7a'), privacy.REDACTED)
+            self.assertGreater(privacy.UNEXPECTED_ERRORS, before)
+
+    def test_the_domain_refusals_go_through_the_border_untouched(self):
+        with patch.object(privacy, '_sanitize_text', side_effect=MemoryError('redaction_budget_exceeded', 'x', 422)):
+            with self.assertRaises(MemoryError) as raised:
+                sanitize_payload({'content': 'x'})
+            self.assertEqual(raised.exception.code, 'redaction_budget_exceeded')
+
+    def test_fuzz_of_the_public_functions_gives_a_result_or_a_closed_failure(self):
+        count, escaped = 0, []
+        for text in self.texts(400):
+            count += 1
+            try:
+                _sanitize_text(text)  # the inside: only a result or the 422 of a domain refusal, never an unforeseen exception
+            except MemoryError:
+                pass
+            except Exception as error:
+                escaped.append((text, type(error).__name__))
+            for call in (lambda: sanitize_payload({'content': text, 'meta': [text, {'k': text}]}), lambda: has_sensitive(text),
+                         lambda: privacy.redact_log(text), lambda: privacy.strip_private(text), lambda: privacy.secret_name(text)):
+                try:
+                    call()
+                except MemoryError:
+                    pass
+        self.assertGreater(count, 1500)
+        self.assertEqual(escaped[:5], [])
+
+    def test_the_log_formatter_never_prints_the_original_text_when_the_redaction_fails(self):
+        import io
+        import logging
+        from memory_platform.observability import JsonFormatter
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        handler.setFormatter(JsonFormatter())
+        logger = logging.Logger('foreign.unit')
+        logger.addHandler(handler)
+        stderr = io.StringIO()
+        with patch('memory_platform.observability.redact_log', side_effect=IndexError('Qx7a')), patch.object(sys, 'stderr', stderr):
+            logger.warning('connect password=Qx7aWv8bKj9c failed')
+        self.assertNotIn('Qx7a', stderr.getvalue())
+        self.assertNotIn('Qx7a', stream.getvalue())
+        self.assertIn('[REDACTADO]', stream.getvalue())
+        self.assertEqual(json.loads(stream.getvalue())['msg'], '[REDACTADO]')
+
+
 def kept_characters(original, output):
     """The indexes of the characters of `original` that `output` keeps: the blocks of three characters or more that the two have in
     common, aligned with difflib (a marker that the redaction writes shares at most a letter or two with what it replaces)."""
@@ -1065,17 +1213,25 @@ class MarkdownOracleTests(unittest.TestCase):
         # The paragraph of configuration.md that lists the forms that the redaction reads, with its own examples: a line of 14 KB with
         # unclosed quotes (`"<entry key=\\"password\\">valor</entry>"`) that both versions redact at length. The new one reads a quote
         # that does not close to the end of the line (fix 13: the value is never cut short of what is not understood).
-        '019145709e': 'a line of 14 KB of examples of unclosed strings: read to its end',
+        # (It is found by its first words, not by its digest: the paragraph is edited with every rule that is added.)
+        'paragraph of configuration.md': 'a line of 14 KB of examples of unclosed strings: read to its end',
     }
+    PARAGRAPH = '- **Asignaciones y miembros JSON.** Reconocen nombres como'
+
+    def improvement(self, section):
+        from memory_platform.tests.shell_word_oracle import digest
+        if section.startswith(self.PARAGRAPH):
+            return 'paragraph of configuration.md'
+        return digest(section) if digest(section) in self.IMPROVEMENTS else None
 
     def test_no_section_of_the_markdown_of_the_repository_loses_text_that_5e49eab_kept(self):
         from memory_platform.tests.shell_word_oracle import digest
         entries = json.loads(gzip.decompress((Path(__file__).parent / 'markdown_oracle.json.gz').read_bytes()).decode('utf-8'))
-        skipped = [entry for entry in entries if digest(entry[0]) in self.IMPROVEMENTS]
+        skipped = [entry for entry in entries if self.improvement(entry[0])]
         self.assertEqual(len(skipped), len(self.IMPROVEMENTS))  # every improvement is in the oracle, and none is listed twice
         compared, lost = 0, []
         for entry in entries:
-            if digest(entry[0]) in self.IMPROVEMENTS:
+            if self.improvement(entry[0]):
                 continue
             compared += 1
             section, before = entry[0], entry[1] if len(entry) == 2 else entry[0]

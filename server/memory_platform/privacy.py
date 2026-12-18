@@ -11,6 +11,7 @@ from heapq import merge
 from operator import itemgetter
 import re
 import json
+import functools
 import logging
 from contextvars import ContextVar
 from math import log2
@@ -176,6 +177,9 @@ _STEP = 150
 # run of plain words of a list costs for each word.
 _STEP_WORD = 50
 _STEP_ITEM = 85
+# What a word of a list goes on to after its own end: a value ends at a blank or at one of ; , ) & } ] and a quote, and a pipe is none of
+# them (`a|b` is one value, the one that the generic path gives it), so the first word, the words of a list and `NAME=` end alike.
+_ITEM_TAIL = re.compile(r'[^ \t\r\n\f\v;,)&}\]"\']*')
 _PLAIN_WORD = re.compile(r'[^"\'`\\$]+')
 _WORK = ContextVar('privacy_work', default=None)
 _LOG = logging.getLogger(__name__)
@@ -200,6 +204,36 @@ def _spend(amount=1):
             WORK_LIMIT_HITS += 1
             _LOG.warning('privacy work budget exceeded')  # no text in the log
             raise _WorkExceeded()
+
+
+UNEXPECTED_ERRORS = 0  # how many times a public function met an exception that nobody foresaw (a metric: no text in it)
+
+
+def _fail_closed(closed, log=True):
+    """The border of a public function of this module (fix 16). The errors of the domain (MemoryError, the 422 of the redaction) go
+    through as they are. Any other exception, one that nobody foresaw (an IndexError at the end of a text), is the end of a scan that
+    cannot say what a text holds, so it is answered as a text that was not scanned is: `'refuse'` raises the 422 `invalid_capture_text`
+    (a write: nothing is stored and the quota goes back); any other value is what the function answers instead (`True` for a
+    predicate that asks if a text is sensitive, the marker for a line of log). It is counted and logged by type, never with text.
+    Whoever adds a public function decorates it: tests/test_privacy_cost.py walks them all."""
+    def decorate(function):
+        @functools.wraps(function)
+        def guarded(*args, **kwargs):
+            try:
+                return function(*args, **kwargs)
+            except MemoryError:
+                raise
+            except Exception as error:
+                global UNEXPECTED_ERRORS
+                UNEXPECTED_ERRORS += 1
+                if log:
+                    _LOG.warning('privacy scan failed: %s', type(error).__name__)
+                if closed == 'refuse':
+                    raise MemoryError('invalid_capture_text', 'Privacy input cannot be scanned', 422) from None
+                return closed
+        guarded.fail_closed = True
+        return guarded
+    return decorate
 
 
 def work_units(text):
@@ -461,10 +495,12 @@ def _secret_name(name):
     ))
 
 
+@_fail_closed(True)
 def secret_name(key):
     return _secret_name(_normalize_name(key))
 
 
+@_fail_closed(True)
 def _secret_member(key, value):
     if value is None or value == '':
         return False
@@ -931,6 +967,7 @@ def _closes(text, index, closer):
     return slashes % 2 == 0
 
 
+_PASTED_AFTER_TICK = frozenset(('',) + tuple(_MYSQL_BLANKS) + tuple('\r\n.,;:!?)]}>"\'`'))
 _PASTED_AFTER = frozenset(_MYSQL_BLANKS + '\r\n.,;:!?)]}>"\'`')  # what can follow a closing quote without being pasted to it
 
 
@@ -1110,7 +1147,7 @@ def _shell_word_end(text, begin, closer=''):
     _spend(position - begin + 1)
     if position >= limit and position < len(text) and text[position] not in _MYSQL_BLANKS + '\r\n':
         position = _line_end(text, position)  # past the window: the value is the rest of the line
-    return position
+    return min(position, len(text))  # an escape at the end of the text steps over its end
 
 
 def _mysql_value_end(text, begin, closer):
@@ -1252,6 +1289,9 @@ def _set_list_items(text, position, options=False, closer=''):
         _spend(end - start + 1 + _STEP_WORD)
         if end - start >= _WINDOW:
             end = _SET_REST.match(text, end).end()
+        end = _ITEM_TAIL.match(text, end, end + _WINDOW).end()
+        if start < stop < end:
+            end = stop  # the closing of the code span or the string is not part of the last word (and a second scan is the same)
         if not first:
             spans.append((start, end))
         first = False
@@ -1999,8 +2039,9 @@ def _assignments(text):
                     substitution = _SUBSTITUTION.search(text, search, end)
                     if substitution and tick_run and substitution[0] == '`':
                         first, run = _tick_run(text, substitution.start())
-                        if run == tick_run:
-                            end = first  # the run that closes the code span
+                        content = (first == begin or text[begin] == '`') and text[first + run:first + run + 1] not in _PASTED_AFTER_TICK
+                        if run == tick_run and not content:
+                            end = first  # the run that closes the code span (but not a run with a word after it when the value itself starts with a backtick)
                             break
                         search = first + run  # any other run of backticks inside the span is part of the value
                         continue
@@ -2043,7 +2084,7 @@ def _assignments(text):
                 if word_value:
                     word = _word_at(_SET_WORD, text, begin)
                     if word and word.end() > end:
-                        word_end = word.end()
+                        word_end = _ITEM_TAIL.match(text, word.end(), word.end() + _WINDOW).end()
                         if word_closer:  # `say "set -x A_TOKEN b" and "c"`: the word ends where the string ends
                             stop = _closing_index(text, begin, word_closer)
                             if 0 <= stop < word_end:
@@ -2424,6 +2465,7 @@ def _entropy_spans(text):
             yield start, end
 
 
+@_fail_closed(True)
 def _entropy_member(key, value):
     if isinstance(value, str) and _ENTROPY_NAME.fullmatch(key.strip()):
         score = _entropy_score(value)
@@ -2533,6 +2575,7 @@ def _rescan(function, *args, **kwargs):
         _SCOPE.reset(token)
 
 
+@_fail_closed('refuse')
 def strip_private(text):
     if not isinstance(text,str) or len(text)>MAX_TEXT:
         raise MemoryError('invalid_capture_text','Capture text exceeds its supported bound',422)
@@ -2899,6 +2942,7 @@ def _hide_strings(value, depth=0):
     return value
 
 
+@_fail_closed('refuse')
 def sanitize_payload(payload, *, scanned=None, scanned_keys=None, report=None):
     """Reuse and retain clear strings within the same request.
 
@@ -2989,6 +3033,7 @@ def _truncate_log(text, limit):
     return text[:limit]
 
 
+@_fail_closed(REDACTED, log=False)  # a line of log that cannot be scanned is replaced whole; no log from here: the log would come back
 def redact_log(text):
     """Apply the capture rules to a bounded log line. Hide text that cannot be parsed."""
     try:
@@ -3003,6 +3048,7 @@ def redact_log(text):
         return REDACTED
 
 
+@_fail_closed(True)
 def has_sensitive(value, *, scanned=None, scanned_keys=None):
     """Always validate the tree and named members. Reuse completed text scans."""
     pending=[(value,0)]

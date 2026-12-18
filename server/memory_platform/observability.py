@@ -54,6 +54,16 @@ class JsonFormatter(logging.Formatter):
     keep their redacted, truncated text in `msg`, their logger name as `event` and, when they carry an exception, only its type."""
 
     def format(self, record):
+        try:
+            return self._format(record)
+        except Exception:  # whatever fails, `logging.handleError` must not get a say: it prints the raw record to stderr, secrets included
+            try:
+                level = str(record.levelname).lower()
+            except Exception:
+                level = 'error'
+            return json.dumps({'level': level, 'event': 'log', 'msg': '[REDACTADO]'}, separators=(',', ':'))
+
+    def _format(self, record):
         event = getattr(record, 'kairos_event', None)
         entry = {'ts': datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec='milliseconds'),
                  'level': record.levelname.lower(), 'event': event or _clean(record.name) or 'log'}

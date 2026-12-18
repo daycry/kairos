@@ -19,6 +19,7 @@ import gzip
 import hashlib
 import json
 import logging
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,9 +37,15 @@ def redacted_by(sanitize, pieces, text):
 
 
 def markdown_sections(root):
-    """The sections of every .md file under root (not in a hidden directory or node_modules), in the order of their paths."""
-    for path in sorted(Path(root).rglob('*.md')):
-        parts = path.relative_to(root).parts
+    """The sections of every .md file that git tracks under root (`git ls-files`), in the order of their paths. Never the files that
+    are not tracked: a folder of private notes (docs/knowledge/journal/) would end in a committed oracle. Without git, it stops."""
+    try:
+        listing = subprocess.run(['git', '-C', str(root), 'ls-files', '-z', '--', '*.md'], capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit('the Markdown oracle is made from the files that git tracks, and git failed: %s' % type(error).__name__)
+    for name in sorted(item for item in listing.decode('utf-8').split('\0') if item):
+        path = Path(root) / name
+        parts = Path(name).parts
         if any(part.startswith('.') or part == 'node_modules' for part in parts):
             continue
         try:
