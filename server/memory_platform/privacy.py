@@ -11,6 +11,7 @@ from heapq import merge
 from operator import itemgetter
 import re
 import json
+import logging
 from contextvars import ContextVar
 from math import log2
 
@@ -151,6 +152,47 @@ _WINDOW = 4096
 # starts at the name; _pasted_string_end gives back the white space before it) or the end of the line. No run of white
 # space is read by it: a pattern that did backtracked over every run (CWE-1333).
 _FIELD_END = re.compile(r'[,;|\r\n]|(?<=[ \t])[A-Za-z_][A-Za-z0-9_.-]*=')
+# The work budget, independent of the rules: the loops of the scan of a text count what they read (an iteration, the
+# characters of a word or a token), and a text that costs more than _WORK_FACTOR times its length plus _WORK_BASE is not read
+# any further: every line that holds a word of a secret is redacted whole (_conservative_lines). It is a count, not a clock,
+# so the same text always ends the same way. The patterns themselves are not counted: the pattern guard of the tests reads them.
+_WORK_FACTOR = 64
+_WORK_BASE = 20000
+_WORK = ContextVar('privacy_work', default=None)
+_LOG = logging.getLogger(__name__)
+WORK_LIMIT_HITS = 0  # how many texts went over the budget since the start (a metric: no text in it)
+_SENSITIVE_WORD = re.compile(
+    r'password|passwd|pwd|passphrase|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key|authorization|cookie'
+    r'|dsn|connection[_-]?string|pgpassword|_auth|bearer|mysql|mariadb|sshpass|docker[ \t]+login|\.netrc|pgpass|signature'
+    r'|-p[^\s]', re.IGNORECASE)
+
+
+class _WorkExceeded(Exception):
+    pass
+
+
+def _spend(amount=1):
+    work = _WORK.get()
+    if work is not None:
+        work[0] -= amount
+        if work[0] < 0:
+            raise _WorkExceeded()
+
+
+def _conservative_lines(text):
+    """The text with every line that holds a word of a secret replaced whole by the marker. Read once, from left to right."""
+    parts, position = [], 0
+    for found in _SENSITIVE_WORD.finditer(text):
+        if found.start() < position:
+            continue
+        start = max(text.rfind('\n', position, found.start()), text.rfind('\r', position, found.start())) + 1
+        start = max(start, position)
+        line = _LINE_END_CHARS.search(text, found.end())
+        end = line.start() if line else len(text)
+        if text[start:end] != REDACTED:
+            parts.extend([text[position:start], REDACTED])
+            position = end
+    return ''.join(parts) + text[position:]
 # A .pgpass line: exactly five fields, host:port:database:user:password, whose password may hold escaped colons.
 # The host is a name with a letter, an IPv4 address or *, the port is 1-65535 or *, and a line of hexadecimal groups
 # (an IPv6 address, a MAC address) or a time stamp is not one (_pgpass_line).
@@ -163,6 +205,12 @@ _PGPASS_HOST = re.compile(
     r'|(?![0-9]{4}-[0-9]{2}-[0-9]{2})(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?'
     r'(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*')
 # A version (v1) or a word of prose in a field is not a host, a database or a user.
+# The output of grep -n (`compose.yaml:7:image:redis:7`): a file name, a line number below 1024 and two more fields.
+_PGPASS_FILES = frozenset((
+    'yaml', 'yml', 'xml', 'json', 'md', 'txt', 'html', 'htm', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java',
+    'kt', 'c', 'h', 'cpp', 'hpp', 'cc', 'cs', 'php', 'rb', 'sh', 'bash', 'toml', 'ini', 'cfg', 'conf', 'env', 'sql', 'css',
+    'scss', 'log', 'csv', 'lock', 'gradle', 'properties', 'tf', 'proto', 'vue', 'swift', 'pl', 'lua', 'rst', 'tex',
+))
 _PGPASS_VERSION = re.compile(r'[vV][0-9]+(?:\.[0-9]+)*\Z')
 _PGPASS_WORDS = frozenset((
     'fix', 'fixme', 'todo', 'this', 'that', 'these', 'those', 'later', 'soon', 'here', 'there', 'now', 'then', 'done', 'ok',
@@ -195,19 +243,28 @@ _PASSWORD_FLAG = re.compile(
 # mysql -pv, mysqladmin and mysqldump: a command (at the start of a line, after a separator or a quote, behind sudo or
 # docker exec) whose words before -p are options and the values of -h, -u, -P, -D, -S and -e. Prose that mentions
 # mysql and then -pedantic is not one.
-_MYSQL_WRAPPER = (r"""(?:(?:sudo|doas|env|exec|time|nohup|command|nice|watch|xargs|stdbuf|setsid|timeout[ \t]+(?:-\S+[ \t]+)*[0-9][0-9.]*[smhd]?)"""
-                  r"""(?:[ \t]+(?:-[A-Za-z-]+(?:[ \t]+(?!-)[^\s;&|]+)?|[A-Za-z_][A-Za-z0-9_]*=[^\s;&|]*)){0,6}[ \t]+){0,3}""")
 # The command: at any path (/usr/bin/mysql, "C:\Program Files\MySQL\bin\mysql.exe") with or without .exe, behind the wrappers
-# that run it (sudo -u mysql, env X=1, nohup) or docker exec. Its arguments are read by _mysql_password_forms.
-_MYSQL_START = re.compile(
-    r"""(?:^|(?<=[\r\n;&|("']))[ \t]*""" + _MYSQL_WRAPPER
-    + r"""(?:(?:docker|podman|kubectl)[ \t]+exec[^\r\n;&|]{0,200}?[ \t])?"""
-    + r"""(?:(?<=["'])[^"'\r\n]{0,260}?[/\\]|[^\s;&|"'<>()=]*[/\\])?"""
-    + r"""(?:(?P<dump>mysql(?:dump|check|import|show)|mariadb-(?:dump|check|import|show))"""
-    + r"""|mysql(?:admin|slap|pump|binlog)?|mariadb(?:-(?:admin|slap|binlog))?)(?:\.exe)?["']?(?![A-Za-z0-9_.-])""")
+# that run it (sudo -u mysql, env X=1, nohup, timeout 5) or docker exec. A command starts at the beginning of the text, of a
+# line, or after ; & | ( or a quote; the wrappers and its arguments are read word by word (_mysql_command_at,
+# _mysql_password_forms), never with a pattern that can take the next command's words for its own.
+_MYSQL_START = re.compile(r"""(?:^|(?<=[\r\n;&|("']))[ \t]*""")
+_MYSQL_WORD = re.compile(
+    r"""(?:(?<=["'])[^"'\r\n]{0,260}?[/\\]|[^\s;&|"'<>()=`]*[/\\])?"""
+    r"""(?:(?P<dump>mysql(?:dump|check|import|show)|mariadb-(?:dump|check|import|show))"""
+    r"""|mysql(?:admin|slap|pump|binlog)?|mariadb(?:-(?:admin|slap|binlog))?)(?:\.exe)?["']?(?![A-Za-z0-9_.-])""")
+_SHELL_TOKEN = re.compile(r"""[^\s;&|()<>"'`]+""")
+_MYSQL_WRAPPERS = frozenset(('sudo', 'doas', 'env', 'exec', 'time', 'nohup', 'command', 'nice', 'watch', 'xargs', 'stdbuf',
+                             'setsid', 'timeout'))
+_MYSQL_RUNNERS = frozenset(('docker', 'podman', 'kubectl'))
+_MYSQL_ASSIGNMENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=')
+_MYSQL_DURATION = re.compile(r'[0-9][0-9.]*[smhd]?\Z')
+_BLANK_RUN = re.compile(r'[ \t]+')
+_COMMAND_STOP = re.compile(r'[\r\n;&|]')
+# The blanks between the arguments: ASCII and the Unicode spaces that separate words.
+_MYSQL_BLANKS = ' \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000'
 _MYSQL_ARGUMENT = re.compile(r"""\"[^\"\r\n]*\"|'[^'\r\n]*'|[^\s;&|\"']+""")
 _MYSQL_TAKES_VALUE = re.compile(r'-[huPDSe]\Z')
-_MYSQL_ANY_PASSWORD = re.compile(r'[ \t]-p(?=[^ \t\r\n])')
+_MYSQL_ANY_PASSWORD = re.compile('[' + _MYSQL_BLANKS + ']-p(?=[^' + _MYSQL_BLANKS + r'\r\n])')
 # ENV NAME value and ARG NAME value (Dockerfile): the rest of the line is the value.
 # In upper case it is the instruction; in lower case only a name in upper case counts (`env token rotation` is prose).
 _DOCKER_ENV = re.compile(
@@ -567,10 +624,12 @@ def _named_forms(text):
         for match in _PASSWORD_FLAG.finditer(text):
             forms.append((match.start('name'), match.start('name'), match.end('name'), match.end(), '=', 'password'))
         reach = 0
-        for match in _MYSQL_START.finditer(text):
-            if match.start() >= reach:
-                found, reach = _mysql_password_forms(text, match)
-                forms.extend((start, start, end, end, '=', 'password') for start, end in found)
+        for begin in _MYSQL_START.finditer(text):
+            if begin.end() >= reach:
+                command = _mysql_command_at(text, begin.end())
+                if command:
+                    found, reach = _mysql_password_forms(text, *command)
+                    forms.extend((start, start, end, end, '=', 'password') for start, end in found)
     if 'ENV' in text or 'ARG' in text or 'env' in text or 'arg' in text:
         reach = 0
         for match in _DOCKER_ENV.finditer(text):
@@ -631,6 +690,7 @@ def _xml_content_texts(text, position, name, missing, require_close=False):
     closed = False
     names = [name]
     for _ in range(_XML_WALK):
+        _spend()
         mark = text.find('<', position)
         if _NOT_BLANK.search(text, position, mark if mark >= 0 else len(text)):
             found.append(position)
@@ -681,6 +741,8 @@ def _pgpass_line(match):
         return False
     if _PGPASS_VERSION.match(host):
         return False
+    if host.rpartition('.')[2].lower() in _PGPASS_FILES and '.' in host and match['port'] != '*' and int(match['port']) < 1024:
+        return False  # grep -n output; a file name host with a real port (prod.log:5432) is still a host
     dotted = '.' in host
     for field in (match['database'], match['user']):
         if field != '*' and (not any(character.isalpha() for character in field)
@@ -711,6 +773,7 @@ def _env_item_forms(text):
             continue
         position = command.end()
         words = []
+        _spend()
         while len(words) < 24:
             gap = _PS_GAP.match(text, position)
             word = _word_at(_PS_WORD, text, gap.end()) if gap else None
@@ -718,6 +781,7 @@ def _env_item_forms(text):
                 break
             words.append(word.span())
             position = word.end()
+            _spend(position - word.start() + 1)
             if position - word.start() >= _WINDOW:
                 reach = position
                 break
@@ -770,36 +834,79 @@ def _env_item_forms(text):
             yield value[0], name_start, name_end, value[0], 'ps', None
 
 
-def _mysql_password_forms(text, match):
-    """The -p of a mysql command: its arguments are options (and the word after -h, -u, -P, -D, -S, -e), and one word that
-    is not an option (a database; up to three for mysqldump and its kind). The words are read up to the end of the command
-    or the window. Past the window nothing is known of the line, so every -pVALUE of it is a password.
+def _mysql_command_at(text, position):
+    """Where the name of the mysql command that starts at position ends, and whether it is mysqldump or its kind; None if
+    the words from position are not a mysql command. Before it can come wrappers (sudo -u mysql, env X=1, timeout -k 1 5s,
+    nohup...) with their options, assignments and numbers, or `docker exec ...`: at most ten words are read."""
+    value_next = False
+    for step in range(10):
+        found = _MYSQL_WORD.match(text, position)
+        if found:
+            return found.end(), bool(found['dump'])
+        token = _SHELL_TOKEN.match(text, position)
+        if not token:
+            return None
+        _spend(len(token[0]) + 1)
+        word = token[0]
+        if not step and word not in _MYSQL_WRAPPERS and word not in _MYSQL_RUNNERS:
+            return None
+        gap = _BLANK_RUN.match(text, token.end())
+        if not gap:
+            return None
+        if word in _MYSQL_RUNNERS and text.startswith('exec', gap.end()) and not _SHELL_TOKEN.match(text, gap.end() + 4):
+            # docker exec -i name mysql: any words up to 200 characters on the line, then the command
+            limit = min(len(text), gap.end() + 200)
+            stop = _COMMAND_STOP.search(text, gap.end(), limit)
+            limit = stop.start() if stop else limit
+            blank = _BLANK_RUN.search(text, gap.end(), limit)
+            while blank:
+                found = _MYSQL_WORD.match(text, blank.end())
+                if found:
+                    return found.end(), bool(found['dump'])
+                blank = _BLANK_RUN.search(text, blank.end(), limit)
+            return None
+        position = gap.end()
+        # options, assignments, numbers and the value of an option are the wrapper's own words
+        if word.startswith('-'):
+            value_next = '=' not in word
+        elif value_next:
+            value_next = False
+        elif not (_MYSQL_ASSIGNMENT.match(word) or _MYSQL_DURATION.match(word) or word in _MYSQL_WRAPPERS
+                  or word in _MYSQL_RUNNERS):
+            return None
+    return None
 
-    With the (start, end) of each -p, and where a line read to its end ends (0 if not): the commands before it are inside it.
+
+def _mysql_password_forms(text, position, dump):
+    """The -p of a mysql command whose name ends at position: its arguments are options (and the word after -h, -u, -P, -D,
+    -S, -e), and one word that is not an option (a database; eight for mysqldump and its kind). The words are read up to the
+    end of the command or the window. Past the window nothing is known of the line, so every -pVALUE of it is a password.
+
+    With the (start, end) of each -p, and where the reading ended: the commands that start before it are inside it.
     """
-    position = match.end()
     limit = position + _WINDOW
-    allowed = 8 if match['dump'] else 1
+    allowed = 8 if dump else 1
     words = 0
     takes = False
     while True:
         start = position
-        while start < len(text) and text[start] in ' \t':
+        while start < len(text) and text[start] in _MYSQL_BLANKS:
             start += 1
         if start >= limit:
             break
         glued = start == position and text.startswith(('"', "'"), start)
         if start >= len(text) or (start == position and not glued):
-            return [], 0
+            return [], position
         token = _MYSQL_ARGUMENT.match(text, start, limit)
         if not token:
             if text[start] in '"\'':
                 break  # a string that does not close in the window or the line
-            return [], 0
+            return [], position
         position = token.end()
+        _spend(position - start + 1)
         word = token[0]
         if word.startswith('-p') and (len(word) > 2 or text.startswith(('"', "'"), position)):
-            return [(start - 1, start + 2)], 0
+            return [(start - 1, start + 2)], position
         if glued:
             continue
         if takes and not word.startswith('-'):
@@ -809,9 +916,10 @@ def _mysql_password_forms(text, match):
         else:
             words += 1
             if words > allowed:
-                return [], 0
+                return [], position
     end = _LINE_END_CHARS.search(text, position)
     end = end.start() if end else len(text)
+    _spend(end - position + 1)
     return [(found.start(), found.start() + 3) for found in _MYSQL_ANY_PASSWORD.finditer(text, position, end)], end
 
 
@@ -846,6 +954,7 @@ def _substitution_end(text, substitution, missing):
         depth = 1
         end = -1
         for token in _SUBSTITUTION_TOKEN.finditer(text, start):
+            _spend()
             if token[0] in '()':
                 depth += 1 if token[0] == '(' else -1
                 if not depth:
@@ -868,6 +977,7 @@ def _set_list_items(text, position, options=False):
     word = _word_at(_SET_WORD, text, position)
     while word:
         end = word.end()
+        _spend(end - word.start() + 1)
         if end - word.start() >= _WINDOW:
             items.append(end)
             end = reach = _SET_REST.match(text, end).end()
@@ -1316,6 +1426,7 @@ def _heredoc_spans(text):
         limit = min(len(text), search + _WINDOW)
         end = limit
         while (index := text.find(word, search, limit)) >= 0:
+            _spend()
             search = index + len(word)
             start = index
             while start > match.end() and index - start < 256 and text[start - 1] in ' \t':
@@ -1369,6 +1480,7 @@ def _assignments(text):
     if forms:
         names = merge(names, forms, key=itemgetter(0))
     for match_start, name_start, name_end, begin, separator, normalized in names:
+        _spend()
         # Even the shortest secret names (pwd and dsn) need three raw characters.
         if name_end - name_start < 3:
             continue
@@ -1574,6 +1686,7 @@ def _assignments(text):
             else:
                 search = basic_password if basic_password is not None else begin
                 while True:
+                    _spend()
                     stop = scan.ends(search)
                     end = stop.start() if stop else len(text)
                     if stop and stop[0] in ' \t' and (end - _backslash_start(text, end)) % 2:
@@ -1649,6 +1762,7 @@ def _assignment_quote_end(text, opener, unclosed, until=None):
     key = slashes, delimiter
     if key not in unclosed:
         for closing in _quote_positions(text, delimiter, start + (2 if triple else 0)):
+            _spend()
             if until is not None and closing >= until:
                 return -1
             if triple:
@@ -2412,7 +2526,17 @@ def _scan_plain_text(text, *, tokens_checked=False):
     text = updated
     if _PEM_BEGIN.search(text):
         raise MemoryError('invalid_private_key_block','Private key blocks must be complete before redaction',422)
-    assigned_text, assigned = _assignments(text)
+    work = _WORK.set([_WORK_FACTOR * len(text) + _WORK_BASE])
+    try:
+        assigned_text, assigned = _assignments(text)
+    except _WorkExceeded:
+        global WORK_LIMIT_HITS
+        WORK_LIMIT_HITS += 1
+        _LOG.warning('privacy work budget exceeded: %d characters read line by line', len(text))
+        assigned_text = _conservative_lines(text)
+        assigned = assigned_text != text
+    finally:
+        _WORK.reset(work)
     updated = _redact_spans(assigned_text, _entropy_spans(assigned_text))
     return updated, changed or assigned or updated != assigned_text
 

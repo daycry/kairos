@@ -743,6 +743,112 @@ def anchored_patterns(module):
     return anchored
 
 
+def pattern_literals(pattern):
+    """The words that a pattern is made of (`timeout`, `sudo`, `mysql`, `Set-Item`, `export`...): what its source holds outside
+    escapes, groups, classes and counts."""
+    joined = {first + '-' + second
+              for found in re.finditer(r'\(\?:([A-Za-z|]+)\)-\(\?:([A-Za-z|]+)\)', pattern.pattern)
+              for first in found[1].split('|') for second in found[2].split('|')}  # (?:Set|New)-(?:Item|Content)
+    source = re.sub(r'\\.', ' ', pattern.pattern)
+    source = re.sub(r'\(\?P<[^>]*>|\(\?P=[^)]*\)|\(\?[a-zA-Z]*[:)]|\(\?<?[=!]', ' ', source)
+    source = re.sub(r'\[\^?[^\]]*\]|\{[0-9,]*\}', ' ', source)
+    return sorted(joined | set(re.findall(r'[A-Za-z][A-Za-z0-9_-]{2,}', source)))
+
+
+def collection_words(module):
+    """The words of the sets and tuples of strings of a module (the wrappers of a command, the schemes of a header...): a
+    word that a rule reads from a set is as much a keyword as one that a pattern holds."""
+    found = set()
+    for value in vars(module).values():
+        if isinstance(value, (frozenset, set, tuple)) and 0 < len(value) <= 200 and all(isinstance(item, str) for item in value):
+            found.update(item for item in value if re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{2,}', item))
+    return found
+
+
+SEPARATORS = (';', ' ', '(', '"', '\n')
+TAILS = ('', ' -x ', ' a ')
+
+
+class LiteralGuardTests(unittest.TestCase):
+    """T-107 fix8: the quadratic growth that a keyword makes: `;timeout -x` repeated, whose pattern took the next command for its
+    own words, was in no text of the guard of the patterns. The words of every pattern are the units here, with the
+    separators of a shell, for each pattern and for the whole of `_sanitize_text` and `has_sensitive` (a loop that calls a
+    pattern is quadratic with a linear pattern too)."""
+    SMALL, MIDDLE, LARGE, BOUND, FLOOR = 512, 2048, 16384, 150, .0005
+
+    def literals(self):
+        found = collection_words(privacy)
+        for pattern in compiled_patterns(privacy):
+            found.update(pattern_literals(pattern))
+        return sorted(found)
+
+    def growth_is_linear(self, function, unit, suffix=''):
+        # A loaded host can push one measure over the bound; a real growth repeats, so only a second measure decides.
+        return self.measured_linear(function, unit, suffix) or self.measured_linear(function, unit, suffix)
+
+    def measured_linear(self, function, unit, suffix=''):
+        texts = [((unit * (size // len(unit) + 1))[:size] + suffix) for size in (self.SMALL, self.MIDDLE, self.LARGE)]
+
+        def seconds(text, samples):
+            times = []
+            for _ in range(samples):
+                started = time.perf_counter()
+                try:
+                    function(text)
+                except MemoryError:
+                    pass
+                times.append(time.perf_counter() - started)
+            return min(times)
+
+        small = max(seconds(texts[0], 3), self.FLOOR)
+        # Four times the text costs about 4 times as much, or 16 if the cost is quadratic.
+        if seconds(texts[1], 1) / small < 6:
+            return True
+        return seconds(texts[2], 1) / small <= self.BOUND  # 32 times the text: 32 if linear, 1024 if quadratic
+
+    def test_the_words_of_the_patterns_are_found(self):
+        literals = self.literals()
+        self.assertGreater(len(literals), 100)
+        for word in ('timeout', 'sudo', 'mysql', 'Set-Item', 'nohup', 'password', 'docker', 'machine', 'Digest'):
+            self.assertIn(word, literals)
+
+    def test_every_pattern_grows_linearly_on_its_own_words_between_separators(self):
+        anchored = anchored_patterns(privacy)
+        slow = []
+        for pattern in compiled_patterns(privacy):
+            here = id(pattern) in anchored
+            for word in pattern_literals(pattern):
+                for separator in SEPARATORS:
+                    for tail in TAILS:
+                        def read(text):
+                            if here:
+                                pattern.match(text, 0)
+                            else:
+                                for _ in pattern.finditer(text):
+                                    pass
+                        if not self.growth_is_linear(read, separator + word + tail, ' -pS'):
+                            slow.append((pattern.pattern[:60], separator + word + tail))
+                            break
+                    else:
+                        continue
+                    break
+                else:
+                    continue
+                break
+        self.assertEqual(slow, [])
+
+    def test_sanitize_and_has_sensitive_grow_linearly_on_every_word_of_every_pattern(self):
+        slow = []
+        with patch.object(privacy, '_WINDOW', 64, create=True):
+            for word in self.literals():
+                for separator, tail in ((';', ' -x'), (' ', ''), ('"', ' a'), ('\n', ' -x ')):
+                    unit = separator + word + tail
+                    for name, function in (('sanitize', _sanitize_text), ('has_sensitive', has_sensitive)):
+                        if not self.growth_is_linear(function, unit, ' -pS'):
+                            slow.append((name, unit))
+        self.assertEqual(slow, [])
+
+
 class PatternGuardTests(unittest.TestCase):
     """T-107 fix7: no regular expression of privacy.py may backtrack over a run (CWE-1333). Three fixes in a row each added
     a quadratic search through a pattern; this reads every pattern, not the rules that someone thought of."""
@@ -793,6 +899,60 @@ class PatternGuardTests(unittest.TestCase):
                     continue
                 break
         self.assertEqual(slow, [])
+
+
+class WorkBudgetTests(unittest.TestCase):
+    """T-107 fix8: the loops of a scan count what they read, and a text that costs more than 64 times its length plus 20,000
+    is read line by line: every line with a word of a secret is redacted whole. A count, not a clock: the same text always
+    ends the same way."""
+
+    TEXT = 'user=bob\npassword=a"b c\nplain line\nAPI_TOKEN=x y\r\nmysql -pS\nlast'
+
+    def test_a_text_over_the_budget_redacts_every_line_with_a_secret_word_whole(self):
+        before = privacy.WORK_LIMIT_HITS
+        with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', 0), \
+                self.assertLogs('memory_platform.privacy', 'WARNING') as logged:
+            output, changed = _sanitize_text(self.TEXT)
+        self.assertTrue(changed)
+        self.assertEqual(output, 'user=bob\n[REDACTADO]\nplain line\n[REDACTADO]\r\n[REDACTADO]\nlast')
+        self.assertGreaterEqual(privacy.WORK_LIMIT_HITS, before + 1)
+        self.assertNotIn('password', ''.join(logged.output))  # the log has no text in it
+
+    def test_the_conservative_output_is_stable(self):
+        with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', 0):
+            output = _sanitize_text(self.TEXT)[0]
+            self.assertEqual(_sanitize_text(output)[0], output)
+        self.assertEqual(_sanitize_text(output)[0], output)
+
+    def test_the_same_text_ends_the_same_way_every_time(self):
+        with patch.object(privacy, '_WORK_FACTOR', 1), patch.object(privacy, '_WORK_BASE', 50):
+            first = _sanitize_text('set -x API_TOKEN a\n' * 40)
+            self.assertEqual(_sanitize_text('set -x API_TOKEN a\n' * 40), first)
+
+    def test_a_text_of_the_corpus_stays_far_from_the_budget(self):
+        before = privacy.WORK_LIMIT_HITS
+        for text in ('password=x ' * 2000, 'Set-Item Env:API_TOKEN a ' * 500, 'mysql -h a -u b ' * 500, TEXT_WITH_KEYS):
+            _sanitize_text(text)
+        self.assertEqual(privacy.WORK_LIMIT_HITS, before)
+
+    def test_a_scan_that_has_lost_its_window_goes_over_the_budget_and_ends_stable(self):
+        before = privacy.WORK_LIMIT_HITS
+        # The word and the window of fix 5 (a backtick did not escape a quote, nothing stopped a word): every Set-Item reads the
+        # line to its end.
+        old_word = re.compile(r'''(?:"(?:[^"`\r\n]|`.)*"?|'[^'\r\n]*'?|[^ \t\r\n;&|"'])+''')
+        with patch.object(privacy, '_WINDOW', 1 << 30), patch.object(privacy, '_PS_WORD', old_word):
+            output, changed = _sanitize_text('Set-Item `"' * 3000 + ':')
+        self.assertGreater(privacy.WORK_LIMIT_HITS, before)
+        self.assertEqual(_sanitize_text(output)[0], output)
+
+    def test_a_mysql_command_inside_the_words_of_another_is_not_read_again(self):
+        started = time.perf_counter()
+        _sanitize_text('-p\n' + '(mysql -h ' * 20000)
+        self.assertLess(time.perf_counter() - started, 3)
+        self.assertEqual(_sanitize_text('(mysql -h db -pHunter2)')[0], '(mysql -h db -p[REDACTADO])')
+
+
+TEXT_WITH_KEYS = 'token=abc password: "x y" Authorization: Bearer abcdefghijklmnop\n' * 300
 
 
 class WindowTests(unittest.TestCase):
