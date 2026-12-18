@@ -309,9 +309,10 @@ class RedactionCasesTests(unittest.TestCase):
             ingest._materialize_extract(connection, {'project_id': 'p', 'item_id': 'i'}, prepared,
                                         scanned=scanned, scanned_keys=scanned_keys)
         calls = [call.args[0] for call in scan.call_args_list if not call.kwargs.get('budget_only')]
-        for once in ('public title', 'public evidence', 'memory://fixture', 'password=example-value',
-                     'password=' + REDACTED):
+        for once in ('public title', 'public evidence', 'memory://fixture', 'password=example-value'):
             self.assertEqual(calls.count(once), 1, once)
+        # What the scan of the content returned is not scanned again (fix 10): it is a text that a second scan leaves as it is.
+        self.assertEqual(calls.count('password=' + REDACTED), 0)
 
     def test_rejects_unclosed_triple_and_escaped_assignments(self):
         for value in ('password="""example-value', r'password=\"""', '<private\u00a0>hidden</private>'):

@@ -955,6 +955,39 @@ class WorkBudgetTests(unittest.TestCase):
                 _sanitize_text(text)
         self.assertLessEqual(sum(spent), 1000 + privacy._WINDOW + 1)  # the last count, at most one window
 
+    def test_the_budget_is_the_texts_and_the_stabilization_shares_it(self):
+        # fix 10: each pass had its own, so a text that was accepted cost about three times the budget.
+        text = 'password=x\nplain line\n' * 200
+        total, real = [0], privacy._spend
+
+        def counting(amount=1):
+            total[0] += amount
+            real(amount)
+
+        with patch.object(privacy, '_spend', counting):
+            _sanitize_text(text)
+        first = privacy.work_units(text)
+        self.assertGreater(total[0], first)  # the pass over the output costs something too
+        with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', total[0] - 1):
+            with self.assertRaises(MemoryError) as caught:  # the first pass fits in it by itself, the two do not
+                _sanitize_text(text)
+        self.assertEqual(caught.exception.code, 'redaction_budget_exceeded')
+        with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', total[0]):
+            self.assertTrue(_sanitize_text(text)[1])
+
+    def test_the_ingestion_does_not_scan_again_what_sanitize_payload_produced(self):
+        scanned, scanned_keys = set(), {}
+        payload = {'title': 't', 'content': 'a\npassword=Hunter2 x\nb', 'facts': []}
+        cleaned, changed = sanitize_payload(payload, scanned=scanned, scanned_keys=scanned_keys)
+        self.assertTrue(changed)
+        calls = []
+        real = privacy._sanitize_text
+        with patch.object(privacy, '_sanitize_text', lambda *args, **kwargs: calls.append(args[0]) or real(*args, **kwargs)):
+            self.assertFalse(has_sensitive(cleaned, scanned=scanned, scanned_keys=scanned_keys))
+        self.assertNotIn(cleaned['content'], calls)
+        self.assertNotIn('t', calls)
+        self.assertNotIn('Hunter2', cleaned['content'])
+
     def test_the_same_text_ends_the_same_way_every_time(self):
         with patch.object(privacy, '_WORK_FACTOR', 0), patch.object(privacy, '_WORK_BASE', 50):
             for _ in range(2):
@@ -1081,6 +1114,8 @@ class UnitsPerCharacterTests(unittest.TestCase):
         self.assert_cheap('words', (((s + w + t), ((s + w + t) * 2048)[:2048]) for w in words for s, t in forms))
 
     def test_the_chained_quotes_and_the_worst_known_texts(self):
+        block = ':\n' + ("Set-Item `''" * 400)[:4000]  # 24 words of a line that fill the window, for each Set-Item of it: 42 units
+        self.assert_cheap('block', (('block', block * 16),))
         units = ('Set-Item "\':', '"a"\'b\'', '"a"\'b\'c"d"\'e\'', 'Set-Item `"', ';timeout -x', "x\"'y:", "'\"", 'password="\'a',
                  "a'\"b:", "$('\"", '`"\'', 'Set-Item \\"{')
         self.assert_cheap('worst', ((unit, (unit * 20000)[:16384]) for unit in units))
