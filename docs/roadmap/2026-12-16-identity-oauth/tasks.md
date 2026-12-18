@@ -559,24 +559,32 @@ RED: `server/memory_platform/tests/test_access_users.py::LookupTests` falló con
 ### T-17 — `capabilities`: acciones nuevas, `projects.<id>` y `project_quota`
 
 - **Descripción**: Acciones nuevas, `projects.<id>.permissions` de la credencial (vía `_require`), `share` y `owner` con sesión, `project_quota`; `account.password` deja de publicarse. Salda G5 de access-control. DC-04.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 10h · real —
 - **Tiempo IA (ejec.)**: est. 1.03h · real —
 - **Previsión IA**: 283 k in / 25 k out tok
 - **Dependencias**: T-16
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/store_auth.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/contract_growth.json`
+- **Archivos**: `server/memory_platform/store_auth.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/contract_growth.json`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json`, `docs/operations.md`
+- **Changelog**: `GET /v1/auth/me` dice, por proyecto, los permisos de la credencial, los niveles que una sesión puede compartir y si puede transferirlo, y la cuota de proyectos; `account.password` ya no se publica.
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] Con `write` en A y `read` en B, en B faltan publicar y validar
-- [ ] Valores nuevos de `actions` según G5 (`x-kairos-open-enum`)
+- [x] Con `write` en A y `read` en B, en B faltan publicar y validar — `ProjectCapabilitiesTests.test_with_write_in_one_project_and_read_in_another_the_second_has_no_publish_or_validate`: con `read`, `write`, `publish` y `validate` en A y solo `read` en B, `projects.B.permissions` es `['read']` mientras `actor.scopes` lleva la unión; `test_every_published_permission_is_allowed_by_the_server_and_every_absent_one_is_not` y `test_a_key_is_checked_by_the_resolver_as_well` comparan cada permiso publicado con lo que `require_permission` decide para los ocho perfiles (una clave lleva solo los suyos); commit `bf051b8`
+- [x] Valores nuevos de `actions` según G5 (`x-kairos-open-enum`) — `actions` es un enum abierto (`x-kairos-open-enum` y la nota «ignora los valores que no conozcas» en los `items`) con los valores nuevos al final (`apps.manage`, `invites.manage`, `tokens.ci`); `test_capabilities_are_an_optional_field_of_the_identity_in_the_openapi` lo comprueba y `compatible()` da `[]` contra la línea base `6d8590b`; `CONTRACT` OK. Ver la nota de publicación en las notas
 
 **Notas**: Patrón: `store_auth.py:153-183`. 4 h base sobre la evaluación por la ampliación de CA-15 (`89c0619`).
 
+**Notas · 2026-12-18** # T-17 notas  - `projects.<id>`: `permissions` = cada uno de `publish`, `read`, `validate` y `write` que `_require` admite para ESTA credencial (una clave, solo los suyos; `admin` implica los cuatro); `share` = los niveles que `_share_authorize` admite (la misma función que usan las rutas de miembros: sesión o bootstrap, `_delegate` con los permisos del nivel); `owner: true` = lo que admite `_transfer_authorize` (la misma función que usa `PUT .../owner`, ahora extraída de `transfer_project`: propietario o admin global con `admin` en el proyecto) y el proyecto no es personal (la ruta da 409 si lo es). Valores ordenados alfabéticamente; los campos ausentes significan «no». Se publica un proyecto solo si la credencial tiene algún permiso en él. `project_quota` = `{used, limit}` para una sesión o el bootstrap que no es admin global y tiene cuota (`MEMORY_PROJECTS_PER_USER` distinto de 0); la cuenta es la de `create_project` y `transfer_project` (`OWNED_PROJECTS`, una sola consulta en `store_auth.py`). `_capabilities` sigue sin SQL propio (la guarda `test_the_capabilities_are_computed_by_the_resolver_from_its_own_answers`). - DESVIACIÓN del diseño y de la descripción de la tarea (decisión mía, a confirmar): las tres acciones nuevas entran en el vocabulario (`apps.manage`, `invites.manage`, `tokens.ci`: enum abierto, G5) pero NO se publican todavía, porque `test_capabilities` exige `publicada <=> la ruta no da 403` y ninguna de sus rutas existe (T-46 `/v1/invitations`, T-69 el token de CI, T-70 aplicaciones conectadas): publicarlas ahora sería falso. Cada una de esas tareas debe añadir su fila a `ACTION_ROUTES`, mover la acción de `NOT_YET_PUBLISHED` a `ACTIONS` y publicarla en `_capabilities`. - `account.password` deja de publicarse, como pide la tarea, pero `web/src/account-panel.ts:13` abre «Mi cuenta» solo si recibe `account.password`: hasta que T-44 reescriba el panel, el portal muestra «Mi cuenta requiere una sesión de usuario» a todos (la ruta `POST /v1/auth/password` sigue viva hasta T-43). No se ha tocado el portal (fuera de `Archivos`); un cambio de una línea (`account.sessions`) lo evitaría si se quiere antes de T-44. - `docs/identity.md:195` y `docs/architecture.md:149` siguen diciendo que el portal abre «Mi cuenta» con `account.password`; los reescribe el documentador con T-44. - Ficheros fuera de `Archivos` declarados arriba: `store_access.py` (`_transfer_authorize`, `_may_share`, `_may_transfer`, `_project_quota`), `test_auth_cache.py` (`RESOLVERS`), `store_surface.json`, `docs/operations.md` (párrafo de `capabilities`). `contract_growth.json` no cambia (solo registra crecimientos de herramientas MCP). - Contrato: `Capabilities` gana `projects` y `project_quota` (opcionales, G4) y tres valores al final de `actions` (G5); el texto de la descripción del componente no cambia (F2).
+
+**Cierre · 2026-12-18** Commit `bf051b8`. Suites Docker (módulos tocados): `test_capabilities` (21 pruebas con las 8 nuevas de `ProjectCapabilitiesTests` y `CapabilitiesTests` actualizadas), `test_contract_additive`, `test_contract_rule`, `test_access_authz`, `test_access_users`, `test_limits_quota`, `test_mcp_contract_copy`: 227 pruebas, 1 fallo (`test_store_surface`, instantánea de los métodos privados nuevos, regenerada en el mismo commit); las guardas estáticas de `test_auth_cache` (`EveryTransactionTests`, `WritersEmptyTheCacheTests`, `ResolverBoundaryTests`) y `test_store_surface` pasan. `CONTRACT` OK. La suite completa va al cierre de T-18.
+
 **Restricciones de la versión 16** (`user_code_hash` único con filas viejas, `pending_links_open_email` con caducados y `actor_identities_email` no único): ver las notas de T-16.
+
+
+RED: `server/memory_platform/tests/test_capabilities.py::ProjectCapabilitiesTests` falló con capabilities no trae projects ni project_quota: KeyError y diferencias en los ocho perfiles de CapabilitiesTests, y el enum de actions sin x-kairos-open-enum · 2026-12-18.
 
 ### T-18 — Caché de permisos, recorrido del resolvedor y pruebas integrales de K1
 
