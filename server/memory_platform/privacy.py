@@ -291,7 +291,7 @@ _SUBSTITUTION_TOKEN = re.compile(r'''"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[()]''', re.D
 _PS_COMMAND = re.compile(r'(?<![A-Za-z0-9_-])(?:Set|New|Add)-(?:Item|Content)(?=[ \t])', re.IGNORECASE | re.ASCII)
 _PS_NEXT_COMMAND = re.compile(r'(?:Set|New|Add)-(?:Item|Content)\Z', re.IGNORECASE | re.ASCII)
 # A word is its pieces glued together; a backtick escapes the character after it (a quote outside a string too).
-_PS_WORD = re.compile(r'''(?:"(?:[^"`\r\n]|`.)*"?|'[^'\r\n]*'?|`[^\r\n]|\$\([^)\r\n]{0,256}\)|[^ \t\r\n;&|"'`])+''')
+_PS_WORD = re.compile(r'''(?:"(?:[^"`\r\n]|`.)*"?|'[^'\r\n]*'?|`[^\r\n]|\$\([^)\r\n]{0,256}\)?|[^ \t\r\n;&|"'`])+''')
 _PS_GAP = re.compile(r'[' + _SP + r']+')
 _PS_PARAMETER = re.compile(r'-(?P<name>[A-Za-z]+)(?P<colon>:)?', re.ASCII)
 _PS_TAKES_ARGUMENT = frozenset((
@@ -603,7 +603,8 @@ def _named_forms(text):
             if match.start() < reach:
                 continue  # inside a word that filled the window: it is not read for more commands
             # The words after the value of setx are options (/M, /S server) as soon as one starts with a slash and a letter.
-            found, reach = _word_list_forms(text, match, match['command'] in ('setx', 'SETX'))
+            opener = text[match.start() - 1] if match.start() and text[match.start() - 1] in '"\'`' else ''
+            found, reach = _word_list_forms(text, match, match['command'] in ('setx', 'SETX'), opener)
             forms.extend(found)
     if 'SET' in text or 'set' in text:
         for match in _CMD_SET.finditer(text):
@@ -636,8 +637,12 @@ def _named_forms(text):
                     # Inside a quoted stretch (a Markdown code span, a bash -c string) its closing quote ends the command.
                     opener = text[begin.start() - 1] if begin.start() and text[begin.start() - 1] in '"\'`' else ''
                     found, reach = _mysql_password_forms(text, *command, opener)
-                    separator = 'mp' + opener if opener else '='
-                    forms.extend((start, start, end, begin, separator, 'password') for start, end, begin in found)
+                    for start, end, value in found:
+                        # `"mysql -p"S3cr3t X"`: the value starts after the closing quote that follows -p ('mq'), and it is the
+                        # shell word or up to the next quote of the stretch, as when the quote opened the value
+                        pasted = bool(opener) and value == end + 1 and text[end] == opener
+                        separator = ('mq' if pasted else 'mp') + opener if opener else '='
+                        forms.extend([(start, start, end, value, separator, 'password')])
     if 'ENV' in text or 'ARG' in text or 'env' in text or 'arg' in text:
         reach = 0
         for match in _DOCKER_ENV.finditer(text):
@@ -909,12 +914,41 @@ def _closes(text, index, closer):
 _PASTED_AFTER = frozenset(_MYSQL_BLANKS + '\r\n.,;:!?)]}>"\'`')  # what can follow a closing quote without being pasted to it
 
 
+def _find(text, needle, start, end):
+    """text.find, charged for the characters that it reads whether it finds the needle or not (the budget counts what the
+    scans read: a primitive that searches ahead and is not charged is a way to a quadratic cost that nothing sees)."""
+    found = text.find(needle, start, end)
+    _spend((found if found >= 0 else min(end, len(text))) - start + 1)
+    return found
+
+
+def _line_end(text, start):
+    """The index of the end of the line that holds start, charged for the characters that it reads."""
+    match = _LINE_END_CHARS.search(text, start)
+    end = match.start() if match else len(text)
+    _spend(end - start + 1)
+    return end
+
+
+def _closing_index(text, start, closer):
+    """The index of the quote that closes a stretch opened with `closer` before start, or -1 (within the window and the line)."""
+    limit = min(len(text), start + _WINDOW)
+    index = start
+    while (found := _find(text, closer, index, limit)) >= 0:
+        if _LINE_END_CHARS.search(text, start, found):
+            return -1
+        if _closes(text, found, closer):
+            return found
+        index = found + 1
+    return -1
+
+
 def _quoted_end(text, start, quote, limit):
     """Where the stretch that opens at start (a quote) ends, just after its closing quote, or -1 if it does not close in the
     line: a backslash escapes a double quote and a backtick."""
     index = start + 1
     while index < limit:
-        found = text.find(quote, index, limit)
+        found = _find(text, quote, index, limit)
         if found < 0 or _LINE_END_CHARS.search(text, index, found):
             return -1
         if quote == "'" or _closes(text, found, quote):
@@ -929,8 +963,12 @@ def _shell_word_end(text, begin, closer=''):
     or a tab, a stretch in "double" or 'single' quotes or in backticks, $(...) and ${...}, an escaped quote that opens a nested
     stretch (backslash and quote, S3cr3t, backslash and quote) and a single quote, backslash, single quote, single quote.
     Inside a stretch quoted with `closer` (a command of `bash -c "..."`) the closing quote ends the word, unless a character
-    of a word, or another quote that closes later in the line, follows it: that is the shell gluing the next piece to the
-    string (`"mysql -pQx7a"'Wv8b'`). It reads no further than the window.
+    of a word, or another quote that closes later in the line around a text without blanks, follows it: that is the shell
+    gluing the next piece to the string (`"mysql -pQx7a"'Wv8b'`).
+
+    What it does not know where it ends is read to the end of the line, once: a quote, a `$(` or a `${` that does not close
+    in the line, a word that goes past the window. It never ends a value before what it does not understand.
+    Every character that it reads is charged.
     """
     limit = min(len(text), begin + _WINDOW)
     position = begin
@@ -944,11 +982,11 @@ def _shell_word_end(text, begin, closer=''):
                 slashes += 1
             quote = text[position + slashes:position + slashes + 1]
             if quote in ('"', "'", '`'):
-                found = text.find('\\' * slashes + quote, position + slashes + 1, limit)
+                found = _find(text, '\\' * slashes + quote, position + slashes + 1, limit)
                 if found >= 0 and not _LINE_END_CHARS.search(text, position, found):
                     position = found + slashes + 1  # an escaped quote opens a nested stretch
                     continue
-            position += 2  # an escaped blank, tab or character
+            position += 2  # an escaped blank, tab or character (or the end of the text: a backslash at the end ends the word)
             continue
         if closer == "'" and text.startswith("'\\''", position):
             position += 4
@@ -958,14 +996,26 @@ def _shell_word_end(text, begin, closer=''):
             if following and following not in _PASTED_AFTER:
                 position += 1  # a character of a word pasted after the closing quote: part of the value
                 continue
-            later = text.find(following, position + 2, limit) if following in ('"', "'", '`') else -1
-            if later >= 0 and not _LINE_END_CHARS.search(text, position, later):
-                position += 1  # a stretch pasted after the closing quote
-                continue
+            if following in ('"', "'", '`'):
+                after = text[position + 2:position + 3]
+                later = -1 if following == closer else _find(text, following, position + 2, limit)
+                if following == closer:
+                    if after and after not in _PASTED_AFTER:
+                        position += 1  # the stretch closes and opens again around the next word: the same string
+                        continue
+                elif later >= 0:
+                    between = text[position + 2:later]
+                    if not any(blank in between for blank in _MYSQL_BLANKS + '\r\n'):
+                        position += 1  # a stretch pasted after the closing quote, around a text without blanks
+                        continue
+                elif after and after not in _PASTED_AFTER:
+                    position += 1  # a quote that opens a stretch of a word and never closes: read on, to the end of the line
+                    continue
             break
         if character in ('"', "'", '`'):
             end = _quoted_end(text, position, character, limit)
             if end < 0:
+                position = _line_end(text, position)  # does not close in the line: the value is the rest of it
                 break
             position = end
             continue
@@ -975,12 +1025,18 @@ def _shell_word_end(text, begin, closer=''):
             while index < limit and depth and text[index] not in '\r\n':
                 depth += (text[index] == opening) - (text[index] == closing)
                 index += 1
-            position = index if not depth else position + 2
+            _spend(index - position)  # charged whether it closes or not
+            if depth:
+                position = _line_end(text, position)  # never closes in the line: the rest of it, and not read again
+                break
+            position = index
             continue
         if character in ';&|<>()':
             break
         position += 1
     _spend(position - begin + 1)
+    if position >= limit and position < len(text) and text[position] not in _MYSQL_BLANKS + '\r\n':
+        position = _line_end(text, position)  # past the window: the value is the rest of the line
     return position
 
 
@@ -1052,16 +1108,16 @@ def _word_at(pattern, text, position):
     return pattern.match(text, position, position + _WINDOW)
 
 
-def _word_list_forms(text, match, options=False):
+def _word_list_forms(text, match, options=False, closer=''):
     """The forms of `set NAME a b`: the first word, and the others when the name is secret (fish lists, Dockerfile ENV).
 
     With the position where a word that fills the window ends (0 if none): the commands that start before it are inside it.
     """
     name_start, name_end = match.span('name')
-    forms = [(name_start, name_start, name_end, match.end(), 's', None)]
+    forms = [(name_start, name_start, name_end, match.end(), 'sw' + closer, None)]
     reach = 0
     if _secret_name(_normalize_name(match['name'])):
-        items, reach = _set_list_items(text, match.end(), options)
+        items, reach = _set_list_items(text, match.end(), options, closer)
         forms.extend((item, name_start, name_end, item, '=', None) for item in items)
     return forms, reach
 
@@ -1072,7 +1128,7 @@ def _substitution_end(text, substitution, missing):
     if start >= missing.get(substitution[0], len(text) + 1):
         return -1
     if substitution[0] == '`':
-        end = text.find('`', start)
+        end = _find(text, '`', start, len(text))
         end = end + 1 if end >= 0 else -1
     else:
         depth = 1
@@ -1089,7 +1145,7 @@ def _substitution_end(text, substitution, missing):
     return end
 
 
-def _set_list_items(text, position, options=False):
+def _set_list_items(text, position, options=False, closer=''):
     """Where the words after the first one of a `set` command begin, up to the end of the command (or the first /X option).
 
     A word that fills the window is cut there: what is left of it is read as an item of its own (it is redacted too),
@@ -1098,6 +1154,11 @@ def _set_list_items(text, position, options=False):
     """
     items = []
     reach = 0
+    stop = len(text)
+    if closer:  # a command inside a quoted stretch (`say "set -x DB_PASS x" and "more"`): its words end with the stretch
+        found = _closing_index(text, position, closer)
+        if found >= 0:
+            stop = found
     word = _word_at(_SET_WORD, text, position)
     while word:
         end = word.end()
@@ -1107,7 +1168,8 @@ def _set_list_items(text, position, options=False):
             end = reach = _SET_REST.match(text, end).end()
         gap = _SET_GAP.match(text, end)
         word = _word_at(_SET_WORD, text, gap.end()) if gap else None
-        if word and not text.startswith('#', word.start()) and not (options and _SETX_OPTION.match(text, word.start(), word.end())):
+        if (word and word.start() < stop and not text.startswith('#', word.start())
+                and not (options and _SETX_OPTION.match(text, word.start(), word.end()))):
             items.append(word.start())
         else:
             break
@@ -1528,6 +1590,7 @@ class _Finder:
         if match is not None and self.origin <= position <= match.start():
             return match
         match = self.pattern.search(self.text, position)
+        _spend((match.start() if match else len(self.text)) - position + 1)  # what a search reads, found or not
         if match is None:
             self.missing = position
         else:
@@ -1614,8 +1677,9 @@ def _assignments(text):
         name = text[name_start:name_end]
         if name in public_names:
             continue
-        word_value = separator == 's'  # the first word of set, setx, SET, ENV: all of it, with its escapes
+        word_value = separator[:2] == 'sw'  # the first word of set, setx, SET, ENV: all of it, with its escapes
         if word_value:
+            word_closer = separator[2:]  # the quote of the stretch that the command is in, if it is in one
             separator = '='
         if normalized is None:
             normalized = _normalize_name(name)
@@ -1626,13 +1690,18 @@ def _assignments(text):
         pass_name = _PASS_SUFFIX.search(normalized)
         end = begin
         replacement = REDACTED
-        if separator in ('l', 'm', 'qc', 'qd', 'qs') or separator[:2] == 'mp':
+        if separator in ('l', 'm', 'qc', 'qd', 'qs') or separator[:2] in ('mp', 'mq'):
             # The rest of the line (a .pgpass password, a cmd SET value, which also ends at & or |), or up to the
             # closing quote of a quoted one, and the end of the line if the quote never closes.
-            if separator[:2] == 'mp':
-                # The password of a mysql command inside a quoted stretch: up to white space or the closing quote of the
-                # stretch (separator[2:]), never past the end of the line; a quoted password up to its own quote.
+            if separator[:2] in ('mp', 'mq'):
+                # The password of a mysql command inside a quoted stretch: its shell word (up to white space or the closing quote
+                # of the stretch, separator[2:]); after a -p that is right before that quote ('mq') it is also, if the stretch
+                # closes again on the line, everything up to that quote, the quoted value that a quote after -p opens.
                 end = _mysql_value_end(text, begin, separator[2:])
+                if separator[:2] == 'mq' and not _SAFE_VALUE.fullmatch(text[begin:end]):
+                    closing = _find(text, separator[2:], begin, min(len(text), begin + _WINDOW))
+                    if closing >= 0 and not _LINE_END_CHARS.search(text, begin, closing):
+                        end = max(end, closing)
             elif separator in _QUOTE_STOPS:
                 line = scan.eols(begin)
                 bound = line.start() if line else len(text)
@@ -1862,7 +1931,12 @@ def _assignments(text):
                 if word_value:
                     word = _word_at(_SET_WORD, text, begin)
                     if word and word.end() > end:
-                        end = word.end()
+                        word_end = word.end()
+                        if word_closer:  # `say "set -x A_TOKEN b" and "c"`: the word ends where the string ends
+                            stop = _closing_index(text, begin, word_closer)
+                            if 0 <= stop < word_end:
+                                word_end = stop
+                        end = max(end, word_end)
                         if end - begin >= _WINDOW:
                             end = _SET_REST.match(text, end).end()
                 plain = (begin, end)
@@ -1875,8 +1949,7 @@ def _assignments(text):
             # The shell glues what follows a closing quote to the string: "a"'b', 'a''b', "a"b, "a"$(b). That is still the value.
             close_end = end + (3 if (not quote[1] and text.startswith(quote[2] * 2, quote.end())) else len(quote[1]) + 1)
             following = text[close_end:close_end + 1]
-            if following and (following.isalnum() or following in '_"\'`'
-                              or (following == '$' and text[close_end + 1:close_end + 2] in ('(', '{'))):
+            if following and (following.isalnum() or following in '_"\'`$'):
                 tail = _shell_word_end(text, close_end)
                 if tail > close_end:
                     parts.append(text[end:close_end])
@@ -1974,7 +2047,7 @@ def _pasted_string_end(text, begin, end, unclosed, scan):
 
 
 def _quote_positions(text, delimiter, start):
-    while (position := text.find(delimiter, start)) >= 0:
+    while (position := _find(text, delimiter, start, len(text))) >= 0:
         yield position
         start = position + 1
 

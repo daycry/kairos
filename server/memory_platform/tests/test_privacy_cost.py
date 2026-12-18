@@ -1,3 +1,4 @@
+import hashlib
 import inspect
 import json
 import random
@@ -7,6 +8,7 @@ import time
 import types
 import unittest
 import unittest.mock
+from pathlib import Path
 from statistics import median
 from unittest.mock import patch
 
@@ -784,12 +786,12 @@ class LiteralGuardTests(unittest.TestCase):
             found.update(pattern_literals(pattern))
         return sorted(found)
 
-    def growth_is_linear(self, function, unit, suffix=''):
+    def growth_is_linear(self, function, unit, suffix='', prefix=''):
         # A loaded host can push one measure over the bound; a real growth repeats, so only a second measure decides.
-        return self.measured_linear(function, unit, suffix) or self.measured_linear(function, unit, suffix)
+        return self.measured_linear(function, unit, suffix, prefix) or self.measured_linear(function, unit, suffix, prefix)
 
-    def measured_linear(self, function, unit, suffix=''):
-        texts = [((unit * (size // len(unit) + 1))[:size] + suffix) for size in (self.SMALL, self.MIDDLE, self.LARGE)]
+    def measured_linear(self, function, unit, suffix='', prefix=''):
+        texts = [(prefix + (unit * (size // len(unit) + 1))[:size] + suffix) for size in (self.SMALL, self.MIDDLE, self.LARGE)]
 
         def seconds(text, samples):
             times = []
@@ -848,6 +850,13 @@ class LiteralGuardTests(unittest.TestCase):
                     for name, function in (('sanitize', _sanitize_text), ('has_sensitive', has_sensitive)):
                         if not self.growth_is_linear(function, unit, ' -pS'):
                             slow.append((name, unit))
+            # what a quote, a `$(` or a `${` that does not close does after a secret, in a setter and in a command string
+            for opener in ('$(', '${', '"', "'", '`', '\\', '$(echo ', '\\"', "'\\''"):
+                for prefix in ('password="x"', 'export A_TOKEN=x', 'bash -c "mysql -p', "sh -c 'mysql -u r -p", 'Set-Item -Path Env:A_TOKEN -Value ',
+                               'set -x A_TOKEN '):
+                    for name, function in (('sanitize', _sanitize_text), ('has_sensitive', has_sensitive)):
+                        if not self.growth_is_linear(function, opener, '', prefix):
+                            slow.append((name, prefix + opener))
         self.assertEqual(slow, [])
 
 
@@ -908,7 +917,10 @@ class ShellWordPropertyTests(unittest.TestCase):
     escaped blank or tab, empty quotes, quoted pieces next to each other, `$(...)`, `${...}`) is placed in each command and
     setter of the corpus, bare and inside the quotes of a `bash -c`, `sh -c`, `ssh db`, `docker exec ... sh -c` or a backtick,
     with a prefix and a suffix drawn with a fixed seed. No piece of 4 or more characters may be left in the output, and the
-    output is the same on a second pass. The declared limits are the two lists below: nothing else is allowed."""
+    output is the same on a second pass. The declared limits are the two that `variants` skips (a Dockerfile instruction
+    inside a string, PowerShell and a backslash): nothing else is allowed. Besides, the oracle of `5e49eab`
+    (shell_word_oracle.py) lists the variants that version redacted: the code under test may not leave a piece of any of them,
+    declared limits included."""
 
     SEED = 20261218
     JOINERS = {
@@ -921,6 +933,12 @@ class ShellWordPropertyTests(unittest.TestCase):
         'one dq': lambda ps: '"%s"' % ' '.join(ps), 'one sq': lambda ps: "'%s'" % ' '.join(ps),
         'plain+dq': lambda ps: ps[0] + ''.join('"%s"' % p for p in ps[1:]),
         'plain+sq': lambda ps: ps[0] + ''.join("'%s'" % p for p in ps[1:]), 'plain': lambda ps: ''.join(ps),
+        # what the parser does not know where it ends (fix 13): the value goes to the end of the line, never short of it
+        'unclosed dq': lambda ps: '"' + ' '.join(ps), 'unclosed sq': lambda ps: "'" + ' '.join(ps),
+        'plain then dq': lambda ps: ps[0] + '"' + ''.join(ps[1:]), 'plain then sq': lambda ps: ps[0] + "'" + ''.join(ps[1:]),
+        'unclosed subst': lambda ps: '$(echo ' + ' '.join(ps), 'unclosed param': lambda ps: ps[0] + '${X' + ''.join(ps[1:]),
+        'trailing escape': lambda ps: ''.join(ps) + '\\',
+        'dq then unclosed sq': lambda ps: '"%s"' % ps[0] + "'" + ''.join(ps[1:]),
     }
     OUTER = ('', '"', "'", '`')
     WRAPS = ('', 'bash -c ', 'sh -c ', 'ssh db ', 'docker exec db sh -c ', 'echo ')
@@ -934,7 +952,8 @@ class ShellWordPropertyTests(unittest.TestCase):
     SUFFIXES = ('', ' && echo done', '\nnext line', ' # note')
     ALPHABET = 'QWERTYUPASDFGHJKLZXCVBNMqwertyupasdfghjkzxcvbnm23456789'
 
-    def variants(self):
+    def variants(self, declared=False):
+        """The variants; with `declared`, also the ones that the declared limits skip (the oracle reads them all)."""
         generator = random.Random(self.SEED)
         for count in (2, 3):
             for joiner_name, joiner in self.JOINERS.items():
@@ -946,15 +965,13 @@ class ShellWordPropertyTests(unittest.TestCase):
                             continue  # `bash -c mysql ...` is not a command string
                         context = (generator.choice(self.PREFIXES), generator.choice(self.SUFFIXES))
                         for body in self.MYSQL:
-                            if joiner_name in ('one dq', 'one sq') and outer == word[0]:
-                                continue  # declared (1): the blank splits the word after the closing quote
                             yield ('mysql', joiner_name, outer, wrap), pieces, context[0] + wrap + outer + body.format(w=word) + outer + context[1]
                         for name, setter in self.SETTERS.items():
                             if outer == '`' or (wrap and not outer):
                                 continue
-                            if name == 'ENV' and (outer or wrap or context[0] not in ('', 'echo start\n')):
+                            if name == 'ENV' and (outer or wrap or context[0] not in ('', 'echo start\n')) and not declared:
                                 continue  # declared (2): a Dockerfile instruction starts a line, it is not part of a command string
-                            if name == 'Set-Item' and joiner_name in ('escaped blank', 'escaped tab'):
+                            if name == 'Set-Item' and joiner_name in ('escaped blank', 'escaped tab') and not declared:
                                 continue  # declared (3): a backslash does not escape in PowerShell
                             yield (name, joiner_name, outer, wrap), pieces, context[0] + wrap + outer + setter.format(w=word) + outer + context[1]
 
@@ -974,12 +991,37 @@ class ShellWordPropertyTests(unittest.TestCase):
         self.assertEqual(leaks[:5], [])
         self.assertEqual(unstable[:5], [])
 
-    def test_the_word_pasted_after_the_closing_quote_is_redacted_whole(self):
-        # declared (1): `bash -c "mysql -p"Qx7a Wv8b""` is the argument Qx7a and then Wv8b, another argument
-        output = _sanitize_text('bash -c "mysql -p"Qx7a Wv8b""')[0]
-        self.assertNotIn('Qx7a', output)
-        output = _sanitize_text("sh -c 'mysql -p'Qx7a Wv8b''")[0]
-        self.assertNotIn('Qx7a', output)
+    def test_the_code_redacts_every_variant_that_5e49eab_redacted(self):
+        oracle = set((Path(__file__).parent / 'shell_word_oracle.txt').read_text(encoding='utf-8').split())
+        self.assertGreater(len(oracle), 6000)
+        regressions, seen = [], 0
+        for key, pieces, text in self.variants(declared=True):
+            if hashlib.sha1(text.encode('utf-8')).hexdigest()[:10] not in oracle:
+                continue
+            seen += 1
+            try:
+                output = _sanitize_text(text)[0]
+            except MemoryError:
+                continue
+            if any(piece in output for piece in pieces):
+                regressions.append((key, text, output))
+        self.assertEqual(seen, len(oracle))
+        self.assertEqual(regressions[:5], [])
+
+    def test_the_word_pasted_after_the_closing_quote_is_redacted_with_what_the_quote_closes(self):
+        # `bash -c "mysql -p"Qx7a Wv8b""`: 5e49eab took `"Qx7a Wv8b"` for a quoted password, and so does this
+        for text in ('bash -c "mysql -p"Qx7a Wv8b""', "sh -c 'mysql -p'Qx7a Wv8b''"):
+            output = _sanitize_text(text)[0]
+            self.assertNotIn('Qx7a', output)
+            self.assertNotIn('Wv8b', output)
+
+    def test_a_markdown_note_keeps_its_text_after_the_closing_quote(self):
+        for text in ('`mysql -pS`"keep me visible"', 'say "set -x DB_PASS S3cr3tX" and "keep this text"', '"mysql -p" and "x"'):
+            output = _sanitize_text(text)[0]
+            self.assertNotIn('S3cr3tX', output)
+            for kept in ('keep me visible', 'keep this text', 'and "x"'):
+                if kept in text:
+                    self.assertIn(kept, output)
 
 
 class WorkBudgetTests(unittest.TestCase):
@@ -1179,13 +1221,36 @@ class FailClosedCallersTests(unittest.TestCase):
 
 
 class UnitCoherenceTests(unittest.TestCase):
-    """fix 11: a unit has to measure real cost. A word of PowerShell counted a quarter of a unit for each character and the budget
-    admitted three times the time that it said (8 to 12 s for a megabyte): nothing told it from the other units because every
-    family was checked against the budget, not against the clock."""
+    """fixes 11 and 13: a unit has to measure real cost, and the test of that is relative, in one process and in one run. The
+    time of each family is measured in turns with the time of a reference that is linear and cheap (prose without a word of a
+    secret), the least of several rounds each, so that a loaded host moves them together: it passes with 12 busy loops and it
+    fails if a weight is halved or quartered. (An absolute bound of 6 us failed 5 times of 5 with 12 busy loops.)"""
 
     BLOCK = ':\n' + ("Set-Item `''" * 400)[:4000]  # 24 words of a line that fill the window, for each Set-Item of it
+    PROSE = 'the quick brown fox jumps over the lazy dog and walks home. ' * 300
+    ROUNDS = 6
+    # What the budget admits of a family whose cost is its units, for each character, in times the time of a character of prose:
+    # the blocks of long words are 20 on a quiet host and 25 under load; a weight halved gives 40 and one quartered 80.
+    ADMITTED = 32
 
-    def measure(self, text):
+    def families(self):
+        for index, (name, make) in enumerate(FIX5_STRESS.items()):
+            if index % 2 == 0:
+                yield 'stress:' + name, make(16384)
+        for index, text in enumerate(random_cost_texts(RANDOM_COST_SEED, RANDOM_COST_COUNT, 16384)):
+            if index % 16 == 0:
+                yield 'random:%d' % index, text
+        for unit in ('Set-Item "\':', 'Set-Item `"', ';timeout -x', 'Set-Item \\"{'):
+            yield 'worst:' + unit, (unit * 20000)[:16384]
+        # a quote, a $( or a ${ that never closes, after a secret: what a scan reads past each of them, as many times as there are
+        yield 'unclosed $( after an assignment', (('password="x"' + '$(' * 2040) * 5)[:16384]
+        yield 'unclosed ${ after an assignment', (('password="x"' + '${' * 2040) * 5)[:16384]
+        yield 'unclosed $( in mysql', (('bash -c "mysql -p' + '$(' * 2040 + '"\n') * 5)[:16384]
+        yield 'unclosed quotes in mysql', (('bash -c "mysql -p' + "'" * 2040 + '"\n') * 5)[:16384]
+        yield 'block', self.BLOCK * 4
+
+    @staticmethod
+    def units(text):
         total, real = [0], privacy._spend
 
         def counting(amount=1):
@@ -1197,8 +1262,61 @@ class UnitCoherenceTests(unittest.TestCase):
                 _sanitize_text(text)
             except MemoryError:
                 pass
-        best = min(self.seconds(text) for _ in range(5))  # the least of 5: a loaded host raises one, not all
-        return total[0] / len(text), best / len(text)
+        return total[0] / len(text)
+
+    def rates(self, families, rounds=None):
+        """For each family, units for each character and seconds for each character: the least of the rounds, in turns."""
+        best = {name: float('inf') for name in families}
+        for _ in range(rounds or self.ROUNDS):
+            for name, text in families.items():
+                started = time.perf_counter()
+                try:
+                    _sanitize_text(text)
+                except MemoryError:
+                    pass
+                best[name] = min(best[name], time.perf_counter() - started)
+        return {name: (self.units(text), best[name] / len(text)) for name, text in families.items()}
+
+    def test_the_long_word_family_stays_inside_the_budget_and_is_the_most_expensive(self):
+        units = self.units(self.BLOCK * 4)
+        self.assertTrue(100 < units < privacy._WORK_FACTOR, units)  # a denser one is refused, not slow
+
+    def test_the_time_of_every_family_is_in_step_with_its_units_and_the_budget_bounds_it(self):
+        families = dict(self.families())
+        families['prose'] = self.PROSE
+        rates = self.rates(families)
+        reference = rates.pop('prose')[1]
+        per_unit = {name: seconds / units / reference for name, (units, seconds) in rates.items() if units >= 0.5}
+        self.assertGreaterEqual(len(per_unit), 20)
+        median = sorted(per_unit.values())[len(per_unit) // 2]
+        # A family whose time for each unit is far above the others has work that nobody counts: the first scan of a `$(` that
+        # never closes (60 us for each character, 1 unit) was 90 times the median. Seen after the fix: 2.5 to 4.5 times, always
+        # a random text, whose cost is mostly what the loops do not count.
+        self.assertEqual({name: round(value / median, 1) for name, value in per_unit.items() if value > 8 * median}, {})
+        dense = {name: per_unit[name] * privacy._WORK_FACTOR for name, (units, _) in rates.items() if units >= 20}
+        self.assertTrue(dense)
+        self.assertEqual({name: round(value) for name, value in dense.items() if value > self.ADMITTED}, {})
+
+    def test_a_weight_of_a_half_or_a_quarter_is_seen(self):
+        # The same measure on the long words with the weight that fix 10 gave them (a quarter) and with a half: out of the bound.
+        real = privacy._spend
+        for divisor in (2, 4):
+            weighted = [0]
+
+            def weighed(amount=1, divisor=divisor):
+                amount = max(1, amount // divisor) if amount > 64 else amount
+                weighted[0] += amount
+                real(amount)
+
+            with self.subTest(weight='1/%d' % divisor):
+                text = self.BLOCK * 4
+                with patch.object(privacy, '_spend', weighed):
+                    _sanitize_text(text)
+                units = weighted[0] / len(text)  # what the budget would count with that weight
+                seconds = {name: min(self.seconds(value) for _ in range(4)) / len(value)
+                           for name, value in (('block', text), ('prose', self.PROSE))}
+                admitted = seconds['block'] / units / seconds['prose'] * privacy._WORK_FACTOR
+                self.assertGreater(admitted, self.ADMITTED)
 
     @staticmethod
     def seconds(text):
@@ -1209,35 +1327,55 @@ class UnitCoherenceTests(unittest.TestCase):
             pass
         return time.perf_counter() - started
 
-    def families(self):
-        for name, make in FIX5_STRESS.items():
-            yield 'stress:' + name, make(16384)
-        for index, text in enumerate(random_cost_texts(RANDOM_COST_SEED, RANDOM_COST_COUNT, 16384)):
-            if index % 8 == 0:
-                yield 'random:%d' % index, text
-        for unit in ('Set-Item "\':', 'Set-Item `"', ';timeout -x', 'Set-Item \\"{'):
-            yield 'worst:' + unit, (unit * 20000)[:16384]
-        yield 'block', self.BLOCK * 4
 
-    def test_the_long_word_family_stays_inside_the_budget_and_is_the_most_expensive(self):
-        units, _ = self.measure(self.BLOCK * 4)
-        self.assertTrue(100 < units < privacy._WORK_FACTOR, units)  # a denser one is refused, not slow
+class ScannedCharactersAreChargedTests(unittest.TestCase):
+    """fix 13: every primitive that reads ahead charges what it reads, found or not. Each is wrapped here, and the units spent while
+    it ran have to cover the characters between where it started and where it left."""
 
-    def test_no_family_costs_more_time_for_its_units_than_eight_times_the_rest_and_the_budget_bounds_the_time(self):
-        rows = {name: self.measure(text) for name, text in self.families()}
-        heavy = {name: (units, seconds) for name, (units, seconds) in rows.items() if units >= 2}
-        self.assertGreaterEqual(len(heavy), 8)
-        per_unit = {name: seconds / units for name, (units, seconds) in heavy.items()}
-        median = sorted(per_unit.values())[len(per_unit) // 2]
-        # Seen: 2.8 to 4.7 times the median, always a random text (whose cost is mostly what the loops do not count): a unit that
-        # weighs far less than the work that it stands for, like the quarter of fix 10, would not stay inside 8.
-        self.assertEqual({name: round(value / median, 1) for name, value in per_unit.items() if value > 8 * median}, {})
-        # What the budget admits of a family whose cost is its units costs at most this for each character: 6 us = 6 s for a MB
-        # (the blocks of long words: 3.3 us on a quiet host, 6.4 under load; a unit that weighs half of what it should gives 6.6 and
-        # a quarter 13: fix 10 hid 3 times the time that the budget said).
-        dense = {name: per_unit[name] * privacy._WORK_FACTOR for name, (units, _) in heavy.items() if units >= 20}
-        self.assertTrue(dense)
-        self.assertEqual({name: value for name, value in dense.items() if value > 6e-6}, {})
+    TEXTS = (
+        'password="x"' + '$(' * 400, 'password="x"' + '${' * 400, 'password="x"' + '"' * 400 + "'" * 400,
+        'bash -c "mysql -p$(echo ' + 'a' * 300 + '"\nnext', 'bash -c "mysql -p\'' + 'x' * 300, '`mysql -pQx7a"Wv8b` ' * 50,
+        'export A_TOKEN="a"$X"b"\'c\'' * 40, 'say "set -x DB_PASS ' + 'w ' * 300 + '" and "text"',
+        ('password="x" ' + '\\"' * 50 + "'\\''" * 50 + '\n') * 5, '"mysql -pQx7a""' * 100,
+    )
+
+    def test_the_units_spent_by_a_primitive_cover_what_it_read(self):
+        spent, real = [0], privacy._spend
+        short = []
+
+        def counting(amount=1):
+            spent[0] += amount
+            real(amount)
+
+        def wrap(name, scanned):
+            original = getattr(privacy, name)
+
+            def wrapper(*args, **kwargs):
+                before = spent[0]
+                result = original(*args, **kwargs)
+                read = scanned(args, result)
+                if spent[0] - before < read:
+                    short.append((name, read, spent[0] - before))
+                return result
+            return wrapper
+
+        patches = [
+            patch.object(privacy, '_spend', counting),
+            patch.object(privacy, '_shell_word_end', wrap('_shell_word_end', lambda args, result: result - args[1])),
+            patch.object(privacy, '_find', wrap('_find', lambda args, result: (result if result >= 0 else min(args[3], len(args[0]))) - args[2])),
+            patch.object(privacy, '_line_end', wrap('_line_end', lambda args, result: result - args[1])),
+            patch.object(privacy, '_quoted_end', wrap('_quoted_end', lambda args, result: max(result - args[1] - 1, 0))),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for text in self.TEXTS:
+            try:
+                _sanitize_text(text)
+            except MemoryError:
+                pass
+        self.assertGreater(spent[0], 1000)
+        self.assertEqual(short, [])
 
 
 class UnitsPerCharacterTests(unittest.TestCase):
