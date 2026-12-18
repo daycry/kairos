@@ -5,6 +5,7 @@ Approved sources are reviewed, never silently rewritten by this module.
 """
 import copy
 from collections import Counter
+from itertools import islice
 from bisect import bisect_left
 from heapq import merge
 from operator import itemgetter
@@ -159,18 +160,29 @@ _XML_SETTING = re.compile(
     + r'''[ \t\r\n]+value[ \t\r\n]*=[ \t\r\n]*(?=["'])''',
     re.IGNORECASE | re.ASCII,
 )
+# Comments between a start tag and its text.
+_XML_COMMENTS = r'(?:[ \t\r\n]*<!--[^<>]{0,256}-->)*'
+_XML_COMMENTS_RUN = re.compile(r'(?:[ \t\r\n]*<!--[^<>]{0,256}-->)+')
 # <NAME>v</NAME> and <ns:NAME>v</ns:NAME>: an element whose text runs straight
 # to its own closing tag.
 _XML_ELEMENT = re.compile(
     r'<(?P<prefix>(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}:)?)' + _FORM_NAME
-    + r'(?:[ \t\r\n][^<>]*)?(?<!/)>(?=[ \t\r\n]*<!\[CDATA\[|[^<]*</(?P=prefix)(?P=name)[ \t\r\n]*>)')
+    + r'(?:[ \t\r\n][^<>]*)?(?<!/)>(?=' + _XML_COMMENTS + r'[ \t\r\n]*<!\[CDATA\[|' + _XML_COMMENTS + r'[^<]*</(?P=prefix)(?P=name)[ \t\r\n]*>)')
 # <property name="NAME">v</property>, <entry key="NAME">v</entry> and
 # <add value="v" key="NAME"/>: a start tag with attributes, read one tag at a time.
 _XML_START_TAG = re.compile(r'<(?P<tag>[A-Za-z_][A-Za-z0-9_.:-]{0,127})[ \t\r\n](?P<attributes>[^<>]*)>')
 _XML_KEY_ATTRIBUTE = re.compile(
-    r'''(?<![A-Za-z0-9_:.-])(?:key|name)[ \t\r\n]*=[ \t\r\n]*(?P<quote>["'])''' + _FORM_NAME + r'''(?P=quote)''',
+    r'''(?<![A-Za-z0-9_:.-])(?P<attribute>key|name|property)[ \t\r\n]*=[ \t\r\n]*(?P<quote>["'])(?:[A-Za-z_][A-Za-z0-9_.-]*:)?'''
+    + _FORM_NAME + r'''(?P=quote)''',
     re.IGNORECASE | re.ASCII,
 )
+# One attribute of a start tag: its name and its value, quoted or not (up to white space or the end of the tag).
+_XML_ATTRIBUTE = re.compile(
+    r'''(?P<name>[A-Za-z_][A-Za-z0-9_:.-]*)(?:[ \t\r\n]*=[ \t\r\n]*(?P<value>"[^"]*"|'[^']*'|[^ \t\r\n"']+?(?=/?(?:[ \t\r\n]|\Z))))?''',
+    re.ASCII,
+)
+# An unquoted attribute value in the text: up to white space, or the > of the tag with its / before it.
+_XML_UNQUOTED = re.compile(r'''[^ \t\r\n"'<>]+?(?=/?(?:[ \t\r\n>]|\Z))''')
 _XML_VALUE_ATTRIBUTE = re.compile(r'''(?<![A-Za-z0-9_:.-])value[ \t\r\n]*=[ \t\r\n]*(?=["'])''', re.IGNORECASE | re.ASCII)
 _XML_CLOSE_END = re.compile(r'[ \t\r\n]*>')
 # The next piece of markup inside an element: a closing tag, a start tag (maybe self-closing), a comment or CDATA.
@@ -463,14 +475,19 @@ def _find_once(text, needle, start, missing):
     return index
 
 
-def _xml_content_texts(text, position, name, missing):
+def _xml_content_texts(text, position, name, missing, require_close=False):
     """Where the pieces of text begin inside the element whose start tag ends at position.
 
     They are its own text and the text of what it holds (elements, CDATA), read up to its closing tag or the end of
     the text, so a text that is only the next sibling is not inside. A closing tag of a name that is not open here
-    means that the start tag held nothing, and the result is empty. The first _XML_WALK tokens are read.
+    means that the start tag held nothing, and the result is empty. The first _XML_WALK tokens are read. With
+    require_close (a self-closed or empty tag, whose text can only be what precedes its closing tag) the element has to
+    close.
     """
+    if require_close and _find_once(text, '</' + name, position, missing) < 0:
+        return []
     found = []
+    closed = False
     names = [name]
     for _ in range(_XML_WALK):
         mark = text.find('<', position)
@@ -489,6 +506,7 @@ def _xml_content_texts(text, position, name, missing):
                 return []
             del names[index:]
             if not names:
+                closed = True
                 break
         elif token['opening']:
             if not token[0].endswith('/>') and token['opening'].lower() not in _HTML_VOID:
@@ -507,7 +525,7 @@ def _xml_content_texts(text, position, name, missing):
             position = close + 3
             continue
         position = token.end()
-    return found
+    return found if closed or not require_close else []
 
 
 def _word_list_forms(text, match):
@@ -559,25 +577,28 @@ def _xml_attribute_forms(text):
         offset = tag.start('attributes')
         # Tags do not overlap, so each attribute list is read once.
         attributes = tag['attributes']
-        value = texts = None
+        values = texts = None
+        name = tag['tag']
         for attribute in _XML_KEY_ATTRIBUTE.finditer(attributes):
             name_start, name_end = attribute.start('name') + offset, attribute.end('name') + offset
+            meta = name.lower() == 'meta'
+            if attribute['attribute'].lower() == 'property' and not meta:
+                continue
             if texts is None:
-                value = _XML_VALUE_ATTRIBUTE.search(attributes, 0, attribute.start())
-                name = tag['tag']
+                # The value attributes of the tag, before or after the key: value=, and content= of a <meta>.
+                values = [token for token in islice(_XML_ATTRIBUTE.finditer(attributes), 64)
+                          if token['value'] is not None and (token['name'].lower() == 'value' or (
+                              meta and token['name'].lower() == 'content'))]
                 if attributes.endswith('/') or name.lower() in _HTML_VOID:
-                    # No text of its own: only what touches it, up to a closing tag of its name.
-                    following = text.find('<', tag.end())
-                    closed = bool(following > tag.end() - (not attributes.endswith('/'))
-                                  and text.startswith('/', following + 1) and text.startswith(name, following + 2)
-                                  and _XML_CLOSE_END.match(text, following + 2 + len(name)))
-                    texts = [tag.end()] if closed else []
+                    # No content of its own: only the text up to a closing tag of its name, if there is one.
+                    texts = _xml_content_texts(text, tag.end(), name, missing, True)
                 else:
                     # <entry key="NAME">v</entry>, <property name="NAME"><value>v</value></property>, CDATA, a list of values.
                     texts = _xml_content_texts(text, tag.end(), name, missing)
-            if value is not None and value.start() < attribute.start():
-                # The value comes first, so it is read as the value of the key after it.
-                yield value.start() + offset, name_start, name_end, value.end() + offset, '=', None
+            for token in values:
+                begin = token.start('value') + offset
+                quoted = text[begin] in _NAME_QUOTES
+                yield begin, name_start, name_end, begin, '=' if quoted else 'a', None
             for begin in texts:
                 # After the tag, so a value attribute before the key is read first.
                 yield begin, name_start, name_end, begin, '>', None
@@ -968,9 +989,22 @@ def _assignments(text):
         pass_name = _PASS_SUFFIX.search(normalized)
         end = begin
         replacement = REDACTED
+        if separator == 'a':
+            # An unquoted attribute value, up to white space or the end of the tag.
+            found = _XML_UNQUOTED.match(text, begin)
+            end = found.end() if found else begin
+            value = text[begin:end]
+            if value and not _SAFE_VALUE.fullmatch(value) and not (pass_name and value.lower() in ('true', 'false')):
+                parts.extend([text[position:begin], REDACTED])
+                position = end
+                changed = True
+            continue
         if separator == '>':
             # The text of an XML element with a secret name, up to its closing
             # tag. Only a placeholder for the whole text keeps it.
+            comments = _XML_COMMENTS_RUN.match(text, begin)
+            if comments:
+                begin = comments.end()
             cdata = _XML_SPACE.match(text, begin).end()
             if text.startswith('<![CDATA[', cdata):
                 begin = cdata + 9
