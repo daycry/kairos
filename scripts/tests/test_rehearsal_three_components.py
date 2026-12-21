@@ -56,8 +56,20 @@ class OverrideTests(unittest.TestCase):
 
 
 class DeploymentOptionTests(unittest.TestCase):
+    def test_incompatible_cli_never_receives_the_key(self):
+        with patch('shutil.which', return_value='old-kairos'), patch.object(deploy.subprocess, 'run') as check, \
+                patch.object(deploy.subprocess, 'Popen') as launch:
+            check.return_value.stdout = 'kairos mcp --url URL'
+            check.return_value.returncode = 0
+            with self.assertRaisesRegex(deploy.DeploymentError, '--key-file'):
+                deploy.CliBridge(ROOT, 'http://localhost', Path('fixture.key'))
+            launch.assert_not_called()
+
     def test_roundtrip_launches_the_installed_cli(self):
-        with patch('shutil.which', return_value='installed-kairos') as which, patch.object(deploy.subprocess, 'Popen') as launch:
+        with patch('shutil.which', return_value='installed-kairos') as which, patch.object(deploy.subprocess, 'Popen') as launch, \
+                patch.object(deploy.subprocess, 'run') as check:
+            check.return_value.stdout = 'kairos mcp --url URL --key-file FILE'
+            check.return_value.returncode = 0
             bridge = deploy.CliBridge(ROOT, 'http://localhost', Path('fixture.key'))
             bridge.close()
         which.assert_called_once_with('kairos')

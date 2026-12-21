@@ -8,7 +8,7 @@ The standalone Docker stack exposes the same MCP and REST contracts through the 
 | `kairos-mcp.json` | The 34 MCP tools with their input schemas and `x-kairos-*` extensions, exported by the same script |
 | `mcp-tool-permissions.json` | The project permission each of the 34 tools asks (`read`, `write`, `publish`, `validate`; `none` for a tool without project), read from the server code and exported by the same script; a permission that depends on the arguments is a `conditional` entry with its `when`. `kairos-mem` compares it with `key.scopes` and `capabilities` of `/v1/auth/me` |
 | `mcp-write-tools.json` | Sorted names classified as writes by `memory_platform.limits.MCP_TOOL_CLASSES` for rate and quota handling |
-| `fixtures/index.json` and the listed JSON files | Synthetic client captures with the source commit and SHA-256 of each file |
+| `fixtures/kairos-mem/index.json` and the listed files | Reference events owned by `daycry/kairos-mem`, pinned by commit and SHA-256 |
 | `redaction-cases.json` | Shared privacy inputs and expected sanitized output |
 | `observation.v1.schema.json` | JSON Schema 2020-12 of a structured observation |
 | `session-summary.v1.schema.json` | JSON Schema 2020-12 of a structured session summary |
@@ -21,41 +21,79 @@ hand-written and versioned: a change that is not backwards compatible gets a new
 
 ## Vendoring from Kairos
 
-Pin a Kairos commit. Copy the four generated JSON contracts together, plus
-`redaction-cases.json` and the whole `fixtures/` directory. Include the versioned schemas
-and examples if validating structured events. Record the Kairos commit and the SHA-256
-of every copied file, including the index, in the consuming repository. Preserve raw bytes.
-The write list classifies requests for limits. Use the permission map for authorization.
+Pin a Kairos commit and copy the four generated JSON contracts together with
+`redaction-cases.json`. Include the versioned schemas and examples when validating
+structured events. Record the commit and SHA-256 of each file in the consuming repo.
+Use the write list for limits and the permission map for authorization.
+Run `python scripts/export-contracts.py --check` in the Kairos checkout to detect drift.
 
-In the Kairos checkout with server dependencies installed, run
-`python scripts/export-contracts.py --check`. It reports missing or stale generated files
-without writing. To regenerate, omit `--check`. From `server/` run
-`python -m unittest memory_platform.tests.test_capture_fixtures` to verify the index,
-source hashes and fingerprints. A consumer can check the corpus with Python from the
-directory containing `fixtures/`.
+### Release integration stack
+
+Download the **kairos-it-stack** Actions artifact from the successful
+`publish-images.yml` run for the selected release. Verify its head SHA against
+the intended workflow commit. Both jobs check out that revision. The renderer
+uses its standalone Compose definition and the image digests from the publish job.
+The archive contains the tested `kairos-it.json` (embedding stub, registry images
+pinned by digest), `digests.txt`, `scripts/kairos-it.py`, `docs/contracts/kairos-mcp.json`
+and `SHA256SUMS`. Preserve these paths and bytes together in the external repository.
+
+From the extracted root run `sha256sum --check SHA256SUMS`. Record the run ID,
+commit and `sha256sum SHA256SUMS` in the consuming repo and compare against that
+trusted value on subsequent checks. A checksum inside the archive alone cannot
+authenticate its origin. Use a fresh Compose project and complete first run as
+in the workflow. On the API container provision a dedicated test project with
+`python -m memory_platform.admin kairos-it-provision --project kairos-ci --credential-file /tmp/kairos-it.key`.
+Copy the private file to the test host with owner-only permissions and run
+`python scripts/kairos-it.py --base-url http://127.0.0.1:15173 --project kairos-ci --credential-file /path/to/key`.
+Use HTTPS outside loopback. The probe checks tool order as well as definitions.
+
+On a retained stack, stop the probe and run
+`python -m memory_platform.admin kairos-it-retire --project kairos-ci` in the API
+container. This removes the provisioned service key, grants, actor, synthetic
+observations, versions, jobs, embeddings and project in one transaction. Audit
+records remain. A normal project or unrelated events cause refusal. Remove the
+key files on both machines even after the two-hour expiry. CI destroys its
+isolated volumes instead. Never vendor credentials.
+
+### Reference events and server coverage
+
+`daycry/kairos-mem` owns `contracts/events/v1/`. The server vendors its README and
+four original `{tool, arguments: {event}}` files under `fixtures/kairos-mem/`.
+The adjacent index records the source commit and SHA-256 of each raw file.
+When updating, extract the blobs from that commit without newline conversion.
+From `docs/contracts/` verify the copies with the following code.
 
 ```python
 import hashlib, json
 from pathlib import Path
 
-folder = Path("fixtures")
-for name, entry in json.loads((folder / "index.json").read_bytes()).items():
-    if hashlib.sha256((folder / name).read_bytes()).hexdigest() != entry["sha256"]:
+folder = Path("fixtures/kairos-mem")
+for name, expected in json.loads((folder / "index.json").read_bytes())["sha256"].items():
+    if hashlib.sha256((folder / name).read_bytes()).hexdigest() != expected:
         raise SystemExit(f"Capture mismatch in {name}")
 ```
 
-Each row pairs a case `id` with the `event` sent to `remember`. The index commit
-identifies the producer, initially `client/lib/capture.mjs` in this repository.
-The first corpus uses `normalizeHook` with project `golden-capture`, the Codex
-`PostToolUse` inputs from `chain-limits-fixture.mjs` (summary) and `lifecycle-live.mjs`
-(full), and seven Claude `Stop` inputs from `redaction-capture-fixture.mjs`.
-The client outbox adds `occurred_at` with its clock fixed at
-`2026-12-10T10:00:00.000Z`. Only sanitized outputs are stored. The source URI and UUIDs depend on the local root.
-When comparing another checkout, account for that key and recompute the fingerprint.
-Server tests verify the original fingerprint before assigning project-specific IDs and
-recomputing it. They exercise throttling, receipt recovery and redaction without Node.
-Native hooks, outbox restart, stdio and `doctor` belong to the external client suite.
-The optional deployment `--roundtrip` uses an installed `kairos` on `PATH`.
+From `server/` with the MCP package available, run
+`python -m unittest memory_platform.tests.test_capture_fixtures`.
+Tests check unchanged MCP forwarding and ingestion validation. With an isolated
+`MEMORY_TEST_DSN` they remap project and UUIDs, recompute the session fingerprint
+and replay the summary, update, milestone and deletion through PostgreSQL.
+For structured `agent-session` summaries on `SessionEnd`, the v1 client hashes
+`{projectId, runtime, session, payload}` and sends a journal with a closed set of
+fields. Other hooks retain the original fingerprint and flat summary rules.
+
+Server-owned synthetic inputs cover rate and quota retries, the seven S01
+redaction cases, full capture and lost acknowledgements. The lifecycle probe
+checks that the raw private block is rejected, strips it before fingerprinting,
+then sends the same event twice and checks for one stored version.
+`kairos-mem` covers the persistent client queue, what is saved on disk, restart
+and the guarantee of no retry before the deadline, along with native hooks,
+stdio and `doctor`. The optional deployment `--roundtrip` checks that the installed
+`kairos --help` advertises `mcp --url` and `--key-file` before passing the key path.
+
+Pending the phase 25 move, `scripts/accept-native-clients.py`,
+`scripts/measure-request-profile.py` and `scripts/rehearse-access-capture.mjs`
+still read `client/` and will move with it.
 
 ## Structured observations
 

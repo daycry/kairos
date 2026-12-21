@@ -604,6 +604,7 @@ RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.'
 # and every table named must be read (an entry that no longer reads what it declares is stale).
 _PROBE = 'operator command (admin probe-provision) on a direct connection, with no request actor: '
 READ_EXCEPTIONS = {
+    ('store_access.py', 'retire_it_service'): ({'api_keys', 'is_admin'}, False, 'verify the provisioned test key and refuse removal of an administrator; _global_admin authorizes the operator'),
     ('corpus_answers.py', 'CorpusAnswers._authorized'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
     ('extended_store.py', 'ExtendedStore._require'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
     ('store_auth.py', 'AuthMixin.list_users'): ({'project_grants'}, False, 'shows the permissions of other users to someone `_global_admin` already admitted'),

@@ -89,6 +89,42 @@ def provision_it_service(store, operator, project, destination):
     return expires.isoformat()
 
 
+def retire_it_service(store, operator, project):
+    """Only retire the original service and its isolated synthetic data, in one transaction."""
+    with store.transaction() as c:
+        store._global_admin(c, operator)
+        service = c.execute(
+            "SELECT k.id, a.id AS owner FROM memory.projects p "
+            "JOIN memory.audit_events e ON e.project_id=p.id AND e.action='kairos-it.provisioned' "
+            "JOIN memory.api_keys k ON k.id=e.resource_id AND k.kind='service' AND k.name='kairos-it' "
+            "JOIN memory.actors a ON a.id=k.actor_id AND a.username='kairos-it-' || a.id "
+            "WHERE p.id=%s AND p.title='Kairos integration test' AND p.owner_actor_id IS NULL "
+            "AND k.project_ids=jsonb_build_array(p.id) AND NOT a.is_admin AND a.password_hash=%s "
+            "FOR UPDATE OF p,k,a", (project, passwords.SERVICE_PASSWORD_HASH)).fetchone()
+        if not service:
+            raise NotFound()
+        invalidate_auth(c)
+        store._global_admin(c, operator)
+        if c.execute("SELECT 1 FROM memory.events WHERE project_id=%s AND "
+                     "(body->>'agent_id' IS DISTINCT FROM 'kairos-it' OR "
+                     "body#>>'{payload,source,uri}' IS DISTINCT FROM 'fixture://kairos-it') LIMIT 1", (project,)).fetchone():
+            raise Conflict('Project contains non-test events')
+        c.execute('DELETE FROM memory.projection_receipts WHERE project_id=%s', (project,))
+        c.execute('DELETE FROM memory.embedding_chunks WHERE project_id=%s', (project,))
+        c.execute('DELETE FROM memory.embeddings WHERE project_id=%s', (project,))
+        c.execute('DELETE FROM memory.jobs WHERE project_id=%s', (project,))
+        c.execute('DELETE FROM memory.item_versions WHERE project_id=%s', (project,))
+        c.execute('DELETE FROM memory.events WHERE project_id=%s', (project,))
+        c.execute('DELETE FROM memory.memory_items WHERE project_id=%s', (project,))
+        c.execute('DELETE FROM memory.sessions WHERE project_id=%s', (project,))
+        c.execute('DELETE FROM memory.project_grants WHERE actor_id=%s AND project_id=%s', (service['owner'], project))
+        c.execute('DELETE FROM memory.api_keys WHERE id=%s', (service['id'],))
+        # Foreign keys block retirement if the project or actor acquired unrelated dependencies.
+        c.execute('DELETE FROM memory.projects WHERE id=%s', (project,))
+        c.execute('DELETE FROM memory.actors WHERE id=%s', (service['owner'],))
+        store._access_changed(c, operator, 'kairos-it.retired', project, service['id'])
+
+
 class AccessMixin:
     def _access_changed(self, c, actor, action, project_id=None, resource_id=None):
         """The end of every writer of access: the audit event of the change, then the permission cache of this transaction emptied (what was resolved before the change must not outlive it)."""

@@ -39,6 +39,18 @@ class OperatorSafetyTests(unittest.TestCase):
     def setUp(self):
         self.settings = Mock(dsn='postgresql://fixture@127.0.0.1/fixture', project_maps={})
 
+    def test_retire_requires_an_operator_and_reports_closed_errors(self):
+        with patch('memory_platform.admin.Settings.from_env', return_value=self.settings), \
+                patch('memory_platform.admin.Store') as store, patch('memory_platform.admin.round_trip.admin_actor') as admin, \
+                patch('memory_platform.admin.retire_it_service') as retire, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            main(['kairos-it-retire', '--project', 'kairos-ci'])
+            retire.assert_called_once_with(store.return_value, admin.return_value, 'kairos-ci')
+            self.assertEqual(json.loads(out.getvalue())['status'], 'retired')
+            retire.side_effect = ValueError('sensitive')
+            with self.assertRaisesRegex(SystemExit, '^kairos_it_retire_failed$'):
+                main(['kairos-it-retire', '--project', 'kairos-ci'])
+
     def test_it_provision_exclusive_private_file_and_closed_errors(self):
         token = 'mp_synthetic-private-value'
         def issue(store, operator, project, destination):
@@ -251,6 +263,41 @@ class LegacyPasswordTests(unittest.TestCase):
 class AdminPostgresTests(unittest.TestCase):
     def setUp(self):
         self.store, self.actor, self.project = create_core()
+
+    def test_it_retire_removes_only_the_provisioned_project(self):
+        project = 'it-' + uuid.uuid4().hex[:12]
+        with workspace() as root, patch('memory_platform.admin.Settings.from_env', return_value=Mock(dsn=self.store.dsn, project_maps={})), \
+                patch('memory_platform.admin.Store', return_value=self.store), contextlib.redirect_stdout(io.StringIO()):
+            path = root / 'service.key'
+            main(['kairos-it-provision', '--project', project, '--credential-file', str(path)])
+            auth = Auth(self.store, record_use=False)
+            token = path.read_text().strip()
+            actor = auth.authenticate_bearer(token)
+            self.store.ingest_event(actor, event(project, agent_id='kairos-it', generate=False,
+                                                payload={'title': 'synthetic', 'content': 'sample', 'source': {'uri': 'fixture://kairos-it'}}))
+            with self.assertRaises(SystemExit):
+                main(['kairos-it-retire', '--project', self.project])
+            main(['kairos-it-retire', '--project', project])
+            with self.assertRaises(Unauthorized):
+                auth.authenticate_bearer(token)
+            with self.store.transaction() as c:
+                self.assertIsNone(c.execute('SELECT id FROM memory.actors WHERE id=%s', (actor['id'],)).fetchone())
+                self.assertIsNotNone(c.execute('SELECT id FROM memory.projects WHERE id=%s', (self.project,)).fetchone())
+                self.assertIsNone(c.execute('SELECT id FROM memory.projects WHERE id=%s', (project,)).fetchone())
+                self.assertIsNone(c.execute('SELECT item_id FROM memory.item_versions WHERE project_id=%s', (project,)).fetchone())
+                self.assertIsNotNone(c.execute("SELECT id FROM memory.audit_events WHERE action='kairos-it.retired' AND project_id=%s", (project,)).fetchone())
+
+    def test_it_retire_refuses_unrelated_observations(self):
+        project = 'it-' + uuid.uuid4().hex[:12]
+        with workspace() as root, patch('memory_platform.admin.Settings.from_env', return_value=Mock(dsn=self.store.dsn, project_maps={})), \
+                patch('memory_platform.admin.Store', return_value=self.store), contextlib.redirect_stdout(io.StringIO()):
+            path = root / 'service.key'
+            main(['kairos-it-provision', '--project', project, '--credential-file', str(path)])
+            receipt = self.store.ingest_event(self.actor, event(project, generate=False))
+            with self.assertRaisesRegex(SystemExit, 'kairos_it_retire_failed'):
+                main(['kairos-it-retire', '--project', project])
+            self.assertEqual(self.store.get_event_receipt(self.actor, receipt['event_id']), receipt)
+            self.assertEqual(Auth(self.store, record_use=False).authenticate_bearer(path.read_text().strip())['project_ids'], [project])
 
     def test_it_service_has_only_read_write_on_a_new_project_and_expires(self):
         project = 'it-' + uuid.uuid4().hex[:12]

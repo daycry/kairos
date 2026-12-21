@@ -21,7 +21,7 @@ from .errors import MemoryError
 from .limits import KEY_LIMITS
 from .offsite import CycleError, parse_destination, record_failure, run_cycle, run_loop
 from .models import ProjectInput
-from .store_access import provision_it_service
+from .store_access import provision_it_service, retire_it_service
 from .store import Store
 from .store_vectors import CURRENT_RESOURCE
 
@@ -396,6 +396,8 @@ def main(argv=None):
     prune.add_argument('--dry-run', action='store_true', help='Only report what each table would lose; nothing is written')
     prune.add_argument('--batch', type=int, default=1000, help=f'Rows deleted per transaction (1..{PRUNE_BATCH_MAX})')
     prune.add_argument('--table', action='append', choices=sorted(RETENTION_TABLES), help='Only this table (repeatable); default: every table that has a window')
+    retire = commands.add_parser('kairos-it-retire', help='Remove an isolated integration project and its service actor')
+    retire.add_argument('--project', required=True)
     integration = commands.add_parser('kairos-it-provision', help='Create a fresh isolated project and a two-hour read/write service key')
     integration.add_argument('--project', required=True)
     integration.add_argument('--credential-file', required=True, type=Path, help='New private file for the token (0600)')
@@ -530,6 +532,13 @@ def main(argv=None):
             print(json.dumps({'status': 'skipped', 'reason': 'embeddings_disabled', 'enqueued': 0}))
         else:
             print(json.dumps(dict(backfill_chunks(store, settings.embedding_model, batch=args.batch, max_jobs=args.max_jobs, project=args.project, retry_failed=args.retry_failed), status='backfilled'), sort_keys=True))
+    elif args.command == 'kairos-it-retire':
+        try:
+            project = ProjectInput(id=args.project, title='Kairos integration test')
+            retire_it_service(store, round_trip.admin_actor(store), project.id)
+        except Exception:
+            raise SystemExit('kairos_it_retire_failed') from None
+        print(json.dumps({'status': 'retired'}))
     elif args.command == 'kairos-it-provision':
         try:
             project = ProjectInput(id=args.project, title='Kairos integration test')

@@ -22,7 +22,7 @@ from memory_platform.corpus_answers import CorpusAnswers
 from memory_platform.observability import JsonFormatter
 from memory_platform.privacy import REDACTED, has_sensitive, sanitize_payload
 from memory_platform.store import Store, digest
-from memory_platform.tests.capture_fixtures import captures
+from memory_platform.tests.capture_fixtures import synthetic_capture
 from memory_platform.tests.test_store import create_core, event
 
 
@@ -610,13 +610,12 @@ class RedactionRouteTests(unittest.TestCase):
                 self.assertTrue(has_sensitive(payload))
         self.assertFalse(has_sensitive({'structured': {'public': {'name': 'password'}, 'password': None}}))
 
-    def test_s01_golden_captures_database_and_log(self):
+    def test_s01_synthetic_captures_database_and_log(self):
         _, cases = redaction_fixtures()
-        sent = captures('redaction.json', self.project)
-        self.assertCountEqual([row['id'] for row in sent], cases)
-        for row in sent:
-            with self.subTest(case=row['id']):
-                fixture, clean = cases[row['id']], row['event']
+        for name, fixture in cases.items():
+            with self.subTest(case=name):
+                clean = synthetic_capture(self.project, json.dumps({'summary': fixture['expect']}, separators=(',', ':')),
+                                          runtime='claude', hook='Stop')
                 content = json.dumps({'summary': fixture['input']}, separators=(',', ':'))
                 payload = {**clean['payload'], 'content': content,
                            'source': {**clean['payload']['source'], 'sha256': hashlib.sha256(content.encode()).hexdigest()}}

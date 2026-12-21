@@ -6,7 +6,7 @@ from memory_platform import limits
 from memory_platform.app import create_app
 from memory_platform.config import Settings
 from memory_platform.tests.chain_harness import ChainClient, RecordingTransport
-from memory_platform.tests.capture_fixtures import call, captures, rpc
+from memory_platform.tests.capture_fixtures import call, rpc, synthetic_capture
 from memory_platform.tests.limit_messages import MESSAGES, limit_message
 from memory_platform.tests.test_store import create_core, event
 
@@ -43,7 +43,7 @@ class ChainLimitTests(unittest.TestCase):
                 return response
 
         transport = LimitTransport(app)
-        capture = captures('chain-limits.json', project)[0]['event']
+        capture = synthetic_capture(project, '{"status":"completed","tool":"bash"}')
         status_args = {'event_id': capture['event_id'], 'project_id': project}
         with ChainClient(app, transport=transport) as api:
             if code == 'quota_exceeded':

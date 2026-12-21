@@ -1,0 +1,12 @@
+{
+  "repo": "daycry/kairos-mem",
+  "commit": "7db5d86f7272dd74b311a919da872ccce53dec9c",
+  "path": "contracts/events/v1/",
+  "sha256": {
+    "README.md": "732cf2361b33be7d0f484ae305e6cab25de09fd6af4a5d4a4c82aeeab2831c1d",
+    "session-summary.remember.json": "7eb523b6fca90a780af776016347cb87651dcfd8e9f0654f327269c63ee97be0",
+    "session-changed.remember.json": "26917e03f1a2dbe5314470123516bfda9c85d63c994c7dc65b5e77cee8cbcde4",
+    "milestone.remember.json": "5d93712787f962f2a35a50ab7cdb4c64ff034af556795717a2f7de22034861fc",
+    "forget.remember.json": "67597b83f45d74276345ac9bd4547f33b599640162004f613a188ec9e885fb88"
+  }
+}

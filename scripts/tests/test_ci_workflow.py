@@ -769,12 +769,19 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertNotRegex(workflow, r'(?i)\bsecrets\s*[.\[:]|toJSON\(\s*secrets\s*\)|' + DEPLOYED)
         self.assertIn('steps.images.outputs.digests', publish)
         self.assertIn('cat digests.txt; echo EOF; } >> "$GITHUB_OUTPUT"', publish)
+        self.assertIn('name: kairos-it-stack', job)
+        install = next(step for step in job.split('      - ') if '--require-hashes' in step)
+        self.assertNotIn('GH_TOKEN', install)
+        self.assertRegex(install, r'PyYAML==6[.]0[.]3 --hash=sha256:[0-9a-f]{64}')
+        self.assertIn('ref: ${{ github.sha }}', job)
+        for path in ('kairos-it.json', 'digests.txt', 'scripts/kairos-it.py', 'docs/contracts/kairos-mcp.json', 'SHA256SUMS'):
+            self.assertIn(path, job.split('upload-artifact@')[-1])
         self.assertIn('needs: publish', job)
         self.assertIn('needs.publish.outputs.digests', job)
         self.assertIn('COMPOSE_PROJECT_NAME: kairos-it-${{ github.run_id }}', job)
         self.assertIn('COMPOSE_DISABLE_ENV_FILE:', job)
         self.assertNotRegex(job, r'(?i)\b(?:environment:|--env-file|--project-name|:latest|docker (?:run|build|pull)\b)|\.private/')
-        steps = ['"$DIGESTS" | python packaging/standalone/it_stack.py --embed-stub > "$COMPOSE_FILE"',
+        steps = ['python packaging/standalone/it_stack.py --embed-stub < digests.txt > "$COMPOSE_FILE"',
                  'docker compose pull', 'docker compose up -d --pull never --no-build',
                  'kairos-it-provision --project kairos-ci --credential-file', 'python scripts/kairos-it.py',
                  'if: always()', 'docker compose down --volumes']

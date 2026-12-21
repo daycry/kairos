@@ -40,6 +40,8 @@ class Peer(BaseHTTPRequestHandler):
             tools = json.loads((ROOT / 'docs/contracts/kairos-mcp.json').read_text(encoding='utf-8'))['tools']
             if self.server.failure == 'tools/list':
                 tools[0]['inputSchema'] = {}
+            if self.server.failure == 'order':
+                tools.reverse()
             result = {'tools': tools}
         else:
             name, args = req['params']['name'], req['params']['arguments']
@@ -90,6 +92,17 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(server.polls, 2)
         self.assertNotIn(TOKEN, result.stdout + result.stderr)
         return result
+
+    def test_order_is_part_of_the_contract(self):
+        result = self.exercise('order')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout)['failed'], 'tools/list')
+
+    def test_remote_plaintext_is_rejected_before_credentials(self):
+        result = subprocess.run([sys.executable, str(ROOT / 'scripts/kairos-it.py'), '--base-url',
+                                 'http://localhost.example.org', '--credential-file', 'missing.key',
+                                 '--project', PROJECT], capture_output=True, text=True)
+        self.assertEqual(json.loads(result.stdout)['failed'], 'base-url')
 
     def test_round_trip(self):
         result = self.exercise()

@@ -99,14 +99,27 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Render the release stack and pull only published digests
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Install verified PyYAML wheel for CPython 3.12 on Linux x86-64
+        run: |
+          echo 'PyYAML==6.0.3 --hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc' |
+            python -m pip install --only-binary=:all: --require-hashes -r /dev/stdin
+      - name: Render the release stack
         env:
           DIGESTS: ${{ needs.publish.outputs.digests }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$DIGESTS" > digests.txt
+          python packaging/standalone/it_stack.py --embed-stub < digests.txt > "$COMPOSE_FILE"
+          sha256sum kairos-it.json digests.txt scripts/kairos-it.py docs/contracts/kairos-mcp.json > SHA256SUMS
+      - name: Pull only published digests
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python -m pip install PyYAML==6.0.3
-          printf '%s\n' "$DIGESTS" | python packaging/standalone/it_stack.py --embed-stub > "$COMPOSE_FILE"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
           docker compose pull
@@ -144,6 +157,16 @@ jobs:
           docker compose exec -T memory-api python -m memory_platform.admin kairos-it-provision --project kairos-ci --credential-file /tmp/kairos-it.key
           docker compose cp memory-api:/tmp/kairos-it.key "$RUNNER_TEMP/kairos-it.key"
           python scripts/kairos-it.py --base-url http://127.0.0.1:15173 --project kairos-ci --credential-file "$RUNNER_TEMP/kairos-it.key"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kairos-it-stack
+          if-no-files-found: error
+          path: |
+            kairos-it.json
+            digests.txt
+            scripts/kairos-it.py
+            docs/contracts/kairos-mcp.json
+            SHA256SUMS
       - name: Remove the isolated stack and credential
         if: always()
         run: |

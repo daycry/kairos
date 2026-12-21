@@ -1859,6 +1859,14 @@ class CliBridge:
         cli = shutil.which('kairos')
         if not cli:
             raise DeploymentError('The round trip needs the kairos CLI on PATH')
+        error = 'The round trip requires a kairos CLI advertising mcp --url and --key-file in kairos --help'
+        try:
+            help_text = subprocess.run([cli, '--help'], cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            raise DeploymentError(error) from None
+        if help_text.returncode or not any({'mcp', '--url', '--key-file'} <= set(line.split()) for line in help_text.stdout.splitlines()):
+            raise DeploymentError(error)
         self.child = subprocess.Popen([cli, 'mcp', '--url', origin, '--key-file', str(key_file)], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf-8', cwd=root)
         self.lines, self.serial = queue.Queue(), 0

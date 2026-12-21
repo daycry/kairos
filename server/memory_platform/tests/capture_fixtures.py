@@ -1,4 +1,5 @@
 """Replay client captures in isolated projects without a client installation."""
+import hashlib
 import json
 from pathlib import Path
 from uuid import UUID, uuid5
@@ -6,7 +7,7 @@ from uuid import UUID, uuid5
 from memory_platform.store import digest
 from memory_platform.tests.chain_harness import tool_data
 
-FOLDER = Path(__file__).resolve().parents[3] / 'docs/contracts/fixtures'
+FOLDER = Path(__file__).resolve().parents[3] / 'docs/contracts/fixtures/kairos-mem'
 
 
 def fingerprint(event):
@@ -14,18 +15,45 @@ def fingerprint(event):
                    'event': event['capture']['hook_event'], 'payload': event['payload']})
 
 
-def captures(name, project):
-    rows = json.loads((FOLDER / name).read_bytes())
-    for row in rows:
-        event = row['event']
-        if event['capture']['fingerprint'] != fingerprint(event):
-            raise ValueError(f'Invalid capture fingerprint in {name}: {row["id"]}')
-        # The suite shares one database. Keep retries stable but IDs unique across projects.
-        event['project_id'] = project
-        for field in ('event_id', 'item_id'):
-            event[field] = str(uuid5(UUID(event[field]), project))
-        event['capture']['fingerprint'] = fingerprint(event)
-    return rows
+def session_fingerprint(event):
+    return digest({'projectId': event['project_id'], 'runtime': event['agent_id'],
+                   'session': event['session_id'], 'payload': event['payload']})
+
+
+def golden_events(project=None):
+    """Check original bytes before optionally isolating IDs in a shared database."""
+    index = json.loads((FOLDER / 'index.json').read_bytes())
+    for name in ('session-summary', 'session-changed', 'milestone', 'forget'):
+        filename = name + '.remember.json'
+        data = (FOLDER / filename).read_bytes()
+        if hashlib.sha256(data).hexdigest() != index['sha256'][filename]:
+            raise ValueError(f'Invalid SHA-256 for {filename}')
+        request = json.loads(data)
+        event = request['arguments']['event']
+        if request['tool'] != 'remember' or ('capture' in event and event['capture']['fingerprint'] != session_fingerprint(event)):
+            raise ValueError(f'Invalid remember request in {filename}')
+        if project is not None:
+            event['project_id'] = project
+            for field in ('event_id', 'item_id'):
+                event[field] = str(uuid5(UUID(event[field]), project))
+            if 'capture' in event:
+                event['capture']['fingerprint'] = session_fingerprint(event)
+        yield event
+
+
+def synthetic_capture(project, content, *, mode='summary', runtime='codex', hook='PostToolUse'):
+    from memory_platform.tests.test_store import event
+
+    tags = ['runtime:' + runtime, 'capture:' + mode]
+    if hook == 'PostToolUse':
+        tags.append('tool:bash')
+    payload = {'title': 'Synthetic capture', 'content': content, 'category': 'agent-activity', 'tags': tags,
+               'validation_status': 'observed',
+               'source': {'uri': 'fixture://capture', 'sha256': hashlib.sha256(content.encode()).hexdigest()}}
+    value = event(project, generate=hook == 'Stop', agent_id=runtime, event_type='summary' if hook == 'Stop' else 'note',
+                  payload=payload, capture={'mode': mode, 'hook_event': hook})
+    value['capture']['fingerprint'] = fingerprint(value)
+    return value
 
 
 def rpc(client, token, method, params):
