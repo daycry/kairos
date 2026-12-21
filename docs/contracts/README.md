@@ -43,8 +43,22 @@ trusted value on subsequent checks. A checksum inside the archive alone cannot
 authenticate its origin. Use a fresh Compose project and complete first run as
 in the workflow. On the API container provision a dedicated test project with
 `python -m memory_platform.admin kairos-it-provision --project kairos-ci --credential-file /tmp/kairos-it.key`.
-Copy the private file to the test host with owner-only permissions and run
-`python scripts/kairos-it.py --base-url http://127.0.0.1:15173 --project kairos-ci --credential-file /path/to/key`.
+The API mounts `/tmp` as tmpfs. On the test host, read the key through
+`exec` and redirect it directly into a new private file. Keep the redirection
+in place to avoid printing the key.
+
+```bash
+(
+  set -eu
+  umask 077
+  key=$(mktemp)
+  trap 'rm -f "$key"' EXIT
+  docker compose exec -T memory-api cat /tmp/kairos-it.key > "$key"
+  docker compose exec -T memory-api rm -f /tmp/kairos-it.key
+  python scripts/kairos-it.py --base-url http://127.0.0.1:15173 --project kairos-ci --credential-file "$key"
+)
+```
+
 Use HTTPS outside loopback. The probe checks tool order as well as definitions.
 
 On a retained stack, stop the probe and run

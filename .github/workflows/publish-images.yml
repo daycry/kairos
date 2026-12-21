@@ -155,7 +155,8 @@ jobs:
           set -euo pipefail
           umask 077
           docker compose exec -T memory-api python -m memory_platform.admin kairos-it-provision --project kairos-ci --credential-file /tmp/kairos-it.key
-          docker compose cp memory-api:/tmp/kairos-it.key "$RUNNER_TEMP/kairos-it.key"
+          docker compose exec -T memory-api cat /tmp/kairos-it.key > "$RUNNER_TEMP/kairos-it.key"
+          docker compose exec -T memory-api rm -f /tmp/kairos-it.key
           python scripts/kairos-it.py --base-url http://127.0.0.1:15173 --project kairos-ci --credential-file "$RUNNER_TEMP/kairos-it.key"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
