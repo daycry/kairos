@@ -763,6 +763,21 @@ class ComposeLimitsTests(unittest.TestCase):
 
 
 class ReleaseContractTests(unittest.TestCase):
+    def test_each_digest_comes_from_the_published_manifest(self):
+        workflow = WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8')
+        step = next(s for s in jobs(workflow)['publish'].split('      - ') if 'id: images' in s)
+        registry = """digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')"""
+        local = """digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -m1 "^$REGISTRY@sha256:" | cut -d@ -f2)"""
+
+        def records_registry_digest(script):
+            lines = [line.strip() for line in script.splitlines()]
+            return ('.RepoDigests' not in script
+                    and [line for line in lines if line.startswith('digest=')] == [registry]
+                    and '[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]' in lines)
+
+        self.assertTrue(records_registry_digest(step))
+        self.assertFalse(records_registry_digest(step.replace(registry, local)))
+
     def test_isolated_job_uses_only_the_published_digests(self):
         workflow = WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8')
         publish, job = (jobs(workflow)[key] for key in ('publish', 'kairos-it'))

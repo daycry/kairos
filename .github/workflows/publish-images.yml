@@ -75,7 +75,7 @@ jobs:
           # bundle.py registry --digests pins every image of kairos-compose.yaml to these digests (a tag can move later; a digest cannot).
           for role in postgres inference mcp web api; do
             image="$REGISTRY:$VERSION-$role"
-            digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -m1 "^$REGISTRY@sha256:" | cut -d@ -f2)
+            digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             echo "$image@$digest"
           done | tee digests.txt
