@@ -14,6 +14,20 @@ The server, kairos-mcp and the `@daycry/kairos` CLI are at version 0.4.2. On 202
 - **Sealed quick-install volumes.** The `seal` job checks both volumes before changing anything (regular files only, `generation.json` alone in the provider volume, at most 64 KiB each), rewrites every file into a new inode owned by root, so a descriptor opened earlier no longer reaches it, and leaves a `sealed` mark; the API starts only with a complete seal.
 - **Key file permissions on Windows.** `kairos doctor` warns `key_file_acl_open` when the key file is readable by broad groups (Everyone, Authenticated Users, Users, Guests, Domain Users and others) or has a broad owner without an Owner Rights restriction, and `key_file_acl_unknown` when the permissions cannot be read.
 
+### Added — Project ownership and MCP results (identity-oauth, milestone H1)
+
+- **Personal project management.** Signed-in users can create and own up to 10 non-personal projects by default (`MEMORY_PROJECTS_PER_USER`). Project administrators can find users by exact email or username and share at three access levels. Permission changes take effect on the next request.
+- **Search and extraction.** `search` and `context` report `confidence` when a semantic match is available. Abstention remains opt-in. The capture policy shows extraction status, and project administrators can retry jobs skipped while extraction was disabled.
+
+### Changed — H1 behavior changes for operators and clients
+
+- **Database upgrade.** Schedule a maintenance window and migrate with `--stop-services-before-migrate`. Schema v16 adds identity, invitation and OAuth tables, project ownership, credential types and indexes. Schema v17 adds transfer offers. Both migrations are additive.
+- **Ownership transfers.** `PUT /v1/projects/{id}/owner` returns 202 with an offer. Ownership changes only when the recipient accepts it with a session and passes the quota check. A full quota returns 409 `project_quota_exceeded`. Removing the owner's admin permission through `replace_grants` returns 409 `project_owner`. [Transfer workflow](docs/integration.md).
+- **Credential capabilities.** Read effective permissions, sharing levels and transfer offers from `capabilities.projects` in `GET /v1/auth/me`. Check `capabilities.features.observation_state` before requesting observation states. `account.password` remains advertised until H2.
+- **MCP arguments and results.** Both servers accept `project_id`, `q` and `include_closed`. The deprecated aliases `project`/`projectId`, `query` and `includeClosed` still work. The 22 previously text-only tools now also return `structuredContent`. If duplicating JSON fields would exceed the response budget, `structured_omitted: true` signals that clients should read the text in `structuredContent.result`.
+- **Observation states.** In REST and MCP `get_observations`, use `include_state: true` for one state per requested ID and `include_content: false` for states alone. Content is included by default. When the combined response exceeds the MCP budget, both servers drop the items first and flag `structured_omitted: true`. Read `structuredContent.states` directly. [Response limits](docs/integration.md).
+- **Private text and secrets.** An unclosed `<private>` hides the remaining text. With `capture`, the server rejects the request before writing with 422 `invalid_private_block`. Secret redaction covers more formats but can miss secrets. Requests exceeding its work budget fail with 422 `redaction_budget_exceeded`. [Known redaction limits](docs/configuration.md#límites-conocidos-de-la-redacción).
+
 ## [0.4.2] - 2026-12-16
 
 ### Added — Quick install and operational visibility (PR #11 and #12)
