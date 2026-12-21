@@ -16,7 +16,7 @@ from test_tools_list import CONTRACT, additive_violations, make_client, rpc
 BASE = json.loads((Path(__file__).parent / 'contract_base_23ced03' / 'kairos-mcp.json').read_text(encoding='utf-8'))['tools']
 PUBLIC_KEYS = ('name', 'description', 'inputSchema', 'annotations')  # what a client sees of a tool
 SINCE_BASE = ('semantic_budget_ms',)  # already in 23ced03: the one legitimate input of search and context added after 6008da0
-OPTIONAL_STRUCTURED = 'structured'  # `payload.structured` (C-05) is the only property added to an existing schema since 23ced03
+OPTIONAL_STRUCTURED = 'structured'  # the optional `payload.structured` (C-05)
 
 
 def public(tool):
@@ -42,7 +42,9 @@ def without_aliases(tool):
 
 def without_structured(tool):
     stripped = without_aliases(tool)
-    stripped['inputSchema'].get('properties', {}).pop('abstain', None)  # the optional `abstain` of `search` (C-05, Iniciativa 3) is the other property added since 23ced03
+    stripped['inputSchema'].get('properties', {}).pop('abstain', None)  # the optional `abstain` of `search` (C-05, Iniciativa 3)
+    if tool['name'] == 'get_observations':
+        stripped['inputSchema'].get('properties', {}).pop('include_state', None)  # the optional `include_state` of `get_observations` (T-108, CA-80, identity-oauth)
     stripped['inputSchema'].get('$defs', {}).get('Payload', {}).get('properties', {}).pop(OPTIONAL_STRUCTURED, None)
     return stripped
 
@@ -68,7 +70,7 @@ class ContractIdentityTests(unittest.TestCase):
                 self.assertEqual(additive_violations(public(base), public(listed), dropped=set(NOW[base['name']].get('x-kairos-aliases', {}).values())), [])
 
     def test_no_existing_key_changes_at_all_against_the_baseline(self):
-        # `payload.structured` is the one property the schemas gained since 23ced03; with it taken out the tool is the baseline one, exactly.
+        # After removing aliases and the optional additions, each tool must match 23ced03 exactly.
         for listed, base in zip(self.listed, BASE):
             with self.subTest(tool=base['name']):
                 self.assertEqual(public(without_structured(listed)), public(base))
