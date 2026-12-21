@@ -92,7 +92,7 @@ ENDPOINTS = {
     # Annotated as a write, but its answer is retrieved content (S-05): the internal MCP puts the untrusted-data envelope on it (`reading=True`), and
     # `untrusted` in the endpoint says the same to a client of `/v1` (the annotation of the tool cannot change).
     'query_corpus': ('POST', C + '/{name}/query', {**CORPUS, **same('body', 'question', 'limit')}, {'untrusted': True}),
-    'get_observations': ('POST', P + '/observations/get', {'projectId': path('project_id'), 'ids': body('ids')}),
+    'get_observations': ('POST', P + '/observations/get', {'projectId': path('project_id'), 'ids': body('ids'), 'include_state': body('include_state')}),
     'observation_search': ('GET', P + '/observations/search', {'projectId': path('project_id'), **same('query', 'query', 'limit')}),
     'observation_context': ('GET', P + '/observations/context', {'projectId': path('project_id'), **same('query', 'query', 'limit')}),
     'observation_generation_status': ('GET', '/v1/jobs/{job_id}', {'jobId': path('job_id')}),
@@ -139,7 +139,7 @@ def with_output_fields(tool, endpoint_rule):
     if not schema or endpoint_rule == 'local':
         return tool
     wrapped = bool((tool.get('annotations') or {}).get('readOnlyHint') or endpoint_rule.get('untrusted'))
-    return {**tool, 'outputSchema': declare(schema, wrapped)}
+    return {**tool, 'outputSchema': declare(schema, wrapped, tool['name'])}
 
 
 def alias_keys(name, server):

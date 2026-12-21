@@ -114,13 +114,13 @@ def register_agent_tools(server, actor, safe, store):
         return await call('query_corpus', project, name, question, limit, reading=True)  # annotated as a write, but its answer is retrieved content (S-05)
 
     @server.tool(name='get_observations', annotations=read)
-    async def get_observations(projectId: Project, ids: Annotated[list[str], Field(min_length=1, max_length=100)]) -> str:
+    async def get_observations(projectId: Project, ids: Annotated[list[str], Field(min_length=1, max_length=100)], include_state: bool = False) -> str:
         """Fetch selected current observations after filtering search results.
 
         IDs are opaque strings. sourceDetails, tags, validation and hashes are
         preserved. The larger detail byte budget is explicitly marked if cut.
         """
-        return await call('observations', projectId, ids=ids, limit=100, details=True, reading=True)
+        return await call('observations', projectId, ids=ids, limit=100, include_state=include_state, details=True, reading=True)
 
     @server.tool(name='observation_search', annotations=read)
     async def observation_search(projectId: Project, query: str, limit: Annotated[int, Field(ge=1, le=100)] = 20) -> str:

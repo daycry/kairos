@@ -267,6 +267,66 @@ class ParityEndpointTests(unittest.TestCase):
         key = self.store.create_key(self.admin, {'name': 'parity', 'project_ids': projects or [self.pid], 'scopes': scopes})
         return {'Authorization': 'Bearer ' + key['token']}
 
+    def test_derived_state_dates_the_parent_change(self):
+        from memory_platform.tests.test_store import extraction_receipt
+        self.store.extraction_enabled = True
+        source = self.store.ingest_event(self.admin, event(self.pid))
+        job = source['jobs'][0]
+        with self.store.transaction() as c:
+            c.execute("""UPDATE memory.jobs SET state='running', fence=4,
+                         lease_until=clock_timestamp()+interval '1 minute' WHERE id=%s""", (job,))
+        self.assertTrue(self.store.complete_job(job, 4, extraction_receipt()))
+        with self.store.transaction() as c:
+            child = c.execute("SELECT id FROM memory.memory_items WHERE project_id=%s AND parent_item_id=%s",
+                              (self.pid, source['item_id'])).fetchone()['id']
+        self.store.ingest_event(self.admin, event(self.pid, item_id=source['item_id'], version=2))
+        response = self.client.post(self.prefix + '/observations/get', headers=self.reader,
+                                    json={'ids': [child, source['item_id']], 'include_state': True})
+        derived, parent = response.json()['states']
+        self.assertEqual(derived['state'], 'deleted')
+        self.assertEqual(derived['updated_at'], parent['updated_at'])
+
+    def test_observation_state(self):
+        path = self.prefix + '/observations/get'
+        def get(ids, headers=None, **options):
+            return self.client.post(path, headers=headers or self.reader, json={'ids': ids, **options})
+
+        def save(project, **changes):
+            return self.store.ingest_event(self.admin, event(project, **changes))['item_id']
+
+        self.store.set_policy(self.admin, self.other, {'capture_mode': 'summary', 'temporal_projection': False})
+        foreign = save(self.other)
+        live, old, gone = [save(self.pid) for _ in range(3)]
+        replacement = save(self.pid, event_type='correction', payload={
+            'title': 'Fix', 'content': 'Updated', 'problem': 'locking', 'correction': 'Use fencing',
+            'evidence': ['fixture://evidence'], 'validation_status': 'validated', 'supersedes': old})
+        save(self.pid, item_id=gone, version=2, event_type='delete', payload={})
+        ids = [gone, old, live, replacement, foreign, 'missing', old]
+        legacy = get(ids).json()
+        self.assertEqual(set(legacy), {'project', 'mode', 'items'})
+        self.assertEqual(legacy, get(ids, include_state=False).json())
+        self.assertEqual({i['id'] for i in legacy['items']}, {live, replacement})
+        result = get(ids, include_state=True).json()
+        states = result.pop('states')
+        self.assertEqual(result, legacy)
+        self.assertEqual([s['id'] for s in states], ids)
+        self.assertEqual(states[1], states[-1])
+        self.assertEqual(states[4:6], [{'id': i, 'state': 'unknown'} for i in (foreign, 'missing')])
+        with self.store.transaction() as c:
+            dates = {r['id']: r['changed'].isoformat() for r in c.execute("""
+                SELECT receipt->>'item_id' AS id, max(created_at) AS changed
+                FROM memory.events WHERE project_id=%s GROUP BY 1""", (self.pid,)).fetchall()}
+        for entry, state in zip(states, ['deleted', 'superseded', 'live', 'live']):
+            iid = entry['id']
+            self.assertEqual(entry, {'id': iid, 'state': state, 'version': 2 if iid == gone else 1,
+                                     'validation_status': 'validated' if iid == replacement else None,
+                                     'deleted': iid == gone, 'superseded_by': replacement if iid == old else None,
+                                     'updated_at': dates[replacement if iid == old else iid]})
+        self.assertEqual(len(get([live] * 100, include_state=True).json()['states']), 100)
+        self.assertEqual(get([live] * 101, include_state=True).status_code, 422)
+        self.assertEqual(get([live], self.foreign, include_state=True).status_code, 404)
+        self.assertEqual(get([live], self.headers(['write']), include_state=True).status_code, 403)
+
     def assertSame(self, endpoint, tool):
         """The endpoint's answer equals the tool's, which also carries the untrusted-data envelope (S-05: `untrusted` and `warning`, top level) of a reading tool."""
         self.assertIs(tool.get('untrusted'), True)

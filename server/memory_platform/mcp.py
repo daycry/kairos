@@ -209,12 +209,19 @@ UNTRUSTED_WRITES = frozenset({'query_corpus'})  # annotated as a write, but its 
 FIXED_TEXT = frozenset({'important_workflow'})  # fixed guidance, not an object: its `outputSchema` is only `result`
 
 
-def with_output_fields(schema, wrapped):
+def with_output_fields(schema, wrapped, name=None):
     """CA-04 (T-09 fix1): the `outputSchema` of a `-> str` tool also describes the object its structured content carries next to `result`. `/v1` has no response model for these routes, so
     what is declared are the optional fields that are known (the envelope of untrusted data, where the tool is `wrapped`); the other fields of the object stay allowed because the schema does not close
     them (`additionalProperties` is not written: the rule of DC-09 refuses a new constraint in an output schema, and `true` is the default).
     `result` stays required and untouched. The internal MCP and the exporter of the contract both use this function, so that both give the same schema."""
     properties = {**schema['properties'], **ENVELOPE_FIELDS} if wrapped else schema['properties']
+    if name == 'get_observations':
+        properties = {**properties, 'items': {'type': 'array', 'items': {'type': 'object'}},
+                      'states': {'type': 'array', 'items': {'type': 'object', 'required': ['id', 'state'], 'properties': {
+                          'id': {'type': 'string'}, 'state': {'enum': ['live', 'superseded', 'deleted', 'unknown']},
+                          'version': {'type': 'integer'}, 'validation_status': {'type': ['string', 'null']},
+                          'superseded_by': {'type': ['string', 'null']}, 'deleted': {'type': 'boolean'},
+                          'updated_at': {'type': 'string', 'format': 'date-time'}}}}}
     return {**schema, 'properties': properties}
 
 
@@ -223,7 +230,7 @@ def publish_output_fields(server):
     for name, tool in server._tool_manager._tools.items():
         if tool.output_schema and name not in FIXED_TEXT:
             hints = tool.annotations
-            tool.output_schema = with_output_fields(tool.output_schema, bool(getattr(hints, 'readOnlyHint', False)) or name in UNTRUSTED_WRITES)
+            tool.output_schema = with_output_fields(tool.output_schema, bool(getattr(hints, 'readOnlyHint', False)) or name in UNTRUSTED_WRITES, name)
 
 
 def install_aliases(server):

@@ -393,7 +393,7 @@ class AgentStore:
             c.execute('INSERT INTO memory.agent_corpus_queries VALUES(%s,%s,%s,%s::jsonb,clock_timestamp())', (row['id'], row['session_id'], key, canonical(result)))
             return result
 
-    def observations(self, actor, project, query='', ids=None, limit=20):
+    def observations(self, actor, project, query='', ids=None, limit=20, include_state=False):
         text(query, 'query', 4000, True)
         integer(limit, 'limit', 1, 200)
         if ids is not None:
@@ -402,9 +402,56 @@ class AgentStore:
             ids = [text(value, 'observation ID', 200) for value in ids]
         with self.store.transaction() as c:
             self.store._require(c, actor, project, 'read')
-            rows = c.execute(f"""SELECT id,version,canonical_hash,payload,event_type,session_id,occurred_at
-             FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL
-             AND (%s::text[] IS NULL OR id=ANY(%s))
-             AND (%s='' OR {fts_match('websearch_to_tsquery')})
-             ORDER BY occurred_at DESC,id LIMIT %s""", (project, ids, ids, query, *3*(query,), limit)).fetchall()
-            return clean({'project': project, 'mode': 'lexical', 'items': [{**row['payload'], 'id': row['id'], 'version': row['version'], 'hash': row['canonical_hash'], 'type': row['event_type'], 'session_id': row['session_id'], 'occurred_at': row['occurred_at'], 'sourceDetails': row['payload'].get('source')} for row in rows]})
+            if include_state and ids is not None:
+                rows = c.execute(OBSERVATION_STATES, (project, ids)).fetchall()
+            else:
+                rows = c.execute(f"""SELECT id,version,canonical_hash,payload,event_type,session_id,occurred_at
+                 FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL
+                 AND (%s::text[] IS NULL OR id=ANY(%s))
+                 AND (%s='' OR {fts_match('websearch_to_tsquery')})
+                 ORDER BY occurred_at DESC,id LIMIT %s""", (project, ids, ids, query, *3*(query,), limit)).fetchall()
+            result = {'project': project, 'mode': 'lexical'}
+            if include_state and ids is not None:
+                states = {}
+                for row in rows:
+                    state = 'deleted' if row['deleted'] else 'superseded' if row['superseded_by'] else 'live'
+                    states[row['id']] = {'state': state, **{key: row[key] for key in
+                        ('id', 'version', 'validation_status', 'superseded_by', 'deleted', 'updated_at')}}
+                result['states'] = [states.get(i, {'id': i, 'state': 'unknown'}) for i in ids]
+                rows = [row for row in rows if states[row['id']]['state'] == 'live']
+            result['items'] = [{**row['payload'], 'id': row['id'], 'version': row['version'], 'hash': row['canonical_hash'],
+                                'type': row['event_type'], 'session_id': row['session_id'], 'occurred_at': row['occurred_at'],
+                                'sourceDetails': row['payload'].get('source')} for row in rows]
+            return clean(result)
+
+
+# One snapshot for content and state. A correction changes the target without creating a
+# version of it. Follow only the replacement versions that actually superseded this ID.
+OBSERVATION_STATES = """
+SELECT i.id, i.version, i.canonical_hash, i.event_type, i.session_id, i.occurred_at,
+       CASE WHEN NOT i.deleted AND i.superseded_by IS NULL THEN i.payload END AS payload,
+       i.payload->>'validation_status' AS validation_status, i.deleted, i.superseded_by,
+       COALESCE(GREATEST(e.created_at, correction.changed_at, generated.created_at,
+           -- The first change to the parent invalidates its extracted children without a new child version.
+           CASE WHEN i.deleted AND i.parent_item_id IS NOT NULL AND i.event_type <> 'delete' THEN
+               (SELECT min(p.created_at) FROM memory.events p WHERE p.project_id=i.project_id
+                AND p.created_at > COALESCE(e.created_at, generated.created_at)
+                AND (p.receipt->>'item_id'=i.parent_item_id OR p.body->'payload'->>'supersedes'=i.parent_item_id))
+           END), i.occurred_at) AS updated_at
+FROM memory.memory_items i
+LEFT JOIN memory.item_versions v ON v.project_id=i.project_id AND v.item_id=i.id AND v.version=i.version
+LEFT JOIN memory.events e ON e.project_id=i.project_id AND e.id=v.body->>'event_id'
+-- Extracted versions predate their event_id. The generation receipt identifies the version.
+LEFT JOIN LATERAL (
+    SELECT max(g.created_at) AS created_at FROM memory.events g
+    WHERE i.parent_item_id IS NOT NULL AND e.id IS NULL AND g.project_id=i.project_id
+      AND g.receipt->>'item_id'=i.id AND g.receipt->>'version'=i.version::text
+) generated ON true
+LEFT JOIN LATERAL (
+    SELECT max(c.created_at) AS changed_at
+    FROM memory.item_versions r JOIN memory.events c ON c.project_id=r.project_id AND c.id=r.body->>'event_id'
+    WHERE r.project_id=i.project_id AND r.item_id=i.superseded_by AND r.body->'payload'->>'supersedes'=i.id
+) correction ON true
+WHERE i.project_id=%s AND i.id=ANY(%s)
+ORDER BY i.occurred_at DESC,i.id
+"""

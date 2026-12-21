@@ -108,6 +108,7 @@ class CorpusSelection(Model):
     limit: Annotated[int, Field(ge=1, le=500)] = 500
 
 class ObservationIds(Model):
+    include_state: bool = False
     ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=200)]], Field(min_length=1, max_length=100)]
 
 class CorpusPrime(Model):
@@ -199,12 +200,16 @@ class KeyIdentity(Model):
     project_ids: list[str] = Field(default_factory=list, description='What the key itself reaches (T-11), sorted: a client compares it with what a tool needs to tell a 403 of the scope from a key the server rejected.')
     scopes: list[PERMISSION] = Field(default_factory=list, description='The permissions the key itself carries (T-11), sorted.')
 
+class Features(Model):
+    observation_state: bool
+
 class Identity(Model):
     """`GET /v1/auth/me`: the actor, a fresh CSRF token for a session (empty for a key), the key of a bearer request and the capabilities (both optional)."""
     actor: Actor
     csrf_token: str
     key: KeyIdentity | None = None
     capabilities: Capabilities | None = None
+    features: Features | None = None
 
 class GrantsInput(Model):
     """`PUT /v1/users/{id}/grants`: every permission per project the user keeps; a project left out is taken away, an empty list takes every project away."""

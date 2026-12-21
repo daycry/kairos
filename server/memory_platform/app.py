@@ -459,7 +459,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # A key also says which one it is and when it expires (DC-7: `kairos doctor` keeps it, without the key): `key: {id, name, prefix, expires_at}`; a session has no `key`.
         # `capabilities` (T-72): what the credential may do, computed by the resolver (`store.capabilities`); the portal shows controls from it, each route still decides.
         found = {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else '',
-                 'capabilities': store.capabilities(actor)}
+                 'capabilities': store.capabilities(actor), 'features': {'observation_state': True}}
         if actor.get('credential_type') == 'bearer' and actor.get('key'):
             found['key'] = actor['key']
         return found
@@ -581,7 +581,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     @app.post('/v1/projects/{project_id}/observations/get', operation_id='kairos_get_observations')
     def get_observations(project_id: str, payload: m.ObservationIds, actor=Depends(identity)):
         from .agent_store import AgentStore
-        return AgentStore(store).observations(actor, project_id, ids=payload.ids, limit=100)
+        return AgentStore(store).observations(actor, project_id, ids=payload.ids, limit=100, include_state=payload.include_state)
 
     @app.get('/v1/projects/{project_id}/observations/search', operation_id='kairos_observation_search')
     def observation_search(project_id: str, query: str = Query(max_length=4000), limit: int = Query(default=20, ge=1, le=100), actor=Depends(identity)):

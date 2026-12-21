@@ -963,6 +963,20 @@
         "title": "Fact",
         "type": "object"
       },
+      "Features": {
+        "additionalProperties": false,
+        "properties": {
+          "observation_state": {
+            "title": "Observation State",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "observation_state"
+        ],
+        "title": "Features",
+        "type": "object"
+      },
       "GrantsInput": {
         "additionalProperties": false,
         "description": "`PUT /v1/users/{id}/grants`: every permission per project the user keeps; a project left out is taken away, an empty list takes every project away.",
@@ -1169,6 +1183,16 @@
           "csrf_token": {
             "title": "Csrf Token",
             "type": "string"
+          },
+          "features": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Features"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "key": {
             "anyOf": [
@@ -1501,6 +1525,11 @@
             "minItems": 1,
             "title": "Ids",
             "type": "array"
+          },
+          "include_state": {
+            "default": false,
+            "title": "Include State",
+            "type": "boolean"
           }
         },
         "required": [

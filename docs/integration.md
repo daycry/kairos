@@ -82,7 +82,24 @@ Los aciertos que solo se encontraron por similitud de títulos (respaldo `pg_trg
 | `team_search` / `team_brief` | Buscar y resumir trabajo compartido con atribución |
 | `corpus_answer` / `corpus_answer_status` | Solicitar una respuesta generada con citas o conciliar el resultado usando su mismo request_id |
 
-Las herramientas adicionales responden mediante bloques de texto MCP. La mayoría contiene JSON; `important_workflow` devuelve instrucciones de uso. No confundas ese texto con un objeto `structuredContent`. Los bloques normales tienen un máximo de 32 KiB UTF-8 y `get_observations`, 256 KiB; una respuesta recortada lleva un marcador explícito y puede dejar de ser JSON completo. Acota la selección antes de automatizar su lectura.
+Las herramientas adicionales responden mediante bloques de texto MCP. La mayoría contiene JSON y conserva el texto en `structuredContent.result`. Si el JSON completo es un objeto, sus campos también se publican junto a `result`, salvo si el objeto ya contiene su propio `result`. `important_workflow` devuelve instrucciones de uso.
+
+### Estado de las observaciones por ID
+
+Consulta `GET /v1/auth/me`. Si falta `features.observation_state` o su valor no es `true`, usa la lectura habitual sin inferir un borrado de la ausencia de un ID. Con la capacidad activa, envía por ejemplo este cuerpo a `POST /v1/projects/{project_id}/observations/get` o a `get_observations` (en MCP añade `project_id`).
+
+```json
+{"ids": ["id-original", "id-correccion"], "include_state": true}
+```
+
+`include_state` vale `false` por defecto. En ambos modos, `items` solo contiene observaciones vivas. Con `true`, `states` aporta una entrada por cada `item_id` de `remember` en el orden solicitado, incluidos los repetidos (de 1 a 100 IDs).
+
+- `live`, `superseded` y `deleted` incluyen `id`, `state`, `version`, `validation_status` (o `null`), `superseded_by` (el `item_id` del sustituto o `null`), `deleted` y `updated_at`. El borrado tiene prioridad sobre la sustitución.
+- `{"id":"...","state":"unknown"}` indica que el ID no se encuentra en el proyecto accesible. Un ID de otro proyecto da el mismo resultado. Sigue siendo necesario tener permiso de lectura sobre el proyecto solicitado.
+
+`updated_at` usa la fecha de registro del evento de la versión actual, incluida una validación o un olvido, o la de la corrección que la sustituyó si es posterior. En memorias derivadas cuenta también el cambio del original que provocó su borrado. Sin historial vinculable se usa `occurred_at`, que puede ser anterior a la curación.
+
+En ambos MCP lee `structuredContent.items` y, con el indicador activo, `structuredContent.states`. Si el texto supera el límite (32 KiB normalmente, 256 KiB en `get_observations`), solo queda `result` con un marcador de recorte. Reduce el lote o usa HTTP para recuperar el objeto completo.
 
 ### Diagnóstico: `X-Request-ID`, logs y métricas
 
