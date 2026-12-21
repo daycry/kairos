@@ -31,8 +31,17 @@ class ProjectInput(Model):
     temporal_projection: bool | None = None
 
 class ProjectOwnerInput(Model):
-    """`PUT /v1/projects/{id}/owner`: the user who becomes the owner of the project and gets `admin` on it."""
+    """`PUT /v1/projects/{id}/owner`: the user invited to accept ownership and get `admin`."""
     actor_id: Annotated[str, Field(min_length=1, max_length=64)]
+
+class OwnerOffer(Model):
+    to: str
+    by: str
+    at: str
+
+class PendingOwner(Model):
+    project_id: str
+    owner_offer: OwnerOffer
 
 class ProjectOwner(Model):
     project_id: str
@@ -170,18 +179,23 @@ class ProjectCapabilities(Model):
     permissions: list[Literal['read', 'write', 'publish', 'validate']]
     share: list[Literal['read', 'write', 'read_write']] = Field(default_factory=list)
     owner: bool = False
+    owner_offer: OwnerOffer | None = None
+    can_accept_owner_offer: bool = False
 
 class ProjectQuota(Model):
     """The projects the user owns (the personal one does not count) and how many it may (`MEMORY_PROJECTS_PER_USER`); absent for the global administrator and for a key."""
     used: Annotated[int, Field(ge=0)]
     limit: Annotated[int, Field(ge=1)]
 
+class Features(Model):
+    observation_state: bool
+
 class Capabilities(Model):
     """`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);
     `delegate`: per project id, the permissions it may hand on to a new user; `delegate_keys`: those it may hand on to a new key (the same map, except for a key
     with an expiry, which may issue keys but never users). The portal shows controls from it; each route still decides."""
     actions: list[Annotated[Literal['account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage', 'apps.manage', 'invites.manage', 'tokens.ci'],
-                            Field(description='An action of the instance the credential may run. The list grows (G5): ignore the values you do not know. `account.password` is no longer published.',
+                            Field(description='An action of the instance the credential may run. The list grows (G5): ignore the values you do not know.',
                                   json_schema_extra={'x-kairos-open-enum': True})]]
     delegate: dict[str, list[PERMISSION]]
     # fix2 of the review of phase 13: an expiring key may issue keys, but each no later than itself (else 422 `invalid_key_expiry`, store_auth.create_key).
@@ -189,6 +203,7 @@ class Capabilities(Model):
                              'A key with an expiry may issue keys, but each must expire no later than it: a new key without `expires_at`, or with a later one, is 422 '
                              '`invalid_key_expiry`.')]
     projects: dict[str, ProjectCapabilities] = Field(default_factory=dict, description='Per project id the credential sees: its own permissions there and, for a session, the levels it may share and whether it may transfer the project (T-17).')
+    features: Features | None = None
     project_quota: ProjectQuota | None = Field(default=None, description='The projects the user owns against its quota (T-17); absent for the global administrator, for a key and when the quota is off.')
 
 class KeyIdentity(Model):
@@ -200,16 +215,12 @@ class KeyIdentity(Model):
     project_ids: list[str] = Field(default_factory=list, description='What the key itself reaches (T-11), sorted: a client compares it with what a tool needs to tell a 403 of the scope from a key the server rejected.')
     scopes: list[PERMISSION] = Field(default_factory=list, description='The permissions the key itself carries (T-11), sorted.')
 
-class Features(Model):
-    observation_state: bool
-
 class Identity(Model):
     """`GET /v1/auth/me`: the actor, a fresh CSRF token for a session (empty for a key), the key of a bearer request and the capabilities (both optional)."""
     actor: Actor
     csrf_token: str
     key: KeyIdentity | None = None
     capabilities: Capabilities | None = None
-    features: Features | None = None
 
 class GrantsInput(Model):
     """`PUT /v1/users/{id}/grants`: every permission per project the user keeps; a project left out is taken away, an empty list takes every project away."""

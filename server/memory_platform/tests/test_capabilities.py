@@ -27,11 +27,9 @@ from memory_platform.store import Store
 from memory_platform.tests import test_passwords as pw
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 
-# The actions the resolver publishes today. The vocabulary of the contract is wider (`VOCABULARY`, an open enum: G5): `account.password` is retired from the capabilities (T-17: «Mi cuenta» opens with
-# `account.sessions`; the route stays until T-43 answers 410) and the three new actions are published by the task that creates the route they open, because a capability published for a route that
-# does not exist is false (`published <=> the route is not 403`).
-ACTIONS = ('account.sessions', 'projects.create', 'users.list', 'users.manage')
-RETIRED_ACTIONS = ('account.password',)
+# Password login and the action that opens its form stay together until T-43.
+ACTIONS = ('account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage')
+RETIRED_ACTIONS = ()
 NOT_YET_PUBLISHED = {'invites.manage': 'T-46 (`/v1/invitations`)', 'tokens.ci': 'T-69 (`POST /v1/keys` as a token of CI)', 'apps.manage': 'T-70 (connected applications)'}
 VOCABULARY = ('account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage', 'apps.manage', 'invites.manage', 'tokens.ci')
 PROJECT_PERMISSIONS = ['publish', 'read', 'validate', 'write']  # what `projects.<id>.permissions` may hold, sorted
@@ -44,6 +42,7 @@ ACTION_ROUTES = {
     'users.list': [('GET', '/v1/users'), ('GET', '/v1/users/directory')],
     'users.manage': [('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/users/{user_id}/sessions'), ('POST', '/v1/users/{user_id}/sessions/revoke')],
     'projects.create': [('POST', '/v1/projects')],
+    'account.password': [('POST', '/v1/auth/password')],
     'account.sessions': [('GET', '/v1/auth/sessions'), ('POST', '/v1/auth/sessions/revoke-others')],
 }
 # The routes that issue a credential for a project: allowed only with each permission asked under `delegate[project]`.
@@ -60,7 +59,9 @@ NO_CAPABILITY = {
     ('POST', '/v1/keys/{key_id}/rotate'): 'the owner of the key or the global administrator; decided per key (404 for anyone else)',
     ('DELETE', '/v1/keys/{key_id}'): 'the owner of the key or an administrator of each of its projects; decided per key',
     ('GET', '/v1/users/lookup'): 'any session asks for one user by an exact e-mail or username; a key is 403; limited per user (T-16, CA-13); never a list',
-    ('POST', '/v1/auth/password'): 'any session that proves its current password; no longer published as a capability (T-17), the route stays until T-43 answers 410',
+    ('POST', '/v1/projects/{project_id}/owner/accept'): 'receiving session with a valid offer and room in its quota',
+    ('POST', '/v1/projects/{project_id}/owner/decline'): 'receiving session only',
+    ('DELETE', '/v1/projects/{project_id}/owner/offer'): 'same per-project authorization as PUT owner',
     ('PUT', '/v1/projects/{project_id}/owner'): 'the owner of the project or the global administrator, with a session; decided per project (T-14; T-17 publishes `owner` under `projects.<id>`)',
 }
 
@@ -206,8 +207,8 @@ PROFILES = ('global administrator', 'project administrator', 'user', 'key of the
 # (actions, delegate to a new user, delegate to a new key)
 EXPECTED = {
     'global administrator': (list(ACTIONS), {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}, {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}),
-    'project administrator': (['account.sessions', 'projects.create'], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # `admin` on a project implies every permission there
-    'user': (['account.sessions', 'projects.create'], {}, {}),  # any session creates projects (T-14, CA-10); a key never does
+    'project administrator': (['account.password', 'account.sessions', 'projects.create'], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # `admin` on a project implies every permission there
+    'user': (['account.password', 'account.sessions', 'projects.create'], {}, {}),  # any session creates projects (T-14, CA-10); a key never does
     'key of the global administrator': ([], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # bounded by its projects; a key never manages users nor its account
     'key of a project administrator': ([], {'p1': ['admin', 'read']}, {'p1': ['admin', 'read']}),  # bounded by its permissions
     'read key of a project administrator': ([], {}, {}),  # no `admin` in the key: nothing to delegate
@@ -239,15 +240,15 @@ class CapabilitiesTests(CapabilitiesFixture):
                 client, headers, username = self.profile(name)
                 capabilities = self.me(client, headers, username)['capabilities']
                 actions, delegate, delegate_keys = EXPECTED[name]
-                self.assertEqual(capabilities, {'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys, 'projects': PROJECTS[name],
+                self.assertEqual(capabilities, {'features': {'observation_state': True}, 'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys, 'projects': PROJECTS[name],
                                                 **({'project_quota': QUOTA[name]} if name in QUOTA else {})})
-                self.assertFalse({'account.password', 'apps.manage', 'invites.manage', 'tokens.ci'} & set(capabilities['actions']), 'retired or not yet published')
+                self.assertFalse({'apps.manage', 'invites.manage', 'tokens.ci'} & set(capabilities['actions']), 'retired or not yet published')
                 if username is None:
                     self.assertFalse({'users.list', 'users.manage', 'account.sessions'} & set(capabilities['actions']))
                     self.assertFalse([p for p in capabilities['projects'].values() if 'share' in p or 'owner' in p], 'a key never shares nor transfers')
 
     def test_an_absent_action_is_403_on_each_of_its_routes_and_a_present_one_is_not(self):
-        order = ('users.list', 'users.manage', 'projects.create', 'account.sessions')
+        order = ('users.list', 'users.manage', 'projects.create', 'account.sessions', 'account.password')
         for name in PROFILES:
             client, headers, username = self.profile(name)
             published = set(self.me(client, headers, username)['capabilities']['actions'])
@@ -473,6 +474,10 @@ class ProjectCapabilitiesTests(CapabilitiesFixture):
 
 class CapabilityTableTests(unittest.TestCase):
     """The table against the route table of the application and its OpenAPI: no database needed."""
+    def test_session_actions_include_password_until_h2(self):
+        from memory_platform.store_auth import SESSION_ACTIONS
+        self.assertIn('account.password', SESSION_ACTIONS)
+
     def setUp(self):
         self.app = application()
 
@@ -524,7 +529,7 @@ class CapabilityTableTests(unittest.TestCase):
         self.assertIn('capabilities', model['properties'])
         self.assertNotIn('capabilities', model.get('required', []))
         capabilities = schema['components']['schemas']['Capabilities']
-        self.assertEqual(sorted(capabilities['properties']), ['actions', 'delegate', 'delegate_keys', 'project_quota', 'projects'])
+        self.assertEqual(sorted(capabilities['properties']), ['actions', 'delegate', 'delegate_keys', 'features', 'project_quota', 'projects'])
         self.assertEqual(sorted(capabilities['required']), ['actions', 'delegate', 'delegate_keys'], 'the new fields are optional (G4)')
         actions = capabilities['properties']['actions']['items']
         self.assertEqual(actions['enum'], list(VOCABULARY), 'the new values go at the end of the list (G5)')
@@ -532,7 +537,7 @@ class CapabilityTableTests(unittest.TestCase):
         self.assertIn('ignore', actions['description'].lower())
         self.assertEqual(sorted(set(VOCABULARY) - set(ACTIONS)), sorted(set(RETIRED_ACTIONS) | set(NOT_YET_PUBLISHED)), 'every value outside the published ones is retired or waits for its route')
         project = schema['components']['schemas']['ProjectCapabilities']
-        self.assertEqual(sorted(project['properties']), ['owner', 'permissions', 'share'])
+        self.assertEqual(sorted(project['properties']), ['can_accept_owner_offer', 'owner', 'owner_offer', 'permissions', 'share'])
         self.assertEqual(project['required'], ['permissions'])
         self.assertEqual(sorted(project['properties']['permissions']['items']['enum']), PROJECT_PERMISSIONS)
         self.assertEqual(sorted(project['properties']['share']['items']['enum']), LEVELS)

@@ -397,3 +397,21 @@ BEGIN
     INSERT INTO memory.schema_versions(version) VALUES (16) ON CONFLICT (version) DO NOTHING;
 END
 $identityschema$;
+
+-- Pending ownership offers (version 17). One slot per project, empty on upgrade.
+SET LOCAL lock_timeout = '5s';
+DO $owneroffers$
+BEGIN
+    IF EXISTS (SELECT 1 FROM memory.schema_versions WHERE version = 17)
+       AND to_regclass('memory.projects_offer_receiver') IS NOT NULL
+       AND (SELECT count(*) FROM information_schema.columns WHERE table_schema='memory' AND table_name='projects'
+            AND column_name IN ('offer_to', 'offer_by', 'offer_at')) = 3 THEN
+        RETURN;
+    END IF;
+    ALTER TABLE memory.projects ADD COLUMN IF NOT EXISTS offer_to text REFERENCES memory.actors(id),
+        ADD COLUMN IF NOT EXISTS offer_by text REFERENCES memory.actors(id),
+        ADD COLUMN IF NOT EXISTS offer_at timestamptz;
+    CREATE INDEX IF NOT EXISTS projects_offer_receiver ON memory.projects(offer_to) WHERE offer_to IS NOT NULL;
+    INSERT INTO memory.schema_versions(version) VALUES (17) ON CONFLICT (version) DO NOTHING;
+END
+$owneroffers$;

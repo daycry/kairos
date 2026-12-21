@@ -125,7 +125,7 @@ class ProjectOwnerSurfaceTests(unittest.TestCase):
         schema = application().openapi()
         operation = schema['paths']['/v1/projects/{project_id}/owner']['put']
         self.assertEqual(limits.ROUTE_CLASSES[operation['operationId']], 'write')
-        self.assertLessEqual({'200', '401', '403', '404'}, set(operation['responses']))
+        self.assertLessEqual({'202', '401', '403', '404'}, set(operation['responses']))
         body = operation['requestBody']['content']['application/json']['schema']
         self.assertEqual(schema['components']['schemas'][body['$ref'].rsplit('/', 1)[1]]['required'], ['actor_id'])
         self.assertIn('409', operation['responses'])
@@ -225,16 +225,25 @@ class ProjectOwnerTests(OwnerHelpers, AccessAuthzFixture):
         client, headers = self.session('ana')
         self.create(client, headers, 'mine')
         ana, cai = self.ids('ana'), self.ids('cai')
-        done = self.transfer(client, headers, 'mine', cai)
+        offered = self.transfer(client, headers, 'mine', cai)
+        self.assertEqual(offered.status_code, 202, offered.text)
+        self.assertEqual(self.owner('mine'), ana)
+        cai_client, cai_headers = self.session('cai')
+        entry = self.me(cai_client, cai_headers, 'cai')['capabilities']['projects']['mine']
+        self.assertEqual(entry['owner_offer'], offered.json()['owner_offer'])
+        self.assertEqual(entry['permissions'], [])
+        self.assertTrue(entry['can_accept_owner_offer'])
+        done = cai_client.post('/v1/projects/mine/owner/accept', headers=cai_headers)
         self.assertEqual(done.status_code, 200, done.text)
         self.assertEqual((done.json()['project_id'], done.json()['owner_actor_id']), ('mine', cai))
         self.assertEqual(self.owner('mine'), cai)
         self.assertIn('admin', self.grants(cai, 'mine'))
         self.assertEqual(self.grants(ana, 'mine'), ['admin', 'publish', 'read', 'validate', 'write'])
-        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='project.transferred' AND project_id='mine' AND actor_id=%s", ana), 1)
+        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='project.transferred' AND project_id='mine' AND actor_id=%s", cai), 1)
         self.assertEqual(self.transfer(client, headers, 'mine', ana).status_code, 403, 'ana is no longer the owner, though she keeps `admin`')
         cai_client, cai_headers = self.session('cai')
-        self.assertEqual(self.transfer(cai_client, cai_headers, 'mine', ana).status_code, 200, 'the new owner may transfer it on')
+        self.assertEqual(self.transfer(cai_client, cai_headers, 'mine', ana).status_code, 202)
+        self.assertEqual(client.post('/v1/projects/mine/owner/accept', headers=headers).status_code, 200)
         self.assertEqual(self.owner('mine'), ana)
 
     def test_who_may_transfer_and_to_whom(self):
@@ -259,7 +268,9 @@ class ProjectOwnerTests(OwnerHelpers, AccessAuthzFixture):
         self.seed_legacy()
         root, headers = self.root()
         cai = self.ids('cai')
-        done = self.transfer(root, headers, 'legacy', cai)
+        self.assertEqual(self.transfer(root, headers, 'legacy', cai).status_code, 202)
+        receiver, csrf = self.session('cai')
+        done = receiver.post('/v1/projects/legacy/owner/accept', headers=csrf)
         self.assertEqual(done.status_code, 200, done.text)
         self.assertEqual((self.owner('legacy'), 'admin' in self.grants(cai, 'legacy')), (cai, True))
         self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='project.transferred' AND project_id='legacy'"), 1)
@@ -270,18 +281,63 @@ class ProjectOwnerTests(OwnerHelpers, AccessAuthzFixture):
         for project in ('t1', 't2'):
             self.assertEqual(self.create(client, headers, project).status_code, 200)
         cai = self.ids('cai')
-        self.assertEqual(self.transfer(client, headers, 't1', cai).status_code, 200, 'cai has room')
-        self.assertEqual(self.create(client, headers, 't3').status_code, 200, 'ana gave one away, so she may create one')
-        self.assertEqual(self.create(client, headers, 't4').status_code, 409)
-        cai_client, cai_headers = self.session('cai')
-        self.assertEqual(self.create(cai_client, cai_headers, 'c1').status_code, 200)
-        full = self.transfer(client, headers, 't2', cai)
-        self.assertEqual((full.status_code, full.json()['error']['code']), (409, 'project_quota_exceeded'), full.text)
-        self.assertEqual(self.owner('t2'), self.ids('ana'), 'the refused transfer left the owner as it was')
-        self.assertEqual(self.transfer(cai_client, cai_headers, 't1', cai).status_code, 200, 'the owner that already owns it is not counted twice')
-        root, root_headers = self.root()
-        self.assertEqual(self.transfer(root, root_headers, 't2', cai).status_code, 200, 'the global administrator transfers without quota')
-        self.assertEqual(self.count('SELECT count(*) FROM memory.projects WHERE owner_actor_id=%s', cai), 3)
+        for project in ('t1', 't2'):
+            self.assertEqual(self.transfer(client, headers, project, cai).status_code, 202)
+        self.assertEqual(self.create(client, headers, 't3').status_code, 409)
+        receiver, csrf = self.session('cai')
+        self.assertEqual(self.me(receiver, csrf, 'cai')['capabilities']['project_quota']['used'], 0)
+        self.assertEqual(receiver.post('/v1/projects/t1/owner/accept', headers=csrf).status_code, 200)
+        self.assertEqual(self.create(client, headers, 't3').status_code, 200)
+        self.assertEqual(self.create(receiver, csrf, 'c1').status_code, 200)
+        full_entry = self.me(receiver, csrf, 'cai')['capabilities']['projects']['t2']
+        self.assertIn('owner_offer', full_entry)
+        self.assertFalse(full_entry.get('can_accept_owner_offer'))
+        for sender, token in ((client, headers), self.root()):
+            self.assertEqual(self.transfer(sender, token, 't2', cai).status_code, 202)
+            full = receiver.post('/v1/projects/t2/owner/accept', headers=csrf)
+            self.assertEqual((full.status_code, full.json()['error']['code']), (409, 'project_quota_exceeded'))
+            self.assertEqual(self.owner('t2'), self.ids('ana'))
+
+    def test_only_the_current_receiver_can_answer_and_withdrawal_cancels(self):
+        client, headers = self.session('ana')
+        self.create(client, headers, 'mine')
+        receiver, csrf = self.session('cai')
+        path = '/v1/projects/mine/owner/'
+        self.assertEqual(self.transfer(client, headers, 'mine', self.ids('cai')).status_code, 202)
+        self.assertEqual(self.transfer(client, headers, 'mine', self.bea).status_code, 202)
+        for action in ('accept', 'decline'):
+            self.assertEqual(receiver.post(path + action, headers=csrf).status_code, 409)
+        key, token, _ = self.profile('key of a project administrator')
+        self.assertEqual(key.post(path + 'accept', headers=token).status_code, 403)
+        bea, token = self.session('bea')
+        self.assertEqual(bea.post(path + 'decline', headers=token).status_code, 204)
+        self.assertEqual(bea.post(path + 'accept', headers=token).status_code, 409)
+        self.assertEqual(self.transfer(client, headers, 'mine', self.bea).status_code, 202)
+        self.assertEqual(client.delete(path + 'offer', headers=headers).status_code, 204)
+        self.assertEqual(bea.post(path + 'accept', headers=token).status_code, 409)
+        self.assertEqual(self.owner('mine'), self.ids('ana'))
+
+    def test_disabled_sender_invalidates_offer(self):
+        client, headers = self.session('ana')
+        self.create(client, headers, 'mine')
+        self.assertEqual(self.transfer(client, headers, 'mine', self.ids('cai')).status_code, 202)
+        self.store.set_user_disabled(self.admin, self.ids('ana'), True)
+        receiver, csrf = self.session('cai')
+        response = receiver.post('/v1/projects/mine/owner/accept', headers=csrf)
+        self.assertEqual((response.status_code, response.json()['error']['code']), (409, 'invalid_owner_offer'))
+        self.assertEqual(self.owner('mine'), self.ids('ana'))
+
+    def test_grant_replacement_is_atomic_for_owner(self):
+        client, headers = self.session('ana')
+        self.create(client, headers, 'mine')
+        root, token = self.root()
+        ana = self.ids('ana')
+        before = self.grants(ana, 'mine')
+        for grants in ([], [{'project_id': 'mine', 'permissions': ['admin']}]):
+            response = root.put('/v1/users/%s/grants' % ana, headers=token, json={'grants': grants})
+            self.assertEqual((response.status_code, response.json()['error']['code']), (409, 'project_owner'))
+            self.assertEqual(self.grants(ana, 'mine'), before)
+            self.assertEqual(self.grants(ana, 'p1'), ['read'])
 
     def test_a_personal_project_is_not_transferable(self):
         client, headers = self.session('ana')
@@ -293,13 +349,16 @@ class ProjectOwnerTests(OwnerHelpers, AccessAuthzFixture):
         self.assertEqual(self.transfer(root, root_headers, 'mine', self.ids('cai')).status_code, 409, 'nor by the global administrator')
         self.assertEqual(self.owner('mine'), self.ids('ana'))
 
-    def test_two_transfers_of_one_project_at_once_make_one_and_the_loser_is_403(self):
+    def test_acceptance_serializes_with_withdrawal(self):
         client, headers = self.session('ana')
         self.create(client, headers, 'mine')
         ana = self.auth.login('ana', pw.PASSWORD, '198.51.100.231')['actor']
-        cai, bea = self.ids('cai'), self.ids('bea')
-        waited, first, second = self.run_pair(lambda: self.store.transfer_project(ana, 'mine', cai), lambda: self.store.transfer_project(ana, 'mine', bea), 'project.transferred')
-        self.assertTrue(waited, 'the second transfer waits for the row of the project')
+        cai = self.ids('cai')
+        self.store.offer_project(ana, 'mine', cai)
+        receiver = self.auth.login('cai', pw.PASSWORD, '198.51.100.232')['actor']
+        waited, first, second = self.run_pair(lambda: self.store.transfer_project(receiver, 'mine'),
+                                              lambda: self.store.withdraw_project_offer(ana, 'mine'), 'project.transferred')
+        self.assertTrue(waited, 'withdrawal waits for acceptance on the project row')
         self.assertEqual(first['owner_actor_id'], cai)
         self.assertIsInstance(second, Forbidden, repr(second))
         self.assertEqual(self.owner('mine'), cai)
@@ -328,6 +387,22 @@ LEVELS = {'read': ['read'], 'write': ['publish', 'validate', 'write'], 'read_wri
 
 
 class MemberResponseTests(unittest.TestCase):
+    def test_replacement_cannot_remove_an_owner_grant(self):
+        from memory_platform.errors import MemoryError
+        store = MagicMock()
+        c = store.transaction.return_value.__enter__.return_value
+        def query(sql, *args):
+            result = MagicMock()
+            result.fetchall.return_value = ([{'id': 'ana', 'username': 'ana'}] if 'memory.actors' in sql else
+                                            [{'project_id': 'mine', 'permission': 'admin'}] if 'FROM memory.project_grants' in sql else
+                                            [{'id': 'mine'}] if 'owner_actor_id' in sql else [])
+            return result
+        c.execute.side_effect = query
+        with self.assertRaises(MemoryError) as error:
+            Store.replace_grants(store, {'id': 'root'}, 'ana', [])
+        self.assertEqual(error.exception.code, 'project_owner')
+        self.assertFalse(any('DELETE' in call.args[0] for call in c.execute.call_args_list))
+
     def test_put_keeps_admin_visible_when_changing_the_level(self):
         store = MagicMock()
         store.set_member.side_effect = lambda *args: Store.set_member(store, *args)

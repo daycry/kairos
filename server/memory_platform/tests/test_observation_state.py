@@ -23,7 +23,25 @@ class ObservationStateTests(unittest.TestCase):
 
     def test_feature(self):
         with TestClient(self.app) as client:
-            self.assertTrue(client.get('/v1/auth/me', headers=self.headers).json()['features']['observation_state'])
+            identity = client.get('/v1/auth/me', headers=self.headers).json()
+            self.assertNotIn('features', identity)
+            self.assertTrue(identity['capabilities']['features']['observation_state'])
+
+    def test_detail_budget_keeps_only_the_text(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from memory_platform.agent_tools import DETAIL_BYTES
+        from memory_platform.mcp import structured_objects
+        text = '{"x":"' + 'é' * ((DETAIL_BYTES - 8) // 2) + '"}'
+        self.assertEqual(len(text.encode()), DETAIL_BYTES)
+        manager = MagicMock()
+        manager.call_tool = AsyncMock(return_value=([], {'result': text}))
+        structured_objects(SimpleNamespace(_tool_manager=manager))
+        _, data = asyncio.run(manager.call_tool('get_observations', {}))
+        self.assertIs(data.get('structured_omitted'), True)
+        self.assertEqual(data['result'], text)
+        self.assertNotIn('x', data)
 
     def test_unknown_in_one_query(self):
         with TestClient(self.app) as client:
@@ -67,6 +85,29 @@ class ObservationStateTests(unittest.TestCase):
         self.assertEqual(response['states'][0]['validation_status'], 'observed')
         for state in response['states']:
             self.assertEqual(set(state), {'id', 'state', 'version', 'validation_status', 'superseded_by', 'deleted', 'updated_at'})
+
+    def test_large_observation_internal(self):
+        self.check_large_observation('internal')
+
+    def test_large_observation_chain(self):
+        self.check_large_observation('chain')
+
+    def check_large_observation(self, mode):
+        from memory_platform.agent_tools import DETAIL_BYTES
+        value = 'é' * (DETAIL_BYTES // 3)
+        row = dict(id='a', version=1, deleted=False, superseded_by=None, validation_status=None,
+                   updated_at='2026-12-01T10:00:00Z', payload={'content': value}, canonical_hash='hash',
+                   event_type='note', session_id='s', occurred_at='2026-11-01T10:00:00Z')
+        self.connection.execute.return_value.fetchall.return_value = [row]
+        with open_client(self.app, mode) as client:
+            result = client.post('/mcp/', headers=self.headers, json={
+                'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                'params': {'name': 'get_observations', 'arguments': {'projectId': 'example', 'ids': ['a']}}}).json()['result']
+            text = result['content'][0]['text']
+            self.assertEqual(set(result['structuredContent']), {'result', 'structured_omitted'})
+            self.assertIs(result['structuredContent']['structured_omitted'], True)
+            self.assertEqual(result['structuredContent']['result'], text)
+            self.assertEqual(json.loads(text)['items'][0]['content'], value)
 
     def test_internal_tool(self):
         self.check_tool('internal')

@@ -90,6 +90,9 @@ NO_TEXT_WRITES = {
     ('POST', '/v1/auth/sessions/revoke-others'),
     ('PUT', PROJECT + '/policy'),
     ('PUT', PROJECT + '/owner'),
+    ('POST', PROJECT + '/owner/accept'),
+    ('POST', PROJECT + '/owner/decline'),
+    ('DELETE', PROJECT + '/owner/offer'),
     ('PUT', PROJECT + '/members/{actor_id}'),  # the level is one of three words: no free text
     ('DELETE', PROJECT + '/members/{actor_id}'),
     ('POST', PROJECT + '/extraction/reprocess'),

@@ -146,7 +146,7 @@ Estas propuestas conservan el significado de las columnas actuales. Sin filas en
 
 Las acciones de `capabilities.actions` forman un conjunto cerrado. Para añadir acciones de roles o lotes habría que actualizar el modelo del servidor en `models.py`, el contrato OpenAPI, los tipos del portal en `memory-types.ts` y la tabla de correspondencia en `test_capabilities.py`.
 
-El portal abre **Mi cuenta** con `account.sessions` y permite revisar las sesiones y cerrar las demás. Por compatibilidad con servidores antiguos, también acepta `account.password`. Solo muestra el formulario de cambio de contraseña cuando recibe `account.password`.
+El portal abre **Mi cuenta** con `account.sessions` y permite revisar las sesiones y cerrar las demás. Mientras exista el acceso por contraseña, las sesiones reciben también `account.password` para mostrar el formulario de cambio de contraseña. La T-43 de H2 retirará esta acción.
 
 ## Qué está implementado y qué requiere aceptación
 

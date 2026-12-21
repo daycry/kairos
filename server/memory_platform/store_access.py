@@ -240,6 +240,11 @@ class AccessMixin:
             before = {}
             for row in c.execute('SELECT project_id,permission FROM memory.project_grants WHERE actor_id=%s ORDER BY project_id,permission', (user_id,)).fetchall():
                 before.setdefault(row['project_id'], []).append(row['permission'])
+            # The target actor lock serializes incoming transfers and grant changes.
+            for project in c.execute('SELECT id FROM memory.projects WHERE owner_actor_id=%s', (user_id,)).fetchall():
+                pid = project['id']
+                if set(before.get(pid, ())).difference(wanted.get(pid, ())):
+                    raise MemoryError('project_owner', 'Cannot remove permissions of the project owner', 409)
             c.execute('DELETE FROM memory.project_grants WHERE actor_id=%s', (user_id,))
             for project, permissions in sorted(wanted.items()):
                 for permission in permissions:
@@ -342,47 +347,75 @@ class AccessMixin:
             return None
         return {'used': c.execute(OWNED_PROJECTS, (actor['id'],)).fetchone()['n'], 'limit': quota}
 
-    def transfer_project(self, actor, project_id, new_owner):
-        """`PUT /v1/projects/{id}/owner` (T-14, CA-12, CA-14, DC-04): the owner of the project or the global administrator, with a session (or the bootstrap actor), makes `new_owner` the
-        owner. The new owner receives `admin` on the project; the old one keeps the permissions it had. A project of 0.4.2 has no owner: only the global administrator assigns the first.
-
-        Authorized as every writer of access: `_delegate` for `admin` on the project (404 for one the caller does not see, 403 for a caller without `admin`; a key is 403 before), then
-        the owner or the global administrator (403). The row of the project is held `FOR NO KEY UPDATE` (two transfers wait for each other and the second reads the owner the first left)
-        and the row of the new owner `FOR SHARE` (a disabling waits), the cache is emptied and the caller is authorized AGAIN, and only then is the receiver judged: 404 `user_not_found`
-        for one that does not exist or is disabled (said only to someone already authorized). A personal project is 409 `personal_project_not_transferable`; unless the caller is the global
-        administrator, the receiver must have room in ITS quota (`project_quota_exceeded`, counted under its advisory lock, so a transfer cannot dodge the limit of the owner who gives it away; a lock taken only
-        after the second authorization, because the administrator lost the role during the waits, is one more wait: the cache is emptied and the caller authorized once more after it). The event `project.transferred` carries `{"from": <old owner or null>, "to": <new owner>}`
-        in `resource_id`, as `grants.replaced` does."""
+    def offer_project(self, actor, project_id, new_owner):
         def authorize(c):
-            return self._transfer_authorize(c, actor, project_id)
+            self._transfer_authorize(c, actor, project_id)
+
         with self.transaction() as c:
-            unlimited = authorize(c)  # before any lock: a caller that may not never waits for, nor makes wait, anyone
-            c.execute('SELECT 1 FROM memory.projects WHERE id=%s FOR NO KEY UPDATE', (project_id,))
-            receiver = c.execute('SELECT id,disabled FROM memory.actors WHERE id=%s FOR SHARE', (new_owner,)).fetchone()
-            locked = bool(receiver and not unlimited)
-            if locked:  # the quota of the RECEIVER, under the lock `create_project` takes (one advisory lock per transaction, taken after the project row: no cycle)
-                c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('project-quota:' + new_owner,))
-            invalidate_auth(c)
-            unlimited = authorize(c)  # again, after the waits: this answer, not the first, decides whether the quota counts
-            if receiver and not unlimited and not locked:
-                # The global administrator lost the role during the waits: the quota is counted now, so under the lock too.
-                c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('project-quota:' + new_owner,))
-                # Waiting for it is one more window (CWE-367): a caller revoked meanwhile must not go on.
-                invalidate_auth(c)
-                unlimited = authorize(c)
-            current = c.execute('SELECT owner_actor_id,personal FROM memory.projects WHERE id=%s', (project_id,)).fetchone()
+            authorize(c)
+            receiver = self._lock_member(c, actor, project_id, new_owner, authorize)
             if not receiver or receiver['disabled']:
                 raise MemoryError('user_not_found', 'User not found', 404)
-            if current['personal']:
+            if c.execute('SELECT personal FROM memory.projects WHERE id=%s', (project_id,)).fetchone()['personal']:
                 raise MemoryError('personal_project_not_transferable', 'A personal project cannot be transferred', 409)
-            quota = getattr(self, 'projects_per_user', DEFAULT_PROJECTS_PER_USER)
-            if not unlimited and quota and current['owner_actor_id'] != new_owner \
-                    and c.execute(OWNED_PROJECTS, (new_owner,)).fetchone()['n'] >= quota:
+            row = c.execute('UPDATE memory.projects SET offer_to=%s,offer_by=%s,offer_at=clock_timestamp() WHERE id=%s '
+                            'RETURNING offer_to,offer_by,offer_at', (new_owner, actor['id'], project_id)).fetchone()
+            self._access_changed(c, actor, 'project.offered', project_id, new_owner)
+            return {'project_id': project_id, 'owner_offer': self._offer_info(row)}
+
+    def _receiver_session(self, c, actor):
+        _, key = self._active(c, actor)
+        if key or actor.get('credential_type') != 'session':
+            raise Forbidden('Only the receiving user session may answer an offer')
+
+    def _lock_offer(self, c, actor, project_id):
+        self._receiver_session(c, actor)
+        project = c.execute('SELECT owner_actor_id,offer_by FROM memory.projects WHERE id=%s AND offer_to=%s FOR NO KEY UPDATE',
+                            (project_id, actor['id'])).fetchone()
+        if not project:
+            raise MemoryError('invalid_owner_offer', 'No pending offer for this user', 409)
+        c.execute('SELECT id FROM memory.actors WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE',
+                  ([project['offer_by'], actor['id']],))
+        return project
+
+    def transfer_project(self, actor, project_id):
+        """Accept under the project, actor and receiver quota locks. Never inherit the sender's quota exemption."""
+        with self.transaction() as c:
+            current = self._lock_offer(c, actor, project_id)
+            new_owner = actor['id']
+            c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('project-quota:' + new_owner,))
+            invalidate_auth(c)
+            self._receiver_session(c, actor)
+            offer = self._received_offers(c, actor, project_id)
+            if not offer or not offer['valid']:
+                raise MemoryError('invalid_owner_offer', 'Offer no longer valid', 409)
+            quota = self._project_quota(c, actor)
+            if not self._has_owner_room(quota, current['owner_actor_id'], new_owner):
                 raise MemoryError('project_quota_exceeded', 'The project quota of the receiver is spent', 409)
-            c.execute('UPDATE memory.projects SET owner_actor_id=%s WHERE id=%s', (new_owner, project_id))
+            c.execute('UPDATE memory.projects SET owner_actor_id=%s,offer_to=NULL,offer_by=NULL,offer_at=NULL WHERE id=%s', (new_owner, project_id))
             c.execute("INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,'admin') ON CONFLICT DO NOTHING", (new_owner, project_id))
             self._access_changed(c, actor, 'project.transferred', project_id, canonical({'from': current['owner_actor_id'], 'to': new_owner}))
         return {'project_id': project_id, 'owner_actor_id': new_owner}
+
+    def decline_project(self, actor, project_id):
+        with self.transaction() as c:
+            self._lock_offer(c, actor, project_id)
+            invalidate_auth(c)
+            self._receiver_session(c, actor)
+            c.execute('UPDATE memory.projects SET offer_to=NULL,offer_by=NULL,offer_at=NULL WHERE id=%s', (project_id,))
+            self._access_changed(c, actor, 'project.declined', project_id)
+
+    def withdraw_project_offer(self, actor, project_id):
+        with self.transaction() as c:
+            self._transfer_authorize(c, actor, project_id)
+            project = c.execute('SELECT offer_to FROM memory.projects WHERE id=%s FOR NO KEY UPDATE', (project_id,)).fetchone()
+            c.execute('SELECT id FROM memory.actors WHERE id=%s FOR NO KEY UPDATE', (actor['id'],))
+            invalidate_auth(c)
+            self._transfer_authorize(c, actor, project_id)
+            if not project['offer_to']:
+                raise MemoryError('invalid_owner_offer', 'No pending offer', 409)
+            c.execute('UPDATE memory.projects SET offer_to=NULL,offer_by=NULL,offer_at=NULL WHERE id=%s', (project_id,))
+            self._access_changed(c, actor, 'project.offer_withdrawn', project_id, project['offer_to'])
 
     def _share_authorize(self, c, actor, project_id, permissions):
         """The one rule of the routes of the members of a project (T-16, CA-12, DC-04), and of the `share` of `capabilities`: a session (or the bootstrap actor), never a key, that `_delegate` admits

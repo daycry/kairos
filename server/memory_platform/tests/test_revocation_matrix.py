@@ -247,7 +247,8 @@ class K1MatrixTests(MatrixFixture):
     def test_the_new_owner_of_a_transferred_project_is_seen_at_once_and_the_old_one_keeps_what_it_had(self):
         key = self.start()
         done = self.as_user('owner', 'PUT', '/v1/projects/k1/owner', json={'actor_id': self.ids['member']})
-        self.assertEqual(done.status_code, 200, done.text)
+        self.assertEqual(done.status_code, 202, done.text)
+        self.assertEqual(self.as_user('member', 'POST', '/v1/projects/k1/owner/accept').status_code, 200)
         # the member is the owner now: `admin` on the project, at once, on the same session; the former owner is no longer one
         self.assertEqual(self.as_user('member', 'PUT', '/v1/projects/k1/policy', json={'capture_mode': 'off', 'temporal_projection': False}).status_code, 200)
         self.assertEqual(self.as_user('owner', 'PUT', '/v1/projects/k1/owner', json={'actor_id': self.ids['owner']}).status_code, 403)

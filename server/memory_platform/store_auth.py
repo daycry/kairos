@@ -17,11 +17,10 @@ from .store_common import as_dict, canonical, new_id, clean
 # `tests/test_capabilities.py`): `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `projects.create`
 # POST /v1/projects (any session, T-14; never a key); `account.sessions` the sessions of the caller. Per project, `delegate` adds the
 # permissions the credential may hand on to a new user and `delegate_keys` those it may hand on to a new key (`_delegate`); `projects.<id>` (T-17) the permissions of THIS credential there and,
-# for a session, the levels it may share and whether it may transfer the project. The vocabulary of the contract is wider than what is published (an open enum, G5): `account.password` is
-# retired (T-17: `POST /v1/auth/password` stays until T-43 answers 410, but «Mi cuenta» opens with `account.sessions`), and `apps.manage`, `invites.manage` and `tokens.ci` are published by the
-# task that creates the route each one opens (T-70, T-46, T-69): a capability for a route that does not exist would be false.
+# for a session, the levels it may share and whether it may offer ownership. Sessions also get
+# account.password while POST /v1/auth/password is available (until T-43 in H2).
 GLOBAL_ADMIN_ACTIONS = ('users.list', 'users.manage')
-SESSION_ACTIONS = ('account.sessions',)
+SESSION_ACTIONS = ('account.password', 'account.sessions')
 CHECKED_PERMISSIONS = ('publish', 'read', 'validate', 'write')  # what `projects.<id>.permissions` may hold: the ones a client decides a control with (`admin` is what `_delegate` already shows)
 OWNED_PROJECTS = 'SELECT count(*) AS n FROM memory.projects WHERE owner_actor_id=%s AND NOT personal'  # what the quota counts (`create_project`, `transfer_project`, `project_quota`)
 PROJECT_PERMISSIONS = ('admin', 'publish', 'read', 'validate', 'write')  # what the creator of a project, and its new owner on a transfer (`admin` alone), receive
@@ -160,6 +159,25 @@ class AuthMixin:
             raise Forbidden()
         return key, bool(row['is_admin']) and not key
 
+    @staticmethod
+    def _has_owner_room(quota, owner, receiver):
+        return not quota or owner == receiver or quota['used'] < quota['limit']
+
+    @staticmethod
+    def _offer_info(project):
+        return {'to': project['offer_to'], 'by': project['offer_by'], 'at': project['offer_at'].isoformat()}
+
+    def _received_offers(self, c, actor, project_id=None):
+        """Recheck the issuing account's current authority, independent of the lifetime of its session."""
+        rows = c.execute("""SELECT p.id,p.owner_actor_id,p.offer_to,p.offer_by,p.offer_at,
+                 NOT p.personal AND NOT a.disabled AND (a.is_admin OR
+                    (p.owner_actor_id=p.offer_by AND EXISTS (
+                        SELECT 1 FROM memory.project_grants g WHERE g.actor_id=p.offer_by
+                        AND g.project_id=p.id AND g.permission='admin'))) AS valid
+                 FROM memory.projects p JOIN memory.actors a ON a.id=p.offer_by WHERE p.offer_to=%s
+                 AND (%s::text IS NULL OR p.id=%s)""", (actor['id'], project_id, project_id))
+        return rows.fetchall() if project_id is None else rows.fetchone()
+
     def _capabilities(self, c, actor):
         """What the credential may do, asked to the resolver itself (no SQL of its own: it cannot drift from what the routes check). The instance actions:
         those of the global administrator when `_global_admin` admits it (a session, never a key), and the account ones for a session (the check of
@@ -198,6 +216,8 @@ class AuthMixin:
                 entry['share'] = levels
             if not project['personal'] and self._may_transfer(c, actor, project['id']):
                 entry['owner'] = True
+                if project.get('offer_to'):
+                    entry['owner_offer'] = self._offer_info(project)
             if entry['permissions']:
                 shown[project['id']] = entry
             allowed = []
@@ -215,8 +235,14 @@ class AuthMixin:
             users = {}
         else:
             users = delegate
-        found = {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate, 'projects': shown}
         quota = self._project_quota(c, actor)
+        if not key and actor.get('credential_type') == 'session':
+            for offer in self._received_offers(c, actor):
+                entry = shown.setdefault(offer['id'], {'permissions': []})
+                entry['owner_offer'] = self._offer_info(offer)
+                if offer['valid'] and self._has_owner_room(quota, offer['owner_actor_id'], actor['id']):
+                    entry['can_accept_owner_offer'] = True
+        found = {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate, 'projects': shown}
         if quota:
             found['project_quota'] = quota
         return found

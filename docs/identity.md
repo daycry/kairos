@@ -198,7 +198,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Entrar | `POST /v1/auth/login` | Cuenta activa | — |
 | Consultar la cuenta y sus capacidades | `GET /v1/auth/me` | Sesión | — |
 | Salir | `POST /v1/auth/logout` | Sesión | — |
-| Cambiar la contraseña propia | `POST /v1/auth/password` | `account.password` ya no se publica desde la T-17 de identity-oauth, aunque el endpoint sigue disponible hasta la T-43. | `admin set-password` para recuperación |
+| Cambiar la contraseña propia | `POST /v1/auth/password` | Las sesiones reciben `account.password` mientras exista el acceso por contraseña, hasta la T-43 de H2. | `admin set-password` para recuperación |
 | Ver mis sesiones | `GET /v1/auth/sessions` | `account.sessions` | — |
 | Cerrar las demás sesiones | `POST /v1/auth/sessions/revoke-others` | `account.sessions` | — |
 | Listar usuarios | `GET /v1/users/directory` | `users.list` | — |
@@ -245,3 +245,11 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 El portal pide `GET /v1/users/directory` para mostrar el estado y los permisos exactos de cada proyecto. La ruta `GET /v1/users` conserva el resumen anterior. El alta delegada funciona sin consultar ese listado.
 
 **Excepción de consola.** `admin set-key-limits` ajusta los límites individuales de una clave. Esta operación solo está disponible para el operador en consola.
+
+## Transferir la propiedad de un proyecto
+
+El propietario o el administrador general puede ofrecer un proyecto no personal con `PUT /v1/projects/{id}/owner` y el cuerpo `{"actor_id":"id-del-receptor"}`. El servidor responde 202 y reemplaza cualquier oferta anterior. Hasta que el receptor acepte, el proyecto conserva su propietario, sus permisos y su cómputo de cuota.
+
+La sesión del receptor ve la oferta en `capabilities.projects.<id>.owner_offer` aunque todavía no tenga acceso al contenido. Puede aceptar con `POST /v1/projects/{id}/owner/accept` o rechazar con `POST /v1/projects/{id}/owner/decline`. Las claves y el acceso de bootstrap no pueden responder. Quien tenga permiso para transferir puede retirar la oferta con `DELETE /v1/projects/{id}/owner/offer`.
+
+Al aceptar, el servidor comprueba de nuevo la autoridad del remitente y la cuota del receptor. Si falta espacio, la oferta sigue pendiente. El nuevo propietario obtiene `admin` y el anterior conserva sus permisos. Mientras sea propietario, ni siquiera el administrador general puede quitarle permisos con `PUT /v1/users/{id}/grants`. El servidor rechaza la sustitución completa con 409 `project_owner`.

@@ -42,6 +42,7 @@ USER_UPDATE_ERRORS = {
     422: {'model': m.Error, 'description': 'invalid_user_update: Nothing to change. invalid_request: Invalid request body'},
 }
 USER_GRANTS_ERRORS = {
+    409: {'model': m.Error, 'description': 'project_owner: Cannot remove permissions of the owner'},
     **USER_SESSIONS_ERRORS,
     422: {'model': m.Error, 'description': 'invalid_grants: Unknown or duplicate project. invalid_request: Invalid request body'},
 }
@@ -50,7 +51,12 @@ PROJECT_OWNER_ERRORS = {
     401: ACCESS_ERRORS[401],
     403: {'model': m.Error, 'description': 'Not the owner of the project nor the global administrator (a project without owner is the global administrator\'s), a key, or a session without an allowed origin and the CSRF token'},
     404: {'model': m.Error, 'description': 'No such project for this caller, or user_not_found: the user does not exist or is disabled'},
-    409: {'model': m.Error, 'description': 'project_quota_exceeded: The receiver already owns MEMORY_PROJECTS_PER_USER projects (not asked of the global administrator). personal_project_not_transferable: A personal project has no other owner'},
+    409: {'model': m.Error, 'description': 'invalid_owner_offer: No pending offer. personal_project_not_transferable: A personal project has no other owner'},
+}
+OFFER_REPLY_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'A user session with CSRF protection is required'},
+    409: {'model': m.Error, 'description': 'invalid_owner_offer: No valid offer for this user'},
 }
 # The members of a project (T-16, DC-04): `_delegate` decides (404 for a project the caller does not see, 403 for one without `admin`; a key never shares).
 MEMBER_ERRORS = {
@@ -459,7 +465,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # A key also says which one it is and when it expires (DC-7: `kairos doctor` keeps it, without the key): `key: {id, name, prefix, expires_at}`; a session has no `key`.
         # `capabilities` (T-72): what the credential may do, computed by the resolver (`store.capabilities`); the portal shows controls from it, each route still decides.
         found = {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else '',
-                 'capabilities': store.capabilities(actor), 'features': {'observation_state': True}}
+                 'capabilities': {**store.capabilities(actor), 'features': {'observation_state': True}}}
         if actor.get('credential_type') == 'bearer' and actor.get('key'):
             found['key'] = actor['key']
         return found
@@ -498,10 +504,22 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # Any session (T-14, CA-10): the creator owns the project and gets the five permissions; the global administrator has no quota and no owner; a key gets 403.
         return store.create_project(actor, payload)
 
-    @app.put('/v1/projects/{project_id}/owner', operation_id='memory_transfer_project', response_model=m.ProjectOwner, responses=PROJECT_OWNER_ERRORS)
+    @app.put('/v1/projects/{project_id}/owner', operation_id='memory_transfer_project', status_code=202, response_model=m.PendingOwner, responses=PROJECT_OWNER_ERRORS)
     def transfer_project(project_id: str, payload: m.ProjectOwnerInput, actor=Depends(identity)):
-        # CA-12, CA-14: the owner or the global administrator, with a session; the new owner gets `admin` and the old one keeps its permissions.
-        return store.transfer_project(actor, project_id, payload.actor_id)
+        return store.offer_project(actor, project_id, payload.actor_id)
+
+    @app.post('/v1/projects/{project_id}/owner/accept', operation_id='memory_accept_owner', response_model=m.ProjectOwner,
+              responses={**OFFER_REPLY_ERRORS, 409: {'model': m.Error, 'description': 'invalid_owner_offer or project_quota_exceeded'}})
+    def accept_owner(project_id: str, actor=Depends(identity)):
+        return store.transfer_project(actor, project_id)
+
+    @app.post('/v1/projects/{project_id}/owner/decline', operation_id='memory_decline_owner', status_code=204, responses=OFFER_REPLY_ERRORS)
+    def decline_owner(project_id: str, actor=Depends(identity)):
+        store.decline_project(actor, project_id)
+
+    @app.delete('/v1/projects/{project_id}/owner/offer', operation_id='memory_withdraw_owner', status_code=204, responses=PROJECT_OWNER_ERRORS)
+    def withdraw_owner(project_id: str, actor=Depends(identity)):
+        store.withdraw_project_offer(actor, project_id)
 
     @app.get('/v1/projects/{project_id}/members', operation_id='memory_project_members', response_model=m.ProjectMembers, responses=MEMBER_ERRORS)
     def project_members(project_id: str, actor=Depends(identity)):

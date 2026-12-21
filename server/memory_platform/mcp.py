@@ -13,7 +13,7 @@ from .observability import LIMIT_REJECTIONS, enforce_logging, log_event, log_fai
 from . import limits
 from . import mcp_aliases
 from . import models as m
-from .agent_tools import TRUNCATION, untrusted
+from .agent_tools import DETAIL_BYTES, NORMAL_BYTES, TRUNCATION, untrusted
 
 _actor = ContextVar('memory_mcp_actor', default=None)
 _refund = ContextVar('memory_mcp_refund', default=None)  # the write of the quota the request was charged, given back once if the redaction refuses it (fix1 of T-68, H12)
@@ -192,13 +192,14 @@ def create_mcp(retrieval, allowed_origins=(), store=None, settings=None):
     if store is not None:
         from .agent_tools import register_agent_tools
         register_agent_tools(server, actor, safe, store)
+        normal_tools = set(server._tool_manager._tools) - {'get_observations'}
         from .extended_tools import register_extended_tools
         register_extended_tools(server, actor, safe, store)
         from .corpus_answer_tools import register_corpus_answer_tools
         from .config import Settings
         register_corpus_answer_tools(server, actor, safe, store, settings or Settings('unused'))
     install_aliases(server)
-    structured_objects(server)
+    structured_objects(server, normal_tools if store is not None else ())
     publish_output_fields(server)
     return server
 
@@ -215,6 +216,7 @@ def with_output_fields(schema, wrapped, name=None):
     them (`additionalProperties` is not written: the rule of DC-09 refuses a new constraint in an output schema, and `true` is the default).
     `result` stays required and untouched. The internal MCP and the exporter of the contract both use this function, so that both give the same schema."""
     properties = {**schema['properties'], **ENVELOPE_FIELDS} if wrapped else schema['properties']
+    properties = {**properties, 'structured_omitted': {'type': 'boolean', 'description': 'True when the object plus its text exceeds the byte budget. Parse result instead.'}}
     if name == 'get_observations':
         properties = {**properties, 'items': {'type': 'array', 'items': {'type': 'object'}},
                       'states': {'type': 'array', 'items': {'type': 'object', 'required': ['id', 'state'], 'properties': {
@@ -253,7 +255,7 @@ def install_aliases(server):
         return await call_tool(name, arguments, *args, **options)
     manager.call_tool = aliased
 
-def structured_objects(server):
+def structured_objects(server, normal_tools=()):
     """DC-09 (T-09 fix1): a tool declared `-> str` gives the same structured content in the internal MCP as in kairos-mcp: the object its JSON text carries, with
     `untrusted` and `warning` where the text has them, and `result` (the text of today) last, so a field of that name in the answer never replaces it. A text that is
     not an object (`important_workflow`) or was cut at its byte budget (it is not JSON any more) keeps only `{"result": text}`; an object with a `result` of its own
@@ -276,6 +278,10 @@ def structured_objects(server):
             return answer
         if not isinstance(value, dict):
             return answer
+        budget = NORMAL_BYTES if name in normal_tools else DETAIL_BYTES
+        # The compact object is precisely the JSON rendered as text. Count UTF-8 bytes for both.
+        if 2 * len(text.encode('utf-8')) > budget:
+            return content, {'result': text, 'structured_omitted': True}
         envelope = {key: value[key] for key in ('untrusted', 'warning') if key in value}
         return (content, {**envelope, 'result': text} if 'result' in value else {**value, 'result': text})
     manager.call_tool = shaped

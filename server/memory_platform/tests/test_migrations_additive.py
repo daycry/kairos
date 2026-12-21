@@ -505,7 +505,7 @@ class AccessSchemaTests(unittest.TestCase):
             after = catalog_snapshot(c)
             self.assertEqual(additive_violations(before, after), [])
             self.assertEqual(self.tables(c), tables_before | self.V16_TABLES, 'versions 13 to 15 create no table; version 16 creates exactly the six of DC-05')
-            assert_contiguous_versions(self, c, 16)
+            assert_contiguous_versions(self, c, 17)
             self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=13').fetchone()[0], 1)
             key = c.execute("SELECT expires_at,last_used_at,replaced_by,limits,write_quota_day,write_quota_used FROM memory.api_keys WHERE id='k1'").fetchone()
             self.assertEqual(key, (None, None, None, None, None, 0), 'an old key keeps "no expiry" and has no use, successor, limits or quota')
@@ -580,6 +580,8 @@ class AccessSchemaTests(unittest.TestCase):
         store.migrate()
         with self.psycopg.connect(self.dsn) as c:
             self.assertEqual(catalog_snapshot(c), first)
+        self.assertIn('owneroffers', section_tags())
+        self.assertFalse(section_table_locks(self.psycopg, self.dsn, 'owneroffers').get('projects', set()) & STRONG)
         self.assertIn('identityschema', section_tags())
         held = section_table_locks(self.psycopg, self.dsn, 'identityschema')
         self.assertEqual({t: m & STRONG for t, m in held.items() if m & STRONG}, {})
@@ -652,7 +654,11 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
         expected['columns'][('api_keys', 'quota_root_id')] = ('text', 'YES', None)
-        expected['versions'] = before['versions'] | {13, 14, 15, 16}  # version 14 only updates data
+        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17}  # version 14 only updates data
+        for column in ('offer_to', 'offer_by'):
+            expected['columns'][('projects', column)] = ('text', 'YES', None)
+        expected['columns'][('projects', 'offer_at')] = ('timestamp with time zone', 'YES', None)
+        expected['indexes'][('projects', 'projects_offer_receiver')] = 'CREATE INDEX projects_offer_receiver ON memory.projects USING btree (offer_to) WHERE (offer_to IS NOT NULL)'
         # version 16 (DC-05): columns and indexes of existing tables, and six new tables whose columns and indexes are checked by name below
         for key, spec in self.V16_COLUMNS.items():
             self.assertNotIn(key, before['columns'], 'the fixture must be the previous release')
@@ -673,7 +679,7 @@ class AccessSchemaTests(unittest.TestCase):
                 self.assertEqual(old[kind], expected[kind], kind)  # one assertion per kind so the failure names what is extra or missing
         for key, value in before['constraints'].items():
             self.assertEqual(old['constraints'].get(key), value, 'an existing constraint is not changed')
-        self.assertEqual({k[1] for k in old['constraints'] if k not in before['constraints']}, {'api_keys_kind_check', 'projects_owner_actor_id_fkey'}, 'the only new constraints of old tables')
+        self.assertEqual({k[1] for k in old['constraints'] if k not in before['constraints']}, {'api_keys_kind_check', 'projects_owner_actor_id_fkey', 'projects_offer_to_fkey', 'projects_offer_by_fkey'}, 'the only new constraints of old tables')
         self.assertEqual({t: {n for (tt, n) in new_columns if tt == t} for t in self.V16_TABLES}, self.V16_NEW_TABLE_COLUMNS)
         self.assertEqual({k[1] for k in new_indexes}, self.V16_NEW_TABLE_INDEXES)
         self.assertFalse([k for k in after['indexes'] if k[0] == 'sessions' and k not in before['indexes']], 'T-02 did not admit the index of sessions')
