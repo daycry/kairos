@@ -870,7 +870,7 @@
             "type": "string"
           },
           "reprocessed": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Reprocessed",
             "type": "integer"
           }
@@ -888,13 +888,13 @@
         "properties": {
           "disabled_jobs": {
             "description": "`extract` jobs of this project failed with `extraction_disabled`: `POST .../extraction/reprocess` puts them back in the queue once the extraction is on",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Disabled Jobs",
             "type": "integer"
           },
           "pending_jobs": {
             "description": "`extract` jobs of this project that wait or run",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Pending Jobs",
             "type": "integer"
           },
@@ -1403,7 +1403,7 @@
             "anyOf": [
               {
                 "maximum": 604800.0,
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -2038,7 +2038,7 @@
             "type": "integer"
           },
           "used": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Used",
             "type": "integer"
           }
@@ -2269,7 +2269,7 @@
         "additionalProperties": false,
         "properties": {
           "revoked": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Revoked",
             "type": "integer"
           }
@@ -2557,7 +2557,7 @@
             "type": "string"
           },
           "revoked": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Revoked",
             "type": "integer"
           }
@@ -2581,7 +2581,7 @@
             "type": "string"
           },
           "sessions_revoked": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Sessions Revoked",
             "type": "integer"
           },
@@ -2731,7 +2731,7 @@
             "anyOf": [
               {
                 "maximum": 2147483646.0,
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {

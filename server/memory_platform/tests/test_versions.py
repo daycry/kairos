@@ -142,7 +142,7 @@ class ComponentVersionTests(unittest.TestCase):
                 self.assertNotRegex(head, r'remain unpublished|No se ha publicado', 'the release and its images are published (G1 of the closing review)')
 
     def test_the_changelogs_close_the_release_section_with_both_milestones(self):
-        """CA-38 / P-10: the released milestones stay in the dated 0.4.1 section, below any new unpublished changes; 0.5.0 stays reserved."""
+        """CA-38 / P-10: the released milestones stay in the dated 0.4.1 section, below any new unpublished changes."""
         for name, unreleased in (('CHANGELOG.md', '## [Unreleased]'), ('CHANGELOG.es.md', '## [Sin publicar]')):
             with self.subTest(changelog=name):
                 text = (self.ROOT / name).read_text(encoding='utf-8')
@@ -155,7 +155,10 @@ class ComponentVersionTests(unittest.TestCase):
                 section = text[text.index(release):]
                 self.assertEqual(len(re.findall(r'^### .*`reliable-operations`', section, re.M)), 2, 'one heading per milestone')
                 self.assertIn('Iniciativa 7', section)
-                self.assertNotIn('0.5.0]', text)
+                release_050 = '## [0.5.0] - 2026-12-21'
+                self.assertEqual(text.count(release_050), 1)
+                self.assertLess(text.index(unreleased), text.index(release_050))
+                self.assertLess(text.index(release_050), text.index('## [0.4.2]'))
 
     def test_access_control_release(self):
         for name, pending, milestone, note in (

@@ -763,6 +763,49 @@ class ComposeLimitsTests(unittest.TestCase):
 
 
 class ReleaseContractTests(unittest.TestCase):
+    def test_each_digest_comes_from_the_published_manifest(self):
+        workflow = WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8')
+        step = next(s for s in jobs(workflow)['publish'].split('      - ') if 'id: images' in s)
+        registry = """digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')"""
+        local = """digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -m1 "^$REGISTRY@sha256:" | cut -d@ -f2)"""
+
+        def records_registry_digest(script):
+            lines = [line.strip() for line in script.splitlines()]
+            return ('.RepoDigests' not in script
+                    and [line for line in lines if line.startswith('digest=')] == [registry]
+                    and '[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]' in lines)
+
+        self.assertTrue(records_registry_digest(step))
+        self.assertFalse(records_registry_digest(step.replace(registry, local)))
+
+    def test_service_key_is_read_privately_from_tmpfs(self):
+        workflow = WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8')
+        job = jobs(workflow)['kairos-it']
+        read = 'docker compose exec -T memory-api cat /tmp/kairos-it.key'
+        transfer = read + ' > "$RUNNER_TEMP/kairos-it.key"'
+        remove = 'docker compose exec -T memory-api rm -f /tmp/kairos-it.key'
+
+        def private_transfer(script):
+            # Account for every key reference, including extra reads that would reach the log.
+            lines = [line.strip() for line in script.splitlines()
+                     if 'kairos-it.key' in line or line.strip().startswith('umask ')]
+            return lines == [
+                'umask 077',
+                'docker compose exec -T memory-api python -m memory_platform.admin '
+                'kairos-it-provision --project kairos-ci --credential-file /tmp/kairos-it.key',
+                transfer,
+                remove,
+                'python scripts/kairos-it.py --base-url http://127.0.0.1:15173 '
+                '--project kairos-ci --credential-file "$RUNNER_TEMP/kairos-it.key"',
+                'rm -f "$RUNNER_TEMP/kairos-it.key"',
+            ]
+
+        self.assertTrue(private_transfer(job))
+        self.assertFalse(private_transfer(job.replace(transfer, 'docker compose cp memory-api:/tmp/kairos-it.key "$RUNNER_TEMP/kairos-it.key"')))
+        self.assertFalse(private_transfer(job.replace(transfer, read)))
+        self.assertFalse(private_transfer(job.replace(remove, 'cat "$RUNNER_TEMP/kairos-it.key"\n' + remove)))
+        self.assertFalse(private_transfer(job.replace(remove, '')))
+
     def test_isolated_job_uses_only_the_published_digests(self):
         workflow = WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8')
         publish, job = (jobs(workflow)[key] for key in ('publish', 'kairos-it'))
