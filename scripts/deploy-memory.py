@@ -745,7 +745,7 @@ def prepare_google_secret(directory):
             raise DeploymentError('Invalid Google client secret file')
         if os.name != 'nt':
             # Like the DSN, Compose binds this file directly for UID 10001.
-            if value and directory.stat().st_mode & 0o077:
+            if directory.stat().st_mode & 0o077:
                 raise DeploymentError('Google client secret requires an owner-only directory (0700)')
             path.chmod(0o444)
         return value
@@ -1450,9 +1450,20 @@ class Deployment:
         if {value.get('name') for value in effective['volumes'].values()} != set(self.volumes):
             raise DeploymentError('Compose resolves different data volumes')
         environment = effective.get('services', {}).get('memory-api', {}).get('environment', {})
+        self.warn_stale_google_mount(google_secret)
         self.verification_origins = [origin.strip() for origin in (environment.get('MEMORY_ALLOWED_ORIGINS') or '').split(',')
                                      if origin.strip()]
         return effective
+
+    def warn_stale_google_mount(self, secret):
+        """An atomic replacement can leave a running container bound to the old file."""
+        # Compare what the API actually reads. Never put either secret in argv or the report.
+        script = ("import hashlib, os, pathlib; "
+                  "p = pathlib.Path(os.environ['MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE']); "
+                  "print(hashlib.sha256(p.read_text(encoding='utf-8').strip().encode()).hexdigest())")
+        mounted = self.probe(self.compose + ['exec', '-T', 'memory-api', 'python', '-c', script])
+        if mounted and re.fullmatch(r'[0-9a-f]{64}', mounted) and mounted != hashlib.sha256(secret.encode()).hexdigest():
+            self.warn('Google client secret changed. Run Compose with up -d --no-deps --force-recreate memory-api to refresh the mount.')
 
     def verify_deployed_runtime(self, manifest, *, check_client_ip=True):
         origin = f'http://127.0.0.1:{self.web_port}'

@@ -33,7 +33,7 @@ class GoogleConfigTests(unittest.TestCase):
                 self.assertEqual(caught.exception.status_code, 503)
 
     def test_origin_and_file_only(self):
-        for origin in ('https://kairos.example.com', 'http://localhost:8790'):
+        for origin in ('https://kairos.example.com', 'https://a2.example:8443', 'http://localhost:8790', 'http://127.0.0.1:8000'):
             self.env['MEMORY_PUBLIC_URL'] = origin + '/'
             settings = self.settings()
             self.assertEqual(settings.public_url, origin)
@@ -41,6 +41,17 @@ class GoogleConfigTests(unittest.TestCase):
             with self.assertNoLogs():
                 self.assertEqual(settings.require_google_oidc(), 'synthetic-secret')
             self.assertNotIn('synthetic-secret', repr(settings))
+
+    def test_default_https_port_is_removed(self):
+        self.env['MEMORY_PUBLIC_URL'] = 'https://Kairos.example.com:443/'
+        self.assertEqual(self.settings().public_url, 'https://kairos.example.com')
+
+    def test_numeric_and_non_http_local_hosts(self):
+        for host in ('0x7f000001', '127.1', '[::ffff:127.0.0.1]', '2130706433', '0177.0.0.1',
+                     '0x7f.0.0.1', '127.0.0.1', 'localhost', '192.0.2.1', '[::1]'):
+            with self.subTest(host=host), self.assertRaisesRegex(ValueError, 'MEMORY_PUBLIC_URL'):
+                self.env['MEMORY_PUBLIC_URL'] = 'https://' + host
+                self.settings()
 
     def test_bad_origin(self):
         for url in ('http://kairos.example.com', 'http://localhost.example.com', 'https://', 'https://a/b',

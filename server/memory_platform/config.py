@@ -22,24 +22,28 @@ def public_url_from_env() -> str:
     value = os.environ.get('MEMORY_PUBLIC_URL', '').strip()
     if not value:
         return ''
-    message = 'MEMORY_PUBLIC_URL must be an HTTPS origin (HTTP allowed only on localhost)'
+    message = 'MEMORY_PUBLIC_URL must be an HTTPS origin (HTTP required for localhost and 127.0.0.1)'
     try:
         parsed = urlsplit(value)
         port = parsed.port
     except ValueError:
         raise ValueError(message) from None
     host = parsed.hostname
-    if (not host or (parsed.scheme != 'https' and (parsed.scheme, host) != ('http', 'localhost'))
+    local = host in ('localhost', '127.0.0.1')
+    if (not host or parsed.scheme != ('http' if local else 'https')
             or parsed.path not in ('', '/') or parsed.username is not None
             or port == 0 or parsed.netloc.endswith(':') or re.search(r'[\x00-\x20\x7f\\?#%]', value)):
         raise ValueError(message)
-    if ':' in host:
-        host = f'[{ipaddress.IPv6Address(host)}]'
-    elif not all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in host.split('.')):
+    # Browsers can interpret a numeric final label as legacy IPv4 (hex, octal or short form).
+    if not local and re.fullmatch(r'[0-9]+|0x[0-9a-f]*', host.split('.')[-1]):
+        raise ValueError(message)
+    if not all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in host.split('.')):
         raise ValueError(message)
     authority = host if port is None else f'{host}:{port}'
     if parsed.netloc.lower() != authority:
         raise ValueError(message)
+    if parsed.scheme == 'https' and port == 443:
+        authority = host
     return f'{parsed.scheme}://{authority}'
 
 

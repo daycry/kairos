@@ -1,5 +1,6 @@
 """The deployment rejects unsafe secret locations before locks and subprocesses."""
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -9,7 +10,7 @@ import stat
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 
 spec = importlib.util.spec_from_file_location('kairos_secret_directory', Path(__file__).parents[3] / 'scripts/deploy-memory.py')
@@ -271,6 +272,48 @@ class PrivateSurfaceTests(unittest.TestCase):
             if path.is_file():
                 for secret in (*self.sentinels.values(), *extra):
                     self.assertNotIn(secret.encode(), path.read_bytes(), path.name)
+
+    def test_empty_google_secret_also_requires_private_directory(self):
+        path = self.secrets / 'google_client_secret'
+        path.write_bytes(b'')
+        # Exercise the POSIX branch even on Windows, without changing pathlib's platform.
+        directory = MagicMock()
+        directory.__truediv__.return_value = path
+        directory.stat.return_value.st_mode = 0o755
+        with patch.object(deploy, 'os', SimpleNamespace(name='posix')), patch.object(Path, 'chmod'):
+            with self.assertRaisesRegex(deploy.DeploymentError, '0700'):
+                deploy.prepare_google_secret(directory)
+
+    def test_unusable_probe_output_is_not_evidence_of_rotation(self):
+        with patch.object(self.instance, 'probe', return_value='unexpected output'), patch.object(self.instance, 'warn') as warn:
+            self.instance.warn_stale_google_mount('')
+        warn.assert_not_called()
+
+    def test_google_secret_rotation_warns_only_for_a_stale_mount(self):
+        self.secrets.chmod(0o700)
+        self.instance.args.fresh = False
+        self.instance.private.mkdir(parents=True)
+        (self.instance.private / 'memory-platform.env').touch()
+        current = self.sentinels['google_client_secret']
+        effective = {'secrets': {'memory_postgres': {'file': str(self.secrets / 'postgres_password')}},
+                     'volumes': {name: {'name': name} for name in self.instance.volumes}}
+        for mounted in (current, 'previous-secret', '', None):
+            digest = hashlib.sha256(mounted.encode()).hexdigest() if mounted is not None else None
+            output = io.StringIO()
+            self.instance.report.pop('warnings', None)
+            with self.subTest(mounted=mounted), patch.object(self.instance, 'run', return_value=json.dumps(effective)), \
+                    patch.object(self.instance, 'probe', return_value=digest) as probe, contextlib.redirect_stderr(output):
+                self.instance.prepare()
+                command = probe.call_args.args[0]
+                self.assertEqual(command[-6:-1], ['exec', '-T', 'memory-api', 'python', '-c'])
+                self.assertNotIn(current, repr(command))
+                warning = output.getvalue()
+                if mounted is not None and mounted != current:
+                    self.assertRegex(warning, 'recreate.*memory-api')
+                else:
+                    self.assertEqual(warning, '')
+                for private in (current, 'previous-secret', digest or 'no-digest'):
+                    self.assertNotIn(private, warning + repr(self.instance.report))
 
     def test_configuration_lock_and_failure_report_contain_no_secrets(self):
         admin_spec = importlib.util.spec_from_file_location('kairos_test_prepare', deploy.ROOT / 'scripts/memory-admin.py')

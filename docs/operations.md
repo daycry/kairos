@@ -62,7 +62,7 @@ CA-49 añade una excepción a CA-33. Solo `memory-api` y `memory-egress` compart
 
 El proxy permite únicamente `CONNECT` a 443 para `accounts.google.com` (descubrimiento), `oauth2.googleapis.com` (token) y `www.googleapis.com` (JWKS). Compose añade a `MEMORY_EGRESS_ALLOW` solo los nombres exactos que el operador declare en `MEMORY_OAUTH_CIMD_HOSTS`, separados por comas y vacíos por defecto. Si alguna IP no es global, rechaza todo el conjunto. Conecta a la IP validada sin repetir la resolución. HTTPX verifica TLS de extremo a extremo, no sigue redirecciones y admite hasta 64 KiB de respuesta sin comprimir en 30 s.
 
-Para ver rechazos, consulta `docker compose logs memory-egress` y filtra por `result=403`. El registro solo muestra el resultado y el host permitido, o `-` para destinos desconocidos. No registra rutas, cabeceras ni cuerpos. Un 400 indica petición inválida, 502 fallo de red, 503 los 32 túneles ocupados y 504 plazo agotado. Hay 5 s para recibir CONNECT, resolver y conectar, 30 s de inactividad y 60 s totales por túnel.
+Para ver rechazos, consulta `docker compose logs memory-egress` y filtra por `result=403`. El registro solo muestra el resultado y el host permitido, o `-` para destinos desconocidos. No registra rutas, cabeceras ni cuerpos. Un 400 indica petición inválida, 502 fallo de red, 503 los 32 túneles ocupados y 504 plazo agotado. Hay 5 s para recibir CONNECT, resolver y conectar, 30 s de inactividad y 60 s totales por túnel. A los 60 s el proxy cierra el túnel aunque siga circulando tráfico. Así, un cliente que envíe datos poco a poco no puede ocupar indefinidamente una de las 32 plazas.
 
 ## Imagen PostgreSQL
 
