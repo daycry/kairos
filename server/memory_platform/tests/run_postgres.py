@@ -32,7 +32,7 @@ def main():
         subprocess.run(['createdb', '-h', '127.0.0.1', '-p', port, '-U', 'postgres', 'memory_test'], check=True)
         os.environ['MEMORY_TEST_DSN'] = f'postgresql://postgres@127.0.0.1:{port}/memory_test'
         os.environ['MEMORY_DSN'] = os.environ['MEMORY_TEST_DSN']
-        if os.environ.get('MEMORY_CLIENT_PROBE') == '1':
+        if os.environ.get('MEMORY_CAPTURE_PROBE') == '1':
             from memory_platform.tests.lifecycle_probe import run
             run()
             return

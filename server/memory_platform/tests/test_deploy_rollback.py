@@ -129,8 +129,8 @@ class Harness:
         work = self.workspace.__enter__()
         self.root = work / 'checkout'
         self.root.mkdir()
-        (self.root / 'client').mkdir()
-        (self.root / 'client' / 'package.json').write_text(json.dumps({'version': VERSION}), encoding='utf-8')
+        (self.root / 'server').mkdir()
+        (self.root / 'server' / 'VERSION').write_text(VERSION, encoding='utf-8')
         (self.root / 'docker-compose.yml').write_text(COMPOSE.read_text(encoding='utf-8'), encoding='utf-8')
         self.secrets = work / 'private-secrets'
         self.secrets.mkdir()
@@ -590,11 +590,11 @@ class TagGrammarTests(unittest.TestCase):
             self.assertTrue(self.GRAMMAR.fullmatch(reference))
             self.assertTrue(reference.startswith(version + '-'))
 
-    def test_the_version_of_the_code_is_a_valid_tag_whatever_package_json_says(self):
+    def test_the_version_of_the_code_is_a_valid_tag_whatever_the_version_file_says(self):
         with workspace() as root:
-            (root / 'client').mkdir()
+            (root / 'server').mkdir()
             for text in ('.x', '...', '-x', '_.', 'x' * 300, '{{}}', '.', 'é'):
-                (root / 'client' / 'package.json').write_text(json.dumps({'version': text}), encoding='utf-8')
+                (root / 'server' / 'VERSION').write_text(text, encoding='utf-8')
                 version = deploy.release_version(root)
                 self.assertTrue(self.GRAMMAR.fullmatch(version + '-20261117T000000Z'), (text, version))
 
@@ -699,9 +699,9 @@ class NamesTests(unittest.TestCase):
     def test_the_version_comes_from_the_components_and_is_safe_for_a_tag(self):
         with workspace() as root:
             self.assertEqual(deploy.release_version(root), 'unversioned')
-            (root / 'client').mkdir()
-            for text, expected in (('{"version": "0.4.0"}', '0.4.0'), ('{"version": "0.5.0-rc.1+b"}', '0.5.0_rc.1_b'), ('{"version": 4}', 'unversioned'), ('nope', 'unversioned')):
-                (root / 'client' / 'package.json').write_text(text, encoding='utf-8')
+            (root / 'server').mkdir()
+            for text, expected in (('0.4.0\n', '0.4.0'), ('0.5.0-rc.1+b', '0.5.0_rc.1_b'), ('  ', 'unversioned')):
+                (root / 'server' / 'VERSION').write_text(text, encoding='utf-8')
                 self.assertEqual(deploy.release_version(root), expected)
 
 

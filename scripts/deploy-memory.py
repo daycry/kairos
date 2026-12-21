@@ -96,13 +96,10 @@ class AlreadyAtPrevious(DeploymentError):
 
 
 def release_version(root):
-    """The version the tags carry: the one of the components (`client/package.json`), made safe for a Docker tag (`[A-Za-z0-9_][A-Za-z0-9_.]*`, at most 40 characters: with `-<mark>` it always
-    fits Docker's grammar); `unversioned` without it."""
+    """Make server/VERSION safe for a Docker tag, leaving room for the deployment mark."""
     try:
-        version = json.loads((Path(root) / 'client' / 'package.json').read_text(encoding='utf-8')).get('version')
-    except (OSError, ValueError, AttributeError):
-        version = None
-    if not (isinstance(version, str) and version):
+        version = (Path(root) / 'server' / 'VERSION').read_text(encoding='utf-8').strip()
+    except (OSError, UnicodeError):
         return 'unversioned'
     return re.sub(r'[^A-Za-z0-9_.]', '_', version)[:40].lstrip('.') or 'unversioned'
 
@@ -1853,16 +1850,24 @@ def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1
 
 
 class CliBridge:
-    """`kairos mcp --url <web entry> --key-file <file>` as an MCP client launches it: JSON-RPC lines on stdin and stdout (the CLI of `client/`)."""
+    """`kairos mcp --url <web entry> --key-file <file>` as an MCP client launches it: JSON-RPC lines on stdin and stdout."""
 
     def __init__(self, root, origin, key_file):
         import queue
         import shutil
         import threading
-        node = shutil.which('node')
-        if not node:
-            raise DeploymentError('The round trip needs Node.js to run the CLI of client/')
-        self.child = subprocess.Popen([node, str(root / 'client' / 'bin' / 'kairos.mjs'), 'mcp', '--url', origin, '--key-file', str(key_file)], stdin=subprocess.PIPE,
+        cli = shutil.which('kairos')
+        if not cli:
+            raise DeploymentError('The round trip needs the kairos CLI on PATH')
+        error = 'The round trip requires a kairos CLI advertising mcp --url and --key-file in kairos --help'
+        try:
+            help_text = subprocess.run([cli, '--help'], cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            raise DeploymentError(error) from None
+        if help_text.returncode or not any({'mcp', '--url', '--key-file'} <= set(line.split()) for line in help_text.stdout.splitlines()):
+            raise DeploymentError(error)
+        self.child = subprocess.Popen([cli, 'mcp', '--url', origin, '--key-file', str(key_file)], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf-8', cwd=root)
         self.lines, self.serial = queue.Queue(), 0
         threading.Thread(target=lambda: [self.lines.put(line) for line in self.child.stdout], daemon=True).start()

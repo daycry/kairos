@@ -10,6 +10,34 @@ from .privacy import has_sensitive, sanitize_payload
 from .store_common import as_dict, canonical, digest, new_id, clean
 
 
+def _session_journal(body):
+    """Closed summary shape from kairos-mem. Never allow arbitrary nested hook input."""
+    if not isinstance(body, dict) or not {'fecha', 'runtime', 'turnos', 'decisiones'} <= body.keys():
+        return False
+    scalars = {'fecha', 'reason', 'iniciativa', 'fuente', 'cierre', 'resumen_por', 'runtime', 'filtro',
+               'regla_iniciativa', 'materializado_en', 'derivados_en', 'log_hasta'}
+    lists = {'decisiones', 'pendientes', 'marcadores_cerrados', 'avisos'}
+    records = {'ficheros_tocados': {'path', 'change'}, 'tareas_cambiadas': {'texto', 'iniciativa', 'id', 'antes', 'ahora'}}
+    for field, value in body.items():
+        if field == 'turnos':
+            if type(value) is not int or value < 0:
+                return False
+        elif field in scalars:
+            if value is not None and not isinstance(value, str):
+                return False
+        elif field in lists:
+            if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                return False
+        elif field in records:
+            if not isinstance(value, list) or not all(
+                    isinstance(item, dict) and item and item.keys() <= records[field]
+                    and all(isinstance(v, str) for v in item.values()) for item in value):
+                return False
+        else:
+            return False
+    return True
+
+
 def generation_event_id(project_id, parent_item_id, parent_version):
     name = 'memory-generation-event:' + project_id + ':' + parent_item_id + ':' + str(parent_version)
     return str(uuid.uuid5(uuid.NAMESPACE_URL, name))
@@ -118,9 +146,17 @@ class IngestMixin:
         event.setdefault('generate',False)
         capture = event.get('capture')
         auto_mode = None
+        journal = False
         if capture:
             expected = digest({'project': event['project_id'], 'runtime': event['agent_id'],
                                'session': event['session_id'], 'event': capture['hook_event'], 'payload': fingerprint_payload})
+            # kairos-mem v1 binds SessionEnd implicitly. Never accept this digest for another hook.
+            journal = (capture.get('mode') == 'summary' and capture.get('hook_event') == 'SessionEnd'
+                       and event['event_type'] == 'summary' and fingerprint_payload.get('category') == 'agent-session'
+                       and (fingerprint_payload.get('structured') or {}).get('schema_version') == 'session-summary.v1')
+            if journal and capture.get('fingerprint') != expected:
+                expected = digest({'projectId': event['project_id'], 'runtime': event['agent_id'],
+                                   'session': event['session_id'], 'payload': fingerprint_payload})
             if capture.get('fingerprint') != expected or capture.get('mode') not in {'summary','full'}:
                 raise MemoryError('invalid_capture_fingerprint', 'Automatic capture identity differs from its content', 422)
             auto_mode = capture['mode']
@@ -133,7 +169,9 @@ class IngestMixin:
                 body = json.loads(event['payload'].get('content',''))
             except (ValueError,TypeError):
                 raise MemoryError('invalid_capture_summary','Automatic summaries require structured content',422) from None
-            if not isinstance(body,dict) or not body or set(body)-{'tool','status','exit_code','event','source','detail','summary'} or any(isinstance(value,(dict,list)) for value in body.values()):
+            flat = (isinstance(body, dict) and body and body.keys() <= {'tool', 'status', 'exit_code', 'event', 'source', 'detail', 'summary'}
+                    and not any(isinstance(value, (dict, list)) for value in body.values()))
+            if not flat and not (journal and _session_journal(body)):
                 raise MemoryError('invalid_capture_summary','Raw automatic input requires full consent',422)
         event['event_id'], event['item_id'] = str(uuid.UUID(str(event['event_id']))), str(uuid.UUID(str(event['item_id'])))
         occurred = datetime.fromisoformat(str(event['occurred_at']).replace('Z', '+00:00'))

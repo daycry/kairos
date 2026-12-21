@@ -77,7 +77,7 @@ Introduce el código temporal, crea una contraseña de al menos 12 caracteres pa
 
 ### Instalación sin conexión
 
-[**Descargar Kairos 0.4.2 · Linux x86-64 · ZIP de 448 MB**](https://github.com/daycry/kairos/releases/download/v0.4.2/kairos-0.4.2-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.4.2/kairos-0.4.2-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar Kairos 0.5.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 Descomprime el ZIP en una carpeta vacía. En Docker ejecuta `docker image load -i images.tar` y sigue los comandos anteriores cambiando `kairos-compose.yaml` por `compose.yaml`. En Portainer importa primero `images.tar` en **Images → Import** y sube el archivo `compose.yaml` del ZIP. [Guía de instalación y verificación](docs/server-install.md).
 
@@ -127,7 +127,7 @@ Contratos: [`docs/contracts/kairos-mcp.json`](docs/contracts/kairos-mcp.json) y 
 | Entender cómo viaja un dato | [Arquitectura](docs/architecture.md) |
 | Integrar herramientas | [MCP](docs/contracts/kairos-mcp.json) · [OpenAPI](docs/contracts/memory-platform.openapi.json) · [custom-agents](docs/integration.md) |
 | Desplegar con infraestructura propia | [Servidor avanzado](docs/server-install.md) · [HestiaCP](docs/server-install-hestia.md) |
-| Seguir el desarrollo | [Roadmap](docs/roadmap/README.md) · [CI](https://github.com/daycry/kairos/actions): suite completa del backend contra PostgreSQL aislado (2501 pruebas) |
+| Seguir el desarrollo | [Roadmap](docs/roadmap/README.md) · [CI](https://github.com/daycry/kairos/actions): suite completa del backend contra PostgreSQL aislado (2528 pruebas) |
 
 ## ¿Qué decisión te gustaría dejar de explicar?
 
