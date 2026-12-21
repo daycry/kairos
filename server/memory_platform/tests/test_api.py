@@ -319,7 +319,7 @@ class ParityEndpointTests(unittest.TestCase):
         for entry, state in zip(states, ['deleted', 'superseded', 'live', 'live']):
             iid = entry['id']
             self.assertEqual(entry, {'id': iid, 'state': state, 'version': 2 if iid == gone else 1,
-                                     'validation_status': 'validated' if iid == replacement else None,
+                                     'validation_status': 'validated' if iid == replacement else 'observed',
                                      'deleted': iid == gone, 'superseded_by': replacement if iid == old else None,
                                      'updated_at': dates[replacement if iid == old else iid]})
         self.assertEqual(len(get([live] * 100, include_state=True).json()['states']), 100)

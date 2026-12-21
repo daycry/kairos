@@ -33,6 +33,24 @@ class ObservationStateTests(unittest.TestCase):
             self.assertEqual(response.json()['states'], [{'id': i, 'state': 'unknown'} for i in 'bab'])
             self.connection.execute.assert_called_once()
 
+    def test_extracted_state_uses_generation_key(self):
+        child = dict(id='child', version=2, parent_item_id='parent', parent_version=7,
+                     deleted=False, superseded_by=None, validation_status='unverified',
+                     payload={}, canonical_hash='hash', event_type='learning', session_id='s',
+                     occurred_at='2026-11-01T10:00:00Z', event_at=None, updated_at=None)
+        generated = '2026-12-01T10:00:00Z'
+        self.connection.execute.return_value.fetchall.side_effect = [
+            [child], [dict(id='child', updated_at=generated)]]
+        with TestClient(self.app) as client:
+            response = client.post('/v1/projects/example/observations/get', headers=self.headers,
+                                   json={'ids': ['child'], 'include_state': True}).json()
+        self.assertEqual(self.connection.execute.call_count, 2)
+        first, second = self.connection.execute.call_args_list
+        self.assertNotIn('receipt', first.args[0])
+        self.assertIn(['7611f2a5-5dc0-57d0-96f1-c2d25d5d8720'], second.args[1])
+        self.assertIn('g.id=child.generation_id', second.args[0])
+        self.assertEqual(response['states'][0]['updated_at'], generated)
+
     def test_known_states_keep_nonlive_content_out(self):
         rows = [dict(id=i, version=2, deleted=i == 'gone', superseded_by='new' if i == 'old' else None,
                      validation_status='validated' if i == 'new' else None, updated_at='2026-12-01T10:00:00Z',
@@ -46,6 +64,7 @@ class ObservationStateTests(unittest.TestCase):
         self.assertEqual([x['state'] for x in response['states']], ['superseded', 'deleted', 'live', 'superseded'])
         self.assertEqual(response['states'][0]['superseded_by'], 'new')
         self.assertEqual(response['states'][2]['validation_status'], 'validated')
+        self.assertEqual(response['states'][0]['validation_status'], 'observed')
         for state in response['states']:
             self.assertEqual(set(state), {'id', 'state', 'version', 'validation_status', 'superseded_by', 'deleted', 'updated_at'})
 

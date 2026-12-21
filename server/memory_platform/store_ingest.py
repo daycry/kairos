@@ -10,6 +10,11 @@ from .privacy import has_sensitive, sanitize_payload
 from .store_common import as_dict, canonical, digest, new_id, clean
 
 
+def generation_event_id(project_id, parent_item_id, parent_version):
+    name = 'memory-generation-event:' + project_id + ':' + parent_item_id + ':' + str(parent_version)
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, name))
+
+
 def _prepare_extract(receipt, *, scanned=None, scanned_keys=None):
     if scanned is None:
         scanned = set()
@@ -98,7 +103,7 @@ class IngestMixin:
         c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en,parent_item_id,parent_version,parent_hash) VALUES(%s,%s,%s,%s,'learning',%s::jsonb,%s,%s,%s,false,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s),%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,payload=EXCLUDED.payload,deleted=false,superseded_by=NULL,occurred_at=EXCLUDED.occurred_at,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en,parent_version=EXCLUDED.parent_version,parent_hash=EXCLUDED.parent_hash",(row['project_id'],derived_id,version,content_hash,canonical(payload),parent['session_id'],parent['agent_id'],parent['occurred_at'],*3*(heading,payload['content']),row['item_id'],row['version'],row['canonical_hash']))
         c.execute('INSERT INTO memory.item_versions VALUES(%s,%s,%s,%s,%s::jsonb)',(row['project_id'],derived_id,version,content_hash,canonical(body)))
         jobs=self._jobs(c,row['project_id'],derived_id,version,content_hash,'item',[],'upsert')
-        generation_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'memory-generation-event:'+row['project_id']+':'+row['item_id']+':'+str(row['version'])))
+        generation_id=generation_event_id(row['project_id'], row['item_id'], row['version'])
         generation_body=dict(body,event_id=generation_id,generate=False)
         generation_receipt={'event_id':generation_id,'item_id':derived_id,'version':version,'status':'accepted','jobs':jobs}
         c.execute('INSERT INTO memory.events(id,project_id,canonical_hash,body,receipt) VALUES(%s,%s,%s,%s::jsonb,%s::jsonb)',(generation_id,row['project_id'],digest(generation_body),canonical(generation_body),canonical(generation_receipt)))

@@ -94,7 +94,7 @@ Consulta `GET /v1/auth/me`. Si falta `features.observation_state` o su valor no 
 
 `include_state` vale `false` por defecto. En ambos modos, `items` solo contiene observaciones vivas. Con `true`, `states` aporta una entrada por cada `item_id` de `remember` en el orden solicitado, incluidos los repetidos (de 1 a 100 IDs).
 
-- `live`, `superseded` y `deleted` incluyen `id`, `state`, `version`, `validation_status` (o `null`), `superseded_by` (el `item_id` del sustituto o `null`), `deleted` y `updated_at`. El borrado tiene prioridad sobre la sustitución.
+- `live`, `superseded` y `deleted` incluyen `id`, `state`, `version`, `validation_status` (`observed` si falta en el payload), `superseded_by` (el `item_id` del sustituto o `null`), `deleted` y `updated_at`. El borrado tiene prioridad sobre la sustitución.
 - `{"id":"...","state":"unknown"}` indica que el ID no se encuentra en el proyecto accesible. Un ID de otro proyecto da el mismo resultado. Sigue siendo necesario tener permiso de lectura sobre el proyecto solicitado.
 
 `updated_at` usa la fecha de registro del evento de la versión actual, incluida una validación o un olvido, o la de la corrección que la sustituyó si es posterior. En memorias derivadas cuenta también el cambio del original que provocó su borrado. Sin historial vinculable se usa `occurred_at`, que puede ser anterior a la curación.

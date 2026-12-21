@@ -12,6 +12,7 @@ from .errors import Conflict, Forbidden, MemoryError, NotFound
 from .privacy import REDACTED, _entropy_member, _secret_member, has_sensitive
 from .store import canonical, clean, digest, new_id
 from .store_common import fts_match, fts_rank
+from .store_ingest import generation_event_id
 
 
 SCHEMA = """
@@ -404,6 +405,7 @@ class AgentStore:
             self.store._require(c, actor, project, 'read')
             if include_state and ids is not None:
                 rows = c.execute(OBSERVATION_STATES, (project, ids)).fetchall()
+                _resolve_state_dates(c, project, rows)
             else:
                 rows = c.execute(f"""SELECT id,version,canonical_hash,payload,event_type,session_id,occurred_at
                  FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL
@@ -415,6 +417,8 @@ class AgentStore:
                 states = {}
                 for row in rows:
                     state = 'deleted' if row['deleted'] else 'superseded' if row['superseded_by'] else 'live'
+                    if row['validation_status'] is None:
+                        row['validation_status'] = 'observed'
                     states[row['id']] = {'state': state, **{key: row[key] for key in
                         ('id', 'version', 'validation_status', 'superseded_by', 'deleted', 'updated_at')}}
                 result['states'] = [states.get(i, {'id': i, 'state': 'unknown'}) for i in ids]
@@ -425,28 +429,40 @@ class AgentStore:
             return clean(result)
 
 
-# One snapshot for content and state. A correction changes the target without creating a
-# version of it. Follow only the replacement versions that actually superseded this ID.
+def _resolve_state_dates(c, project, rows):
+    # Only generated versions and implicit child deletions need a second, batched lookup.
+    children = []
+    for row in rows:
+        parent = row.get('parent_item_id')
+        if not parent:
+            continue
+        invalidated = row['deleted'] and row['event_type'] != 'delete'
+        if row['event_at'] is None or invalidated:
+            generation = generation_event_id(project, parent, row['parent_version']) if row['event_at'] is None else None
+            children.append((row['id'], generation, parent if invalidated else None, row['event_at']))
+
+    dates = {}
+    if children:
+        columns = [list(column) for column in zip(*children)]
+        dates = {r['id']: r['updated_at'] for r in c.execute(CHILD_DATES, (project, *columns, project)).fetchall()}
+    for row in rows:
+        changed = dates.get(row['id'])
+        if changed and (not row['updated_at'] or changed > row['updated_at']):
+            row['updated_at'] = changed
+        elif not row['updated_at']:
+            row['updated_at'] = row['occurred_at']
+
+
+# Corrections change the target without creating a version of it.
 OBSERVATION_STATES = """
 SELECT i.id, i.version, i.canonical_hash, i.event_type, i.session_id, i.occurred_at,
        CASE WHEN NOT i.deleted AND i.superseded_by IS NULL THEN i.payload END AS payload,
        i.payload->>'validation_status' AS validation_status, i.deleted, i.superseded_by,
-       COALESCE(GREATEST(e.created_at, correction.changed_at, generated.created_at,
-           -- The first change to the parent invalidates its extracted children without a new child version.
-           CASE WHEN i.deleted AND i.parent_item_id IS NOT NULL AND i.event_type <> 'delete' THEN
-               (SELECT min(p.created_at) FROM memory.events p WHERE p.project_id=i.project_id
-                AND p.created_at > COALESCE(e.created_at, generated.created_at)
-                AND (p.receipt->>'item_id'=i.parent_item_id OR p.body->'payload'->>'supersedes'=i.parent_item_id))
-           END), i.occurred_at) AS updated_at
+       i.parent_item_id, i.parent_version, e.created_at AS event_at,
+       GREATEST(e.created_at, correction.changed_at) AS updated_at
 FROM memory.memory_items i
 LEFT JOIN memory.item_versions v ON v.project_id=i.project_id AND v.item_id=i.id AND v.version=i.version
 LEFT JOIN memory.events e ON e.project_id=i.project_id AND e.id=v.body->>'event_id'
--- Extracted versions predate their event_id. The generation receipt identifies the version.
-LEFT JOIN LATERAL (
-    SELECT max(g.created_at) AS created_at FROM memory.events g
-    WHERE i.parent_item_id IS NOT NULL AND e.id IS NULL AND g.project_id=i.project_id
-      AND g.receipt->>'item_id'=i.id AND g.receipt->>'version'=i.version::text
-) generated ON true
 LEFT JOIN LATERAL (
     SELECT max(c.created_at) AS changed_at
     FROM memory.item_versions r JOIN memory.events c ON c.project_id=r.project_id AND c.id=r.body->>'event_id'
@@ -454,4 +470,20 @@ LEFT JOIN LATERAL (
 ) correction ON true
 WHERE i.project_id=%s AND i.id=ANY(%s)
 ORDER BY i.occurred_at DESC,i.id
+"""
+
+# A later correction can replace the parent's superseded_by. Find its first change
+# after the child's event in activity index order, only for implicit deletions.
+CHILD_DATES = """
+SELECT child.id, GREATEST(g.created_at, (
+    SELECT p.created_at FROM memory.events p
+    WHERE child.invalidated_parent IS NOT NULL AND p.project_id=%s
+      AND p.created_at > COALESCE(child.event_at, g.created_at)
+      AND (p.receipt->>'item_id'=child.invalidated_parent
+           OR p.body->'payload'->>'supersedes'=child.invalidated_parent)
+    ORDER BY p.created_at LIMIT 1
+)) AS updated_at
+FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[])
+     AS child(id, generation_id, invalidated_parent, event_at)
+LEFT JOIN memory.events g ON g.project_id=%s AND g.id=child.generation_id
 """
