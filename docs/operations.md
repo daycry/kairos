@@ -468,6 +468,7 @@ Las claves se muestran una vez al crearlas (`POST /v1/keys`) y al rotarlas. La l
 |---|---|---|
 | 401 | `unauthorized` | Sin credencial, o una clave o sesión revocada, caducada o de un usuario deshabilitado. Es la misma respuesta para todas: no dice cuál de ellas |
 | 403 | `forbidden` | La credencial no puede hacer eso (una clave donde solo vale una sesión, un permiso que no tiene) o un cambio de estado con sesión sin el origen permitido y el token CSRF |
+| 403 | `capture_disabled` | El proyecto tiene `capture_mode: off`. Suspende la captura de eventos y las escrituras de listas personales y compartidas hasta que cambie la política |
 | 403 | `invalid_current_password` | `POST /v1/auth/password` con la contraseña actual incorrecta (cuenta como intento fallido) |
 | 409 | `conflict` | Deshabilitarse a sí mismo o al último administrador activo; rotar una clave revocada, caducada o ya rotada; la contraseña cambió mientras se procesaba el cambio |
 | 422 | `invalid_key_expiry`, `invalid_password`, `invalid_user_update`, `invalid_grants`, `invalid_request` | Caducidad pasada o posterior a `9999-12-31T00:00:00Z`; contraseña de menos de 12 o más de 1024 caracteres; `PATCH` sin cambios; proyecto repetido o inexistente; cuerpo que no cumple el contrato (por ejemplo una gracia fuera de 0 a 604800) |

@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from . import models, schemas
 from .auth_scope import invalidate_auth
 from .agent_store import apply_fields, fields, integer, invalid, revision, text, visible_state
-from .errors import Conflict, Forbidden, MemoryError
+from .errors import CaptureDisabled, Conflict, MemoryError
 from .store import canonical, clean, digest
 
 
@@ -165,7 +165,7 @@ class ExtendedStore:
                 return old['receipt']
             policy = c.execute('SELECT policy FROM memory.projects WHERE id=%s FOR SHARE', (project,)).fetchone()['policy']
             if policy['capture_mode'] == 'off':
-                raise Forbidden('Capture is disabled for this project')
+                raise CaptureDisabled()
             current = c.execute('SELECT * FROM memory.team_work_lists WHERE project_id=%s AND name=%s FOR UPDATE', (project, name)).fetchone()
             version = current['version'] if current else 0
             if expected_version is not None and expected_version != version:

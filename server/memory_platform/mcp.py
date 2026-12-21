@@ -66,7 +66,8 @@ def create_mcp(retrieval, allowed_origins=(), store=None, settings=None):
         except MemoryError as exc:
             if refund := _refund.get():
                 refund(exc)
-            raise ValueError(exc.message) from None
+            message = f'{exc.message} [code={exc.code}]' if exc.code == 'capture_disabled' else exc.message
+            raise ValueError(message) from None
         except Exception as exc:
             failure = public_store_failure(exc)  # a plazo of the database (`store_busy`, `store_timeout`) says so, with its fixed message; anything else stays generic
             log_failure('mcp_tool_failed', exc, 'warning' if failure else 'error')

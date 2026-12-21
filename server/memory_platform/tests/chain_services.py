@@ -12,7 +12,7 @@ import re
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
-from memory_platform.errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
+from memory_platform.errors import CaptureDisabled, Conflict, Forbidden, MemoryError, NotFound, Unauthorized
 from memory_platform.tests.chain_harness import ChainClient, tool_data
 
 ACCEPT = 'application/json, text/event-stream'
@@ -63,6 +63,8 @@ class ChainSession:
         text = result['content'][0]['text']
         if result.get('isError'):
             message = re.sub(r'^Error executing tool \w+: ', '', text)
+            if message.endswith(' [code=capture_disabled]'):
+                raise CaptureDisabled()
             kind = self.refusals.get(message)
             if kind in (Unauthorized, NotFound):
                 raise kind()

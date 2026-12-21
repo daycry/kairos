@@ -128,6 +128,12 @@ kairos-mcp (`memory-mcp`, versión 0.4.2) publica las mismas 34 herramientas por
 
 Configuración del servicio en [Configuración](configuration.md#kairos-mcp); pruebas en [mcp/README.md](../mcp/README.md).
 
+### Captura desactivada
+
+Con `capture_mode: off`, las escrituras nuevas de eventos y de listas de trabajo personales o compartidas reciben HTTP 403 con `error.code` igual a `capture_disabled` y el mensaje `Capture is disabled for this project`. El borrado de eventos sigue permitido con los permisos habituales.
+
+Tanto el MCP interno como `kairos-mcp` devuelven `isError: true` y terminan el texto de la herramienta con `[code=capture_disabled]`. Suspende la captura hasta que cambie la política del proyecto. Renovar la credencial no cambia esa política.
+
 ### Reintentar tras un 429
 
 En HTTP, usa `Retry-After` en segundos y `error.code`. A través de `kairos-mcp`, la herramienta devuelve un resultado `isError` con un bloque de texto que lleva el código y el plazo. Quita el prefijo exacto `Error executing tool <nombre>: ` si aparece y compara el texto completo con uno de los formatos de la tabla.
