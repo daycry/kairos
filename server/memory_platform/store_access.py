@@ -395,13 +395,13 @@ class AccessMixin:
 
     def list_members(self, actor, project_id):
         """`GET /v1/projects/{id}/members` (T-16): whoever holds a permission on the project, with the level it amounts to and whether it is the owner; for an administrator of the project (the
-        rule of `_share_authorize`) and for it alone: no user outside the project is listed. Never an e-mail."""
+        rule of `_share_authorize`) and for it alone: no user outside the project is listed. An invited user may have an e-mail address as its username."""
         with self.transaction() as c:
             self._share_authorize(c, actor, project_id, ['admin'])
             owner = c.execute('SELECT owner_actor_id FROM memory.projects WHERE id=%s', (project_id,)).fetchone()['owner_actor_id']
             rows = c.execute('SELECT a.id,a.username,array_agg(g.permission ORDER BY g.permission COLLATE "C") AS permissions FROM memory.project_grants g JOIN memory.actors a ON a.id=g.actor_id '
                              'WHERE g.project_id=%s GROUP BY a.id,a.username ORDER BY a.username COLLATE "C",a.id', (project_id,)).fetchall()
-        return [{'actor_id': r['id'], 'username': r['username'], 'level': member_level(r['permissions']), 'permissions': r['permissions'], 'owner': r['id'] == owner} for r in rows]
+        return [{'actor_id': r['id'], 'username': r['username'], 'level': member_level(r['permissions']), 'permissions': r['permissions'], 'admin': 'admin' in r['permissions'], 'owner': r['id'] == owner} for r in rows]
 
     def _lock_member(self, c, actor, project_id, member_id, authorize):
         """The locks of a change of one member, in the order the other writers of this module use: the row of the project (`transfer_project` takes it first), then the rows of the member and of the
@@ -437,7 +437,7 @@ class AccessMixin:
                 c.execute('INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING', (member_id, project_id, permission))
             after = sorted(set(wanted) | ({'admin'} if 'admin' in before else set()))
             self._access_changed(c, actor, 'member.set', project_id, canonical({'user': member_id, 'before': before, 'after': after}))
-        return {'actor_id': member_id, 'username': member['username'], 'level': member_level(after), 'permissions': after, 'owner': False}
+        return {'actor_id': member_id, 'username': member['username'], 'level': member_level(after), 'permissions': after, 'admin': 'admin' in after, 'owner': False}
 
     def remove_member(self, actor, project_id, member_id):
         """`DELETE /v1/projects/{id}/members/{actor_id}` (T-16, CA-11, CA-12): every permission of the member on the project goes, `admin` too. For an administrator of the project. The owner is 409

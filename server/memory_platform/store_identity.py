@@ -17,7 +17,7 @@ class IdentityMixin:
 
         `actor_identities.email` is NOT unique (T-13: several issuers or subjects, and several users, may carry one): rows of one user are one answer; an e-mail of two users is NO answer, and it
         gets the fixed 404 like one that does not exist, because there is no safe way to choose. An e-mail goes before a username that spells like it: the provider proved the e-mail, an administrator
-        chose the username, so a username cannot take over an address. A disabled user is not found (it cannot receive a project). Never an e-mail in the answer."""
+        chose the username, so a username cannot take over an address. A disabled user is not found (it cannot receive a project). An invited user may have an e-mail address as its username."""
         with self.transaction() as c:
             _, key = self._active(c, actor)
             if key or actor.get('credential_type') != 'session':
@@ -26,11 +26,10 @@ class IdentityMixin:
             invalidate_auth(c)
             self._active(c, actor)  # the session may have been closed while this waited: 401
             limits.check_lookups(c, actor['id'])
-            found = []
-            if '@' in q:
-                found = c.execute('SELECT DISTINCT a.id,a.username FROM memory.actor_identities i JOIN memory.actors a ON a.id=i.actor_id WHERE lower(i.email)=lower(%s) AND NOT a.disabled', (q,)).fetchall()
-            if not found:
-                found = c.execute('SELECT id,username FROM memory.actors WHERE username=%s AND NOT disabled', (q,)).fetchall()
+            # Always run both queries, even for an ambiguous e-mail. Only fall back to the username for an empty e-mail result.
+            by_email = c.execute('SELECT DISTINCT a.id,a.username FROM memory.actor_identities i JOIN memory.actors a ON a.id=i.actor_id WHERE lower(i.email)=lower(%s) AND NOT a.disabled', (q,)).fetchall()
+            by_name = c.execute('SELECT id,username FROM memory.actors WHERE username=%s AND NOT disabled', (q,)).fetchall()
+            found = by_email if '@' in q and by_email else by_name
         # The 404 is raised AFTER the transaction commits: a miss must leave its row in the count (a rollback would let anyone ask without limit about what does not exist).
         if len(found) != 1:
             raise MemoryError(*NOT_FOUND)

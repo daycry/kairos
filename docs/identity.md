@@ -14,6 +14,12 @@ La política de captura puede restringir aún más la escritura automática. `ad
 
 En este ejemplo **Lucía administra el proyecto** `p1` y se responsabiliza también de la integración. Al darle de baja se detendrán ambas conexiones. Si la integración debe sobrevivir a su salida, su nuevo responsable debe emitir una clave propia y verificar la conexión antes de la baja. Para un usuario que solo consulta, marca únicamente `read`. Reserva la emisión de claves a los responsables autorizados del proyecto.
 
+## Miembros de un proyecto
+
+Solo los administradores del proyecto pueden listar sus miembros. El nombre de usuario puede ser un correo si la persona fue invitada con esa dirección. Cualquier usuario con sesión iniciada puede buscar a otra persona por su nombre o correo exacto y ver su nombre de usuario.
+
+Al cambiar el nivel de acceso de un miembro con `PUT`, se conserva el permiso `admin` si ya lo tenía. Comprueba el campo `admin` en la respuesta o en el listado. Para retirar todos sus permisos sobre el proyecto, incluido `admin`, usa `DELETE` sobre ese miembro.
+
 ## Preparación
 
 Elige una vía. En el portal abre **Configuración**. En la API usa una consola privada de Python 3 con `httpx` instalado y conserva las variables entre bloques. Parte del [primer acceso](server-install.md) y un proyecto existente. El ejemplo usa `p1` con captura de resúmenes para que la máquina pueda guardar una nota. En un proyecto nuevo la captura está desactivada. Revisa su política antes de habilitarla. Sustituye el origen local por el origen HTTPS admitido por tu instalación si es remota. Indica un directorio ya creado, fuera del repositorio y accesible solo por tu cuenta. En Windows comprueba sus permisos de acceso antes de continuar.

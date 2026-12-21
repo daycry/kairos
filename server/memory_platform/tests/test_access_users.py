@@ -7,7 +7,7 @@ import json
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -16,6 +16,7 @@ from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import Conflict, Forbidden, MemoryError, Unauthorized
+from memory_platform.store_identity import IdentityMixin
 from memory_platform.tests import test_passwords as pw
 
 ORIGIN = 'http://127.0.0.1:5173'
@@ -747,6 +748,24 @@ class RevokeKeyLocksTests(UsersFixture):
         self.assertIsInstance(revoked, dict, revoked)
         self.assertIsInstance(refused, Forbidden, refused)
         self.assertFalse(self.revoked(target['id']))
+
+
+class LookupQueryTests(unittest.TestCase):
+    @patch.object(limits, 'check_lookups')
+    def test_every_miss_runs_the_same_queries(self, check_lookups):
+        actor = {'id': 'ana', 'credential_type': 'session'}
+        counts = {}
+        for name in ('ambiguous', 'absent', 'disabled'):
+            store = MagicMock()
+            store._active.return_value = (actor, None)
+            execute = store.transaction.return_value.__enter__.return_value.execute
+            # The SQL filters disabled users out of both result sets.
+            execute.return_value.fetchall.side_effect = [[{'id': 'a'}, {'id': 'b'}] if name == 'ambiguous' else [], []]
+            with self.assertRaises(MemoryError) as error:
+                IdentityMixin.lookup_user(store, actor, name + '@example.test')
+            self.assertEqual(error.exception.code, 'user_not_found')
+            counts[name] = execute.call_count
+        self.assertEqual(len(set(counts.values())), 1, counts)
 
 
 class LookupTests(UsersFixture):

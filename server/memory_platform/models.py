@@ -43,13 +43,14 @@ class MemberInput(Model):
     level: Literal['read', 'write', 'read_write']
 
 class ProjectMember(Model):
-    """A member of a project: its permissions there, the `level` they amount to (`read`, `write` or `read_write`; null for an administrator with no more, or a mix an older route left) and
-    whether it is the owner. Never an e-mail."""
+    """Only project administrators can list members. The `username` may be an e-mail address if the user was invited under that name.
+    The `level` describes permissions other than `admin` and is null when they match no sharing level. The `admin` flag reports the permission independently of ownership."""
     actor_id: str
     username: str
     level: Literal['read', 'write', 'read_write'] | None = None
     permissions: list[PERMISSION]
     owner: bool
+    admin: bool
 
 class ProjectMembers(Model):
     items: list[ProjectMember]
@@ -60,7 +61,7 @@ class MemberRemoved(Model):
     removed: bool
 
 class UserLookup(Model):
-    """`GET /v1/users/lookup`: the one user an exact e-mail or username names. Nothing else of the user."""
+    """`GET /v1/users/lookup`: a signed-in user can look up an exact e-mail or username. The returned `username` may be an e-mail address if the user was invited under that name."""
     actor_id: str
     username: str
 

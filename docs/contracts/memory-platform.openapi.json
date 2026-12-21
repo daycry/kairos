@@ -1825,11 +1825,15 @@
       },
       "ProjectMember": {
         "additionalProperties": false,
-        "description": "A member of a project: its permissions there, the `level` they amount to (`read`, `write` or `read_write`; null for an administrator with no more, or a mix an older route left) and\nwhether it is the owner. Never an e-mail.",
+        "description": "Only project administrators can list members. The `username` may be an e-mail address if the user was invited under that name.\nThe `level` describes permissions other than `admin` and is null when they match no sharing level. The `admin` flag reports the permission independently of ownership.",
         "properties": {
           "actor_id": {
             "title": "Actor Id",
             "type": "string"
+          },
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
           },
           "level": {
             "anyOf": [
@@ -1874,7 +1878,8 @@
           "actor_id",
           "username",
           "permissions",
-          "owner"
+          "owner",
+          "admin"
         ],
         "title": "ProjectMember",
         "type": "object"
@@ -2435,7 +2440,7 @@
       },
       "UserLookup": {
         "additionalProperties": false,
-        "description": "`GET /v1/users/lookup`: the one user an exact e-mail or username names. Nothing else of the user.",
+        "description": "`GET /v1/users/lookup`: a signed-in user can look up an exact e-mail or username. The returned `username` may be an e-mail address if the user was invited under that name.",
         "properties": {
           "actor_id": {
             "title": "Actor Id",
@@ -5827,6 +5832,7 @@
         "summary": "Remove Member"
       },
       "put": {
+        "description": "Changing the sharing level preserves any existing `admin` permission. Use `DELETE` on this member to revoke all project permissions, including `admin`.",
         "operationId": "memory_set_member",
         "parameters": [
           {
@@ -7554,7 +7560,7 @@
                 }
               }
             },
-            "description": "A key: only a signed-in session looks a user up"
+            "description": "A key or a bootstrap session cannot look up users. Sign in with a user session."
           },
           "404": {
             "content": {

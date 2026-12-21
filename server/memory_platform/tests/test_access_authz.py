@@ -7,10 +7,14 @@ delegation of decision 6 (`test_api_limits.py:147-149` passes untouched).
 """
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+from fastapi.testclient import TestClient
 
 from memory_platform import config, limits
+from memory_platform.app import create_app
 from memory_platform.errors import Forbidden
+from memory_platform.store import Store
 from memory_platform.tests import test_passwords as pw
 from memory_platform.tests.test_capabilities import ALL_SCOPES, CapabilitiesFixture, access_routes, application
 
@@ -323,6 +327,23 @@ class ProjectOwnerTests(OwnerHelpers, AccessAuthzFixture):
 LEVELS = {'read': ['read'], 'write': ['publish', 'validate', 'write'], 'read_write': ['publish', 'read', 'validate', 'write']}
 
 
+class MemberResponseTests(unittest.TestCase):
+    def test_put_keeps_admin_visible_when_changing_the_level(self):
+        store = MagicMock()
+        store.set_member.side_effect = lambda *args: Store.set_member(store, *args)
+        store._lock_member.return_value = {'username': 'bea', 'disabled': False}
+        cursor = store.transaction.return_value.__enter__.return_value.execute.return_value
+        cursor.fetchone.return_value = {'owner_actor_id': 'ana'}
+        cursor.fetchall.return_value = [{'permission': 'admin'}, {'permission': 'write'}]
+        auth = MagicMock()
+        auth.authenticate_session.return_value = {'id': 'ana', 'credential_type': 'session'}
+        client = TestClient(create_app(config.Settings('unused', mount_mcp=False), store=store, auth=auth))
+        response = client.put('/v1/projects/mine/members/bea', json={'level': 'read'})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['level'], 'read')
+        self.assertIs(response.json().get('admin'), True)
+
+
 class MemberTests(OwnerHelpers, AccessAuthzFixture):
     """CA-11 and CA-12 (T-16, DC-04): who shares a project, with what, and what taking the access away does. Needs PostgreSQL."""
 
@@ -373,6 +394,8 @@ class MemberTests(OwnerHelpers, AccessAuthzFixture):
         self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'mine','admin'),(%s,'mine','read')", (bea, bea))  # an administrator that is not the owner
         done = self.share(client, headers, 'mine', bea, 'write')
         self.assertEqual(done.status_code, 200, done.text)
+        self.assertIs(done.json()['admin'], True)
+        self.assertEqual(done.json()['level'], 'write')
         self.assertEqual(self.grants(bea, 'mine'), ['admin', 'publish', 'validate', 'write'], 'the admin of a member is not touched by a level; the old `read` went')
 
     def test_who_may_share_and_with_what_nobody_grants_more_than_it_has(self):
@@ -475,7 +498,9 @@ class MemberTests(OwnerHelpers, AccessAuthzFixture):
         self.assertEqual(listed.status_code, 200, listed.text)
         items = {m['username']: m for m in listed.json()['items']}
         self.assertEqual(sorted(items), ['ana', 'cai'])
-        self.assertEqual(sorted(items['ana']), ['actor_id', 'level', 'owner', 'permissions', 'username'])
+        self.assertEqual(sorted(items['ana']), ['actor_id', 'admin', 'level', 'owner', 'permissions', 'username'])
+        self.assertIs(items['ana']['admin'], True)
+        self.assertIs(items['cai']['admin'], False)
         self.assertEqual((items['ana']['owner'], items['ana']['level'], items['ana']['permissions']), (True, 'read_write', ['admin', 'publish', 'read', 'validate', 'write']), 'the level is that of the non-admin permissions')
         self.assertEqual((items['cai']['owner'], items['cai']['level'], items['cai']['permissions']), (False, 'write', LEVELS['write']))
 

@@ -66,7 +66,7 @@ MEMBER_WRITE_ERRORS = {
 # `GET /v1/users/lookup` (T-16, CA-13): the one fixed 404, and the limit per user.
 LOOKUP_ERRORS = {
     401: ACCESS_ERRORS[401],
-    403: {'model': m.Error, 'description': 'A key: only a signed-in session looks a user up'},
+    403: {'model': m.Error, 'description': 'A key or a bootstrap session cannot look up users. Sign in with a user session.'},
     404: {'model': m.Error, 'description': 'user_not_found: nobody has exactly that e-mail or username, it belongs to more than one user, or the user is disabled; the same body in every case'},
 }
 KEY_EXPIRY_ERROR = {
@@ -510,7 +510,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     @app.put('/v1/projects/{project_id}/members/{actor_id}', operation_id='memory_set_member', response_model=m.ProjectMember, responses=MEMBER_WRITE_ERRORS)
     def set_member(project_id: str, actor_id: str, payload: m.MemberInput, actor=Depends(identity)):
-        # CA-11, CA-12: share at a level; the member gets exactly its permissions, never `admin`, and `_delegate` asks the caller for each of them.
+        """Changing the sharing level preserves any existing `admin` permission. Use `DELETE` on this member to revoke all project permissions, including `admin`."""
         return store.set_member(actor, project_id, actor_id, payload.level)
 
     @app.delete('/v1/projects/{project_id}/members/{actor_id}', operation_id='memory_remove_member', response_model=m.MemberRemoved, responses=MEMBER_WRITE_ERRORS)
