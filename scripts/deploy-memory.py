@@ -729,6 +729,30 @@ def safe_path(path):
     return path
 
 
+def prepare_google_secret(directory):
+    """Mount an empty file until the operator supplies the Google secret in place."""
+    path = safe_path(directory / 'google_client_secret')
+    try:
+        try:
+            path.touch(mode=0o600, exist_ok=False)
+        except FileExistsError:
+            pass
+        info = path.stat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise DeploymentError('Google client secret must be a private regular file')
+        value = path.read_text(encoding='utf-8').strip()
+        if value and (not value.isascii() or not value.isprintable() or ' ' in value):
+            raise DeploymentError('Invalid Google client secret file')
+        if os.name != 'nt':
+            # Like the DSN, Compose binds this file directly for UID 10001.
+            if value and directory.stat().st_mode & 0o077:
+                raise DeploymentError('Google client secret requires an owner-only directory (0700)')
+            path.chmod(0o444)
+        return value
+    except (OSError, ValueError):
+        raise DeploymentError('Cannot prepare Google client secret file') from None
+
+
 def bootstrap_password(path):
     """The password of `secrets/bootstrap_password` with the rule of `password_from_file` (server/memory_platform/admin.py), the one `admin bootstrap` created the account with:
     the text minus ONE final line break (LF or CR LF) and nothing else; a file that is not UTF-8 or that starts with a UTF-8 byte order mark is `password_file_invalid` without a
@@ -866,6 +890,7 @@ class Deployment:
         environment = self.environment if not extra_env else dict(os.environ if self.environment is None else self.environment, **extra_env)
         if command[:2] == ['docker', 'compose'] and self.secret_dir:
             environment = dict(os.environ if environment is None else environment, MEMORY_SECRETS_DIR=self.secret_dir.as_posix())
+            environment.pop('MEMORY_OIDC_GOOGLE_CLIENT_SECRET', None)
         try:
             result = subprocess.run(command, cwd=self.root, capture_output=True, env=environment,
                                     text=True, encoding='utf-8', errors='replace', timeout=timeout)
@@ -1406,6 +1431,9 @@ class Deployment:
             if not path.is_file() or not path.read_text(encoding='utf-8').strip():
                 raise DeploymentError('Existing private configuration is incomplete; nothing was replaced')
             self.secret_values.append(path.read_text(encoding='utf-8').strip())
+        google_secret = prepare_google_secret(self.secret_dir)
+        if google_secret:
+            self.secret_values.append(google_secret)
         for path in self.compose_env_files():
             self.compose.extend(['--env-file', str(path)])
         self.compose.extend(['-f', str(self.root / 'docker-compose.yml')])

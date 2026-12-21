@@ -255,6 +255,7 @@ class PrivateSurfaceTests(unittest.TestCase):
         self.root.mkdir()
         self.secrets.mkdir()
         self.sentinels = {'dsn': 'synthetic-only-dsn-sentinel',
+                          'google_client_secret': 'synthetic-only-google-sentinel',
                           'postgres_password': 'synthetic-only-postgres-sentinel',
                           'bootstrap_password': 'synthetic-only-bootstrap-sentinel'}
         for name, value in self.sentinels.items():
@@ -280,6 +281,7 @@ class PrivateSurfaceTests(unittest.TestCase):
             if 'prepare' in command:
                 admin.prepare(command[command.index('prepare') + 1:])
             if command[-3:] == ['config', '--format', 'json']:
+                self.assertNotIn(self.sentinels['google_client_secret'], repr((command, _['env'])))
                 self.assertEqual(_['env']['MEMORY_SECRETS_DIR'], self.secrets.as_posix())
                 payload = {'secrets': {'memory_postgres': {'file': str(self.secrets / 'postgres_password')}},
                            'volumes': {str(i): {'name': name} for i, name in enumerate(self.instance.volumes)}}
@@ -291,12 +293,20 @@ class PrivateSurfaceTests(unittest.TestCase):
         lock = deploy.DeployLock(self.instance.private, self.instance.project)
         lock.acquire()
         try:
-            with patch.object(deploy.subprocess, 'run', side_effect=fake_process), contextlib.redirect_stdout(io.StringIO()):
+            output = io.StringIO()
+            with patch.object(deploy.subprocess, 'run', side_effect=fake_process), contextlib.redirect_stdout(output), \
+                    contextlib.redirect_stderr(output), self.assertNoLogs():
                 self.instance.prepare()
+                secret = self.secrets / 'google_client_secret'
+                self.assertEqual(secret.read_text(), self.sentinels[secret.name])
+                if os.name != 'nt':
+                    self.assertEqual(stat.S_IMODE(self.secrets.stat().st_mode), 0o700)
+                    self.assertEqual(stat.S_IMODE(secret.stat().st_mode), 0o444)
                 with self.assertRaises(deploy.DeploymentError):
                     self.instance.run(['docker', 'failed-fixture'])
                 self.instance.save_report()
                 self.check_private()
+                self.assertNotIn(self.sentinels[secret.name], output.getvalue())
         finally:
             lock.release()
 

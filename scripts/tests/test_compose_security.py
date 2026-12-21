@@ -76,6 +76,27 @@ class ComposeSecurityTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('MEMORY_SECRETS_DIR', result.stderr)
 
+    def test_google_secret_only_mounted_in_api(self):
+        path = self.directory / 'external-secrets' / 'google_client_secret'
+        path.parent.mkdir()
+        path.write_bytes(b'synthetic-google-secret')
+        self.environment.update(MEMORY_PUBLIC_URL='https://kairos.example.com',
+                                MEMORY_OIDC_GOOGLE_CLIENT_ID='123-abc.apps.googleusercontent.com',
+                                MEMORY_OIDC_GOOGLE_CLIENT_SECRET='synthetic-google-secret')
+        result = self.config(self.example)
+        self.assertNotIn('synthetic-google-secret', result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = json.loads(result.stdout)
+        name = 'memory_google_client_secret'
+        self.assertEqual(Path(rendered['secrets'][name]['file']), path)
+        services = rendered['services']
+        self.assertEqual([key for key, service in services.items()
+                          if any(s['source'] == name for s in service.get('secrets', []))], ['memory-api'])
+        env = services['memory-api']['environment']
+        for key in ('MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID'):
+            self.assertEqual(env[key], self.environment[key])
+        self.assertEqual(env['MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE'], '/run/secrets/' + name)
+
     def test_inference_egress_and_published_ports(self):
         assert_boundary(self, self.rendered(self.example))
 

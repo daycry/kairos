@@ -47,6 +47,10 @@ def prepare(argv):
     from urllib.parse import quote
     write_once('dsn', f'postgresql://memory:{quote(password, safe="")}@memory-postgres:5432/agent_memory')
     write_once('bootstrap_password', secrets.token_urlsafe(24))
+    try:
+        deploy.prepare_google_secret(destination)
+    except deploy.DeploymentError as error:
+        parser.error(str(error))
     output = Path(args.env_output).absolute()
     for candidate in [output, *output.parents]:
         if candidate.is_symlink() or getattr(candidate, 'is_junction', lambda: False)():

@@ -10,6 +10,38 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .errors import DomainError
+
+
+class OidcNotConfigured(DomainError):
+    def __init__(self):
+        super().__init__('oidc_not_configured', 'Google login is not configured', 503)
+
+
+def public_url_from_env() -> str:
+    value = os.environ.get('MEMORY_PUBLIC_URL', '').strip()
+    if not value:
+        return ''
+    message = 'MEMORY_PUBLIC_URL must be an HTTPS origin (HTTP allowed only on localhost)'
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        raise ValueError(message) from None
+    host = parsed.hostname
+    if (not host or (parsed.scheme != 'https' and (parsed.scheme, host) != ('http', 'localhost'))
+            or parsed.path not in ('', '/') or parsed.username is not None
+            or port == 0 or parsed.netloc.endswith(':') or re.search(r'[\x00-\x20\x7f\\?#%]', value)):
+        raise ValueError(message)
+    if ':' in host:
+        host = f'[{ipaddress.IPv6Address(host)}]'
+    elif not all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in host.split('.')):
+        raise ValueError(message)
+    authority = host if port is None else f'{host}:{port}'
+    if parsed.netloc.lower() != authority:
+        raise ValueError(message)
+    return f'{parsed.scheme}://{authority}'
+
 
 def secret(name: str, *, required: bool = False) -> str:
     filename = os.environ.get(name + '_FILE')
@@ -712,6 +744,22 @@ class Settings:
     large_body_concurrency: int = 0  # MEMORY_LARGE_BODY_CONCURRENCY: 0 = no gate
     projects_per_user: int = DEFAULT_PROJECTS_PER_USER  # MEMORY_PROJECTS_PER_USER: projects a user who is not the global administrator may own; 0 = no quota (DC-04)
 
+    public_url: str = ''
+    oidc_google_client_id: str = ''
+    oidc_google_client_secret_file: str = ''
+
+    def require_google_oidc(self) -> str:
+        """Gate Google routes and read the secret only when needed, never from a plain variable."""
+        if not (self.public_url and self.oidc_google_client_id and self.oidc_google_client_secret_file):
+            raise OidcNotConfigured()
+        try:
+            value = Path(self.oidc_google_client_secret_file).read_text(encoding='utf-8').strip()
+        except (OSError, ValueError):
+            raise OidcNotConfigured() from None
+        if not value or not value.isascii() or not value.isprintable() or ' ' in value:
+            raise OidcNotConfigured()
+        return value
+
     def __post_init__(self):
         if self.metrics_mode not in METRICS_MODES:
             raise ValueError('metrics_mode must be one of: ' + ', '.join(METRICS_MODES))
@@ -765,6 +813,9 @@ class Settings:
         if (extract_enabled or corpus_answer_enabled) and not llm_model:
             raise ValueError('MEMORY_LLM_MODEL must name a model when MEMORY_EXTRACT_ENABLED=1 or MEMORY_CORPUS_ANSWER=on')
         return cls(
+            public_url=public_url_from_env(),
+            oidc_google_client_id=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_ID', '').strip(),
+            oidc_google_client_secret_file=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE', '').strip(),
             dsn=secret('MEMORY_DSN', required=True), allowed_origins=origins,
             cookie_secure=secure, session_ttl=int(os.environ.get('MEMORY_SESSION_TTL', '43200')),
             project_maps=maps,

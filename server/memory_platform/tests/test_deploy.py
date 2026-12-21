@@ -27,6 +27,30 @@ def arguments(**changes):
 
 
 class DeploymentTests(unittest.TestCase):
+    def test_google_secret_optional_on_upgrade(self):
+        with workspace() as work:
+            root, directory = work / 'checkout', work / 'secrets'
+            root.mkdir()
+            directory.mkdir()
+            for name in ('postgres_password', 'dsn', 'bootstrap_password'):
+                (directory / name).write_bytes(b'synthetic')
+            args = arguments()
+            args.secret_dir = str(directory)
+            instance = deploy.Deployment(args, root)
+            effective = {'secrets': {'memory_postgres': {'file': str(directory / 'postgres_password')}},
+                         'volumes': {name: {'name': name} for name in instance.volumes}}
+            with patch.object(instance, 'run', return_value=json.dumps(effective)):
+                instance.prepare()
+            secret = directory / 'google_client_secret'
+            self.assertTrue(secret.is_file())
+            self.assertEqual(secret.read_bytes(), b'')
+            secret.unlink()
+            secret.write_bytes(b'synthetic-secret\xff')
+            with patch.object(instance, 'run') as run, self.assertRaises(deploy.DeploymentError) as caught:
+                instance.prepare()
+            run.assert_not_called()
+            self.assertNotIn('synthetic-secret', str(caught.exception))
+
     def test_compose_matches_recorded_network_hashes_without_recreating_shared_networks(self):
         import yaml
         networks = yaml.safe_load((Path(__file__).parents[3]/'docker-compose.yml').read_text())['networks']

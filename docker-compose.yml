@@ -176,6 +176,9 @@ services:
     environment:
       <<: *memory-environment
       MEMORY_EGRESS_PROXY: http://memory-egress:3128
+      MEMORY_PUBLIC_URL: ${MEMORY_PUBLIC_URL:-}
+      MEMORY_OIDC_GOOGLE_CLIENT_ID: ${MEMORY_OIDC_GOOGLE_CLIENT_ID:-}
+      MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE: /run/secrets/memory_google_client_secret
       MEMORY_TRUSTED_PROXIES: "${MEMORY_TRUSTED_PROXIES:-${MEMORY_PORTAL_WEB_IP:-10.245.237.2}/32,${MEMORY_PORTAL_EDGE_GATEWAY:-10.245.237.9}/32}"
       MEMORY_LOGIN_MAX_FAILURES: ${MEMORY_LOGIN_MAX_FAILURES:-10}
       MEMORY_LOGIN_WINDOW: ${MEMORY_LOGIN_WINDOW:-900}
@@ -190,7 +193,7 @@ services:
       MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES: ${MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES:-32768}
       MEMORY_LARGE_BODY_CONCURRENCY: ${MEMORY_LARGE_BODY_CONCURRENCY:-1}
       MEMORY_PROJECTS_PER_USER: ${MEMORY_PROJECTS_PER_USER:-10}
-    secrets: [memory_dsn]
+    secrets: [memory_dsn, memory_google_client_secret]
     networks:
       memory-data: {}
       webui: {}
@@ -396,6 +399,7 @@ volumes:
   memory-backups: {name: knowledge-graphs_memory-backups}
 
 secrets:
+  memory_google_client_secret: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/google_client_secret'}
   memory_postgres: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/postgres_password'}
   memory_dsn: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/dsn'}
   memory_bootstrap: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/bootstrap_password'}
