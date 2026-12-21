@@ -1,6 +1,7 @@
 """Structure of .github/workflows/ci.yml, checked as text so the test needs no YAML library (CA-01)."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import json
 import os
 import re
 import shutil
@@ -759,6 +760,53 @@ class ComposeLimitsTests(unittest.TestCase):
         block = re.search(r'^  memory-mcp:\n((?:    .*\n|\s*\n)+)', compose, re.M)
         self.assertIsNotNone(block)
         self.assertRegex(block.group(1), r'(?m)^    mem_limit: (\d+[mg]|\$\{MEMORY_MCP_MEM_LIMIT:-\d+[mg]\})')  # configurable since T-54, always with a default
+
+
+class ReleaseContractTests(unittest.TestCase):
+    def test_isolated_job_uses_only_the_published_digests(self):
+        workflow = WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8')
+        publish, job = (jobs(workflow)[key] for key in ('publish', 'kairos-it'))
+        self.assertNotRegex(workflow, r'(?i)\bsecrets\s*[.\[:]|toJSON\(\s*secrets\s*\)|' + DEPLOYED)
+        self.assertIn('steps.images.outputs.digests', publish)
+        self.assertIn('cat digests.txt; echo EOF; } >> "$GITHUB_OUTPUT"', publish)
+        self.assertIn('needs: publish', job)
+        self.assertIn('needs.publish.outputs.digests', job)
+        self.assertIn('COMPOSE_PROJECT_NAME: kairos-it-${{ github.run_id }}', job)
+        self.assertIn('COMPOSE_DISABLE_ENV_FILE:', job)
+        self.assertNotRegex(job, r'(?i)\b(?:environment:|--env-file|--project-name|:latest|docker (?:run|build|pull)\b)|\.private/')
+        steps = ['"$DIGESTS" | python packaging/standalone/it_stack.py --embed-stub > "$COMPOSE_FILE"',
+                 'docker compose pull', 'docker compose up -d --pull never --no-build',
+                 'kairos-it-provision --project kairos-ci --credential-file', 'python scripts/kairos-it.py',
+                 'if: always()', 'docker compose down --volumes']
+        positions = [job.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_rendered_release_has_no_tags_builds_or_deployment_resources(self):
+        root = WORKFLOW.parents[2]
+        version = (root / 'server/VERSION').read_text().strip()
+        roles = ('api', 'postgres', 'mcp', 'web', 'inference')
+        registry = 'ghcr.io/daycry/kairos'
+        digests = {role: 'sha256:' + str(i) * 64 for i, role in enumerate(roles)}
+        lines = '\n'.join(f'{registry}:{version}-{role}@{digest}' for role, digest in digests.items())
+        command = [sys.executable, 'packaging/standalone/it_stack.py', '--embed-stub']
+        result = subprocess.run(command, cwd=root, input=lines, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotRegex(result.stdout, DEPLOYED)
+        doc = json.loads(result.stdout)
+        self.assertNotIn('name', doc)
+        self.assertNotIn('secrets', doc)
+        for resource in (*doc['volumes'].values(), *doc['networks'].values()):
+            self.assertNotIn('name', resource)
+            self.assertNotIn('external', resource)
+        for name, service in doc['services'].items():
+            role = name.removeprefix('memory-')
+            self.assertEqual(service['image'], registry + '@' + digests.get(role, digests['api']))
+            self.assertFalse({'build', 'secrets', 'env_file', 'container_name'} & service.keys())
+        self.assertIn('memory_platform.tests.llm_spy', doc['services']['embed-stub']['entrypoint'])
+        for name in ('memory-api', 'memory-worker'):
+            self.assertEqual(doc['services'][name]['environment']['MEMORY_OLLAMA_URL'], 'http://embed-stub:11434')
+        tags = re.sub('@sha256:[0-9a-f]{64}', '', lines)
+        self.assertNotEqual(subprocess.run(command, cwd=root, input=tags, text=True, capture_output=True).returncode, 0)
 
 
 if __name__ == '__main__':

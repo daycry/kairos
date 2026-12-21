@@ -14,8 +14,8 @@ import uuid
 
 from memory_platform import passwords
 from memory_platform.admin import backfill_chunks, main, store_fingerprints, content_manifest
-from memory_platform.auth import token_hash
-from memory_platform.errors import MemoryError
+from memory_platform.auth import Auth, token_hash
+from memory_platform.errors import MemoryError, Unauthorized
 from memory_platform.store_access import AccessMixin
 from memory_platform.store_jobs import stored_item_vector
 from memory_platform.tests import test_passwords as pw
@@ -38,6 +38,34 @@ def workspace():
 class OperatorSafetyTests(unittest.TestCase):
     def setUp(self):
         self.settings = Mock(dsn='postgresql://fixture@127.0.0.1/fixture', project_maps={})
+
+    def test_it_provision_exclusive_private_file_and_closed_errors(self):
+        token = 'mp_synthetic-private-value'
+        def issue(store, operator, project, destination):
+            destination.write(token + '\n')
+            if project == 'broken':
+                raise RuntimeError(token)
+            return 'synthetic-expiry'
+
+        with workspace() as root, patch('memory_platform.admin.Settings.from_env', return_value=self.settings), \
+                patch('memory_platform.admin.Store'), patch('memory_platform.admin.round_trip.admin_actor'), \
+                patch('memory_platform.admin.provision_it_service', side_effect=issue) as provision, \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            path = root / 'service.key'
+            args = ['kairos-it-provision', '--credential-file', str(path), '--project']
+            main([*args, 'kairos-ci'])
+            self.assertEqual(path.read_text().strip(), token)
+            if os.name != 'nt':
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(SystemExit):
+                main([*args, 'kairos-ci'])
+            self.assertEqual(provision.call_count, 1)
+            self.assertEqual(path.read_text().strip(), token)
+            path.unlink()
+            with self.assertRaises(SystemExit) as failure:
+                main([*args, 'broken'])
+            self.assertFalse(path.exists())
+            self.assertNotIn(token, out.getvalue() + err.getvalue() + str(failure.exception))
 
     def test_inspection_has_no_write_or_provider_side_effect(self):
         store = Mock()
@@ -223,6 +251,39 @@ class LegacyPasswordTests(unittest.TestCase):
 class AdminPostgresTests(unittest.TestCase):
     def setUp(self):
         self.store, self.actor, self.project = create_core()
+
+    def test_it_service_has_only_read_write_on_a_new_project_and_expires(self):
+        project = 'it-' + uuid.uuid4().hex[:12]
+        with workspace() as root, patch('memory_platform.admin.Settings.from_env', return_value=Mock(dsn=os.environ['MEMORY_TEST_DSN'], project_maps={})), \
+                patch('memory_platform.admin.Store', return_value=self.store), contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            path = root / 'service.key'
+            args = ['kairos-it-provision', '--credential-file', str(path), '--project']
+            with self.assertRaises(SystemExit):
+                main([*args, self.project])
+            self.assertFalse(path.exists())
+            main([*args, project])
+            token = path.read_text().strip()
+            self.assertTrue(token)
+            self.assertNotIn(token, out.getvalue() + err.getvalue())
+        auth = Auth(self.store, record_use=False)
+        actor = auth.authenticate_bearer(token)
+        self.assertEqual(actor['project_ids'], [project])
+        self.assertEqual(sorted(actor['scopes']), ['read', 'write'])
+        for permission in ('read', 'write'):
+            auth.require_permission(actor, project, permission)
+        with self.store.transaction() as c:
+            key = c.execute("SELECT k.kind,k.expires_at-clock_timestamp() AS ttl,a.is_admin,a.password_hash "
+                            "FROM memory.api_keys k JOIN memory.actors a ON a.id=k.actor_id WHERE k.token_hash=%s", (token_hash(token),)).fetchone()
+            self.assertEqual(key['kind'], 'service')
+            self.assertTrue(7100 < key['ttl'].total_seconds() <= 7200)
+            self.assertFalse(key['is_admin'])
+            self.assertEqual(key['password_hash'], passwords.SERVICE_PASSWORD_HASH)
+            grants = c.execute('SELECT project_id,permission FROM memory.project_grants WHERE actor_id=%s', (actor['id'],)).fetchall()
+            self.assertEqual(sorted((g['project_id'], g['permission']) for g in grants), [(project, 'read'), (project, 'write')])
+            c.execute('UPDATE memory.api_keys SET expires_at=clock_timestamp() WHERE id=%s', (actor['key_id'],))
+        with self.assertRaises(Unauthorized):
+            auth.authenticate_bearer(token)
 
     def test_content_manifest_verifies_exact_hash_tags_and_detects_tampering(self):
         content = 'Fuente: "\u00c1rbol", decisi\u00f3n \U0001f333'

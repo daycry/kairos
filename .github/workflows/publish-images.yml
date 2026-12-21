@@ -18,6 +18,8 @@ jobs:
     if: github.repository == 'daycry/kairos' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      digests: ${{ steps.images.outputs.digests }}
     env:
       CHECKSUM: ${{ inputs.sha256 }}
       REGISTRY: ghcr.io/daycry/kairos
@@ -67,6 +69,7 @@ jobs:
             docker push --platform linux/amd64 "$image"
           done
       - name: Record the digest of each tag for the Compose file of the release
+        id: images
         run: |
           set -euo pipefail
           # bundle.py registry --digests pins every image of kairos-compose.yaml to these digests (a tag can move later; a digest cannot).
@@ -77,3 +80,72 @@ jobs:
             echo "$image@$digest"
           done | tee digests.txt
           { echo '### Digests'; echo; echo '```'; cat digests.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo 'digests<<EOF'; cat digests.txt; echo EOF; } >> "$GITHUB_OUTPUT"
+
+  kairos-it:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      packages: read
+    env:
+      COMPOSE_PROJECT_NAME: kairos-it-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_FILE: kairos-it.json
+      COMPOSE_DISABLE_ENV_FILE: '1'
+      KAIROS_PORT: '15173'
+      KAIROS_BIND: 127.0.0.1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Render the release stack and pull only published digests
+        env:
+          DIGESTS: ${{ needs.publish.outputs.digests }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -m pip install PyYAML==6.0.3
+          printf '%s\n' "$DIGESTS" | python packaging/standalone/it_stack.py --embed-stub > "$COMPOSE_FILE"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          docker compose pull
+      - name: Start the isolated release and complete first run locally
+        run: |
+          set -euo pipefail
+          docker compose up -d --pull never --no-build
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 -o /dev/null http://127.0.0.1:15173/memory-api/health/live
+          docker compose exec -T memory-api python - <<'PY'
+          import json, urllib.request
+          from secrets import token_urlsafe
+          from first_run import CODE
+          origin = 'http://127.0.0.1:15173'
+          body = dict(code=CODE.read_text().strip(), password=token_urlsafe(36), provider='off')
+          req = urllib.request.Request('http://127.0.0.1:8790/setup/finish', json.dumps(body).encode(),
+                                       {'Content-Type': 'application/json', 'Origin': origin, 'Host': '127.0.0.1:15173'})
+          urllib.request.urlopen(req, timeout=30).close()
+          PY
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 -o /dev/null http://127.0.0.1:15173/health/ready
+          docker compose exec -T memory-mcp python - <<'PY'
+          import time, urllib.request
+          for attempt in range(30):
+              try:
+                  urllib.request.urlopen('http://127.0.0.1:8791/health/live', timeout=3).close()
+                  break
+              except OSError:
+                  time.sleep(1)
+          else:
+              raise SystemExit('MCP did not become ready')
+          PY
+      - name: Provision and exercise the service credential
+        run: |
+          set -euo pipefail
+          umask 077
+          docker compose exec -T memory-api python -m memory_platform.admin kairos-it-provision --project kairos-ci --credential-file /tmp/kairos-it.key
+          docker compose cp memory-api:/tmp/kairos-it.key "$RUNNER_TEMP/kairos-it.key"
+          python scripts/kairos-it.py --base-url http://127.0.0.1:15173 --project kairos-ci --credential-file "$RUNNER_TEMP/kairos-it.key"
+      - name: Remove the isolated stack and credential
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/kairos-it.key"
+          if test -s "$COMPOSE_FILE"; then docker compose down --volumes --remove-orphans; fi

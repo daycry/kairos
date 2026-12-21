@@ -66,6 +66,29 @@ def live_sessions(c, actor, user_id):
              'current': r['id'] == actor.get('session_id')} for r in rows]
 
 
+def provision_it_service(store, operator, project, destination):
+    """Operator-only, on a fresh project. Never grant the service authority to issue keys."""
+    owner, kid = new_id(), new_id()
+    token = 'mp_' + secrets.token_urlsafe(48)
+    with store.transaction() as c:
+        store._global_admin(c, operator)
+        c.execute('INSERT INTO memory.projects(id,title,policy,mapping) VALUES(%s,%s,%s::jsonb,%s::jsonb)',
+                  (project, 'Kairos integration test', canonical({'capture_mode': 'summary', 'temporal_projection': False}), '{}'))
+        c.execute('INSERT INTO memory.actors(id,username,password_hash) VALUES(%s,%s,%s)',
+                  (owner, 'kairos-it-' + owner, passwords.SERVICE_PASSWORD_HASH))
+        scopes = ['read', 'write']
+        for permission in scopes:
+            c.execute('INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,%s)', (owner, project, permission))
+        expires = c.execute("SELECT clock_timestamp()+interval '2 hours' AS deadline").fetchone()['deadline']
+        c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,kind,expires_at) "
+                  "VALUES(%s,%s,'kairos-it',%s,%s,%s::jsonb,%s::jsonb,'service',%s)",
+                  (kid, owner, token_hash(token), token[:10], canonical([project]), canonical(scopes), expires))
+        store._access_changed(c, operator, 'kairos-it.provisioned', project, kid)
+        destination.write(token + '\n')
+        destination.flush()  # a failed write rolls back the project, grants and key together
+    return expires.isoformat()
+
+
 class AccessMixin:
     def _access_changed(self, c, actor, action, project_id=None, resource_id=None):
         """The end of every writer of access: the audit event of the change, then the permission cache of this transaction emptied (what was resolved before the change must not outlive it)."""

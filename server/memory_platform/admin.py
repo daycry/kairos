@@ -20,6 +20,8 @@ from .config import (Settings, backup_destination, backup_interval_seconds, back
 from .errors import MemoryError
 from .limits import KEY_LIMITS
 from .offsite import CycleError, parse_destination, record_failure, run_cycle, run_loop
+from .models import ProjectInput
+from .store_access import provision_it_service
 from .store import Store
 from .store_vectors import CURRENT_RESOURCE
 
@@ -394,6 +396,9 @@ def main(argv=None):
     prune.add_argument('--dry-run', action='store_true', help='Only report what each table would lose; nothing is written')
     prune.add_argument('--batch', type=int, default=1000, help=f'Rows deleted per transaction (1..{PRUNE_BATCH_MAX})')
     prune.add_argument('--table', action='append', choices=sorted(RETENTION_TABLES), help='Only this table (repeatable); default: every table that has a window')
+    integration = commands.add_parser('kairos-it-provision', help='Create a fresh isolated project and a two-hour read/write service key')
+    integration.add_argument('--project', required=True)
+    integration.add_argument('--credential-file', required=True, type=Path, help='New private file for the token (0600)')
     provision = commands.add_parser('probe-provision', help='Make the project kairos-probe and a key that reaches only it (read and write), idempotent; the token goes to --key-file, never to the output')
     provision.add_argument('--key-file', default=os.environ.get('MEMORY_PROBE_KEY_FILE', round_trip.DEFAULT_KEY_FILE), help='Where the token of the probe key is kept (0600)')
     provision.add_argument('--as', dest='operator', default=None, help='Username of the administrator that makes the project kairos-probe (default: the first enabled administrator); the key is owned by the service account kairos-probe, never by this user')
@@ -525,6 +530,20 @@ def main(argv=None):
             print(json.dumps({'status': 'skipped', 'reason': 'embeddings_disabled', 'enqueued': 0}))
         else:
             print(json.dumps(dict(backfill_chunks(store, settings.embedding_model, batch=args.batch, max_jobs=args.max_jobs, project=args.project, retry_failed=args.retry_failed), status='backfilled'), sort_keys=True))
+    elif args.command == 'kairos-it-provision':
+        try:
+            project = ProjectInput(id=args.project, title='Kairos integration test')
+            operator = round_trip.admin_actor(store)
+            with open(args.credential_file, 'x', encoding='ascii', opener=lambda path, flags: os.open(path, flags, 0o600)) as destination:
+                try:
+                    expires = provision_it_service(store, operator, project.id, destination)
+                except Exception:
+                    destination.close()
+                    args.credential_file.unlink()
+                    raise
+        except Exception:
+            raise SystemExit('kairos_it_provision_failed: requires a new project and a new private file') from None
+        print(json.dumps({'status': 'provisioned', 'expires_at': expires}))
     elif args.command == 'probe-provision':
         try:
             print(json.dumps(round_trip.provision(store, args.key_file, operator=args.operator), sort_keys=True))
