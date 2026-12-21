@@ -6330,7 +6330,7 @@
                 }
               }
             },
-            "description": "invalid_owner_offer: No pending offer. personal_project_not_transferable: A personal project has no other owner"
+            "description": "offer_to_owner: The receiver already owns the project. personal_project_not_transferable: A personal project has no other owner"
           },
           "422": {
             "content": {
@@ -6590,7 +6590,7 @@
                 }
               }
             },
-            "description": "invalid_owner_offer: No pending offer. personal_project_not_transferable: A personal project has no other owner"
+            "description": "invalid_owner_offer: No pending offer"
           },
           "422": {
             "content": {

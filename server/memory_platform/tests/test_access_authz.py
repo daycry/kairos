@@ -130,6 +130,7 @@ class ProjectOwnerSurfaceTests(unittest.TestCase):
         self.assertEqual(schema['components']['schemas'][body['$ref'].rsplit('/', 1)[1]]['required'], ['actor_id'])
         self.assertIn('409', operation['responses'])
         self.assertIn('personal_project_not_transferable', operation['responses']['409']['description'])
+        self.assertIn('offer_to_owner', operation['responses']['409']['description'])
         self.assertIn('409', schema['paths']['/v1/projects']['post']['responses'], 'the quota is published: 409 project_quota_exceeded')
         self.assertIn('project_quota_exceeded', schema['paths']['/v1/projects']['post']['responses']['409']['description'])
 
@@ -317,12 +318,43 @@ class ProjectOwnerTests(OwnerHelpers, AccessAuthzFixture):
         self.assertEqual(bea.post(path + 'accept', headers=token).status_code, 409)
         self.assertEqual(self.owner('mine'), self.ids('ana'))
 
+    def test_only_a_different_owner_can_receive_the_project(self):
+        client, headers = self.session('ana')
+        self.create(client, headers, 'mine')
+        root, token = self.root()
+        for sender, csrf in ((client, headers), (root, token)):
+            response = self.transfer(sender, csrf, 'mine', self.ids('ana'))
+            self.assertEqual((response.status_code, response.json()['error']['code']), (409, 'offer_to_owner'))
+        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE project_id='mine' AND action='project.offered'"), 0)
+        self.store.set_user_disabled(self.admin, self.ids('ana'), True)
+        self.assertEqual(self.transfer(root, token, 'mine', self.ids('root-user')).status_code, 202)
+        self.assertEqual(root.post('/v1/projects/mine/owner/accept', headers=token).status_code, 200)
+        self.assertEqual(self.owner('mine'), self.ids('root-user'))
+
+    def test_disabled_receiver_loses_pending_offers_even_after_reactivation(self):
+        client, headers = self.session('ana')
+        for project in ('mine', 'second'):
+            self.create(client, headers, project)
+            self.assertEqual(self.transfer(client, headers, project, self.cai).status_code, 202)
+        self.observer.execute('UPDATE memory.actors SET disabled=true WHERE id=%s', (self.cai,))
+        with self.store.transaction() as c:
+            self.assertFalse(self.store._received_offers(c, {'id': self.cai}, 'mine')['valid'])
+        self.observer.execute('UPDATE memory.actors SET disabled=false WHERE id=%s', (self.cai,))
+        self.store.set_user_disabled(self.admin, self.cai, True)
+        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='project.offer_withdrawn' AND resource_id=%s AND actor_id=%s",
+                                    self.cai, self.admin['id']), 2)
+        self.store.set_user_disabled(self.admin, self.cai, False)
+        receiver, csrf = self.session('cai')
+        for project in ('mine', 'second'):
+            self.assertEqual(receiver.post(f'/v1/projects/{project}/owner/accept', headers=csrf).status_code, 409)
+
     def test_disabled_sender_invalidates_offer(self):
         client, headers = self.session('ana')
         self.create(client, headers, 'mine')
         self.assertEqual(self.transfer(client, headers, 'mine', self.ids('cai')).status_code, 202)
         self.store.set_user_disabled(self.admin, self.ids('ana'), True)
         receiver, csrf = self.session('cai')
+        self.assertNotIn('mine', self.me(receiver, csrf, 'cai')['capabilities']['projects'])
         response = receiver.post('/v1/projects/mine/owner/accept', headers=csrf)
         self.assertEqual((response.status_code, response.json()['error']['code']), (409, 'invalid_owner_offer'))
         self.assertEqual(self.owner('mine'), self.ids('ana'))

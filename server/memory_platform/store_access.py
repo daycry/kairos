@@ -188,14 +188,16 @@ class AccessMixin:
 
     def _set_disabled(self, c, actor, user_id, disabled):
         """The writer of `disabled`. Order: the advisory lock of every disabling (the count of active administrators is exact under it: nothing else writes `disabled` or `is_admin` at run
-        time), then the rows of the target and of the caller under `FOR NO KEY UPDATE` in the order of their ids (fix1 of the review of phase 3, gap 4; the pattern of `replace_grants`), then the
+        time), then the projects offered to the target, then the rows of the target and of the caller under `FOR NO KEY UPDATE` in the order of their ids, then the
         cache emptied and the credential of the caller checked AGAIN (it may have been disabled, or its session closed, while this waited), then the checks and the writes. The row of the
         user is locked BEFORE the closing of its sessions: a login of the user in progress holds `FOR SHARE` on that row, so the lock waits for it and the closing that follows (a new
         statement) sees the session it opened; a login that comes after sees `disabled` under its own lock and opens none. Only the live sessions are closed (gap 5): an expired one is
         already dead, and `sessions_revoked` counts what `users/{id}/sessions/revoke` counts.
-        No wait in a circle: the advisory lock comes first in every disabling and nothing else takes it, and every writer of this module that locks two rows of `actors` takes them in the
-        order of their ids."""
+        Offer writers take the advisory lock in shared mode before locking the project. This keeps new offers out of the gap between
+        locking pending projects and locking actors, while preserving the project-first order of acceptance and withdrawal."""
         c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (ADMINS_LOCK,))
+        if disabled:
+            c.execute('SELECT id FROM memory.projects WHERE offer_to=%s ORDER BY id FOR NO KEY UPDATE', (user_id,))
         c.execute('SELECT id FROM memory.actors WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE', ([user_id] + ([actor['id']] if actor else []),))
         invalidate_auth(c)
         if actor:
@@ -209,6 +211,11 @@ class AccessMixin:
             raise Conflict('The last active administrator cannot be disabled')
         c.execute('UPDATE memory.actors SET disabled=%s WHERE id=%s', (disabled, user_id))
         closed = c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (user_id,)).rowcount if disabled else 0
+        if disabled:
+            withdrawn = c.execute('UPDATE memory.projects SET offer_to=NULL,offer_by=NULL,offer_at=NULL WHERE offer_to=%s RETURNING id',
+                                  (user_id,)).fetchall()
+            for project in withdrawn:
+                self._access_changed(c, actor or {'id': None}, 'project.offer_withdrawn', project['id'], user_id)
         self._access_changed(c, actor or {'id': None}, 'user.disabled' if disabled else 'user.enabled', resource_id=user_id)
         return {'id': user_id, 'username': target['username'], 'disabled': disabled, 'sessions_revoked': closed}
 
@@ -353,10 +360,14 @@ class AccessMixin:
 
         with self.transaction() as c:
             authorize(c)
+            c.execute('SELECT pg_advisory_xact_lock_shared(hashtextextended(%s,0))', (ADMINS_LOCK,))
             receiver = self._lock_member(c, actor, project_id, new_owner, authorize)
+            project = c.execute('SELECT personal,owner_actor_id FROM memory.projects WHERE id=%s', (project_id,)).fetchone()
+            if project['owner_actor_id'] == new_owner:
+                raise MemoryError('offer_to_owner', 'The receiver already owns the project', 409)
             if not receiver or receiver['disabled']:
                 raise MemoryError('user_not_found', 'User not found', 404)
-            if c.execute('SELECT personal FROM memory.projects WHERE id=%s', (project_id,)).fetchone()['personal']:
+            if project['personal']:
                 raise MemoryError('personal_project_not_transferable', 'A personal project cannot be transferred', 409)
             row = c.execute('UPDATE memory.projects SET offer_to=%s,offer_by=%s,offer_at=clock_timestamp() WHERE id=%s '
                             'RETURNING offer_to,offer_by,offer_at', (new_owner, actor['id'], project_id)).fetchone()

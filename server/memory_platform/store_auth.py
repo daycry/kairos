@@ -168,13 +168,15 @@ class AuthMixin:
         return {'to': project['offer_to'], 'by': project['offer_by'], 'at': project['offer_at'].isoformat()}
 
     def _received_offers(self, c, actor, project_id=None):
-        """Recheck the issuing account's current authority, independent of the lifetime of its session."""
+        """Check both accounts and the sender's current authority, independent of the issuing session."""
         rows = c.execute("""SELECT p.id,p.owner_actor_id,p.offer_to,p.offer_by,p.offer_at,
-                 NOT p.personal AND NOT a.disabled AND (a.is_admin OR
+                 NOT p.personal AND NOT r.disabled AND p.owner_actor_id IS DISTINCT FROM p.offer_to
+                 AND NOT a.disabled AND (a.is_admin OR
                     (p.owner_actor_id=p.offer_by AND EXISTS (
                         SELECT 1 FROM memory.project_grants g WHERE g.actor_id=p.offer_by
                         AND g.project_id=p.id AND g.permission='admin'))) AS valid
-                 FROM memory.projects p JOIN memory.actors a ON a.id=p.offer_by WHERE p.offer_to=%s
+                 FROM memory.projects p JOIN memory.actors a ON a.id=p.offer_by
+                 JOIN memory.actors r ON r.id=p.offer_to WHERE p.offer_to=%s
                  AND (%s::text IS NULL OR p.id=%s)""", (actor['id'], project_id, project_id))
         return rows.fetchall() if project_id is None else rows.fetchone()
 
@@ -216,7 +218,7 @@ class AuthMixin:
                 entry['share'] = levels
             if not project['personal'] and self._may_transfer(c, actor, project['id']):
                 entry['owner'] = True
-                if project.get('offer_to'):
+                if project.get('offer_to') and project['offer_to'] != actor['id']:
                     entry['owner_offer'] = self._offer_info(project)
             if entry['permissions']:
                 shown[project['id']] = entry
@@ -238,9 +240,11 @@ class AuthMixin:
         quota = self._project_quota(c, actor)
         if not key and actor.get('credential_type') == 'session':
             for offer in self._received_offers(c, actor):
+                if not offer['valid']:
+                    continue
                 entry = shown.setdefault(offer['id'], {'permissions': []})
                 entry['owner_offer'] = self._offer_info(offer)
-                if offer['valid'] and self._has_owner_room(quota, offer['owner_actor_id'], actor['id']):
+                if self._has_owner_room(quota, offer['owner_actor_id'], actor['id']):
                     entry['can_accept_owner_offer'] = True
         found = {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate, 'projects': shown}
         if quota:

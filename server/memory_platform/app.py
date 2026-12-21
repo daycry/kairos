@@ -51,7 +51,7 @@ PROJECT_OWNER_ERRORS = {
     401: ACCESS_ERRORS[401],
     403: {'model': m.Error, 'description': 'Not the owner of the project nor the global administrator (a project without owner is the global administrator\'s), a key, or a session without an allowed origin and the CSRF token'},
     404: {'model': m.Error, 'description': 'No such project for this caller, or user_not_found: the user does not exist or is disabled'},
-    409: {'model': m.Error, 'description': 'invalid_owner_offer: No pending offer. personal_project_not_transferable: A personal project has no other owner'},
+    409: {'model': m.Error, 'description': 'offer_to_owner: The receiver already owns the project. personal_project_not_transferable: A personal project has no other owner'},
 }
 OFFER_REPLY_ERRORS = {
     401: ACCESS_ERRORS[401],
@@ -517,7 +517,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def decline_owner(project_id: str, actor=Depends(identity)):
         store.decline_project(actor, project_id)
 
-    @app.delete('/v1/projects/{project_id}/owner/offer', operation_id='memory_withdraw_owner', status_code=204, responses=PROJECT_OWNER_ERRORS)
+    @app.delete('/v1/projects/{project_id}/owner/offer', operation_id='memory_withdraw_owner', status_code=204,
+                responses={**PROJECT_OWNER_ERRORS, 409: {'model': m.Error, 'description': 'invalid_owner_offer: No pending offer'}})
     def withdraw_owner(project_id: str, actor=Depends(identity)):
         store.withdraw_project_offer(actor, project_id)
 
