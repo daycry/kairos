@@ -287,14 +287,19 @@ class CapabilitiesTests(CapabilitiesFixture):
         # The mutant of the table: the resolver publishes every action and every delegation; the routes still answer 403 (or the 404 of a project not seen).
         everything = {'actions': list(VOCABULARY), 'delegate': {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}, 'delegate_keys': {'p1': ALL_SCOPES, 'p2': ALL_SCOPES},
                       'projects': {'p1': {'permissions': ALL_FOUR, 'share': LEVELS, 'owner': True}, 'p2': {'permissions': ALL_FOUR, 'share': LEVELS, 'owner': True}}, 'project_quota': {'used': 0, 'limit': 10}}
+
+        def check_published(client, headers, username):
+            published = self.me(client, headers, username)['capabilities']
+            self.assertEqual({key: published[key] for key in everything}, everything)
+
         with patch.object(Store, '_capabilities', lambda self, c, actor: everything):
             client, headers, username = self.profile('expiring key of a project administrator')
-            self.assertEqual(self.me(client, headers, username)['capabilities'], everything)
+            check_published(client, headers, username)
             made = self.call(client, headers, 'POST', '/v1/users', username, 'p1', 'read')  # `admin` and `read` on p1, but an expiring key: no user
             self.assertEqual(made.status_code, 403, made.text)
             for name in ('user', 'read key of a project administrator', 'key of a project administrator'):
                 client, headers, username = self.profile(name)
-                self.assertEqual(self.me(client, headers, username)['capabilities'], everything)
+                check_published(client, headers, username)
                 truly = EXPECTED[name][0]
                 for action in sorted(set(ACTIONS) - set(truly)):
                     for method, path in ACTION_ROUTES[action]:

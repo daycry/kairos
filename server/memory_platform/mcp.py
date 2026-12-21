@@ -13,7 +13,7 @@ from .observability import LIMIT_REJECTIONS, enforce_logging, log_event, log_fai
 from . import limits
 from . import mcp_aliases
 from . import models as m
-from .agent_tools import DETAIL_BYTES, NORMAL_BYTES, TRUNCATION, untrusted
+from .agent_tools import DETAIL_BYTES, NORMAL_BYTES, TRUNCATION, render, untrusted
 
 _actor = ContextVar('memory_mcp_actor', default=None)
 _refund = ContextVar('memory_mcp_refund', default=None)  # the write of the quota the request was charged, given back once if the redaction refuses it (fix1 of T-68, H12)
@@ -281,6 +281,11 @@ def structured_objects(server, normal_tools=()):
         budget = NORMAL_BYTES if name in normal_tools else DETAIL_BYTES
         # The compact object is precisely the JSON rendered as text. Count UTF-8 bytes for both.
         if 2 * len(text.encode('utf-8')) > budget:
+            if 'states' in value and 'items' in value:
+                compact = render(value, budget)
+                if 2 * len(compact.encode('utf-8')) <= budget:
+                    content = [block.model_copy(update={'text': compact}) for block in content]
+                    return content, {**json.loads(compact), 'result': compact}
             return content, {'result': text, 'structured_omitted': True}
         envelope = {key: value[key] for key in ('untrusted', 'warning') if key in value}
         return (content, {**envelope, 'result': text} if 'result' in value else {**value, 'result': text})

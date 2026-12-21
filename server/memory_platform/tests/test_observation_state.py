@@ -1,7 +1,7 @@
 """CA-80: HTTP and both MCP transports, without a database."""
 import json
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -132,6 +132,18 @@ class ObservationStateTests(unittest.TestCase):
                     self.assertNotIn('items', data)
                     self.assertNotIn('items', json.loads(data['result']))
                     self.assertIs(data['structured_omitted'], True)
+
+    def test_internal_structured_budget_keeps_states_without_prior_reduction(self):
+        from memory_platform.agent_tools import DETAIL_BYTES, WARNING
+        self.connection.execute.return_value.fetchall.return_value = [self.live_row('a', 'x' * (DETAIL_BYTES // 2))]
+        # Give structured_objects the full JSON even though the tool normally reduces it first.
+        with patch('memory_platform.agent_tools.render', side_effect=lambda value, budget: json.dumps(value)):
+            data = self.fetch_states('internal', ['a'])
+        self.assertNotIn('items', data)
+        self.assertIs(data['structured_omitted'], True)
+        self.assertIs(data['untrusted'], True)
+        self.assertEqual(data['warning'], WARNING)
+        self.assertEqual(json.loads(data['result']), {k: v for k, v in data.items() if k != 'result'})
 
     def test_states_only_at_id_limit(self):
         from memory_platform.agent_tools import DETAIL_BYTES

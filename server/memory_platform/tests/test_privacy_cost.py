@@ -798,28 +798,50 @@ class LiteralGuardTests(unittest.TestCase):
         return sorted(found)
 
     def growth_is_linear(self, function, unit, suffix='', prefix=''):
-        # A loaded host can push one measure over the bound; a real growth repeats, so only a second measure decides.
-        return self.measured_linear(function, unit, suffix, prefix) or self.measured_linear(function, unit, suffix, prefix)
-
-    def measured_linear(self, function, unit, suffix='', prefix=''):
         texts = [(prefix + (unit * (size // len(unit) + 1))[:size] + suffix) for size in (self.SMALL, self.MIDDLE, self.LARGE)]
 
-        def seconds(text, samples):
-            times = []
-            for _ in range(samples):
-                started = time.perf_counter()
-                try:
-                    function(text)
-                except MemoryError:
-                    pass
-                times.append(time.perf_counter() - started)
-            return min(times)
+        def seconds(text):
+            started = time.perf_counter()
+            try:
+                function(text)
+            except MemoryError:
+                pass
+            return time.perf_counter() - started
 
-        small = max(seconds(texts[0], 3), self.FLOOR)
+        small = max(min(seconds(texts[0]) for _ in range(3)), self.FLOOR)
         # Four times the text costs about 4 times as much, or 16 if the cost is quadratic.
-        if seconds(texts[1], 1) / small < 6:
+        middle = seconds(texts[1])
+        if middle / small < 6:
             return True
-        return seconds(texts[2], 1) / small <= self.BOUND  # 32 times the text: 32 if linear, 1024 if quadratic
+        large = seconds(texts[2])
+        if large / small <= self.BOUND:
+            return True
+
+        # Interleave sizes only for suspects. Take minima separately so a delayed small
+        # sample cannot hide quadratic work (32 times the text costs 1024 times as much).
+        for _ in range(4):
+            small = max(min(small, seconds(texts[0])), self.FLOOR)
+            middle = min(middle, seconds(texts[1]))
+            large = min(large, seconds(texts[2]))
+        return middle / small < 6 or large / small <= self.BOUND
+
+    def test_literal_guard_rechecks_spikes_but_rejects_quadratic_work(self):
+        elapsed = 0
+        spikes = iter([True, True])
+
+        def noisy_linear(text):
+            nonlocal elapsed
+            elapsed += len(text) / self.SMALL
+            if len(text) == self.MIDDLE or (len(text) == self.LARGE and next(spikes, False)):
+                elapsed += 200
+
+        def quadratic(text):
+            nonlocal elapsed
+            elapsed += (len(text) / self.SMALL) ** 2
+
+        with patch.object(time, 'perf_counter', side_effect=lambda: elapsed):
+            self.assertTrue(self.growth_is_linear(noisy_linear, ' sshpass'))
+            self.assertFalse(self.growth_is_linear(quadratic, ' sshpass'))
 
     def test_the_words_of_the_patterns_are_found(self):
         literals = self.literals()

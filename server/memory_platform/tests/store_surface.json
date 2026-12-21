@@ -58,6 +58,11 @@
       "kind": "function",
       "signature": "(self, c, actor)"
     },
+    "_has_owner_room": {
+      "contextmanager": false,
+      "kind": "staticmethod",
+      "signature": "(quota, owner, receiver)"
+    },
     "_issue_users": {
       "contextmanager": false,
       "kind": "function",
@@ -83,6 +88,11 @@
       "kind": "function",
       "signature": "(self, c, actor, project_id, member_id, authorize)"
     },
+    "_lock_offer": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id)"
+    },
     "_materialize_extract": {
       "contextmanager": false,
       "kind": "function",
@@ -103,6 +113,11 @@
       "kind": "function",
       "signature": "(self, row)"
     },
+    "_offer_info": {
+      "contextmanager": false,
+      "kind": "staticmethod",
+      "signature": "(project)"
+    },
     "_project_quota": {
       "contextmanager": false,
       "kind": "function",
@@ -112,6 +127,16 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, actor, project_id, item_id, current)"
+    },
+    "_received_offers": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id=None)"
+    },
+    "_receiver_session": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor)"
     },
     "_require": {
       "contextmanager": false,
@@ -202,6 +227,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, user, slot=None)"
+    },
+    "decline_project": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id)"
     },
     "delete_document": {
       "contextmanager": false,
@@ -348,6 +378,11 @@
       "kind": "function",
       "signature": "(self, actor, project_id, limit=20, cursor=None)"
     },
+    "offer_project": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id, new_owner)"
+    },
     "operator_set_disabled": {
       "contextmanager": false,
       "kind": "function",
@@ -471,7 +506,12 @@
     "transfer_project": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor, project_id, new_owner)"
+      "signature": "(self, actor, project_id)"
+    },
+    "withdraw_project_offer": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id)"
     }
   }
 }
