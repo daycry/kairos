@@ -56,6 +56,14 @@ La configuración de [config.py](../server/memory_platform/config.py) rechaza or
 
 La guarda de CA-33 comprueba la salida a partir de las redes efectivas de Compose. `ollama` tiene salida por `egress`, `memory-api` por `webui` y `memory-web` por `portal-edge`. Los puertos de API y web se publican en `127.0.0.1`. Es una desviación declarada del criterio «solo el proxy tiene salida». Cerrar la salida de `memory-api` corresponde a la Iniciativa 5.
 
+### Salida OIDC de memory-egress
+
+CA-49 añade una excepción a CA-33. Solo `memory-api` y `memory-egress` comparten la red interna `oidc-egress`. El proxy de la imagen de API escucha en el alias `oidc-listener` de esa red, sin puertos publicados, y sale por `egress`. La API usa `MEMORY_EGRESS_PROXY=http://memory-egress:3128` mediante `egress.client()`. La guarda comprueba la configuración de esa ruta. Mientras exista `webui`, el aislamiento de la API también depende del código.
+
+El proxy permite únicamente `CONNECT` a 443 para `accounts.google.com` (descubrimiento), `oauth2.googleapis.com` (token) y `www.googleapis.com` (JWKS). Compose añade a `MEMORY_EGRESS_ALLOW` solo los nombres exactos que el operador declare en `MEMORY_OAUTH_CIMD_HOSTS`, separados por comas y vacíos por defecto. Si alguna IP no es global, rechaza todo el conjunto. Conecta a la IP validada sin repetir la resolución. HTTPX verifica TLS de extremo a extremo, no sigue redirecciones y admite hasta 64 KiB de respuesta sin comprimir en 30 s.
+
+Para ver rechazos, consulta `docker compose logs memory-egress` y filtra por `result=403`. El registro solo muestra el resultado y el host permitido, o `-` para destinos desconocidos. No registra rutas, cabeceras ni cuerpos. Un 400 indica petición inválida, 502 fallo de red, 503 los 32 túneles ocupados y 504 plazo agotado. Hay 5 s para recibir CONNECT, resolver y conectar, 30 s de inactividad y 60 s totales por túnel.
+
 ## Imagen PostgreSQL
 
 `memory-postgres` ya no usa la imagen oficial directamente: Compose la construye con la etapa `postgres-pgvector` de [`server/memory_platform/Dockerfile`](../server/memory_platform/Dockerfile) y la etiqueta `kairos-postgres:latest`. La etapa parte de `postgres:17-bookworm@sha256:839fbb5a…` (el digest se declara una sola vez, en el Dockerfile) e instala el paquete PGDG `postgresql-17-pgvector` en una versión fijada (`ARG PGVECTOR_VERSION`, hoy `0.8.7-1.pgdg12+2`, recompilación PGDG de la misma versión 0.8.7). La suite de pruebas usa la misma etapa, así que producción y pruebas comparten binarios.

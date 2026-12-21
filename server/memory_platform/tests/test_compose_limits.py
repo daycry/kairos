@@ -110,11 +110,11 @@ class LimitTests(unittest.TestCase):
         text = CONFIGURATION.read_text(encoding='utf-8')
         section = text.split('**Los límites son topes, no reservas.**', 1)[1].split(chr(10)+chr(10), 1)[0]
         self.assertIn('swap', section)
-        self.assertIn('4,25 GB', section)
+        self.assertIn('4,375 GB', section)
 
     def test_the_vps_column_asks_for_no_more_cpus_than_the_vps_has_and_memory_mcp_gets_a_whole_one(self):
         rows = {m['name']: m['vps'].strip().strip('`') for m in (re.match(r'\| `(?P<name>MEMORY_[A-Z]+_CPUS)` \| `[^`]*` \| (?P<vps>[^|]*)\|', l) for l in CONFIGURATION.read_text(encoding='utf-8').splitlines()) if m}
-        self.assertEqual(len(rows), 12, 'one per service')
+        self.assertEqual(set(rows), {prefix(name) + '_CPUS' for name in self.services})
         for name, value in rows.items():
             self.assertLessEqual(float(value), 2, f'{name}: the VPS column assumes 2 vCPU')
         self.assertGreaterEqual(float(rows['MEMORY_MCP_CPUS']), 1, 'memory-mcp reserializes up to 64 MiB in its event loop: half a CPU doubles the stall')
