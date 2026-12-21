@@ -42,6 +42,7 @@ Antes de actualizar, revisa [el ledger y sus evidencias](roadmap/2026-11-06-func
 | `memory-migrate` | Aplicación de esquema antes de arrancar la API |
 | `memory-bootstrap` | Preparación explícita de usuario inicial y proyectos permitidos |
 | `memory-api` | HTTP y MCP autenticados |
+| `memory-egress` | Proxy de salida OIDC de la API, sin puertos publicados |
 | `memory-worker` | Trabajos asíncronos y representaciones derivadas |
 | `memory-web` | Web pública, documentación, panel y entrada del cliente |
 | `memory-admin` | Herramientas administrativas con acceso al volumen de copias |
@@ -61,6 +62,8 @@ La guarda de CA-33 comprueba la salida a partir de las redes efectivas de Compos
 CA-49 añade una excepción a CA-33. Solo `memory-api` y `memory-egress` comparten la red interna `oidc-egress`. El proxy de la imagen de API escucha en el alias `oidc-listener` de esa red, sin puertos publicados, y sale por `egress`. La API usa `MEMORY_EGRESS_PROXY=http://memory-egress:3128` mediante `egress.client()`. La guarda comprueba la configuración de esa ruta. Mientras exista `webui`, el aislamiento de la API también depende del código.
 
 El proxy permite únicamente `CONNECT` a 443 para `accounts.google.com` (descubrimiento), `oauth2.googleapis.com` (token) y `www.googleapis.com` (JWKS). Compose añade a `MEMORY_EGRESS_ALLOW` solo los nombres exactos que el operador declare en `MEMORY_OAUTH_CIMD_HOSTS`, separados por comas y vacíos por defecto. Si alguna IP no es global, rechaza todo el conjunto. Conecta a la IP validada sin repetir la resolución. HTTPX verifica TLS de extremo a extremo, no sigue redirecciones y admite hasta 64 KiB de respuesta sin comprimir en 30 s.
+
+Al actualizar, `deploy-memory.py` permite crear la red interna `oidc-egress` y arranca expl?citamente `memory-egress` junto con la API. En un ensayo con `--project-name kairos-demo`, ambos usan la imagen `rehearsal-kairos-demo-api:latest` y se comunican por `kairos-demo_oidc-egress`.
 
 Para ver rechazos, consulta `docker compose logs memory-egress` y filtra por `result=403`. El registro solo muestra el resultado y el host permitido, o `-` para destinos desconocidos. No registra rutas, cabeceras ni cuerpos. Un 400 indica petición inválida, 502 fallo de red, 503 los 32 túneles ocupados y 504 plazo agotado. Hay 5 s para recibir CONNECT, resolver y conectar, 30 s de inactividad y 60 s totales por túnel. A los 60 s el proxy cierra el túnel aunque siga circulando tráfico. Así, un cliente que envíe datos poco a poco no puede ocupar indefinidamente una de las 32 plazas.
 

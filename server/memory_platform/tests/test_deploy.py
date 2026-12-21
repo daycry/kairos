@@ -574,6 +574,13 @@ class McpServiceTests(unittest.TestCase):
             deploy.main([])
         self.assertIn('memory-mcp', json.loads(output.getvalue())['services'])
 
+    def test_egress_starts_explicitly_and_shares_the_isolated_api_image(self):
+        import yaml
+        self.assertIn('memory-egress', deploy.SERVICES)
+        override = yaml.safe_load(deploy.isolation_override('kairos-rehearsal', 18790, 15173).replace('!override', ''))
+        self.assertEqual(override['services']['memory-egress']['image'], override['services']['memory-api']['image'])
+        self.assertEqual(override['networks']['oidc-egress']['name'], 'kairos-rehearsal_oidc-egress')
+
     def test_a_rehearsal_gets_its_own_image_and_network_for_the_service(self):
         import yaml
         override = yaml.load(deploy.isolation_override('kairos-rehearsal', 18790, 15173).replace('!override', ''), Loader=yaml.SafeLoader)
@@ -582,12 +589,14 @@ class McpServiceTests(unittest.TestCase):
 
     def test_the_new_network_of_an_upgrade_is_created_by_the_start_not_a_missing_infrastructure_error(self):
         # The start creates these networks on upgrade; a missing pre-existing network still stops deployment.
-        self.assertEqual(deploy.NEW_NETWORKS, ('mcp', 'portal-api', 'portal-edge'))
+        self.assertEqual(deploy.NEW_NETWORKS, ('mcp', 'portal-api', 'portal-edge', 'oidc-egress'))
 
     def test_the_diagnosis_knows_the_service_and_its_network(self):
         source = (self.root / 'scripts' / 'diagnose-deployment.py').read_text(encoding='utf-8')
         self.assertIn("'memory-mcp'", source)
         self.assertIn('knowledge-graphs_mcp', source)
+        self.assertIn("'memory-egress'", source)
+        self.assertIn('knowledge-graphs_oidc-egress', source)
 
     def test_the_diagnosis_inspects_both_portal_networks(self):
         spec = importlib.util.spec_from_file_location('diagnose', self.root / 'scripts' / 'diagnose-deployment.py')

@@ -25,7 +25,7 @@ def defaults(value):
 def stack(model, dimensions):
     base = yaml.safe_load((ROOT/'docker-compose.yml').read_text())
     services = {}
-    for key in ('postgres', 'migrate', 'api', 'worker', 'mcp', 'web'):
+    for key in ('postgres', 'migrate', 'egress', 'api', 'worker', 'mcp', 'web'):
         name = 'memory-' + key
         service = defaults(copy.deepcopy(base['services'][name]))
         for field in ('build', 'profiles', 'secrets', 'ports'):
@@ -92,7 +92,7 @@ def stack(model, dimensions):
                      'interval':'15s','timeout':'5s','retries':6,'start_period':'60s'})
     api['depends_on']['inference'] = {'condition':'service_healthy'}
     worker['depends_on']['inference'] = {'condition':'service_healthy'}
-    networks = {k:{'internal':True} for k in ('memory-data','inference','mcp')}
+    networks = {k:{'internal':True} for k in ('memory-data','inference','mcp','oidc-egress')}
     networks['egress'] = {}
     for name,subnet,gateway in (('portal-api',0,1),('portal-edge',8,9)):
         networks[name] = {'internal': name=='portal-api','ipam':{'config':[

@@ -57,11 +57,11 @@ LOCK_OFFSET = 1 << 30  # Windows: the byte that is locked lies far beyond the co
 LOCK_FILE = 'deployment.lock'  # in the private directory of the project: held with an operating-system lock by the deployment that runs, emptied (never deleted) when it ends (T-61, CA-23)
 ISOLATED_PRIVATE_FILES = ('memory-platform.env', 'compose.override.yml', 'deployment-status.json', 'deployment-status.tmp', LOCK_FILE)
 VOLUMES = (DEFAULT_PROJECT + '_memory-postgres-data', DEFAULT_PROJECT + '_memory-backups')
-SERVICES = ('memory-api', 'memory-worker', 'memory-mcp', 'memory-web')
+SERVICES = ('memory-egress', 'memory-api', 'memory-worker', 'memory-mcp', 'memory-web')
 OPERATOR_SERVICES = (('memory-probe', 'probe', 'probe_recreated'), ('memory-backup', 'backup', 'backup_recreated'))  # (service, profile, report key): opt-in services of the `operator` image
 REHEARSAL_PORTAL_SUBNET = '10.245.238.0/28'
 PORTAL_PROBE_IP = '198.51.100.40'  # TEST-NET-2. Only sent by the host verifier.
-NEW_NETWORKS = ('mcp', 'portal-api', 'portal-edge')  # networks that an installation made before this release does not have yet: the start creates them, a missing one is not an error
+NEW_NETWORKS = ('mcp', 'portal-api', 'portal-edge', 'oidc-egress')  # networks that an installation made before this release does not have yet: the start creates them, a missing one is not an error
 BACKFILL_TIMEOUT_SECONDS = 1800  # queues jobs in short transactions; the worker does the embedding after `start`
 BACKFILL_REPORT_KEYS = ('status', 'reason', 'enqueued', 'derived', 'failed', 'pending', 'remaining', 'batches', 'embedding_filled', 'stale_marked')  # counts only, never anything else
 STUB_SERVICE, STUB_PORT, STUB_DIMENSIONS = 'embed-stub', 11434, 768  # the simulated embedding provider of an isolated rehearsal (T-71, T-72); 768 = nomic-embed-text, the vector index
@@ -547,6 +547,7 @@ services:
   memory-migrate: {{image: {image('api')}}}
   memory-bootstrap: {{image: {image('api')}}}
   memory-files: {{image: {image('api')}}}
+  memory-egress: {{image: {image('api')}}}
   memory-api:
     image: {image('api')}
     ports: !override ['127.0.0.1:{api_port}:8790']
@@ -569,6 +570,7 @@ services:
   inference: {{name: {project}_inference}}
   webui: {{name: {project}_webui}}
   mcp: {{name: {project}_mcp}}
+  oidc-egress: {{name: {project}_oidc-egress}}
   portal-api:
     ipam:
       config: !override [{{subnet: {link}, gateway: {link_gateway}}}]

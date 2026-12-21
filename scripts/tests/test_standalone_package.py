@@ -26,6 +26,15 @@ class StandaloneTest(unittest.TestCase):
         cls.stack = module('stack')
         cls.inference = module('inference')
 
+    def test_egress_uses_the_api_image_and_a_private_oidc_network(self):
+        stack = self.stack.stack('multilingual-e5-small', 384)
+        services = stack['services']
+        self.assertIn('memory-egress', services['memory-api']['depends_on'])
+        self.assertEqual(services['memory-egress']['image'], services['memory-api']['image'])
+        self.assertTrue(stack['networks']['oidc-egress']['internal'])
+        self.assertEqual({name for name, service in services.items() if 'oidc-egress' in service.get('networks', {})},
+                         {'memory-api', 'memory-egress'})
+
     def test_isolated_volume_names_and_one_port(self):
         stack = self.stack.stack('multilingual-e5-small',384)
         self.assertNotIn('knowledge-graphs', str(stack))
