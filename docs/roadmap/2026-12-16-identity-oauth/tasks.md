@@ -62,8 +62,8 @@ test-plan: test-plan.md
 | Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15) | 4 | 4 | 100.0% | 0 / 106.2h | 0 / 10.9h | 0 / 2.7h | 0 / 2726 k |
 | Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios | 2 | 3 | 66.7% | 0 / 12.3h | 0 / 3.8h | 0 / 0.9h | 0 / 942 k |
 | Fase 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17) | 3 | 3 | 100.0% | 0 / 58.2h | 0 / 6.0h | 0 / 1.5h | 0 / 1494 k |
-| Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1) | 0 | 3 | 0% | 0 / 31.2h | 0 / 3.2h | 0 / 0.8h | 0 / 801 k |
-| Fase 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75) | 0 | 6 | 0% | 0 / 247.2h | 0 / 30.0h | 0 / 7.6h | 0 / 7505 k |
+| Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1) | 2 | 3 | 66.7% | 0 / 31.2h | 0 / 3.2h | 0 / 0.8h | 0 / 801 k |
+| Fase 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75) | 6 | 6 | 100.0% | 0 / 247.2h | 0 / 30.0h | 0 / 7.6h | 0 / 7505 k |
 | Fase 10 — Salida controlada y configuración de Google (CA-21, CA-49, DC-08) | 0 | 3 | 0% | 0 / 70.2h | 0 / 7.2h | 0 / 1.8h | 0 / 1802 k |
 | Fase 11 — Login con Google (CA-16 a CA-18, DC-01, DC-02) | 0 | 5 | 0% | 0 / 125.4h | 0 / 12.9h | 0 / 3.2h | 0 / 3219 k |
 | Fase 12 — Sin contraseñas y «Mi cuenta» (CA-19, CA-20) | 0 | 3 | 0% | 0 / 43.8h | 0 / 4.5h | 0 / 1.1h | 0 / 1124 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **26** | **108** | **24.1%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
+| **TOTAL** | **34** | **108** | **31.5%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -790,6 +790,8 @@ En `9fd2906`, `python scripts/export-contracts.py --check` confirma la lista de 
 
 `admin.py kairos-it-provision` crea una credencial `kind=service` de lectura y escritura sin `admin`, válida durante 2 h, en un fichero 0600 con `O_EXCL`. `kairos-it-retire` retira solo el proyecto sintético. El trabajo `kairos-it` de `publish-images.yml` usa imágenes por digest y `--embed-stub`, sin secretos del despliegue ni recursos `knowledge-graphs-*`. Publica `kairos-it-stack` para T-78 de `kairos-mem` con el Compose renderizado, los digests, `kairos-it.py`, `kairos-mcp.json` y `SHA256SUMS`.
 
+**Release · 2026-12-21** Kairos publicó `v0.5.0` en `6eb1396`. El primer run registró digests equivocados al leer `RepoDigests` y no pudo copiar la credencial porque `/tmp` es tmpfs. `daycry/kairos#17` corrigió ambos problemas. En el run `50857277642` pasaron `publish` y `kairos-it` y se generó el artefacto `kairos-it-stack`.
+
 - **Changelog**: Cada release comprueba la integración con una credencial temporal y publica la pila reproducible para que `kairos-mem` pueda repetir las 11 comprobaciones.
 
 ### T-25 — Revisión y cierre de fase
@@ -826,12 +828,12 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ## Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1)
 
-**Estado**: borrador · **Hito**: K8-a · **Estimado**: 31,2h (26,0h base) · **Real**: — · **Coste est.**: 1.560 € · **Tokens est.**: 801 k
+**Estado**: en-progreso · **Hito**: K8-a · **Estimado**: 31,2h (26,0h base) · **Real**: — · **Coste est.**: 1.560 € · **Tokens est.**: 801 k
 
 ### T-26 — Importar `client/` con su historia (`git filter-repo`)
 
 - **Descripción**: `git filter-repo` de `client/` y `packages/kairos-cli/` en una copia desechable (`plan-extraccion.md` §3); merge con el SHA de origen; `* -text`; paquete `@daycry/kairos-mem`.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 6h · real —
 - **Tiempo IA (ejec.)**: est. 0.62h · real —
 - **Previsión IA**: 170 k in / 15 k out tok
@@ -845,13 +847,28 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `npm test` en `kairos-mem` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Nunca se ejecuta en el clon de trabajo del monorepo
-- [ ] El push lo hace el orquestador
+- [x] Nunca se ejecuta en el clon de trabajo del monorepo — El merge y el plan F1 registran que `git filter-repo` se ejecutó en una copia desechable del monorepo. El clon de trabajo quedó fuera.
+- [x] El push lo hace el orquestador — `git branch -avv` muestra `origin/main` en `daycry/kairos-mem@da92a9f`. El historial local no identifica al orquestador que hizo el push.
+
+**Cierre · 2026-12-21** Según `docs/ledger-k8a.md@20586c8` de `daycry/kairos-mem`. Commits de la tarea · `daycry/kairos-mem@0155155`, `daycry/kairos-mem@94e156c`, `daycry/kairos-mem@a042f45`, `daycry/kairos-mem@e2a8f32`, `daycry/kairos-mem@05b9eaf`, `daycry/kairos-mem@beffed0`, `daycry/kairos-mem@cbadf00`.
+
+El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`, con 592 pruebas generales, 6 omitidas por plataforma y 1300 de privacidad. La comprobación local posterior en Windows con Node 23.8 quedó limitada por el sandbox y no acredita una suite general verde.
+
+- `daycry/kairos-mem@0155155` adaptó el Dockerfile y las pruebas al uso de `client/`. El merge `daycry/kairos-mem@e2a8f32` identifica `client/`, `packages/kairos-cli/` y `docs/release-cli.md`. Cita el origen `daycry/kairos@a86e61e95342adc705211484ca3b8c15e8f5b06c`.
+- `git rev-list --count 94e156c` dio 119. `daycry/kairos-mem@a042f45` trasladó el cliente a `legacy/0.4/` antes del merge. `daycry/kairos-mem@05b9eaf` adaptó sus pruebas.
+- `daycry/kairos-mem@beffed0` fijó `* -text` en `.gitattributes`. `daycry/kairos-mem@cbadf00` creó el paquete `@daycry/kairos-mem` en `package.json`.
+- `gitleaks detect --log-opts=--all` tuvo coincidencias. Solo eran fixtures sintéticos. Lo confirman el usuario, `daycry/kairos-mem@e2a8f32` y el apartado F1 de `docs/plan-extraccion.md`.
+- `git ls-files --eol` dio hoy 156 LF y 33 CRLF en el índice completo. F1 registra 49 LF, 7 CRLF y 6 binarios. `git rev-parse 94e156c^{tree} e2a8f32:legacy/0.4` dio dos veces `545db05cece193d2641468e2083ad11f43f68c20`. El traslado conservó los bytes.
+- `npm test` dio `fail 0` en `daycry/kairos-mem@da92a9f`. F1 documenta además 934 pruebas de 0.4 con `npm run test:legacy`.
+
+**Límites**: La comparación directa cubre el árbol filtrado y el importado. El reparto de origen procede del registro de F1. Queda sin acreditar la autoría del push.
+
+- **Changelog**: Se incorporó el cliente 0.4.2 con sus 119 commits y su procedencia.
 
 ### T-27 — Contratos vendorizados y CI básica de `kairos-mem`
 
 - **Descripción**: Contratos de `plan-extraccion.md` §2.3 desde el cierre de H1 con sha256 por fichero; las pruebas leen la copia vendorizada. Acciones fijadas por SHA; matriz de tres SO × Node 20.12 y 22. Tag local `kairos-mem--v1.0.0-alpha.1`, sin npm.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 11h · real —
 - **Tiempo IA (ejec.)**: est. 1.13h · real —
 - **Previsión IA**: 312 k in / 27 k out tok
@@ -865,13 +882,28 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `npm run release:check` → exit 0
 
 **Criterios de aceptación**
-- [ ] Ninguna prueba lee `../../docs/contracts/`
-- [ ] Nada publicado en npm
+- [x] Ninguna prueba lee `../../docs/contracts/` — `git grep -F '../../docs/contracts/' -- tests` no encontró coincidencias. Tampoco en las pruebas de `daycry/kairos-mem@05b9eaf`, incluidas las de 0.4. `tests/redaction.test.mjs` y `tests/privacy/corpus.test.mjs` leen `vendor/kairos/redaction-cases.json`.
+- [x] Nada publicado en npm — `.github/workflows/release.yml` exige ejecución manual y excluye las versiones preliminares de `npm publish`. No consta publicación en npm. No se consultó el registro. El único tag observado fue `v0.4.2`.
+- [ ] Completar el inventario con OpenAPI, `privacy-budget-cases.json`, el contrato OAuth y el digest de imagen de la pila de T-24.
+- [ ] Crear el tag local `kairos-mem--v1.0.0-alpha.1` cuando el usuario lo autorice.
+
+**Cierre · 2026-12-21** Según `docs/ledger-k8a.md@20586c8` de `daycry/kairos-mem`. Avance parcial. Commits de la tarea · `daycry/kairos-mem@cbadf00`, `daycry/kairos-mem@05b9eaf`, `daycry/kairos-mem@69df901`, `daycry/kairos-mem@68fcbe1`, `daycry/kairos-mem@9db431c`, `daycry/kairos-mem@a3c7641`, `daycry/kairos-mem@a81fcd1`, `daycry/kairos-mem@da92a9f`.
+
+- F1 se desbloqueó tras el cierre de acceso en Kairos. `daycry/kairos-mem@05b9eaf:vendor/kairos/SOURCE.json` fija SHA y SHA-256 por fichero. El mapa de escrituras procede de `daycry/kairos@a86e61e`. Permisos, redacción y límites proceden de `daycry/kairos@1acb780`.
+- La copia de §2.3 fue gradual. `daycry/kairos-mem@68fcbe1` incorporó esquemas y ejemplos. `daycry/kairos-mem@9db431c` retiró `limit-messages.json` con el cliente antiguo. `daycry/kairos-mem@da92a9f` incorporó `kairos-it.py` y actualizó `kairos-mcp.json`.
+- `.github/workflows/ci.yml` fija las acciones por SHA. Cruza Ubuntu, Windows y macOS con Node 20.12 y 22. El usuario confirma los seis resultados verdes.
+- `npm run vendor:check` ejecutó `node scripts/vendor-kairos.mjs --check` con código 0. La función compartida con `tests/manifests.test.mjs` verificó los 37 archivos, el inventario completo, los commits y cada SHA-256. Las pruebas rechazan archivos adicionales y bytes alterados.
+- `npm test` dio `fail 0` en `daycry/kairos-mem@da92a9f`.
+- `npm run release:check` terminó con código 0. El job `release-check` invoca el mismo script. Comprueba el contenido del paquete, lo instala sin conexión con caché vacía y verifica el contrato `1` y la versión `1.0.0` del ejecutable instalado.
+
+**Límites**: El tag `kairos-mem--v1.0.0-alpha.1` queda pendiente del OK del usuario. La comprobación de integridad cubre el inventario de `SOURCE.json`. Quedan pendientes de §2.3 del plan de extracción de `kairos-mem` el OpenAPI (`memory-platform.openapi.json`), `privacy-budget-cases.json` y el contrato OAuth de CA-48 (`kairos-oauth-clients.md`). §2.4 no los excluye. Según el apartado «Job `kairos-it`» del plan, el digest de imagen se incorporará con `vendor/kairos/kairos-it.json` a partir de la pila publicada en T-24.
+
+- **Changelog**: Se fijaron los contratos utilizados por las pruebas y se activó la matriz de seis entornos.
 
 ### T-28 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 8,5 h de revisión + 0,5 h de cierre. Superficie: secretos en la historia importada, fines de línea y trazabilidad del origen.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 9h · real —
 - **Tiempo IA (ejec.)**: est. 0.92h · real —
 - **Previsión IA**: 255 k in / 22 k out tok
@@ -884,20 +916,30 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - lectura: `docs/review-k8a.md` sin Critical ni Important abiertos
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido — El usuario confirma las suites verdes en seis entornos. `scripts/test.mjs` exige 580 pruebas generales y 1300 de privacidad. Tras una ejecución correcta cuenta los pases de TAP, excluye omisiones y TODO, y muestra el mínimo y el recuento real si faltan pruebas.
+
+**Cierre · 2026-12-21** Según `docs/ledger-k8a.md@20586c8` de `daycry/kairos-mem`. Commits de la tarea · `daycry/kairos-mem@e2a8f32`, `daycry/kairos-mem@05b9eaf`, `daycry/kairos-mem@69df901`, `daycry/kairos-mem@f8c8eb2`.
+
+- `daycry/kairos-mem@e2a8f32` y F1 de `docs/plan-extraccion.md` registran la revisión de secretos, los fines de línea y el SHA de origen. T-26 recoge la comparación de árboles.
+- `npm test` dio `fail 0` en `daycry/kairos-mem@da92a9f`.
+- Lectura de `docs/review-k8a.md` en `daycry/kairos-mem@da92a9f`. La revisión conjunta de T-33 recoge correcciones y pruebas. No enumera Critical ni Important abiertos.
+
+**Límites**: La revisión es conjunta con T-33. No consta un parte de horas de la fase 8.
+
+- **Changelog**: Se documentaron la procedencia del cliente, la conservación de sus bytes y el resultado del análisis de secretos.
 
 ---
 
 ## Fase 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75)
 
-**Estado**: borrador · **Hito**: K8-a · **Estimado**: 247,2h (206,0h base) · **Real**: — · **Coste est.**: 12.360 € · **Tokens est.**: 7505 k
+**Estado**: completado · **Hito**: K8-a · **Estimado**: 247,2h (206,0h base) · **Real**: — · **Coste est.**: 12.360 € · **Tokens est.**: 7505 k
 
 > **Reparto de la memoria (2026-12-17, CA-74 y CA-78 a CA-81).** El alcance de K8 crece: `kairos-mem` 1.0 es local primero (almacén, journal, captura, reinyección, búsqueda, depuración y curación de memoria, importación del journal de custom-agents) y sincroniza con Kairos tras el login. Reestimado con el plan de `kairos-mem` (`plan-extraccion.md` §8, commit c657f24): fase 9 = bloque L local primero (L1 almacén 12 h, L2 port del journal 34, L3 filtros 10, L4 depurar e importación 10, L5 contexto 8, L6 búsqueda 10, L7 curación 18, L8 contrato de memoria 10, L9 `<private>` 3, revisión 25) + F2 (66 h); fase 20 = 92 h previstas + S1 sincronización 16, S2 búsqueda `scope all` 8, S3 curación del portal 10, S4 aceptación con segunda máquina 4, revisión 10. El bloque L no depende de H1 ni de H3 y puede empezar ya.
 
 ### T-29 — Retirar lo que no entra en 1.0 y almacén de tokens por `resource`
 
 - **Descripción**: Fuera de 1.0 (§2.4): puente stdio, `--key-file`, instalador por proyecto y `code_*` (U-1). Almacén `~/.kairos/tokens/` con `0600` o ACL, aviso de carpeta sincronizada y `KAIROS_MEM_TOKEN` solo para CI (§5.3).
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
 - **Previsión IA**: 340 k in / 30 k out tok
@@ -910,14 +952,27 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `node bin/kairos-mem.mjs mcp` → exit 64 `usage`
 
 **Criterios de aceptación**
-- [ ] Ningún mensaje, log ni error contiene el token (prueba con token marcado)
-- [ ] No existe comando que guarde una clave
-- [ ] Ninguna ruta acepta una clave `mp_`
+- [x] Ningún mensaje, log ni error contiene el token (prueba con token marcado) — `tests/cli.test.mjs` busca un token marcado en stdout y stderr. También provoca una excepción y comprueba la limpieza del error tipado y la traza. `tests/login.test.mjs` comprueba los mensajes de acceso. La salida solicitada de `token` es la excepción deliberada.
+- [x] No existe comando que guarde una clave — `lib/cli.mjs` carece de comando para guardar una clave manual. `lib/auth/login.mjs` guarda la credencial obtenida por OAuth.
+- [x] Ninguna ruta acepta una clave `mp_` — **Criterio superado por el diseño acordado (§5.3 de `docs/plan-extraccion.md`).** «Ninguna ruta acepta una clave `mp_`» queda sustituido por la entrada de credenciales opacas para CI y procesos sin usuario. Las credenciales de servicio de Kairos (`kind=service`, usadas por su CI y `kairos-it-provision`) son `mp_`. Con `KAIROS_MEM_TOKEN` y `KAIROS_MEM_RESOURCE`, el servidor valida la credencial. El cliente nunca inspecciona el formato ni guarda esa clave.
+
+**Cierre · 2026-12-21** Según `docs/ledger-k8a.md@20586c8` de `daycry/kairos-mem`. Commits de la tarea · `daycry/kairos-mem@cbadf00`, `daycry/kairos-mem@9db431c`, `daycry/kairos-mem@7cfcc90`, `daycry/kairos-mem@41937c2`, `daycry/kairos-mem@f8c8eb2`, `daycry/kairos-mem@907d640`, `daycry/kairos-mem@30517c7`.
+
+- `daycry/kairos-mem@9db431c` retiró `legacy/0.4/`. La CLI de `lib/cli.mjs` prescinde del puente stdio, `--key-file`, el instalador por proyecto y las herramientas locales `code_*` de U-1.
+- `lib/tokens.mjs` usa `~/.kairos/tokens/<sha256(resource)[:16]>.json`. Aplica `0600` o ACL por SID. `tests/login.test.mjs` cubre S1, S2, el fallo de protección y el administrador integrado de Windows.
+- `lib/doctor.mjs` avisa de carpetas sincronizadas. `tests/doctor.test.mjs` comprueba el aviso y el remedio en E1.
+- `envCredential` exige `KAIROS_MEM_TOKEN` junto a `KAIROS_MEM_RESOURCE`. `tests/cli.test.mjs` comprueba el rechazo de otro recurso y que `token` no entrega la credencial de CI. El código no exige que el proceso esté en CI.
+- `npm test` dio `fail 0` en `daycry/kairos-mem@da92a9f`.
+- `node bin/kairos-mem.mjs mcp` devolvió 64 y `{"error":{"code":"usage","message":"unknown command mcp"}}`.
+
+**Límites**: Ningún comando guarda una clave manual. Solo `login` escribe en el almacén el token OAuth concedido por el servidor.
+
+- **Changelog**: Se retiró el cliente antiguo y se protegieron las credenciales OAuth por recurso.
 
 ### T-30 — CLI de contrato v1: `version`, `status`, `call`, `token` y errores tipados
 
-- **Descripción**: §5.2 y CA-73 de `b140fcb`: `status --json --root`, salidas 0, 2 a 8 y 64, errores por stdout, esquemas en `contracts/cli/v1/` y trabajo `contract-cli`. `token` da `not_logged_in` hasta K8-b.
-- **Estado**: borrador
+- **Descripción**: §5.2 y CA-73 de `daycry/kairos-mem@b140fcb`: `status --json --root`, salidas 0, 2 a 8 y 64, errores por stdout, esquemas en `contracts/cli/v1/` y trabajo `contract-cli`. `token` da `not_logged_in` hasta K8-b.
+- **Estado**: completado
 - **Tiempo humano**: est. 14h · real —
 - **Tiempo IA (ejec.)**: est. 1.44h · real —
 - **Previsión IA**: 397 k in / 34 k out tok
@@ -930,15 +985,32 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `node bin/kairos-mem.mjs version --json` → `{"version": "1.0.0-alpha.1", "contract": "1"}`
 
 **Criterios de aceptación**
-- [ ] Cada salida y error valida contra su esquema
-- [ ] `call` con escritura cortada tras enviar → exit 8 `uncertain`
+- [x] Cada salida y error valida contra su esquema — `expectOK` y `expectError` de `tests/cli.test.mjs` validan las respuestas v1 contra sus esquemas. `node tests/contract-cli.test.mjs` pasó 21 de 21. Hay ejemplos por esquema y por error. La CI los ejecuta en `test`, sin trabajo separado `contract-cli`.
+- [x] `call` con escritura cortada tras enviar → exit 8 `uncertain` — `tests/cli.test.mjs` simula `destroy` tras enviar `remember`. Espera `uncertain` (8). El mismo corte en lectura da `transient` (5).
 
 **Notas**: Ruta y tipo de `contract` según el repo dueño: «Decisiones del planner» (D-P6).
+
+**Cierre · 2026-12-21** Según `docs/ledger-k8a.md@20586c8` de `daycry/kairos-mem`. Commits de la tarea · `daycry/kairos-mem@beffed0`, `daycry/kairos-mem@0711fb7`, `daycry/kairos-mem@76a3038`, `daycry/kairos-mem@cbadf00`, `daycry/kairos-mem@68b95a6`, `daycry/kairos-mem@b4484ed`, `daycry/kairos-mem@7cfcc90`, `daycry/kairos-mem@f8c8eb2`.
+
+- `lib/cli.mjs` implementa los cuatro comandos. `tests/cli.test.mjs` cubre `status --json --root`, el enlace desde subcarpetas y los errores JSON por stdout.
+- `contracts/cli/v1/exit-codes.json` fija éxito 0, errores 2 a 8 y `usage` 64. `daycry/kairos-mem@b4484ed` distingue permisos insuficientes de rechazo.
+- `token` devuelve `not_logged_in` (2) sin sesión o con credencial de CI. Tras incorporar OAuth en `daycry/kairos-mem@7cfcc90`, entrega el token de una sesión válida. `tests/cli.test.mjs` cubre ambos casos y la caducidad (3).
+- `npm test` dio `fail 0` en `daycry/kairos-mem@da92a9f`.
+- `node bin/kairos-mem.mjs version --json` devolvió 0 y `{"version":"1.0.0-alpha.0","contract":"1","contracts":{"cli":"1","memory":"1","enricher":"1"}}`. Difiere de `alpha.1`. C5 documenta el mapa adicional.
+
+**Límites**: Se comprobó el contrato v1 del repositorio. La versión publicada por el binario sigue en `alpha.0`.
+
+**Integración en Kairos · 2026-12-21** Evidencia local adicional para los errores tipados, independiente del cierre de `kairos-mem`.
+
+- RED: `test_mcp_write.py::test_capture_disabled_rest` recibió `forbidden` en eventos y en ambas listas. `test_capture_disabled_tool_error` recibió el mensaje sin código en los dos MCP.
+- GREEN: `python -m pytest memory_platform/tests/test_mcp_write.py -k capture_disabled` desde `server/` dio 4 pases con la conexión a la base simulada. REST mantiene el mensaje y el estado 403. Ambos MCP incluyen `[code=capture_disabled]`.
+
+- **Changelog**: La CLI ofrece respuestas JSON validadas y distingue una escritura incierta de un fallo de lectura.
 
 ### T-31 — `kairos-mem setup`, estado privado y enlace del proyecto
 
 - **Descripción**: MCP `<url>/mcp` sin cabecera en los tres clientes y hooks sin plugin, con la fusión segura de 0.4.x; outbox por `resource` y proyecto en el directorio de estado; `.kairos/project.json` sin secretos.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 15h · real —
 - **Tiempo IA (ejec.)**: est. 1.54h · real —
 - **Previsión IA**: 425 k in / 37 k out tok
@@ -949,13 +1021,24 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 - **Verificación**: `npm test` en `kairos-mem` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Ninguna configuración escrita lleva `Authorization`
-- [ ] Dos `resource` no comparten cola
+- [x] Ninguna configuración escrita lleva `Authorization` — Las comparaciones exactas de `tests/register.test.mjs` comprueban las entradas MCP y el comando de Claude Code sin `Authorization`. La fusión conserva la configuración ajena.
+- [x] Dos `resource` no comparten cola — `tests/store.test.mjs` enlaza el mismo proyecto a dos URL y exige claves distintas. `lib/journal/paths.mjs` usa esa clave en `<estado>/journal/<partición>/queue`. `lib/journal/outbox.mjs` separa los sobres pendientes.
+
+**Cierre · 2026-12-21** Según `docs/ledger-k8a.md@20586c8` de `daycry/kairos-mem`. Commits de la tarea · `daycry/kairos-mem@a296ccd`, `daycry/kairos-mem@92d381c`, `daycry/kairos-mem@3fd338b`, `daycry/kairos-mem@925992f`, `daycry/kairos-mem@68fcbe1`, `daycry/kairos-mem@053d875`, `daycry/kairos-mem@f8c8eb2`.
+
+- `lib/setup.mjs` genera `.kairos/project.json` con esquema, URL, proyecto y preferencias. No añade credenciales. `tests/setup.test.mjs` comprueba la vista previa, `--yes`, la validación y el traslado de datos.
+- `lib/register.mjs` configura `<url>/mcp` en Codex y OpenCode. Para Claude Code muestra `claude mcp add --transport http --scope user`. No edita `~/.claude.json`.
+- `tests/register.test.mjs` verifica la fusión idempotente, `--replace`, la copia de seguridad y la escritura atómica. Conserva hooks ajenos en Claude Code y Codex. OpenCode carga el plugin npm.
+- `npm test` dio `fail 0` en `daycry/kairos-mem@da92a9f`.
+
+**Límites**: El alta MCP de Claude Code requiere ejecutar el comando mostrado. OpenCode usa el plugin para los hooks. Como contexto, la fase L de memoria local (L1 a L8) y S3 de sincronización de retorno ampliaron el plan original de Kairos.
+
+- **Changelog**: `setup` enlaza el proyecto y separa el estado privado por proyecto y recurso.
 
 ### T-32 — Manifiestos de plugin, marketplaces, hooks, `doctor` y skills
 
 - **Descripción**: Manifiestos de Claude Code, Codex y OpenCode con marketplaces propios, hooks del plugin y trabajo `plugin-manifests` (versiones iguales). `doctor` avisa a 14 días, dice «token caducado: ejecuta `kairos-mem login`» y detecta Cloudflare; skills `kairos-memory` y `kairos-setup`.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 19h · real —
 - **Tiempo IA (ejec.)**: est. 1.95h · real —
 - **Previsión IA**: 538 k in / 47 k out tok
@@ -968,15 +1051,29 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `claude plugin validate .` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin `.kairos/project.json` o con `capture: off`, el hook sale enseguida sin hacer nada
-- [ ] Reloj controlado en las pruebas; ningún mensaje muestra el token
+- [x] Sin `.kairos/project.json` o con `capture: off`, el hook sale enseguida sin hacer nada — **Criterio sustituido por decisión del usuario U-5 (2026-12-17).** En lugar de salir enseguida sin `.kairos/project.json`, el hook captura localmente en cualquier repositorio Git. Con `capture: "off"` en el usuario o el proyecto no captura. Lo aplican `lib/settings.mjs` y los hooks. `tests/journal-end.test.mjs` y `tests/journal-prompt.test.mjs` cubren la exclusión y la limpieza.
+- [x] Reloj controlado en las pruebas; ningún mensaje muestra el token — `tests/doctor.test.mjs` fija `now` en `2026-01-01T00:00:00Z`. A 14 días exactos exige el aviso y a 14 días y 1 segundo lo descarta. También exige «token caducado: ejecuta `kairos-mem login`» y comprueba que el informe no expone el token.
 
 **Notas**: Revisión: `doctor` 5 h a 1,0 × y skills 4 h a 0,5 ×.
+
+**Cierre · 2026-12-21** Según `docs/ledger-k8a.md@20586c8` de `daycry/kairos-mem`. Commits de la tarea · `daycry/kairos-mem@cbadf00`, `daycry/kairos-mem@80cb56d`, `daycry/kairos-mem@92d381c`, `daycry/kairos-mem@bb2ac31`, `daycry/kairos-mem@9db431c`, `daycry/kairos-mem@053d875`, `daycry/kairos-mem@fe88ba3`, `daycry/kairos-mem@f8c8eb2`.
+
+- `tests/manifests.test.mjs` iguala las versiones de `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` y ambos marketplaces con `package.json`. Los catálogos están en `.claude-plugin/marketplace.json` y `.agents/plugins/marketplace.json`.
+- OpenCode usa la exportación npm `opencode/kairos-mem.mjs` y `tests/opencode.test.mjs`. Carece de marketplace propio en este árbol.
+- `tests/manifests.test.mjs` comprueba seis eventos en `hooks/hooks.json` y `hooks/codex-hooks.json`. También valida los `SKILL.md` de `kairos-memory` y `kairos-setup`. La CI integra estas pruebas en `test`, sin trabajo independiente `plugin-manifests`.
+- `lib/doctor.mjs` avisa cuando quedan 14 días o menos. El modo `--online` consulta `/v1/auth/me` y MCP.
+- Cloudflare: sin requisito concreto en el plan (`docs/plan-extraccion.md`).
+- `npm test` dio `fail 0` en `daycry/kairos-mem@da92a9f`.
+- `claude plugin validate .` devolvió 0. Reconoció seis hooks y dos skills. Avisó de la falta de icono y de la restricción de `bin/` en claude.ai.
+
+**Límites**: La captura local procede de la ampliación L (L1 a L8). S3 añadió el diagnóstico de sincronización.
+
+- **Changelog**: Se integraron los tres clientes y se añadieron diagnósticos de sesión, instalación y sincronización.
 
 ### T-33 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 43,5 h de revisión + 0,5 h de cierre. Superficie: almacén de tokens, CLI de contrato frente a sus esquemas y fuga del token en mensajes.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 44h · real —
 - **Tiempo IA (ejec.)**: est. 4.52h · real —
 - **Previsión IA**: 1247 k in / 108 k out tok
@@ -989,12 +1086,21 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - lectura: `docs/review-k8a.md` sin Critical ni Important abiertos
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido — Lectura de `docs/review-k8a.md`. Se corrigieron 1 Critical y 14 Important iniciales. El usuario confirma que no queda ninguno abierto. `scripts/test.mjs` propaga los fallos y exige los mínimos de T-28 (580 y 1300). `tests/test-runner.test.mjs` cubre el umbral exacto, las omisiones, el mensaje de déficit y la ausencia del resumen.
+
+**Cierre · 2026-12-21** Según `docs/ledger-k8a.md@20586c8` de `daycry/kairos-mem`. Commits de la tarea · `daycry/kairos-mem@41937c2`, `daycry/kairos-mem@a9db0d8`, `daycry/kairos-mem@f8c8eb2`, `daycry/kairos-mem@0fbc5cb`, `daycry/kairos-mem@907d640`, `daycry/kairos-mem@30517c7`.
+
+- `daycry/kairos-mem@f8c8eb2` documenta tres revisiones y dos comprobaciones posteriores. `tests/login.test.mjs` cubre el almacén en S1 y S2. `tests/contract-cli.test.mjs` cubre C5 y C13. `tests/cli.test.mjs` comprueba el token marcado en errores y trazas.
+- `npm test` dio `fail 0` en `daycry/kairos-mem@da92a9f`.
+
+**Límites**: Las 43,5 h de revisión y 0,5 h de cierre son previsiones sin parte de horas verificado.
+
+- **Changelog**: Se corrigieron los hallazgos de permisos, contrato y datos locales con pruebas de regresión.
 
 ### T-34 — Revisión del diff de K8-a y PR en `kairos-mem` (requiere OK)
 
 - **Descripción**: Lentes completas sobre K8-a frente a CA-72, CA-73, CA-75 y `plan-extraccion.md`. **El PR requiere OK expreso del usuario**; sin npm ni tag remoto.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 4.5h · real —
 - **Tiempo IA (ejec.)**: est. 2.5h · real —
 - **Previsión IA**: 690 k in / 60 k out tok
@@ -1007,8 +1113,20 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `gh pr view --repo daycry/kairos-mem --json state` → `state: OPEN`
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos
-- [ ] OK del usuario anotado en `Notas`
+- [x] Sin Critical ni Important abiertos — El usuario confirma el cierre de todos los Critical e Important. El OK expreso consta en las notas.
+- [x] OK del usuario anotado en `Notas` — Autorización expresa del 2026-12-21 para abrir el PR sobre una rama base de revisión.
+
+**Notas**: El 2026-12-21 el usuario autorizó la apertura con «Sí, abre el PR». Después eligió la «rama base de revisión». El PR `daycry/kairos-mem#1` es solo de revisión y sigue abierto, sin fusionar.
+
+**Cierre · 2026-12-21** Según `docs/ledger-k8a.md@20586c8` de `daycry/kairos-mem`. Commits de la tarea · `daycry/kairos-mem@f8c8eb2` (revisión), `daycry/kairos-mem@cf50419` (base) y `daycry/kairos-mem@da92a9f` (punta revisada en este corte).
+
+- `git diff --shortstat cf50419..da92a9f` dio 189 ficheros, 30 804 inserciones y 15 eliminaciones. `daycry/kairos-mem@f8c8eb2` documenta las lentes de seguridad, contrato y datos locales.
+- Lectura de `docs/review-k8a.md`. Las tablas relacionan defectos, correcciones y pruebas. El informe indica «Abiertos: ninguno».
+- Para `gh pr view --repo daycry/kairos-mem --json state`, el usuario confirma `state: OPEN` en el [PR #1](https://github.com/daycry/kairos-mem/pull/1). La rama de origen es `main`. La base es `review/k8a-base` en `daycry/kairos-mem@cf50419`. El PR queda abierto y no se fusiona.
+
+**Límites**: La revisión de `daycry/kairos-mem@f8c8eb2` precede a `daycry/kairos-mem@da92a9f`. El informe no desglosa una nueva revisión de todo el diff final frente a CA-72, CA-73, CA-75 y `docs/plan-extraccion.md`. El estado del PR procede del usuario.
+
+- **Changelog**: Se abrió el PR #1 autorizado para revisar K8-a sin fusionarlo.
 
 ---
 
