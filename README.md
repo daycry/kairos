@@ -77,7 +77,7 @@ Introduce el código temporal, crea una contraseña de al menos 12 caracteres pa
 
 ### Instalación sin conexión
 
-[**Descargar Kairos 0.5.0 · Linux x86-64 · ZIP de 448 MB**](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar Kairos 0.5.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 Descomprime el ZIP en una carpeta vacía. En Docker ejecuta `docker image load -i images.tar` y sigue los comandos anteriores cambiando `kairos-compose.yaml` por `compose.yaml`. En Portainer importa primero `images.tar` en **Images → Import** y sube el archivo `compose.yaml` del ZIP. [Guía de instalación y verificación](docs/server-install.md).
 
