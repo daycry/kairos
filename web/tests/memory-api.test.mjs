@@ -340,7 +340,7 @@ test('the identity carries the capabilities and the key the server publishes, an
 // fields of the rotation are optional, because a key just made (`POST /v1/keys`, a response without a schema) has none.
 const ROTATION_ONLY = ['previous_expires_at', 'previous_id'];
 const tsKind = (types, text) => {
-  const type = text.replace(/\s*\|\s*null\b/g, '').trim();
+  const type = text.replace(/\s*\|\s*null\b/g, '').replace(/\s*\|\s*\(string & \{\}\)$/, '').trim();
   const record = /^Record<string,\s*(.+)>$/.exec(type);
   const alias = new RegExp(`export type ${type} = ([^;]*);`).exec(types);
   if (type.endsWith('[]')) return `array<${tsKind(types, type.slice(0, -2))}>`;
@@ -374,6 +374,7 @@ test('the identity types of the portal follow the exported contract', async () =
   const identity = contract.paths['/v1/auth/me'].get.responses['200'].content['application/json'].schema.$ref.split('/').at(-1);
   const action = /export type Action = ([^;]*);/.exec(types);
   assert.ok(action, 'type Action in memory-types.ts');
+  assert.equal(action[1].includes('(string & {})'), schemas.Capabilities.properties.actions.items['x-kairos-open-enum']);
   assert.deepEqual([...action[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort(), [...schemas.Capabilities.properties.actions.items.enum].sort());
   for (const [type, schema] of [['Capabilities', 'Capabilities'], ['Auth', identity], ['Actor', 'Actor'], ['KeyIdentity', 'KeyIdentity']]) {
     assert.deepEqual(typeFields(types, type), fieldsOf(schemas[schema]), `${type} against ${schema}`);

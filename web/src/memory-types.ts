@@ -1,12 +1,28 @@
 export type Scope = 'read' | 'write' | 'admin' | 'publish' | 'validate';
 export type Layer = 'episodic' | 'documental' | 'temporal';
 export interface Actor { id: string; username?: string; scopes: Scope[]; project_ids: string[] }
-export type Action = 'account.password' | 'account.sessions' | 'projects.create' | 'users.list' | 'users.manage';
+export type Action = 'account.password' | 'account.sessions' | 'projects.create' | 'users.list' | 'users.manage'
+  | 'apps.manage' | 'invites.manage' | 'tokens.ci' | (string & {});
+export interface ProjectQuota { used: number; limit: number }
+export interface ProjectCapabilities {
+  permissions: ('read' | 'write' | 'publish' | 'validate')[];
+  share?: ('read' | 'write' | 'read_write')[];
+  owner?: boolean;
+}
 /** What the credential may do, computed by the server (`GET /v1/auth/me`): the portal shows controls from it; each route still decides.
  *  `delegate` per project for a new user, `delegate_keys` for a new key (an expiring key issues keys, never users). */
-export interface Capabilities { actions: Action[]; delegate: Record<string, Scope[]>; delegate_keys: Record<string, Scope[]> }
+export interface Capabilities {
+  actions: Action[];
+  delegate: Record<string, Scope[]>;
+  delegate_keys: Record<string, Scope[]>;
+  project_quota?: ProjectQuota | null;
+  projects?: Record<string, ProjectCapabilities>;
+}
+export function canOpenAccount({ actions }: Capabilities): boolean {
+  return actions.includes('account.sessions') || actions.includes('account.password');
+}
 /** The key a bearer request was made with; never the token. */
-export interface KeyIdentity { id: string; name: string; prefix: string; expires_at?: string | null }
+export interface KeyIdentity { id: string; name: string; prefix: string; expires_at?: string | null; project_ids?: string[]; scopes?: Scope[] }
 export interface Auth { actor: Actor; csrf_token: string; capabilities?: Capabilities; key?: KeyIdentity }
 export interface WebSession { id: string; created_at?: string | null; expires_at: string; client_ip?: string | null; current: boolean }
 export interface ProjectGrant { project_id: string; permissions: Scope[] }

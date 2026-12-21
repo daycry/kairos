@@ -146,7 +146,7 @@ Estas propuestas conservan el significado de las columnas actuales. Sin filas en
 
 Las acciones de `capabilities.actions` forman un conjunto cerrado. Para añadir acciones de roles o lotes habría que actualizar el modelo del servidor en `models.py`, el contrato OpenAPI, los tipos del portal en `memory-types.ts` y la tabla de correspondencia en `test_capabilities.py`.
 
-El portal actual muestra **Mi cuenta** cuando recibe `account.password`. Con un proveedor externo, `memory-portal.ts` y `account-panel.ts` tendrían que permitir abrir el panel también con `account.sessions` y reservar `account.password` para el formulario de cambio de contraseña. Así los usuarios podrían gestionar sus sesiones aunque el proveedor gestione su contraseña.
+El portal abre **Mi cuenta** con `account.sessions` y permite revisar las sesiones y cerrar las demás. Por compatibilidad con servidores antiguos, también acepta `account.password`. Solo muestra el formulario de cambio de contraseña cuando recibe `account.password`.
 
 ## Qué está implementado y qué requiere aceptación
 

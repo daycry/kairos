@@ -1,6 +1,7 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, mergePages, createEvent, lines, safeHttpUrl, can } from './memory-api.ts';
 import { el, button, date, searchText, formatError, panel, field, check, submitButton, formError, dialog } from './portal-ui.ts';
+import { canOpenAccount } from './memory-types.ts';
 import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Policy, Row, Payload } from './memory-types.ts';
 
 type View = 'work' | 'search' | 'map' | 'memory' | 'observations' | 'rules' | 'activity' | 'corpora' | 'sessions' | 'history' | 'operations' | 'settings' | 'account';
@@ -16,7 +17,7 @@ const views: Record<View, { title: string; subtitle: string; icon: string }> = {
   history: { title: 'Historia', subtitle: 'Procedencia, cambios y vigencia a lo largo del tiempo.', icon: '↗' },
   map: { title: 'Mapa', subtitle: 'Explora memoria, documentos y relaciones sin salir de tu espacio de trabajo.', icon: '⌘' },
   operations: { title: 'Operaciones', subtitle: 'Sigue cada entrega y recupera los destinos pendientes.', icon: '≋' },
-  account: { title: 'Mi cuenta', subtitle: 'Cambia tu contraseña y revisa tus sesiones de acceso al portal.', icon: '' },
+  account: { title: 'Mi cuenta', subtitle: 'Gestiona tus sesiones de acceso al portal.', icon: '' },
   settings: { title: 'Configuración', subtitle: 'Políticas de captura y accesos de la plataforma.', icon: '⚙' },
 };
 const layerNames: Record<Layer, string> = { episodic: 'Memoria', documental: 'Documentos', temporal: 'Hechos y relaciones' };
@@ -168,7 +169,7 @@ function shell(): void {
   const identity = el('div', 'identity'); identity.append(el('span', 'avatar', (actor?.username ?? actor?.id ?? 'U').slice(0, 1).toUpperCase()), el('span', '', actor?.username ?? 'Usuario'));
   const logout = button('Salir', async () => { logout.disabled = true; controller.abort(); try { await api.logout(); actor = undefined; activityCursors.clear(); showLogin(); } catch (e) { announce(formatError(e)); logout.disabled = false; renderView(false); } }, 'button quiet');
   top.append(menu, el('span', 'topbar-label', 'TU ESPACIO DE TRABAJO'), identity);
-  if (capabilities.actions.includes('account.password')) {
+  if (canOpenAccount(capabilities)) {
     const account = button('Mi cuenta', () => navigate('account'), 'button quiet');
     account.dataset.view = 'account'; top.append(account);
   }

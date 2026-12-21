@@ -192,7 +192,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Entrar | `POST /v1/auth/login` | Cuenta activa | — |
 | Consultar la cuenta y sus capacidades | `GET /v1/auth/me` | Sesión | — |
 | Salir | `POST /v1/auth/logout` | Sesión | — |
-| Cambiar la contraseña propia | `POST /v1/auth/password` | `account.password` | `admin set-password` para recuperación |
+| Cambiar la contraseña propia | `POST /v1/auth/password` | `account.password` ya no se publica desde la T-17 de identity-oauth, aunque el endpoint sigue disponible hasta la T-43. | `admin set-password` para recuperación |
 | Ver mis sesiones | `GET /v1/auth/sessions` | `account.sessions` | — |
 | Cerrar las demás sesiones | `POST /v1/auth/sessions/revoke-others` | `account.sessions` | — |
 | Listar usuarios | `GET /v1/users/directory` | `users.list` | — |
