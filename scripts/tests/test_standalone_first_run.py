@@ -853,6 +853,8 @@ class StackSettingsTests(unittest.TestCase):
 
     def test_the_image_workflow_records_the_digests_it_publishes(self):
         workflow = (ROOT/'.github'/'workflows'/'publish-images.yml').read_text(encoding='utf-8')
+        self.assertIn('server/VERSION', workflow)
+        self.assertNotIn('inputs.version', workflow)
         self.assertIn('tee digests.txt', workflow)
         self.assertIn('GITHUB_STEP_SUMMARY', workflow)
 

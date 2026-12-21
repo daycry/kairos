@@ -1,0 +1,36 @@
+[
+  {
+    "id": "lifecycle",
+    "event": {
+      "event_id": "9fd1c53a-c2b7-5c24-b0c9-52e676b88da6",
+      "item_id": "52443bc3-cbf4-58ab-83ca-9b01d966e065",
+      "project_id": "golden-capture",
+      "session_id": "native-fixture-session",
+      "capture": {
+        "mode": "full",
+        "hook_event": "PostToolUse",
+        "fingerprint": "71b2dd1f743ce7f6d6b78571804108dae739d7adb0e65fea9fc6ac6d0a431989"
+      },
+      "agent_id": "codex",
+      "event_type": "note",
+      "version": 1,
+      "generate": false,
+      "payload": {
+        "title": "bash: completed",
+        "content": "{\"exit_code\":0,\"input\":{\"command\":\"echo fixture\"},\"result\":{\"exit_code\":0,\"output\":\"Árbol: \\\"índice\\\" 🌳, nota:uno,dos [PRIVATE]\"},\"status\":\"completed\",\"tool\":\"bash\"}",
+        "category": "agent-activity",
+        "tags": [
+          "runtime:codex",
+          "capture:full",
+          "tool:bash"
+        ],
+        "source": {
+          "uri": "agent://codex/native-fixture-session/4cdbecccb7a89486a35115eddbf5319a8d94411367d1882b53d212d32c46857e",
+          "sha256": "bcb8acc858b5933410a51442cea6184aa1b6eaad59b27ca6c036908c074a2196"
+        },
+        "validation_status": "observed"
+      },
+      "occurred_at": "2026-12-10T10:00:00.000Z"
+    }
+  }
+]

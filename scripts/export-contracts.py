@@ -1,4 +1,5 @@
 """Export contracts from native app/tool definitions without contacting services."""
+import argparse
 import asyncio
 import json
 from pathlib import Path
@@ -169,18 +170,40 @@ def contracts():
                                 'result_schemas': {'search': SearchResult.model_json_schema()}}}
 
 
-def main():
+def generated_files():
     from memory_platform.limits import MCP_TOOL_CLASSES
-
-    destination = ROOT / 'docs/contracts'
-    destination.mkdir(parents=True, exist_ok=True)
-    for name, value in contracts().items():
-        (destination / name).write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True)+'\n', encoding='utf-8')
-    writes = sorted(name for name, kind in MCP_TOOL_CLASSES.items() if kind == 'write')
-    (ROOT / 'client/lib/mcp-write-tools.json').write_text(json.dumps(writes, indent=2)+'\n', encoding='utf-8', newline='\n')
     from memory_platform.tool_permissions import build, dumps
-    (destination / 'mcp-tool-permissions.json').write_text(dumps(build()), encoding='utf-8', newline='\n')
-    print('Native HTTP and MCP contracts exported without connecting to services.')
+
+    for name, value in contracts().items():
+        text = json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + '\n'
+        # Pydantic versions serialize a zero lower bound as either 0 or 0.0.
+        if name == 'memory-platform.openapi.json':
+            text = text.replace('"minimum": 0.0,', '"minimum": 0,')
+        yield name, text
+    writes = sorted(name for name, kind in MCP_TOOL_CLASSES.items() if kind == 'write')
+    yield 'mcp-write-tools.json', json.dumps(writes, indent=2) + '\n'
+    yield 'mcp-tool-permissions.json', dumps(build())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true', help='Report missing or stale files without writing')
+    args = parser.parse_args()
+    destination = ROOT / 'docs/contracts'
+    if not args.check:
+        destination.mkdir(parents=True, exist_ok=True)
+    stale = []
+    for name, text in generated_files():
+        target = destination / name
+        if args.check:
+            if not target.is_file() or target.read_text(encoding='utf-8') != text:
+                stale.append(name)
+        else:
+            newline = '\r\n' if name in ('memory-platform.openapi.json', 'kairos-mcp.json') else '\n'
+            target.write_text(text, encoding='utf-8', newline=newline)
+    if stale:
+        raise SystemExit('Missing or stale contracts: ' + ', '.join(stale))
+    print('Contracts checked.' if args.check else 'Contracts exported.')
 
 
 if __name__ == '__main__':

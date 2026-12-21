@@ -6,7 +6,6 @@ from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from io import StringIO
 from secrets import token_hex
-import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -23,6 +22,7 @@ from memory_platform.corpus_answers import CorpusAnswers
 from memory_platform.observability import JsonFormatter
 from memory_platform.privacy import REDACTED, has_sensitive, sanitize_payload
 from memory_platform.store import Store, digest
+from memory_platform.tests.capture_fixtures import captures
 from memory_platform.tests.test_store import create_core, event
 
 
@@ -610,13 +610,10 @@ class RedactionRouteTests(unittest.TestCase):
                 self.assertTrue(has_sensitive(payload))
         self.assertFalse(has_sensitive({'structured': {'public': {'name': 'password'}, 'password': None}}))
 
-    def test_s01_client_outbox_database_and_log(self):
-        repo, cases = redaction_fixtures()
-        sent = json.loads(subprocess.check_output(
-            ['node', str(repo / 'client/tests/redaction-capture-fixture.mjs'), self.project],
-            cwd=repo, encoding='utf-8', timeout=30,
-        ))
-        self.assertEqual(len(sent), 7)
+    def test_s01_golden_captures_database_and_log(self):
+        _, cases = redaction_fixtures()
+        sent = captures('redaction.json', self.project)
+        self.assertCountEqual([row['id'] for row in sent], cases)
         for row in sent:
             with self.subTest(case=row['id']):
                 fixture, clean = cases[row['id']], row['event']

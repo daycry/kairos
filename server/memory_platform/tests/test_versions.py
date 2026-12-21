@@ -1,5 +1,4 @@
 import hashlib
-import json
 from pathlib import Path
 import re
 import unittest
@@ -121,32 +120,25 @@ class VersionTests(unittest.TestCase):
 
 
 class ComponentVersionTests(unittest.TestCase):
-    """C-06 / CA-24: server, mcp and client carry the same version (nothing is published) and the changelogs name it."""
     ROOT = Path(__file__).resolve().parents[3]
-    EXPECTED = '0.4.2'
 
-    def declared(self):
-        return {
-            'server': (self.ROOT / 'server' / 'VERSION').read_text(encoding='utf-8').strip(),
-            'mcp': (self.ROOT / 'mcp' / 'VERSION').read_text(encoding='utf-8').strip(),
-            'client': json.loads((self.ROOT / 'client' / 'package.json').read_text(encoding='utf-8'))['version'],
-        }
+    def server_version(self):
+        return (self.ROOT / 'server/VERSION').read_text(encoding='utf-8').strip()
 
-    def test_each_component_declares_the_release_version(self):
-        for component, version in self.declared().items():
-            with self.subTest(component=component):
-                self.assertRegex(version, r'^\d+\.\d+\.\d+$')
-                self.assertEqual(version, self.EXPECTED)
+    def test_mcp_copies_the_server_version(self):
+        version = self.server_version()
+        self.assertRegex(version, r'^\d+\.\d+\.\d+$')
+        self.assertEqual((self.ROOT / 'mcp/VERSION').read_text(encoding='utf-8').strip(), version)
 
-    def test_the_changelogs_name_the_client_version_and_no_stale_one(self):
-        version = self.declared()['client']
+    def test_the_changelogs_name_the_server_version(self):
+        version = self.server_version()
         for name, unreleased in (('CHANGELOG.md', '## [Unreleased]'), ('CHANGELOG.es.md', '## [Sin publicar]')):
             with self.subTest(changelog=name):
                 text = (self.ROOT / name).read_text(encoding='utf-8')
                 self.assertIn(unreleased, text)
                 head = text.split(unreleased)[0]
-                self.assertRegex(head, r'@daycry/kairos`[^\n]*\b' + re.escape(version) + r'\b')
-                self.assertNotRegex(head, r'@daycry/kairos`[^\n]*\b0\.(3\.0|4\.0)\b')
+                self.assertRegex(head, r'kairos-mcp[^\n]*\b' + re.escape(version) + r'\b')
+                self.assertNotRegex(head, r'kairos-mcp[^\n]*\b0\.(3\.0|4\.0)\b')
                 self.assertNotRegex(head, r'remain unpublished|No se ha publicado', 'the release and its images are published (G1 of the closing review)')
 
     def test_the_changelogs_close_the_release_section_with_both_milestones(self):
@@ -165,17 +157,14 @@ class ComponentVersionTests(unittest.TestCase):
                 self.assertIn('Iniciativa 7', section)
                 self.assertNotIn('0.5.0]', text)
 
-    def test_access_control_release_and_upgrade_from_previous_version(self):
-        config = (self.ROOT / 'client/lib/config.mjs').read_text(encoding='utf-8')
-        self.assertIn(f"export const VERSION = '{self.EXPECTED}'", config)
-        self.assertRegex(config, r"COMPATIBLE_VERSIONS = \[[^\]]*'0\.4\.1', VERSION\]")
+    def test_access_control_release(self):
         for name, pending, milestone, note in (
             ('CHANGELOG.md', 'Unreleased', 'milestone', 'Initiative 7'),
             ('CHANGELOG.es.md', 'Sin publicar', 'hito', 'Iniciativa 7'),
         ):
             with self.subTest(name=name):
                 text = (self.ROOT / name).read_text(encoding='utf-8')
-                header = f'## [{self.EXPECTED}] - 2026-12-16'  # the day the maintainer published the release (G1 of the closing review)
+                header = '## [0.4.2] - 2026-12-16'  # the day the maintainer published the release (G1 of the closing review)
                 self.assertEqual(text.count(header), 1)
                 self.assertLess(text.index(f'## [{pending}]'), text.index(header))
                 self.assertLess(text.index(header), text.index('## [0.4.1]'))
