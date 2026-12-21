@@ -17,7 +17,9 @@ import time
 from datetime import datetime, timezone
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
+from prometheus_client.core import CounterMetricFamily
 
+from . import privacy as _privacy
 from .privacy import redact_log
 
 LOGGER = logging.getLogger('kairos')
@@ -49,11 +51,27 @@ def _clean(value):
     return None
 
 
+_IN_FALLBACK = contextvars.ContextVar('kairos_log_format_fallback', default=False)
+
+
 class JsonFormatter(logging.Formatter):
     """One JSON object per line: `ts`, `level`, `event` and the known fields. Records of other loggers (uvicorn, httpx, mcp, psycopg...)
     keep their redacted, truncated text in `msg`, their logger name as `event` and, when they carry an exception, only its type."""
 
     def format(self, record):
+        try:
+            return self._format(record)
+        except Exception as error:  # whatever fails, `logging.handleError` must not get a say: it prints the raw record to stderr, secrets included
+            LOG_FORMAT_FAILURES.inc()
+            if not _IN_FALLBACK.get():  # the trace is the type of the exception and a counter, never the text (and one level deep: no loop)
+                marker = _IN_FALLBACK.set(True)
+                try:
+                    log_failure('log_format_failed', error)
+                finally:
+                    _IN_FALLBACK.reset(marker)
+            return json.dumps({'level': 'error', 'event': 'log', 'msg': '[REDACTADO]'}, separators=(',', ':'))
+
+    def _format(self, record):
         event = getattr(record, 'kairos_event', None)
         entry = {'ts': datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec='milliseconds'),
                  'level': record.levelname.lower(), 'event': event or _clean(record.name) or 'log'}
@@ -223,6 +241,19 @@ LIMIT_REJECTIONS = Counter('kairos_limit_rejections', 'Requests refused by a lim
 LOGIN_USER_FAILURES = Counter('kairos_login_user_failures', 'Failed logins of this process (wrong password, unknown or disabled user); the log line login_user_failures says which user and how many in the window', registry=REGISTRY)
 WORKER_JOB_SECONDS = Histogram('kairos_worker_job_seconds', 'Duration of a job in this process, by destination', ['destination'], registry=REGISTRY,
                                buckets=(0.1, 0.5, 1, 5, 15, 60, 180, 600, 1200))
+class _RedactionCollector:
+    """The counters that the redaction keeps as module variables (privacy.py does not import this module), read when /metrics is served: the
+    texts that went over the work budget and the scans that ended in an exception that nobody foresaw (answered closed: a bug to look at)."""
+
+    def collect(self):
+        yield CounterMetricFamily('kairos_redaction_budget_exceeded', 'Texts whose redaction went over its work budget and were refused (422 redaction_budget_exceeded)',
+                                  value=_privacy.WORK_LIMIT_HITS)
+        yield CounterMetricFamily('kairos_redaction_unexpected_errors', 'Redaction scans that ended in an unforeseen exception and were answered closed (the text is refused, kept as sensitive or replaced whole)',
+                                  value=_privacy.UNEXPECTED_ERRORS)
+
+
+REGISTRY.register(_RedactionCollector())
+LOG_FORMAT_FAILURES = Counter('kairos_log_format_failures', 'Log records that the formatter could not render and replaced whole by a fixed line (the text is never emitted)', registry=REGISTRY)
 OFFSITE_REGISTRY = CollectorRegistry()  # apart from REGISTRY: memory-api never runs a cycle, so its /metrics must not claim a result (a constant 0 would page someone)
 BACKUP_OFFSITE_SUCCESS = Gauge('kairos_backup_offsite_success', '1 when the last `backup-cycle` copy reached its destination and was verified there, 0 when it did not (the copy stays local and the next cycle retries)',
                                registry=OFFSITE_REGISTRY)

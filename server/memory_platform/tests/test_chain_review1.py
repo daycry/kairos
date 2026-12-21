@@ -12,7 +12,7 @@ from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
-from memory_platform.tests.chain_harness import ChainClient, strip_envelope
+from memory_platform.tests.chain_harness import ChainClient, strip_envelope, tool_data
 from memory_platform.tests.chain_services import ChainSession
 from memory_platform.tests.test_store import create_core, event
 
@@ -20,10 +20,7 @@ ACCEPT = 'application/json, text/event-stream'
 
 
 def data(result):
-    structured = result.get('structuredContent')
-    if isinstance(structured, dict) and set(structured) == {'result'} and isinstance(structured['result'], str):
-        return json.loads(structured['result'])
-    return structured if isinstance(structured, dict) else json.loads(result['content'][0]['text'])
+    return tool_data(result)
 
 
 class ChainReviewTests(unittest.TestCase):
@@ -105,6 +102,12 @@ class ChainReviewTests(unittest.TestCase):
             self.assertFalse(result.get('isError'), result)
             self.assertIs(data(result)['untrusted'], True)
         self.assertEqual(data(chain), data(internal))
+        # DC-09: the same object and the same `result` from both provenances. `result` is the JSON text of each origin, whose key order is not part of the
+        # contract, so it is compared parsed; every other key of the structured content must be equal as it is.
+        import json
+        strip = lambda content: {key: value for key, value in content.items() if key != 'result'}
+        self.assertEqual(strip(chain['structuredContent']), strip(internal['structuredContent']))
+        self.assertEqual(json.loads(chain['structuredContent']['result']), json.loads(internal['structuredContent']['result']))
 
     def test_initialize_with_a_credential_the_server_does_not_know_is_a_401_in_both(self):
         params = {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 'chain', 'version': '1'}}

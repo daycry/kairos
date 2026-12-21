@@ -472,7 +472,8 @@ def main(argv=None):
             report = round_trip.probe_command(args.url, args.key_file, args.metrics_file, store_factory=open_store)
             print(json.dumps(report, sort_keys=True), flush=True)
             if report['status'] != 'probe_ok':
-                return report, 'probe_failed: stage=%s code=%s' % (report['stage'], report['code'])
+                hint = ' (the proxy in front of the API refused the request, not the key: see Cloudflare in docs/server-install.md)' if report['code'] == 'blocked_by_proxy' else ''  # T-11 (CA-01)
+                return report, 'probe_failed: stage=%s code=%s%s' % (report['stage'], report['code'], hint)
             if report.get('metrics_written') is False:  # the probe worked but the file a monitor reads did not change: that is a failure of the check
                 return report, 'probe_metrics_failed: the metrics file could not be written'
             if (report.get('queue') or {}).get('stuck'):  # the round trip worked but the jobs queue holds a job that has waited longer than MEMORY_QUEUE_STUCK_SECONDS

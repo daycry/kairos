@@ -6,7 +6,7 @@ import { entropySecret, sanitizeText, validateSerializedCapture } from '../lib/p
 const contract = JSON.parse(readFileSync(new URL('../../docs/contracts/redaction-cases.json', import.meta.url), 'utf8'));
 
 function validateContractMetadata(data) {
-  assert.deepEqual(Object.keys(data).sort(), ['cases', 'notes', 'schema', 'token_boundaries']);
+  assert.deepEqual(Object.keys(data).filter(key => key !== 'payload_cases').sort(), ['cases', 'notes', 'schema', 'token_boundaries']);
   assert.equal(data.schema, 'kairos/redaction-cases/v2');
   const nonempty = item => typeof item === 'string' && item.length > 0;
   assert.ok(nonempty(data.notes));
@@ -496,17 +496,42 @@ test('rejects unclosed triple and escaped assignments and non-ASCII tag whitespa
   assert.throws(() => sanitizeText('<private\u00a0>hidden</private>'), { code: 'invalid_private_block' });
 });
 
+test('shared payload cases are well formed and pending for the client that scans a whole capture', () => {
+  // The legacy client only sanitizes one text: whole-capture cases belong to the server first and to kairos-mem after.
+  const cases = contract.payload_cases;
+  validateContractMetadata(contract);
+  assert.ok(Array.isArray(cases) && cases.length >= 10);
+  const fields = ['title', 'content', 'problem', 'correction', 'evidence', 'tags', 'facts', 'structured', 'category'];
+  const seen = new Set();
+  for (const sample of cases) {
+    const own = Object.keys(sample).filter(key => key !== 'client_pending').sort();
+    const expected = Object.hasOwn(sample, 'error') ? ['error', 'id', 'must_remove', 'payload']
+      : ['expect', 'id', 'must_remove', 'payload', 'private'];
+    assert.deepEqual(own, expected, sample.id);
+    assert.ok(typeof sample.id === 'string' && sample.id && !seen.has(sample.id));
+    seen.add(sample.id);
+    assert.ok(Object.keys(sample.payload).length && Object.keys(sample.payload).every(key => fields.includes(key)), sample.id);
+    assert.equal(sample.client_pending, 'kairos-mem', sample.id);
+    const text = JSON.stringify(sample.payload);
+    for (const part of sample.must_remove) assert.ok(typeof part === 'string' && text.includes(part), sample.id);
+    if (Object.hasOwn(sample, 'error')) assert.equal(typeof sample.error, 'string');
+    else assert.equal(typeof sample.private, 'boolean');
+  }
+});
+
 test('shared redaction cases', async t => {
   validateContractMetadata(contract);
   assert.throws(() => validateContractMetadata({ ...contract, schema: 'kairos/redaction-cases/v1' }));
   assert.ok(Array.isArray(contract.cases) && contract.cases.length >= 40);
   const seen = new Set();
   let unchanged = 0;
+  let pending = 0;
   for (const sample of contract.cases) {
     const fields = ['id', 'input', 'must_keep', 'must_remove'];
     if (Object.hasOwn(sample, 'error')) fields.push('error');
     if (Object.hasOwn(sample, 'expect')) fields.push('expect');
     if (Object.hasOwn(sample, 'expect_server')) fields.push('expect_server');
+    if (Object.hasOwn(sample, 'client_pending')) fields.push('client_pending');
     assert.deepEqual(Object.keys(sample).sort(), fields.sort());
     assert.ok(typeof sample.id === 'string' && sample.id && !seen.has(sample.id));
     seen.add(sample.id);
@@ -519,6 +544,12 @@ test('shared redaction cases', async t => {
     if (Object.hasOwn(sample, 'expect_server')) {
       assert.equal(sample.expect_server.replaceAll('[REDACTADO]', '[REDACTED]'),
         sample.expect.replaceAll('[REDACTADO]', '[REDACTED]'), sample.id);
+    }
+    if (Object.hasOwn(sample, 'client_pending')) {
+      // Server-first behavior (T-107): the client that must follow is kairos-mem, not this legacy one.
+      assert.equal(sample.client_pending, 'kairos-mem');
+      pending++;
+      continue;
     }
     if (Object.hasOwn(sample, 'error')) {
       assert.equal(typeof sample.error, 'string');
@@ -539,4 +570,5 @@ test('shared redaction cases', async t => {
     });
   }
   assert.ok(unchanged >= 15);
+  assert.ok(pending >= 5);
 });

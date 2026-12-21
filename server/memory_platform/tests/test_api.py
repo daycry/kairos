@@ -267,6 +267,67 @@ class ParityEndpointTests(unittest.TestCase):
         key = self.store.create_key(self.admin, {'name': 'parity', 'project_ids': projects or [self.pid], 'scopes': scopes})
         return {'Authorization': 'Bearer ' + key['token']}
 
+    def test_derived_state_dates_the_parent_change(self):
+        from memory_platform.tests.test_store import extraction_receipt
+        self.store.extraction_enabled = True
+        source = self.store.ingest_event(self.admin, event(self.pid))
+        job = source['jobs'][0]
+        with self.store.transaction() as c:
+            c.execute("""UPDATE memory.jobs SET state='running', fence=4,
+                         lease_until=clock_timestamp()+interval '1 minute' WHERE id=%s""", (job,))
+        self.assertTrue(self.store.complete_job(job, 4, extraction_receipt()))
+        with self.store.transaction() as c:
+            child = c.execute("SELECT id FROM memory.memory_items WHERE project_id=%s AND parent_item_id=%s",
+                              (self.pid, source['item_id'])).fetchone()['id']
+        self.store.ingest_event(self.admin, event(self.pid, item_id=source['item_id'], version=2))
+        response = self.client.post(self.prefix + '/observations/get', headers=self.reader,
+                                    json={'ids': [child, source['item_id']], 'include_state': True})
+        derived, parent = response.json()['states']
+        self.assertEqual(derived['state'], 'deleted')
+        self.assertEqual(derived['updated_at'], parent['updated_at'])
+
+    def test_observation_state(self):
+        path = self.prefix + '/observations/get'
+        def get(ids, headers=None, **options):
+            return self.client.post(path, headers=headers or self.reader, json={'ids': ids, **options})
+
+        def save(project, **changes):
+            return self.store.ingest_event(self.admin, event(project, **changes))['item_id']
+
+        self.store.set_policy(self.admin, self.other, {'capture_mode': 'summary', 'temporal_projection': False})
+        foreign = save(self.other)
+        live, old, gone = [save(self.pid) for _ in range(3)]
+        replacement = save(self.pid, event_type='correction', payload={
+            'title': 'Fix', 'content': 'Updated', 'problem': 'locking', 'correction': 'Use fencing',
+            'evidence': ['fixture://evidence'], 'validation_status': 'validated', 'supersedes': old})
+        save(self.pid, item_id=gone, version=2, event_type='delete', payload={})
+        ids = [gone, old, live, replacement, foreign, 'missing', old]
+        legacy = get(ids).json()
+        self.assertEqual(set(legacy), {'project', 'mode', 'items'})
+        self.assertEqual(legacy, get(ids, include_state=False).json())
+        self.assertEqual({i['id'] for i in legacy['items']}, {live, replacement})
+        result = get(ids, include_state=True).json()
+        self.assertEqual(get(ids, include_state=True, include_content=False).json(), {**result, 'items': []})
+        states = result.pop('states')
+        self.assertEqual(result, legacy)
+        self.assertEqual([s['id'] for s in states], ids)
+        self.assertEqual(states[1], states[-1])
+        self.assertEqual(states[4:6], [{'id': i, 'state': 'unknown'} for i in (foreign, 'missing')])
+        with self.store.transaction() as c:
+            dates = {r['id']: r['changed'].isoformat() for r in c.execute("""
+                SELECT receipt->>'item_id' AS id, max(created_at) AS changed
+                FROM memory.events WHERE project_id=%s GROUP BY 1""", (self.pid,)).fetchall()}
+        for entry, state in zip(states, ['deleted', 'superseded', 'live', 'live']):
+            iid = entry['id']
+            self.assertEqual(entry, {'id': iid, 'state': state, 'version': 2 if iid == gone else 1,
+                                     'validation_status': 'validated' if iid == replacement else 'observed',
+                                     'deleted': iid == gone, 'superseded_by': replacement if iid == old else None,
+                                     'updated_at': dates[replacement if iid == old else iid]})
+        self.assertEqual(len(get([live] * 100, include_state=True).json()['states']), 100)
+        self.assertEqual(get([live] * 101, include_state=True).status_code, 422)
+        self.assertEqual(get([live], self.foreign, include_state=True).status_code, 404)
+        self.assertEqual(get([live], self.headers(['write']), include_state=True).status_code, 403)
+
     def assertSame(self, endpoint, tool):
         """The endpoint's answer equals the tool's, which also carries the untrusted-data envelope (S-05: `untrusted` and `warning`, top level) of a reading tool."""
         self.assertIs(tool.get('untrusted'), True)
@@ -281,10 +342,8 @@ class ParityEndpointTests(unittest.TestCase):
             'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments}})
         result = response.json()['result']
         self.assertFalse(result.get('isError'), result)
-        structured = result.get('structuredContent')
-        if isinstance(structured, dict) and set(structured) == {'result'} and isinstance(structured['result'], str):
-            return json.loads(structured['result'])  # the tools declared `-> str` wrap their JSON text
-        return structured if isinstance(structured, dict) else json.loads(result['content'][0]['text'])
+        from memory_platform.tests.chain_harness import tool_data  # T-09: a `-> str` tool gives its object next to `result`; read it as a client does
+        return tool_data(result)
 
     def add(self, **changes):
         value = event(self.pid, **{'generate': False, 'payload': {'title': 'Fencing note', 'content': 'Use fencing before projection', 'category': 'decision', 'source': {'uri': 'fixture://parity'}}, **changes})
@@ -312,7 +371,7 @@ class ParityEndpointTests(unittest.TestCase):
         for headers, allowed in ((self.writer, True), (self.reader, False)):
             response = self.client.get(url, headers=headers)
             self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(response.json(), {'project_id': self.pid, 'capture_mode': 'summary', 'capture_allowed': allowed})
+            self.assertEqual(response.json(), {'project_id': self.pid, 'capture_mode': 'summary', 'capture_allowed': allowed, 'extraction': {'server_enabled': False, 'pending_jobs': 0, 'disabled_jobs': 0}})
             self.assertSame(response.json(), self.tool(headers, 'capture_policy', {'project_id': self.pid}))
         self.store.set_policy(self.admin, self.pid, {'capture_mode': 'off', 'temporal_projection': False})
         self.assertSame(self.client.get(url, headers=self.writer).json(), self.tool(self.writer, 'capture_policy', {'project_id': self.pid}))
@@ -324,6 +383,27 @@ class ParityEndpointTests(unittest.TestCase):
         self.assertEqual(self.client.get(url, headers=none).status_code, 403)
         # `GET .../policy` keeps its own shape
         self.assertEqual(set(self.client.get(self.prefix + '/policy', headers=self.writer).json()), {'capture_mode', 'temporal_projection'})
+
+    def test_extraction_reprocess_is_for_the_admin_of_the_project_and_needs_the_extraction_on(self):
+        """T-10, CA-06: `POST .../extraction/reprocess`; the policy shows the jobs before and after."""
+        from memory_platform.tests.test_ingest_extract_switch import put_job
+        url = self.prefix + '/extraction/reprocess'
+        admin = self.headers(['read', 'write', 'admin'])
+        put_job(self.store, self.admin, self.pid)
+        put_job(self.store, self.admin, self.other)
+        self.assertEqual(self.client.post(url).status_code, 401)
+        self.assertEqual(self.client.post(url, headers=self.writer).status_code, 403)  # `write` is not `admin`
+        self.assertEqual(self.client.post(url, headers=self.foreign).status_code, 404)
+        off = self.client.post(url, headers=admin)
+        self.assertEqual((off.status_code, off.json()['error']['code']), (409, 'conflict'), off.text)
+        self.assertEqual(self.client.get(self.prefix + '/capture-policy', headers=admin).json()['extraction'], {'server_enabled': False, 'pending_jobs': 0, 'disabled_jobs': 1})
+        self.store.extraction_enabled = True
+        done = self.client.post(url, headers=admin)
+        self.assertEqual((done.status_code, done.json()), (200, {'project_id': self.pid, 'reprocessed': 1}), done.text)
+        self.assertEqual(self.client.post(url, headers=admin).json()['reprocessed'], 0)  # idempotent
+        self.assertEqual(self.client.get(self.prefix + '/capture-policy', headers=admin).json()['extraction'], {'server_enabled': True, 'pending_jobs': 1, 'disabled_jobs': 0})
+        other = self.client.get('/v1/projects/' + self.other + '/capture-policy', headers=self.headers(['read'], [self.other])).json()
+        self.assertEqual(other['extraction']['disabled_jobs'], 1)  # the job of the other project stayed as it was
 
     def test_event_status_by_project_reconciles_like_the_tool_in_one_call(self):
         import uuid

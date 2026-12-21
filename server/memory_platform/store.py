@@ -11,6 +11,7 @@ from .store_auth import AuthMixin
 from .store_common import as_dict, canonical, clean, digest, lexical_query, new_id
 from .store_documents import DocumentsMixin
 from .store_graph import GraphMixin
+from .store_identity import IdentityMixin
 from .store_ingest import IngestMixin
 from .store_jobs import JobsMixin
 from .store_vectors import VectorsMixin
@@ -18,7 +19,7 @@ from .store_vectors import VectorsMixin
 __all__ = ['Store', 'as_dict', 'canonical', 'clean', 'digest', 'lexical_query', 'new_id']
 
 
-class Store(AuthMixin, AccessMixin, IngestMixin, DocumentsMixin, GraphMixin, JobsMixin, VectorsMixin):
+class Store(AuthMixin, AccessMixin, IdentityMixin, IngestMixin, DocumentsMixin, GraphMixin, JobsMixin, VectorsMixin):
     def __init__(self, dsn, project_maps=None, embedding_enabled=False):
         self.dsn = dsn
         self.project_maps = project_maps or {}

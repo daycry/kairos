@@ -58,6 +58,11 @@
       "kind": "function",
       "signature": "(self, c, actor)"
     },
+    "_has_owner_room": {
+      "contextmanager": false,
+      "kind": "staticmethod",
+      "signature": "(quota, owner, receiver)"
+    },
     "_issue_users": {
       "contextmanager": false,
       "kind": "function",
@@ -78,20 +83,60 @@
       "kind": "function",
       "signature": "(self, c, project_id, item_id, version, content_hash, resource_type, destinations, operation, *, embed=True)"
     },
+    "_lock_member": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id, member_id, authorize)"
+    },
+    "_lock_offer": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id)"
+    },
     "_materialize_extract": {
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, row, receipt, *, scanned=None, scanned_keys=None)"
+    },
+    "_may_share": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id, level)"
+    },
+    "_may_transfer": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id)"
     },
     "_native_fact": {
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, row)"
     },
+    "_offer_info": {
+      "contextmanager": false,
+      "kind": "staticmethod",
+      "signature": "(project)"
+    },
+    "_project_quota": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor)"
+    },
     "_protect_validated": {
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, actor, project_id, item_id, current)"
+    },
+    "_received_offers": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id=None)"
+    },
+    "_receiver_session": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor)"
     },
     "_require": {
       "contextmanager": false,
@@ -102,6 +147,16 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, actor, user_id, disabled)"
+    },
+    "_share_authorize": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id, permissions)"
+    },
+    "_transfer_authorize": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id)"
     },
     "_unit": {
       "contextmanager": false,
@@ -172,6 +227,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, user, slot=None)"
+    },
+    "decline_project": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id)"
     },
     "delete_document": {
       "contextmanager": false,
@@ -268,6 +328,11 @@
       "kind": "function",
       "signature": "(self, actor)"
     },
+    "list_members": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id)"
+    },
     "list_notes": {
       "contextmanager": false,
       "kind": "function",
@@ -298,6 +363,11 @@
       "kind": "function",
       "signature": "(self, actor, *, include_grants=False)"
     },
+    "lookup_user": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, q)"
+    },
     "migrate": {
       "contextmanager": false,
       "kind": "function",
@@ -307,6 +377,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id, limit=20, cursor=None)"
+    },
+    "offer_project": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id, new_owner)"
     },
     "operator_set_disabled": {
       "contextmanager": false,
@@ -322,6 +397,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id, event_id)"
+    },
+    "remove_member": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id, member_id)"
     },
     "renew_lease": {
       "contextmanager": false,
@@ -388,6 +468,11 @@
       "kind": "function",
       "signature": "(self, key_id, value)"
     },
+    "set_member": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id, member_id, level)"
+    },
     "set_password": {
       "contextmanager": false,
       "kind": "function",
@@ -417,6 +502,16 @@
       "contextmanager": true,
       "kind": "function",
       "signature": "(self)"
+    },
+    "transfer_project": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id)"
+    },
+    "withdraw_project_offer": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id)"
     }
   }
 }

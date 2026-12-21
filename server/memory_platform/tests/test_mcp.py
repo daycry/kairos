@@ -1,5 +1,6 @@
 import asyncio
 import json
+from pathlib import Path
 import unittest
 from unittest.mock import AsyncMock, Mock
 from fastapi.testclient import TestClient
@@ -153,3 +154,126 @@ class DegradedSemanticToolTests(ChainMode, unittest.TestCase):
 NativeMCPChain = chain_variant(NativeMCPTests)
 SearchHitFieldsChain = chain_variant(SearchHitFieldsTests)
 DegradedSemanticToolChain = chain_variant(DegradedSemanticToolTests)
+
+
+CONFLICT = "Input validation error: 'project_id' and 'project' are the same argument and were given different values"
+BASE_6D8590B = Path(__file__).parent / 'contracts_base_6d8590b' / 'kairos-mcp.json'
+
+
+class McpAliasTableTests(unittest.TestCase):
+    """DC-09 G3, the table of K0 (CA-02): 23 aliases in 18 tools, and the rules of their normalization."""
+
+    def test_the_table_has_the_23_entries_of_dc09(self):
+        from memory_platform import mcp_aliases
+        entries = mcp_aliases.entries()
+        self.assertEqual(len(entries), 23)
+        by_original = {}
+        for tool, alias, original in entries:
+            by_original.setdefault((alias, original), []).append(tool)
+        self.assertEqual({key: len(tools) for key, tools in by_original.items()},
+                         {('project_id', 'project'): 15, ('project_id', 'projectId'): 3, ('q', 'query'): 4, ('include_closed', 'includeClosed'): 1})
+        self.assertEqual(len({tool for tool, _, _ in entries}), 18)
+
+    def test_every_original_is_a_property_of_the_tool_in_the_baseline_and_no_alias_is(self):
+        from memory_platform import mcp_aliases
+        tools = {tool['name']: tool for tool in json.loads(BASE_6D8590B.read_text(encoding='utf-8'))['tools']}
+        for tool, alias, original in mcp_aliases.entries():
+            with self.subTest(tool=tool, alias=alias):
+                properties = tools[tool]['inputSchema']['properties']
+                self.assertIn(original, properties)
+                self.assertNotIn(alias, properties)
+
+    def test_normalize_gives_the_original_name_whatever_name_came(self):
+        from memory_platform import mcp_aliases
+        self.assertEqual(mcp_aliases.normalize('list_corpora', {'project_id': 'a'}), ({'project': 'a'}, None))
+        self.assertEqual(mcp_aliases.normalize('list_corpora', {'project': 'a'}), ({'project': 'a'}, None))
+        self.assertEqual(mcp_aliases.normalize('list_corpora', {'project': 'a', 'project_id': 'a'}), ({'project': 'a'}, None))
+        self.assertEqual(mcp_aliases.normalize('observation_search', {'project_id': 'a', 'q': 'x', 'limit': 3}), ({'projectId': 'a', 'query': 'x', 'limit': 3}, None))
+        self.assertEqual(mcp_aliases.normalize('capture_policy', {'project_id': 'a'}), ({'project_id': 'a'}, None))  # a tool without aliases is untouched
+
+    def test_two_names_with_different_values_are_an_input_validation_error(self):
+        from memory_platform import mcp_aliases
+        self.assertEqual(mcp_aliases.normalize('list_corpora', {'project': 'a', 'project_id': 'b'}), (None, CONFLICT))
+        self.assertEqual(mcp_aliases.normalize('work_state_read', {'project': 'a', 'includeClosed': True, 'include_closed': 1})[1],
+                         "Input validation error: 'include_closed' and 'includeClosed' are the same argument and were given different values")
+
+    def test_neither_name_leaves_the_call_for_the_validation_of_today(self):
+        from memory_platform import mcp_aliases
+        self.assertEqual(mcp_aliases.normalize('list_corpora', {}), ({}, None))
+
+
+class McpAliasToolTests(unittest.TestCase):
+    """The internal MCP accepts both names with the same effect and publishes the G3 schema (condition (d) of G3 on this side)."""
+
+    def setUp(self):
+        from unittest.mock import patch
+        self.auth = Mock()
+        self.auth.authenticate_bearer.return_value = {'id': 'test', 'credential_type': 'bearer'}
+        self.auth.authenticate_session.side_effect = Unauthorized()
+        patcher = patch('memory_platform.agent_tools.AgentStore')
+        self.service = patcher.start().return_value
+        self.addCleanup(patcher.stop)
+        self.service.work_read.return_value = {'lists': []}
+        self.service.observations.return_value = {'items': []}
+        self.service.list_corpora.return_value = {'corpora': []}
+        self.headers = {'Authorization': 'Bearer fixture', 'Accept': 'application/json, text/event-stream'}
+
+    def new_app(self):
+        return create_app(Settings('unused'), store=Mock(), auth=self.auth, retrieval=Mock())  # a session manager runs once per application
+
+    def rpc(self, client, method, params, number):
+        return client.post('/mcp/', headers=self.headers, json={'jsonrpc': '2.0', 'id': number, 'method': method, 'params': params})
+
+    def call(self, name, arguments):
+        with TestClient(self.new_app(), base_url='http://localhost:8790') as client:
+            self.rpc(client, 'initialize', {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 'fixture', 'version': '1'}}, 1)
+            response = self.rpc(client, 'tools/call', {'name': name, 'arguments': arguments}, 2)
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()['result']
+        return bool(result.get('isError')), result['content'][0]['text']
+
+    def test_the_new_and_the_old_names_give_the_same_result_and_the_same_call(self):
+        cases = (('work_state_read', {'project': 'a', 'list': 'l', 'includeClosed': True}, {'project_id': 'a', 'list': 'l', 'include_closed': True}, 'work_read'),
+                 ('observation_search', {'projectId': 'a', 'query': 'x', 'limit': 5}, {'project_id': 'a', 'q': 'x', 'limit': 5}, 'observations'),
+                 ('list_corpora', {'project': 'a'}, {'project_id': 'a'}, 'list_corpora'))
+        for name, old, new, method in cases:
+            with self.subTest(tool=name):
+                outcomes = []
+                for arguments in (old, new, {**old, **new}):
+                    getattr(self.service, method).reset_mock()
+                    outcomes.append((self.call(name, arguments), getattr(self.service, method).call_args))
+                self.assertFalse(outcomes[0][0][0], outcomes[0][0][1])
+                self.assertEqual(outcomes[1], outcomes[0])
+                self.assertEqual(outcomes[2], outcomes[0])
+
+    def test_two_names_with_different_values_are_refused_without_reaching_the_service(self):
+        self.assertEqual(self.call('list_corpora', {'project': 'a', 'project_id': 'b'}), (True, CONFLICT))
+        self.service.list_corpora.assert_not_called()
+
+    def test_without_either_name_the_message_is_the_one_of_today(self):
+        error, text = self.call('list_corpora', {})
+        self.assertTrue(error)
+        self.assertTrue(text.startswith('Error executing tool list_corpora: 1 validation error'), text)
+        self.assertIn('project\n  Field required', text)
+        self.assertNotIn('project_id', text)
+
+    def test_the_published_schema_follows_g3_for_every_alias(self):
+        from memory_platform import mcp_aliases
+        async def listed():
+            app = self.new_app()
+            return {tool.name: tool.inputSchema for tool in await app.state.mcp.list_tools()}
+        schemas = asyncio.run(listed())
+        base = {tool['name']: tool for tool in json.loads(BASE_6D8590B.read_text(encoding='utf-8'))['tools']}
+        self.assertEqual(len(schemas), 34)
+        for tool, alias, original in mcp_aliases.entries():
+            with self.subTest(tool=tool, alias=alias):
+                schema, old = schemas[tool], base[tool]['inputSchema']
+                properties = schema['properties']
+                self.assertEqual(properties[alias], old['properties'][original])  # (a) the schema of the original, annotations included
+                self.assertIs(properties[original]['deprecated'], True)  # (b)
+                self.assertIn(alias, properties[original]['description'])
+                self.assertEqual({key: value for key, value in properties[original].items() if key not in ('deprecated', 'description')}, old['properties'][original])
+                self.assertNotIn(alias, schema.get('required', []))  # (c)
+                self.assertNotIn(original, schema.get('required', []))
+                self.assertEqual(schema.get('required', []), [name for name in old.get('required', []) if name not in {o for t, a, o in mcp_aliases.entries() if t == tool}])
+                self.assertFalse({'anyOf', 'oneOf', 'allOf'} & set(schema))  # F5

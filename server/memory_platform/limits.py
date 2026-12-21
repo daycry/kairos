@@ -55,16 +55,18 @@ ROUTE_CLASSES = {
     'memory_own_sessions': 'read', 'memory_projects': 'read', 'memory_get_policy': 'read', 'kairos_capture_policy': 'read', 'memory_keys': 'read',
     'kairos_work_state_read': 'read', 'kairos_team_work_read': 'read', 'kairos_team_search': 'read', 'kairos_team_brief': 'read', 'kairos_get_observations': 'read',
     'kairos_observation_search': 'read', 'kairos_observation_context': 'read', 'kairos_tool_uses': 'read', 'kairos_corpora': 'read', 'kairos_corpus': 'read',
-    'kairos_query_corpus': 'read', 'kairos_corpus_answer_status': 'read', 'memory_users': 'read', 'memory_user_directory': 'read', 'memory_user_sessions': 'read', 'memory_event_receipt': 'read',
+    'kairos_query_corpus': 'read', 'kairos_corpus_answer_status': 'read', 'memory_users': 'read', 'memory_user_directory': 'read', 'memory_user_sessions': 'read', 'memory_project_members': 'read', 'memory_user_lookup': 'read', 'memory_event_receipt': 'read',
     'kairos_event_status': 'read', 'memory_job': 'read', 'memory_document_status': 'read', 'memory_document_manifest': 'read', 'memory_search': 'read', 'memory_details': 'read',
     'memory_context': 'read', 'memory_graph': 'read', 'memory_timeline': 'read', 'memory_sessions': 'read', 'memory_notes': 'read', 'memory_jobs': 'read', 'memory_history': 'read',
     'kairos_observations': 'read', 'kairos_rules': 'read', 'kairos_activity_log': 'read', 'memory_stats': 'read',
     # writes: they store something (memory, documents, work, corpora, jobs) or change who may do what
     'memory_ingest_event': 'write', 'kairos_observation_add': 'write', 'kairos_observation_event': 'write', 'memory_publish_document': 'write', 'memory_delete_document': 'write',
     'kairos_work_state_write': 'write', 'kairos_team_work_write': 'write', 'kairos_build_corpus': 'write', 'kairos_prime_corpus': 'write', 'kairos_rebuild_corpus': 'write',
-    'kairos_corpus_answer': 'write', 'memory_retry_job': 'write', 'memory_create_project': 'write', 'memory_put_policy': 'write', 'memory_create_key': 'write',
+    'kairos_corpus_answer': 'write', 'memory_retry_job': 'write', 'memory_create_project': 'write', 'memory_put_policy': 'write', 'kairos_extraction_reprocess': 'write', 'memory_create_key': 'write',
     'memory_rotate_key': 'write', 'memory_revoke_key': 'write', 'memory_create_user': 'write', 'memory_update_user': 'write', 'memory_replace_grants': 'write',
-    'memory_revoke_user_sessions': 'write', 'memory_revoke_other_sessions': 'write', 'memory_change_password': 'write',
+    'memory_revoke_user_sessions': 'write', 'memory_revoke_other_sessions': 'write', 'memory_change_password': 'write', 'memory_transfer_project': 'write',
+    'memory_accept_owner': 'write', 'memory_decline_owner': 'write', 'memory_withdraw_owner': 'write',
+    'memory_set_member': 'write', 'memory_remove_member': 'write',
 }
 # The tools of the internal MCP: the class of the route that does the same work (the MCP is not a cheaper door to it).
 MCP_TOOL_CLASSES = {
@@ -607,7 +609,7 @@ STATE_CHANGING = frozenset(('POST', 'PUT', 'PATCH', 'DELETE'))
 # `invalid_capture_text` is raised by `privacy.py` only (a test keeps it so): the redaction could not scan the text. `invalid_agent_input` also answers bounds and shapes, so only
 # the one the redaction raised (a secret in `work-state`, `team-work` or a corpus, `agent_store.refused`) carries the mark `redaction` and is given back (fix2 of T-68, J5).
 REDACTION_REFUSALS = frozenset(('sensitive_source_requires_review', 'capture_tree_too_large', 'invalid_private_block', 'invalid_private_key_block', 'invalid_secret_assignment',
-                                'invalid_capture_text'))
+                                'invalid_capture_text', 'redaction_budget_exceeded'))
 
 
 def redaction_refusal(error):
@@ -807,6 +809,26 @@ def check_user_or_ip(c, user_id, client_ip):
     waits = [w for w in (_wait(c, USER_WAIT, user=password_change_key(user_id)), _wait(c, IP_WAIT, ip=client_ip)) if w is not None]
     if waits:
         raise too_many('rate_limited', max(waits))
+
+
+# `GET /v1/users/lookup` (T-16, CA-13): a session may ask this many times per window (the one of the login, `LOGIN.window`) whether an e-mail or a username exists. A miss counts like a hit:
+# what the route gives is an oracle of existence, and what bounds it is the number of questions, not the number of answers. The count lives in `login_attempts` (it survives a restart and
+# `admin prune` clears it with the rest) under a key of its own that no login name can have (`lookup_key`: longer than any username, as `password_change_key`).
+USER_LOOKUPS_PER_WINDOW = 30
+LOOKUP_IP = 'lookup'  # the `client_ip` of those rows: not an address, so the limit by IP of the login never counts them
+
+
+def lookup_key(user_id):
+    return 'user-lookup:'.ljust(LOGIN_USERNAME_MAX_LENGTH, ':') + ':' + user_id
+
+
+def check_lookups(c, user_id):
+    """429 `rate_limited` (with the seconds until the oldest question leaves the window) when the user already asked `USER_LOOKUPS_PER_WINDOW` times in the window; otherwise this question is recorded.
+    The caller holds the advisory lock of `lookup_key(user_id)`, so two questions at once see each other."""
+    row = c.execute(USER_WAIT, {'user': lookup_key(user_id), 'window': LOGIN.window, 'skip': USER_LOOKUPS_PER_WINDOW - 1}).fetchone()
+    if row:
+        raise too_many('rate_limited', int(row['wait']))
+    c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (lookup_key(user_id), LOOKUP_IP))
 
 
 def user_failures(c, username):

@@ -42,7 +42,7 @@ class GroupTests(unittest.TestCase):
     def test_the_answers_are_text_json_wrapped_as_result(self):
         with Harness({('GET', P + '/team-brief'): (200, {'items': []})}) as harness:
             result = harness.call('team_brief', {'project': PROJECT})
-        self.assertEqual(result.structured, {'result': result.text})
+        self.assertEqual(result.structured['result'], result.text)
 
 
 class ByteBudgetTests(unittest.TestCase):

@@ -8,7 +8,7 @@ not change: these three constants are the text of `schema.sql` up to each releas
 * `SCHEMA_V5`: up to and including version 5, the last one before pgvector (the domain migrations register 6 and 7).
 * `SCHEMA_V8`: up to version 8 (pgvector); the next release added the FTS block (version 9).
 * `SCHEMA_V9`: up to version 9 (FTS); the next release added the fragment table (version 10).
-* `SCHEMA_V12`: the whole `schema.sql` of release 0.4.1 (versions 1 to 12), as a raw string; the next release adds the access columns and indexes (version 13, T-06 of the access-control initiative).
+* `SCHEMA_V12`: the whole `schema.sql` of release 0.4.1 (versions 1 to 12), as a raw string; the next release adds the access columns and indexes (version 13, T-06 of the access-control initiative), the next ones add versions 14 and 15 and the identity-oauth initiative adds version 16 (T-13, DC-05).
 """
 
 SCHEMA_V5 = """\

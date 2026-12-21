@@ -6,6 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'server'))
+from memory_platform import mcp_aliases  # no imports of the server inside: the table of the aliases of the MCP tools (DC-09 G3)
 
 P = '/v1/projects/{project_id}'
 C = P + '/corpora'
@@ -91,7 +92,7 @@ ENDPOINTS = {
     # Annotated as a write, but its answer is retrieved content (S-05): the internal MCP puts the untrusted-data envelope on it (`reading=True`), and
     # `untrusted` in the endpoint says the same to a client of `/v1` (the annotation of the tool cannot change).
     'query_corpus': ('POST', C + '/{name}/query', {**CORPUS, **same('body', 'question', 'limit')}, {'untrusted': True}),
-    'get_observations': ('POST', P + '/observations/get', {'projectId': path('project_id'), 'ids': body('ids')}),
+    'get_observations': ('POST', P + '/observations/get', {'projectId': path('project_id'), 'ids': body('ids'), 'include_state': body('include_state'), 'include_content': body('include_content')}),
     'observation_search': ('GET', P + '/observations/search', {'projectId': path('project_id'), **same('query', 'query', 'limit')}),
     'observation_context': ('GET', P + '/observations/context', {'projectId': path('project_id'), **same('query', 'query', 'limit')}),
     'observation_generation_status': ('GET', '/v1/jobs/{job_id}', {'jobId': path('job_id')}),
@@ -124,7 +125,27 @@ def endpoint(name):
     value = ENDPOINTS[name]
     if value == 'local':
         return value
-    return {'method': value[0], 'path': value[1], 'args': value[2], **(value[3] if len(value) > 3 else {})}
+    args = dict(value[2])
+    for alias, original in mcp_aliases.aliases_of(name).items():
+        args[alias] = dict(args[original])  # G3 (e): the alias goes where the original goes
+    return {'method': value[0], 'path': value[1], 'args': args, **(value[3] if len(value) > 3 else {})}
+
+
+def with_output_fields(tool, endpoint_rule):
+    """CA-04 (T-09): the `outputSchema` of a `-> str` tool also describes the object its structured content carries next to `result`: the same declaration the internal MCP publishes
+    (`memory_platform.mcp.with_output_fields`), with the envelope of untrusted data where the tool is wrapped (it reads, or its endpoint says `untrusted`)."""
+    from memory_platform.mcp import with_output_fields as declare
+    schema = tool.get('outputSchema')
+    if not schema or endpoint_rule == 'local':
+        return tool
+    wrapped = bool((tool.get('annotations') or {}).get('readOnlyHint') or endpoint_rule.get('untrusted'))
+    return {**tool, 'outputSchema': declare(schema, wrapped, tool['name'])}
+
+
+def alias_keys(name, server):
+    """The keys a tool with aliases gains (G3): `x-kairos-aliases` (`{alias: original}`) and `x-kairos-alias-required`, the `required` list it had before its original names left it, in its order."""
+    pairs = mcp_aliases.aliases_of(name)
+    return {'x-kairos-aliases': pairs, 'x-kairos-alias-required': server.kairos_alias_required[name]} if pairs else {}
 
 
 def contracts():
@@ -144,7 +165,7 @@ def contracts():
         schemas.setdefault(name, schema)
     return {'memory-platform.openapi.json': openapi,
             'kairos-mcp.json': {'name': 'Kairos', 'transport': 'streamable-http',
-                                'path': '/mcp/', 'x-kairos-translation': TRANSLATION, 'tools': [{**tool.model_dump(mode='json', exclude_none=True), 'x-kairos-endpoint': endpoint(tool.name)} for tool in tools],
+                                'path': '/mcp/', 'x-kairos-translation': TRANSLATION, 'tools': [{**with_output_fields(tool.model_dump(mode='json', exclude_none=True), endpoint(tool.name)), 'x-kairos-endpoint': endpoint(tool.name), **alias_keys(tool.name, app.state.mcp)} for tool in tools],
                                 'result_schemas': {'search': SearchResult.model_json_schema()}}}
 
 
@@ -157,6 +178,8 @@ def main():
         (destination / name).write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True)+'\n', encoding='utf-8')
     writes = sorted(name for name, kind in MCP_TOOL_CLASSES.items() if kind == 'write')
     (ROOT / 'client/lib/mcp-write-tools.json').write_text(json.dumps(writes, indent=2)+'\n', encoding='utf-8', newline='\n')
+    from memory_platform.tool_permissions import build, dumps
+    (destination / 'mcp-tool-permissions.json').write_text(dumps(build()), encoding='utf-8', newline='\n')
     print('Native HTTP and MCP contracts exported without connecting to services.')
 
 

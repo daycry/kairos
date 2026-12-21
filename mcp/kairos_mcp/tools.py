@@ -91,6 +91,28 @@ def branches(schema):
         yield from branches(alternative)
 
 
+def same_value(left, right):
+    """Two values are the same when they have the same type at every level and are equal (`1` is not `true`, `1` is not `1.0`, `{"a": 1}` is not `{"a": true}`): two containers of the same type
+    have the same length and the same keys, and their values are the same in turn. It is walked with a stack, never serialized and never recursive (the check runs in the event loop before the
+    input is validated, C1), so the same wrong value under both names reaches the validation. The same function is in `mcp_aliases.py` of the server."""
+    pending = [(left, right)]
+    while pending:
+        left, right = pending.pop()
+        if type(left) is not type(right):
+            return False
+        if isinstance(left, dict):
+            if len(left) != len(right) or any(key not in right for key in left):
+                return False
+            pending.extend((value, right[key]) for key, value in left.items())
+        elif isinstance(left, list):
+            if len(left) != len(right):
+                return False
+            pending.extend(zip(left, right))
+        elif left != right:
+            return False
+    return True
+
+
 class Checks:
     """What a call is checked and normalized with, built once per tool when the server is built (never per request).
 
@@ -99,9 +121,15 @@ class Checks:
     (`best_match` of the errors, at most `ERROR_LIMIT` of them, and `anyOf` reads at most that many per alternative, so that the errors of a huge invalid input are not materialized; the cost of reading it is linear, as for a valid one, and `build_server` runs the check off the event loop). Then the arguments the contract declares `format: uuid` are parsed like the internal MCP parses its `UUID` parameters
     (any form `UUID` accepts, the canonical lowercase one on the wire; an invalid one has the same text), and integers sent as `20.0` are integers."""
 
-    def __init__(self, name, schema):
+    def __init__(self, name, schema, aliases=None, required=None):
         cls = validator_for(schema)
         cls.check_schema(schema)
+        # G3 (DC-09): `aliases` is the `x-kairos-aliases` of the tool (`{alias: original}`) and `required` its `x-kairos-alias-required`, the list it had before the originals left
+        # the published one. A call is normalized (alias -> original) and then checked against the schema with that list put back, so that a call with neither name
+        # is refused with the message of today (`'project' is a required property`) and the rest of the validation is the one of the baseline.
+        self.aliases = dict(aliases or {})
+        if self.aliases and required is not None:
+            schema = {**schema, 'required': list(required)}
         self.validator = extend(cls, {'anyOf': bounded_any_of})(schema)
         properties, required = schema.get('properties', {}), set(schema.get('required', []))
         self.integers = {key for key, value in properties.items() if any(part.get('type') == 'integer' for part in branches(value))}
@@ -111,6 +139,20 @@ class Checks:
                 fields[key] = (UUID, ...) if key in required and not any(part.get('type') == 'null' for part in branches(value)) else (UUID | None, None)
         self.uuids = set(fields)
         self.model = create_model(name + 'Arguments', **fields) if fields else None
+
+    def aliased(self, arguments):
+        """`(arguments, None)` with every alias renamed to its original, or `(None, refusal)` when a name and its alias carry different values (the text of the internal MCP, `mcp_aliases.py`)."""
+        if not any(alias in arguments for alias in self.aliases):
+            return arguments, None
+        arguments = dict(arguments)
+        for alias, original in self.aliases.items():
+            if alias not in arguments:
+                continue
+            value = arguments.pop(alias)
+            if original in arguments and not same_value(arguments[original], value):
+                return None, f"Input validation error: '{alias}' and '{original}' are the same argument and were given different values"
+            arguments[original] = value
+        return arguments, None
 
     def refusal(self, arguments):
         """The text of the failure of the input schema, as the SDK words it (the best of the first `ERROR_LIMIT` errors), or `None`."""
@@ -133,6 +175,9 @@ class Checks:
 
     def check(self, arguments):
         """`(refusal, arguments, failure)`: the whole check of a call in one piece, so that it can run in a worker thread."""
+        arguments, refusal = self.aliased(arguments)
+        if refusal:
+            return refusal, None, None
         refusal = self.refusal(arguments)
         if refusal:
             return refusal, None, None
@@ -151,7 +196,7 @@ def build_server(contract, executor, validation_threads=1, queue_seconds=QUEUE_S
     server = Server('Kairos', version=__version__, instructions=INSTRUCTIONS)
     known = {tool['name'] for tool in contract['tools']}
     tools = listing(contract)
-    checks = {tool['name']: Checks(tool['name'], tool['inputSchema']) for tool in contract['tools']}
+    checks = {tool['name']: Checks(tool['name'], tool['inputSchema'], tool.get('x-kairos-aliases'), tool.get('x-kairos-alias-required')) for tool in contract['tools']}
     limiters = []  # created in the first large call: a `CapacityLimiter` belongs to the event loop that runs it
 
     def limits():

@@ -3,7 +3,7 @@
 from .chunking import embedding_text
 from .auth_scope import invalidate_auth
 from .config import CHUNK_MAX_LIMIT
-from .errors import MemoryError, NotFound
+from .errors import Conflict, MemoryError, NotFound
 from .store_common import canonical, digest, clean
 from .store_ingest import _prepare_extract
 
@@ -97,6 +97,24 @@ def job_outcome(store,job_id,fence):
     whose answer was lost, to tell a write that landed from one that did not. A module function, not a Store method: `store_surface.json` does not change."""
     with store.transaction() as c:
         return c.execute('SELECT state,error_code FROM memory.jobs WHERE id=%s AND fence=%s',(job_id,fence)).fetchone()
+
+
+def reprocess_extraction(store,actor,project_id):
+    """`POST /v1/projects/{id}/extraction/reprocess` (T-10, CA-06, DC-16): the `extract` jobs of THIS project that failed with `extraction_disabled` go back to `pending` in ONE `UPDATE`.
+
+    Needs `admin` on the project. With the extraction off in the server it is a 409 and nothing changes (the worker would close them again). Idempotent: the jobs it revives are no
+    longer `failed`, so asking again finds none; it creates no job. `attempts` goes back to 0 because the provider never ran (no reconciliation is due) and `error_code` is cleared.
+    A module function, not a Store method: `store_surface.json` does not change."""
+    with store.transaction() as c:
+        store._require(c,actor,project_id,'admin')
+        if not getattr(store,'extraction_enabled',False):
+            raise Conflict('Extraction is disabled on this server')
+        rows=c.execute("UPDATE memory.jobs SET state='pending',error_code=NULL,attempts=0,lease_until=NULL,available_at=clock_timestamp() WHERE project_id=%s AND destination='extract' AND state='failed' AND error_code='extraction_disabled' RETURNING id",(project_id,)).fetchall()
+        invalidate_auth(c)  # the UPDATE may have waited for row locks while the key was revoked: the permission is read again, and a refusal rolls the UPDATE back (as `retry_job` does)
+        store._require(c,actor,project_id,'admin')
+        if rows:
+            store._audit(c,actor,'extraction.reprocessed',project_id)
+        return {'project_id':project_id,'reprocessed':len(rows)}
 
 
 class JobsMixin:

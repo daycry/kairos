@@ -254,6 +254,27 @@ LIMIT_SETTINGS = {
 }
 
 
+# Projects a user who is not the global administrator may own (DC-04, CA-10): `MEMORY_PROJECTS_PER_USER`, whole number, 0 switches the quota off (as every limit). The personal
+# project does not count and the global administrator has no quota (`store_auth.create_project`).
+DEFAULT_PROJECTS_PER_USER = 10
+PROJECTS_PER_USER_MAX = 10_000
+
+
+def check_projects_per_user(value):
+    if type(value) is not int or not 0 <= value <= PROJECTS_PER_USER_MAX:
+        raise ValueError(f'MEMORY_PROJECTS_PER_USER must be a whole number between 0 and {PROJECTS_PER_USER_MAX}')
+    return value
+
+
+def projects_per_user_setting(environ=None):
+    """MEMORY_PROJECTS_PER_USER from the environment: a whole number of 0 to 10000 (default 10)."""
+    environ = os.environ if environ is None else environ
+    raw = environ.get('MEMORY_PROJECTS_PER_USER', str(DEFAULT_PROJECTS_PER_USER)).strip()
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 10:
+        raise ValueError(f'MEMORY_PROJECTS_PER_USER must be a whole number between 0 and {PROJECTS_PER_USER_MAX}')
+    return check_projects_per_user(int(raw))
+
+
 def check_limit(name, value):
     variable, _, low, high = LIMIT_SETTINGS[name]
     if type(value) is not int or not low <= value <= high:
@@ -689,6 +710,7 @@ class Settings:
     streams_max: int = 0  # MEMORY_STREAMS_MAX
     rate_limit_write_block_bytes: int = 0  # MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES: 0 = every request costs one token
     large_body_concurrency: int = 0  # MEMORY_LARGE_BODY_CONCURRENCY: 0 = no gate
+    projects_per_user: int = DEFAULT_PROJECTS_PER_USER  # MEMORY_PROJECTS_PER_USER: projects a user who is not the global administrator may own; 0 = no quota (DC-04)
 
     def __post_init__(self):
         if self.metrics_mode not in METRICS_MODES:
@@ -705,6 +727,7 @@ class Settings:
         trusted_proxies(self.trusted_proxies)
         for name in LIMIT_SETTINGS:
             check_limit(name, getattr(self, name))
+        check_projects_per_user(self.projects_per_user)
 
     @classmethod
     def from_env(cls):
@@ -767,5 +790,6 @@ class Settings:
             metrics_mode=metrics_mode, mount_mcp=mount_mcp, login_concurrency=login_concurrency(),
             login_max_failures=login_max_failures, login_window=login_window, trusted_proxies=proxies,
             login_ipv6_prefix=login_ipv6_prefix_setting(os.environ),
+            projects_per_user=projects_per_user_setting(),
             **limit_settings(),
         )

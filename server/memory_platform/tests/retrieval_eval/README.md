@@ -33,6 +33,7 @@ It is a separate gate (`docker build --target retrieval-eval`), not part of the 
 - `run.py`: loads the dataset into the harness PostgreSQL, indexes it by running the queued embed jobs through the real `Worker` (fragments of 1,500 characters with a 200-character overlap, batches, atomic completion; a job that does not finish aborts the run), runs each layer and writes the report.
   It resolves `MEMORY_DSN` like libpq and refuses to run unless it equals `MEMORY_TEST_DSN` and points to
   `127.0.0.1:55432/memory_test` (no `service`, no redirecting query parameters). It validates the dataset on load.
+- `default_abstention.py` (identity-oauth T-03, CA-07): recall@1/5/10 and MRR of `search` and `context` with the abstention by default off and on (the request never says `abstain`; `MEMORY_ABSTAIN_DEFAULT` decides), correct and false abstention, and the report query of Social Scheduler (`Pinterest permisos`). The run adds it to the report (`default_abstention`) and prints a flat line `DEFAULT_ABSTENTION_RESULT {json}` with `recall_drops` per tool. It measures; the decision is applied in T-10.
 - `test_metrics.py`: hand-computed metric cases and gate/DSN/determinism checks, part of the regular suite.
 
 Run from the repository root: `PYTHONPATH=server python -m memory_platform.tests.retrieval_eval.check_dataset server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl server/memory_platform/tests/retrieval_eval/dataset-v1-negatives.jsonl`

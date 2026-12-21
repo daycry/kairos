@@ -327,3 +327,91 @@ BEGIN
     INSERT INTO memory.schema_versions(version) VALUES (15) ON CONFLICT (version) DO NOTHING;
 END
 $quota_family$;
+
+-- identity-schema (schema version 16)
+-- Everything the identity-oauth initiative needs from the database (DC-05), in ONE block that no milestone reopens: the identities of an actor, the pending links and invitations,
+-- the OIDC state, the OAuth clients and grants, the owner of a project, the kind of a credential, and the four indexes that the measurement of T-02 admitted (the index of
+-- `sessions` did not pass the threshold and is not created). `archived_at` of the two work lists is NOT here: those tables are created after this file, in `agent_store.py` and
+-- `extended_store.py`. Additive only: no table, row or existing column is touched and a previous release ignores everything new. `api_keys.kind` has a CONSTANT default, so the
+-- rows of today become `legacy` without rewriting the table (it is only scanned once by the CHECK), and so do `projects.personal` and `projects.owner_actor_id` (NULL).
+-- The indexes are not built with CONCURRENTLY on purpose: `Store.migrate()` runs ALL of schema.sql in ONE transaction, where it is not allowed (as for versions 11 and 12). The first run
+-- takes SHARE on `memory.memory_items` and `memory.jobs` (their writes wait, reads do not) until the COMMIT of the whole migration and, from the `ALTER TABLE` that closes the block
+-- (placed after the indexes on purpose), ACCESS EXCLUSIVE on `api_keys` and `projects` until that same COMMIT: reads and writes of those two tables wait only for the last statements; `lock_timeout` makes it fail whole, and repeatable, instead of waiting for ever. The block is skipped once version 16 is registered and every piece exists, so a
+-- repeated `admin migrate` takes no strong lock. Window measured in T-02 (2 to 14 s per index over 1 M and 2 M rows) and how to run it: docs/operations.md.
+SET LOCAL lock_timeout = '5s';
+DO $identityschema$
+BEGIN
+    IF EXISTS (SELECT 1 FROM memory.schema_versions WHERE version = 16)
+       AND to_regclass('memory.memory_items_superseded') IS NOT NULL
+       AND to_regclass('memory.memory_items_occurred') IS NOT NULL
+       AND to_regclass('memory.jobs_created') IS NOT NULL
+       AND to_regclass('memory.jobs_state_created') IS NOT NULL
+       AND to_regclass('memory.projects_owner') IS NOT NULL
+       AND to_regclass('memory.actor_identities') IS NOT NULL
+       AND to_regclass('memory.pending_links') IS NOT NULL
+       AND to_regclass('memory.invitations') IS NOT NULL
+       AND to_regclass('memory.oidc_states') IS NOT NULL
+       AND to_regclass('memory.oauth_clients') IS NOT NULL
+       AND to_regclass('memory.oauth_grants') IS NOT NULL
+       AND (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'memory'
+            AND ((table_name = 'api_keys' AND column_name IN ('kind', 'client_id', 'client_name', 'resource', 'grant_id'))
+              OR (table_name = 'projects' AND column_name IN ('owner_actor_id', 'personal')))) = 7 THEN
+        RETURN;
+    END IF;
+    CREATE TABLE IF NOT EXISTS memory.actor_identities(
+        issuer text NOT NULL, subject text NOT NULL, actor_id text NOT NULL REFERENCES memory.actors(id), email text,
+        created_at timestamptz NOT NULL DEFAULT clock_timestamp(), last_login_at timestamptz, PRIMARY KEY(issuer, subject));
+    CREATE INDEX IF NOT EXISTS actor_identities_actor ON memory.actor_identities(actor_id);
+    CREATE INDEX IF NOT EXISTS actor_identities_email ON memory.actor_identities(lower(email));
+    CREATE TABLE IF NOT EXISTS memory.pending_links(
+        id text PRIMARY KEY, actor_id text NOT NULL REFERENCES memory.actors(id), email text NOT NULL, created_by text NOT NULL REFERENCES memory.actors(id),
+        created_at timestamptz NOT NULL DEFAULT clock_timestamp(), expires_at timestamptz NOT NULL, consumed_at timestamptz, consumed_subject text, revoked_at timestamptz);
+    CREATE UNIQUE INDEX IF NOT EXISTS pending_links_open_email ON memory.pending_links(lower(email)) WHERE consumed_at IS NULL AND revoked_at IS NULL;
+    CREATE TABLE IF NOT EXISTS memory.invitations(
+        id text PRIMARY KEY, token_hash text UNIQUE NOT NULL, created_by text NOT NULL REFERENCES memory.actors(id), email text, grants jsonb NOT NULL DEFAULT '[]',
+        created_at timestamptz NOT NULL DEFAULT clock_timestamp(), expires_at timestamptz NOT NULL, used_at timestamptz, used_by text REFERENCES memory.actors(id), revoked_at timestamptz);
+    CREATE TABLE IF NOT EXISTS memory.oidc_states(
+        id text PRIMARY KEY, state_hash text UNIQUE NOT NULL, binding_hash text NOT NULL, nonce text NOT NULL, code_verifier text NOT NULL,
+        purpose text NOT NULL CHECK(purpose IN ('login', 'invitation')), invitation_id text REFERENCES memory.invitations(id), return_to text, client_ip text,
+        created_at timestamptz NOT NULL DEFAULT clock_timestamp(), expires_at timestamptz NOT NULL, consumed_at timestamptz);
+    CREATE INDEX IF NOT EXISTS oidc_states_expiry ON memory.oidc_states(expires_at);
+    CREATE TABLE IF NOT EXISTS memory.oauth_clients(
+        client_id text PRIMARY KEY, kind text NOT NULL CHECK(kind IN ('dcr', 'cimd')), client_name text, redirect_uris jsonb NOT NULL DEFAULT '[]', grant_types jsonb NOT NULL DEFAULT '[]',
+        metadata jsonb, registered_ip text, created_at timestamptz NOT NULL DEFAULT clock_timestamp(), fetched_at timestamptz, fresh_until timestamptz, last_token_at timestamptz);
+    CREATE TABLE IF NOT EXISTS memory.oauth_grants(
+        id text PRIMARY KEY, flow text NOT NULL CHECK(flow IN ('code', 'device')), client_id text NOT NULL, client_name text, redirect_uri text, client_state text, code_challenge text,
+        resource text, requested_scope text, status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'denied', 'exchanged')),
+        actor_id text REFERENCES memory.actors(id), project_ids jsonb NOT NULL DEFAULT '[]', scopes jsonb NOT NULL DEFAULT '[]', ttl_days integer,
+        code_hash text UNIQUE, device_code_hash text UNIQUE, user_code_hash text UNIQUE, interval_seconds integer, last_poll_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT clock_timestamp(), expires_at timestamptz NOT NULL, decided_at timestamptz, exchanged_at timestamptz, key_id text);
+    CREATE INDEX IF NOT EXISTS oauth_grants_status_expiry ON memory.oauth_grants(status, expires_at);
+    CREATE INDEX IF NOT EXISTS memory_items_superseded ON memory.memory_items(project_id, superseded_by) WHERE superseded_by IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS memory_items_occurred ON memory.memory_items(project_id, occurred_at, id) WHERE NOT deleted AND superseded_by IS NULL;
+    CREATE INDEX IF NOT EXISTS jobs_created ON memory.jobs(project_id, created_at, id);
+    CREATE INDEX IF NOT EXISTS jobs_state_created ON memory.jobs(project_id, state, created_at, id);
+    -- the ACCESS EXCLUSIVE locks go LAST: a lock is held to the COMMIT, so the reads of `api_keys` and `projects` wait only for the statements below, not for the indexes above
+    ALTER TABLE memory.api_keys ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'legacy' CHECK (kind IN ('legacy', 'oauth', 'ci', 'service')),
+        ADD COLUMN IF NOT EXISTS client_id text, ADD COLUMN IF NOT EXISTS client_name text, ADD COLUMN IF NOT EXISTS resource text, ADD COLUMN IF NOT EXISTS grant_id text;
+    ALTER TABLE memory.projects ADD COLUMN IF NOT EXISTS owner_actor_id text REFERENCES memory.actors(id), ADD COLUMN IF NOT EXISTS personal boolean NOT NULL DEFAULT false;
+    CREATE INDEX IF NOT EXISTS projects_owner ON memory.projects(owner_actor_id) WHERE owner_actor_id IS NOT NULL;
+    INSERT INTO memory.schema_versions(version) VALUES (16) ON CONFLICT (version) DO NOTHING;
+END
+$identityschema$;
+
+-- Pending ownership offers (version 17). One slot per project, empty on upgrade.
+SET LOCAL lock_timeout = '5s';
+DO $owneroffers$
+BEGIN
+    IF EXISTS (SELECT 1 FROM memory.schema_versions WHERE version = 17)
+       AND to_regclass('memory.projects_offer_receiver') IS NOT NULL
+       AND (SELECT count(*) FROM information_schema.columns WHERE table_schema='memory' AND table_name='projects'
+            AND column_name IN ('offer_to', 'offer_by', 'offer_at')) = 3 THEN
+        RETURN;
+    END IF;
+    ALTER TABLE memory.projects ADD COLUMN IF NOT EXISTS offer_to text REFERENCES memory.actors(id),
+        ADD COLUMN IF NOT EXISTS offer_by text REFERENCES memory.actors(id),
+        ADD COLUMN IF NOT EXISTS offer_at timestamptz;
+    CREATE INDEX IF NOT EXISTS projects_offer_receiver ON memory.projects(offer_to) WHERE offer_to IS NOT NULL;
+    INSERT INTO memory.schema_versions(version) VALUES (17) ON CONFLICT (version) DO NOTHING;
+END
+$owneroffers$;

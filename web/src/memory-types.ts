@@ -1,13 +1,31 @@
 export type Scope = 'read' | 'write' | 'admin' | 'publish' | 'validate';
 export type Layer = 'episodic' | 'documental' | 'temporal';
-export interface Actor { id: string; username?: string; scopes: Scope[]; project_ids: string[] }
-export type Action = 'account.password' | 'account.sessions' | 'projects.create' | 'users.list' | 'users.manage';
+export interface Actor { id: string; username?: string | null; scopes: Scope[]; project_ids: string[] }
+export type Action = 'account.password' | 'account.sessions' | 'projects.create' | 'users.list' | 'users.manage'
+  | 'apps.manage' | 'invites.manage' | 'tokens.ci' | (string & {});
+export interface Features { observation_state: boolean }
+export interface ProjectQuota { used: number; limit: number }
+export interface ProjectCapabilities {
+  permissions: ('read' | 'write' | 'publish' | 'validate')[];
+  share?: ('read' | 'write' | 'read_write')[];
+  owner?: boolean;
+}
 /** What the credential may do, computed by the server (`GET /v1/auth/me`): the portal shows controls from it; each route still decides.
  *  `delegate` per project for a new user, `delegate_keys` for a new key (an expiring key issues keys, never users). */
-export interface Capabilities { actions: Action[]; delegate: Record<string, Scope[]>; delegate_keys: Record<string, Scope[]> }
+export interface Capabilities {
+  actions: Action[];
+  delegate: Record<string, Scope[]>;
+  delegate_keys: Record<string, Scope[]>;
+  features?: Features | null;
+  project_quota?: ProjectQuota | null;
+  projects?: Record<string, ProjectCapabilities>;
+}
+export function canOpenAccount({ actions }: Capabilities): boolean {
+  return actions.includes('account.sessions') || actions.includes('account.password');
+}
 /** The key a bearer request was made with; never the token. */
-export interface KeyIdentity { id: string; name: string; prefix: string; expires_at?: string | null }
-export interface Auth { actor: Actor; csrf_token: string; capabilities?: Capabilities; key?: KeyIdentity }
+export interface KeyIdentity { id: string; name: string; prefix: string; expires_at?: string | null; project_ids?: string[]; scopes?: Scope[] }
+export interface Auth { actor: Actor; csrf_token: string; capabilities?: Capabilities | null; key?: KeyIdentity | null }
 export interface WebSession { id: string; created_at?: string | null; expires_at: string; client_ip?: string | null; current: boolean }
 export interface ProjectGrant { project_id: string; permissions: Scope[] }
 export interface UserInput { username: string; password: string; project_ids: string[]; scopes: Scope[] }
@@ -18,7 +36,7 @@ export interface UserGrants { id: string; username: string; grants: ProjectGrant
 export interface KeyInput { name: string; project_ids: string[]; scopes: Scope[]; expires_at?: string }
 export interface ApiKey { id: string; name: string; prefix?: string; project_ids: string[]; scopes: Scope[]; revoked_at?: string | null; created_at?: string | null; expires_at?: string | null; last_used_at?: string | null }
 /** A key just made or rotated: the token is shown once and never stored. */
-export interface IssuedKey { id: string; name: string; token: string; project_ids: string[]; scopes: Scope[]; expires_at?: string | null; previous_id?: string; previous_expires_at?: string | null }
+export interface IssuedKey { id: string; name: string; token: string; project_ids: string[]; scopes: Scope[]; expires_at?: string | null; previous_id?: string; previous_expires_at?: string }
 export interface Project { id: string; title: string; categories?: string[]; capture_mode?: string; counts?: { notes: number; documents: number; sessions: number; jobs: number } }
 export interface Policy { capture_mode: 'off' | 'summary' | 'full'; temporal_projection: boolean }
 export interface Source { uri: string; label?: string; sha256?: string }

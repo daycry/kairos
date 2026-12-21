@@ -29,6 +29,20 @@ def strip_envelope(value):
     return {key: item for key, item in value.items() if key not in ENVELOPE} if isinstance(value, dict) else value
 
 
+def tool_data(result):
+    """The data of a tool result as a client reads it: the structured object, or the JSON text a `-> str` tool also carries. Such a tool gives its object next to
+    `result` with that text (DC-09, T-09), in both MCPs: `result` is then the text, not a field of the answer, and the data is what the text parses to."""
+    import json
+    structured = result.get('structuredContent')
+    text = result['content'][0]['text']
+    if isinstance(structured, dict) and isinstance(structured.get('result'), str) and structured['result'] == text:
+        try:
+            return json.loads(text)
+        except ValueError:
+            return text  # `important_workflow` is plain text
+    return structured if isinstance(structured, dict) else json.loads(text)
+
+
 class RecordingTransport(httpx.AsyncBaseTransport):
     """The ASGI transport onto the server, with a record of every request kairos-mcp sends and an optional hook that runs after the server has answered it
     (a concurrent change landing between two requests of one tool call). The hook is called with the request and the response."""

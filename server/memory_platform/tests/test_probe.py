@@ -193,6 +193,16 @@ class RoundTripTests(unittest.TestCase):
                 self.assertIs(report['retired'], retired)
                 self.assertIn(report['stage'], report['stages'])
 
+    def test_t11_a_403_of_the_proxy_is_blocked_by_proxy_not_a_rejected_credential(self):
+        class Blocked:
+            def call(self, method, path, body=None, timeout=None):
+                return 403, probe.ProxyBlock()
+        report = probe.Probe(Blocked(), timeout=60.0, poll=1.0, clock=self.clock, sleep=self.clock.sleep).run()
+        self.assertEqual((report['status'], report['stage'], report['code'], report['http_status'], report['kairos_probe_success']), ('probe_failed', 'write', 'blocked_by_proxy', 403, 0))
+        self.assertIn('blocked_by_proxy', probe.CODES)
+        plain = FakeServer(self.clock, write_status=403)
+        self.assertEqual(run(plain, self.clock)['code'], 'unauthorized', 'a 403 of the server itself stays a rejected credential')
+
     def test_a_write_that_may_not_have_landed_is_retired_at_version_two_then_one(self):
         server = FakeServer(self.clock, write_status=503, delete_statuses=[409, 202])
         report = run(server, self.clock)
@@ -377,6 +387,16 @@ class HttpApiTests(unittest.TestCase):
                     handler.reply(200, b'not json')
                 elif handler.path == '/list':
                     handler.reply(200, b'[1, 2]', [('Content-Type', 'application/json')])
+                elif handler.path == '/cf':  # T-11 (CA-01): the proxy in front of the API refuses the request with its own JSON error 1xxx
+                    handler.reply(403, b'{"error_code": 1010, "error_name": "browser_signature_banned"}', [('Content-Type', 'application/json'), ('cf-ray', '8a1b2c3d4e5f-MAD')])
+                elif handler.path == '/cf-text':
+                    handler.reply(403, b'error code: 1020', [('Content-Type', 'text/plain'), ('CF-RAY', '8a1b2c3d4e5f-MAD')])
+                elif handler.path == '/cf-other':  # a cf-ray alone says only that the request went through the proxy
+                    handler.reply(403, b'{"error": {"code": "forbidden"}}', [('Content-Type', 'application/json'), ('cf-ray', '8a1b2c3d4e5f-MAD')])
+                elif handler.path == '/no-ray':  # an error_code of 1010 without the proxy header is the server's own answer
+                    handler.reply(403, b'{"error_code": 1010}', [('Content-Type', 'application/json')])
+                elif handler.path == '/cf-401':  # only a 403 is a block of the proxy
+                    handler.reply(401, b'{"error_code": 1010}', [('Content-Type', 'application/json'), ('cf-ray', '8a1b2c3d4e5f-MAD')])
                 else:
                     handler.reply(202, body or b'{"ok": true}', [('Content-Type', 'application/json')])
             do_GET = do_POST = serve
@@ -404,6 +424,18 @@ class HttpApiTests(unittest.TestCase):
     def test_an_answer_that_is_not_a_json_object_is_none(self):
         self.assertEqual(self.api.call('GET', '/text'), (200, None))
         self.assertEqual(self.api.call('GET', '/list'), (200, None))
+
+    def test_t11_a_403_of_cloudflare_is_a_block_of_the_proxy_and_any_other_403_is_not(self):
+        for path in ('/cf', '/cf-text'):
+            with self.subTest(path):
+                status, data = self.api.call('GET', path)
+                self.assertEqual(status, 403)
+                self.assertIsInstance(data, probe.ProxyBlock)
+        for path in ('/cf-other', '/no-ray', '/cf-401'):
+            with self.subTest(path):
+                status, data = self.api.call('GET', path)
+                self.assertNotIsInstance(data, probe.ProxyBlock)
+        self.assertEqual(self.api.call('GET', '/no-ray'), (403, {'error_code': 1010}))
 
     def test_a_refused_connection_is_an_unreachable_stage_with_the_exception_type_only(self):
         import socket
@@ -478,6 +510,17 @@ class CommandTests(unittest.TestCase):
         self.assertEqual([(line['event'], line['level'], line['stage'], line['code']) for line in lines], [('probe_failed', 'error', 'index', 'timeout')])
         self.assertNotIn('not-printed', err)
         self.assertIn('stage', observability.FIELDS)
+
+    def test_t11_a_block_of_the_proxy_is_named_so_in_the_verdict_and_is_not_a_rejected_key(self):
+        self.key.write_text('mp_not-printed\n', encoding='utf-8')
+
+        class Blocked:
+            def call(self, method, path, body=None, timeout=None):
+                return 403, probe.ProxyBlock()
+        code, out, err = self.command(api=Blocked())
+        self.assertEqual(code, 'probe_failed: stage=write code=blocked_by_proxy (the proxy in front of the API refused the request, not the key: see Cloudflare in docs/server-install.md)')
+        self.assertEqual(json.loads(out)['code'], 'blocked_by_proxy')
+        self.assertNotIn('not-printed', err + out)
 
     # -- fix1 of the review of phase 11 (items 4, 5, 9, 1) ----------------------------------------------------------------------------
 

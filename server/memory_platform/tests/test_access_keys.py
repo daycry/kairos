@@ -27,7 +27,7 @@ from memory_platform.tests import test_passwords as pw
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 from memory_platform.tests.test_store_pool import pool_store
 
-KEY_FIELDS = {'id', 'name', 'prefix', 'expires_at'}
+KEY_FIELDS = {'id', 'name', 'prefix', 'expires_at', 'project_ids', 'scopes'}  # T-11: what the key may reach, so a client can tell a 403 of the scope from a rejected key
 # Every update of `last_used_at` that moves it forward is one write (a row dated back by the test is not)
 COUNT_WRITES = """
 CREATE TABLE public.key_touches(n serial PRIMARY KEY, key_id text NOT NULL);
@@ -177,6 +177,7 @@ class ExpiryTests(KeysFixture):
         self.assertEqual(set(key), KEY_FIELDS)
         self.assertEqual((key['id'], key['name'], key['prefix']), (created['id'], 'mine', created['token'][:10]))
         self.assertTrue(key['expires_at'].startswith('2999-01-01'))
+        self.assertEqual((key['project_ids'], key['scopes']), (['p1'], ['read']), 'T-11: the reach of the key itself, not the grants of its owner')
         self.assertNotIn(created['token'], me.text)
         plain = client.post('/v1/keys', json={'name': 'plain', 'project_ids': ['p1'], 'scopes': ['read']}, headers=headers).json()
         self.assertIsNone(self.client().get('/v1/auth/me', headers=self.bearer(plain['token'])).json()['key']['expires_at'])
@@ -199,7 +200,7 @@ class KeysOfTheEarlierReleaseTests(unittest.TestCase):
         with TestClient(create_app(Settings(self.case.dsn, mount_mcp=False), store=self.store, auth=Auth(self.store))) as client:
             me = client.get('/v1/auth/me', headers={'Authorization': 'Bearer mp_old-key'})
             self.assertEqual(me.status_code, 200, me.text)
-            self.assertEqual(me.json()['key'], {'id': 'k1', 'name': 'old', 'prefix': 'mp_old', 'expires_at': None})
+            self.assertEqual(me.json()['key'], {'id': 'k1', 'name': 'old', 'prefix': 'mp_old', 'expires_at': None, 'project_ids': ['p1'], 'scopes': ['read']})
         with self.case.psycopg.connect(self.case.dsn) as c:
             self.assertEqual(c.execute("SELECT expires_at, last_used_at IS NOT NULL FROM memory.api_keys WHERE id='k1'").fetchone(), (None, True))
 

@@ -6,6 +6,8 @@ from .config import LOGIN_USERNAME_MAX_LENGTH
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+PERMISSION = Literal['read', 'write', 'admin', 'publish', 'validate']
+
 class ErrorBody(BaseModel):
     # The envelope every refusal of the API answers with (`app.error`): a stable code and a fixed message; `retry_after`, whole seconds, when the answer carries `Retry-After`
     # (a 429 of `limits.py`, a 503 `login_busy`). Open to more fields (no `extra="forbid"`): an answer may grow.
@@ -28,6 +30,50 @@ class ProjectInput(Model):
     capture_mode: Literal['off', 'summary', 'full'] | None = None
     temporal_projection: bool | None = None
 
+class ProjectOwnerInput(Model):
+    """`PUT /v1/projects/{id}/owner`: the user invited to accept ownership and get `admin`."""
+    actor_id: Annotated[str, Field(min_length=1, max_length=64)]
+
+class OwnerOffer(Model):
+    to: str
+    by: str
+    at: str
+
+class PendingOwner(Model):
+    project_id: str
+    owner_offer: OwnerOffer
+
+class ProjectOwner(Model):
+    project_id: str
+    owner_actor_id: str
+
+class MemberInput(Model):
+    """`PUT /v1/projects/{id}/members/{actor_id}`: the level of the member. `admin` is not a level: nobody becomes an administrator of a project by being shared with it."""
+    level: Literal['read', 'write', 'read_write']
+
+class ProjectMember(Model):
+    """Only project administrators can list members. The `username` may be an e-mail address if the user was invited under that name.
+    The `level` describes permissions other than `admin` and is null when they match no sharing level. The `admin` flag reports the permission independently of ownership."""
+    actor_id: str
+    username: str
+    level: Literal['read', 'write', 'read_write'] | None = None
+    permissions: list[PERMISSION]
+    owner: bool
+    admin: bool
+
+class ProjectMembers(Model):
+    items: list[ProjectMember]
+
+class MemberRemoved(Model):
+    project_id: str
+    actor_id: str
+    removed: bool
+
+class UserLookup(Model):
+    """`GET /v1/users/lookup`: a signed-in user can look up an exact e-mail or username. The returned `username` may be an e-mail address if the user was invited under that name."""
+    actor_id: str
+    username: str
+
 class Policy(Model):
     capture_mode: Literal['off', 'summary', 'full']
     temporal_projection: bool
@@ -36,10 +82,22 @@ class Login(Model):
     username: Annotated[str, Field(max_length=LOGIN_USERNAME_MAX_LENGTH)]
     password: Annotated[str, Field(max_length=1024)]
 
+class ExtractionStatus(Model):
+    """What the extraction of facts does for a project (T-10, CA-05): the portal warns when the box «keep facts and relations» has no effect."""
+    server_enabled: bool = Field(description='MEMORY_EXTRACT_ENABLED of the server: false means a capture with `generate` is accepted and no `extract` job is created')
+    pending_jobs: Annotated[int, Field(ge=0)] = Field(description='`extract` jobs of this project that wait or run')
+    disabled_jobs: Annotated[int, Field(ge=0)] = Field(description='`extract` jobs of this project failed with `extraction_disabled`: `POST .../extraction/reprocess` puts them back in the queue once the extraction is on')
+
 class CapturePolicy(Model):
     project_id: str
     capture_mode: Literal['off', 'summary', 'full']
     capture_allowed: bool
+    extraction: ExtractionStatus
+
+class ExtractionReprocess(Model):
+    """`POST .../extraction/reprocess`: how many `extraction_disabled` jobs went back to `pending`; asking again finds none (0)."""
+    project_id: str
+    reprocessed: Annotated[int, Field(ge=0)]
 
 class WorkStateChange(Model):
     list: Annotated[str, Field(min_length=1, max_length=200)]
@@ -59,6 +117,8 @@ class CorpusSelection(Model):
     limit: Annotated[int, Field(ge=1, le=500)] = 500
 
 class ObservationIds(Model):
+    include_state: bool = False
+    include_content: bool = True
     ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=200)]], Field(min_length=1, max_length=100)]
 
 class CorpusPrime(Model):
@@ -109,22 +169,43 @@ class UserUpdate(Model):
     """`PATCH /v1/users/{id}`: what changes of the user. Every field is optional so that the body may grow; one with nothing to change is 422 `invalid_user_update`."""
     disabled: Annotated[bool, Field(strict=True)] | None = None
 
-PERMISSION = Literal['read', 'write', 'admin', 'publish', 'validate']
-
 class ProjectGrant(Model):
     project_id: Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]
     permissions: Annotated[list[PERMISSION], Field(min_length=1, max_length=5)]
+
+class ProjectCapabilities(Model):
+    """What the credential may do in ONE project (T-17, CA-15). `permissions`: its own, from `read`, `write`, `publish` and `validate` (a key carries only what it was given; the union of the scopes of
+    its user says nothing of a project): decide the controls of writing, publishing and validating with this, per project. `share` (a session): the levels it may hand on there (`PUT .../members/{id}`).
+    `owner` (a session): it may transfer the project (`PUT .../owner`). Absent means no."""
+    permissions: list[Literal['read', 'write', 'publish', 'validate']]
+    share: list[Literal['read', 'write', 'read_write']] = Field(default_factory=list)
+    owner: bool = False
+    owner_offer: OwnerOffer | None = None
+    can_accept_owner_offer: bool = False
+
+class ProjectQuota(Model):
+    """The projects the user owns (the personal one does not count) and how many it may (`MEMORY_PROJECTS_PER_USER`); absent for the global administrator and for a key."""
+    used: Annotated[int, Field(ge=0)]
+    limit: Annotated[int, Field(ge=1)]
+
+class Features(Model):
+    observation_state: bool
 
 class Capabilities(Model):
     """`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);
     `delegate`: per project id, the permissions it may hand on to a new user; `delegate_keys`: those it may hand on to a new key (the same map, except for a key
     with an expiry, which may issue keys but never users). The portal shows controls from it; each route still decides."""
-    actions: list[Literal['account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage']]
+    actions: list[Annotated[Literal['account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage', 'apps.manage', 'invites.manage', 'tokens.ci'],
+                            Field(description='An action of the instance the credential may run. The list grows (G5): ignore the values you do not know.',
+                                  json_schema_extra={'x-kairos-open-enum': True})]]
     delegate: dict[str, list[PERMISSION]]
     # fix2 of the review of phase 13: an expiring key may issue keys, but each no later than itself (else 422 `invalid_key_expiry`, store_auth.create_key).
     delegate_keys: Annotated[dict[str, list[PERMISSION]], Field(description='Per project id, the permissions the credential may hand on to a new key (`POST /v1/keys`). '
                              'A key with an expiry may issue keys, but each must expire no later than it: a new key without `expires_at`, or with a later one, is 422 '
                              '`invalid_key_expiry`.')]
+    projects: dict[str, ProjectCapabilities] = Field(default_factory=dict, description='Per project id the credential sees: its own permissions there and, for a session, the levels it may share and whether it may transfer the project (T-17).')
+    features: Features | None = None
+    project_quota: ProjectQuota | None = Field(default=None, description='The projects the user owns against its quota (T-17); absent for the global administrator, for a key and when the quota is off.')
 
 class KeyIdentity(Model):
     """The key a request was made with (DC-7): never the token."""
@@ -132,6 +213,8 @@ class KeyIdentity(Model):
     name: str
     prefix: str
     expires_at: str | None = None
+    project_ids: list[str] = Field(default_factory=list, description='What the key itself reaches (T-11), sorted: a client compares it with what a tool needs to tell a 403 of the scope from a key the server rejected.')
+    scopes: list[PERMISSION] = Field(default_factory=list, description='The permissions the key itself carries (T-11), sorted.')
 
 class Identity(Model):
     """`GET /v1/auth/me`: the actor, a fresh CSRF token for a session (empty for a key), the key of a bearer request and the capabilities (both optional)."""
@@ -308,6 +391,13 @@ class Degraded(Model):
     layer: Literal['semantic']
     reason: Literal['timeout', 'provider_error', 'store_error', 'no_vectors', 'embeddings_disabled'] = Field(description='timeout: the embeddings query deadline (or the request semantic_budget_ms) ran out; provider_error: the embeddings provider failed; store_error: the database failed while searching vectors (both with status unavailable, partial true); no_vectors: nothing is embedded for these projects; embeddings_disabled: the server runs without embeddings (status off)')
 
+class Confidence(Model):
+    """How good the best semantic match of a search was (T-10, CA-07). Only a complete semantic answer has one; with abstention off (the default) it is the way to judge the answer."""
+    score: float = Field(description='Best cosine similarity of the semantic layer, four decimals')
+    model: str = Field(description='Embeddings model that scored it')
+    threshold: float | None = Field(None, description='Optional: the abstention threshold of that model; absent when the model has none')
+    low: bool | None = Field(None, description='Optional: true when the score is below the threshold (the answer `abstain: true` gives is `abstained`); absent without a threshold')
+
 class SearchResult(Model):
     items: Annotated[list[Hit], Field(max_length=100)]
     backends: dict[str, Any]
@@ -315,6 +405,7 @@ class SearchResult(Model):
     degraded: Degraded | None = Field(None, description='Optional: present only when the semantic layer alone fell short; `partial` keeps its meaning')
     abstained: bool | None = Field(None, description='Optional: present only when abstention is active; true means nothing relevant was found and `items` is empty')
     abstention: Literal['uncalibrated'] | None = Field(None, description='Optional: `uncalibrated` when abstention was asked for but the embeddings model has no threshold, so the answer is the normal one')
+    confidence: Confidence | None = Field(None, description='Optional: how good the best semantic match was; present only when the semantic layer answered completely (`context` carries the same field)')
 
 class Details(Model):
     refs: Annotated[list[Annotated[str, Field(max_length=4000)]], Field(max_length=20, min_length=1)]

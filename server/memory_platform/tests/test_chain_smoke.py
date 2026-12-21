@@ -10,7 +10,7 @@ import unittest
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
-from memory_platform.tests.chain_harness import ChainClient, strip_envelope
+from memory_platform.tests.chain_harness import ChainClient, strip_envelope, tool_data
 from memory_platform.tests.test_store import create_core, event
 
 ORIGIN = 'http://localhost:8790'
@@ -19,10 +19,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 def parsed(result):
     """The data of a tool result as a client reads it: the structured object, or the JSON text a `-> str` tool wraps in `result`."""
-    structured = result.get('structuredContent')
-    if isinstance(structured, dict) and set(structured) == {'result'} and isinstance(structured['result'], str):
-        return json.loads(structured['result'])
-    return structured if isinstance(structured, dict) else json.loads(result['content'][0]['text'])
+    return tool_data(result)
 
 
 class ChainSmokeTests(unittest.TestCase):

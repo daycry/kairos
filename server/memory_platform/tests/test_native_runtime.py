@@ -37,9 +37,10 @@ class NativeRuntimeTests(unittest.TestCase):
         connection = Mock()
         connection.execute.return_value.fetchone.return_value = None
         store.transaction = lambda: nullcontext(connection)
+        store._active = Mock(return_value=({}, None))
         store._global_admin = Mock()
         store._audit = Mock()
-        store.create_project({'id': 'actor'}, {'id': 'fixture', 'title': 'Fixture'})
+        store.create_project({'id': 'actor', 'credential_type': 'bootstrap'}, {'id': 'fixture', 'title': 'Fixture'})
         insertion = next(call for call in connection.execute.call_args_list
                          if call.args[0].startswith('INSERT INTO memory.projects'))
         self.assertEqual(insertion.args[1][-1], '{}')

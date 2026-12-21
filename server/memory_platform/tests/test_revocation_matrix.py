@@ -11,6 +11,7 @@ The store has a pool of ONE connection: what a transaction resolved about permis
 No sleep: the stream is driven over ASGI and its frames are timed as they are sent.
 """
 import asyncio
+import json
 import time
 import unittest
 import uuid
@@ -73,8 +74,8 @@ class MatrixFixture(UsersFixture):
             self.assertFalse(response.json()['result'].get('isError'), response.text[:300])
         return response.status_code
 
-    def stream(self, token, kill):
-        """Open `GET /v1/activity` with the key over ASGI, kill the credential once the stream is connected, and return (status, seconds from the kill to the closing frame, text)."""
+    def stream(self, token, kill, project='p1'):
+        """Open `GET /v1/activity` of `project` with the key over ASGI, kill the credential once the stream is connected, and return (status, seconds from the kill to the closing frame, text)."""
         async def run():
             connected, done, frames, status = asyncio.Event(), asyncio.Event(), [], []
             first = [True]
@@ -97,7 +98,7 @@ class MatrixFixture(UsersFixture):
                     if not message.get('more_body', False):
                         done.set()
             scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.0'}, 'http_version': '1.1', 'method': 'GET', 'scheme': 'http', 'path': '/v1/activity',
-                     'raw_path': b'/v1/activity', 'query_string': b'project_id=p1', 'root_path': '',
+                     'raw_path': b'/v1/activity', 'query_string': ('project_id=' + project).encode(), 'root_path': '',
                      'headers': [(b'host', b'localhost'), (b'authorization', ('Bearer ' + token).encode())], 'client': ('127.0.0.1', 50000), 'server': ('localhost', 8790)}
             served = asyncio.create_task(self.app(scope, receive, send))
             await asyncio.wait_for(connected.wait(), 30)
@@ -154,6 +155,115 @@ class RevocationMatrixTests(MatrixFixture):
                 self.pooled.set_user_disabled(self.root_actor, user_id, True)
             with self.subTest(cause=cause):
                 self.assertEqual(routes(headers), [401, 401, 401])
+
+CAPTURE = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'capture_policy', 'arguments': {'project_id': 'k1'}}}
+STATES = {'allowed': ('visible', True), 'read only': ('visible', False), 'gone': ('gone', None)}
+
+
+class K1MatrixTests(MatrixFixture):
+    """K1 end to end (CA-10 to CA-12, T-18), over the pool of ONE connection of the matrix: what a transaction resolved about permissions must not outlive it.
+
+    A user who is not the administrator makes a project with its session, shares it, lowers the level and removes the member; after each step the credentials of the member (its session and its
+    key) are asked on `/v1`, on the internal `/mcp` and on the `/mcp` of kairos-mcp, and the answer of the NEXT request is the new state: `allowed` (the policy of the project lets it capture), `read only`
+    (it sees the project and may not capture) and `gone` (the project does not exist for it). A cache that a writer forgot to empty shows here as the old state.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.api = self.chain.api
+        self.ids = {name: self.store.create_user(self.admin, {'username': name, 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']})['id'] for name in ('owner', 'member')}
+        self.cookies = {name: {'memory_session': self.auth.login(name, pw.PASSWORD, '198.51.100.%d' % (110 + n))['session_token']} for n, name in enumerate(('owner', 'member'))}
+
+    def as_user(self, name, method, path, **kwargs):
+        """A request of the session of `name`, with the CSRF token a state change needs (`me` gives a new one each time)."""
+        cookies = self.cookies[name]
+        token = self.api.get('/v1/auth/me', cookies=cookies).json()['csrf_token']
+        return self.api.request(method, path, cookies=cookies, headers={'Origin': ORIGIN, 'X-CSRF-Token': token}, **kwargs)
+
+    def start(self):
+        """The owner makes `k1` with its session, lets it capture and shares it with the member at `read_write`; the member has a key for it (an administrator issues it: the member is one for an instant)."""
+        self.assertEqual(self.as_user('owner', 'POST', '/v1/projects', json={'id': 'k1', 'title': 'K1'}).status_code, 200)
+        self.assertEqual(self.as_user('owner', 'PUT', '/v1/projects/k1/policy', json={'capture_mode': 'summary', 'temporal_projection': False}).status_code, 200)
+        self.share('read_write')
+        self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'k1','admin')", (self.ids['member'],))
+        actor = self.auth.login('member', pw.PASSWORD, '198.51.100.120')['actor']
+        key = self.pooled.create_key(actor, {'name': 'k1', 'project_ids': ['k1'], 'scopes': ['read', 'write']})
+        self.observer.execute("DELETE FROM memory.project_grants WHERE actor_id=%s AND project_id='k1' AND permission='admin'", (self.ids['member'],))
+        return key
+
+    def share(self, level):
+        done = self.as_user('owner', 'PUT', '/v1/projects/k1/members/%s' % self.ids['member'], json={'level': level})
+        self.assertEqual(done.status_code, 200, done.text)
+
+    def state(self, response, route):
+        """`allowed`, `read only` or `gone` from the answer of a capture-policy call on `route`."""
+        if route == '/v1':
+            if response.status_code in (403, 404):
+                return 'gone'
+            self.assertEqual(response.status_code, 200, response.text[:200])
+            return 'allowed' if response.json()['capture_allowed'] else 'read only'
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        result = response.json()['result']
+        if result.get('isError'):
+            return 'gone'
+        found = result.get('structuredContent') or json.loads(result['content'][0]['text'])
+        found = found.get('result', found)
+        return 'allowed' if found['capture_allowed'] else 'read only'
+
+    def asks(self, key):
+        """What each credential of the member sees of `k1` now: the key on the three routes, the session on `/v1` and on the internal `/mcp`."""
+        sent = {'Authorization': 'Bearer ' + key['token']}
+        cookies = self.cookies['member']
+        csrf = {'Origin': ORIGIN, 'X-CSRF-Token': self.api.get('/v1/auth/me', cookies=cookies).json()['csrf_token']}
+        return {
+            'key on /v1': self.state(self.chain.get('/v1/projects/k1/capture-policy', headers=sent), '/v1'),
+            'key on internal /mcp': self.state(self.chain.server_mcp.post('/mcp/', headers={**sent, 'Accept': ACCEPT}, json=CAPTURE), '/mcp'),
+            'key on kairos-mcp': self.state(self.chain.post('/mcp/', headers={**sent, 'Accept': ACCEPT}, json=CAPTURE), '/mcp'),
+            'session on /v1': self.state(self.api.get('/v1/projects/k1/capture-policy', cookies=cookies), '/v1'),
+            'session on internal /mcp': self.state(self.api.post('/mcp/', cookies=cookies, headers={**csrf, 'Accept': ACCEPT}, json=CAPTURE), '/mcp'),
+        }
+
+    def assert_everywhere(self, key, state):
+        seen = self.asks(key)
+        self.assertEqual(seen, {name: state for name in seen}, 'every credential of the member must see `%s` on its next request' % state)
+
+    def test_sharing_lowering_and_removing_are_seen_on_the_next_request_by_every_credential_of_the_member(self):
+        before = self.as_user('member', 'GET', '/v1/projects')
+        self.assertEqual(before.status_code, 200)
+        key = self.start()
+        self.assertIn('k1', [p['id'] for p in self.as_user('member', 'GET', '/v1/projects').json()['projects']])
+        self.assert_everywhere(key, 'allowed')
+        self.share('read')
+        self.assert_everywhere(key, 'read only')
+        self.share('read_write')
+        self.assert_everywhere(key, 'allowed')
+        removed = self.as_user('owner', 'DELETE', '/v1/projects/k1/members/%s' % self.ids['member'])
+        self.assertEqual((removed.status_code, removed.json()['removed']), (200, True), removed.text)
+        self.assert_everywhere(key, 'gone')
+        self.assertNotIn('k1', [p['id'] for p in self.as_user('member', 'GET', '/v1/projects').json()['projects']])
+        self.share('read')  # shared again: the same key and the same session come back at the level it has now, never above
+        self.assert_everywhere(key, 'read only')
+
+    def test_the_new_owner_of_a_transferred_project_is_seen_at_once_and_the_old_one_keeps_what_it_had(self):
+        key = self.start()
+        done = self.as_user('owner', 'PUT', '/v1/projects/k1/owner', json={'actor_id': self.ids['member']})
+        self.assertEqual(done.status_code, 202, done.text)
+        self.assertEqual(self.as_user('member', 'POST', '/v1/projects/k1/owner/accept').status_code, 200)
+        # the member is the owner now: `admin` on the project, at once, on the same session; the former owner is no longer one
+        self.assertEqual(self.as_user('member', 'PUT', '/v1/projects/k1/policy', json={'capture_mode': 'off', 'temporal_projection': False}).status_code, 200)
+        self.assertEqual(self.as_user('owner', 'PUT', '/v1/projects/k1/owner', json={'actor_id': self.ids['owner']}).status_code, 403)
+        self.assert_everywhere(key, 'read only')  # the policy is off now: the member sees the project and capture is not allowed
+        self.assertEqual(self.as_user('member', 'PUT', '/v1/projects/k1/policy', json={'capture_mode': 'summary', 'temporal_projection': False}).status_code, 200)
+        self.assert_everywhere(key, 'allowed')
+
+    def test_an_open_stream_of_the_member_closes_when_the_project_is_taken_away(self):
+        key = self.start()
+        status, seconds, text = self.stream(key['token'], lambda: self.pooled.remove_member(self.auth.login('owner', pw.PASSWORD, '198.51.100.121')['actor'], 'k1', self.ids['member']), project='k1')
+        self.assertEqual(status, 200)
+        self.assertIsNotNone(seconds, 'the stream ended without the closing frame: ' + text[-300:])
+        self.assertLessEqual(seconds, POLL + MARGIN, 'the stream outlived the access for %.2f s' % seconds)
+        self.assertEqual(self.state(self.chain.get('/v1/projects/k1/capture-policy', headers={'Authorization': 'Bearer ' + key['token']}), '/v1'), 'gone')
+
 
 if __name__ == '__main__':
     unittest.main()

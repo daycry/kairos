@@ -13,7 +13,7 @@ from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
-from memory_platform.tests.chain_harness import ChainClient
+from memory_platform.tests.chain_harness import ChainClient, tool_data
 
 ACCEPT = 'application/json, text/event-stream'
 SERVER_DIR = Path(__file__).resolve().parents[1]
@@ -67,10 +67,7 @@ class ChainSession:
             if kind in (Unauthorized, NotFound):
                 raise kind()
             raise kind(message) if kind else MemoryError('refused', message, 400)
-        structured = result.get('structuredContent')
-        if isinstance(structured, dict) and set(structured) == {'result'} and isinstance(structured['result'], str):
-            return json.loads(structured['result'])
-        return structured if isinstance(structured, dict) else json.loads(text)
+        return tool_data(result)
 
 
 class ChainAgentStore:

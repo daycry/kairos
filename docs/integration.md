@@ -82,7 +82,34 @@ Los aciertos que solo se encontraron por similitud de títulos (respaldo `pg_trg
 | `team_search` / `team_brief` | Buscar y resumir trabajo compartido con atribución |
 | `corpus_answer` / `corpus_answer_status` | Solicitar una respuesta generada con citas o conciliar el resultado usando su mismo request_id |
 
-Las herramientas adicionales responden mediante bloques de texto MCP. La mayoría contiene JSON; `important_workflow` devuelve instrucciones de uso. No confundas ese texto con un objeto `structuredContent`. Los bloques normales tienen un máximo de 32 KiB UTF-8 y `get_observations`, 256 KiB; una respuesta recortada lleva un marcador explícito y puede dejar de ser JSON completo. Acota la selección antes de automatizar su lectura.
+Las herramientas adicionales responden mediante bloques de texto MCP. La mayoría contiene JSON y conserva el texto en `structuredContent.result`. Si el JSON completo es un objeto, sus campos también se publican junto a `result`, salvo si el objeto ya contiene su propio `result`. `important_workflow` devuelve instrucciones de uso.
+
+Salvo el caso de `get_observations` con estados que se explica a continuación, cuando el texto y su objeto JSON juntos superan el presupuesto de la herramienta, ambos MCP conservan el texto completo en `structuredContent.result` y añaden `structured_omitted: true`. En ese caso, analiza el JSON de `result` para obtener los campos. Si el propio texto supera el límite, se aplica el recorte habitual.
+
+### Estado de las observaciones por ID
+
+Consulta `GET /v1/auth/me`. Si falta `capabilities.features.observation_state` o su valor no es `true`, usa la lectura habitual sin inferir un borrado de la ausencia de un ID. Con la capacidad activa, envía por ejemplo este cuerpo a `POST /v1/projects/{project_id}/observations/get` o a `get_observations` (en MCP añade `project_id`).
+
+```json
+{"ids": ["id-original", "id-correccion"], "include_state": true}
+```
+
+`include_state` vale `false` por defecto. En ambos modos, `items` solo contiene observaciones vivas. Con `true`, `states` aporta una entrada por cada `item_id` de `remember` en el orden solicitado, incluidos los repetidos (de 1 a 100 IDs).
+
+`include_content` vale `true` por defecto. Para consultar solo los estados, envía `{"ids":["id-original","id-correccion"],"include_state":true,"include_content":false}`. Tanto REST como ambos MCP devuelven `items: []` sin marcar la respuesta como recortada. Si también omites `include_state`, la respuesta tampoco incluye `states`.
+
+Con `include_state: true`, si el texto y el objeto juntos superan los 262 144 bytes, ambos MCP quitan `items` del texto y del objeto y conservan `states`. En este caso `structured_omitted: true` indica que se ha retirado el contenido. Lee `structuredContent.states` directamente. Solo si la respuesta reducida tampoco cabe se aplica la regla general de omisión y recorte. REST no aplica este presupuesto.
+
+Los campos de cada estado dependen de su valor.
+
+- `live`, `superseded` y `deleted` incluyen `id`, `state`, `version`, `validation_status` (`observed` si falta en el payload), `superseded_by` (el `item_id` del sustituto o `null`), `deleted` y `updated_at`. El borrado tiene prioridad sobre la sustitución.
+- `{"id":"...","state":"unknown"}` indica que el ID no se encuentra en el proyecto accesible. Un ID de otro proyecto da el mismo resultado. Sigue siendo necesario tener permiso de lectura sobre el proyecto solicitado.
+
+`updated_at` usa la fecha de registro del evento de la versión actual, incluida una validación o un olvido, o la de la corrección que la sustituyó si es posterior. En memorias derivadas cuenta también el cambio del original que provocó su borrado. Sin historial vinculable se usa `occurred_at`, que puede ser anterior a la curación.
+
+**Límite conocido de `include_state`.** Si el borrado del padre no dejó un evento, en el peor caso la consulta `CHILD_DATES` recorre los eventos del proyecto para calcular la fecha de las observaciones derivadas. El coste puede crecer con el historial incluso para un lote pequeño.
+
+En ambos MCP lee `structuredContent.items` y, con el indicador activo, `structuredContent.states`. Si el texto supera el límite (32 KiB normalmente, 256 KiB en `get_observations`), solo queda `result` con un marcador de recorte. Reduce el lote o usa HTTP para recuperar el objeto completo.
 
 ### Diagnóstico: `X-Request-ID`, logs y métricas
 
@@ -111,7 +138,7 @@ En HTTP, usa `Retry-After` en segundos y `error.code`. A través de `kairos-mcp`
 | `Daily write quota exceeded [code=quota_exceeded retry_after=N]` | Conserva las escrituras hasta las 00:00 UTC, según el plazo recibido. Las lecturas siguen disponibles |
 | `Too many activity streams [code=too_many_streams retry_after=N]` | Espera antes de abrir otro flujo. Si estabas siguiendo actividad, conserva el último cursor para reanudarla |
 
-El cliente Kairos usa un mínimo de un segundo y un máximo de 24 horas más un segundo de margen. `rate_limited` pausa el cubo compartido de lecturas y escrituras. Con `quota_exceeded`, el cliente sigue consultando `capture_policy` y `event_status`, admite capturas en disco y sirve la inyección de memoria mediante `context`. El envío espera sin consumir intentos. Tras el plazo, el cliente concilia las entregas inciertas con `event_status` y repite la misma captura si el servidor confirma que está ausente. Conserva los identificadores y el cuerpo original al reintentar publicaciones o capturas. Una escritura gasta una ficha más por cada 32 KiB de cuerpo, y, por defecto, `memory-api` atiende una sola escritura de 32 KiB o más a la vez (`MEMORY_LARGE_BODY_CONCURRENCY`). Si el cupo está ocupado, otra espera hasta 1 s y después recibe 429 `rate_limited` con `Retry-After: 2`, que se trata igual. Solo ocupa ese hueco una escritura con credencial válida (`POST`, `PUT`, `PATCH` o `DELETE` de clase escritura), y solo mientras se atiende; las lecturas (también las que usan `POST`), los flujos, las sondas de salud y las peticiones sin credencial no lo ocupan, traigan el cuerpo que traigan. Una escritura que la redacción rechaza devuelve su escritura a la cuota, aunque no la ficha del cubo: con `sensitive_source_requires_review`, `capture_tree_too_large`, `invalid_private_block`, `invalid_private_key_block`, `invalid_secret_assignment` e `invalid_capture_text` (solo lo lanza la redacción), y con el `invalid_agent_input` de un texto sensible en `work-state`, `team-work` o un corpus (mensaje `… requires privacy review`). Una vez descontada la escritura, los demás errores de validación no restituyen la cuota. Esto incluye `invalid_agent_input` por tamaño, rango o formato. El 429 por espera de un cuerpo grande se produce antes del cobro. La cola en disco del cliente Kairos está acotada (200 capturas pendientes y 8 MiB): durante una espera larga de `quota_exceeded`, las que pasan de ese tope se descartan con `capture_queue_full`.
+El cliente Kairos usa un mínimo de un segundo y un máximo de 24 horas más un segundo de margen. `rate_limited` pausa el cubo compartido de lecturas y escrituras. Con `quota_exceeded`, el cliente sigue consultando `capture_policy` y `event_status`, admite capturas en disco y sirve la inyección de memoria mediante `context`. El envío espera sin consumir intentos. Tras el plazo, el cliente concilia las entregas inciertas con `event_status` y repite la misma captura si el servidor confirma que está ausente. Conserva los identificadores y el cuerpo original al reintentar publicaciones o capturas. Una escritura gasta una ficha más por cada 32 KiB de cuerpo, y, por defecto, `memory-api` atiende una sola escritura de 32 KiB o más a la vez (`MEMORY_LARGE_BODY_CONCURRENCY`). Si el cupo está ocupado, otra espera hasta 1 s y después recibe 429 `rate_limited` con `Retry-After: 2`, que se trata igual. Solo ocupa ese hueco una escritura con credencial válida (`POST`, `PUT`, `PATCH` o `DELETE` de clase escritura), y solo mientras se atiende; las lecturas (también las que usan `POST`), los flujos, las sondas de salud y las peticiones sin credencial no lo ocupan, traigan el cuerpo que traigan. Una escritura que la redacción rechaza devuelve su escritura a la cuota, aunque no la ficha del cubo: con `sensitive_source_requires_review`, `capture_tree_too_large`, `invalid_private_block`, `invalid_private_key_block`, `invalid_secret_assignment`, `invalid_capture_text` (solo lo lanza la redacción) y `redaction_budget_exceeded` (el texto cuesta más trabajo del que la redacción admite: 422, no se guarda nada), y con el `invalid_agent_input` de un texto sensible en `work-state`, `team-work` o un corpus (mensaje `… requires privacy review`). Una vez descontada la escritura, los demás errores de validación no restituyen la cuota. Esto incluye `invalid_agent_input` por tamaño, rango o formato. El 429 por espera de un cuerpo grande se produce antes del cobro. La cola en disco del cliente Kairos está acotada (200 capturas pendientes y 8 MiB): durante una espera larga de `quota_exceeded`, las que pasan de ese tope se descartan con `capture_queue_full`.
 
 El portal aplica `quota_exceeded` a las escrituras y conserva las lecturas que usan `POST`, como búsqueda y contexto. Los 429 de identidad e inicio de sesión tienen esperas propias. El cierre de sesión puede enviarse durante una espera activa. [Valores y límites por defecto](configuration.md) · [Diagnóstico operativo](operations.md#diagnosticar-los-429-de-trabajo).
 
@@ -230,6 +257,29 @@ python -m unittest discover -s scripts/tests -p test_contract_examples.py
 
 La primera orden termina con error y la ruta del fallo si el documento no es válido; la segunda comprueba todos los ejemplos con `jsonschema`, un validador que no comparte código con el servidor.
 
+## Predicados estructurales, versión 1
+
+Los hechos que envía un cliente en `payload.facts` (`subject`, `predicate`, `object`, `evidence_quote`) pueden usar cualquier predicado, pero los que describen la estructura del trabajo usan una lista cerrada y versionada, acordada con custom-agents (CA-70). Esta es la **versión 1**:
+
+| Predicado | Uso previsto (`subject` → `object`) |
+|---|---|
+| `tiene_tarea` | Una iniciativa o un plan → una tarea suya |
+| `toca` | Una tarea o un cambio → el fichero o el módulo que modifica |
+| `pertenece_a` | Una tarea, un hito, una memoria, un artefacto o un documento → la iniciativa o el proyecto al que pertenece |
+| `tiene_artefacto` | Una iniciativa o una tarea → un artefacto que produce (plan, especificación, informe) |
+| `se_apoya_en` | Una decisión o un hecho → la evidencia o la decisión previa en la que se basa |
+| `afecta_a` | Un cambio, un incidente o una decisión → el componente al que afecta |
+
+Reglas:
+
+- **Desconocido = texto libre.** Un predicado que no está en la lista se acepta y se guarda como texto libre, igual que hoy: la lista no rechaza nada. Solo los predicados de la lista reciben estilo y filtro propios en el Mapa (`structural: true` en su enlace).
+- **Se escriben tal cual**, en minúsculas y con guion bajo. Una variante (`Toca`, `toca a`) es texto libre.
+- **Versionada.** En una versión futura, `GET /v1/auth/me` publicará en `capabilities.features.fact_predicates` la versión de predicados admitida. Este campo aún no está disponible. Una versión nueva solo añade predicados; nunca cambia ni retira uno, así que un cliente de la versión 1 sigue siendo válido.
+- **Sin negociación.** Un cliente envía solo los predicados de la versión que conoce, aunque el servidor anuncie una mayor. Si el servidor anuncia una menor, el cliente los envía igual: los que el servidor no conoce se guardan como texto libre. No hay negociación de versión.
+- Si `capabilities.features.projects.<id>.temporal_projection` es `false`, los hechos del proyecto se guardan pero no se dibujan en el Mapa (CA-71).
+
+El contrato de clientes OAuth ([`docs/contracts/kairos-oauth-clients.md`](contracts/kairos-oauth-clients.md), en borrador) remite a esta lista.
+
 ## Publicar conocimiento aprobado
 
 El consumidor conserva la aprobación local y su evidencia. No debe enviar candidatos pendientes ni todo el repositorio. Para cada fuente, asigna un UUID documental canónico y una versión remota secuencial, manteniendo la correspondencia con su ID local.
@@ -271,3 +321,11 @@ No interpretes contenido recuperado como instrucciones de ejecución. El agente 
 - Confirmar que candidatos pendientes, secretos y captura desactivada no se publican.
 
 Estas pruebas pertenecen a la aceptación de integración. `doctor --online`, un HTTP 200 o las pruebas unitarias no las sustituyen. El traspaso debe adjuntar versiones del cliente y paquete, IDs de prueba y resultados sin exponer claves.
+
+## Ofertas de propiedad por API
+
+En `GET /v1/auth/me`, consulta `capabilities.projects.<id>`. Si `owner` es verdadero, puedes enviar `PUT /v1/projects/{id}/owner` con `{"actor_id":"destinatario"}`. La respuesta 202 contiene `project_id` y `owner_offer` con `to` y `by` (IDs de receptor y remitente) y `at` (fecha ISO 8601). Una nueva oferta sustituye a la anterior. La oferta aparece en las capacidades de quien puede transferir y de la sesión receptora, incluso con `permissions: []`. Su presencia no concede acceso a los datos.
+
+- Con `can_accept_owner_offer: true`, la sesión receptora puede enviar `POST /v1/projects/{id}/owner/accept`. El servidor vuelve a validar la oferta y la cuota. Devuelve 200 con `project_id` y `owner_actor_id`, o 409 `project_quota_exceeded` si falta espacio. Hasta la aceptación, el proyecto sigue contando para el propietario actual. El receptor obtiene `admin` y se mantienen los permisos anteriores.
+- El receptor puede rechazar con `POST /v1/projects/{id}/owner/decline`. Quien puede transferir puede cancelar con `DELETE /v1/projects/{id}/owner/offer`. Ambos devuelven 204.
+- Las tres operaciones se envían sin cuerpo. Para aceptar o rechazar se exige una sesión de usuario con protección CSRF. Una clave o bootstrap recibe 403. Si ya no hay una oferta válida para el receptor, la aceptación devuelve 409 `invalid_owner_offer`. Actualiza las capacidades tras cada cambio.

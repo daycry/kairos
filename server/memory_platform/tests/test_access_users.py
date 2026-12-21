@@ -7,15 +7,16 @@ import json
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
-from memory_platform import auth as auth_module, passwords, store_auth
+from memory_platform import auth as auth_module, limits, passwords, store_auth
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import Conflict, Forbidden, MemoryError, Unauthorized
+from memory_platform.store_identity import IdentityMixin
 from memory_platform.tests import test_passwords as pw
 
 ORIGIN = 'http://127.0.0.1:5173'
@@ -747,6 +748,128 @@ class RevokeKeyLocksTests(UsersFixture):
         self.assertIsInstance(revoked, dict, revoked)
         self.assertIsInstance(refused, Forbidden, refused)
         self.assertFalse(self.revoked(target['id']))
+
+
+class LookupQueryTests(unittest.TestCase):
+    @patch.object(limits, 'check_lookups')
+    def test_every_miss_runs_the_same_queries(self, check_lookups):
+        actor = {'id': 'ana', 'credential_type': 'session'}
+        counts = {}
+        for name in ('ambiguous', 'absent', 'disabled'):
+            store = MagicMock()
+            store._active.return_value = (actor, None)
+            execute = store.transaction.return_value.__enter__.return_value.execute
+            # The SQL filters disabled users out of both result sets.
+            execute.return_value.fetchall.side_effect = [[{'id': 'a'}, {'id': 'b'}] if name == 'ambiguous' else [], []]
+            with self.assertRaises(MemoryError) as error:
+                IdentityMixin.lookup_user(store, actor, name + '@example.test')
+            self.assertEqual(error.exception.code, 'user_not_found')
+            counts[name] = execute.call_count
+        self.assertEqual(len(set(counts.values())), 1, counts)
+
+
+class LookupTests(UsersFixture):
+    """CA-13 (T-16, DC-04): `GET /v1/users/lookup?q=` answers an exact e-mail or username with at most one user, or a fixed 404, to any session and to no one else. Needs PostgreSQL.
+
+    `actor_identities.email` is not unique (T-13): several rows of one actor are one answer, rows of two actors are no answer.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.ids = {name: self.store.create_user(self.admin, {'username': name, 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']})['id'] for name in ('cai', 'dan')}
+        self.ids.update(ana=self.count("SELECT id FROM memory.actors WHERE username='ana'"), bea=self.bea)
+
+    def identity(self, user, subject, email, issuer='https://issuer-a.example'):
+        self.observer.execute('INSERT INTO memory.actor_identities(issuer,subject,actor_id,email) VALUES(%s,%s,%s,%s)', (issuer, subject, self.ids[user], email))
+
+    def lookup(self, client, q):
+        return client.get('/v1/users/lookup', params={'q': q})
+
+    def test_a_username_or_an_email_answers_that_user_and_only_its_id_and_username(self):
+        self.identity('cai', 's-cai', 'Cai.Person@Example.Test')
+        client, _ = self.session('ana')
+        by_name = self.lookup(client, 'cai')
+        self.assertEqual((by_name.status_code, by_name.json()), (200, {'actor_id': self.ids['cai'], 'username': 'cai'}), by_name.text)
+        for q in ('cai.person@example.test', 'CAI.PERSON@EXAMPLE.TEST', 'Cai.Person@Example.Test'):
+            with self.subTest(q=q):
+                self.assertEqual(self.lookup(client, q).json(), {'actor_id': self.ids['cai'], 'username': 'cai'})
+
+    def test_one_user_with_several_identities_of_the_same_email_is_one_answer(self):
+        self.identity('cai', 's1', 'cai@example.test')
+        self.identity('cai', 's2', 'CAI@example.test', issuer='https://issuer-b.example')
+        client, _ = self.session('ana')
+        self.assertEqual(self.lookup(client, 'cai@example.test').json()['actor_id'], self.ids['cai'])
+
+    def test_an_email_of_two_users_is_not_an_answer_and_looks_like_any_user_that_does_not_exist(self):
+        self.identity('cai', 's-cai', 'shared@example.test')
+        self.identity('dan', 's-dan', 'shared@example.test', issuer='https://issuer-b.example')
+        client, _ = self.session('ana')
+        ambiguous = self.lookup(client, 'shared@example.test')
+        unknown = self.lookup(client, 'nobody@example.test')
+        self.assertEqual((ambiguous.status_code, unknown.status_code), (404, 404))
+        self.assertEqual(ambiguous.json()['error'], unknown.json()['error'])
+        self.assertEqual(ambiguous.json()['error']['code'], 'user_not_found')
+
+    def test_an_email_wins_over_a_username_that_looks_like_it(self):
+        # a username is chosen by the administrator, an e-mail was proven by the provider: the one who owns the e-mail is the answer
+        self.identity('dan', 's-dan', 'cai@example.test')
+        self.observer.execute("UPDATE memory.actors SET username='cai@example.test' WHERE id=%s", (self.ids['cai'],))
+        client, _ = self.session('ana')
+        self.assertEqual(self.lookup(client, 'cai@example.test').json()['actor_id'], self.ids['dan'])
+
+    def test_only_an_exact_match_answers_no_prefix_no_pattern_no_neighbour(self):
+        self.identity('cai', 's-cai', 'cai@example.test')
+        client, _ = self.session('ana')
+        for q in ('ca', 'cai ', ' cai', 'CAI', 'c%', '%', '_ai', 'c_i', '.*', 'cai@example', '@example.test', 'cai@example.test.', 'cai@exampl_.test', '%@example.test', "cai' OR '1'='1"):
+            with self.subTest(q=q):
+                refused = self.lookup(client, q)
+                self.assertEqual((refused.status_code, refused.json()['error']['code']), (404, 'user_not_found'), refused.text)
+        self.assertEqual(self.lookup(client, 'cai').status_code, 200)
+
+    def test_a_disabled_user_and_an_empty_or_huge_query_are_refused_without_a_list(self):
+        client, _ = self.session('ana')
+        self.observer.execute('UPDATE memory.actors SET disabled=true WHERE id=%s', (self.ids['dan'],))
+        self.assertEqual(self.lookup(client, 'dan').status_code, 404)
+        self.assertEqual(client.get('/v1/users/lookup').status_code, 422)
+        self.assertEqual(self.lookup(client, '').status_code, 422)
+        self.assertEqual(self.lookup(client, 'a' * 400).status_code, 422)
+
+    def test_every_not_found_answer_is_the_same_body(self):
+        self.identity('cai', 's-cai', 'cai@example.test')
+        self.observer.execute('UPDATE memory.actors SET disabled=true WHERE id=%s', (self.ids['dan'],))
+        client, _ = self.session('ana')
+        bodies = {json.dumps(self.lookup(client, q).json()['error'], sort_keys=True) for q in ('ghost', 'ghost@example.test', 'dan', 'ca', '%')}
+        self.assertEqual(len(bodies), 1, bodies)
+
+    def test_only_a_session_looks_a_user_up_a_key_and_no_credential_do_not(self):
+        keyed = self.client()
+        token = self.key_of('bea')
+        self.assertEqual(keyed.get('/v1/users/lookup', params={'q': 'cai'}, headers={'Authorization': 'Bearer ' + token}).status_code, 403)
+        self.assertEqual(self.client().get('/v1/users/lookup', params={'q': 'cai'}).status_code, 401)
+        root, _ = self.root()
+        self.assertEqual(self.lookup(root, 'cai').status_code, 200)
+
+    def test_the_lookups_of_a_user_are_limited_per_user_and_a_refused_one_is_not_counted(self):
+        client, _ = self.session('ana')
+        other, _ = self.session('bea')
+        with patch.object(limits, 'USER_LOOKUPS_PER_WINDOW', 3):
+            self.assertEqual([self.lookup(client, q).status_code for q in ('cai', 'ghost', 'dan')], [200, 404, 200], 'a miss is counted like a hit')
+            refused = self.lookup(client, 'cai')
+            self.assertEqual(refused.status_code, 429, refused.text)
+            self.assertEqual(refused.json()['error']['code'], 'rate_limited', refused.text)
+            self.assertGreaterEqual(int(refused.headers['Retry-After']), 1)
+            self.assertEqual(self.lookup(client, 'ghost').status_code, 429)
+            self.assertEqual(self.lookup(other, 'cai').status_code, 200, 'the limit is per user')
+        self.assertEqual(self.count('SELECT count(*) FROM memory.login_attempts WHERE username LIKE %s', 'user-lookup:%'), 4, 'three of ana, one of bea: the refused ones left no row')
+
+    def test_no_route_lists_users_to_someone_who_is_not_the_global_administrator(self):
+        client, _ = self.session('ana')
+        for path in ('/v1/users', '/v1/users/directory'):
+            self.assertEqual(client.get(path).status_code, 403, path)
+        # the lookup answers one object, never a collection, and the model has two fields
+        schema = self.app.openapi()
+        answer = schema['paths']['/v1/users/lookup']['get']['responses']['200']['content']['application/json']['schema']
+        self.assertEqual(sorted(schema['components']['schemas'][answer['$ref'].rsplit('/', 1)[1]]['properties']), ['actor_id', 'username'])
 
 
 if __name__ == '__main__':

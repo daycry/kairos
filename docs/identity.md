@@ -14,6 +14,12 @@ La política de captura puede restringir aún más la escritura automática. `ad
 
 En este ejemplo **Lucía administra el proyecto** `p1` y se responsabiliza también de la integración. Al darle de baja se detendrán ambas conexiones. Si la integración debe sobrevivir a su salida, su nuevo responsable debe emitir una clave propia y verificar la conexión antes de la baja. Para un usuario que solo consulta, marca únicamente `read`. Reserva la emisión de claves a los responsables autorizados del proyecto.
 
+## Miembros de un proyecto
+
+Solo los administradores del proyecto pueden listar sus miembros. El nombre de usuario puede ser un correo si la persona fue invitada con esa dirección. Cualquier usuario con sesión iniciada puede buscar a otra persona por su nombre o correo exacto y ver su nombre de usuario.
+
+Al cambiar el nivel de acceso de un miembro con `PUT`, se conserva el permiso `admin` si ya lo tenía. Comprueba el campo `admin` en la respuesta o en el listado. Para retirar todos sus permisos sobre el proyecto, incluido `admin`, usa `DELETE` sobre ese miembro.
+
 ## Preparación
 
 Elige una vía. En el portal abre **Configuración**. En la API usa una consola privada de Python 3 con `httpx` instalado y conserva las variables entre bloques. Parte del [primer acceso](server-install.md) y un proyecto existente. El ejemplo usa `p1` con captura de resúmenes para que la máquina pueda guardar una nota. En un proyecto nuevo la captura está desactivada. Revisa su política antes de habilitarla. Sustituye el origen local por el origen HTTPS admitido por tu instalación si es remota. Indica un directorio ya creado, fuera del repositorio y accesible solo por tu cuenta. En Windows comprueba sus permisos de acceso antes de continuar.
@@ -192,7 +198,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Entrar | `POST /v1/auth/login` | Cuenta activa | — |
 | Consultar la cuenta y sus capacidades | `GET /v1/auth/me` | Sesión | — |
 | Salir | `POST /v1/auth/logout` | Sesión | — |
-| Cambiar la contraseña propia | `POST /v1/auth/password` | `account.password` | `admin set-password` para recuperación |
+| Cambiar la contraseña propia | `POST /v1/auth/password` | Las sesiones reciben `account.password` mientras exista el acceso por contraseña, hasta la T-43 de H2. | `admin set-password` para recuperación |
 | Ver mis sesiones | `GET /v1/auth/sessions` | `account.sessions` | — |
 | Cerrar las demás sesiones | `POST /v1/auth/sessions/revoke-others` | `account.sessions` | — |
 | Listar usuarios | `GET /v1/users/directory` | `users.list` | — |
@@ -239,3 +245,13 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 El portal pide `GET /v1/users/directory` para mostrar el estado y los permisos exactos de cada proyecto. La ruta `GET /v1/users` conserva el resumen anterior. El alta delegada funciona sin consultar ese listado.
 
 **Excepción de consola.** `admin set-key-limits` ajusta los límites individuales de una clave. Esta operación solo está disponible para el operador en consola.
+
+## Transferir la propiedad de un proyecto
+
+El propietario o el administrador general puede ofrecer un proyecto no personal con `PUT /v1/projects/{id}/owner` y el cuerpo `{"actor_id":"id-del-receptor"}`. Si el receptor ya es el propietario, el servidor responde 409 `offer_to_owner` y conserva la oferta anterior sin registrar ningún evento. Si admite la oferta, responde 202 y reemplaza la anterior. Hasta que el receptor acepte, el proyecto conserva su propietario, sus permisos y su cómputo de cuota.
+
+La sesión del receptor solo ve una oferta válida en `capabilities.projects.<id>.owner_offer` aunque todavía no tenga acceso al contenido. Puede aceptar con `POST /v1/projects/{id}/owner/accept` o rechazar con `POST /v1/projects/{id}/owner/decline`. Las claves y el acceso de bootstrap no pueden responder. Quien tenga permiso para transferir puede retirar la oferta con `DELETE /v1/projects/{id}/owner/offer`.
+
+Al aceptar, el servidor comprueba de nuevo la autoridad del remitente y la cuota del receptor. Si falta espacio, la oferta sigue pendiente. El nuevo propietario obtiene `admin` y el anterior conserva sus permisos. Si se deshabilita al receptor, se retiran todas sus ofertas pendientes. Rehabilitarlo no las recupera.
+
+**Baja de un propietario.** Aunque la cuenta esté deshabilitada, `replace_grants` (`PUT /v1/users/{id}/grants`) rechaza con 409 `project_owner` toda la sustitución si se omite un proyecto propio o se le quita algún permiso en él. Para retirar esos permisos, el administrador general se ofrece cada proyecto no personal a sí mismo o lo ofrece a otro usuario activo. El receptor acepta desde su propia sesión. Una vez transferida la propiedad, el administrador puede retirar los permisos del antiguo propietario.

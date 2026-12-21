@@ -17,7 +17,7 @@ from . import models as m
 from . import observability
 from . import schemas
 from .auth import Auth, login_name_digest, save_write_quota
-from . import limits, passwords
+from . import limits, passwords, store_jobs
 from .config import Settings, trusted_proxies
 from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure
 from .store import Store
@@ -42,8 +42,38 @@ USER_UPDATE_ERRORS = {
     422: {'model': m.Error, 'description': 'invalid_user_update: Nothing to change. invalid_request: Invalid request body'},
 }
 USER_GRANTS_ERRORS = {
+    409: {'model': m.Error, 'description': 'project_owner: Cannot remove permissions of the owner'},
     **USER_SESSIONS_ERRORS,
     422: {'model': m.Error, 'description': 'invalid_grants: Unknown or duplicate project. invalid_request: Invalid request body'},
+}
+PROJECT_CREATE_ERRORS = {**ACCESS_ERRORS, 409: {'model': m.Error, 'description': 'conflict: The project already exists. project_quota_exceeded: The user already owns MEMORY_PROJECTS_PER_USER projects (the personal one does not count; the global administrator has no quota)'}}
+PROJECT_OWNER_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'Not the owner of the project nor the global administrator (a project without owner is the global administrator\'s), a key, or a session without an allowed origin and the CSRF token'},
+    404: {'model': m.Error, 'description': 'No such project for this caller, or user_not_found: the user does not exist or is disabled'},
+    409: {'model': m.Error, 'description': 'offer_to_owner: The receiver already owns the project. personal_project_not_transferable: A personal project has no other owner'},
+}
+OFFER_REPLY_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'A user session with CSRF protection is required'},
+    409: {'model': m.Error, 'description': 'invalid_owner_offer: No valid offer for this user'},
+}
+# The members of a project (T-16, DC-04): `_delegate` decides (404 for a project the caller does not see, 403 for one without `admin`; a key never shares).
+MEMBER_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'An administrator of the project is needed (a user without `admin` there), a key, or a session without an allowed origin and the CSRF token'},
+    404: {'model': m.Error, 'description': 'No such project for this caller, or user_not_found: the user does not exist, is disabled (not for DELETE) or holds nothing in the project (DELETE)'},
+}
+MEMBER_WRITE_ERRORS = {
+    **MEMBER_ERRORS,
+    409: {'model': m.Error, 'description': 'project_owner: The owner of a project keeps all its permissions; transfer the project to change them'},
+    422: {'model': m.Error, 'description': 'invalid_request: The level is not read, write or read_write (`admin` is never a level)'},
+}
+# `GET /v1/users/lookup` (T-16, CA-13): the one fixed 404, and the limit per user.
+LOOKUP_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'A key or a bootstrap session cannot look up users. Sign in with a user session.'},
+    404: {'model': m.Error, 'description': 'user_not_found: nobody has exactly that e-mail or username, it belongs to more than one user, or the user is disabled; the same body in every case'},
 }
 KEY_EXPIRY_ERROR = {
     'model': m.Error,
@@ -55,6 +85,7 @@ RATE_LIMIT_ERROR = {
     'description': 'rate_limited: client rate limit exceeded',
     'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}},
 }
+LOOKUP_ERRORS[429] = {**RATE_LIMIT_ERROR, 'description': 'rate_limited: the user asked more than `limits.USER_LOOKUPS_PER_WINDOW` times in the window of the login (a miss counts like a hit), or spent the bucket of its credential'}
 PASSWORD_LIMIT_ERROR = {
     **RATE_LIMIT_ERROR,
     'description': 'rate_limited: too many failed attempts for the client or user. too_many_attempts: too many successful password changes',
@@ -276,6 +307,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     app.state.settings = settings
     # The limits of this process (DC-2, DC-3; CA-17): `identity()` below and the internal MCP charge the same object, one bucket per credential for both doors.
     app.state.limits = limits.Limits(settings, save=lambda key_id, day, used: save_write_quota(store, key_id, day, used))
+    store.projects_per_user = settings.projects_per_user  # the quota of `create_project` (DC-04)
     store.key_limit_defaults = limits.global_key_limits(settings)  # what a key lacks when another rotates it (`rotate_key`, fix2 of T-100): the global values of this process
     proxies = trusted_proxies(getattr(settings, 'trusted_proxies', ()) or ())
 
@@ -433,7 +465,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # A key also says which one it is and when it expires (DC-7: `kairos doctor` keeps it, without the key): `key: {id, name, prefix, expires_at}`; a session has no `key`.
         # `capabilities` (T-72): what the credential may do, computed by the resolver (`store.capabilities`); the portal shows controls from it, each route still decides.
         found = {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else '',
-                 'capabilities': store.capabilities(actor)}
+                 'capabilities': {**store.capabilities(actor), 'features': {'observation_state': True}}}
         if actor.get('credential_type') == 'bearer' and actor.get('key'):
             found['key'] = actor['key']
         return found
@@ -467,9 +499,43 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def projects(actor=Depends(identity)):
         return {'projects': store.list_projects(actor)}
 
-    @app.post('/v1/projects', operation_id='memory_create_project')
+    @app.post('/v1/projects', operation_id='memory_create_project', responses=PROJECT_CREATE_ERRORS)
     def project(payload: m.ProjectInput, actor=Depends(identity)):
+        # Any session (T-14, CA-10): the creator owns the project and gets the five permissions; the global administrator has no quota and no owner; a key gets 403.
         return store.create_project(actor, payload)
+
+    @app.put('/v1/projects/{project_id}/owner', operation_id='memory_transfer_project', status_code=202, response_model=m.PendingOwner, responses=PROJECT_OWNER_ERRORS)
+    def transfer_project(project_id: str, payload: m.ProjectOwnerInput, actor=Depends(identity)):
+        return store.offer_project(actor, project_id, payload.actor_id)
+
+    @app.post('/v1/projects/{project_id}/owner/accept', operation_id='memory_accept_owner', response_model=m.ProjectOwner,
+              responses={**OFFER_REPLY_ERRORS, 409: {'model': m.Error, 'description': 'invalid_owner_offer or project_quota_exceeded'}})
+    def accept_owner(project_id: str, actor=Depends(identity)):
+        return store.transfer_project(actor, project_id)
+
+    @app.post('/v1/projects/{project_id}/owner/decline', operation_id='memory_decline_owner', status_code=204, responses=OFFER_REPLY_ERRORS)
+    def decline_owner(project_id: str, actor=Depends(identity)):
+        store.decline_project(actor, project_id)
+
+    @app.delete('/v1/projects/{project_id}/owner/offer', operation_id='memory_withdraw_owner', status_code=204,
+                responses={**PROJECT_OWNER_ERRORS, 409: {'model': m.Error, 'description': 'invalid_owner_offer: No pending offer'}})
+    def withdraw_owner(project_id: str, actor=Depends(identity)):
+        store.withdraw_project_offer(actor, project_id)
+
+    @app.get('/v1/projects/{project_id}/members', operation_id='memory_project_members', response_model=m.ProjectMembers, responses=MEMBER_ERRORS)
+    def project_members(project_id: str, actor=Depends(identity)):
+        # T-16: for an administrator of the project, with a session; only those who hold a permission there are listed.
+        return {'items': store.list_members(actor, project_id)}
+
+    @app.put('/v1/projects/{project_id}/members/{actor_id}', operation_id='memory_set_member', response_model=m.ProjectMember, responses=MEMBER_WRITE_ERRORS)
+    def set_member(project_id: str, actor_id: str, payload: m.MemberInput, actor=Depends(identity)):
+        """Changing the sharing level preserves any existing `admin` permission. Use `DELETE` on this member to revoke all project permissions, including `admin`."""
+        return store.set_member(actor, project_id, actor_id, payload.level)
+
+    @app.delete('/v1/projects/{project_id}/members/{actor_id}', operation_id='memory_remove_member', response_model=m.MemberRemoved, responses=MEMBER_WRITE_ERRORS)
+    def remove_member(project_id: str, actor_id: str, actor=Depends(identity)):
+        # The member's session and keys lose the project on their next request; the owner is a 409.
+        return store.remove_member(actor, project_id, actor_id)
 
     @app.get('/v1/projects/{project_id}/policy', operation_id='memory_get_policy')
     def policy(project_id: str, actor=Depends(identity)):
@@ -478,6 +544,12 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     @app.get('/v1/projects/{project_id}/capture-policy', operation_id='kairos_capture_policy', response_model=m.CapturePolicy)
     def capture_policy(project_id: str, actor=Depends(identity)):
         return store.capture_policy(actor, project_id)
+
+    @app.post('/v1/projects/{project_id}/extraction/reprocess', operation_id='kairos_extraction_reprocess', response_model=m.ExtractionReprocess,
+              responses={409: {'model': m.Error, 'description': 'conflict: the extraction is off in the server (MEMORY_EXTRACT_ENABLED); nothing changes'}})
+    def extraction_reprocess(project_id: str, actor=Depends(identity)):
+        # `admin` of the project (T-10, CA-06, DC-16): its `extraction_disabled` jobs go back to `pending` with one UPDATE; asking again finds none.
+        return store_jobs.reprocess_extraction(store, actor, project_id)
 
     @app.put('/v1/projects/{project_id}/policy', operation_id='memory_put_policy')
     def put_policy(project_id: str, payload: m.Policy, actor=Depends(identity)):
@@ -528,7 +600,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     @app.post('/v1/projects/{project_id}/observations/get', operation_id='kairos_get_observations')
     def get_observations(project_id: str, payload: m.ObservationIds, actor=Depends(identity)):
         from .agent_store import AgentStore
-        return AgentStore(store).observations(actor, project_id, ids=payload.ids, limit=100)
+        return AgentStore(store).observations(actor, project_id, ids=payload.ids, limit=100,
+                                              include_state=payload.include_state, include_content=payload.include_content)
 
     @app.get('/v1/projects/{project_id}/observations/search', operation_id='kairos_observation_search')
     def observation_search(project_id: str, query: str = Query(max_length=4000), limit: int = Query(default=20, ge=1, le=100), actor=Depends(identity)):
@@ -619,6 +692,11 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     @app.get('/v1/users', operation_id='memory_users')
     def users(actor=Depends(identity)):
         return {'items': store.list_users(actor)}
+
+    @app.get('/v1/users/lookup', operation_id='memory_user_lookup', response_model=m.UserLookup, responses=LOOKUP_ERRORS)
+    def user_lookup(q: str = Query(min_length=1, max_length=320), actor=Depends(identity)):
+        # CA-13: one user at most, by an exact e-mail or username; for a session, with a limit per user; the same 404 body for every miss.
+        return store.lookup_user(actor, q)
 
     @app.get('/v1/users/directory', operation_id='memory_user_directory', response_model=m.UserDirectory)
     def user_directory(actor=Depends(identity)):

@@ -26,6 +26,14 @@ CREATE TABLE IF NOT EXISTS memory.team_work_entries(
  PRIMARY KEY(project_id,actor_id,request_id),
  FOREIGN KEY(project_id,list_name) REFERENCES memory.team_work_lists(project_id,name));
 CREATE INDEX IF NOT EXISTS team_work_recent ON memory.team_work_lists(project_id,updated_at DESC,name);
+-- schema version 16 (CA-08): archived lists. Guarded like the one of `agent_work_lists`.
+DO $archived$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'memory' AND table_name = 'team_work_lists' AND column_name = 'archived_at') THEN
+        ALTER TABLE memory.team_work_lists ADD COLUMN archived_at timestamptz;
+    END IF;
+END
+$archived$;
 INSERT INTO memory.schema_versions(version) VALUES (6) ON CONFLICT DO NOTHING;
 """
 

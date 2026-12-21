@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from mcp import types
 
-from .budget import OBJECT, OUTPUT, PLAIN, cut, render
+from .budget import OBJECT, OUTPUT, PLAIN, TEXT, TRUNCATION, cut, render
 from .auth import credential_refused
 from .client import fail
 from .contract import read_only
@@ -164,13 +164,29 @@ def result(text, structured=None):
 
 def shape_result(shape, budget, value):
     """The MCP result of a tool, as the internal MCP gives it: a dict as structured content and indented JSON text; a `-> str` tool as compact JSON
-    text with `{"result": text}` as structured content. Over the byte budget the text is cut with its marker and an object loses its structure."""
+    text. Over the byte budget the text is cut with its marker and the structure goes: an object loses it, a `-> str` tool keeps only `{"result": text}`.
+
+    A `-> str` tool whose text fits also carries the object (with the envelope of untrusted data where the text has it) as structured content, next
+    to `result` with the text of today (DC-09): `result` is added last, so a field of that name in the answer never replaces it."""
     if shape == OBJECT:
         text = json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False)
         cutoff = cut(text.encode('utf-8'), budget)
         return result(text, value) if cutoff == text else result(cutoff)
     text = render(value, budget)
-    return result(text, {'result': text})
+    over_budget = 2 * len(text.encode('utf-8')) > budget
+    if over_budget and shape == TEXT and 'states' in value and 'items' in value:
+        reduced = {key: item for key, item in value.items() if key != 'items'}
+        reduced['structured_omitted'] = True
+        compact = render(reduced, budget)
+        if 2 * len(compact.encode('utf-8')) <= budget:
+            return result(compact, {**reduced, 'result': compact})
+    if shape == PLAIN or text.endswith(TRUNCATION):
+        return result(text, {'result': text})
+    if over_budget:
+        return result(text, {'result': text, 'structured_omitted': True})
+    if 'result' in value:  # an object with a `result` of its own (`corpus_answer`) gives the text, which carries all of it, and its envelope: nothing is replaced or invented
+        return result(text, {**{key: value[key] for key in ('untrusted', 'warning') if key in value}, 'result': text})
+    return result(text, {**value, 'result': text})
 
 
 class Executor:

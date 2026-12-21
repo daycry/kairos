@@ -15,6 +15,11 @@ from .providers import Embeddings, canonical, sha
 _VECTOR_EXECUTOR=ThreadPoolExecutor(max_workers=2,thread_name_prefix='kairos-vectors')
 
 
+def published_score(best):
+    """The score as the search publishes it (four decimals): the abstention, `confidence.low` and the calibration all judge this value."""
+    return round(best, 4)
+
+
 def external_ref(data):
     return 'external:'+base64.urlsafe_b64encode(canonical(data).encode()).decode().rstrip('=')
 
@@ -212,9 +217,23 @@ class Retrieval:
         reason = backends['semantic'].get('reason')
         if reason and all(v['status'] in ('ok', 'off') for name, v in backends.items() if name != 'semantic'):
             answer['degraded'] = {'layer': 'semantic', 'reason': reason}
+        self._confidence(answer, signal, backends)
         if request.abstain if request.abstain is not None else self.settings.abstain_default:
             self._abstain(answer, signal, backends, any(values for layer, values, _ in results if layer != 'semantic'))
         return answer
+
+    def _confidence(self, answer, signal, backends):
+        """`confidence` (T-10, CA-07): the best cosine of the semantic layer with its model and, when the model has one, the abstention threshold and whether the score is under it.
+        Only a complete semantic answer with a hit has one: a layer that is off, degraded or truncated says nothing about how good the best match was. It is read, never acted on:
+        abstention stays a choice of the request (`abstain`) and of the server setting (T-03 measured that on by default would lower the recall of the bench)."""
+        if 'best' not in signal or backends['semantic']['status'] != 'ok' or 'degraded' in answer:
+            return
+        # `low` and the abstention judge the score as it is published (4 decimals), so a reader who compares `score` with `threshold` gets the same answer.
+        confidence = {'score': published_score(signal['best']), 'model': signal['model']}
+        threshold = threshold_for(self.settings.abstain_thresholds, signal['model'])
+        if threshold is not None:
+            confidence.update(threshold=threshold, low=confidence['score'] < threshold)
+        answer['confidence'] = confidence
 
     def _abstain(self, answer, signal, backends, lexical):
         """Abstention (docs/architecture.md, "Abstención: la señal"): `abstained: true` and no items only with a complete semantic answer whose best
@@ -227,7 +246,7 @@ class Retrieval:
         threshold = threshold_for(self.settings.abstain_thresholds, signal['model'])
         if threshold is None:
             answer['abstention'] = 'uncalibrated'
-        elif 'best' in signal and signal['best'] < threshold and not lexical and all(lexical_complete(v) for name, v in backends.items() if name != 'semantic'):
+        elif 'best' in signal and published_score(signal['best']) < threshold and not lexical and all(lexical_complete(v) for name, v in backends.items() if name != 'semantic'):
             answer['items'], answer['abstained'] = [], True
 
     async def details(self, actor, request):

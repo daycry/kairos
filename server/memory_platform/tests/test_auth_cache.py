@@ -284,7 +284,7 @@ LOCK = re.compile(r'pg_(try_)?advisory_(xact_)?lock|\bFOR\s+(NO\s+KEY\s+UPDATE|U
 WRITE_VERB = r'(?<!FOR )(?<!DO )(?<!KEY )(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?)\s+(?:ONLY\s+)?'  # not the `FOR UPDATE` / `DO UPDATE` of a lock or an upsert
 PERMISSION_WRITE = re.compile(WRITE_VERB + r'memory\.(actors|api_keys|web_sessions|project_grants|projects)\b', re.I)
 COMPOSED_WRITE = re.compile(WRITE_VERB + r'(?:memory\.)?(?![A-Za-z_])', re.I)  # a write whose table is not spelled out: a placeholder, a `{}`, a variable
-RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', 'require_permission', '_authorized', '_generation', '_protect_validated', '_corpus'}
+RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', '_transfer_authorize', '_receiver_session', 'require_permission', '_authorized', '_generation', '_protect_validated', '_corpus'}
 SELF_REFRESHING = {'_authorized', '_generation', '_protect_validated'}  # each one empties the cache after its own waits and before its checks (this walk proves it of each)
 EMPTIES = 'invalidate_auth'
 CHANGED = '_access_changed'  # `store_access.py`: audits a change of access and calls `invalidate_auth`; a writer that ends in it has emptied the cache
@@ -305,13 +305,62 @@ def module_constants(tree):
     return {node.targets[0].id: node.value for node in tree.body if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)}
 
 
-def functions():
-    for file in sorted(PACKAGE.glob('*.py')):
-        tree = ast.parse(file.read_text(encoding='utf-8'))
+def functions(sources=None):
+    """(file, function, constants of the module) of the package, read from disk or, for a mutant (T-18), from `sources` = {file name: source}."""
+    if sources is None:
+        sources = {file.name: file.read_text(encoding='utf-8') for file in sorted(PACKAGE.glob('*.py'))}
+    for file, source in sources.items():
+        tree = ast.parse(source)
         consts = module_constants(tree)
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                yield file.name, node, consts
+                yield file, node, consts
+
+
+# admin.py (the operator's retention, which only deletes expired sessions and runs on a direct connection) and the migration are not request paths
+EXEMPT_FROM_EMPTYING = {('admin.py', name) for name in ('prune_tables', 'main')} | {('store_auth.py', 'migrate')}
+
+
+def writers_that_do_not_empty(sources=None):
+    """(the functions that write a permission table, those among them that do not empty the cache AFTER their last write): the walk of `WritersEmptyTheCacheTests` as a function, so a mutant can be given to it."""
+    writers, problems = set(), []
+    for name, node, consts in functions(sources):
+        if (name, node.name) in EXEMPT_FROM_EMPTYING:
+            continue
+        writes = [(c.end_lineno, c.end_col_offset) for c in ast.walk(node) if isinstance(c, ast.Call) and PERMISSION_WRITE.search(argument_text(c, consts))]
+        if writes:
+            writers.add((name, node.name))
+            empties = [(c.lineno, c.col_offset) for c in ast.walk(node) if isinstance(c, ast.Call) and called(c) in (EMPTIES, CHANGED)]
+            if not (empties and max(empties) > max(writes)):
+                problems.append('%s:%s writes a permission table and does not empty the cache after the last write' % (name, node.name))
+    return writers, problems
+
+
+def door_problems(sources=None):
+    """(writers of `store_access.py`, problems): every one of them ends in `_access_changed` (after its last write), and `_access_changed` audits and then empties the cache. design.md O2."""
+    door, writers, problems = None, [], []
+    for name, node, consts in functions(sources):
+        if name != 'store_access.py':
+            continue
+        if node.name == CHANGED:
+            door = node
+            continue
+        writes = [(c.end_lineno, c.end_col_offset) for c in ast.walk(node) if isinstance(c, ast.Call) and PERMISSION_WRITE.search(argument_text(c, consts))]
+        if not writes:
+            continue
+        writers.append(node.name)
+        ends = [(c.lineno, c.col_offset) for c in ast.walk(node) if isinstance(c, ast.Call) and called(c) == CHANGED]
+        if not (ends and min(ends) > max(writes)):
+            problems.append('%s writes a permission table and does not end in `%s`' % (node.name, CHANGED))
+    if door is None:
+        return writers, problems + ['`_access_changed` is gone from store_access.py']
+    inside = {called(c) for c in ast.walk(door) if isinstance(c, ast.Call)}
+    if not {'_audit', EMPTIES} <= inside:
+        return writers, problems + ['`_access_changed` must audit and empty the cache, it calls %s' % sorted(inside)]
+    audit, empty = (min((c.lineno, c.col_offset) for c in ast.walk(door) if isinstance(c, ast.Call) and called(c) == name) for name in ('_audit', EMPTIES))
+    if not audit < empty:
+        problems.append('`_access_changed`: audit first, then empty the cache')
+    return writers, problems
 
 
 def called(call):
@@ -365,44 +414,19 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
     writer or a new lock fails here until it does)."""
 
     def test_every_function_that_writes_a_permission_table_empties_the_cache_after_the_write(self):
-        # admin.py (the operator's retention, which only deletes expired sessions and runs on a direct connection) and the migration are not request paths
-        exempt = {('admin.py', name) for name in ('prune_tables', 'main')} | {('store_auth.py', 'migrate')}
-        writers = set()
-        for name, node, consts in functions():
-            if (name, node.name) in exempt:
-                continue
-            writes = [(c.end_lineno, c.end_col_offset) for c in ast.walk(node) if isinstance(c, ast.Call) and PERMISSION_WRITE.search(argument_text(c, consts))]
-            if writes:
-                writers.add((name, node.name))
-                empties = [(c.lineno, c.col_offset) for c in ast.walk(node) if isinstance(c, ast.Call) and called(c) in (EMPTIES, CHANGED)]
-                self.assertTrue(empties and max(empties) > max(writes), '%s:%s writes a permission table and does not empty the cache after the last write' % (name, node.name))
+        writers, problems = writers_that_do_not_empty()
+        self.assertEqual(problems, [])
         self.assertTrue({('store_auth.py', 'revoke_key'), ('store_auth.py', 'create_key'), ('store_auth.py', 'create_user'), ('store_auth.py', 'create_project'),
-                         ('store_auth.py', 'bootstrap_user'), ('auth.py', 'logout'), ('auth.py', 'login'), ('auth.py', 'refresh_csrf'), ('store_access.py', 'change_password')} <= writers, sorted(writers))
+                         ('store_auth.py', 'bootstrap_user'), ('auth.py', 'logout'), ('auth.py', 'login'), ('auth.py', 'refresh_csrf'), ('store_access.py', 'change_password'),
+                         ('store_access.py', 'transfer_project'), ('store_access.py', 'set_member'), ('store_access.py', 'remove_member')} <= writers, sorted(writers))
 
     def test_every_writer_of_store_access_ends_in_the_door_and_the_door_audits_and_empties(self):
         # design.md O2: `_access_changed` is the end of EVERY writer of `store_access.py` (not only "somewhere after the write"): after its call nothing is written, and the door itself
         # records the audit event and empties the cache (a mutant that drops either leaves a writer that audits nothing or keeps a revoked permission alive in its transaction)
-        sources = {name: node for name, node, _ in functions() if name == 'store_access.py'}
-        self.assertTrue(sources)
-        door, writers = None, []
-        for name, node, consts in functions():
-            if name != 'store_access.py':
-                continue
-            if node.name == CHANGED:
-                door = node
-                continue
-            writes = [(c.end_lineno, c.end_col_offset) for c in ast.walk(node) if isinstance(c, ast.Call) and PERMISSION_WRITE.search(argument_text(c, consts))]
-            if not writes:
-                continue
-            writers.append(node.name)
-            ends = [(c.lineno, c.col_offset) for c in ast.walk(node) if isinstance(c, ast.Call) and called(c) == CHANGED]
-            self.assertTrue(ends and min(ends) > max(writes), '%s writes a permission table and does not end in `%s`' % (node.name, CHANGED))
-        self.assertTrue({'change_password', 'set_password', '_set_disabled', 'replace_grants', 'revoke_other_sessions', 'revoke_user_sessions', 'rotate_key'} <= set(writers), 'the walk sees the writers of T-09, T-10, T-13, T-14, T-15 and T-20: a scan that finds none would pass for the wrong reason')
-        self.assertIsNotNone(door, '`_access_changed` is gone from store_access.py')
-        inside = {called(c) for c in ast.walk(door) if isinstance(c, ast.Call)}
-        self.assertTrue({'_audit', EMPTIES} <= inside, '`_access_changed` must audit and empty the cache, it calls %s' % sorted(inside))
-        audit, empty = (min((c.lineno, c.col_offset) for c in ast.walk(door) if isinstance(c, ast.Call) and called(c) == name) for name in ('_audit', EMPTIES))
-        self.assertLess(audit, empty, 'audit first, then empty the cache')
+        writers, problems = door_problems()
+        self.assertEqual(problems, [])
+        self.assertTrue({'change_password', 'set_password', '_set_disabled', 'replace_grants', 'revoke_other_sessions', 'revoke_user_sessions', 'rotate_key', 'transfer_project', 'set_member', 'remove_member'} <= set(writers),
+                        'the walk sees the writers of T-09, T-10, T-13, T-14, T-15, T-16 and T-20: a scan that finds none would pass for the wrong reason')
 
     def test_a_write_to_a_table_that_is_not_spelled_out_fails_unless_it_is_reviewed(self):
         # `sql.SQL('UPDATE memory.{}')`, an f-string or a concatenation can write the permission tables without the literal name: any write whose target is not a plain table fails
@@ -455,10 +479,85 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
                 self.assertNotRegex(argument_text(call, consts), r'(?i)^\s*(SAVEPOINT\s+\w|RELEASE\s+SAVEPOINT|ROLLBACK\s+TO\b)', '%s opens a savepoint in SQL: use `auth_scope.savepoint(c)`' % file.name)
 
 
+class NewWriterMutantTests(unittest.TestCase):
+    """T-18 (CA-11, CA-12; design.md O2): the mutant of the walks. A writer of access that does not end in `_access_changed` (a new one, one that loses its door, one that writes after it, one
+    that empties the cache by itself, a door that stops auditing or emptying, a new module that writes the permission tables) turns the walks red: each mutant is built from the real source
+    of `store_access.py` and given to the SAME functions the real tests call (`door_problems`, `writers_that_do_not_empty`, `writes_outside_the_writers`), which are green on the real source
+    (the control). The writers of T-14 and T-16 (`transfer_project`, `set_member`, `remove_member`) are the ones mutated: they are the ones that decide who may do what on a project."""
+
+    def sub(self, source, pattern, replacement, flags=re.M):
+        found = re.findall(pattern, source, flags)
+        self.assertEqual(len(found), 1, 'the mutant needs exactly one place in the real source: %r found %d' % (pattern, len(found)))
+        return re.sub(pattern, lambda _: replacement, source, flags=flags)
+
+    def door_call(self, name):
+        return r"^ {8,16}self\._access_changed\(c, actor, '%s'.*$" % re.escape(name)
+
+    def mutants(self):
+        real = package_sources()
+        access = real['store_access.py']
+        writer = ("    def grant_everything(self, actor, user_id, project_id):\n        with self.transaction() as c:\n            self._active(c, actor)\n"
+                  "            c.execute(\"INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,'admin')\", (user_id, project_id))\n")
+        door = re.search(r"    def _access_changed\(.*?\n(?=    def )", access, re.S).group(0)
+        yield 'set_member without its door', {'store_access.py': self.sub(access, self.door_call('member.set'), '            pass')}
+        yield 'remove_member ends in invalidate_auth, not in the door', {'store_access.py': self.sub(access, self.door_call('member.removed'), '            invalidate_auth(c)')}
+        yield 'transfer_project without its door', {'store_access.py': self.sub(access, self.door_call('project.transferred'), '            pass')}
+        yield 'a new writer of grants in AccessMixin', {'store_access.py': access.replace('    def rotate_key(self,', writer + '\n    def rotate_key(self,', 1)}
+        yield 'a write after the door in set_member', {'store_access.py': access.replace(
+            re.search(self.door_call('member.set'), access, re.M).group(0), re.search(self.door_call('member.set'), access, re.M).group(0)
+            + "\n            c.execute('DELETE FROM memory.project_grants WHERE actor_id=%s', (member_id,))", 1)}
+        yield 'the door stops emptying the cache', {'store_access.py': access.replace(door, door.replace('invalidate_auth(c)', 'pass'), 1)}
+        yield 'the door stops auditing', {'store_access.py': access.replace(door, door.replace('self._audit(c, actor, action, project_id, resource_id)', 'pass'), 1)}
+        yield 'the door empties the cache before it audits', {'store_access.py': access.replace(
+            door, door.replace('        self._audit(c, actor, action, project_id, resource_id)\n        invalidate_auth(c)\n', '        invalidate_auth(c)\n        self._audit(c, actor, action, project_id, resource_id)\n'), 1)}
+        yield 'a new module writes the grants', {'store_members.py': 'class MembersMixin:\n' + writer}
+
+    def test_the_walks_are_green_on_the_real_source_and_red_on_each_mutant(self):
+        real = package_sources()
+        self.assertEqual(door_problems(real)[1], [])
+        self.assertEqual(writers_that_do_not_empty(real)[1], [])
+        self.assertEqual(writes_outside_the_writers(real), [])
+        for name, changed in self.mutants():
+            with self.subTest(mutant=name):
+                sources = {**real, **changed}
+                self.assertNotEqual(sources, real, 'the mutant changed nothing')
+                door, empties, outside = door_problems(sources)[1], writers_that_do_not_empty(sources)[1], writes_outside_the_writers(sources)
+                self.assertTrue(door or empties or outside, 'no walk saw the mutant: %s' % name)
+
+    def test_each_walk_sees_the_mutant_it_is_there_for(self):
+        real = package_sources()
+        expected = {
+            'set_member without its door': ('set_member writes a permission table and does not end in `_access_changed`', 'store_access.py:set_member writes a permission table and does not empty the cache after the last write'),
+            'transfer_project without its door': ('transfer_project writes a permission table and does not end in `_access_changed`', 'store_access.py:transfer_project writes a permission table and does not empty the cache after the last write'),
+            'a new writer of grants in AccessMixin': ('grant_everything writes a permission table and does not end in `_access_changed`', 'store_access.py:grant_everything writes a permission table and does not empty the cache after the last write'),
+            'a write after the door in set_member': ('set_member writes a permission table and does not end in `_access_changed`', 'store_access.py:set_member writes a permission table and does not empty the cache after the last write'),
+            # it empties the cache by itself, so the walk of the emptying is content: only the walk of the door sees that it audits nothing and is not the door
+            'remove_member ends in invalidate_auth, not in the door': ('remove_member writes a permission table and does not end in `_access_changed`', None),
+        }
+        mutants = dict(self.mutants())
+        for name, (door_message, empty_message) in expected.items():
+            with self.subTest(mutant=name):
+                sources = {**real, **mutants[name]}
+                self.assertIn(door_message, door_problems(sources)[1])
+                if empty_message:
+                    self.assertIn(empty_message, writers_that_do_not_empty(sources)[1])
+                else:
+                    self.assertEqual(writers_that_do_not_empty(sources)[1], [])
+        for name in ('the door stops emptying the cache', 'the door stops auditing'):
+            with self.subTest(mutant=name):
+                self.assertTrue([p for p in door_problems({**real, **mutants[name]})[1] if 'must audit and empty' in p], name)
+        with self.subTest(mutant='the door empties the cache before it audits'):
+            self.assertEqual(door_problems({**real, **mutants['the door empties the cache before it audits']})[1], ['`_access_changed`: audit first, then empty the cache'])
+        with self.subTest(mutant='a new module writes the grants'):
+            sources = {**real, **mutants['a new module writes the grants']}
+            self.assertEqual(writes_outside_the_writers(sources), ['store_members.py:MembersMixin.grant_everything project_grants'])
+            self.assertIn('store_members.py:grant_everything writes a permission table and does not empty the cache after the last write', writers_that_do_not_empty(sources)[1])
+
+
 class EveryTransactionTests(unittest.TestCase):
     """The walk over the transactions of the package: each function that opens one (`.transaction()`) resolves permissions through the cached helpers, or is one of the reviewed few that
     do not and why. A new transaction that skips the permission check, or that resolves it with its own query, fails here."""
-    RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_visible_projects', '_admin_somewhere', 'require_permission', '_authorized', '_generation'}
+    RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', '_transfer_authorize', '_receiver_session', '_visible_projects', '_admin_somewhere', 'require_permission', '_authorized', '_generation'}
     NOT_REQUEST_PATHS = {
         ('admin.py', 'store_fingerprints'): 'operator command on a direct connection', ('admin.py', 'inspect_store'): 'operator command', ('admin.py', 'content_manifest'): 'operator command',
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',
@@ -499,7 +598,7 @@ class EveryTransactionTests(unittest.TestCase):
 # ---- who decides an access and who may write the permission tables (CA-38 a, DC-1, design.md O2) ----
 # The resolver: the only code that READS `project_grants`, the permissions of a key (`api_keys`) or `actors.is_admin` to decide whether a request goes on or which rows it sees.
 # Functions are named WITH THEIR CLASS (`Class.method`, `outer.inner`): a homonym in another class, or a second definition of the same name, does not inherit the entry (and is red).
-RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_issue_users', '_describe', '_visible_projects', '_admin_somewhere', '_capabilities')} | {
+RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_issue_users', '_describe', '_visible_projects', '_admin_somewhere', '_received_offers', '_capabilities')} | {
     ('auth.py', 'Auth.authenticate_bearer'), ('auth.py', 'Auth.authenticate_session')}
 # The closed list of reads that do NOT decide an access (DC-1). (file, function) -> (tables it may read, only `FOR SHARE` locks?, why it does not decide). Every function is named: no wildcard,
 # and every table named must be read (an entry that no longer reads what it declares is stale).
@@ -515,6 +614,10 @@ READ_EXCEPTIONS = {
     ('store_auth.py', 'AuthMixin.bootstrap_user'): ({'is_admin'}, False, 'first start only: writes `is_admin=true` of the first actor and returns the row it stored; it decides no access (the advisory lock and the `Conflict` when an actor exists limit it to the first run)'),
     ('store_access.py', 'AccessMixin._set_disabled'): ({'is_admin'}, False, 'reads `is_admin` of the TARGET user and counts the active administrators, to keep at least one (409); the caller is decided by `_global_admin` before and again after the locks, not by this read'),
     ('store_access.py', 'AccessMixin.replace_grants'): ({'project_grants'}, False, 'reads the grants of the TARGET user (the resource it replaces) only to audit the ones before; the caller is decided by `_global_admin`, before and again after the locks'),
+    # T-16 (CA-12, DC-04): the members of a project. The grants read are those of the project the caller administers (`list_members`) or of the member the caller changes (the resource, to audit what it had).
+    ('store_access.py', 'AccessMixin.list_members'): ({'project_grants'}, False, 'lists the grants of the project as the resource shown, to someone `_share_authorize` (the resolver: `_delegate` for `admin`) admitted; it decides no access'),
+    ('store_access.py', 'AccessMixin.set_member'): ({'project_grants'}, False, 'reads the grants of the member it changes (the resource) only to audit the ones before and to keep its `admin`; the caller is decided by `_share_authorize` before and again after the locks'),
+    ('store_access.py', 'AccessMixin.remove_member'): ({'project_grants'}, False, 'reads the grants of the member it removes (the resource) to audit the ones before and to answer 404 when there are none; the caller is decided by `_share_authorize` before and again after the locks'),
     # T-20, listed in DC-1 with `list_keys` and `revoke_key` («la rotación nueva»): the key read is the resource rotated, not the credential of the caller
     ('store_access.py', 'AccessMixin.rotate_key'): ({'api_keys'}, False, 'reads the key it rotates as the resource (its owner, to lock that row and to tell the owner from anyone else; its name, projects, permissions and state, to copy them and to refuse a revoked, expired or rotated one); the caller is decided by `_active`, by `_global_admin` when it is not the owner and by `_delegate` on the projects and permissions of that key, before the locks and again after them'),
     ('probe.py', 'probe_state'): ({'project_grants', 'is_admin'}, False, _PROBE + 'it reads whether the probe project already has grants of another actor and whether the service actor is an administrator, to refuse to adopt them'),
@@ -1898,6 +2001,12 @@ def store_calls(store, actor, pid, other, key_id):
         'set_user_disabled': lambda: store.set_user_disabled(actor, 'nobody', True), 'replace_grants': lambda: store.replace_grants(actor, 'nobody', []),
         'list_own_sessions': lambda: store.list_own_sessions(actor), 'revoke_other_sessions': lambda: store.revoke_other_sessions(actor), 'revoke_user_sessions': lambda: store.revoke_user_sessions(actor, 'nobody'),
         'list_user_sessions': lambda: store.list_user_sessions(actor, 'nobody'), 'rotate_key': lambda: store.rotate_key(actor, key_id),
+        'offer_project': lambda: store.offer_project(actor, pid, 'nobody'),
+        'transfer_project': lambda: store.transfer_project(actor, pid),
+        'decline_project': lambda: store.decline_project(actor, pid),
+        'withdraw_project_offer': lambda: store.withdraw_project_offer(actor, pid),
+        'list_members': lambda: store.list_members(actor, pid), 'set_member': lambda: store.set_member(actor, pid, 'nobody', 'read'), 'remove_member': lambda: store.remove_member(actor, pid, 'nobody'),
+        'lookup_user': lambda: store.lookup_user(actor, 'nobody'),
         'timeline': lambda: store.timeline(actor, {'project_ids': [pid]}),
     }
 
@@ -1990,7 +2099,7 @@ class RouteTableTests(Fixture):
 # the eight that were there before is here (`GET /v1/users/{user_id}/sessions`: fix1 of the review of phase 3, gap 10, CA-42).
 ACCESS_ROUTES = (('GET', '/v1/users/directory'), ('POST', '/v1/auth/password'), ('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/auth/sessions'),
                  ('POST', '/v1/auth/sessions/revoke-others'), ('POST', '/v1/users/{user_id}/sessions/revoke'), ('GET', '/v1/users/{user_id}/sessions'),
-                 ('POST', '/v1/keys/{key_id}/rotate'))
+                 ('POST', '/v1/keys/{key_id}/rotate'), ('GET', '/v1/users/lookup'))
 EARLIER_ACCOUNT_ROUTES = {('POST', '/v1/auth/login'), ('GET', '/v1/auth/me'), ('POST', '/v1/auth/logout'), ('GET', '/v1/users'), ('POST', '/v1/users'),
                           ('GET', '/v1/keys'), ('POST', '/v1/keys'), ('DELETE', '/v1/keys/{key_id}')}
 ORIGIN = 'http://127.0.0.1:5173'

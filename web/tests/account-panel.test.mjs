@@ -25,15 +25,28 @@ test('my account works without assigned projects, independently of settings', as
 test('direct account URLs also respect the capabilities returned by the server', async () => {
   const app = await account(undefined, { ...session, actions: [] });
   assert.equal(app.find(n => n.dataset.view === 'account'), undefined);
+  assert.ok(app.mount.textContent.includes('Mi cuenta requiere una sesión de usuario.'));
   assert.equal(app.named('current_password'), undefined);
   assert.equal(app.calls.some(c => c.path === '/v1/auth/sessions'), false);
 });
 
-test('password without account.sessions does not query or offer to close sessions', async () => {
+test('account.sessions alone offers session management without a password form', async () => {
+  const app = await account(path => path === '/v1/auth/sessions' ? { items: [current] } : undefined,
+    { ...session, actions: ['account.sessions'] });
+  assert.match(app.mount.textContent, /Sesión actual/);
+  assert.match(app.mount.textContent, /Cerrar las demás sesiones/);
+  assert.ok(app.find(n => n.dataset.view === 'account' && n.parent.className === 'topbar'));
+  assert.equal(app.named('current_password'), undefined);
+  assert.equal(app.named('new_password'), undefined);
+  assert.doesNotMatch(app.mount.textContent, /Cambiar contraseña/);
+});
+
+test('legacy account.password alone offers both password and session management', async () => {
   const app = await account(undefined, { ...session, actions: ['account.password'] });
+  assert.ok(app.find(n => n.dataset.view === 'account'));
   assert.ok(app.named('new_password'));
-  assert.equal(app.calls.some(c => c.path === '/v1/auth/sessions'), false);
-  assert.doesNotMatch(app.mount.textContent, /Cerrar las demás/);
+  assert.ok(app.calls.some(c => c.path === '/v1/auth/sessions'));
+  assert.match(app.mount.textContent, /Cerrar las demás sesiones/);
 });
 
 for (const [status, code, name, message] of [

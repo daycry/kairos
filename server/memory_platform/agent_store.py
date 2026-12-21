@@ -12,6 +12,7 @@ from .errors import Conflict, Forbidden, MemoryError, NotFound
 from .privacy import REDACTED, _entropy_member, _secret_member, has_sensitive
 from .store import canonical, clean, digest, new_id
 from .store_common import fts_match, fts_rank
+from .store_ingest import generation_event_id
 
 
 SCHEMA = """
@@ -28,6 +29,14 @@ CREATE TABLE IF NOT EXISTS memory.agent_work_entries(
  PRIMARY KEY(project_id,actor_id,request_id),
  FOREIGN KEY(project_id,actor_id,list_name)
  REFERENCES memory.agent_work_lists(project_id,actor_id,name));
+-- schema version 16 (CA-08): archived lists. Guarded: `ADD COLUMN IF NOT EXISTS` takes ACCESS EXCLUSIVE even when the column exists.
+DO $archived$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'memory' AND table_name = 'agent_work_lists' AND column_name = 'archived_at') THEN
+        ALTER TABLE memory.agent_work_lists ADD COLUMN archived_at timestamptz;
+    END IF;
+END
+$archived$;
 CREATE TABLE IF NOT EXISTS memory.agent_corpora(
  id text PRIMARY KEY, project_id text NOT NULL REFERENCES memory.projects(id),
  actor_id text NOT NULL REFERENCES memory.actors(id), name text NOT NULL,
@@ -385,7 +394,7 @@ class AgentStore:
             c.execute('INSERT INTO memory.agent_corpus_queries VALUES(%s,%s,%s,%s::jsonb,clock_timestamp())', (row['id'], row['session_id'], key, canonical(result)))
             return result
 
-    def observations(self, actor, project, query='', ids=None, limit=20):
+    def observations(self, actor, project, query='', ids=None, limit=20, include_state=False, include_content=True):
         text(query, 'query', 4000, True)
         integer(limit, 'limit', 1, 200)
         if ids is not None:
@@ -394,9 +403,89 @@ class AgentStore:
             ids = [text(value, 'observation ID', 200) for value in ids]
         with self.store.transaction() as c:
             self.store._require(c, actor, project, 'read')
-            rows = c.execute(f"""SELECT id,version,canonical_hash,payload,event_type,session_id,occurred_at
-             FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL
-             AND (%s::text[] IS NULL OR id=ANY(%s))
-             AND (%s='' OR {fts_match('websearch_to_tsquery')})
-             ORDER BY occurred_at DESC,id LIMIT %s""", (project, ids, ids, query, *3*(query,), limit)).fetchall()
-            return clean({'project': project, 'mode': 'lexical', 'items': [{**row['payload'], 'id': row['id'], 'version': row['version'], 'hash': row['canonical_hash'], 'type': row['event_type'], 'session_id': row['session_id'], 'occurred_at': row['occurred_at'], 'sourceDetails': row['payload'].get('source')} for row in rows]})
+            if include_state and ids is not None:
+                rows = c.execute(OBSERVATION_STATES, (include_content, project, ids)).fetchall()
+                _resolve_state_dates(c, project, rows)
+            elif not include_content:
+                rows = []
+            else:
+                rows = c.execute(f"""SELECT id,version,canonical_hash,payload,event_type,session_id,occurred_at
+                 FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL
+                 AND (%s::text[] IS NULL OR id=ANY(%s))
+                 AND (%s='' OR {fts_match('websearch_to_tsquery')})
+                 ORDER BY occurred_at DESC,id LIMIT %s""", (project, ids, ids, query, *3*(query,), limit)).fetchall()
+            result = {'project': project, 'mode': 'lexical'}
+            if include_state and ids is not None:
+                states = {}
+                for row in rows:
+                    state = 'deleted' if row['deleted'] else 'superseded' if row['superseded_by'] else 'live'
+                    if row['validation_status'] is None:
+                        row['validation_status'] = 'observed'
+                    states[row['id']] = {'state': state, **{key: row[key] for key in
+                        ('id', 'version', 'validation_status', 'superseded_by', 'deleted', 'updated_at')}}
+                result['states'] = [states.get(i, {'id': i, 'state': 'unknown'}) for i in ids]
+                rows = [row for row in rows if states[row['id']]['state'] == 'live'] if include_content else []
+            result['items'] = [{**row['payload'], 'id': row['id'], 'version': row['version'], 'hash': row['canonical_hash'],
+                                'type': row['event_type'], 'session_id': row['session_id'], 'occurred_at': row['occurred_at'],
+                                'sourceDetails': row['payload'].get('source')} for row in rows]
+            return clean(result)
+
+
+def _resolve_state_dates(c, project, rows):
+    # Only generated versions and implicit child deletions need a second, batched lookup.
+    children = []
+    for row in rows:
+        parent = row.get('parent_item_id')
+        if not parent:
+            continue
+        invalidated = row['deleted'] and row['event_type'] != 'delete'
+        if row['event_at'] is None or invalidated:
+            generation = generation_event_id(project, parent, row['parent_version']) if row['event_at'] is None else None
+            children.append((row['id'], generation, parent if invalidated else None, row['event_at']))
+
+    dates = {}
+    if children:
+        columns = [list(column) for column in zip(*children)]
+        dates = {r['id']: r['updated_at'] for r in c.execute(CHILD_DATES, (project, *columns, project)).fetchall()}
+    for row in rows:
+        changed = dates.get(row['id'])
+        if changed and (not row['updated_at'] or changed > row['updated_at']):
+            row['updated_at'] = changed
+        elif not row['updated_at']:
+            row['updated_at'] = row['occurred_at']
+
+
+# Corrections change the target without creating a version of it.
+OBSERVATION_STATES = """
+SELECT i.id, i.version, i.canonical_hash, i.event_type, i.session_id, i.occurred_at,
+       CASE WHEN %s AND NOT i.deleted AND i.superseded_by IS NULL THEN i.payload END AS payload,
+       i.payload->>'validation_status' AS validation_status, i.deleted, i.superseded_by,
+       i.parent_item_id, i.parent_version, e.created_at AS event_at,
+       GREATEST(e.created_at, correction.changed_at) AS updated_at
+FROM memory.memory_items i
+LEFT JOIN memory.item_versions v ON v.project_id=i.project_id AND v.item_id=i.id AND v.version=i.version
+LEFT JOIN memory.events e ON e.project_id=i.project_id AND e.id=v.body->>'event_id'
+LEFT JOIN LATERAL (
+    SELECT max(c.created_at) AS changed_at
+    FROM memory.item_versions r JOIN memory.events c ON c.project_id=r.project_id AND c.id=r.body->>'event_id'
+    WHERE r.project_id=i.project_id AND r.item_id=i.superseded_by AND r.body->'payload'->>'supersedes'=i.id
+) correction ON true
+WHERE i.project_id=%s AND i.id=ANY(%s)
+ORDER BY i.occurred_at DESC,i.id
+"""
+
+# A later correction can replace the parent's superseded_by. Find its first change
+# after the child's event in activity index order, only for implicit deletions.
+CHILD_DATES = """
+SELECT child.id, GREATEST(g.created_at, (
+    SELECT p.created_at FROM memory.events p
+    WHERE child.invalidated_parent IS NOT NULL AND p.project_id=%s
+      AND p.created_at > COALESCE(child.event_at, g.created_at)
+      AND (p.receipt->>'item_id'=child.invalidated_parent
+           OR p.body->'payload'->>'supersedes'=child.invalidated_parent)
+    ORDER BY p.created_at LIMIT 1
+)) AS updated_at
+FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[])
+     AS child(id, generation_id, invalidated_parent, event_at)
+LEFT JOIN memory.events g ON g.project_id=%s AND g.id=child.generation_id
+"""

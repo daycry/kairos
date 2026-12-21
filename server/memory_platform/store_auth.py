@@ -5,7 +5,7 @@ from pathlib import Path
 
 from psycopg import errors as pg_errors
 
-from .config import migration_maintenance_work_mem
+from .config import DEFAULT_PROJECTS_PER_USER, migration_maintenance_work_mem
 from .auth import KEY_EXPIRY_MAX, SCOPES, token_hash
 from .passwords import check_length, hash_password
 from .privacy import has_sensitive
@@ -15,10 +15,18 @@ from .store_common import as_dict, canonical, new_id, clean
 
 # The closed vocabulary of the instance actions `capabilities` publishes (T-72, design.md O2). Each one names the routes it opens (the table of
 # `tests/test_capabilities.py`): `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `projects.create`
-# POST /v1/projects; `account.password` POST /v1/auth/password; `account.sessions` the sessions of the caller. Per project, `delegate` adds the
-# permissions the credential may hand on to a new user and `delegate_keys` those it may hand on to a new key (`_delegate`).
-GLOBAL_ADMIN_ACTIONS = ('projects.create', 'users.list', 'users.manage')
+# POST /v1/projects (any session, T-14; never a key); `account.sessions` the sessions of the caller. Per project, `delegate` adds the
+# permissions the credential may hand on to a new user and `delegate_keys` those it may hand on to a new key (`_delegate`); `projects.<id>` (T-17) the permissions of THIS credential there and,
+# for a session, the levels it may share and whether it may offer ownership. Sessions also get
+# account.password while POST /v1/auth/password is available (until T-43 in H2).
+GLOBAL_ADMIN_ACTIONS = ('users.list', 'users.manage')
 SESSION_ACTIONS = ('account.password', 'account.sessions')
+CHECKED_PERMISSIONS = ('publish', 'read', 'validate', 'write')  # what `projects.<id>.permissions` may hold: the ones a client decides a control with (`admin` is what `_delegate` already shows)
+OWNED_PROJECTS = 'SELECT count(*) AS n FROM memory.projects WHERE owner_actor_id=%s AND NOT personal'  # what the quota counts (`create_project`, `transfer_project`, `project_quota`)
+PROJECT_PERMISSIONS = ('admin', 'publish', 'read', 'validate', 'write')  # what the creator of a project, and its new owner on a transfer (`admin` alone), receive
+# The levels of sharing a project (T-16, DC-04): what each hands to the member. None includes `admin`, so sharing never makes an administrator. `_delegate` is asked for these permissions, so
+# nobody hands on more than it has; `capabilities.projects.<id>.share` publishes the levels it admits.
+SHARE_LEVELS = {'read': ('read',), 'write': ('publish', 'validate', 'write'), 'read_write': ('publish', 'read', 'validate', 'write')}
 
 
 def _require_public_metadata(*values):
@@ -123,7 +131,8 @@ class AuthMixin:
             key = c.execute('SELECT key.*, root.write_quota_day AS quota_day, root.write_quota_used AS quota_used FROM memory.api_keys key '
                             'JOIN memory.api_keys root ON root.id=COALESCE(key.quota_root_id,key.id) WHERE key.id=%s', (credential_id,)).fetchone()
             actor.update(is_admin=False, key_id=credential_id, scopes=key['scopes'], project_ids=key['project_ids'],
-                         key={'id': key['id'], 'name': key['name'], 'prefix': key['prefix'], 'expires_at': key['expires_at'].isoformat() if key['expires_at'] else None},
+                         key={'id': key['id'], 'name': key['name'], 'prefix': key['prefix'], 'expires_at': key['expires_at'].isoformat() if key['expires_at'] else None,
+                                'project_ids': sorted(key['project_ids']), 'scopes': sorted(key['scopes'])},  # T-11: the reach of the key itself (never the grants of its owner)
                          # for the limits of the request only (`limits.Limits.admit`), never published: the count of its daily quota and its own limits (T-56, T-57)
                          key_quota={'root': key['quota_root_id'] or credential_id, 'day': key['quota_day'], 'used': key['quota_used']}, key_limits=key['limits'])
         else:
@@ -150,13 +159,39 @@ class AuthMixin:
             raise Forbidden()
         return key, bool(row['is_admin']) and not key
 
+    @staticmethod
+    def _has_owner_room(quota, owner, receiver):
+        return not quota or owner == receiver or quota['used'] < quota['limit']
+
+    @staticmethod
+    def _offer_info(project):
+        return {'to': project['offer_to'], 'by': project['offer_by'], 'at': project['offer_at'].isoformat()}
+
+    def _received_offers(self, c, actor, project_id=None):
+        """Check both accounts and the sender's current authority, independent of the issuing session."""
+        rows = c.execute("""SELECT p.id,p.owner_actor_id,p.offer_to,p.offer_by,p.offer_at,
+                 NOT p.personal AND NOT r.disabled AND p.owner_actor_id IS DISTINCT FROM p.offer_to
+                 AND NOT a.disabled AND (a.is_admin OR
+                    (p.owner_actor_id=p.offer_by AND EXISTS (
+                        SELECT 1 FROM memory.project_grants g WHERE g.actor_id=p.offer_by
+                        AND g.project_id=p.id AND g.permission='admin'))) AS valid
+                 FROM memory.projects p JOIN memory.actors a ON a.id=p.offer_by
+                 JOIN memory.actors r ON r.id=p.offer_to WHERE p.offer_to=%s
+                 AND (%s::text IS NULL OR p.id=%s)""", (actor['id'], project_id, project_id))
+        return rows.fetchall() if project_id is None else rows.fetchone()
+
     def _capabilities(self, c, actor):
         """What the credential may do, asked to the resolver itself (no SQL of its own: it cannot drift from what the routes check). The instance actions:
         those of the global administrator when `_global_admin` admits it (a session, never a key), and the account ones for a session (the check of
         `change_password` and of the session routes). Per visible project, each permission that `_delegate` admits alone (`admin` there and the
         permission, bounded by the projects and permissions of a key): `delegate_keys` for a new key (`create_key`), and `delegate` for a new user
         (`create_user`), the same map except for a key with an expiry, which `create_user` refuses whatever it delegates (fix1 of the review of phase 13,
-        D1). A capability published here opens nothing: each route still asks the resolver."""
+        D1). A capability published here opens nothing: each route still asks the resolver.
+
+        T-17 (CA-15, DC-04): `projects.<id>` per visible project, from the same questions: `permissions`, each of `CHECKED_PERMISSIONS` that `_require` admits for THIS credential (a key is bounded by its own
+        scopes, never by the grants of its owner); `share`, the levels `_share_authorize` admits (the check of the routes of the members: a session, `admin` and every permission of the level) and `owner`,
+        true when `_transfer_authorize` admits (the check of `PUT .../owner`: the owner or the global administrator) and the project is not personal (a 409 otherwise); `project_quota`, from
+        `_project_quota` (the rule of `create_project`). The calculation has no SQL here: what is published cannot drift from what the routes check."""
         _, key = self._active(c, actor)
         actions = set()
         try:
@@ -167,8 +202,26 @@ class AuthMixin:
             actions.update(GLOBAL_ADMIN_ACTIONS)
         if actor.get('credential_type') == 'session':
             actions.update(SESSION_ACTIONS)
-        delegate = {}
+        if not key and actor.get('credential_type') in ('session', 'bootstrap'):
+            actions.add('projects.create')  # the check of `create_project`: any session or the bootstrap, never a key
+        delegate, shown = {}, {}
         for project in self._visible_projects(c, actor):
+            entry = {'permissions': []}
+            for permission in CHECKED_PERMISSIONS:
+                try:
+                    self._require(c, actor, project['id'], permission)
+                except (Forbidden, NotFound):
+                    continue
+                entry['permissions'].append(permission)
+            levels = [level for level in sorted(SHARE_LEVELS) if self._may_share(c, actor, project['id'], level)]
+            if levels:
+                entry['share'] = levels
+            if not project['personal'] and self._may_transfer(c, actor, project['id']):
+                entry['owner'] = True
+                if project.get('offer_to') and project['offer_to'] != actor['id']:
+                    entry['owner_offer'] = self._offer_info(project)
+            if entry['permissions']:
+                shown[project['id']] = entry
             allowed = []
             for scope in sorted(SCOPES):
                 try:
@@ -184,7 +237,19 @@ class AuthMixin:
             users = {}
         else:
             users = delegate
-        return {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate}
+        quota = self._project_quota(c, actor)
+        if not key and actor.get('credential_type') == 'session':
+            for offer in self._received_offers(c, actor):
+                if not offer['valid']:
+                    continue
+                entry = shown.setdefault(offer['id'], {'permissions': []})
+                entry['owner_offer'] = self._offer_info(offer)
+                if self._has_owner_room(quota, offer['owner_actor_id'], actor['id']):
+                    entry['can_accept_owner_offer'] = True
+        found = {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate, 'projects': shown}
+        if quota:
+            found['project_quota'] = quota
+        return found
 
     def capabilities(self, actor):
         """`GET /v1/auth/me` (T-72): the capabilities of the caller, in a transaction of its own."""
@@ -216,16 +281,45 @@ class AuthMixin:
         return [dict(id=r['id'],title=r['title'],categories=indexed[r['id']]['categories'],counts={name:indexed[r['id']][name] for name in ('notes','documents','sessions','jobs')},**r['policy']) for r in rows]
 
     def create_project(self, actor, project):
+        """`POST /v1/projects` (T-14, CA-10, DC-04): any session, or the bootstrap actor of the operator's commands; a key (and so a token) is 403.
+
+        Whoever is not the global administrator owns what it creates (`projects.owner_actor_id`), receives the five permissions on it, and has a quota of MEMORY_PROJECTS_PER_USER
+        owned projects (`store.projects_per_user`, 0 = none; the personal project does not count): 409 `project_quota_exceeded`. The count is taken under an advisory lock of the user
+        and the row of the user is held `FOR SHARE` (a disabling waits), then the credential is checked AGAIN with the cache emptied, so two creations at the edge make one and a
+        disabled user creates nothing. The global administrator has no quota and, as in 0.4.2, no owner and no grants of its own: it manages every project already and can assign an owner
+        (`transfer_project`). The audit event is `project.created`, with the project."""
         p = as_dict(project)
-        with self.transaction() as c:
-            self._global_admin(c, actor)
-            if c.execute('SELECT 1 FROM memory.projects WHERE id=%s', (p['id'],)).fetchone():
-                raise Conflict('Project already exists')
-            _require_public_metadata(p['id'], p['title'])
-            policy = {'capture_mode': 'off', 'temporal_projection': False}
-            c.execute('INSERT INTO memory.projects(id,title,policy,mapping) VALUES(%s,%s,%s::jsonb,%s::jsonb)', (p['id'], p['title'], canonical(policy), '{}'))
-            invalidate_auth(c)
-            self._audit(c, actor, 'project.created', p['id'])
+        try:
+            with self.transaction() as c:
+                _, key = self._active(c, actor)
+                if key or actor.get('credential_type') not in ('session', 'bootstrap'):
+                    raise Forbidden()
+                try:
+                    self._global_admin(c, actor)
+                except Forbidden:
+                    unlimited = False
+                else:
+                    unlimited = True
+                if not unlimited:
+                    c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
+                    c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('project-quota:' + actor['id'],))
+                    invalidate_auth(c)
+                    self._active(c, actor)  # the credential may have been closed while this waited: 401
+                if c.execute('SELECT 1 FROM memory.projects WHERE id=%s', (p['id'],)).fetchone():
+                    raise Conflict('Project already exists')
+                _require_public_metadata(p['id'], p['title'])
+                quota = getattr(self, 'projects_per_user', DEFAULT_PROJECTS_PER_USER)
+                if not unlimited and quota and c.execute(OWNED_PROJECTS, (actor['id'],)).fetchone()['n'] >= quota:
+                    raise MemoryError('project_quota_exceeded', 'The project quota of this user is spent', 409)
+                policy = {'capture_mode': 'off', 'temporal_projection': False}
+                c.execute('INSERT INTO memory.projects(id,title,policy,owner_actor_id,mapping) VALUES(%s,%s,%s::jsonb,%s,%s::jsonb)',
+                          (p['id'], p['title'], canonical(policy), None if unlimited else actor['id'], '{}'))
+                if not unlimited:
+                    for permission in PROJECT_PERMISSIONS:
+                        c.execute('INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,%s)', (actor['id'], p['id'], permission))
+                self._access_changed(c, actor, 'project.created', p['id'])
+        except pg_errors.UniqueViolation:  # two creations of one id at once: the one that lost is a 409 as well
+            raise Conflict('Project already exists') from None
         return dict(id=p['id'], title=p['title'], **policy)
 
     def get_policy(self, actor, project_id):
@@ -243,8 +337,13 @@ class AuthMixin:
             except (Forbidden, NotFound):
                 allowed = False
             policy = c.execute('SELECT policy FROM memory.projects WHERE id=%s FOR SHARE', (project_id,)).fetchone()['policy']
+            # T-10 (CA-05): what the extraction does for this project. `unknown` waits for a worker like `pending` and `running`; `disabled_jobs` is what `.../extraction/reprocess` revives.
+            counts = c.execute("""SELECT count(*) FILTER (WHERE state IN ('pending','running','unknown')) AS pending,
+                                         count(*) FILTER (WHERE state='failed' AND error_code='extraction_disabled') AS disabled
+                                  FROM memory.jobs WHERE project_id=%s AND destination='extract' AND state IN ('pending','running','unknown','failed')""", (project_id,)).fetchone()
             return {'project_id': project_id, 'capture_mode': policy['capture_mode'],
-                    'capture_allowed': allowed and policy['capture_mode'] != 'off'}
+                    'capture_allowed': allowed and policy['capture_mode'] != 'off',
+                    'extraction': {'server_enabled': bool(getattr(self, 'extraction_enabled', False)), 'pending_jobs': counts['pending'], 'disabled_jobs': counts['disabled']}}
 
     def set_policy(self, actor, project_id, policy):
         policy = as_dict(policy)

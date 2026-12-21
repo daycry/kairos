@@ -98,14 +98,19 @@
         "properties": {
           "actions": {
             "items": {
+              "description": "An action of the instance the credential may run. The list grows (G5): ignore the values you do not know.",
               "enum": [
                 "account.password",
                 "account.sessions",
                 "projects.create",
                 "users.list",
-                "users.manage"
+                "users.manage",
+                "apps.manage",
+                "invites.manage",
+                "tokens.ci"
               ],
-              "type": "string"
+              "type": "string",
+              "x-kairos-open-enum": true
             },
             "title": "Actions",
             "type": "array"
@@ -144,6 +149,35 @@
             "description": "Per project id, the permissions the credential may hand on to a new key (`POST /v1/keys`). A key with an expiry may issue keys, but each must expire no later than it: a new key without `expires_at`, or with a later one, is 422 `invalid_key_expiry`.",
             "title": "Delegate Keys",
             "type": "object"
+          },
+          "features": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Features"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_quota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectQuota"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The projects the user owns against its quota (T-17); absent for the global administrator, for a key and when the quota is off."
+          },
+          "projects": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProjectCapabilities"
+            },
+            "description": "Per project id the credential sees: its own permissions there and, for a session, the levels it may share and whether it may transfer the project (T-17).",
+            "title": "Projects",
+            "type": "object"
           }
         },
         "required": [
@@ -170,6 +204,9 @@
             "title": "Capture Mode",
             "type": "string"
           },
+          "extraction": {
+            "$ref": "#/components/schemas/ExtractionStatus"
+          },
           "project_id": {
             "title": "Project Id",
             "type": "string"
@@ -178,9 +215,58 @@
         "required": [
           "project_id",
           "capture_mode",
-          "capture_allowed"
+          "capture_allowed",
+          "extraction"
         ],
         "title": "CapturePolicy",
+        "type": "object"
+      },
+      "Confidence": {
+        "additionalProperties": false,
+        "description": "How good the best semantic match of a search was (T-10, CA-07). Only a complete semantic answer has one; with abstention off (the default) it is the way to judge the answer.",
+        "properties": {
+          "low": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional: true when the score is below the threshold (the answer `abstain: true` gives is `abstained`); absent without a threshold",
+            "title": "Low"
+          },
+          "model": {
+            "description": "Embeddings model that scored it",
+            "title": "Model",
+            "type": "string"
+          },
+          "score": {
+            "description": "Best cosine similarity of the semantic layer, four decimals",
+            "title": "Score",
+            "type": "number"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional: the abstention threshold of that model; absent when the model has none",
+            "title": "Threshold"
+          }
+        },
+        "required": [
+          "score",
+          "model"
+        ],
+        "title": "Confidence",
         "type": "object"
       },
       "Context": {
@@ -775,6 +861,57 @@
         "title": "Event",
         "type": "object"
       },
+      "ExtractionReprocess": {
+        "additionalProperties": false,
+        "description": "`POST .../extraction/reprocess`: how many `extraction_disabled` jobs went back to `pending`; asking again finds none (0).",
+        "properties": {
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "reprocessed": {
+            "minimum": 0.0,
+            "title": "Reprocessed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "reprocessed"
+        ],
+        "title": "ExtractionReprocess",
+        "type": "object"
+      },
+      "ExtractionStatus": {
+        "additionalProperties": false,
+        "description": "What the extraction of facts does for a project (T-10, CA-05): the portal warns when the box «keep facts and relations» has no effect.",
+        "properties": {
+          "disabled_jobs": {
+            "description": "`extract` jobs of this project failed with `extraction_disabled`: `POST .../extraction/reprocess` puts them back in the queue once the extraction is on",
+            "minimum": 0.0,
+            "title": "Disabled Jobs",
+            "type": "integer"
+          },
+          "pending_jobs": {
+            "description": "`extract` jobs of this project that wait or run",
+            "minimum": 0.0,
+            "title": "Pending Jobs",
+            "type": "integer"
+          },
+          "server_enabled": {
+            "description": "MEMORY_EXTRACT_ENABLED of the server: false means a capture with `generate` is accepted and no `extract` job is created",
+            "title": "Server Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "server_enabled",
+          "pending_jobs",
+          "disabled_jobs"
+        ],
+        "title": "ExtractionStatus",
+        "type": "object"
+      },
       "Fact": {
         "additionalProperties": false,
         "properties": {
@@ -834,6 +971,20 @@
           "evidence_quote"
         ],
         "title": "Fact",
+        "type": "object"
+      },
+      "Features": {
+        "additionalProperties": false,
+        "properties": {
+          "observation_state": {
+            "title": "Observation State",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "observation_state"
+        ],
+        "title": "Features",
         "type": "object"
       },
       "GrantsInput": {
@@ -1087,6 +1238,29 @@
           "prefix": {
             "title": "Prefix",
             "type": "string"
+          },
+          "project_ids": {
+            "description": "What the key itself reaches (T-11), sorted: a client compares it with what a tool needs to tell a 403 of the scope from a key the server rejected.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Ids",
+            "type": "array"
+          },
+          "scopes": {
+            "description": "The permissions the key itself carries (T-11), sorted.",
+            "items": {
+              "enum": [
+                "read",
+                "write",
+                "admin",
+                "publish",
+                "validate"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
           }
         },
         "required": [
@@ -1294,6 +1468,50 @@
         "title": "MatchedChunk",
         "type": "object"
       },
+      "MemberInput": {
+        "additionalProperties": false,
+        "description": "`PUT /v1/projects/{id}/members/{actor_id}`: the level of the member. `admin` is not a level: nobody becomes an administrator of a project by being shared with it.",
+        "properties": {
+          "level": {
+            "enum": [
+              "read",
+              "write",
+              "read_write"
+            ],
+            "title": "Level",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "title": "MemberInput",
+        "type": "object"
+      },
+      "MemberRemoved": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "project_id",
+          "actor_id",
+          "removed"
+        ],
+        "title": "MemberRemoved",
+        "type": "object"
+      },
       "ObservationIds": {
         "additionalProperties": false,
         "properties": {
@@ -1307,12 +1525,46 @@
             "minItems": 1,
             "title": "Ids",
             "type": "array"
+          },
+          "include_content": {
+            "default": true,
+            "title": "Include Content",
+            "type": "boolean"
+          },
+          "include_state": {
+            "default": false,
+            "title": "Include State",
+            "type": "boolean"
           }
         },
         "required": [
           "ids"
         ],
         "title": "ObservationIds",
+        "type": "object"
+      },
+      "OwnerOffer": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "by",
+          "at"
+        ],
+        "title": "OwnerOffer",
         "type": "object"
       },
       "PasswordChange": {
@@ -1484,6 +1736,24 @@
         "title": "Payload",
         "type": "object"
       },
+      "PendingOwner": {
+        "additionalProperties": false,
+        "properties": {
+          "owner_offer": {
+            "$ref": "#/components/schemas/OwnerOffer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "owner_offer"
+        ],
+        "title": "PendingOwner",
+        "type": "object"
+      },
       "Policy": {
         "additionalProperties": false,
         "properties": {
@@ -1506,6 +1776,62 @@
           "temporal_projection"
         ],
         "title": "Policy",
+        "type": "object"
+      },
+      "ProjectCapabilities": {
+        "additionalProperties": false,
+        "description": "What the credential may do in ONE project (T-17, CA-15). `permissions`: its own, from `read`, `write`, `publish` and `validate` (a key carries only what it was given; the union of the scopes of\nits user says nothing of a project): decide the controls of writing, publishing and validating with this, per project. `share` (a session): the levels it may hand on there (`PUT .../members/{id}`).\n`owner` (a session): it may transfer the project (`PUT .../owner`). Absent means no.",
+        "properties": {
+          "can_accept_owner_offer": {
+            "default": false,
+            "title": "Can Accept Owner Offer",
+            "type": "boolean"
+          },
+          "owner": {
+            "default": false,
+            "title": "Owner",
+            "type": "boolean"
+          },
+          "owner_offer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "permissions": {
+            "items": {
+              "enum": [
+                "read",
+                "write",
+                "publish",
+                "validate"
+              ],
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "share": {
+            "items": {
+              "enum": [
+                "read",
+                "write",
+                "read_write"
+              ],
+              "type": "string"
+            },
+            "title": "Share",
+            "type": "array"
+          }
+        },
+        "required": [
+          "permissions"
+        ],
+        "title": "ProjectCapabilities",
         "type": "object"
       },
       "ProjectGrant": {
@@ -1586,6 +1912,142 @@
           "title"
         ],
         "title": "ProjectInput",
+        "type": "object"
+      },
+      "ProjectMember": {
+        "additionalProperties": false,
+        "description": "Only project administrators can list members. The `username` may be an e-mail address if the user was invited under that name.\nThe `level` describes permissions other than `admin` and is null when they match no sharing level. The `admin` flag reports the permission independently of ownership.",
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "read",
+                  "write",
+                  "read_write"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "boolean"
+          },
+          "permissions": {
+            "items": {
+              "enum": [
+                "read",
+                "write",
+                "admin",
+                "publish",
+                "validate"
+              ],
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "username",
+          "permissions",
+          "owner",
+          "admin"
+        ],
+        "title": "ProjectMember",
+        "type": "object"
+      },
+      "ProjectMembers": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectMember"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ProjectMembers",
+        "type": "object"
+      },
+      "ProjectOwner": {
+        "additionalProperties": false,
+        "properties": {
+          "owner_actor_id": {
+            "title": "Owner Actor Id",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "owner_actor_id"
+        ],
+        "title": "ProjectOwner",
+        "type": "object"
+      },
+      "ProjectOwnerInput": {
+        "additionalProperties": false,
+        "description": "`PUT /v1/projects/{id}/owner`: the user invited to accept ownership and get `admin`.",
+        "properties": {
+          "actor_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Actor Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id"
+        ],
+        "title": "ProjectOwnerInput",
+        "type": "object"
+      },
+      "ProjectQuota": {
+        "additionalProperties": false,
+        "description": "The projects the user owns (the personal one does not count) and how many it may (`MEMORY_PROJECTS_PER_USER`); absent for the global administrator and for a key.",
+        "properties": {
+          "limit": {
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "used": {
+            "minimum": 0.0,
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used",
+          "limit"
+        ],
+        "title": "ProjectQuota",
         "type": "object"
       },
       "Search": {
@@ -1757,6 +2219,18 @@
             "additionalProperties": true,
             "title": "Backends",
             "type": "object"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Confidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional: how good the best semantic match was; present only when the semantic layer answered completely (`context` carries the same field)"
           },
           "degraded": {
             "anyOf": [
@@ -2053,6 +2527,26 @@
           "scopes"
         ],
         "title": "UserInput",
+        "type": "object"
+      },
+      "UserLookup": {
+        "additionalProperties": false,
+        "description": "`GET /v1/users/lookup`: a signed-in user can look up an exact e-mail or username. The returned `username` may be an e-mail address if the user was invited under that name.",
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "username"
+        ],
+        "title": "UserLookup",
         "type": "object"
       },
       "UserSessionsRevoked": {
@@ -4132,6 +4626,36 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "A key, a session that may not do it, or a state change without an allowed origin and the CSRF token"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "conflict: The project already exists. project_quota_exceeded: The user already owns MEMORY_PROJECTS_PER_USER projects (the personal one does not count; the global administrator has no quota)"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -5052,6 +5576,74 @@
         "summary": "Event Status"
       }
     },
+    "/v1/projects/{project_id}/extraction/reprocess": {
+      "post": {
+        "operationId": "kairos_extraction_reprocess",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractionReprocess"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "conflict: the extraction is off in the server (MEMORY_EXTRACT_ENABLED); nothing changes"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Extraction Reprocess"
+      }
+    },
     "/v1/projects/{project_id}/manifest": {
       "get": {
         "operationId": "memory_document_manifest",
@@ -5134,6 +5726,317 @@
           }
         },
         "summary": "Manifest"
+      }
+    },
+    "/v1/projects/{project_id}/members": {
+      "get": {
+        "operationId": "memory_project_members",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMembers"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An administrator of the project is needed (a user without `admin` there), a key, or a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this caller, or user_not_found: the user does not exist, is disabled (not for DELETE) or holds nothing in the project (DELETE)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Project Members"
+      }
+    },
+    "/v1/projects/{project_id}/members/{actor_id}": {
+      "delete": {
+        "operationId": "memory_remove_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actor_id",
+            "required": true,
+            "schema": {
+              "title": "Actor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRemoved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An administrator of the project is needed (a user without `admin` there), a key, or a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this caller, or user_not_found: the user does not exist, is disabled (not for DELETE) or holds nothing in the project (DELETE)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "project_owner: The owner of a project keeps all its permissions; transfer the project to change them"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "invalid_request: The level is not read, write or read_write (`admin` is never a level)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove Member"
+      },
+      "put": {
+        "description": "Changing the sharing level preserves any existing `admin` permission. Use `DELETE` on this member to revoke all project permissions, including `admin`.",
+        "operationId": "memory_set_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actor_id",
+            "required": true,
+            "schema": {
+              "title": "Actor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMember"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "An administrator of the project is needed (a user without `admin` there), a key, or a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this caller, or user_not_found: the user does not exist, is disabled (not for DELETE) or holds nothing in the project (DELETE)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "project_owner: The owner of a project keeps all its permissions; transfer the project to change them"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "invalid_request: The level is not read, write or read_write (`admin` is never a level)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set Member"
       }
     },
     "/v1/projects/{project_id}/observations/context": {
@@ -5357,6 +6260,374 @@
           }
         },
         "summary": "Observation Search"
+      }
+    },
+    "/v1/projects/{project_id}/owner": {
+      "put": {
+        "operationId": "memory_transfer_project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectOwnerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingOwner"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not the owner of the project nor the global administrator (a project without owner is the global administrator's), a key, or a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this caller, or user_not_found: the user does not exist or is disabled"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "offer_to_owner: The receiver already owns the project. personal_project_not_transferable: A personal project has no other owner"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Transfer Project"
+      }
+    },
+    "/v1/projects/{project_id}/owner/accept": {
+      "post": {
+        "operationId": "memory_accept_owner",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOwner"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "A user session with CSRF protection is required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "invalid_owner_offer or project_quota_exceeded"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Accept Owner"
+      }
+    },
+    "/v1/projects/{project_id}/owner/decline": {
+      "post": {
+        "operationId": "memory_decline_owner",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "A user session with CSRF protection is required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "invalid_owner_offer: No valid offer for this user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Decline Owner"
+      }
+    },
+    "/v1/projects/{project_id}/owner/offer": {
+      "delete": {
+        "operationId": "memory_withdraw_owner",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not the owner of the project nor the global administrator (a project without owner is the global administrator's), a key, or a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this caller, or user_not_found: the user does not exist or is disabled"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "invalid_owner_offer: No pending offer"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Withdraw Owner"
       }
     },
     "/v1/projects/{project_id}/policy": {
@@ -6595,6 +7866,96 @@
         "summary": "User Directory"
       }
     },
+    "/v1/users/lookup": {
+      "get": {
+        "operationId": "memory_user_lookup",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 320,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserLookup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "A key or a bootstrap session cannot look up users. Sign in with a user session."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "user_not_found: nobody has exactly that e-mail or username, it belongs to more than one user, or the user is disabled; the same body in every case"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the user asked more than `limits.USER_LOOKUPS_PER_WINDOW` times in the window of the login (a miss counts like a hit), or spent the bucket of its credential",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "User Lookup"
+      }
+    },
     "/v1/users/{user_id}": {
       "patch": {
         "operationId": "memory_update_user",
@@ -6767,6 +8128,16 @@
               }
             },
             "description": "No such user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "project_owner: Cannot remove permissions of the owner"
           },
           "422": {
             "content": {

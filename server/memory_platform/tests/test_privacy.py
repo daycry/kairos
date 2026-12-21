@@ -13,6 +13,7 @@ from memory_platform.store_ingest import IngestMixin
 from memory_platform.store_documents import DocumentsMixin
 from memory_platform.store_auth import AuthMixin
 from memory_platform.privacy import has_sensitive,sanitize_payload,strip_private
+from memory_platform.store_common import digest as privacy_digest
 from memory_platform.tests.test_store import create_core,event,extraction_receipt
 
 
@@ -175,7 +176,7 @@ class PrivacyUnitTests(unittest.TestCase):
                 self.assertTrue(changed)
                 self.assertNotIn(secret,clean['content'])
                 if 'alpha,beta' in text:
-                    self.assertEqual(clean['content'], 'APP_PASSWORD=[REDACTADO],beta;gamma')
+                    self.assertEqual(clean['content'], 'APP_PASSWORD=[REDACTADO]')  # fix 17: the first thing on a line is a .env value, `,` and `;` do not end it
                 self.assertFalse(has_sensitive(clean))
                 self.assertEqual(sanitize_payload(clean),(clean,False))
         self.assertTrue(has_sensitive({'result':[{'DB_PASSWORD':secret,'dbPassword':secret}]}))
@@ -187,9 +188,191 @@ class PrivacyUnitTests(unittest.TestCase):
     def test_private_blocks_are_literal_nested_and_balanced(self):
         self.assertEqual(strip_private('public <PrIvAtE>hidden <private>nested</private></PRIVATE> visible'),('public [PRIVADO] visible',True))
         self.assertEqual(strip_private('<b>Plain HTML</b>'),('<b>Plain HTML</b>',False))
-        for text in ('before <private>never save','stray </private>','<private data-x>hidden</private>','<private'):
+        for text in ('stray </private>','<private data-x>hidden</private>','a </private','x <private data-x> y','a <private\u00a0>b'):
             with self.subTest(text=text),self.assertRaises(MemoryError):
                 strip_private(text)
+
+    def test_unclosed_private_block_discards_the_text_to_the_end(self):
+        self.assertEqual(strip_private('before <private>never save'),('before [PRIVADO]',True))
+        self.assertEqual(strip_private('a <private>x</private> b <PRIVATE>never\nsave\nmore'),('a [PRIVADO] b [PRIVADO]',True))
+        self.assertEqual(strip_private('a <private>x <private>y</private> still hidden'),('a [PRIVADO]',True))
+        self.assertEqual(strip_private('<private>everything'),('[PRIVADO]',True))
+
+    def test_a_tag_cut_at_the_end_of_the_text_opens_a_block(self):
+        # A tool output truncated in the middle of the tag: what the tag was going to hide is not known to be public.
+        for text,expected in (('<private',('[PRIVADO]',True)),('tool out <private',('tool out [PRIVADO]',True)),
+                              ('a <Private  ',('a [PRIVADO]',True)),('a <private data-x',('a [PRIVADO]',True)),
+                              ('a <private>x</private> b <\tprivate',('a [PRIVADO] b [PRIVADO]',True)),
+                              ('a <private>x </private',('a [PRIVADO]',True)),('<privately',('<privately',False))):
+            with self.subTest(text=text):
+                self.assertEqual(strip_private(text),expected)
+        # A malformed tag in the middle, with a '>' after it, is still rejected.
+        for text in ('a <private data-x> b','a <private\u00a0>b <private'):
+            with self.subTest(text=text),self.assertRaises(MemoryError) as caught:
+                strip_private(text)
+            self.assertEqual((caught.exception.status,caught.exception.code),(422,'invalid_private_block'))
+
+    def test_an_open_block_hides_every_later_field_of_the_payload_in_traversal_order(self):
+        secret='hunter2'
+        payload={'title':'login <private>','content':'pass '+secret,'problem':'p '+secret,'correction':'c '+secret,
+                 'evidence':['a <private>',secret+' again'],'tags':['t '+secret],
+                 'facts':[{'subject':'s '+secret,'predicate':'x','object':'y','evidence_quote':'q'}],
+                 'source':{'uri':'fixture://public'}}
+        report={}
+        clean,changed=sanitize_payload(payload,report=report)
+        self.assertTrue(changed and report=={'private':True})
+        self.assertNotIn(secret,json.dumps(clean))
+        self.assertEqual((clean['title'],clean['content'],clean['problem'],clean['correction']),('login [PRIVADO]',)+('[PRIVADO]',)*3)
+        self.assertEqual((clean['evidence'],clean['tags'],clean['facts']),(['[PRIVADO]']*2,['[PRIVADO]'],[]))
+        self.assertEqual(clean['source'],{'uri':'fixture://public'})
+        # The block opens where it is read, not before: what precedes it stays, and a block opened later hides only what follows.
+        clean,_=sanitize_payload({'title':'public','content':'before <private>x','evidence':['one','two']})
+        self.assertEqual((clean['title'],clean['content'],clean['evidence']),('public','before [PRIVADO]',['[PRIVADO]']*2))
+        clean,_=sanitize_payload({'title':'t','content':'c','evidence':['one','a <private>x','two'],'tags':['tag']})
+        self.assertEqual((clean['evidence'],clean['tags']),(['one','a [PRIVADO]','[PRIVADO]'],['[PRIVADO]']))
+        # A string already scanned as clear is not reused once a block is open.
+        scanned=set()
+        clean,_=sanitize_payload({'title':'same','content':'a <private>x','problem':'same'},scanned=scanned)
+        self.assertEqual((clean['title'],clean['problem']),('same','[PRIVADO]'))
+        # A closed block hides only itself, and nothing is carried between payloads.
+        clean,changed=sanitize_payload({'title':'a <private>x</private>','content':'kept'})
+        self.assertEqual((clean['content'],changed),('kept',True))
+        self.assertEqual(sanitize_payload({'content':'kept'}),({'content':'kept'},False))
+
+    def test_an_open_block_hides_the_later_values_of_a_json_string_in_document_order(self):
+        secret='hunter2'
+        text=json.dumps({'a':'x <private>','b':secret,'c':[secret,{'d':secret}]})
+        clean,changed=privacy._sanitize_text(text)
+        self.assertTrue(changed)
+        self.assertNotIn(secret,clean)
+        self.assertEqual(json.loads(clean)['a'],'x [PRIVADO]')
+        # Document order: what comes before the block is kept.
+        text=json.dumps({'before':'public','a':'<private>','b':secret})
+        clean=json.loads(privacy._sanitize_text(text)[0])
+        self.assertEqual((clean['before'],clean['a']),('public','[PRIVADO]'))
+        self.assertNotIn(secret,json.dumps(clean))
+        # The carry runs through the payload and into the JSON of a later field.
+        clean,_=sanitize_payload({'title':'t <private>','content':json.dumps({'k':secret})})
+        self.assertEqual(clean['content'],'[PRIVADO]')
+        clean,_=sanitize_payload({'title':'t','content':json.dumps({'k':'v <private>'}),'problem':secret})
+        self.assertEqual((json.loads(clean['content']),clean['problem']),({'k':'v [PRIVADO]'},'[PRIVADO]'))
+
+    def test_a_block_opened_inside_a_redacted_value_stays_open_for_what_follows(self):
+        secret='hunter2'
+        cases=(
+            {'content':'{"api_key":"<private> rest"}','evidence':['later '+secret]},
+            {'content':'{"password":"x <private>","b":"'+secret+'"}','evidence':['after']},
+            {'content':json.dumps(['curl','-u','user:pw <private>','later '+secret]),'evidence':['after']},
+            {'content':json.dumps({'k':'Ab3dE6gH9jK2mN5pQ8sT1vW4x <private>'}),'evidence':['later '+secret]},
+        )
+        for payload in cases:
+            with self.subTest(payload=payload):
+                report={}
+                clean,changed=sanitize_payload(payload,report=report)
+                self.assertTrue(changed)
+                self.assertEqual(report,{'private':True})
+                self.assertNotIn(secret,json.dumps(clean))
+                self.assertNotIn('rest',json.dumps(clean))
+                self.assertEqual(clean['evidence'],['[PRIVADO]'])
+        # A closed block inside the redacted value hides nothing after it and is not a private block of the payload.
+        report={}
+        clean,_=sanitize_payload({'content':'{"api_key":"<private>x</private>"}','evidence':['kept']},report=report)
+        self.assertEqual((clean['evidence'],report),(['kept'],{}))
+
+    def test_only_a_tag_cut_at_the_very_end_opens_a_block(self):
+        for text in ('use <private-key b','a <private-x','<private-'):
+            with self.subTest(text=text),self.assertRaises(MemoryError) as caught:
+                strip_private(text)
+            self.assertEqual((caught.exception.status,caught.exception.code),(422,'invalid_private_block'))
+        for text in ('use <private-key b -> c','a <private x> b','a <private b <','a </private\t'):
+            with self.subTest(text=text),self.assertRaises(MemoryError):
+                strip_private(text)
+        for text,expected in (('a <private',('a [PRIVADO]',True)),('a <private\n',('a [PRIVADO]',True)),
+                              ('a <private k="v',('a [PRIVADO]',True))):
+            with self.subTest(text=text):
+                self.assertEqual(strip_private(text),expected)
+        with self.assertRaises(MemoryError):
+            sanitize_payload({'title':'use <private-key b','content':'whole content'})
+
+    def test_duplicate_json_members_are_visited_in_document_order(self):
+        secret='hunter2'
+        text='{"z":"public","b":"<private>","b":"ok","c":"'+secret+'"}'
+        clean=privacy._sanitize_text(text)[0]
+        self.assertNotIn(secret,clean)
+        self.assertEqual(json.loads(clean)['z'],'public')
+        text='{"a":"x","b":"1","b":"<private>","c":"'+secret+'"}'
+        clean=json.loads(privacy._sanitize_text(text)[0])
+        self.assertEqual(clean['a'],'x')
+        self.assertNotIn(secret,json.dumps(clean))
+        # The emitted members keep the position of their first occurrence and the value of their last.
+        clean=privacy._sanitize_text('{"b":"1","c":"x <private>","b":"2"}')[0]
+        self.assertEqual(clean,'{"[PRIVADO]":"[PRIVADO]","c":"x [PRIVADO]"}')  # the last "b" comes after the block
+        clean=privacy._sanitize_text('{"b":"1","c":"password=x","b":"2"}')[0]
+        self.assertEqual(clean,'{"b":"2","c":"password=[REDACTADO]"}')
+
+    def test_an_open_block_hides_the_strings_of_structured_after_the_facts(self):
+        secret='hunter2'
+        payload={'title':'t <private>','content':'c','structured':{'schema':'session-summary.v1','items':[secret,{'k':secret}],'n':3},
+                 'category':'decision'}
+        report={}
+        clean,_=sanitize_payload(payload,report=report)
+        self.assertEqual(report,{'private':True})
+        self.assertNotIn(secret,json.dumps(clean))
+        self.assertEqual(clean['structured'],{'schema':'[PRIVADO]','items':['[PRIVADO]',{'k':'[PRIVADO]'}],'n':3})
+        self.assertEqual(clean['category'],'decision')
+        # The block opened in the facts reaches it too, and a payload without a block keeps it as it was.
+        clean,_=sanitize_payload({'facts':[{'subject':'s <private>','predicate':'p','object':'o'}],'structured':{'a':secret}})
+        self.assertEqual(clean['structured'],{'a':'[PRIVADO]'})
+        same={'title':'t','structured':{'a':secret,'b':[1,'x']}}
+        self.assertEqual(sanitize_payload(same),(same,False))
+        # A block closed before it hides nothing of structured.
+        clean,_=sanitize_payload({'title':'a <private>x</private>','structured':{'a':'public'}})
+        self.assertEqual(clean['structured'],{'a':'public'})
+        # A malformed tag inside the metadata is still rejected.
+        for payload in ({'category':'a </private>'},{'structured':{'a':'a </private>'}}):
+            with self.subTest(payload=payload),self.assertRaises(MemoryError):
+                sanitize_payload(payload)
+
+    def test_capture_with_private_text_is_rejected_because_its_fingerprint_covers_it(self):
+        pid='fixture-project'
+        for content in ('public <private>hunter2</private> tail','public <private>hunter2 and the rest','cut <private'):
+            payload={'title':'Safe title','content':content,'source':{'uri':'fixture://public'}}
+            value=event(pid,payload=payload)
+            value['capture']={'hook_event':'PostToolUse','mode':'full','fingerprint':privacy_digest(
+                {'project':pid,'runtime':value['agent_id'],'session':value['session_id'],'event':'PostToolUse','payload':payload})}
+            store=Mock()
+            with self.subTest(content=content),self.assertRaises(MemoryError) as caught:
+                IngestMixin.ingest_event(store,{'id':'writer'},value)
+            self.assertEqual((caught.exception.status,caught.exception.code),(422,'invalid_private_block'))
+            store.transaction.assert_not_called()
+        # Without private text the capture goes on to the transaction, which the Mock store stops there.
+        payload={'title':'Safe title','content':'public','source':{'uri':'fixture://public'}}
+        value=event(pid,payload=payload)
+        value['capture']={'hook_event':'PostToolUse','mode':'full','fingerprint':privacy_digest(
+            {'project':pid,'runtime':value['agent_id'],'session':value['session_id'],'event':'PostToolUse','payload':payload})}
+        store=Mock()
+        try:
+            IngestMixin.ingest_event(store,{'id':'writer'},value)
+        except Exception:
+            pass
+        store.transaction.assert_called_once()
+
+    def test_private_text_is_dropped_from_every_text_field_of_a_capture(self):
+        secret='NEVER_SAVED_123'
+        for tail in (f'<private>{secret}</private> public',f' public <private>{secret} and the rest'):
+            body={'tool':'bash','status':'completed','detail':'Keep '+tail}
+            payload={'title':'T '+tail,'content':json.dumps(body),'problem':'P '+tail,'correction':'C '+tail,'evidence':['E '+tail],'tags':['capture:full','g '+tail]}
+            with self.subTest(tail=tail):
+                clean,changed=sanitize_payload(payload)
+                self.assertTrue(changed)
+                self.assertNotIn(secret,json.dumps(clean))
+                self.assertIn('[PRIVADO]',clean['title'])
+                if secret in tail and '</private>' not in tail:
+                    # The title opened a block that nothing closes: the rest of the payload is hidden with it.
+                    self.assertEqual((clean['content'],clean['problem'],clean['evidence'],clean['tags']),('[PRIVADO]','[PRIVADO]',['[PRIVADO]'],['[PRIVADO]']*2))
+                else:
+                    self.assertEqual(json.loads(clean['content'])['tool'],'bash')
+                self.assertFalse(has_sensitive(clean))
 
     def test_recognized_credentials_are_redacted_without_rewriting_placeholders(self):
         samples=['sk-proj-'+'Z'*48,'AKIA'+'Z'*16,'Bearer '+'Z'*42,'Bearer eyJ'+'z'*12+'.'+'q'*16+'.'+'r'*16,'-----BEGIN PRIVATE KEY-----\naGVsbG8=\n-----END PRIVATE KEY-----','password="longSyntheticCredential123"']
@@ -354,6 +537,52 @@ class PrivacyPostgresTests(unittest.TestCase):
         reader=Auth(store).authenticate_bearer(store.create_key(actor,{'name':'read','project_ids':[pid],'scopes':['read']})['token'])
         with self.assertRaises(NotFound):
             store.list_activity(reader,other,generated['next_cursor'])
+
+    def test_unclosed_private_block_never_reaches_the_database_or_the_index(self):
+        store,actor,pid=create_core()
+        private='synthetic-unclosed-'+uuid.uuid4().hex
+        value=event(pid,payload={'title':'Safe title','content':f'public <private>{private} and the rest of the text','evidence':['fixture://safe']})
+        first=store.ingest_event(actor,value)
+        self.assertTrue(first['redacted'])
+        with store.transaction() as c:
+            data={
+                'events':c.execute('SELECT body,receipt FROM memory.events WHERE project_id=%s',(pid,)).fetchall(),
+                'versions':c.execute('SELECT body FROM memory.item_versions WHERE project_id=%s',(pid,)).fetchall(),
+                'items':c.execute('SELECT payload FROM memory.memory_items WHERE project_id=%s',(pid,)).fetchall(),
+                'jobs':c.execute('SELECT * FROM memory.jobs WHERE project_id=%s',(pid,)).fetchall(),
+            }
+        persisted=json.dumps(data,default=str)
+        self.assertNotIn(private,persisted)
+        self.assertNotIn('the rest of the text',persisted)
+        self.assertIn('public [PRIVADO]',persisted)
+        # What was inside the block cannot be found: not as a phrase, not as a word, and not through the fields that follow it.
+        for phrase in (f'{private} and the rest of the text',private,'rest of the text'):
+            with self.subTest(search=phrase):
+                self.assertEqual(self.store_search(store,actor,pid,phrase),[])
+
+    def store_search(self,store,actor,pid,query):
+        return list(store.search_items(actor,[pid],query))
+
+    def test_an_open_block_hides_the_later_fields_and_both_observation_tools_apply_it(self):
+        from memory_platform.extended_store import ExtendedStore
+        store,actor,pid=create_core()
+        extended=ExtendedStore(store)
+        private='synthetic-open-'+uuid.uuid4().hex
+        later='synthetic-later-'+uuid.uuid4().hex
+        for tool,changes in ((extended.observation_add,{}),(extended.observation_record_event,{'event_type':'note'})):
+            payload={'title':'Safe title <private>','content':f'{private} {later}','evidence':['fixture://safe',f'{later} again'],'tags':[later]}
+            value=event(pid,generate=False,payload=payload,**changes)
+            receipt=tool(actor,value)
+            self.assertTrue(receipt['redacted'])
+        with store.transaction() as c:
+            data=json.dumps([c.execute('SELECT body,receipt FROM memory.events WHERE project_id=%s',(pid,)).fetchall(),
+                             c.execute('SELECT body FROM memory.item_versions WHERE project_id=%s',(pid,)).fetchall(),
+                             c.execute('SELECT payload FROM memory.memory_items WHERE project_id=%s',(pid,)).fetchall(),
+                             c.execute('SELECT * FROM memory.jobs WHERE project_id=%s',(pid,)).fetchall()],default=str)
+        for secret in (private,later):
+            self.assertNotIn(secret,data)
+            self.assertEqual(self.store_search(store,actor,pid,secret),[])
+        self.assertTrue(self.store_search(store,actor,pid,'Safe title'))  # the text before the tag is still found
 
     def test_capture_redacts_before_canon_jobs_history_and_activity(self):
         store,actor,pid=create_core()

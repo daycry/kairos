@@ -91,11 +91,13 @@ class AbstentionTests(unittest.TestCase):
         self.assertIs(ask(make({MODEL: 0.99}), abstain=True, semantic=False)['abstained'], False)  # semantic layer not asked for
 
     def test_without_abstain_and_with_default_off_the_answer_is_the_current_one_field_by_field(self):
+        # `confidence` (T-10) is the one field that says how the threshold judged the best match; every other field is the answer of before.
         plain = ask(make({MODEL: 0.99}))
-        self.assertEqual(plain, ask(make()))  # thresholds configured or not, nothing changes
+        without_confidence = lambda answer: {key: value for key, value in answer.items() if key != 'confidence'}
+        self.assertEqual(without_confidence(plain), without_confidence(ask(make())))  # thresholds configured or not, nothing else changes
         self.assertEqual(plain, ask(make({MODEL: 0.99}), abstain=False))
         self.assertTrue(plain['items'])
-        self.assertTrue(set(plain) <= {'items', 'backends', 'partial', 'degraded'})
+        self.assertTrue(set(plain) <= {'items', 'backends', 'partial', 'degraded', 'confidence'})
 
     def test_default_on_abstains_without_the_parameter_and_the_parameter_overrides_it(self):
         retrieval = make({MODEL: 0.5}, default=True)

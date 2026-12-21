@@ -31,9 +31,11 @@ from fastapi.testclient import TestClient
 
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
+from memory_platform import mcp_aliases
 from memory_platform.config import Settings
 from memory_platform.extended_store import ExtendedStore
 from memory_platform.store import digest
+from memory_platform.tests.chain_harness import tool_data
 from memory_platform.tests.llm_spy import ChatSpy
 from memory_platform.tests.test_store import create_core, event
 
@@ -306,13 +308,7 @@ class Scenario:
         result = response.json()['result']
         if result.get('isError'):
             return 'error', re.sub(r'^Error executing tool \w+: ', '', result['content'][0]['text'])  # FastMCP's framing, not the service message
-        structured = result.get('structuredContent')
-        if isinstance(structured, dict) and set(structured) == {'result'} and isinstance(structured['result'], str):
-            try:
-                return 'ok', json.loads(structured['result'])  # the tools declared `-> str` wrap their JSON text
-            except ValueError:
-                return 'ok', structured['result']  # `important_workflow` is plain text
-        return 'ok', structured if isinstance(structured, dict) else json.loads(result['content'][0]['text'])
+        return 'ok', tool_data(result)  # the tools declared `-> str` carry their JSON text and its object next to `result`; `important_workflow` is plain text
 
 
 def cases(s):
@@ -400,14 +396,19 @@ class ToolEndpointParityTests(unittest.TestCase):
         cls.scenario.close()
         assert cls.scenario.spy.chat_calls == [], 'an endpoint or tool reached the language model'
 
-    def check(self, label, rule=None, **override):
+    def check(self, label, rule=None, aliased=False, **override):
         """One case: the tool, and the request its contract entry translates to, compared. `rule` replaces the declared entry and `override` some
-        arguments (mutations: a corpus build is not repeatable over a state that changed, so each run gets its own corpus name)."""
+        arguments (mutations: a corpus build is not repeatable over a state that changed, so each run gets its own corpus name). `aliased` calls
+        the tool with the new names of the arguments (DC-09 G3, CA-02) and the endpoint with the old ones: the tool must answer what the endpoint does for the call of today."""
         s = self.scenario
         _, name, arguments, options = next(case for case in self.table if case[0] == label)
         arguments = {**arguments, **override}
+        tool_arguments = arguments
+        if aliased:
+            new_names = {original: alias for alias, original in mcp_aliases.aliases_of(name).items()}
+            tool_arguments = {new_names.get(key, key): value for key, value in arguments.items()}
         rule = self.declared[name] if rule is None else rule
-        tool_status, tool_value = s.tool(name, arguments)
+        tool_status, tool_value = s.tool(name, tool_arguments)
         reading = tool_status == 'ok' and isinstance(tool_value, dict) and (s.listing()[name]['annotations']['readOnlyHint'] or name in untrusted_writes())
         if reading:  # S-05: a tool that only reads (or answers retrieved content, `untrusted` in its endpoint) adds `untrusted` and `warning`; the endpoint does not, and what is compared is the rest
             self.assertIs(tool_value.get('untrusted'), True, label)
@@ -471,7 +472,8 @@ class ToolEndpointParityTests(unittest.TestCase):
                 schema = resolve(found['requestBody']['content']['application/json']['schema'])
                 named = {r['name'] for r in body if 'name' in r}
                 self.assertLessEqual(named, set(schema.get('properties', {})), name)
-                self.assertTrue(len(named) == len(body) or len(body) == 1, (name, 'a whole body cannot be mixed with fields'))
+                # T-07: an alias and its original map to the same body field, so names may repeat; what is forbidden is mixing a whole body with fields.
+                self.assertTrue(all('name' in r for r in body) or len(body) == 1, (name, 'a whole body cannot be mixed with fields'))
             for fixed in rule.get('fixed', []):
                 self.assertIn('value', fixed, name)
             for where in rule['args'].values():
@@ -707,6 +709,13 @@ def make_case(label):
     return run
 
 
+def make_alias_case(label):
+    def run(self):
+        self.check(label, aliased=True)
+    run.__name__ = 'test_parity_aliased_' + label
+    return run
+
+
 def _label_names():
     """The labels are fixed text: the methods are generated from them without a database (the table itself needs the ids)."""
     return ('projects', 'remember', 'capture_policy', 'event_status', 'event_status_without_project', 'event_status_superseded', 'publish_document',
@@ -718,8 +727,13 @@ def _label_names():
             'corpus_answer', 'corpus_answer_status', 'corpus_answer_status_saved')
 
 
+ALIASED_READS = ('work_state_read', 'work_state_read_open', 'list_corpora', 'get_observations', 'observation_search', 'observation_context', 'get_tool_uses',
+                 'get_tool_uses_filtered', 'team_work_read', 'team_search', 'team_brief', 'corpus_answer_status', 'corpus_answer_status_saved')
+
 for _label in _label_names():
     setattr(ToolEndpointParityTests, 'test_parity_' + _label, make_case(_label))
+    if _label in ALIASED_READS:  # CA-02: the reading cases of a tool with aliases run again with the new names (a write is not repeated over the state the first run left)
+        setattr(ToolEndpointParityTests, 'test_parity_aliased_' + _label, make_alias_case(_label))
 
 
 if __name__ == '__main__':

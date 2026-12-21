@@ -51,7 +51,7 @@ class GroupTests(unittest.TestCase):
     def test_a_tool_declared_as_text_answers_compact_json_and_wraps_it_as_result(self):
         with Harness({('GET', P + '/corpora'): (200, {'items': [], 'truncated': False})}) as harness:
             result = harness.call('list_corpora', {'project': PROJECT})
-        self.assertEqual(result.structured, {'result': result.text})
+        self.assertEqual(result.structured['result'], result.text)
         self.assertNotIn('\n', result.text)
         self.assertEqual(json.dumps(json.loads(result.text), ensure_ascii=False, separators=(',', ':')), result.text)  # compact separators
 
