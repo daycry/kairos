@@ -127,7 +127,7 @@ Contratos: [`docs/contracts/kairos-mcp.json`](docs/contracts/kairos-mcp.json) y 
 | Entender cómo viaja un dato | [Arquitectura](docs/architecture.md) |
 | Integrar herramientas | [MCP](docs/contracts/kairos-mcp.json) · [OpenAPI](docs/contracts/memory-platform.openapi.json) · [custom-agents](docs/integration.md) |
 | Desplegar con infraestructura propia | [Servidor avanzado](docs/server-install.md) · [HestiaCP](docs/server-install-hestia.md) |
-| Seguir el desarrollo | [Roadmap](docs/roadmap/README.md) · [CI](https://github.com/daycry/kairos/actions): suite completa del backend contra PostgreSQL aislado (2440 pruebas) |
+| Seguir el desarrollo | [Roadmap](docs/roadmap/README.md) · [CI](https://github.com/daycry/kairos/actions): suite completa del backend contra PostgreSQL aislado (2501 pruebas) |
 
 ## ¿Qué decisión te gustaría dejar de explicar?
 
