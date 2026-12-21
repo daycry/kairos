@@ -35,17 +35,17 @@ Introduce el código temporal, crea una contraseña de al menos 12 caracteres pa
 
 ## Instalación sin conexión con el ZIP
 
-[**Descargar Kairos 0.4.2 · Linux x86-64 · ZIP de 448 MB**](https://github.com/daycry/kairos/releases/download/v0.4.2/kairos-0.4.2-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.4.2/kairos-0.4.2-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar Kairos 0.5.0 · Linux x86-64 · ZIP de 448 MB**](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión si quieres verificar el ZIP antes de extraerlo.
 
 En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
 
 ```sh
-sha256sum -c kairos-0.4.2-linux-amd64.zip.sha256
+sha256sum -c kairos-0.5.0-linux-amd64.zip.sha256
 ```
 
-En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.4.2-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.5.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
 
 Descomprime el ZIP en una carpeta nueva. Elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional.
 

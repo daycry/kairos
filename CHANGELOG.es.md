@@ -2,13 +2,15 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-Servidor, kairos-mcp y el CLI `@daycry/kairos` están en la versión 0.4.2. El 16 de diciembre de 2026 el responsable publicó la release v0.4.2 de GitHub (etiqueta en `5ae1442`, con el ZIP sin conexión), que contiene los PR #9 a #12. Después fusionó el PR #13 y, con su workflow `publish-images.yml`, publicó las cinco imágenes `ghcr.io/daycry/kairos:0.4.2-*`; el código del #13 no está en ninguna release. Este registro no recoge ninguna publicación del CLI en npm. La 0.5.0 queda reservada para retirar el MCP interno.
+El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sigue en la 0.4.2. El 16 de diciembre de 2026 el responsable publicó la release v0.4.2 de GitHub (etiqueta en `5ae1442`, con el ZIP sin conexión), que contiene los PR #9 a #12. Después fusionó el PR #13 y, con su workflow `publish-images.yml`, publicó las cinco imágenes `ghcr.io/daycry/kairos:0.4.2-*`; la versión 0.5.0 incorpora el código del PR #13. Este registro no recoge ninguna publicación del CLI en npm. El MCP interno sigue disponible en la 0.5.0, aunque está en desuso.
 
 ## [Sin publicar]
 
+## [0.5.0] - 2026-12-21
+
 - **Instalación desde el registro (PR #13, fusionado después de la etiqueta `v0.4.2`).** `kairos-compose.yaml` instala el stack en un host Docker o Portainer con las imágenes de `ghcr.io/daycry/kairos`, que publica el workflow `publish-images.yml`. Las cinco imágenes `0.4.2-*` ya están publicadas con él, pero la release v0.4.2 no incluye este código. [Instalación del servidor](docs/server-install.md).
 - **Paquete de instalación rápida.** `KAIROS_TRUSTED_PROXIES` define los proxies cuya `X-Forwarded-For` acepta la API; por defecto siguen siendo el proxy web y la pasarela de entrada. Al terminar el alta, el trabajo `seal` deja en solo lectura para los servicios el volumen con la clave del proveedor de IA, y la API no empieza a servir hasta entonces: ya no hace falta volver a arrancar el stack.
-- **Integridad de la release.** Desde la próxima versión, `kairos-compose.yaml` fija cada imagen por su digest y viaja con `kairos-compose.yaml.sha256`. La imagen de inferencia solo instala paquetes con un hash conocido.
+- **Integridad de la release.** Desde la 0.5.0, `kairos-compose.yaml` fija cada imagen por su digest y viaja con `kairos-compose.yaml.sha256`. La imagen de inferencia solo instala paquetes con un hash conocido.
 - **Guía de identidad.** La recuperación del administrador ya no pide un fichero de contraseña legible por todos y funciona también en el paquete de instalación rápida.
 - **Familias de claves (revisión de seguridad de cierre).** Una clave con límites propios, o cuya familia los tenga, no puede dar de alta usuarios. Una clave solo rota claves de su familia y la sucesora toma, campo a campo, el límite más estricto entre la clave rotada y la emisora; el lado sin límite propio sigue al valor global en vez de congelarlo. [Operación](docs/operations.md).
 - **Volúmenes sellados del paquete de instalación rápida.** El trabajo `seal` comprueba los dos volúmenes antes de cambiar nada (solo ficheros normales, únicamente `generation.json` en el del proveedor, como mucho 64 KiB cada uno), reescribe cada fichero en un inodo nuevo de root, de modo que un descriptor abierto antes ya no llega a él, y deja una marca `sealed`; la API solo arranca con el sellado completo.
@@ -27,6 +29,12 @@ Servidor, kairos-mcp y el CLI `@daycry/kairos` están en la versión 0.4.2. El 1
 - **Argumentos y resultados del MCP.** Ambos servidores aceptan `project_id`, `q` e `include_closed`. Los alias obsoletos `project`/`projectId`, `query` e `includeClosed` siguen funcionando. Las 22 herramientas que solo devolvían texto también devuelven `structuredContent`. Si duplicar los campos JSON excede el presupuesto de respuesta, `structured_omitted: true` indica que el cliente debe leer el texto de `structuredContent.result`.
 - **Estado de las observaciones.** En REST y en la herramienta MCP `get_observations`, usa `include_state: true` para recibir un estado por identificador y `include_content: false` para pedir solo los estados. Por defecto se incluye el contenido. Si la respuesta combinada excede el presupuesto del MCP, ambos servidores retiran primero los elementos de `items` y marcan `structured_omitted: true`. Lee `structuredContent.states` directamente. [Límites de respuesta](docs/integration.md).
 - **Texto privado y secretos.** Un `<private>` sin cerrar oculta el texto restante. Con `capture`, el servidor rechaza la petición antes de escribir con 422 `invalid_private_block`. La redacción reconoce más formatos, aunque puede dejar secretos sin detectar. Si se agota su presupuesto de trabajo, la petición falla con 422 `redaction_budget_exceeded`. [Límites conocidos de la redacción](docs/configuration.md#límites-conocidos-de-la-redacción).
+
+### Añadido — Integración con repositorios externos (identity-oauth, fase 7, K8-a)
+
+- **Contratos de escritura.** `docs/contracts/mcp-write-tools.json` enumera las herramientas de escritura. El servidor acepta el resumen de sesión estructurado y las pruebas validan la ingesta con eventos de referencia de `kairos-mem` sin ejecutar Node.
+- **Pruebas de integración.** En cada release, `kairos-it.py` ejecuta 11 comprobaciones con una credencial de servicio temporal. El artefacto `kairos-it-stack` permite a `kairos-mem` repetirlas con la misma pila.
+- **Revisión de la fase 7.** La fase se cerró sin hallazgos críticos ni importantes abiertos. El mínimo de la CI del backend sube de 2501 a 2528 pruebas.
 
 ## [0.4.2] - 2026-12-16
 

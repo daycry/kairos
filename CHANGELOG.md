@@ -2,13 +2,15 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server, kairos-mcp and the `@daycry/kairos` CLI are at version 0.4.2. On 2026-12-16 the maintainer published the GitHub release v0.4.2 (tag at `5ae1442`, with the offline ZIP), which contains PR #9 to #12. Later the maintainer merged PR #13 and, with its `publish-images.yml` workflow, published the five images `ghcr.io/daycry/kairos:0.4.2-*`; the code of #13 is in no release. This changelog does not record an npm publication of the CLI. Version 0.5.0 is reserved for removing the internal MCP.
+The server and kairos-mcp are at version 0.5.0 in this tree. The `@daycry/kairos` CLI remains at 0.4.2. On 2026-12-16 the maintainer published the GitHub release v0.4.2 (tag at `5ae1442`, with the offline ZIP), which contains PR #9 to #12. Later the maintainer merged PR #13 and, with its `publish-images.yml` workflow, published the five images `ghcr.io/daycry/kairos:0.4.2-*`; version 0.5.0 includes the code from PR #13. This changelog does not record an npm publication of the CLI. The deprecated internal MCP remains available in 0.5.0.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
 - **Install from the registry (PR #13, merged after the `v0.4.2` tag).** `kairos-compose.yaml` installs the stack on a Docker or Portainer host with the images on `ghcr.io/daycry/kairos`, which the `publish-images.yml` workflow publishes. The five `0.4.2-*` images are already published with it, but the v0.4.2 release does not include this code. [Server installation](docs/server-install.md).
 - **Quick install package.** `KAIROS_TRUSTED_PROXIES` sets the proxies whose `X-Forwarded-For` the API trusts; the default stays the web proxy and the edge gateway. As soon as the setup ends, the `seal` job makes the volume with the AI provider key read-only for the services, and the API does not serve until then: the stack no longer needs another start.
-- **Release integrity.** From the next release, `kairos-compose.yaml` pins every image by digest and ships with `kairos-compose.yaml.sha256`. The inference image only installs wheels with a known hash.
+- **Release integrity.** Starting with 0.5.0, `kairos-compose.yaml` pins every image by digest and ships with `kairos-compose.yaml.sha256`. The inference image only installs wheels with a known hash.
 - **Identity guide.** The administrator recovery no longer asks for a world-readable password file, and works in the quick install package too.
 - **Key families (closing security review).** A key with its own limits, or whose family has them, cannot create users. A key rotates only keys of its own family, and the successor takes, field by field, the stricter limit of the rotated key and of the issuing key; a side without its own limit follows the global value instead of freezing it. [Operations](docs/operations.md).
 - **Sealed quick-install volumes.** The `seal` job checks both volumes before changing anything (regular files only, `generation.json` alone in the provider volume, at most 64 KiB each), rewrites every file into a new inode owned by root, so a descriptor opened earlier no longer reaches it, and leaves a `sealed` mark; the API starts only with a complete seal.
@@ -27,6 +29,12 @@ The server, kairos-mcp and the `@daycry/kairos` CLI are at version 0.4.2. On 202
 - **MCP arguments and results.** Both servers accept `project_id`, `q` and `include_closed`. The deprecated aliases `project`/`projectId`, `query` and `includeClosed` still work. The 22 previously text-only tools now also return `structuredContent`. If duplicating JSON fields would exceed the response budget, `structured_omitted: true` signals that clients should read the text in `structuredContent.result`.
 - **Observation states.** In REST and MCP `get_observations`, use `include_state: true` for one state per requested ID and `include_content: false` for states alone. Content is included by default. When the combined response exceeds the MCP budget, both servers drop the items first and flag `structured_omitted: true`. Read `structuredContent.states` directly. [Response limits](docs/integration.md).
 - **Private text and secrets.** An unclosed `<private>` hides the remaining text. With `capture`, the server rejects the request before writing with 422 `invalid_private_block`. Secret redaction covers more formats but can miss secrets. Requests exceeding its work budget fail with 422 `redaction_budget_exceeded`. [Known redaction limits](docs/configuration.md#límites-conocidos-de-la-redacción).
+
+### Added — Integration with external repositories (identity-oauth, phase 7, K8-a)
+
+- **Write contracts.** `docs/contracts/mcp-write-tools.json` lists the write tools. The server accepts structured session summaries, and ingestion tests use reference events from `kairos-mem` without running Node.
+- **Integration tests.** On each release, `kairos-it.py` runs 11 checks with a temporary service credential. The `kairos-it-stack` artifact lets `kairos-mem` repeat them with the same stack.
+- **Phase 7 review.** The phase closed with no open critical or major findings. Backend CI now requires at least 2528 tests, up from 2501.
 
 ## [0.4.2] - 2026-12-16
 
