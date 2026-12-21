@@ -60,7 +60,7 @@ test-plan: test-plan.md
 | Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09, CA-77) | 5 | 5 | 100.0% | 0 / 107.4h | 0 / 10.9h | 0 / 2.7h | 0 / 2757 k |
 | Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14) | 3 | 3 | 100.0% | 0 / 57.0h | 0 / 5.9h | 0 / 1.5h | 0 / 1463 k |
 | Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15) | 4 | 4 | 100.0% | 0 / 106.2h | 0 / 10.9h | 0 / 2.7h | 0 / 2726 k |
-| Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios | 0 | 3 | 0% | 0 / 12.3h | 0 / 3.8h | 0 / 0.9h | 0 / 942 k |
+| Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios | 2 | 3 | 66.7% | 0 / 12.3h | 0 / 3.8h | 0 / 0.9h | 0 / 942 k |
 | Fase 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17) | 0 | 3 | 0% | 0 / 58.2h | 0 / 6.0h | 0 / 1.5h | 0 / 1494 k |
 | Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1) | 0 | 3 | 0% | 0 / 31.2h | 0 / 3.2h | 0 / 0.8h | 0 / 801 k |
 | Fase 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75) | 0 | 6 | 0% | 0 / 247.2h | 0 / 30.0h | 0 / 7.6h | 0 / 7505 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **21** | **108** | **19.4%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
+| **TOTAL** | **23** | **108** | **21.3%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -653,12 +653,12 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
 
 ## Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios
 
-**Estado**: borrador · **Hito**: H1 · **Estimado**: 12,3h (10,2h base) · **Real**: — · **Coste est.**: 615 € · **Tokens est.**: 942 k
+**Estado**: en-progreso · **Hito**: H1 · **Estimado**: 12,3h (10,2h base) · **Real**: — · **Coste est.**: 615 € · **Tokens est.**: 942 k
 
 ### T-20 — Ensayo aislado de H1 (requiere OK para `docker compose up`)
 
 - **Descripción**: **Requiere OK expreso del usuario.** Etapa `h1` de `scripts/rehearse-identity-oauth.py`: alias por `kairos-mcp`, `structuredContent`, `tools/list` con los tres clientes y compartir/quitar con efecto inmediato.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 5.25h · real —
 - **Tiempo IA (ejec.)**: est. 0.54h · real —
 - **Previsión IA**: 149 k in / 13 k out tok
@@ -670,15 +670,21 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
   - `python scripts/rehearse-identity-oauth.py --project-name kairos-oauth-h1 --embed-stub --stage h1` → `aliases_equal`, `structured_content`, `tools_list_three_clients` y `share_revoked_next_request`
 
 **Criterios de aceptación**
-- [ ] OK del usuario anotado en `Notas` antes del `up`
-- [ ] Proyecto retirado al acabar; nada `knowledge-graphs-*`
+- [x] OK del usuario anotado en `Notas` antes del `up`
+- [x] Proyecto retirado al acabar; nada `knowledge-graphs-*`
 
 **Notas**: Incluye 2,25 h de revisión a 0,75 × (código de operación). Patrón: `scripts/rehearse-access-control.py:195-208`.
+
+**OK del usuario · 2026-12-21**: «Yes, run it» antes del `up`.
+
+**Resultado · 2026-12-21** Script de Codex en `781be63`, pruebas `scripts.tests.test_rehearse_identity_oauth` 6/6. En `a6be2f1`, `python scripts/rehearse-identity-oauth.py --project-name kairos-oauth-h1 --embed-stub --stage h1` terminó con exit 0. Los cuatro indicadores `aliases_equal`, `structured_content`, `tools_list_three_clients` y `share_revoked_next_request` dieron `true`. Con `cleanup: complete` no quedó ningún contenedor ni volumen de `kairos-oauth-h1`. No se tocó ningún recurso `knowledge-graphs-*`.
+
+**Límite observado en T-21** La prueba `tools_list_three_clients` varía `User-Agent` y `clientInfo` contra el mismo servidor. No carga los tres clientes reales.
 
 ### T-21 — Revisión del diff completo del hito H1
 
 - **Descripción**: Lentes completas sobre `git diff main...HEAD` del hito; cada fix se revisa como código nuevo.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 2.5h · real —
 - **Previsión IA**: 690 k in / 60 k out tok
@@ -691,12 +697,20 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos
+- [x] Sin Critical ni Important abiertos
+
+**Notas · 2026-12-21** Dos revisores (Opus 5.5, esfuerzo medio, lentes A+B y C+D) revisaron los 127 ficheros de `origin/main...781be63`. Resultado inicial de 0 Críticos y 2 Importantes, ambos cerrados en `bfb8574`.
+
+- Por decisión del usuario, la transferencia requiere aceptación del receptor y comprueba su cuota al aceptar (esquema v17 aditivo). Si `replace_grants` deja al propietario sin administración, devuelve 409 `project_owner`.
+- Entre los Menores, `bfb8574` situó `features` en `capabilities.features`, mantuvo publicado `account.password` hasta H2 por decisión del usuario y corrigió el exceso de presupuesto de `structuredContent`. El fix3 de T-108 (`278e5fb`, `a6be2f1`) conserva `states` al retirar contenido y añade `include_content`. Se documentaron la migración bajo carga y el peor caso de `CHILD_DATES`.
+- La segunda revisión de `bfb8574` (Opus, esfuerzo medio) dio 0 Críticos y 0 Importantes. Los 5 Menores se cerraron en `ada872b`. Ofrecer el proyecto a su propietario devuelve 409, el receptor deshabilitado pierde sus ofertas, `capabilities` excluye ofertas inválidas y los eventos quedan documentados.
+
+**Verificación** En `a6be2f1`, suite con PostgreSQL 2517/0/0 y MCP OK.
 
 ### T-22 — Comprobaciones de cierre, CHANGELOG y PR del hito H1 (requiere OK)
 
 - **Descripción**: **El PR requiere OK expreso del usuario.** Suites, contratos regenerados, `CHANGELOG*.md` del hito, notas archivadas y PR sin merge.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 1h · real —
 - **Tiempo IA (ejec.)**: est. 0.1h · real —
 - **Previsión IA**: 28 k in / 2 k out tok
@@ -709,7 +723,9 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
 
 **Criterios de aceptación**
 - [ ] OK del usuario anotado en `Notas`
-- [ ] Nada publicado; CI en verde o equivalente local anotado
+- [x] Nada publicado; CI en verde o equivalente local anotado
+
+**Notas · 2026-12-21** En `a6be2f1`, suite con PostgreSQL 2517/0/0 y MCP OK. Contratos regenerados con `python scripts/export-contracts.py` sin cambios en `docs/contracts/` ni `mcp/contract/` tras normalizar nueve valores de `minimum` de `0.0` a `0` en Windows. H1 recogido en las secciones sin publicar de ambos CHANGELOG. PR pendiente del OK del usuario.
 
 ---
 
@@ -1859,7 +1875,7 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
 
 ### T-108 — Estado de curación por `item_id` para `kairos-mem` (CA-80)
 
-- **Descripción**: Contrato acordado con la sesión `kairos-mem` para S3. El servidor admite `include_state` en `POST /v1/projects/{id}/observations/get` y en la herramienta MCP `get_observations`. Anuncia la capacidad mediante `features.observation_state` en `/v1/auth/me`.
+- **Descripción**: Contrato acordado con la sesión `kairos-mem` para S3. El servidor admite `include_state` e `include_content` en `POST /v1/projects/{id}/observations/get` y en la herramienta MCP `get_observations`. Anuncia la capacidad mediante `capabilities.features.observation_state` en `/v1/auth/me`.
 - **Estado**: completado
 - **Tiempo humano**: est. — · real —
 - **Tiempo IA (ejec.)**: est. — · real —
@@ -1879,6 +1895,8 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
 - [x] `/v1/auth/me` anuncia la capacidad y la regla de identidad MCP reconoce el parámetro opcional — `886f365` y `1f30108`.
 
 **Cierre · 2026-12-21** Revisión de `886f365` (lentes B, C y D, Opus 5.5, esfuerzo medio) con 0 Críticos, 1 Importante y 2 Menores. El fix1 (`8384983`) cerró el Importante de rendimiento al buscar el evento de generación por clave sin recorrer `events` y el Menor del valor por defecto `observed`. Queda como límite menor la subconsulta del padre, acotada a su primer evento. El fix2 (`1f30108`) actualizó la regla de identidad del contrato MCP.
+
+**Fix3 · 2026-12-21** `278e5fb` y `a6be2f1` permiten pedir solo estados con `include_state: true` e `include_content: false` (REST y ambos MCP). Con contenido solicitado por defecto, ambos MCP conservan `states` al retirar `items` por presupuesto y lo indican con `structured_omitted: true`. Suite con PostgreSQL 2517/0/0 y MCP OK en `a6be2f1`.
 
 ### T-81 — Revisión y cierre de fase
 
