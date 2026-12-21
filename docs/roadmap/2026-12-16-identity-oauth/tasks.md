@@ -59,7 +59,7 @@ test-plan: test-plan.md
 | Fase 2 — Regla de contrato por dirección y alias del MCP (CA-02, CA-03, DC-09) | 3 | 3 | 100.0% | 0 / 72.6h | 0 / 7.5h | 0 / 1.9h | 0 / 1863 k |
 | Fase 3 — MCP correcto: `structuredContent`, extracción, `confidence`, `/v1/auth/me` y Cloudflare (CA-01, CA-04 a CA-07, CA-09, CA-77) | 5 | 5 | 100.0% | 0 / 107.4h | 0 / 10.9h | 0 / 2.7h | 0 / 2757 k |
 | Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14) | 3 | 3 | 100.0% | 0 / 57.0h | 0 / 5.9h | 0 / 1.5h | 0 / 1463 k |
-| Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15) | 0 | 4 | 0% | 0 / 106.2h | 0 / 10.9h | 0 / 2.7h | 0 / 2726 k |
+| Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15) | 4 | 4 | 100.0% | 0 / 106.2h | 0 / 10.9h | 0 / 2.7h | 0 / 2726 k |
 | Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios | 0 | 3 | 0% | 0 / 12.3h | 0 / 3.8h | 0 / 0.9h | 0 / 942 k |
 | Fase 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17) | 0 | 3 | 0% | 0 / 58.2h | 0 / 6.0h | 0 / 1.5h | 0 / 1494 k |
 | Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1) | 0 | 3 | 0% | 0 / 31.2h | 0 / 3.2h | 0 / 0.8h | 0 / 801 k |
@@ -74,14 +74,14 @@ test-plan: test-plan.md
 | Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 0 | 6 | 0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
 | Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | 0 | 5 | 0% | 0 / 142.8h | 0 / 14.7h | 0 / 3.7h | 0 / 3665 k |
 | Fase 19 — Cierre del hito H3: OAuth para clientes | 0 | 4 | 0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
-| Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 0 | 6 | 0% | 0 / 168.0h | 0 / 21.0h | 0 / 5.2h | 0 / 5242 k |
+| Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 1 | 7 | 14.3% | 0 / 168.0h | 0 / 21.0h | 0 / 5.2h | 0 / 5242 k |
 | Fase 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | 0 | 3 | 0% | 0 / 93.0h | 0 / 9.5h | 0 / 2.4h | 0 / 2387 k |
 | Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | 0 | 2 | 0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | 0 | 3 | 0% | 0 / 87.0h | 0 / 8.9h | 0 / 2.2h | 0 / 2233 k |
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **16** | **107** | **15.0%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
+| **TOTAL** | **21** | **108** | **19.4%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -520,12 +520,12 @@ RED: `scripts/tests/test_measure_v16_indexes.py` falló con FileNotFoundError: s
 
 ## Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15)
 
-**Estado**: en-progreso · **Hito**: H1 · **Estimado**: 106,2h (88,5h base) · **Real**: — · **Coste est.**: 5.310 € · **Tokens est.**: 2726 k
+**Estado**: completado · **Hito**: H1 · **Estimado**: 106,2h (88,5h base) · **Real**: — · **Coste est.**: 5.310 € · **Tokens est.**: 2726 k
 
 ### T-16 — Miembros por `_delegate` y búsqueda exacta
 
 - **Descripción**: Rutas de miembros de DC-04 por `_delegate` y `_access_changed`, niveles sin `admin`, 409 con el propietario; `GET /v1/users/lookup` exacto, como mucho uno, 404 fijo.
-- **Estado**: en-revision
+- **Estado**: completado
 - **Tiempo humano**: est. 19h · real —
 - **Tiempo IA (ejec.)**: est. 1.95h · real —
 - **Previsión IA**: 538 k in / 47 k out tok
@@ -556,10 +556,12 @@ RED: `server/memory_platform/tests/test_access_authz.py::MemberTests` falló con
 
 RED: `server/memory_platform/tests/test_access_users.py::LookupTests` falló con GET /v1/users/lookup no existe: 404/405 donde se esperaba 200, 404 user_not_found o 429 · 2026-12-18.
 
+**Cierre · 2026-12-21** La revisión de T-19 (Opus 5.5, esfuerzo medio) no detectó hallazgos críticos. `8d0ba53` corrigió el acceso a «Mi cuenta» y `0f29d77` hizo visible `admin` en `ProjectMember` y unificó el camino de `lookup` para todas las búsquedas sin resultado. Suite Docker en `8384983` 2501/0/0 y MCP en `1f30108` 153/153.
+
 ### T-17 — `capabilities`: acciones nuevas, `projects.<id>` y `project_quota`
 
 - **Descripción**: Acciones nuevas, `projects.<id>.permissions` de la credencial (vía `_require`), `share` y `owner` con sesión, `project_quota`; `account.password` deja de publicarse. Salda G5 de access-control. DC-04.
-- **Estado**: en-revision
+- **Estado**: completado
 - **Tiempo humano**: est. 10h · real —
 - **Tiempo IA (ejec.)**: est. 1.03h · real —
 - **Previsión IA**: 283 k in / 25 k out tok
@@ -586,10 +588,12 @@ RED: `server/memory_platform/tests/test_access_users.py::LookupTests` falló con
 
 RED: `server/memory_platform/tests/test_capabilities.py::ProjectCapabilitiesTests` falló con capabilities no trae projects ni project_quota: KeyError y diferencias en los ocho perfiles de CapabilitiesTests, y el enum de actions sin x-kairos-open-enum · 2026-12-18.
 
+**Cierre · 2026-12-21** La revisión de T-19 (Opus 5.5, esfuerzo medio) no detectó hallazgos críticos. `8d0ba53` corrigió el acceso a «Mi cuenta» y `0f29d77` hizo visible `admin` en `ProjectMember` y unificó el camino de `lookup` para todas las búsquedas sin resultado. Suite Docker en `8384983` 2501/0/0 y MCP en `1f30108` 153/153.
+
 ### T-18 — Caché de permisos, recorrido del resolvedor y pruebas integrales de K1
 
 - **Descripción**: Los escritores nuevos vacían la caché de `auth_scope.py`; `test_auth_cache.py` cubre los módulos nuevos; pruebas de extremo a extremo de K1.
-- **Estado**: en-revision
+- **Estado**: completado
 - **Tiempo humano**: est. 15h · real —
 - **Tiempo IA (ejec.)**: est. 1.54h · real —
 - **Previsión IA**: 425 k in / 37 k out tok
@@ -616,23 +620,32 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
 
 **Cierre · 2026-12-18** Commits `8b55270` y, para la clasificación de rutas de T-16, `96e01e3`. Suite completa (`docker build -f server/memory_platform/Dockerfile --target test`, PostgreSQL 17.12, sobre una exportación limpia de los ficheros de `96e01e3` hecha con `git ls-files | tar`, porque el hook del implementador no admite el comando de exportación de git): `MEMORY_TEST_RESULT` 2491 pruebas, 0 fallos, 0 errores, 0 omitidas, 0 llamadas al modelo (antes 2458: +33). Una primera suite sobre `8b55270` dio 2491 con 1 fallo (`test_redaction_routes`, corregido en `96e01e3`). `CONTRACT` OK dentro de la suite (`test_contract_additive`, `test_contract_rule`, `test_mcp_contract_copy`). El mínimo de pruebas de la CI (`.github/workflows/ci.yml`, hoy 2440) lo sube T-19. `MCPT` no se ha ejecutado: ninguna herramienta MCP ni `mcp/` cambian en la fase 5.
 
+**Cierre · 2026-12-21** La revisión de T-19 (Opus 5.5, esfuerzo medio) no detectó hallazgos críticos. `8d0ba53` corrigió el acceso a «Mi cuenta» y `0f29d77` hizo visible `admin` en `ProjectMember` y unificó el camino de `lookup` para todas las búsquedas sin resultado. Suite Docker en `8384983` 2501/0/0 y MCP en `1f30108` 153/153.
+
 ### T-19 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 44,0 h de revisión + 0,5 h de cierre. Superficie: escalada de permisos al compartir, filtrado de usuarios y `capabilities` frente a lo que el servidor permite.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 44.5h · real —
 - **Tiempo IA (ejec.)**: est. 4.57h · real —
 - **Previsión IA**: 1261 k in / 110 k out tok
 - **Dependencias**: T-16, T-17, T-18
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/tasks.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Changelog**: «Mi cuenta» permite gestionar sesiones sin exigir permiso para cambiar la contraseña. La lista de miembros muestra quién conserva el permiso de administración del proyecto.
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
-  - lectura: `review.md` sin Critical ni Important abiertos
+  - lectura: notas de T-19 sin Critical ni Important abiertos
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido — Docker 2501/0/0 en `8384983`, MCP 153/153 en `1f30108` y mínimo de CI de 2440 a 2501.
+
+**Notas · 2026-12-21** La revisión de la fase 5 (lentes B y C, Opus 5.5, esfuerzo medio) encontró 0 Críticos, 2 Importantes y 2 Menores. `8d0ba53` corrigió el acceso a «Mi cuenta» con `account.sessions` y reservó el formulario de contraseña para `account.password`. `0f29d77` cerró el segundo Importante al mostrar el permiso `admin` que el miembro conservaba oculto. También cerró los dos Menores al unificar el recorrido de `lookup` para evitar diferencias de tiempo entre búsquedas fallidas y corregir la promesa «nunca un correo» del contrato.
+
+**Límites declarados** La segunda revisión de `8d0ba53` y `0f29d77` (Opus, esfuerzo medio) registró 0 Críticos, 0 Importantes y 2 Menores. Añadir `admin` a `required` de `ProjectMember` sería incompatible con un cliente estricto. No existe ninguno porque el modelo aún no estaba en `main`. Con un servidor antiguo que solo anuncie `account.password`, el panel pediría `/v1/auth/sessions` y mostraría un 403.
+
+**Cierre · 2026-12-21** En `0f29d77` (2491+… pruebas, 50 min con la máquina cargada) fallaron dos guardas de coste de `privacy.py` para ` sshpass`. El archivo no cambió y la medición local mostró crecimiento lineal. La suite Docker posterior en `8384983` pasó las 2501 pruebas sin fallos, errores ni omisiones. MCP pasó 153/153 en `1f30108`.
 
 **Restricciones de la versión 16** (`user_code_hash` único con filas viejas, `pending_links_open_email` con caducados y `actor_identities_email` no único): ver las notas de T-16.
 
@@ -1766,7 +1779,7 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
 
 ## Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75)
 
-**Estado**: borrador · **Hito**: K8-b · **Estimado**: 168,0h (140,0h base) · **Real**: — · **Coste est.**: 8.400 € · **Tokens est.**: 5242 k
+**Estado**: en-progreso · **Hito**: K8-b · **Estimado**: 168,0h (140,0h base) · **Real**: — · **Coste est.**: 8.400 € · **Tokens est.**: 5242 k
 
 > **Reparto de la memoria (2026-12-17, CA-74 y CA-78 a CA-81).** El alcance de K8 crece: `kairos-mem` 1.0 es local primero (almacén, journal, captura, reinyección, búsqueda, depuración y curación de memoria, importación del journal de custom-agents) y sincroniza con Kairos tras el login. Reestimado con el plan de `kairos-mem` (`plan-extraccion.md` §8, commit c657f24): fase 9 = bloque L local primero (L1 almacén 12 h, L2 port del journal 34, L3 filtros 10, L4 depurar e importación 10, L5 contexto 8, L6 búsqueda 10, L7 curación 18, L8 contrato de memoria 10, L9 `<private>` 3, revisión 25) + F2 (66 h); fase 20 = 92 h previstas + S1 sincronización 16, S2 búsqueda `scope all` 8, S3 curación del portal 10, S4 aceptación con segunda máquina 4, revisión 10. El bloque L no depende de H1 ni de H3 y puede empezar ya.
 
@@ -1843,6 +1856,29 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
 
 **Criterios de aceptación**
 - [ ] Un cliente que falla queda como hallazgo con su causa
+
+### T-108 — Estado de curación por `item_id` para `kairos-mem` (CA-80)
+
+- **Descripción**: Contrato acordado con la sesión `kairos-mem` para S3. El servidor admite `include_state` en `POST /v1/projects/{id}/observations/get` y en la herramienta MCP `get_observations`. Anuncia la capacidad mediante `features.observation_state` en `/v1/auth/me`.
+- **Estado**: completado
+- **Tiempo humano**: est. — · real —
+- **Tiempo IA (ejec.)**: est. — · real —
+- **Previsión IA**: —
+- **Dependencias**: T-08
+- **Tipo**: backend
+- **Archivos**: `server/memory_platform/{agent_store,agent_tools,app,mcp,models}.py`, `server/memory_platform/tests/{test_api.py,test_observation_state.py,contract_growth.json}`, `docs/contracts/{kairos-mcp,memory-platform.openapi}.json`, `docs/integration.md`, `scripts/export-contracts.py`, `mcp/contract/kairos-mcp.json`, `mcp/tests/test_contract_identity.py`
+- **Cubre (tests)**: CA-80 (consulta del estado desde S3)
+- **Changelog**: `kairos-mem` puede consultar por identificador si una observación sigue vigente, fue sustituida, se eliminó o se desconoce.
+- **Verificación**:
+  - `SUITE` → 2501/0/0 en `8384983`
+  - MCP → 153/153 en `1f30108`
+
+**Criterios de aceptación**
+- [x] Con `include_state`, `states` devuelve una entrada por cada `item_id` pedido con estado `live|superseded|deleted|unknown` — `886f365`, pruebas de API y de estado de observaciones.
+- [x] El contrato incluye `version`, `validation_status` (por defecto `observed`), `superseded_by` (el `item_id` del sustituto), `deleted` y `updated_at` — `886f365` y `8384983`.
+- [x] `/v1/auth/me` anuncia la capacidad y la regla de identidad MCP reconoce el parámetro opcional — `886f365` y `1f30108`.
+
+**Cierre · 2026-12-21** Revisión de `886f365` (lentes B, C y D, Opus 5.5, esfuerzo medio) con 0 Críticos, 1 Importante y 2 Menores. El fix1 (`8384983`) cerró el Importante de rendimiento al buscar el evento de generación por clave sin recorrer `events` y el Menor del valor por defecto `observed`. Queda como límite menor la subconsulta del padre, acotada a su primer evento. El fix2 (`1f30108`) actualizó la regla de identidad del contrato MCP.
 
 ### T-81 — Revisión y cierre de fase
 
