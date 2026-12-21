@@ -61,7 +61,7 @@ test-plan: test-plan.md
 | Fase 4 — Esquema 16 y proyectos con propietario (CA-10, CA-12, CA-14) | 3 | 3 | 100.0% | 0 / 57.0h | 0 / 5.9h | 0 / 1.5h | 0 / 1463 k |
 | Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15) | 4 | 4 | 100.0% | 0 / 106.2h | 0 / 10.9h | 0 / 2.7h | 0 / 2726 k |
 | Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios | 2 | 3 | 66.7% | 0 / 12.3h | 0 / 3.8h | 0 / 0.9h | 0 / 942 k |
-| Fase 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17) | 0 | 3 | 0% | 0 / 58.2h | 0 / 6.0h | 0 / 1.5h | 0 / 1494 k |
+| Fase 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17) | 3 | 3 | 100.0% | 0 / 58.2h | 0 / 6.0h | 0 / 1.5h | 0 / 1494 k |
 | Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1) | 0 | 3 | 0% | 0 / 31.2h | 0 / 3.2h | 0 / 0.8h | 0 / 801 k |
 | Fase 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75) | 0 | 6 | 0% | 0 / 247.2h | 0 / 30.0h | 0 / 7.6h | 0 / 7505 k |
 | Fase 10 — Salida controlada y configuración de Google (CA-21, CA-49, DC-08) | 0 | 3 | 0% | 0 / 70.2h | 0 / 7.2h | 0 / 1.8h | 0 / 1802 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **23** | **108** | **21.3%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
+| **TOTAL** | **26** | **108** | **24.1%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -731,12 +731,12 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
 
 ## Fase 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17)
 
-**Estado**: borrador · **Hito**: K8-a · **Estimado**: 58,2h (48,5h base) · **Real**: — · **Coste est.**: 2.910 € · **Tokens est.**: 1494 k
+**Estado**: completado · **Hito**: K8-a · **Estimado**: 58,2h (48,5h base) · **Real**: — · **Coste est.**: 2.910 € · **Tokens est.**: 1494 k
 
 ### T-23 — Contratos para un repo externo: `mcp-write-tools.json`, `server/VERSION` y eventos «golden»
 
 - **Descripción**: `mcp-write-tools.json` pasa a `docs/contracts/`. `server/VERSION` es el único origen (despliegue, imágenes, `test_versions.py`); `mcp/VERSION` queda como copia comprobada. Eventos de captura de referencia en `docs/contracts/fixtures/` con commit y hash; el servidor los reproduce sin Node y su imagen deja de copiar `client/`.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 16h · real —
 - **Tiempo IA (ejec.)**: est. 1.64h · real —
 - **Previsión IA**: 453 k in / 39 k out tok
@@ -749,17 +749,25 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
   - `grep -n "client/" server/memory_platform/Dockerfile` → sin resultados
 
 **Criterios de aceptación**
-- [ ] Ningún fichero del servidor lee `client/package.json` ni `client/lib/config.mjs`
-- [ ] `test_versions.py` falla si `mcp/VERSION` ≠ `server/VERSION`
-- [ ] Cada fichero de `fixtures/` declara origen (commit) y sha256
-- [ ] La suite no ejecuta Node
+- [x] Ningún fichero del servidor lee `client/package.json` ni `client/lib/config.mjs`
+- [x] `test_versions.py` falla si `mcp/VERSION` ≠ `server/VERSION`
+- [x] Cada fichero de `fixtures/` declara origen (commit) y sha256
+- [x] La suite no ejecuta Node
 
-**Notas**: Adelanto: mapa herramienta → permiso (`docs/contracts/mcp-tool-permissions.json`, generado por `scripts/export-contracts.py` desde `server/memory_platform/tool_permissions.py`, que lee los `_require` del código; prueba `test_tool_permissions.py`). `client/lib/mcp-write-tools.json` queda como está: su traslado sigue pendiente. D-P2. Patrón: `scripts/export-contracts.py:159`, `scripts/deploy-memory.py:99-102`, `test_versions.py:148-169`. Conciliación con `plan-extraccion.md` §2.2: ver «Decisiones del planner» (D-P5).
+**Notas**: Adelanto: mapa herramienta → permiso (`docs/contracts/mcp-tool-permissions.json`, generado por `scripts/export-contracts.py` desde `server/memory_platform/tool_permissions.py`, que lee los `_require` del código; prueba `test_tool_permissions.py`). El traslado de `mcp-write-tools.json` se completó en `cd0bea6`. D-P2. Patrón: `scripts/export-contracts.py:159`, `scripts/deploy-memory.py:99-102`, `test_versions.py:148-169`. Conciliación con `plan-extraccion.md` §2.2: ver «Decisiones del planner» (D-P5).
+
+**Resultado · 2026-12-21** En `cd0bea6` y `a1290d0`, `scripts/export-contracts.py` genera `docs/contracts/mcp-write-tools.json`. `server/VERSION` es el único origen y `test_versions.py` falla si difiere `mcp/VERSION`. Ningún fichero del servidor lee `client/`. La imagen prescinde de `client/` y Node.
+
+El fix1 sustituyó los eventos locales por una copia vendorizada de `daycry/kairos-mem@7db5d86` en `docs/contracts/fixtures/kairos-mem/`, con origen y SHA-256 en `index.json`. Estos eventos revelaron que la ingesta rechazaba la forma cerrada del resumen de sesión de `kairos-mem`, que ahora acepta.
+
+En `9fd2906`, `python scripts/export-contracts.py --check` confirma la lista de escritura y señala únicamente `memory-platform.openapi.json`. El exportador normaliza nueve mínimos a `0` que `48844a1` dejó como `0.0`.
+
+- **Changelog**: El servidor publica la lista de herramientas de escritura en `docs/contracts/` y valida la ingesta con eventos reales de `kairos-mem` sin ejecutar Node. Ya acepta el resumen de sesión estructurado del cliente.
 
 ### T-24 — `kairos-it.py`, credencial de servicio y su trabajo de release
 
 - **Descripción**: Prueba de contrato trasladada desde custom-agents (`--base-url`, `--credential-file`, `--project`; «OK N comprobaciones»), credencial `kind=service` mínima y de vida corta, y trabajo de release contra la pila por digest con `--embed-stub`.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 15h · real —
 - **Tiempo IA (ejec.)**: est. 1.54h · real —
 - **Previsión IA**: 425 k in / 37 k out tok
@@ -772,16 +780,22 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
   - `SCRIPTS -p test_ci_workflow.py` → `OK`
 
 **Criterios de aceptación**
-- [ ] La credencial nunca se imprime y caduca en horas
-- [ ] Salida no cero si falla una comprobación
-- [ ] El trabajo nunca usa secretos del despliegue ni recursos `knowledge-graphs-*`
+- [x] La credencial nunca se imprime y caduca en horas
+- [x] Salida no cero si falla una comprobación
+- [x] El trabajo nunca usa secretos del despliegue ni recursos `knowledge-graphs-*`
 
 **Notas**: Revisión: 8 h a 0,5 × y la credencial (3 h) a 1,0 ×. Patrón: `admin.py:397` (`probe-provision`). Patrón: `scripts/deploy-memory.py:67,507,534` (`--embed-stub`).
+
+**Resultado · 2026-12-21** En `3014b27` y `a1290d0`, `scripts/kairos-it.py` devuelve «OK 11 comprobaciones» o identifica el fallo y sale con código distinto de cero sin imprimir la credencial. Rechaza `http://` a hosts no locales y compara `tools/list` en orden.
+
+`admin.py kairos-it-provision` crea una credencial `kind=service` de lectura y escritura sin `admin`, válida durante 2 h, en un fichero 0600 con `O_EXCL`. `kairos-it-retire` retira solo el proyecto sintético. El trabajo `kairos-it` de `publish-images.yml` usa imágenes por digest y `--embed-stub`, sin secretos del despliegue ni recursos `knowledge-graphs-*`. Publica `kairos-it-stack` para T-78 de `kairos-mem` con el Compose renderizado, los digests, `kairos-it.py`, `kairos-mcp.json` y `SHA256SUMS`.
+
+- **Changelog**: Cada release comprueba la integración con una credencial temporal y publica la pila reproducible para que `kairos-mem` pueda repetir las 11 comprobaciones.
 
 ### T-25 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 17,0 h de revisión + 0,5 h de cierre. Superficie: superficie de la credencial de servicio y que el servidor ya no dependa de `client/`.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 17.5h · real —
 - **Tiempo IA (ejec.)**: est. 1.8h · real —
 - **Previsión IA**: 496 k in / 43 k out tok
@@ -794,7 +808,19 @@ RED: `server/memory_platform/tests/test_revocation_matrix.py::K1MatrixTests` fal
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+**Revisión · 2026-12-21** Las lentes B y C (Opus 5.5, esfuerzo medio) sobre `1961da6..3014b27` dieron 0 Críticos, 0 Importantes y 7 Menores. El fix1 `a1290d0` cerró seis y dejó m4 declarado hasta la fase 25.
+
+- m1–m3. Se corrigió la sonda de ciclo de vida que no ejercitaba lo previsto, se trasladó la cobertura del cliente a `kairos-mem` y se añadió la comprobación de versión a `--roundtrip`.
+- m4. Tres scripts externos al servidor aún leen `client/`.
+- m5–m7. Se rechazó HTTP no local, se comprobó el orden de `tools/list`, se habilitó la retirada de la credencial fuera de la CI y se fijó el hash para `pip`.
+
+La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Importantes. Quedan dos Menores declarados. El texto libre de `decisiones` y `pendientes` tiene el mismo riesgo que en la forma plana. La retirada deja `document_versions` sin limpiar, hoy sin efecto.
+
+**Suites** En `9fd2906`, PostgreSQL 2528/0/0 (pruebas/fallos/omitidas) y MCP OK. En `cd0bea6` fallaron cuatro guardas de coste de `privacy.py` durante una ejecución de aproximadamente una hora con la máquina muy cargada. Pasaron en la CI de GitHub y en `9fd2906`.
+
+- **Changelog**: La fase 7 cierra sin hallazgos críticos ni importantes abiertos y eleva el mínimo de la CI del backend de 2501 a 2528 pruebas.
 
 ---
 
