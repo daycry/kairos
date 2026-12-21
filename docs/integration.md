@@ -84,7 +84,7 @@ Los aciertos que solo se encontraron por similitud de títulos (respaldo `pg_trg
 
 Las herramientas adicionales responden mediante bloques de texto MCP. La mayoría contiene JSON y conserva el texto en `structuredContent.result`. Si el JSON completo es un objeto, sus campos también se publican junto a `result`, salvo si el objeto ya contiene su propio `result`. `important_workflow` devuelve instrucciones de uso.
 
-Cuando el texto y su objeto JSON juntos superan el presupuesto de la herramienta, ambos MCP conservan el texto completo en `structuredContent.result` y añaden `structured_omitted: true`. En ese caso, analiza el JSON de `result` para obtener los campos. Si el propio texto supera el límite, se aplica el recorte habitual.
+Salvo el caso de `get_observations` con estados que se explica a continuación, cuando el texto y su objeto JSON juntos superan el presupuesto de la herramienta, ambos MCP conservan el texto completo en `structuredContent.result` y añaden `structured_omitted: true`. En ese caso, analiza el JSON de `result` para obtener los campos. Si el propio texto supera el límite, se aplica el recorte habitual.
 
 ### Estado de las observaciones por ID
 
@@ -95,6 +95,12 @@ Consulta `GET /v1/auth/me`. Si falta `capabilities.features.observation_state` o
 ```
 
 `include_state` vale `false` por defecto. En ambos modos, `items` solo contiene observaciones vivas. Con `true`, `states` aporta una entrada por cada `item_id` de `remember` en el orden solicitado, incluidos los repetidos (de 1 a 100 IDs).
+
+`include_content` vale `true` por defecto. Para consultar solo los estados, envía `{"ids":["id-original","id-correccion"],"include_state":true,"include_content":false}`. Tanto REST como ambos MCP devuelven `items: []` sin marcar la respuesta como recortada. Si también omites `include_state`, la respuesta tampoco incluye `states`.
+
+Con `include_state: true`, si el texto y el objeto juntos superan los 262 144 bytes, ambos MCP quitan `items` del texto y del objeto y conservan `states`. En este caso `structured_omitted: true` indica que se ha retirado el contenido. Lee `structuredContent.states` directamente. Solo si la respuesta reducida tampoco cabe se aplica la regla general de omisión y recorte. REST no aplica este presupuesto.
+
+Los campos de cada estado dependen de su valor.
 
 - `live`, `superseded` y `deleted` incluyen `id`, `state`, `version`, `validation_status` (`observed` si falta en el payload), `superseded_by` (el `item_id` del sustituto o `null`), `deleted` y `updated_at`. El borrado tiene prioridad sobre la sustitución.
 - `{"id":"...","state":"unknown"}` indica que el ID no se encuentra en el proyecto accesible. Un ID de otro proyecto da el mismo resultado. Sigue siendo necesario tener permiso de lectura sobre el proyecto solicitado.

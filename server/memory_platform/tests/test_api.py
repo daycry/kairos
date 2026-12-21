@@ -307,6 +307,7 @@ class ParityEndpointTests(unittest.TestCase):
         self.assertEqual(legacy, get(ids, include_state=False).json())
         self.assertEqual({i['id'] for i in legacy['items']}, {live, replacement})
         result = get(ids, include_state=True).json()
+        self.assertEqual(get(ids, include_state=True, include_content=False).json(), {**result, 'items': []})
         states = result.pop('states')
         self.assertEqual(result, legacy)
         self.assertEqual([s['id'] for s in states], ids)

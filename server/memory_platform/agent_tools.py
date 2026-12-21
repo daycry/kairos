@@ -29,7 +29,18 @@ def render(value, budget=NORMAL_BYTES):
     """MCP text with an explicit marker, including the marker in the byte cap."""
     if budget < len(TRUNCATION.encode('utf-8')):
         raise ValueError('Output budget is too small')
-    encoded = json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
+
+    def encode(data):
+        return json.dumps(data, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
+
+    encoded = encode(value)
+    # Preserve states before a text cut would make the JSON unreadable by structured_objects.
+    if 2 * len(encoded) > budget and isinstance(value, dict) and 'states' in value and 'items' in value:
+        reduced = {key: item for key, item in value.items() if key != 'items'}
+        reduced['structured_omitted'] = True
+        compact = encode(reduced)
+        if 2 * len(compact) <= budget:
+            return compact.decode('utf-8')
     if len(encoded) <= budget:
         return encoded.decode('utf-8')
     return encoded[:budget-len(TRUNCATION.encode('utf-8'))].decode('utf-8', errors='ignore')+TRUNCATION
@@ -114,13 +125,15 @@ def register_agent_tools(server, actor, safe, store):
         return await call('query_corpus', project, name, question, limit, reading=True)  # annotated as a write, but its answer is retrieved content (S-05)
 
     @server.tool(name='get_observations', annotations=read)
-    async def get_observations(projectId: Project, ids: Annotated[list[str], Field(min_length=1, max_length=100)], include_state: bool = False) -> str:
+    async def get_observations(projectId: Project, ids: Annotated[list[str], Field(min_length=1, max_length=100)],
+                               include_state: bool = False, include_content: bool = True) -> str:
         """Fetch selected current observations after filtering search results.
 
         IDs are opaque strings. sourceDetails, tags, validation and hashes are
         preserved. The larger detail byte budget is explicitly marked if cut.
         """
-        return await call('observations', projectId, ids=ids, limit=100, include_state=include_state, details=True, reading=True)
+        return await call('observations', projectId, ids=ids, limit=100, include_state=include_state,
+                          include_content=include_content, details=True, reading=True)
 
     @server.tool(name='observation_search', annotations=read)
     async def observation_search(projectId: Project, query: str, limit: Annotated[int, Field(ge=1, le=100)] = 20) -> str:

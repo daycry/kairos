@@ -12,6 +12,7 @@ from memory_platform.tests.chain_harness import open_client
 class ObservationStateTests(unittest.TestCase):
     def setUp(self):
         self.app, self.store, auth, _ = fake_app()
+        self.auth = auth
         auth.authenticate_bearer.side_effect = None
         auth.authenticate_bearer.return_value = {'id': 'test', 'credential_type': 'bearer'}
         self.store.capabilities.return_value = {}
@@ -86,6 +87,64 @@ class ObservationStateTests(unittest.TestCase):
         for state in response['states']:
             self.assertEqual(set(state), {'id', 'state', 'version', 'validation_status', 'superseded_by', 'deleted', 'updated_at'})
 
+    def test_rest_without_content(self):
+        self.connection.execute.return_value.fetchall.return_value = [self.live_row('a', 'body')]
+        with TestClient(self.app) as client:
+            def get(**flags):
+                return client.post('/v1/projects/example/observations/get', headers=self.headers,
+                                   json={'ids': ['a'], **flags}).json()
+            full = get(include_state=True)
+            self.assertEqual(full['items'][0]['content'], 'body')
+            self.assertEqual(get(include_state=True, include_content=False), {**full, 'items': []})
+            self.assertEqual(get(include_content=False), {'project': 'example', 'mode': 'lexical', 'items': []})
+
+    @staticmethod
+    def live_row(key, value):
+        return dict(id=key, version=1, deleted=False, superseded_by=None, validation_status=None,
+                    updated_at='2026-12-01T10:00:00Z', payload={'content': value}, canonical_hash='hash',
+                    event_type='note', session_id='s', occurred_at='2026-11-01T10:00:00Z')
+
+    def fetch_states(self, mode, ids, **flags):
+        from memory_platform.app import create_app
+        from memory_platform.config import Settings
+        # Each MCP lifespan needs its own manager and the normal request limit (fake_app caps it at 256 bytes).
+        app = create_app(Settings('unused'), self.store, self.auth)
+        with open_client(app, mode) as client:
+            result = client.post('/mcp/', headers=self.headers, json={
+                'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                'params': {'name': 'get_observations', 'arguments': {
+                    'projectId': 'example', 'ids': ids, 'include_state': True, **flags}}}).json()['result']
+        self.assertFalse(result.get('isError'), result)
+        data = result['structuredContent']
+        self.assertEqual(result['content'][0]['text'], data['result'])
+        self.assertEqual([s['id'] for s in data['states']], ids)
+        self.assertTrue(all(s['state'] == 'live' for s in data['states']))
+        self.assertEqual(json.loads(data['result'])['states'], data['states'])
+        return data
+
+    def test_states_survive_budget(self):
+        from memory_platform.agent_tools import DETAIL_BYTES
+        for mode in ('internal', 'chain'):
+            for size in (DETAIL_BYTES // 2, DETAIL_BYTES):
+                with self.subTest(mode=mode, size=size):
+                    self.connection.execute.return_value.fetchall.return_value = [self.live_row('a', 'x' * size)]
+                    data = self.fetch_states(mode, ['a'])
+                    self.assertNotIn('items', data)
+                    self.assertNotIn('items', json.loads(data['result']))
+                    self.assertIs(data['structured_omitted'], True)
+
+    def test_states_only_at_id_limit(self):
+        from memory_platform.agent_tools import DETAIL_BYTES
+        ids = [str(i).rjust(200, '"') for i in range(100)]
+        self.connection.execute.return_value.fetchall.return_value = [self.live_row(i, 'body') for i in ids]
+        for mode in ('internal', 'chain'):
+            with self.subTest(mode=mode):
+                data = self.fetch_states(mode, ids, include_content=False)
+                self.assertEqual(data['items'], [])
+                self.assertEqual(json.loads(data['result'])['items'], [])
+                self.assertNotIn('structured_omitted', data)
+                self.assertLessEqual(2 * len(data['result'].encode()), DETAIL_BYTES)
+
     def test_large_observation_internal(self):
         self.check_large_observation('internal')
 
@@ -95,9 +154,7 @@ class ObservationStateTests(unittest.TestCase):
     def check_large_observation(self, mode):
         from memory_platform.agent_tools import DETAIL_BYTES
         value = 'é' * (DETAIL_BYTES // 3)
-        row = dict(id='a', version=1, deleted=False, superseded_by=None, validation_status=None,
-                   updated_at='2026-12-01T10:00:00Z', payload={'content': value}, canonical_hash='hash',
-                   event_type='note', session_id='s', occurred_at='2026-11-01T10:00:00Z')
+        row = self.live_row('a', value)
         self.connection.execute.return_value.fetchall.return_value = [row]
         with open_client(self.app, mode) as client:
             result = client.post('/mcp/', headers=self.headers, json={
@@ -132,5 +189,6 @@ class ObservationStateTests(unittest.TestCase):
                 else:
                     self.assertNotIn('states', data)
             self.assertFalse(tool['inputSchema']['properties']['include_state']['default'])
+            self.assertTrue(tool['inputSchema']['properties']['include_content']['default'])
             for field in ('items', 'states'):
                 self.assertEqual(tool['outputSchema']['properties'][field]['type'], 'array')

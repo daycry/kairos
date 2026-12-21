@@ -394,7 +394,7 @@ class AgentStore:
             c.execute('INSERT INTO memory.agent_corpus_queries VALUES(%s,%s,%s,%s::jsonb,clock_timestamp())', (row['id'], row['session_id'], key, canonical(result)))
             return result
 
-    def observations(self, actor, project, query='', ids=None, limit=20, include_state=False):
+    def observations(self, actor, project, query='', ids=None, limit=20, include_state=False, include_content=True):
         text(query, 'query', 4000, True)
         integer(limit, 'limit', 1, 200)
         if ids is not None:
@@ -404,8 +404,10 @@ class AgentStore:
         with self.store.transaction() as c:
             self.store._require(c, actor, project, 'read')
             if include_state and ids is not None:
-                rows = c.execute(OBSERVATION_STATES, (project, ids)).fetchall()
+                rows = c.execute(OBSERVATION_STATES, (include_content, project, ids)).fetchall()
                 _resolve_state_dates(c, project, rows)
+            elif not include_content:
+                rows = []
             else:
                 rows = c.execute(f"""SELECT id,version,canonical_hash,payload,event_type,session_id,occurred_at
                  FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL
@@ -422,7 +424,7 @@ class AgentStore:
                     states[row['id']] = {'state': state, **{key: row[key] for key in
                         ('id', 'version', 'validation_status', 'superseded_by', 'deleted', 'updated_at')}}
                 result['states'] = [states.get(i, {'id': i, 'state': 'unknown'}) for i in ids]
-                rows = [row for row in rows if states[row['id']]['state'] == 'live']
+                rows = [row for row in rows if states[row['id']]['state'] == 'live'] if include_content else []
             result['items'] = [{**row['payload'], 'id': row['id'], 'version': row['version'], 'hash': row['canonical_hash'],
                                 'type': row['event_type'], 'session_id': row['session_id'], 'occurred_at': row['occurred_at'],
                                 'sourceDetails': row['payload'].get('source')} for row in rows]
@@ -456,7 +458,7 @@ def _resolve_state_dates(c, project, rows):
 # Corrections change the target without creating a version of it.
 OBSERVATION_STATES = """
 SELECT i.id, i.version, i.canonical_hash, i.event_type, i.session_id, i.occurred_at,
-       CASE WHEN NOT i.deleted AND i.superseded_by IS NULL THEN i.payload END AS payload,
+       CASE WHEN %s AND NOT i.deleted AND i.superseded_by IS NULL THEN i.payload END AS payload,
        i.payload->>'validation_status' AS validation_status, i.deleted, i.superseded_by,
        i.parent_item_id, i.parent_version, e.created_at AS event_at,
        GREATEST(e.created_at, correction.changed_at) AS updated_at

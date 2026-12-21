@@ -118,6 +118,7 @@ class CorpusSelection(Model):
 
 class ObservationIds(Model):
     include_state: bool = False
+    include_content: bool = True
     ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=200)]], Field(min_length=1, max_length=100)]
 
 class CorpusPrime(Model):

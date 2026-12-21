@@ -600,7 +600,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     @app.post('/v1/projects/{project_id}/observations/get', operation_id='kairos_get_observations')
     def get_observations(project_id: str, payload: m.ObservationIds, actor=Depends(identity)):
         from .agent_store import AgentStore
-        return AgentStore(store).observations(actor, project_id, ids=payload.ids, limit=100, include_state=payload.include_state)
+        return AgentStore(store).observations(actor, project_id, ids=payload.ids, limit=100,
+                                              include_state=payload.include_state, include_content=payload.include_content)
 
     @app.get('/v1/projects/{project_id}/observations/search', operation_id='kairos_observation_search')
     def observation_search(project_id: str, query: str = Query(max_length=4000), limit: int = Query(default=20, ge=1, le=100), actor=Depends(identity)):

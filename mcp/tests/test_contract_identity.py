@@ -45,6 +45,7 @@ def without_structured(tool):
     stripped['inputSchema'].get('properties', {}).pop('abstain', None)  # the optional `abstain` of `search` (C-05, Iniciativa 3)
     if tool['name'] == 'get_observations':
         stripped['inputSchema'].get('properties', {}).pop('include_state', None)  # the optional `include_state` of `get_observations` (T-108, CA-80, identity-oauth)
+        stripped['inputSchema'].get('properties', {}).pop('include_content', None)  # the optional `include_content` of `get_observations` (T-108, CA-80, identity-oauth)
     stripped['inputSchema'].get('$defs', {}).get('Payload', {}).get('properties', {}).pop(OPTIONAL_STRUCTURED, None)
     return stripped
 

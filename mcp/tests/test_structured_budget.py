@@ -12,6 +12,19 @@ class StructuredBudgetTests(unittest.TestCase):
             self.assertEqual('x' in data, not extra)
             self.assertEqual(data.get('structured_omitted', False), bool(extra))
 
+    def test_states_survive_oversized_content(self):
+        states = [{'id': 'a', 'state': 'live'}]
+        value = {'items': [{'content': 'x' * DETAIL_BYTES}], 'states': states}
+        data = shape_result(TEXT, DETAIL_BYTES, value).structuredContent
+        self.assertEqual(data['states'], states)
+        self.assertNotIn('items', data)
+        self.assertIs(data['structured_omitted'], True)
+
+    def test_falls_back_to_text_when_states_alone_exceed_the_combined_budget(self):
+        value = {'items': [], 'states': [{'id': 'a' * 200, 'state': 'unknown'}]}
+        answer = shape_result(TEXT, 400, value)
+        self.assertEqual(answer.structuredContent, {'result': answer.content[0].text, 'structured_omitted': True})
+
     def test_full_detail_keeps_only_the_text(self):
         value = {'x': 'é' * ((DETAIL_BYTES - 8) // 2)}
         answer = shape_result(TEXT, DETAIL_BYTES, value)

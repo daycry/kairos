@@ -1,6 +1,8 @@
 {
   "about": "DC-09: every growth of an MCP tool since the base commit, with its rule. A tool is compared exactly: what it gains must be listed here (`tool` is a name, a list of names or `*`; `path` is the key path inside the tool). The G3 entries (aliases) name `alias` and `original` instead of a path.",
   "growth": [
+    {"rule": "G2", "tool": "get_observations", "path": ["inputSchema", "properties", "include_content"], "note": "Opt out of observation content (T-108 fix3)."},
+    {"rule": "G6", "tool": "get_observations", "path": ["x-kairos-endpoint", "args", "include_content"], "note": "Forward the flag in the POST body."},
     {"rule": "G2", "tool": "get_observations", "path": ["inputSchema", "properties", "include_state"], "note": "Opt in to per-ID curation state (CA-80)."},
     {"rule": "G6", "tool": "get_observations", "path": ["x-kairos-endpoint", "args", "include_state"], "note": "Forward the flag in the POST body."},
     {"rule": "G4", "tool": "get_observations", "path": ["outputSchema", "properties", "items"], "note": "Live observations in the structured answer."},

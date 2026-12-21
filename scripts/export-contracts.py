@@ -92,7 +92,7 @@ ENDPOINTS = {
     # Annotated as a write, but its answer is retrieved content (S-05): the internal MCP puts the untrusted-data envelope on it (`reading=True`), and
     # `untrusted` in the endpoint says the same to a client of `/v1` (the annotation of the tool cannot change).
     'query_corpus': ('POST', C + '/{name}/query', {**CORPUS, **same('body', 'question', 'limit')}, {'untrusted': True}),
-    'get_observations': ('POST', P + '/observations/get', {'projectId': path('project_id'), 'ids': body('ids'), 'include_state': body('include_state')}),
+    'get_observations': ('POST', P + '/observations/get', {'projectId': path('project_id'), 'ids': body('ids'), 'include_state': body('include_state'), 'include_content': body('include_content')}),
     'observation_search': ('GET', P + '/observations/search', {'projectId': path('project_id'), **same('query', 'query', 'limit')}),
     'observation_context': ('GET', P + '/observations/context', {'projectId': path('project_id'), **same('query', 'query', 'limit')}),
     'observation_generation_status': ('GET', '/v1/jobs/{job_id}', {'jobId': path('job_id')}),

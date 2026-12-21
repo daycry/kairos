@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from mcp import types
 
-from .budget import OBJECT, OUTPUT, PLAIN, TRUNCATION, cut, render
+from .budget import OBJECT, OUTPUT, PLAIN, TEXT, TRUNCATION, cut, render
 from .auth import credential_refused
 from .client import fail
 from .contract import read_only
@@ -173,9 +173,16 @@ def shape_result(shape, budget, value):
         cutoff = cut(text.encode('utf-8'), budget)
         return result(text, value) if cutoff == text else result(cutoff)
     text = render(value, budget)
+    over_budget = 2 * len(text.encode('utf-8')) > budget
+    if over_budget and shape == TEXT and 'states' in value and 'items' in value:
+        reduced = {key: item for key, item in value.items() if key != 'items'}
+        reduced['structured_omitted'] = True
+        compact = render(reduced, budget)
+        if 2 * len(compact.encode('utf-8')) <= budget:
+            return result(compact, {**reduced, 'result': compact})
     if shape == PLAIN or text.endswith(TRUNCATION):
         return result(text, {'result': text})
-    if 2 * len(text.encode('utf-8')) > budget:
+    if over_budget:
         return result(text, {'result': text, 'structured_omitted': True})
     if 'result' in value:  # an object with a `result` of its own (`corpus_answer`) gives the text, which carries all of it, and its envelope: nothing is replaced or invented
         return result(text, {**{key: value[key] for key in ('untrusted', 'warning') if key in value}, 'result': text})

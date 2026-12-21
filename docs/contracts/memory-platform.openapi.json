@@ -1526,6 +1526,11 @@
             "title": "Ids",
             "type": "array"
           },
+          "include_content": {
+            "default": true,
+            "title": "Include Content",
+            "type": "boolean"
+          },
           "include_state": {
             "default": false,
             "title": "Include State",
