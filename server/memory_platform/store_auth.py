@@ -67,6 +67,13 @@ def audit_issuance_credential(audit, c, actor, action, resource_id):
         }))
 
 
+def rotated_keys(store, actor, key_ids):
+    """Which of these keys, that `list_keys` already showed to the caller, have a successor (`rotate_key`): the end of their grace is not an expiry anyone has to act on (A4)."""
+    with store.transaction() as c:
+        store._active(c, actor)
+        return {row['id'] for row in c.execute('SELECT id FROM memory.api_keys WHERE id=ANY(%s) AND replaced_by IS NOT NULL', (list(key_ids),))}
+
+
 class AuthMixin:
     def migrate(self):
         with self.transaction() as c:
@@ -144,11 +151,22 @@ class AuthMixin:
         """The project rows the caller sees (before the page limit): all of them for an administrator without key, the key's for an administrator's key, else the granted ones."""
         row, key = self._active(c, actor)
         if row['is_admin'] and not key:
-            return c.execute('SELECT * FROM memory.projects ORDER BY id').fetchall()
+            rows = c.execute('SELECT * FROM memory.projects ORDER BY id').fetchall()
+            for project in rows:
+                _cached(c, ('exists', project['id']), lambda: True)
+            return rows
         if row['is_admin']:
-            return c.execute('SELECT * FROM memory.projects WHERE id=ANY(%s) ORDER BY id', (key['project_ids'],)).fetchall()
-        rows = c.execute('SELECT DISTINCT p.* FROM memory.projects p JOIN memory.project_grants g ON g.project_id=p.id WHERE g.actor_id=%s ORDER BY p.id', (actor['id'],)).fetchall()
-        return [r for r in rows if r['id'] in key['project_ids']] if key else rows
+            rows = c.execute('SELECT * FROM memory.projects WHERE id=ANY(%s) ORDER BY id', (key['project_ids'],)).fetchall()
+        else:
+            rows = c.execute('SELECT DISTINCT p.* FROM memory.projects p JOIN memory.project_grants g ON g.project_id=p.id WHERE g.actor_id=%s ORDER BY p.id', (actor['id'],)).fetchall()
+            rows = [r for r in rows if r['id'] in key['project_ids']] if key else rows
+        # What `_require` would read project by project, in one statement: whoever walks these projects asks the resolver without a query for each (T-84).
+        grants = {}
+        for grant in c.execute('SELECT project_id,permission FROM memory.project_grants WHERE actor_id=%s', (actor['id'],)):
+            grants.setdefault(grant['project_id'], set()).add(grant['permission'])
+        for project in rows:
+            _cached(c, ('grants', actor['id'], project['id']), lambda: frozenset(grants.get(project['id'], ())))
+        return rows
 
     def _admin_somewhere(self, c, actor):
         """Resolve key inventory access. Sessions may always inspect their own inventory."""

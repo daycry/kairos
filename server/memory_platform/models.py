@@ -430,3 +430,184 @@ class Timeline(Model):
     before: AwareDatetime | None = None
     after: AwareDatetime | None = None
     limit: Annotated[int, Field(ge=1, le=100)] = 20
+
+# ---- the portal reads of DC-11 (T-84): `routes_overview.py` ----
+COUNT = Annotated[int, Field(ge=0)]
+OPEN = {'x-kairos-open-enum': True}  # an output enum that may grow (DC-09, G5): ignore the values you do not know
+
+class OverviewJobs(Model):
+    """`counts`: jobs per state, as `GET /v1/jobs?state=` lists them. A state in `capped` has that many jobs or more: the count stops there."""
+    counts: dict[str, COUNT]
+    capped: list[str]
+    oldest_pending_at: AwareDatetime | None = None
+
+class OverviewMemories(Model):
+    """Live memories per validation status, as `GET /v1/notes?validation_status=` lists them, and those among them that are rules (`GET /v1/rules`).
+    `truncated`: the project has more, and only its newest memories were counted."""
+    counts: dict[str, COUNT]
+    rules: dict[str, COUNT]
+    truncated: bool
+
+class OverviewWorkItem(Model):
+    scope: Literal['team', 'own']
+    list: str
+    task: Annotated[str | None, Field(description='Absent when it is the list itself that is in progress or needs an answer.')] = None
+    needs_input: bool
+    updated_at: AwareDatetime
+
+class OverviewWork(Model):
+    """Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first."""
+    needs_input: COUNT
+    doing: COUNT
+    items: list[OverviewWorkItem]
+
+class OverviewAgent(Model):
+    agent_id: str
+    events: COUNT
+    sessions: COUNT
+    last_at: AwareDatetime
+    by_type: dict[str, COUNT]
+
+class OverviewActivity(Model):
+    """The events received since `since`, by agent, as `GET /v1/activity-log?order=recent&since=` lists them. `truncated`: there are more, and only the newest were counted."""
+    agents: list[OverviewAgent]
+    truncated: bool
+
+class OverviewProject(Model):
+    project_id: str
+    title: str
+    capture_mode: Literal['off', 'summary', 'full']
+    temporal_projection: bool
+    jobs: OverviewJobs
+    memories: OverviewMemories
+    work: OverviewWork
+    activity: OverviewActivity
+
+class Attention(Model):
+    """Something the caller can act on. `jobs_failed`: `count` failed jobs (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of
+    `count` memories without drawing them (only for who can `enable` it); `token_expiring` (less than 7 days: `rotate`) and `token_unused` (45 days: `revoke`): a credential of `GET /v1/keys`."""
+    kind: Annotated[Literal['jobs_failed', 'token_expiring', 'capture_off', 'facts_off', 'token_unused'], Field(json_schema_extra=OPEN)]
+    action: Annotated[Literal['retry', 'review', 'rotate', 'revoke', 'enable'], Field(json_schema_extra=OPEN)]
+    project_id: str | None = None
+    count: COUNT | None = None
+    credential_id: str | None = None
+    name: str | None = None
+    expires_at: AwareDatetime | None = None
+    last_used_at: AwareDatetime | None = None
+
+class Overview(Model):
+    """`GET /v1/overview` (A1 and A4). `attention` holds up to 20 of each kind; `attention_more` says how many more there are."""
+    since: AwareDatetime
+    generated_at: AwareDatetime
+    projects: list[OverviewProject]
+    projects_truncated: bool
+    attention: list[Attention]
+    attention_more: dict[str, COUNT]
+
+class SessionMemory(Model):
+    item_id: str
+    version: int
+    title: str
+    event_type: str
+    category: str | None = None
+    validation_status: str
+    occurred_at: AwareDatetime
+    ref: str
+
+class SessionMemories(Model):
+    total: COUNT
+    items: list[SessionMemory]
+
+class SessionTool(Model):
+    tool: str
+    uses: COUNT
+    failures: COUNT
+
+class SessionTouched(Model):
+    """An initiative, task or artifact that the tags of the memories name (`iniciativa:`, `tarea:`, `artefacto:`)."""
+    kind: Annotated[Literal['initiative', 'task', 'artifact'], Field(json_schema_extra=OPEN)]
+    name: str
+    memories: COUNT
+
+class SessionDocument(Model):
+    document_id: str
+    version: int
+    title: str
+    ref: str
+    memories: COUNT
+
+class SessionSummary(Model):
+    """`GET /v1/sessions/{id}/summary` (A5). `technical_events`: automatic captures without knowledge, counted and not listed. `truncated`: the session has more, and only its newest memories were read."""
+    project_id: str
+    session_id: str
+    agent_id: str
+    started_at: AwareDatetime
+    ended_at: AwareDatetime | None = None
+    memories: SessionMemories
+    technical_events: COUNT
+    tools: list[SessionTool]
+    touched: list[SessionTouched]
+    documents: list[SessionDocument]
+    truncated: bool
+
+class NoteVersion(Model):
+    version: int
+    current: bool
+    event_type: str
+    agent_id: str
+    session_id: str
+    occurred_at: AwareDatetime
+    title: str
+    content: str
+    category: str | None = None
+    tags: list[str]
+    validation_status: str
+    canonical_hash: str
+
+class ChainedNote(Model):
+    """A memory this one replaced (`older`) or that replaced it (`newer`), `distance` steps away."""
+    item_id: str
+    version: int
+    title: str
+    event_type: str
+    agent_id: str
+    occurred_at: AwareDatetime
+    validation_status: str
+    relation: Literal['newer', 'older']
+    distance: Annotated[int, Field(ge=1)]
+    ref: str
+
+class NoteVersions(Model):
+    """`GET /v1/notes/{id}/versions` (A6). With `has_more`, ask again with `before` = the last `version` received."""
+    project_id: str
+    item_id: str
+    superseded_by: str | None = None
+    versions: list[NoteVersion]
+    has_more: bool
+    chain: list[ChainedNote]
+
+class QueueDepth(Model):
+    state: str
+    destination: str
+    count: COUNT
+
+class QueueFailure(Model):
+    destination: str
+    error_code: str | None = None
+    count: COUNT
+
+class QueueWorker(Model):
+    """A worker that holds jobs: how many it runs and until when its latest lease lasts."""
+    worker_id: str | None = None
+    running: COUNT
+    lease_until: AwareDatetime | None = None
+    lease_expired: bool
+
+class QueueHealth(Model):
+    """`GET /v1/queue` (A9), for the global administrator. `workers` only knows the ones that hold a job: `idle_workers_visible` is false because an idle worker leaves no trace in the database."""
+    generated_at: AwareDatetime
+    depth: list[QueueDepth]
+    oldest_pending_at: AwareDatetime | None = None
+    failed: list[QueueFailure]
+    workers: list[QueueWorker]
+    idle_workers_visible: bool

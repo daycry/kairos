@@ -608,6 +608,7 @@ READ_EXCEPTIONS = {
     ('corpus_answers.py', 'CorpusAnswers._authorized'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
     ('extended_store.py', 'ExtendedStore._require'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
     ('store_auth.py', 'AuthMixin.list_users'): ({'project_grants'}, False, 'shows the permissions of other users to someone `_global_admin` already admitted'),
+    ('store_auth.py', 'rotated_keys'): ({'api_keys'}, False, 'reads which of the keys `list_keys` already showed to the caller have a successor (T-84); it decides no access'),
     ('store_auth.py', 'AuthMixin.list_keys'): ({'api_keys'}, False, 'reads keys as the resource listed, not the credential of the caller; each row goes through `_require`'),
     ('store_auth.py', 'AuthMixin.revoke_key'): ({'api_keys'}, False, 'reads the key to revoke as the resource; each of its projects goes through `_require`'),
     # `is_admin:row` is a read of the WHOLE row (`SELECT *`, `a.*` on `actors`), not of the column by name: login may do the first and not the second

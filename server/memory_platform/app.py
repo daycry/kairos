@@ -820,6 +820,9 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     for name in ('observations', 'rules', 'activity-log'):
         app.add_api_route('/v1/'+name, listing(name, None), methods=['GET'], operation_id='kairos_'+name.replace('-', '_'))
 
+    from .routes_overview import add_overview_routes
+    add_overview_routes(app, store, identity)  # A1, A4, A5, A6 and A9 (DC-11)
+
     @app.get('/v1/activity', operation_id='memory_activity')
     async def activity(request: Request, project_id: str, cursor: str | None = Query(default=None, max_length=4000), actor=Depends(identity)):
         import asyncio

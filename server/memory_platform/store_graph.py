@@ -1,10 +1,24 @@
 """Store mixin: timeline, native facts and graph data."""
 import hashlib
+import re
 
 from .errors import NotFound
 from .store_common import as_dict, clean, fts_inline
 
 FACT_TEXT="concat_ws(' ',f.fact->>'subject',f.fact->>'predicate',f.fact->>'object',f.fact->>'evidence_quote')"
+
+DOCUMENT_REF=re.compile(r'\bdocumental:([a-z0-9][a-z0-9_-]{0,63}):([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}):[0-9]+\b')
+
+
+def document_ids(project_id,evidence):
+    """The documents of the SAME project that the evidence of a memory cites (`documental:<project>:<document>:<version>`); a reference to another project is ignored: it is not this reader's."""
+    return {found.lower() for text in evidence or () if isinstance(text,str) for project,found in DOCUMENT_REF.findall(text) if project==project_id}
+
+
+def tag_names(tags,prefixes):
+    """The `(prefix, name)` of the tags `prefix:name` with one of these prefixes and a name that is not blank, each once and in order."""
+    found=dict.fromkeys((tag.partition(':')[0],tag.partition(':')[2].strip()) for tag in tags or () if isinstance(tag,str))
+    return [(prefix,name) for prefix,name in found if prefix in prefixes and name]
 
 
 class GraphMixin:
