@@ -192,9 +192,12 @@ class GoogleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_safe_errors(self):
         token = self.stub.token()
-        with patch.object(egress, 'client', side_effect=ValueError(token + ' secret user@example.invalid')):
+        with patch.object(egress, 'client', side_effect=ValueError(token + ' secret user@example.invalid')), self.assertLogs('kairos', 'WARNING') as logs:
             with self.assertRaises(oidc.GoogleUnavailable) as caught:
                 await self.verify(token)
+        said = [record.__dict__['kairos_fields'] for record in logs.records]
+        self.assertEqual([(fields['stage'], fields['exc_type']) for fields in said], [('discovery', 'ValueError'), ('keys', 'GoogleUnavailable')])
+        self.assertNotIn('secret', str([record.__dict__ for record in logs.records]))
         self.assertEqual(str(caught.exception), 'Google unavailable')
         self.assertIsNone(caught.exception.__context__)
 

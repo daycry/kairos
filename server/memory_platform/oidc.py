@@ -6,7 +6,7 @@ import time
 
 import jwt
 
-from . import egress
+from . import egress, observability
 from .errors import DomainError
 
 
@@ -97,8 +97,9 @@ class _Cache:
             if document['issuer'] != ISSUER or not all(
                     document[name].startswith('https://') for name in ('authorization_endpoint', 'token_endpoint', 'jwks_uri')):
                 raise ValueError
-        except Exception:
-            return  # Never chain a provider exception into a public error.
+        except Exception as exc:  # Only its type is told, and it is never chained into a public error.
+            observability.log_failure('google_download_failed', exc, 'warning', stage='discovery')
+            return
         self.document = document
         self.discovery_loaded = self.clock()
         self.discovery_until = self.discovery_loaded + DAY
@@ -118,7 +119,8 @@ class _Cache:
             document = await self.discovery()
             document, header = await _fetch(document['jwks_uri'])
             keys, ttl = _keys(document), _ttl(header)
-        except Exception:
+        except Exception as exc:
+            observability.log_failure('google_download_failed', exc, 'warning', stage='keys')
             return
         self.keys, self.keys_known = keys, True
         self.keys_loaded = self.clock()
