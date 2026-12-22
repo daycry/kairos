@@ -1,0 +1,244 @@
+[English](README.md) · **Español**
+
+<div align="center">
+
+<img src="web/public/kairos.svg" width="88" alt="">
+
+# Kairos
+
+**Cambia de agente. Conserva el hilo.**
+
+La memoria compartida de Claude Code, Codex y OpenCode, en un servidor tuyo.
+
+[![CI](https://github.com/daycry/kairos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/daycry/kairos/actions/workflows/ci.yml)
+[![MCP](https://img.shields.io/badge/MCP-34_herramientas-11694f)](docs/contracts/kairos-mcp.json)
+[![Docker](https://img.shields.io/badge/Docker-Portainer-1478b8)](packaging/standalone/README.md)
+
+[**Descargar el Compose**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Última versión](https://github.com/daycry/kairos/releases/latest) · [Inicio rápido](#inicio-rápido) · [**Conectar un agente**](docs/install.es.md) · [**Todas las guías**](docs/index.es.md)
+
+</div>
+
+![Mapa de Kairos con relaciones entre memorias y acceso a sus fuentes](docs/assets/screenshots/mapa.jpg)
+
+## Qué es Kairos
+
+Kairos es un servidor de memoria para agentes de programación. Un agente guarda una decisión, un aprendizaje o el resumen de una sesión; otro agente, en otra máquina, lo encuentra después con su motivo y su fuente.
+
+Es para quien:
+
+- usa más de un agente (Claude Code, Codex, OpenCode) en los mismos proyectos;
+- trabaja desde varias máquinas, o en un equipo que comparte proyectos;
+- quiere esa memoria en su propio servidor, con permisos por proyecto.
+
+Qué lo distingue:
+
+- **Cada resultado tiene fuente.** Una entrada conserva su origen, versión, fecha y estado de validación. Un texto generado nunca queda validado por sí solo.
+- **Funciona sin modelo de lenguaje.** La búsqueda híbrida (texto en español e inglés, y vectores) usa la CPU de tu servidor. La generación de texto es opcional y viene desactivada.
+- **Permisos por proyecto.** Cada persona y cada agente ve solo los proyectos que le han dado, con el nivel que le han dado: `read`, `write`, `publish`, `validate` o `admin`.
+- **La captura se decide.** Un proyecto nuevo empieza con la captura automática apagada.
+- **Un solo contrato MCP.** Los tres clientes usan las mismas 34 herramientas, publicadas en [`docs/contracts/kairos-mcp.json`](docs/contracts/kairos-mcp.json).
+
+| Busca por la tarea que tienes entre manos | Abre la evidencia antes de decidir |
+|---|---|
+| ![Búsqueda y preparación de contexto](docs/assets/screenshots/buscar-contexto.jpg) | ![Detalle de una memoria y su estado](docs/assets/screenshots/memoria.jpg) |
+
+El portal está en español. Las guías en inglés citan el texto que se ve en pantalla, con su traducción.
+
+## Cómo funciona
+
+```mermaid
+flowchart LR
+  A[Claude Code / Codex / OpenCode] --> B[Puente local, Node]
+  B -->|/mcp/| W[memory-web]
+  P[Navegador] --> W
+  W -->|/mcp/| M[memory-mcp: 34 herramientas]
+  W -->|portal, /v1| S[memory-api]
+  M -->|/v1, misma credencial| S
+  S --> D[(PostgreSQL + pgvector)]
+  D --> K[memory-worker]
+  K --> E[Embeddings]
+  S --> E
+```
+
+`memory-web` es la única entrada publicada de la instalación rápida. `memory-mcp` traduce cada llamada a una petición a la API REST con la credencial de quien llama, y no tiene acceso a la base de datos. El trabajador calcula los vectores y, si lo activas, extrae conocimiento. La [arquitectura](docs/architecture.es.md) explica cada parte.
+
+## Inicio rápido
+
+Necesitas Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64, o Docker Desktop con contenedores Linux x86-64. Estos pasos son para una instalación **nueva** de la versión publicada, la 0.5.0.
+
+Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía, abre una terminal allí y ejecuta:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml up -d
+docker compose -p kairos -f kairos-compose.yaml exec memory-api cat /tmp/kairos-setup-code
+```
+
+Si la API está arrancando, espera unos segundos y repite únicamente el segundo comando.
+
+<!-- H2: login -->
+Abre [http://127.0.0.1:5173/](http://127.0.0.1:5173/), introduce el código temporal, crea una contraseña de al menos 12 caracteres para `admin` y termina el asistente. Después abre **Configuración** y crea tu primer proyecto.
+
+El Compose fija sus cinco imágenes por digest, las descarga de `ghcr.io/daycry/kairos` y publica un solo puerto, en el propio host. En un servidor remoto prepara un proxy HTTPS **antes** del primer acceso: el asistente guarda el origen exacto de tu navegador.
+
+Otras formas de instalar:
+
+- **Portainer Standalone:** crea un stack llamado `kairos` con **Upload** y el mismo archivo. [Pasos](docs/server-install.es.md#portainer-standalone).
+- **Sin conexión:** [ZIP de Kairos 0.5.0 para Linux x86-64, 420 MB](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip) ([SHA-256](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip.sha256)). [Pasos](docs/server-install.es.md#instalación-sin-conexión-con-el-zip).
+- **Desde el repositorio, con tu Ollama:** [despliegue avanzado](docs/server-install.es.md#despliegue-avanzado-desde-el-repositorio), también en un [VPS con HestiaCP](docs/server-install-hestia.es.md).
+
+## Conecta Claude Code, Codex u OpenCode
+
+1. En **Configuración → Claves para agentes**, crea una clave para tu proyecto con los permisos que necesite el agente. Guárdala en un fichero privado fuera del repositorio.
+2. Sigue la [guía del cliente](docs/install.es.md). Necesita Node 20.12 o posterior y un comando, que primero te enseña lo que va a escribir. El cliente `@daycry/kairos` está en la 0.4.2, funciona con el servidor 0.5.0 y no está en npm: su paquete se genera desde un clon.
+3. En tu proyecto, comprueba la conexión:
+
+   ```sh
+   node .kairos/runtime/0.4.2/bin/kairos.mjs doctor --root . --online
+   ```
+
+| Cliente | Fichero que escribe el instalador |
+|---|---|
+| Claude Code | `.mcp.json` |
+| Codex | `.codex/config.toml` |
+| OpenCode 1 y 2 | `opencode.json` |
+
+### Prueba el relevo
+
+El viernes acuerdas con Claude Code cómo evitar cobros duplicados. El lunes abres Codex en otra máquina.
+
+**1 · En Claude Code**, con una clave que pueda escribir:
+
+> Guarda en Kairos esta decisión del proyecto. Cada reintento de un mismo pedido debe reutilizar la clave de idempotencia original. Así evitamos cobrar dos veces si se pierde la respuesta. Devuélveme el recibo.
+
+**2 · En Codex, en una sesión nueva**, con una clave que pueda leer:
+
+> Busca en Kairos qué acordamos sobre los cobros duplicados. Explica el motivo, enlaza la entrada original y dime si ya se ha validado.
+
+Abre **Memoria y aprendizajes** en el portal para revisar el texto guardado y su origen. Si la entrada aún se está procesando, el agente puede consultar el recibo con `event_status`.
+
+## Herramientas MCP
+
+| Grupo | Herramientas |
+|---|---|
+| Consulta | `search`, `context`, `details`, `timeline`, `projects` |
+| Memoria | `remember`, `event_status`, `capture_policy`, `important_workflow` |
+| Observaciones | `observation_add`, `observation_record_event`, `observation_search`, `observation_context`, `observation_generation_status`, `get_observations`, `get_tool_uses` |
+| Documentos | `publish_document`, `revoke_document`, `document_status`, `document_manifest` |
+| Trabajo | `work_state_read`, `work_state_write`, `team_work_read`, `team_work_write`, `team_search`, `team_brief` |
+| Corpus | `build_corpus`, `rebuild_corpus`, `prime_corpus`, `reprime_corpus`, `list_corpora`, `query_corpus`, `corpus_answer`, `corpus_answer_status` |
+
+Los [contratos](docs/contracts/README.es.md) contienen el esquema de cada herramienta, el permiso que pide y el [OpenAPI](docs/contracts/memory-platform.openapi.json) de la API REST.
+
+## Kairos, kairos-mem y custom-agents
+
+Son tres proyectos separados. Cada uno funciona sin los otros dos.
+
+| Proyecto | Qué hace | Relación con Kairos |
+|---|---|---|
+| **Kairos** (este repositorio) | El servidor, el portal, el servidor MCP y el cliente `@daycry/kairos` | — |
+| [**kairos-mem**](https://github.com/daycry/kairos-mem) 1.0.0 | Plugin de memoria para Claude Code, Codex y OpenCode. Captura las sesiones y las guarda en tu disco, sin cuenta | Puede sincronizar esa memoria local con un servidor Kairos |
+| [**custom-agents**](https://github.com/daycry/custom-agents) | Flujo de desarrollo: requisitos, plan, revisión y evidencias | Publica en Kairos el conocimiento aprobado y comparte el estado del trabajo. [Integración](docs/integration.md) |
+
+<!-- H2: login -->
+`kairos-mem login` necesita el servidor OAuth de Kairos, que **la 0.5.0 no incluye**: llega en una versión posterior. Con la 0.5.0, `kairos-mem` funciona en local y los agentes llegan al servidor con el cliente y la clave descritos arriba. El [contrato OAuth para clientes](docs/contracts/kairos-oauth-clients.es.md) sigue siendo un borrador.
+
+## Seguridad y privacidad
+
+| Función | Qué necesita | Adónde van tus datos |
+|---|---|---|
+| Guardar y encontrar contexto | Kairos y un permiso en el proyecto | Tu servidor |
+| Búsqueda semántica | Multilingual E5 Small, incluido en la instalación rápida | La CPU de tu servidor |
+| Respuestas con citas, extracción | Activar cada una y elegir el modelo | El proveedor que elijas: un servidor compatible, OpenAI, Anthropic u OpenCode Cloud |
+| Análisis local de código | Una opción del cliente | La máquina del agente |
+
+- **Proveedores externos.** Si eliges uno, recibe el texto que necesitan esas funciones. El agente que conectes también puede enviar a su propio modelo lo que encuentre.
+- **Secretos.** El cliente y el servidor redactan los formatos que reconocen, y los bloques marcados con `<private>`, antes de guardar. La redacción no detecta todos los secretos: consulta sus [límites conocidos](docs/configuration.md#límites-conocidos-de-la-redacción).
+- **El texto recuperado es un dato.** Una fuente puede contener instrucciones erróneas o maliciosas. Los agentes no deben seguirlas.
+- **Red.** La base de datos no publica ningún puerto. El portal escucha en loopback y un origen remoto exige HTTPS. No expongas el puerto HTTP a Internet.
+- **Límites.** Cada credencial tiene un ritmo de peticiones y una cuota diaria de escritura, y los inicios de sesión fallidos repetidos se bloquean. [Valores](docs/configuration.md).
+
+## Configuración esencial
+
+La instalación rápida no necesita variables en local. Para cambiar algo, crea un fichero `.env` junto a `kairos-compose.yaml`:
+
+| Variable | Por defecto | Cámbiala cuando |
+|---|---|---|
+| `KAIROS_BIND` | `127.0.0.1` | El proxy HTTPS está en otra máquina: usa una IP privada a la que solo llegue el proxy |
+| `KAIROS_PORT` | `5173` | El puerto está ocupado |
+| `KAIROS_NET` | `10.245.238` | Las redes `.0/29` y `.8/29` chocan con una tuya |
+| `KAIROS_EMBED_THREADS` | `2` | Quieres dar más o menos CPU a E5 (de 1 a 32) |
+| `KAIROS_TRUSTED_PROXIES` | El proxy web y la pasarela del stack | Hay otro proxy delante y Kairos debe ver la IP de cada cliente |
+
+El despliegue avanzado usa las variables `MEMORY_*`. Las dos modalidades están en [Configuración](docs/configuration.md).
+
+## Actualizar
+
+**Despliegue avanzado.** Desde la raíz del repositorio actualizado, mira el plan y aplícalo:
+
+```sh
+python scripts/deploy-memory.py
+python scripts/deploy-memory.py --apply
+```
+
+El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. Para pasar de 0.4.x a 0.5.0, reserva una ventana de mantenimiento y añade `--stop-services-before-migrate`. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations.md#desplegar).
+
+**Instalación rápida.** La 0.5.0 está pensada para instalaciones nuevas y no hay un procedimiento probado para actualizar una existente. No sustituyas su Compose sin una copia de los cinco volúmenes.
+
+Lee el [registro de cambios](CHANGELOG.es.md) antes de actualizar.
+
+## Copias de seguridad
+
+- **Instalación rápida.** Para el stack con `docker compose -p kairos -f kairos-compose.yaml stop` y copia **juntos** sus cinco volúmenes: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings` y `kairos_provider`. Contienen credenciales: protege la copia. No uses nunca `down -v`.
+- **Despliegue avanzado.** `memory-admin backup` escribe una copia con un manifiesto SHA-256. El servicio opcional `memory-backup` hace copias cifradas periódicas y las saca del servidor. [Copias y restauración](docs/operations.md#inspección-y-copia-de-base).
+
+Una copia solo sirve si se restaura. Pruébala en una base aislada.
+
+## Desarrollo y pruebas
+
+| Carpeta | Contenido |
+|---|---|
+| `server/memory_platform` | API REST, trabajador, almacenamiento y administración (Python, FastAPI, PostgreSQL) |
+| `mcp` | `kairos-mcp`, el servidor MCP |
+| `client` | Instalador, puente local y captura (Node, sin dependencias npm) |
+| `web` | Web pública y portal (TypeScript, Vite) |
+| `packaging/standalone` | Paquete de instalación rápida |
+| `scripts` | Despliegue, contratos y ensayos |
+
+```sh
+# Backend, contra un PostgreSQL aislado dentro de la construcción
+docker build --target test -f server/memory_platform/Dockerfile -t kairos-test .
+
+# Servidor MCP
+docker build -f mcp/Dockerfile -t kairos-mcp mcp/
+docker run --rm kairos-mcp python -m unittest discover -s tests
+
+# Cliente
+cd client && npm test
+
+# Portal
+cd web && npm ci && npm run typecheck && npm test && npm run build
+```
+
+La [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) ejecuta esto y las pruebas de los scripts, una [puerta de calidad de la búsqueda](docs/operations.md#medir-la-calidad-de-recuperación-retrieval-eval) y la comprobación de que los contratos exportados coinciden con el código. Falla si la suite del backend tiene menos de 2528 pruebas o se salta alguna. No ejecutes nunca las pruebas contra una base en uso.
+
+La documentación se escribe en inglés (`X.md`) y en español (`X.es.md`). `scripts/tests/test_docs_bilingual.py` comprueba que las dos ediciones se corresponden.
+
+## Guías
+
+| Quieres… | Lee |
+|---|---|
+| Instalar el servidor | [Servidor](docs/server-install.es.md) · [HestiaCP](docs/server-install-hestia.es.md) · [Paquete de instalación rápida](packaging/standalone/README.md) |
+| Conectar un agente | [Clientes](docs/install.es.md) |
+| Usar el portal | [Manual](docs/manual.md) |
+| Gestionar personas, proyectos y claves | [Identidad](docs/identity.md) |
+| Elegir modelos, puertos y políticas | [Configuración](docs/configuration.md) |
+| Operar, copiar y restaurar | [Operación](docs/operations.md) |
+| Construir sobre Kairos | [Contratos](docs/contracts/README.es.md) · [Integración](docs/integration.md) · [Servidor MCP](mcp/README.md) |
+| Saber cómo está hecho | [Arquitectura](docs/architecture.es.md) · [Elección del modelo de embeddings](packaging/standalone/EMBEDDINGS.es.md) |
+| Seguir el desarrollo | [Registro de cambios](CHANGELOG.es.md) · [Roadmap](docs/roadmap/README.md) |
+
+El [índice de la documentación](docs/index.es.md) las recoge todas. Algunas guías están todavía en un solo idioma.
+
+Las preguntas y los problemas van a [Issues](https://github.com/daycry/kairos/issues). Indica el cliente y las versiones que usas y sustituye el contenido privado por datos ficticios.
+
+El cliente tiene [licencia MIT](client/LICENSE). El [aviso del paquete](packaging/standalone/NOTICE.es.md) cubre el modelo de embeddings que incluye.
