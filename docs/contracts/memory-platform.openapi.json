@@ -3136,6 +3136,7 @@
     },
     "/v1/auth/login": {
       "post": {
+        "deprecated": true,
         "operationId": "memory_login",
         "requestBody": {
           "content": {
@@ -3156,6 +3157,16 @@
             },
             "description": "Successful Response"
           },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "password_auth_removed: nobody has a password; sign in with Google (`POST /v1/auth/google/start`)"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3174,7 +3185,7 @@
                 }
               }
             },
-            "description": "rate_limited: client rate limit exceeded",
+            "description": "rate_limited. Declared for the clients of earlier releases; this route no longer returns it",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",
@@ -3193,7 +3204,7 @@
                 }
               }
             },
-            "description": "login_busy: the password derivation gate is full, this client already has a reservation, or the wait for the account or a derivation slot expired",
+            "description": "login_busy. Declared for the clients of earlier releases; this route no longer returns it",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",
@@ -3263,6 +3274,7 @@
     },
     "/v1/auth/password": {
       "post": {
+        "deprecated": true,
         "operationId": "memory_change_password",
         "requestBody": {
           "content": {
@@ -3301,7 +3313,7 @@
                 }
               }
             },
-            "description": "The caller lacks a session with an allowed origin and CSRF token, or the current password is incorrect (invalid_current_password)"
+            "description": "A key, a session that may not do it, or a state change without an allowed origin and the CSRF token"
           },
           "409": {
             "content": {
@@ -3311,7 +3323,17 @@
                 }
               }
             },
-            "description": "conflict: The password changed while this request was running"
+            "description": "conflict. Declared for the clients of earlier releases; this route no longer returns it"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "password_auth_removed: nobody has a password; sign in with Google (`POST /v1/auth/google/start`)"
           },
           "422": {
             "content": {
@@ -3321,7 +3343,7 @@
                 }
               }
             },
-            "description": "invalid_password: Invalid new password. invalid_request: Invalid request body"
+            "description": "invalid_request: Invalid request body"
           },
           "429": {
             "content": {
@@ -3331,7 +3353,7 @@
                 }
               }
             },
-            "description": "rate_limited: too many failed attempts for the client or user. too_many_attempts: too many successful password changes",
+            "description": "rate_limited: the bucket of the credential is spent",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",
@@ -3350,7 +3372,7 @@
                 }
               }
             },
-            "description": "login_busy: the password derivation gate is full, this client already has a reservation, or the wait for the account or a derivation slot expired",
+            "description": "login_busy. Declared for the clients of earlier releases; this route no longer returns it",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",
@@ -7882,6 +7904,7 @@
         "summary": "Users"
       },
       "post": {
+        "deprecated": true,
         "operationId": "memory_create_user",
         "requestBody": {
           "content": {
@@ -7910,7 +7933,17 @@
                 }
               }
             },
-            "description": "The caller lacks permission, uses an API key with an expiry, or fails the session origin or CSRF check"
+            "description": "The request fails the session origin or CSRF check"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "use_invitation: accounts are created by an invitation, not with a password"
           },
           "422": {
             "content": {
@@ -7949,7 +7982,7 @@
                 }
               }
             },
-            "description": "login_busy: the password derivation gate is full, this client already has a reservation, or the wait for the account or a derivation slot expired",
+            "description": "login_busy. Declared for the clients of earlier releases; this route no longer returns it",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",

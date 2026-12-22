@@ -134,11 +134,9 @@ class RollbackCredentialTests(unittest.TestCase):
         obj.rollback()
         self.assertEqual(obj.long_operator.call_args_list[0].kwargs['image'], newer)
 
-    def test_no_operator_image_aborts_before_reset_or_manifest_if_services_differ(self):
+    def test_the_destination_operator_reads_the_manifest_when_it_is_the_only_one_and_services_differ(self):
         obj = self.instance
         obj.probe.side_effect = lambda command: None if command[-1] == 'live:operator' else command[-1]
-        with self.assertRaisesRegex(deploy.DeploymentError, 'operator image is unavailable'):
-            obj.rollback()
-        obj.operator.assert_not_called()
-        obj.long_operator.assert_not_called()
-        obj.run.assert_called_once_with(['docker', 'version', '--format', '{{.Server.Version}}'])
+        obj.rollback()
+        self.assertEqual(obj.long_operator.call_args_list[0].kwargs['image'], obj.report['images']['previous']['operator'])
+        self.assertIsNone(obj.report['rollback']['operator_image'])

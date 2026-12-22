@@ -57,6 +57,9 @@ class FakeDocker:
     def __call__(self, command, timeout=None, environment=None):
         self.commands.append(list(command))
         text = ' '.join(command)
+        if 'google_login' in text:
+            assert command[command.index('-p') + 1] == 'kairos-ops-c' and environment is not None, command
+            return 0, '{"id": "admin", "session": "synthetic-session"}', ''
         if command[:2] == ['docker', 'compose'] and 'ps' in command and '-q' in command:
             return 0, command[-1] + '-container' + chr(10), ''
         if command[:2] == ['docker', 'inspect']:
@@ -104,12 +107,10 @@ class OperationsTests(unittest.TestCase):
         return rehearsal, docker
 
     def run_steps(self, rehearsal):
-        password = patch.object(Path, 'read_bytes', return_value=b'bootstrap-password\n')  # bootstrap_password() reads bytes, like password_from_file of the server (fix3)
-        with password:
-            rehearsal.seed_embeddings()
-            rehearsal.measure_fingerprints()
-            rehearsal.queue_jobs()
-            rehearsal.database_restart()
+        rehearsal.seed_embeddings()
+        rehearsal.measure_fingerprints()
+        rehearsal.queue_jobs()
+        rehearsal.database_restart()
 
     def test_the_rehearsal_only_runs_in_an_isolated_project_with_the_stub(self):
         for bad in ('knowledge-graphs', 'kairos-ops', 'other-ops-c', 'kairos-ops-C'):
@@ -189,7 +190,7 @@ class OperationsTests(unittest.TestCase):
                 raise ops.RehearsalError('the event was refused')
             return {'id': 'key-1', 'token': 'secret-token'} if path == '/v1/keys' and method is None else {}
         portal.request = failing
-        with patch.object(rehearsal, 'portal', return_value=portal), patch.object(Path, 'read_bytes', return_value=b'x\n'):
+        with patch.object(rehearsal, 'portal', return_value=portal):
             with self.assertRaises(ops.RehearsalError):
                 rehearsal.queue_jobs()
         self.assertIn(('DELETE', '/v1/keys/key-1', None), requests)

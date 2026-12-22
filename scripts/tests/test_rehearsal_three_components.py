@@ -122,8 +122,8 @@ class FakePortal:
 
     def login(self, password):
         self.calls.append(('login', None))
-        return True
         self.client_ip = self.headers.get('X-Forwarded-For')
+        return True
 
     def logout(self):
         self.calls.append(('logout', None))
