@@ -228,7 +228,7 @@ class Profile(access.AccessRehearsal):
         return self.compose_run('logs', '--no-color', '--since', since, 'memory-api')
 
     def fixtures(self):
-        self.web.login(access.bootstrap_password(self.work / 'secrets' / 'bootstrap_password'))
+        self.sign_in(self.web)
         self.web.request('/v1/projects', {'id': DATA_PROJECT, 'title': 'Request profile'})
         self.web.request(BASE + '/policy', {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')
         self.keys = {}

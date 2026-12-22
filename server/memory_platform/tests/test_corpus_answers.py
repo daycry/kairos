@@ -374,7 +374,7 @@ class CorpusAnswerSwitchTests(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) AS n FROM memory.corpus_answers WHERE project_id=%s', (self.project,)).fetchone()['n'], 1)
         stranger = {'id': '00000000-0000-0000-0000-000000000000', 'credential_type': 'bootstrap'}  # no grant on the project: authorization is unchanged
         with self.assertRaises(Unauthorized): asyncio.run(off.answer(stranger, *self.args()[1:]))
-        user = self.store.create_user(self.actor, {'username': 'peer-grantee', 'password': 'synthetic-password-123', 'project_ids': [self.project], 'scopes': ['read', 'write']})
+        user = self.store.create_user(self.actor, {'username': 'peer-grantee', 'project_ids': [self.project], 'scopes': ['read', 'write']})
         peer = {'id': user['id'], 'credential_type': 'bootstrap'}  # a second real actor with read/write on the same project
         with self.assertRaises(MemoryError) as other: asyncio.run(off.answer(peer, *self.args()[1:]))  # a real grantee cannot read another actor's answer
         self.assertEqual(other.exception.code, 'corpus_answer_disabled')

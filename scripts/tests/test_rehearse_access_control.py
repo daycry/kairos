@@ -33,9 +33,8 @@ class Fixture:
         self.events = []
         self.resources = {}
         self.key_revoked = self.session_closed = False
-        self.bad_logins = 0
         self.expired = self.disabled = False
-        self.users, self.keys = {}, {}
+        self.keys = {}
 
     def wait_for_expiry(self, expiry):
         assert self.keys['expiry']['expires_at'] == expiry.isoformat()
@@ -68,10 +67,19 @@ class Fixture:
                 'docker-compose.yml', 'compose.override.yml',
             ], command
             assert Path(command[command.index('--env-file') + 1]).name == 'memory-platform.env', command
+            if 'memory-api' in command:
+                want = json.loads(command[-1])
+                name = want['username']
+                if name == 'admin':
+                    self.events.append('bootstrap')
+                    return 0, json.dumps({'id': 'admin', 'session': 'admin'}), ''
+                assert want['user'] == {'project_ids': [self.project_id], 'scopes': ['read', 'admin']}
+                self.events.append('create_user')
+                user = 'user-id' if not name.endswith(('-expiry', '-disabled')) else name.rsplit('-', 1)[-1]
+                return 0, json.dumps({'id': user, 'session': user}), ''
             assert 'exec' in command and 'memory-postgres' in command and 'memory.login_attempts' in command[-1], command
-            assert 'h1:' + sha256(b'access-rehearsal').hexdigest() in command[-1]
-            self.events.append('read_a_ip')
-            return 0, f"{self.faults.get('recorded_a', IP_A)}|{self.faults.get('failure_count', self.bad_logins)}", ''
+            self.events.append('read_failures')
+            return 0, str(self.faults.get('failure_count', 0)), ''
         if command[1:3] == ['network', 'inspect']:
             return 0, '[]', ''
         if command[1] == 'rm' or command[2] == 'rm':
@@ -94,22 +102,15 @@ class Fixture:
                 self.headers = {'Origin': origin}
                 self.session = None
 
-            def login(self, password):
-                self.session = 'admin'
-                fixture.events.append('bootstrap')
+            def enter(self, session):
+                self.session = session
+                if session != 'admin':
+                    fixture.events.append('login_owner')
 
             def request(self, path, value=None, method=None, bearer=None):
                 if path == '/v1/projects' and value:
                     assert self.session == 'admin'
                     return {}
-                if path == '/v1/users':
-                    assert self.session == 'admin'
-                    fixture.events.append('create_user')
-                    fixture.username, fixture.password = value['username'], value['password']
-                    name = fixture.username
-                    user = 'user-id' if not name.endswith(('-expiry', '-disabled')) else name.rsplit('-', 1)[-1]
-                    fixture.users[name] = user
-                    return {'id': user}
                 if path == '/v1/keys':
                     assert self.session in ('user-id', 'expiry', 'disabled')
                     fixture.events.append('create_key')
@@ -131,36 +132,16 @@ class Fixture:
                     fixture.events.append('disable_owner')
                     fixture.disabled = True
                     return {'disabled': True}
-                if path == '/v1/auth/sessions':
-                    assert self.session == 'b'
-                    fixture.events.append('read_b_ip')
-                    return {'items': [
-                        {'current': not fixture.faults.get('no_current'), 'client_ip': fixture.faults.get('recorded_b', IP_B)},
-                        *([{'current': False, 'client_ip': IP_B}] if fixture.faults.get('extra_session') else []),
-                    ]}
                 raise AssertionError(path)
 
             def exchange_response(self, path, value=None, method=None, bearer=None, host=None):
                 headers = {}
                 if path == '/v1/auth/login':
-                    assert origin == fixture.web_origin and value['username'] in fixture.users
-                    forwarded = self.headers.get('X-Forwarded-For')
-                    if forwarded == IP_A:
-                        assert value['password'] != fixture.password
-                        fixture.events.append('login_a')
-                        if fixture.bad_logins == 10:
-                            headers = fixture.faults.get('a_headers', {'Retry-After': '60'})
-                            return fixture.faults.get('a_status', 429), b'', headers
-                        fixture.bad_logins += 1
-                        return 401, b'', headers
-                    assert value['password'] == fixture.password
-                    if forwarded == IP_B:
-                        fixture.events.append('login_b')
-                        self.session = 'b'
-                        return fixture.faults.get('b_status', 200), b'{"csrf_token":"synthetic"}', headers
-                    fixture.events.append('login_owner')
-                    self.session = fixture.users[value['username']]
-                    return 200, b'{"csrf_token":"synthetic"}', headers
+                    assert origin == fixture.web_origin and value['username'] == fixture.project_id
+                    client = {IP_A: 'a', IP_B: 'b'}[self.headers.get('X-Forwarded-For')]
+                    fixture.events.append('login_' + client)
+                    code = fixture.faults.get('login_code', 'password_auth_removed')
+                    return fixture.faults.get(client + '_status', 410), json.dumps({'error': {'code': code}}).encode(), headers
                 if path == '/v1/auth/me':
                     assert origin == fixture.web_origin and self.session in ('user-id', 'disabled')
                     closed = fixture.session_closed if self.session == 'user-id' else fixture.disabled
@@ -237,7 +218,6 @@ class AccessRehearsalTests(unittest.TestCase):
             fixture.stream_error = self.access.RehearsalError
             with patch.object(rehearsal, 'select_ports', return_value=(28792, 25175)), \
                     patch.object(rehearsal, 'wait_for_expiry', side_effect=fixture.wait_for_expiry), \
-                    patch.dict(self.namespace, {'bootstrap_password': lambda path: 'synthetic-bootstrap'}), \
                     patch.dict(self.namespace, {'AccessRehearsal': lambda parsed: rehearsal}), \
                     redirect_stdout(out), redirect_stderr(err):
                 code = self.access.main(['--project-name', project, '--embed-stub', '--stage', stage])
@@ -249,7 +229,7 @@ class AccessRehearsalTests(unittest.TestCase):
         self.assertEqual((code, report['cleanup']), (0, 'complete'))
         self.assertNotIn('rehearsal_failed', err)
         self.assertTrue(report['revoked_everywhere'])
-        self.assertTrue(report['login_not_blocked_across_clients'])
+        self.assertTrue(report['retired_login_never_blocks'])
         self.assertNotIn('synthetic', json.dumps(report))
         before, after = (['before_' + route for route in ROUTES], ['after_' + route for route in ROUTES])
         order = ['deploy', 'bootstrap', 'create_user', 'login_owner', 'create_key',
@@ -258,7 +238,7 @@ class AccessRehearsalTests(unittest.TestCase):
                  'create_user', 'login_owner', 'create_key', *before, 'open_stream_expiry', 'expire_key', 'close_stream_expiry', *after,
                  'create_user', 'login_owner', 'create_key', 'session_before', *before, 'open_stream_disabled', 'disable_owner',
                  'close_stream_disabled', *after, 'session_after', *['login_a'] * 11, 'login_b',
-                 'read_a_ip', 'read_b_ip', 'remove_ps', 'remove_volume', 'remove_network', 'remove_image']
+                 'read_failures', 'remove_ps', 'remove_volume', 'remove_network', 'remove_image']
         self.assertEqual(fixture.events, order)
         self.assertFalse(fixture.resources)
 
@@ -279,12 +259,8 @@ class AccessRehearsalTests(unittest.TestCase):
     def test_the_portal_must_accept_the_session_before_it_is_closed(self):
         self.assert_failure(fault={'bad_live_session': True}, error='HTTP 200', mark='revoked_everywhere')
 
-    def test_ten_failures_must_be_recorded_for_client_a(self):
-        self.assert_failure(fault={'failure_count': 9}, error='ten failures', mark='login_not_blocked_across_clients')
-
-    def test_only_the_current_session_counts_for_client_b(self):
-        self.assertEqual(self.run_stage(extra_session=True)[0], 0)
-        self.assert_failure(fault={'no_current': True}, error='current session', mark='login_not_blocked_across_clients')
+    def test_the_retired_login_must_not_record_a_failure(self):
+        self.assert_failure(fault={'failure_count': 1}, error='recorded failed logins', mark='retired_login_never_blocks')
 
     def test_cleanup_runs_on_system_exit_keyboard_interrupt_and_sigterm(self):
         for interruption in (SystemExit(3), KeyboardInterrupt(), 'SIGTERM'):
@@ -521,17 +497,10 @@ with socket.create_connection(('127.0.0.1', int(sys.argv[1]))) as conn:
                 self.assertTrue(options.get('creationflags' if windows else 'start_new_session'))
                 stop.assert_called_once_with(process, windows)
 
-    def test_b_must_not_be_blocked_and_a_must_get_429_with_retry_after(self):
-        for fault, error in (({'b_status': 429}, 'client B'), ({'a_status': 401}, '429'),
-                             ({'a_headers': {}}, 'Retry-After'), ({'a_headers': {'Retry-After': '0'}}, 'Retry-After')):
+    def test_the_retired_login_must_answer_410_with_its_code_to_every_client(self):
+        for fault, error in (({'b_status': 429}, 'client B'), ({'a_status': 401}, '410'), ({'login_code': 'gone'}, 'password_auth_removed')):
             with self.subTest(fault=fault):
-                self.assert_failure(fault=fault, error=error, mark='login_not_blocked_across_clients')
-
-    def test_database_and_session_must_record_forwarded_addresses(self):
-        for client in ('a', 'b'):
-            with self.subTest(client=client):
-                self.assert_failure(fault={'recorded_' + client: '172.20.0.1'}, error='client IP',
-                                    mark='login_not_blocked_across_clients')
+                self.assert_failure(fault=fault, error=error, mark='retired_login_never_blocks')
 
     def test_cleanup_runs_on_deployment_failure_and_is_verified(self):
         self.assert_failure(fault={'deploy_fails': True}, error='deploy', mark='revoked_everywhere')
@@ -683,7 +652,6 @@ class MilestoneBTests(unittest.TestCase):
                 runner.b_key = Mock(side_effect=[{'id': 'first', 'token': 'k1'}, {'id': 'second', 'token': 'k2'}])
                 runner.key_limits = Mock()
                 runner.web = Mock()
-                runner.admin_password = 'synthetic-password'
                 runner.api_origin = 'http://127.0.0.1:54321'
                 runner.web_origin = 'http://127.0.0.1:54322'
                 runner.portal_factory = Mock(return_value=runner.web)

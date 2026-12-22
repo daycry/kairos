@@ -5,7 +5,6 @@ SESSION: a project administrator, a user and any key (also the key of the global
 session refuses a request without the CSRF token, with a wrong token, or from an origin that is not allowed, before it changes anything. `POST /v1/users` keeps the
 delegation of decision 6 (`test_api_limits.py:147-149` passes untouched).
 """
-import json
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -13,9 +12,9 @@ from fastapi.testclient import TestClient
 
 from memory_platform import config, limits
 from memory_platform.app import create_app
-from memory_platform.errors import Forbidden
+from memory_platform.errors import Forbidden, NotFound
 from memory_platform.store import Store
-from memory_platform.tests import test_passwords as pw
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_capabilities import ALL_SCOPES, CapabilitiesFixture, access_routes, application
 
 # The administration routes of CA-42, with a body that would change something if it were admitted.
@@ -40,7 +39,7 @@ class AccessAuthzFixture(CapabilitiesFixture):
 
 class AdministrationMatrixTests(AccessAuthzFixture):
     def test_only_the_global_administrator_with_a_session_reaches_the_administration_routes(self):
-        self.auth.login('cai', pw.PASSWORD, '198.51.100.200')  # a live session of the target: closing it would show
+        sign_in(self.auth, 'cai', '198.51.100.200')  # a live session of the target: closing it would show
         before = self.state_of_cai()
         for name in DENIED_PROFILES:
             client, headers, username = self.profile(name)
@@ -63,19 +62,19 @@ class AdministrationMatrixTests(AccessAuthzFixture):
 
     def test_a_user_without_admin_anywhere_gets_403_on_every_administration_route_by_hand(self):
         client, headers = self.session('ana')
-        for method, route in ADMIN_ROUTES + [('POST', '/v1/users')]:  # `POST /v1/projects` is open to any session since T-14 (CA-10): see `ProjectOwnerTests`
+        for method, route in ADMIN_ROUTES:  # `POST /v1/projects` is open to any session since T-14 (CA-10): see `ProjectOwnerTests`
             with self.subTest(route=(method, route)):
-                body = {'username': 'by-hand', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']} if route == '/v1/users' and method == 'POST' else None
-                response = client.request(method, route.split('#')[0].replace('{user_id}', self.cai), json=body, headers=headers) if body else self.admin_call(client, headers, method, route)
+                response = self.admin_call(client, headers, method, route)
                 self.assertEqual(response.status_code, 403, response.text)
 
 
 class DelegationTests(AccessAuthzFixture):
-    def test_a_project_administrator_still_creates_users_for_their_projects_with_their_permissions(self):
+    def test_a_project_administrator_creates_users_only_for_its_projects_and_never_lists_them(self):
         client, headers = self.session('bea')
-        made = client.post('/v1/users', json={'username': 'delegated', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read', 'write']}, headers=headers)
-        self.assertEqual(made.status_code, 200, made.text)
-        self.assertEqual(client.post('/v1/users', json={'username': 'elsewhere', 'password': pw.PASSWORD, 'project_ids': ['p2'], 'scopes': ['read']}, headers=headers).status_code, 404)
+        actor = sign_in(self.auth, 'bea')['actor']
+        self.assertTrue(self.store.create_user(actor, {'username': 'delegated', 'project_ids': ['p1'], 'scopes': ['read', 'write']})['id'])
+        with self.assertRaises(NotFound):
+            self.store.create_user(actor, {'username': 'elsewhere', 'project_ids': ['p2'], 'scopes': ['read']})
         self.assertEqual(client.get('/v1/users', headers=headers).status_code, 403, 'the delegation creates; the list stays with the global administrator')
 
 
@@ -93,11 +92,11 @@ class CsrfTests(AccessAuthzFixture):
 
     def test_each_state_changing_route_refuses_a_session_without_csrf_or_from_another_origin(self):
         key = self.store.create_key(self.admin, {'name': 'target', 'project_ids': ['p1'], 'scopes': ['read']})
-        self.auth.login('cai', pw.PASSWORD, '198.51.100.201')
+        sign_in(self.auth, 'cai', '198.51.100.201')
         client, good = self.root()
         bodies = {('PATCH', '/v1/users/{user_id}'): {'disabled': True}, ('PUT', '/v1/users/{user_id}/grants'): {'grants': []},
-                  ('POST', '/v1/users'): {'username': 'csrf-made', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']},
-                  ('POST', '/v1/auth/password'): {'current_password': 'root-password-123', 'new_password': 'synthetic-password-456'},
+                  ('POST', '/v1/users'): {'username': 'csrf-made', 'password': 'x', 'project_ids': ['p1'], 'scopes': ['read']},
+                  ('POST', '/v1/auth/password'): {'current_password': 'x', 'new_password': 'y'},
                   ('POST', '/v1/keys'): {'name': 'csrf-made', 'project_ids': ['p1'], 'scopes': ['read']}, ('POST', '/v1/projects'): {'id': 'csrf-made', 'title': 'CSRF'},
                   ('PUT', '/v1/projects/{project_id}/owner'): {'actor_id': self.cai}}
         variants = {'no token': {'Origin': good['Origin']}, 'wrong token': {'Origin': good['Origin'], 'X-CSRF-Token': 'not-the-token'},
@@ -214,7 +213,7 @@ class ProjectOwnerTests(OwnerHelpers, AccessAuthzFixture):
 
     def test_two_creations_at_once_of_a_user_at_the_edge_of_the_quota_make_one(self):
         self.store.projects_per_user = 1
-        ana = self.auth.login('ana', pw.PASSWORD, '198.51.100.230')['actor']
+        ana = sign_in(self.auth, 'ana', '198.51.100.230')['actor']
         waited, first, second = self.run_pair(lambda: self.store.create_project(ana, {'id': 'race-a', 'title': 'A'}),
                                               lambda: self.store.create_project(ana, {'id': 'race-b', 'title': 'B'}), 'project.created')
         self.assertTrue(waited, 'the second creation waits for the lock of the user')
@@ -384,10 +383,10 @@ class ProjectOwnerTests(OwnerHelpers, AccessAuthzFixture):
     def test_acceptance_serializes_with_withdrawal(self):
         client, headers = self.session('ana')
         self.create(client, headers, 'mine')
-        ana = self.auth.login('ana', pw.PASSWORD, '198.51.100.231')['actor']
+        ana = sign_in(self.auth, 'ana', '198.51.100.231')['actor']
         cai = self.ids('cai')
         self.store.offer_project(ana, 'mine', cai)
-        receiver = self.auth.login('cai', pw.PASSWORD, '198.51.100.232')['actor']
+        receiver = sign_in(self.auth, 'cai', '198.51.100.232')['actor']
         waited, first, second = self.run_pair(lambda: self.store.transfer_project(receiver, 'mine'),
                                               lambda: self.store.withdraw_project_offer(ana, 'mine'), 'project.transferred')
         self.assertTrue(waited, 'withdrawal waits for acceptance on the project row')
@@ -545,7 +544,7 @@ class MemberTests(OwnerHelpers, AccessAuthzFixture):
         cai = self.ids('cai')
         self.share(client, headers, 'mine', cai, 'read_write')
         member, member_headers = self.session('cai')
-        actor = self.auth.login('cai', pw.PASSWORD, '198.51.100.232')['actor']
+        actor = sign_in(self.auth, 'cai', '198.51.100.232')['actor']
         self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'mine','admin')", (cai,))  # a key is issued by an administrator: cai is one for a moment, then it is a member again
         key = self.store.create_key(actor, {'name': 'k', 'project_ids': ['mine'], 'scopes': ['read', 'write']})
         self.observer.execute("DELETE FROM memory.project_grants WHERE actor_id=%s AND project_id='mine' AND permission='admin'", (cai,))
@@ -613,7 +612,7 @@ class MemberTests(OwnerHelpers, AccessAuthzFixture):
 
     def test_two_changes_of_one_member_at_once_leave_the_one_that_ran_last_whole(self):
         client, headers = self.owned()
-        ana = self.auth.login('ana', pw.PASSWORD, '198.51.100.233')['actor']
+        ana = sign_in(self.auth, 'ana', '198.51.100.233')['actor']
         cai = self.ids('cai')
         waited, first, second = self.run_pair(lambda: self.store.set_member(ana, 'mine', cai, 'read_write'), lambda: self.store.set_member(ana, 'mine', cai, 'read'), 'member.set')
         self.assertTrue(waited, 'the second change waits for the row of the project')

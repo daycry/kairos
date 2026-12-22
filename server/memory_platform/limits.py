@@ -7,7 +7,7 @@ Every 429 of a limit comes out of `too_many`: status 429, a whole number of seco
 
 The login is blocked by the IP of the client only, never by the name (P-05: a block by name lets anyone lock `admin` out from outside): `LOGIN.max_failures` failures of
 an IP within `LOGIN.window` seconds (MEMORY_LOGIN_MAX_FAILURES, MEMORY_LOGIN_WINDOW; 10 in 15 minutes) answer 429 `rate_limited` until the oldest of the failures that make
-the block leaves the window. IPv6 uses a prefix bucket. Only failures are kept in `login_attempts` (`auth.Auth.login`); the failures of a name are published (`login_user_failures`), they block nothing.
+the block leaves the window. IPv6 uses a prefix bucket. Only failures are kept in `login_attempts`: the refused callbacks of Google (`store_identity.record_google_failure`).
 """
 import asyncio
 from collections import OrderedDict
@@ -32,10 +32,10 @@ from .errors import MemoryError
 from .observability import log_event, log_failure
 
 # The fixed message of each code. The number of seconds goes at the end, in the brackets, and is the one of the header.
-MESSAGES = {'rate_limited': 'Rate limit exceeded', 'too_many_attempts': 'Too many password changes', 'quota_exceeded': 'Daily write quota exceeded',
+MESSAGES = {'rate_limited': 'Rate limit exceeded', 'quota_exceeded': 'Daily write quota exceeded',
             'too_many_streams': 'Too many activity streams'}
 # The refusals counted in `/metrics` (`kairos_limit_rejections`, by class of operation and reason; CA-21) and logged as `limit_rejected`.
-LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams', 'login_busy')
+LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams')
 
 # ---- the classes of the operations (DC-3, T-54) ----
 # Every operation of the application (its `operation_id`) and every tool of the internal MCP has ONE class, written here by hand: never derived from the HTTP method (`POST /v1/search`
@@ -749,7 +749,7 @@ class LoginLimit:
     ipv6_prefix: int = DEFAULT_LOGIN_IPV6_PREFIX
 
 
-LOGIN = LoginLimit()  # the one of the process; `create_app` sets it from the settings, as it sets the gate of `passwords`
+LOGIN = LoginLimit()  # the one of the process; `create_app` sets it from the settings
 
 
 def configure_login(max_failures, window, ipv6_prefix=DEFAULT_LOGIN_IPV6_PREFIX):
@@ -781,11 +781,10 @@ _WAIT = f"ceil(extract(epoch FROM happened_at + {_WINDOW} - statement_timestamp(
 # The composite index can seek to the IP and time range. A time-only index scan still stays within the window.
 IP_WAIT = (f"SELECT {_WAIT} AS wait FROM memory.login_attempts WHERE client_ip=%(ip)s "
            f"AND happened_at > {_CUTOFF} ORDER BY happened_at DESC OFFSET %(skip)s LIMIT 1")
-# Password changes and anonymous logins share the IP index, but have different user keys.
+# The questions of `check_lookups`, kept under a key of the user.
 USER_WAIT = (f"SELECT {_WAIT} AS wait FROM memory.login_attempts WHERE username=%(user)s "
              f"AND happened_at > {_CUTOFF} ORDER BY happened_at DESC OFFSET %(skip)s LIMIT 1")
-# The time index bounds the scan; the username filter is applied only within the window. Used for telemetry.
-USER_FAILURES = f"SELECT count(*) AS n FROM memory.login_attempts WHERE username=%(user)s AND happened_at > {_CUTOFF}"
+
 
 def _wait(c, sql, **params):
     limit = LOGIN
@@ -832,21 +831,9 @@ class IpWindow:
             raise too_many('rate_limited', wait)
 
 
-def password_change_key(user_id):
-    """The key is longer than any login username, including failures saved by older releases."""
-    return 'password-change:'.ljust(LOGIN_USERNAME_MAX_LENGTH, ':') + ':' + user_id
-
-
-def check_user_or_ip(c, user_id, client_ip):
-    """429 `rate_limited` when the user has too many failed password changes or the IP has too many failures. Use the longer wait."""
-    waits = [w for w in (_wait(c, USER_WAIT, user=password_change_key(user_id)), _wait(c, IP_WAIT, ip=client_ip)) if w is not None]
-    if waits:
-        raise too_many('rate_limited', max(waits))
-
-
 # `GET /v1/users/lookup` (T-16, CA-13): a session may ask this many times per window (the one of the login, `LOGIN.window`) whether an e-mail or a username exists. A miss counts like a hit:
 # what the route gives is an oracle of existence, and what bounds it is the number of questions, not the number of answers. The count lives in `login_attempts` (it survives a restart and
-# `admin prune` clears it with the rest) under a key of its own that no login name can have (`lookup_key`: longer than any username, as `password_change_key`).
+# `admin prune` clears it with the rest) under a key of its own that no login name can have (`lookup_key`: longer than any username).
 USER_LOOKUPS_PER_WINDOW = 30
 LOOKUP_IP = 'lookup'  # the `client_ip` of those rows: not an address, so the limit by IP of the login never counts them
 
@@ -862,7 +849,3 @@ def check_lookups(c, user_id):
     if row:
         raise too_many('rate_limited', int(row['wait']))
     c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (lookup_key(user_id), LOOKUP_IP))
-
-
-def user_failures(c, username):
-    return c.execute(USER_FAILURES, {'user': username, 'window': LOGIN.window}).fetchone()['n']

@@ -186,7 +186,7 @@
     "bootstrap_user": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, username, password)"
+      "signature": "(self, username)"
     },
     "capabilities": {
       "contextmanager": false,
@@ -197,11 +197,6 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id)"
-    },
-    "change_password": {
-      "contextmanager": false,
-      "kind": "function",
-      "signature": "(self, actor, current, new, client_ip='', slot=None)"
     },
     "claim_job": {
       "contextmanager": false,
@@ -231,7 +226,7 @@
     "create_user": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor, user, slot=None)"
+      "signature": "(self, actor, user)"
     },
     "decline_project": {
       "contextmanager": false,
@@ -487,11 +482,6 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id, member_id, level)"
-    },
-    "set_password": {
-      "contextmanager": false,
-      "kind": "function",
-      "signature": "(self, username, new, revoke_keys=False, *, legacy_cost=False)"
     },
     "set_policy": {
       "contextmanager": false,

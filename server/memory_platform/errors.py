@@ -8,7 +8,7 @@ class MemoryError(Exception):
         self.message = message
         self.status_code = status_code
         self.status = status_code
-        self.retry_after = retry_after  # whole seconds for the `Retry-After` header of the answer (503 `login_busy`), or None
+        self.retry_after = retry_after  # whole seconds for the `Retry-After` header of the answer, or None
 
 
 class Unauthorized(MemoryError):

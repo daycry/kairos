@@ -49,9 +49,8 @@ def safe(path):
     return path
 
 def bootstrap_password(path):
-    """The password of `secrets/bootstrap_password` with the rule of `password_from_file` (server/memory_platform/admin.py), the one `admin bootstrap` created the account with:
-    the text minus ONE final line break (LF or CR LF) and nothing else; a file that is not UTF-8 or that starts with a UTF-8 byte order mark is `password_file_invalid` without a
-    byte of it. The host cannot import memory_platform, so the rule is repeated here; scripts/tests/test_bootstrap_password_file.py runs the same cases against this copy and the server's."""
+    """The password of `secrets/bootstrap_password` of a release up to 0.5.0: the text minus ONE final line break (LF or CR LF) and nothing else; a file that is not UTF-8 or that
+    starts with a UTF-8 byte order mark is `password_file_invalid` without a byte of it."""
     raw = Path(path).read_bytes()
     if raw.startswith(b'\xef\xbb\xbf'):
         raise AcceptanceError('password_file_invalid: the file starts with a byte order mark; save it as UTF-8 without BOM')
@@ -121,8 +120,16 @@ def administrator(secret_dir):
             body=response.read(1_048_577)
             if len(body)>1_048_576:raise AcceptanceError('Native acceptance response too large')
             return json.loads(body) if body else None
-    password=bootstrap_password(safe(Path(secret_dir)/'bootstrap_password'))
-    login=request('/v1/auth/login',{'username':'admin','password':password});del password
+    # Only the releases up to 0.5.0 have a password. Without one there is no administrative access for a script yet (T-48): say it, before a key is created.
+    secret=safe(Path(secret_dir)/'bootstrap_password')
+    removed=AcceptanceError('password_auth_removed: Kairos has no passwords, so this script can neither create nor revoke its test key. Nothing was changed; revoke a key of an earlier run in the portal')
+    if not secret.is_file():raise removed
+    password=bootstrap_password(secret)
+    try:login=request('/v1/auth/login',{'username':'admin','password':password})
+    except urllib.error.HTTPError as error:
+        if error.code==410:raise removed from None
+        raise
+    finally:del password
     headers['X-CSRF-Token']=login['csrf_token']
     try:yield request
     finally:request('/v1/auth/logout',{})

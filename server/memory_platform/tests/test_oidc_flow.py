@@ -18,7 +18,7 @@ from memory_platform.auth import token_hash
 from memory_platform.config import RETENTION_DEFAULTS, Settings
 from memory_platform.errors import MemoryError
 from memory_platform.routes_identity import safe_return_to
-from memory_platform.tests import test_passwords as pw
+from memory_platform.tests import accounts
 from memory_platform.tests.oidc_stub import GoogleStub
 
 HOST = 'kairos.example.com'
@@ -27,7 +27,7 @@ SECRET = 'synthetic-client-secret'
 START, CALLBACK = '/v1/auth/google/start', '/oauth/google/callback'
 
 
-class GoogleFixture(pw.Fixture):
+class GoogleFixture(accounts.Fixture):
     """`ana` has the Google identity `test-subject`."""
 
     def setUp(self):
@@ -179,10 +179,6 @@ class FlowTests(GoogleFixture):
             thread.join(30)
         self.assertEqual(sorted(answers), ['/app'] + ['/login?error=access_denied'] * 3)
         self.assertEqual(self.sessions(), 1)
-
-    def test_the_login_with_a_password_still_works(self):
-        answer = self.browser.post('/v1/auth/login', json={'username': 'ana', 'password': pw.PASSWORD}, headers={'Origin': ORIGIN})
-        self.assertEqual(answer.status_code, 200)
 
     def test_a_login_replaces_the_session_the_browser_had(self):
         # Fixation: whatever session cookie the browser carried, the one after the login is new.

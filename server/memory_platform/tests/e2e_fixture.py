@@ -2,8 +2,8 @@
 import threading
 import time
 import urllib.request
-import uuid
 import os
+import tempfile
 from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -11,10 +11,12 @@ import uvicorn
 from memory_platform.app import create_app
 from memory_platform.config import Settings
 from memory_platform.store import Store
+from memory_platform import egress
+from memory_platform.tests.accounts import link
+from memory_platform.tests.oidc_stub import GoogleStub
 from memory_platform.tests.test_store import event
 
 BASE = 'http://127.0.0.1:8898'
-PASSWORD = 'synthetic-e2e-password-123'
 
 async def synthetic_corpus_answer(self, messages, sources, limits):
     """Deterministic fixture only; no external provider/model request is made."""
@@ -22,23 +24,35 @@ async def synthetic_corpus_answer(self, messages, sources, limits):
             'citations': [{'ref': sources[0]['ref'], 'quote': sources[0]['content'][:100]}],
             'input_tokens': 200, 'output_tokens': 40}
 
+
+class FrontDoor:
+    """The callback of Google is at the root of the site and the rest of the API under `/memory-api`, as `web/nginx.conf` serves them."""
+    def __init__(self, site, api):
+        self.site, self.api = site, api
+
+    async def __call__(self, scope, receive, send):
+        await (self.api if scope.get('path', '').startswith('/oauth/google/') else self.site)(scope, receive, send)
+
+
 def start(dsn):
     store = Store(dsn)
     # Seeding needs the `extract` job of the pending item below (it is made `failed`, as the portal shows it): explicit opt-in to
     # MEMORY_EXTRACT_ENABLED, which is off by default; it goes back off once seeded (the running portal does not extract).
     store.extraction_enabled = True
     store.migrate()
-    admin = store.bootstrap_user('fixture-admin', PASSWORD)
+    admin = store.bootstrap_user('fixture-admin')
     for pid, title in [('project-a','Proyecto Alfa'),('project-b','Privado Beta'),('capture-off','Captura apagada')]:
         store.create_project(admin, {'id':pid,'title':title})
         if pid != 'capture-off':
             store.set_policy(admin,pid,{'capture_mode':'summary','temporal_projection':True})
-    store.create_user(admin,{'username':'alice','password':PASSWORD,'project_ids':['project-a','capture-off'],'scopes':['read','write']})
-    store.create_user(admin,{'username':'reader','password':PASSWORD,'project_ids':['project-a'],'scopes':['read']})
+    store.create_user(admin,{'username':'alice','project_ids':['project-a','capture-off'],'scopes':['read','write']})
+    store.create_user(admin,{'username':'reader','project_ids':['project-a'],'scopes':['read']})
     # Keep mutable account and key flows separate from the memory and handbook scenarios.
-    store.create_user(admin, {'username': 'account-user', 'password': PASSWORD, 'project_ids': ['project-a'], 'scopes': ['read']})
-    manager = store.create_user(admin, {'username': 'project-manager', 'password': PASSWORD,
-                                        'project_ids': ['project-a'], 'scopes': ['read', 'admin']})
+    store.create_user(admin, {'username': 'account-user', 'project_ids': ['project-a'], 'scopes': ['read']})
+    # The portal creates nobody until the invitations of T-46: these two are the ones the flows of the users administer.
+    store.create_user(admin, {'username': 'managed-person', 'project_ids': ['project-a', 'project-b'], 'scopes': ['read', 'admin']})
+    store.create_user(admin, {'username': 'delegated-person', 'project_ids': ['project-a'], 'scopes': ['read']})
+    manager = store.create_user(admin, {'username': 'project-manager', 'project_ids': ['project-a'], 'scopes': ['read', 'admin']})
     store.create_key({'id': manager['id'], 'credential_type': 'bootstrap'},
                      {'name': 'fixture-read', 'project_ids': ['project-a'], 'scopes': ['read']})
     first = event('project-a',generate=False,payload={'title':'Decisión de origen','content':'La proyección requiere fencing.','category':'Arquitectura','tags':['diseño, seguro'],'source':{'uri':'fixture://source-a'},'facts':[{'subject':'proyección','predicate':'requiere','object':'fencing','evidence_quote':'La proyección requiere fencing.'}]})
@@ -56,12 +70,22 @@ def start(dsn):
             return await super().get_response(aliases.get(path, path), scope)
     # Generated corpus answers are off by default (MEMORY_CORPUS_ANSWER=off, D-4); the portal flow asks one, so the fixture opts in. The provider is
     # the synthetic patch below; the model name is synthetic and the Ollama URL does not resolve, so nothing reaches a model.
-    settings = Settings(dsn,allowed_origins=(BASE,),cookie_secure=False,ollama_url='http://synthetic.invalid',llm_model='synthetic-fixture-model',corpus_answer_enabled=True)
-    app.mount('/memory-api',create_app(settings,store=store))
+    # The people enter through the simulated Google (`oidc_stub.py`): `server.fixture_google.claims` says who is at the other side.
+    secret = tempfile.NamedTemporaryFile('w', suffix='.secret')
+    secret.write('synthetic-client-secret')
+    secret.flush()
+    google = GoogleStub(time.time)
+    for username in ('fixture-admin', 'alice', 'reader', 'account-user', 'project-manager', 'managed-person', 'delegated-person'):
+        link(store, username)
+    settings = Settings(dsn,public_url=BASE,oidc_google_client_id='test-client',oidc_google_client_secret_file=secret.name,allowed_origins=(BASE,),cookie_secure=False,ollama_url='http://synthetic.invalid',llm_model='synthetic-fixture-model',corpus_answer_enabled=True)
+    api = create_app(settings,store=store)
+    app.mount('/memory-api',api)
     app.mount('/',PublicPages(directory=os.environ.get('KAIROS_E2E_WEB_ROOT', '/web'),html=True))
-    server = uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=8898,log_level='error',log_config=None))
-    server.fixture_corpus_patch = patch('memory_platform.corpus_answers.NativeCorpusProvider.answer', new=synthetic_corpus_answer)
-    server.fixture_corpus_patch.start()
+    server = uvicorn.Server(uvicorn.Config(FrontDoor(app,api),host='127.0.0.1',port=8898,log_level='error',log_config=None))
+    server.fixture_google, server.fixture_secret = google, secret
+    server.fixture_patches = [patch('memory_platform.corpus_answers.NativeCorpusProvider.answer', new=synthetic_corpus_answer), patch.object(egress, 'client', google.client)]
+    for replaced in server.fixture_patches:
+        replaced.start()
     threading.Thread(target=server.run,daemon=True).start()
     for _ in range(100):
         try:

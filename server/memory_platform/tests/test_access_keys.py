@@ -23,7 +23,7 @@ from memory_platform.config import Settings
 from memory_platform.errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
 from memory_platform.store import Store
 from memory_platform.store_pool import close_pool
-from memory_platform.tests import test_passwords as pw
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 from memory_platform.tests.test_store_pool import pool_store
 
@@ -67,11 +67,8 @@ class ExpiryTests(KeysFixture):
         scope = {'project_ids': ['p1'], 'scopes': ['read', 'admin']}
         created = client.post('/v1/keys', json={'name': 'dated', 'expires_at': '2998-01-01T00:00:00Z', **scope}, headers=headers)
         self.assertEqual(created.status_code, 200, created.text)
-        with pw.Derivations() as spy:
-            result = self.client().post('/v1/users', json={'username': 'delegate', 'password': pw.PASSWORD, **scope},
-                                        headers=self.bearer(created.json()['token']))
-        self.assertEqual((result.status_code, result.json().get('error', {}).get('code')), (403, 'forbidden'))
-        self.assertEqual(spy.calls, [])
+        with self.assertRaises(Forbidden):
+            self.store.create_user(self.auth.authenticate_bearer(created.json()['token']), {'username': 'delegate', **scope})
         self.assertEqual(self.count("SELECT count(*) FROM memory.actors WHERE username='delegate'"), 0)
 
     def test_an_expiring_project_admin_key_gets_403_even_for_an_existing_username(self):
@@ -79,9 +76,8 @@ class ExpiryTests(KeysFixture):
         scope = {'project_ids': ['p1'], 'scopes': ['read', 'admin']}
         issued = client.post('/v1/keys', json={'name': 'dated', 'expires_at': '2998-01-01T00:00:00Z', **scope}, headers=headers)
         self.assertEqual(issued.status_code, 200, issued.text)
-        response = self.client().post('/v1/users', json={'username': 'ana', 'password': pw.PASSWORD, **scope},
-                                      headers=self.bearer(issued.json()['token']))
-        self.assertEqual((response.status_code, response.json()['error']['code']), (403, 'forbidden'))
+        with self.assertRaises(Forbidden):
+            self.store.create_user(self.auth.authenticate_bearer(issued.json()['token']), {'username': 'ana', **scope})
 
     def test_a_dated_admin_key_bounds_the_successor_of_an_undated_key_of_its_family_and_may_not_rotate_a_sister(self):
         client, headers = self.admin_session()
@@ -100,12 +96,12 @@ class ExpiryTests(KeysFixture):
                          datetime.fromisoformat(issuer['expires_at']))
 
     def test_audit_correlates_issued_users_and_keys_to_the_session_or_key_id(self):
-        login = self.auth.login('bea', pw.PASSWORD, '198.51.100.55')
+        login = sign_in(self.auth, 'bea', '198.51.100.55')
         session = login['actor']
         spec = {'project_ids': ['p1'], 'scopes': ['admin', 'read']}
         issuer = self.store.create_key(session, {'name': 'issuer', **spec})
         bearer = self.auth.authenticate_bearer(issuer['token'])
-        child = self.store.create_user(bearer, {'username': 'audit-child', 'password': pw.PASSWORD, **spec})
+        child = self.store.create_user(bearer, {'username': 'audit-child', **spec})
         rotated = self.store.rotate_key(bearer, issuer['id'])
         rows = self.observer.execute("SELECT actor_id,resource_id FROM memory.audit_events WHERE action='access.credential' ORDER BY id").fetchall()
         self.assertEqual([(actor, json.loads(resource)) for actor, resource in rows], [
@@ -425,12 +421,6 @@ class RotationTests(KeysFixture):
     def seconds_left(self, key_id):
         return self.count('SELECT extract(epoch FROM expires_at-clock_timestamp()) FROM memory.api_keys WHERE id=%s', key_id)
 
-    def test_password_reset_with_revoke_keys_revokes_both_sides_of_rotation(self):
-        rotated = self.rotate().json()
-        self.assertEqual([self.with_key(self.old['token']), self.with_key(rotated['token'])], [200, 200])
-        self.store.set_password('bea', 'new-test-password', revoke_keys=True)
-        self.assertEqual([self.with_key(self.old['token']), self.with_key(rotated['token'])], [401, 401])
-
     def test_rotated_key_starts_without_last_use_even_when_the_old_key_was_used(self):
         self.assertEqual(self.with_key(self.old['token']), 200)
         self.assertIsNotNone(self.row(self.old['id'], 'last_used_at')[0])
@@ -506,34 +496,13 @@ class RotationTests(KeysFixture):
         self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='key.rotated'"), 1)
 
     def test_two_rotations_at_once_issue_one_key(self):
-        actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.90')['actor']
+        actor = sign_in(self.auth, 'bea', '198.51.100.90')['actor']
         before = self.keys()
         waited, first, second = self.run_pair(lambda: self.store.rotate_key(actor, self.old['id']), lambda: self.store.rotate_key(actor, self.old['id']), 'key.rotated')
         self.assertTrue(waited, 'the second rotation did not wait for the first')
         self.assertIsInstance(first, dict, first)
         self.assertIsInstance(second, Conflict, second)
         self.assertEqual(self.keys(), before + 1)
-
-    def test_a_revocation_of_every_key_of_the_owner_that_comes_after_the_rotation_takes_the_new_key_too(self):
-        # the rotation locks the row of the OWNER: `admin set-password --revoke-keys` (which updates it) waits for the rotation and then revokes the key it issued
-        root = self.auth.login('root-user', 'root-password-123', '198.51.100.91')['actor']
-        waited, rotated, reset = self.run_pair(lambda: self.store.rotate_key(root, self.old['id']),
-                                               lambda: self.store.set_password('bea', 'another-password-456', revoke_keys=True), 'key.rotated')
-        self.assertTrue(waited, 'set-password did not wait for the rotation')
-        self.assertIsInstance(rotated, dict, rotated)
-        self.assertIsInstance(reset, dict, reset)
-        self.assertIsNotNone(self.row(rotated['id'], 'revoked_at')[0], 'the key issued by the rotation is revoked with the others')
-        self.assertEqual(self.with_key(rotated['token']), 401)
-
-    def test_a_rotation_that_comes_after_the_revocation_of_every_key_of_the_owner_issues_nothing(self):
-        root = self.auth.login('root-user', 'root-password-123', '198.51.100.92')['actor']
-        before = self.keys()
-        waited, reset, rotated = self.run_pair(lambda: self.store.set_password('bea', 'another-password-456', revoke_keys=True),
-                                               lambda: self.store.rotate_key(root, self.old['id']), 'keys.revoked')
-        self.assertTrue(waited, 'the rotation did not wait for set-password')
-        self.assertIsInstance(reset, dict, reset)
-        self.assertIsInstance(rotated, Conflict, rotated)
-        self.assertEqual(self.keys(), before)
 
     def test_authorization_and_existence_come_before_the_state_of_the_key(self):
         self.assertEqual(self.bea_client.delete('/v1/keys/' + self.old['id'], headers=self.headers).status_code, 200)
@@ -551,7 +520,7 @@ class RotationTests(KeysFixture):
                 self.assertEqual(self.rotate(target['id'], body=body).status_code, 422)
         self.assertEqual(self.rotate(target['id'], body={'grace_seconds': 7 * 86400}).status_code, 200)
         with self.assertRaises(MemoryError) as raised:
-            self.store.rotate_key(self.auth.login('bea', pw.PASSWORD, '198.51.100.93')['actor'], reading_key['id'], -5)
+            self.store.rotate_key(sign_in(self.auth, 'bea', '198.51.100.93')['actor'], reading_key['id'], -5)
         self.assertEqual(raised.exception.code, 'invalid_rotation')
 
     def rotated(self, key_id):
@@ -560,7 +529,7 @@ class RotationTests(KeysFixture):
     def test_only_the_owner_or_the_global_administrator_may_rotate_a_key_anyone_else_gets_the_404_of_an_unknown_one(self):
         # fix1 of the review of phase 4, gaps 1 and 3 (decision of the user, 2026-11-27: «owner or global admin»). cid administers p1 with every permission of bea's key, so
         # she could issue one like it; rotating bea's key would hand her a token that acts as bea. She gets what an unknown id gets, and nothing changes.
-        self.store.create_user(self.admin, {'username': 'cid', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read', 'write', 'admin']})
+        self.store.create_user(self.admin, {'username': 'cid', 'project_ids': ['p1'], 'scopes': ['read', 'write', 'admin']})
         cid, cid_headers = self.session('cid')
         cid_key = cid.post('/v1/keys', json={'name': 'cid', 'project_ids': ['p1'], 'scopes': ['read', 'write', 'admin']}, headers=cid_headers).json()
         root_key = self.store.create_key(self.admin, {'name': 'root', 'project_ids': ['p1'], 'scopes': ['read', 'write', 'admin']})  # a key is never the global administrator
@@ -593,8 +562,8 @@ class RotationTests(KeysFixture):
 
     def test_a_caller_that_may_not_rotate_the_key_is_refused_before_it_waits_for_any_lock(self):
         # fix1 of the review of phase 4, gap 4: the caller is authorized without locks first; only then the rows of the owner and of the key are locked (and the caller authorized again)
-        root = self.auth.login('root-user', 'root-password-123', '198.51.100.94')['actor']
-        ana = self.auth.login('ana', pw.PASSWORD, '198.51.100.95')['actor']
+        root = sign_in(self.auth, 'root-user', '198.51.100.94')['actor']
+        ana = sign_in(self.auth, 'ana', '198.51.100.95')['actor']
         reading = self.bea_client.post('/v1/keys', json={'name': 'reader', 'project_ids': ['p1'], 'scopes': ['read']}, headers=self.headers).json()
         reader = self.auth.authenticate_bearer(reading['token'])
         for refused, expected in ((lambda: self.store.rotate_key(ana, self.old['id']), NotFound), (lambda: self.store.rotate_key(reader, self.old['id']), Forbidden)):
@@ -612,7 +581,7 @@ class RotationTests(KeysFixture):
         # first, the rotation waits for it and is refused with 401 without issuing a key; if the rotation gets there first, the end of the session waits for it.
         for order, n in (('the end of the session first', 96), ('the rotation first', 97)):
             with self.subTest(order=order):
-                login = self.auth.login('root-user', 'root-password-123', '198.51.100.%d' % n)
+                login = sign_in(self.auth, 'root-user', '198.51.100.%d' % n)
                 made = self.bea_client.post('/v1/keys', json={'name': 'm', 'project_ids': ['p1'], 'scopes': ['read']}, headers=self.headers).json()
                 before = self.keys()
                 if order == 'the end of the session first':
@@ -633,12 +602,12 @@ class RotationTests(KeysFixture):
         # fix2 of the review of phase 4 (attempt 2, row 1): the caller is authorized AGAIN under the locks, with the same rule (owner or global administrator), not only with
         # `_delegate`. zed is the global administrator and administers p1 with every permission of the key, so `_delegate` alone would let her through; another transaction takes
         # `is_admin` away from her and holds the row (hers, or hers and bea's) while the rotation waits for it. After the wait: the 404 of an unknown key and nothing issued.
-        self.store.create_user(self.admin, {'username': 'zed', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read', 'write', 'admin']})
+        self.store.create_user(self.admin, {'username': 'zed', 'project_ids': ['p1'], 'scopes': ['read', 'write', 'admin']})
         zed_id = self.count("SELECT id FROM memory.actors WHERE username='zed'")
         for held, n in (('her row', 120), ('her row and the row of bea', 121)):
             with self.subTest(held=held):
                 self.make_admin('zed')
-                zed = self.auth.login('zed', pw.PASSWORD, '198.51.100.%d' % n)['actor']
+                zed = sign_in(self.auth, 'zed', '198.51.100.%d' % n)['actor']
                 made = self.bea_client.post('/v1/keys', json={'name': 'm', 'project_ids': ['p1'], 'scopes': ['read', 'write']}, headers=self.headers).json()
                 before = self.keys()
                 holder = self.psycopg.connect(self.dsn)
@@ -695,7 +664,7 @@ class RotationTests(KeysFixture):
         self.observer.execute("UPDATE memory.api_keys SET created_at=t0, expires_at=t0+%s*interval '1 second' FROM (SELECT clock_timestamp()-interval '1 hour' AS t0) n WHERE id=%s",
                               (days * 86400, made['id']))  # one instant for both: the lifetime is exactly that many days
         original = self.row(made['id'], 'expires_at')
-        bea = self.auth.login('bea', pw.PASSWORD, '198.51.100.98')['actor']
+        bea = sign_in(self.auth, 'bea', '198.51.100.98')['actor']
         with patch.object(self.store, 'transaction', madrid):
             done = self.store.rotate_key(bea, made['id'])
         self.assertEqual(self.row(done['id'], 'expires_at'), original)

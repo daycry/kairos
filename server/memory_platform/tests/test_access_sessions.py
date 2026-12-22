@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from memory_platform.errors import Forbidden, Unauthorized
-from memory_platform.tests import test_passwords as pw
+from memory_platform.tests.accounts import open_session, sign_in
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 
 FIELDS = {'id', 'created_at', 'expires_at', 'client_ip', 'current'}
@@ -22,8 +22,8 @@ class SessionsTests(UsersFixture):
     def test_the_list_shows_the_live_sessions_with_their_address_and_the_current_one_and_no_secret(self):
         first, _ = self.session()
         self.session()
-        other = self.auth.login('bea', pw.PASSWORD, '198.51.100.7')
-        gone = self.auth.login('bea', pw.PASSWORD, '198.51.100.8')
+        other = sign_in(self.auth, 'bea', '198.51.100.7')
+        gone = sign_in(self.auth, 'bea', '198.51.100.8')
         self.auth.logout(gone['session_token'])
         listed = first.get('/v1/auth/sessions')
         self.assertEqual(listed.status_code, 200, listed.text)
@@ -39,13 +39,13 @@ class SessionsTests(UsersFixture):
             self.assertNotIn(secret, text)
 
     def test_the_login_keeps_the_client_address_of_the_session(self):
-        self.auth.login('bea', pw.PASSWORD, '203.0.113.9')
+        sign_in(self.auth, 'bea', '203.0.113.9')
         self.assertEqual(self.count('SELECT count(*) FROM memory.web_sessions WHERE actor_id=%s AND client_ip=%s AND created_at IS NOT NULL', self.bea, '203.0.113.9'), 1)
 
     def test_closing_the_others_keeps_the_current_one(self):
         first, headers = self.session()
         second, _ = self.session()
-        third = self.auth.login('bea', pw.PASSWORD, '198.51.100.9')
+        third = sign_in(self.auth, 'bea', '198.51.100.9')
         done = first.post('/v1/auth/sessions/revoke-others', headers=headers)
         self.assertEqual((done.status_code, done.json()), (200, {'revoked': 2}), done.text)
         self.assertEqual(second.get('/v1/auth/me').status_code, 401, 'each closed session gets 401 on its next request')
@@ -71,14 +71,14 @@ class SessionsTests(UsersFixture):
     def test_the_list_hides_the_expired_sessions(self):
         # fix1 of the review of phase 3 (gap 6): a session that expired is dead, as a closed one
         first, _ = self.session()
-        gone = self.auth.login('bea', pw.PASSWORD, '198.51.100.10')['actor']
+        gone = sign_in(self.auth, 'bea', '198.51.100.10')['actor']
         self.observer.execute("UPDATE memory.web_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id=%s", (gone['session_id'],))
         self.assertEqual([item['current'] for item in first.get('/v1/auth/sessions').json()['items']], [True])
 
     def test_the_administrator_who_names_itself_closes_its_current_session_too(self):
         # fix1 of the review of phase 3 (gap 6): `users/{id}/sessions/revoke` closes EVERY session of the user, the caller's own current one when it names itself (T-15 decision)
         root, headers = self.root()
-        self.auth.login('root-user', 'root-password-123', '198.51.100.11')
+        sign_in(self.auth, 'root-user', '198.51.100.11')
         done = root.post('/v1/users/%s/sessions/revoke' % self.admin['id'], headers=headers)
         self.assertEqual((done.status_code, done.json()), (200, {'id': self.admin['id'], 'revoked': 2}), done.text)
         self.assertEqual(root.get('/v1/auth/me').status_code, 401, 'the current session is closed too')
@@ -87,10 +87,10 @@ class SessionsTests(UsersFixture):
     def test_the_administrator_lists_the_live_sessions_of_another_user_and_no_secret(self):
         # fix1 of the review of phase 3 (gap 10, CA-42): `GET /v1/users/{id}/sessions`, the same fields as `GET /v1/auth/sessions`
         first, _ = self.session()
-        other = self.auth.login('bea', pw.PASSWORD, '198.51.100.12')
-        closed = self.auth.login('bea', pw.PASSWORD, '198.51.100.13')
+        other = sign_in(self.auth, 'bea', '198.51.100.12')
+        closed = sign_in(self.auth, 'bea', '198.51.100.13')
         self.auth.logout(closed['session_token'])
-        expired = self.auth.login('bea', pw.PASSWORD, '198.51.100.14')['actor']
+        expired = sign_in(self.auth, 'bea', '198.51.100.14')['actor']
         self.observer.execute("UPDATE memory.web_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id=%s", (expired['session_id'],))
         root, _ = self.root()
         listed = root.get('/v1/users/%s/sessions' % self.bea)
@@ -135,25 +135,24 @@ class SessionsTests(UsersFixture):
 
 
 class SessionsRaceTests(UsersFixture):
-    def hold_login(self, username, password, then):
+    def hold_login(self, username, then):
         """A login of `username` stops with its session inserted and not committed (it holds `FOR SHARE` on the row of the user); `then()` runs on another thread and must wait for it."""
         entered, release, out = threading.Event(), threading.Event(), {}
-        real = self.store._describe
+        real = self.auth._open_session
 
-        def describe(c, row, credential_type, credential_id=None):
-            actor = real(c, row, credential_type, credential_id)
-            if threading.current_thread() is login:
-                entered.set()
-                release.wait(60)
-            return actor
+        def opened(*args):
+            session = real(*args)
+            entered.set()
+            release.wait(60)
+            return session
 
         def run(name, call):
             try:
                 out[name] = call()
             except BaseException as exc:
                 out[name] = exc
-        with patch.object(self.store, '_describe', describe):
-            login = threading.Thread(target=run, args=('login', lambda: self.auth.login(username, password, '198.51.100.20')))
+        with patch.object(self.auth, '_open_session', opened):
+            login = threading.Thread(target=run, args=('login', lambda: open_session(self.auth, username, '198.51.100.20')))
             login.start()
             self.assertTrue(entered.wait(60))
             other = threading.Thread(target=run, args=('other', then))
@@ -169,76 +168,42 @@ class SessionsRaceTests(UsersFixture):
         return waited, out['login'], out['other']
 
     def test_a_login_in_progress_while_the_others_are_closed_gets_closed_too(self):
-        current = self.auth.login('bea', pw.PASSWORD, '198.51.100.21')['actor']
-        waited, login, closed = self.hold_login('bea', pw.PASSWORD, lambda: self.store.revoke_other_sessions(current))
+        current = sign_in(self.auth, 'bea', '198.51.100.21')['actor']
+        waited, login, closed = self.hold_login('bea', lambda: self.store.revoke_other_sessions(current))
         self.assertTrue(waited, 'the closing did not wait for the login in progress (no lock on the row of the user)')
         self.assertEqual(closed, {'revoked': 1})
         with self.assertRaises(Unauthorized):
             self.auth.authenticate_session(login['session_token'])
         self.assertEqual([item['current'] for item in self.store.list_own_sessions(current)], [True], 'the current one stays')
 
-    def test_password_reset_closes_a_session_inserted_by_a_login_in_progress(self):
-        waited, login, reset = self.hold_login('bea', pw.PASSWORD,
-                                              lambda: self.store.set_password('bea', 'new-test-password'))
-        self.assertTrue(waited)
-        self.assertIsInstance(reset, dict)
-        with self.assertRaises(Unauthorized):
-            self.auth.authenticate_session(login['session_token'])
-
     def test_a_login_in_progress_while_the_administrator_closes_them_gets_closed_too(self):
-        root = self.auth.login('root-user', 'root-password-123', '198.51.100.22')['actor']
-        waited, login, closed = self.hold_login('bea', pw.PASSWORD, lambda: self.store.revoke_user_sessions(root, self.bea))
+        root = sign_in(self.auth, 'root-user', '198.51.100.22')['actor']
+        waited, login, closed = self.hold_login('bea', lambda: self.store.revoke_user_sessions(root, self.bea))
         self.assertTrue(waited)
         self.assertEqual(closed, {'id': self.bea, 'revoked': 1})
         with self.assertRaises(Unauthorized):
             self.auth.authenticate_session(login['session_token'])
 
     def test_a_session_closed_while_the_closing_waits_is_401(self):
-        """The password changes from another session (it holds the row of the user and has closed this one, uncommitted): the closing of the others waits for it, then its own credential
+        """Another session closes the others (it holds the row of the user and has closed this one, uncommitted): the closing of the others waits for it, then its own credential
         is checked again and is gone."""
-        mine = self.auth.login('bea', pw.PASSWORD, '198.51.100.23')['actor']
-        other = self.auth.login('bea', pw.PASSWORD, '198.51.100.24')['actor']
-        waited, changed, closed = self.run_pair(lambda: self.store.change_password(other, pw.PASSWORD, 'brand-new-password-456', '198.51.100.24'),
-                                                lambda: self.store.revoke_other_sessions(mine), 'password.changed')
+        mine = sign_in(self.auth, 'bea', '198.51.100.23')['actor']
+        other = sign_in(self.auth, 'bea', '198.51.100.24')['actor']
+        waited, changed, closed = self.run_pair(lambda: self.store.revoke_other_sessions(other),
+                                                lambda: self.store.revoke_other_sessions(mine), 'sessions.revoked')
         self.assertTrue(waited)
-        self.assertEqual(changed, {'changed': True})
+        self.assertEqual(changed, {'revoked': 1})
         self.assertIsInstance(closed, Unauthorized, closed)
 
     def test_an_administrator_disabled_while_the_closing_waits_is_401(self):
         self.make_admin('bea')
-        root = self.auth.login('root-user', 'root-password-123', '198.51.100.25')['actor']
-        bea = self.auth.login('bea', pw.PASSWORD, '198.51.100.26')['actor']
+        root = sign_in(self.auth, 'root-user', '198.51.100.25')['actor']
+        bea = sign_in(self.auth, 'bea', '198.51.100.26')['actor']
         waited, disabled, closed = self.run_pair(lambda: self.store.set_user_disabled(bea, self.admin['id'], True), lambda: self.store.revoke_user_sessions(root, self.bea), 'user.disabled')
         self.assertTrue(waited)
         self.assertIsInstance(disabled, dict, disabled)
         self.assertIsInstance(closed, Unauthorized, closed)
         self.assertEqual(self.count('SELECT count(*) FROM memory.web_sessions WHERE actor_id=%s AND revoked_at IS NULL', self.bea), 1, 'the session of bea stays')
-
-    def change_while(self, closing, hold_action):
-        """The change of password of a session of bea derives while `closing` closes that session (and holds the row of bea, uncommitted): its last transaction waits for it."""
-        mine = self.auth.login('bea', pw.PASSWORD, '198.51.100.27')['actor']
-        before = self.count('SELECT count(*) FROM memory.audit_events')
-        stored = self.stored_hash('bea')
-        waited, closed, changed = self.run_pair(lambda: closing(mine), lambda: self.store.change_password(mine, pw.PASSWORD, 'brand-new-password-456', '198.51.100.27'), hold_action)
-        self.assertTrue(waited, 'the change did not wait for the row of the user')
-        self.assertIsInstance(closed, dict, closed)
-        self.assertIsInstance(changed, Unauthorized, 'a session closed while the change waited changed the password')
-        self.assertEqual(self.stored_hash('bea'), stored, 'nothing changed')
-        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='password.changed'"), 0, 'no event')
-        self.assertGreater(self.count('SELECT count(*) FROM memory.audit_events'), before)
-
-    def test_a_change_of_password_from_a_session_closed_by_a_disabling_is_401(self):
-        # fix1 of the review of phase 3 (gap 2): the session is checked again under the lock of the row of the user
-        root = self.auth.login('root-user', 'root-password-123', '198.51.100.28')['actor']
-        self.change_while(lambda mine: self.store.set_user_disabled(root, self.bea, True), 'user.disabled')
-
-    def test_a_change_of_password_from_a_session_closed_by_the_administrator_is_401(self):
-        root = self.auth.login('root-user', 'root-password-123', '198.51.100.29')['actor']
-        self.change_while(lambda mine: self.store.revoke_user_sessions(root, self.bea), 'sessions.revoked')
-
-    def test_a_change_of_password_from_a_session_closed_by_another_session_is_401(self):
-        other = self.auth.login('bea', pw.PASSWORD, '198.51.100.30')['actor']
-        self.change_while(lambda mine: self.store.revoke_other_sessions(other), 'sessions.revoked')
 
     def test_the_store_refuses_a_key_with_403_after_checking_it(self):
         token = self.store.create_key(self.admin, {'name': 'k', 'project_ids': ['p1'], 'scopes': ['read', 'admin']})['token']

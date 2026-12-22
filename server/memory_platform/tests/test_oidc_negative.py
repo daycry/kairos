@@ -6,7 +6,7 @@ import httpx
 
 from memory_platform import egress, observability
 from memory_platform.auth import Auth, login_name_digest
-from memory_platform.tests.test_oidc_flow import CALLBACK, ORIGIN, SECRET, GoogleFixture
+from memory_platform.tests.test_oidc_flow import CALLBACK, SECRET, GoogleFixture
 
 DENIED = '/login?error=access_denied'
 
@@ -187,14 +187,13 @@ class AccountTests(Refusals):
 
 
 class LimitTests(Refusals):
-    def test_ten_failures_block_the_ip_for_both_logins_and_no_other_ip(self):
+    def test_ten_failures_block_the_ip_and_no_other_ip(self):
         state = self.start()['state']
         for _ in range(10):
             self.callback('other')
         self.refused(self.callback(state), '/login?error=rate_limited', 10)
         self.assertEqual(self.one('SELECT count(*) FROM memory.oidc_states WHERE consumed_at IS NOT NULL'), 0)
-        answer = self.browser.post('/v1/auth/login', json={'username': 'ana', 'password': 'x'}, headers={'Origin': ORIGIN})
-        self.assertEqual(answer.status_code, 429)
+        self.assertEqual(self.ask().status_code, 429)
         other = self.client(ip='192.0.2.2')
         self.assertEqual(self.callback(self.start(other)['state'], other).headers['location'], '/app')
 

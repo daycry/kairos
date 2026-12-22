@@ -10,7 +10,7 @@ PERMISSION = Literal['read', 'write', 'admin', 'publish', 'validate']
 
 class ErrorBody(BaseModel):
     # The envelope every refusal of the API answers with (`app.error`): a stable code and a fixed message; `retry_after`, whole seconds, when the answer carries `Retry-After`
-    # (a 429 of `limits.py`, a 503 `login_busy`). Open to more fields (no `extra="forbid"`): an answer may grow.
+    # (a 429 of `limits.py`). Open to more fields (no `extra="forbid"`): an answer may grow.
     code: str
     message: str
     retry_after: int | None = None

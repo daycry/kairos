@@ -596,7 +596,7 @@ class ToolEndpointParityTests(unittest.TestCase):
     def test_another_actor_with_read_and_write_cannot_see_nor_rebuild_the_corpora_of_the_first(self):
         """A second real actor on the same project: the read endpoint, the tool and the translation all answer the not-found of the tool for a name that is the first actor's."""
         s = self.scenario
-        user = s.store.create_user(s.admin, {'username': 'peer-' + uuid.uuid4().hex[:10], 'password': 'synthetic-password-123', 'project_ids': [s.pid], 'scopes': ['read', 'write']})
+        user = s.store.create_user(s.admin, {'username': 'peer-' + uuid.uuid4().hex[:10], 'project_ids': [s.pid], 'scopes': ['read', 'write']})
         made = s.store.create_key(s.admin, {'name': 'peer key', 'project_ids': [s.pid], 'scopes': ['read', 'write']})  # only an admin delegates a key: hand it to the peer
         with s.store.transaction() as c:
             c.execute('UPDATE memory.api_keys SET actor_id=%s WHERE id=%s', (user['id'], made['id']))

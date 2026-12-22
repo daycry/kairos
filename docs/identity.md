@@ -1,6 +1,6 @@
 # Identidad, equipos y claves de Kairos
 
-En una instalación rápida, el código temporal de `memory-api` sirve para crear la contraseña inicial de `admin`. Para cada agente emite después una clave de Kairos. La clave de un proveedor de IA, si lo activas, se configura por separado en el asistente y solo la usa el servidor.
+Las personas entran con su cuenta de Google. Kairos no tiene contraseñas. Para cada agente emite después una clave de Kairos. La clave de un proveedor de IA, si lo activas, se configura por separado en el asistente y solo la usa el servidor.
 
 Crea **un usuario por persona, una clave por máquina y otra por integración**. Limita cada clave a los proyectos y permisos que necesita. Registra el titular, el destino, el identificador de clave y la fecha de renovación. Guarda el valor secreto solo en el almacén privado del destino.
 
@@ -35,10 +35,10 @@ origen = "http://127.0.0.1:5173"
 directorio = Path(input("Directorio privado existente: ")).expanduser().resolve(strict=True)
 proyecto = "p1"
 
-def entrar(usuario):
+def entrar(titular):
     cliente = Client(base_url=origen, headers={"Origin": origen})
-    datos = {"username": usuario, "password": getpass("Contraseña de " + usuario + ": ")}
-    acceso = cliente.post("/v1/auth/login", json=datos).raise_for_status().json()
+    cliente.cookies.set("memory_session", getpass("Cookie memory_session de " + titular + ": "))
+    acceso = cliente.get("/v1/auth/me").raise_for_status().json()
     cliente.headers["X-CSRF-Token"] = acceso["csrf_token"]
     return cliente
 
@@ -56,23 +56,25 @@ def emitir(cliente, nombre, permisos):
     return guardar(cliente.post("/v1/keys", json=datos))
 ```
 
+Para usar la API como persona, entra antes en el portal con Google y copia el valor de la cookie `memory_session` desde las herramientas del navegador. Es una credencial: escríbela solo en tu consola privada y cierra la sesión al terminar. Al leerla, la consola recibe un `X-CSRF-Token` nuevo, así que recarga la pestaña del portal antes de seguir usándola.
+
 Cada cliente conserva su propia cookie y cabecera CSRF. Si vuelves a consultar `GET /v1/auth/me` con una sesión, actualiza `X-CSRF-Token` con el nuevo `csrf_token`. Las claves se muestran solo al crearlas o rotarlas. Si se pierde la respuesta o falla la escritura del fichero, revisa el inventario y revoca la emisión sin guardar antes de repetir. No imprimas las respuestas de creación.
 
 ## 1. Alta de persona
 
-**Portal.** En **Usuarios**, indica el usuario `lucia`, una contraseña inicial de 12 a 1024 caracteres y el proyecto `p1`. Para la responsable del ejemplo marca **Administrar**, **Consultar**, **Capturar memoria**, **Publicar documentos** y **Validar aprendizajes**. Pulsa **Crear usuario**. Los permisos seleccionados se aplican a todos los proyectos marcados. Para dar permisos distintos por proyecto, el administrador general puede usar **Editar permisos** y **Guardar permisos**. El administrador de proyecto ve las altas de esta visita y solo puede delegar los permisos disponibles.
+Las altas con contraseña se retiraron: `POST /v1/users` responde 410 `use_invitation`. Lucía necesita una cuenta con su identidad de Google vinculada y, en el proyecto `p1`, los permisos **Administrar**, **Consultar**, **Capturar memoria**, **Publicar documentos** y **Validar aprendizajes**. Las cuentas que ya existían conservan sus permisos y sus claves.
 
-**API.** Abre la sesión del administrador general y conserva el identificador devuelto.
+**Portal.** El administrador general cambia los permisos por proyecto con **Editar permisos** y **Guardar permisos**.
+
+**API.** Abre la sesión del administrador general y busca el identificador de Lucía.
 
 ```python
-general = entrar(input("Administrador general: "))
-persona = {"username": "lucia", "password": getpass("Contraseña inicial: "),
-           "project_ids": [proyecto], "scopes": ["admin", "read", "write", "publish", "validate"]}
-usuario_id = general.post("/v1/users", json=persona).raise_for_status().json()["id"]
-del persona
+general = entrar("administrador general")
+usuarios = general.get("/v1/users").raise_for_status().json()["items"]
+usuario_id = next(u["id"] for u in usuarios if u["username"] == "lucia")
 ```
 
-Entrega la contraseña por un canal privado. Lucía puede sustituirla al entrar desde **Mi cuenta → Cambiar contraseña**. A partir de aquí, cada titular introduce su propia contraseña en su terminal. Si usáis consolas separadas, repetid la preparación en cada una y compartid solo los identificadores necesarios.
+A partir de aquí, cada titular usa su propia sesión en su terminal. Si usáis consolas separadas, repetid la preparación en cada una y compartid solo los identificadores necesarios.
 
 ## 2. Alta de máquina
 
@@ -148,34 +150,13 @@ _ = titular.delete(f"/v1/keys/{equipo_id}").raise_for_status()
 _ = titular.post("/v1/auth/sessions/revoke-others").raise_for_status()
 ```
 
-Si también se perdió la contraseña, cámbiala y revisa el inventario completo. Consulta los [procedimientos de operación](operations.md#claves-y-acceso) para comprobar las emisiones vinculadas a la clave.
+Si también se perdió el acceso a la cuenta de Google, recupérala con Google y revisa el inventario completo. Consulta los [procedimientos de operación](operations.md#claves-y-acceso) para comprobar las emisiones vinculadas a la clave.
 
 ## 8. Recuperación del administrador
 
-**Portal.** Si aún conoces la contraseña, inicia sesión y abre **Mi cuenta → Cambiar contraseña**. Indica la actual y la nueva. La sesión actual se conserva y se cierran las demás. Si olvidaste la contraseña, el portal requiere primero la intervención del operador que se describe abajo. Después vuelve a iniciar sesión con la nueva contraseña.
+Kairos no guarda contraseñas que recuperar. La cuenta de administrador se recupera recuperando la cuenta de Google vinculada a ella. `POST /v1/auth/password` responde 410 `password_auth_removed` y el comando `admin set-password` termina con ese mismo código, sin cambiar nada.
 
-**API con contraseña actual.** Usa la sesión general.
-
-```python
-_ = general.post("/v1/auth/password", json={
-    "current_password": getpass("Contraseña actual: "),
-    "new_password": getpass("Contraseña nueva: "),
-}).raise_for_status()
-```
-
-**Comando si se olvidó.** En el host del servidor, desde la carpeta de Compose y con su configuración habitual, define en una consola POSIX `KAIROS_USERNAME` con el usuario administrador existente y `KAIROS_PASSWORD_FILE` con la ruta absoluta de un fichero privado UTF-8 que contenga la nueva contraseña. El contenedor lo lee con el uid 10001: haz que ese uid sea su propietario, por ejemplo con `sudo chown 10001 "$KAIROS_PASSWORD_FILE"` y `sudo chmod 0400 "$KAIROS_PASSWORD_FILE"`, o su grupo con `0440`. No lo hagas legible para todos (`chmod o+r`): cualquier usuario del host leería la contraseña. Ejecuta el operador una sola vez.
-
-```sh
-docker compose run --rm --no-deps -v "${KAIROS_PASSWORD_FILE:?}:/run/secrets/recovery:ro" memory-admin set-password --username "${KAIROS_USERNAME:?}" --password-file /run/secrets/recovery
-```
-
-**Paquete de instalación rápida.** El stack del ZIP o de `kairos-compose.yaml` no tiene el servicio `memory-admin`. El mismo operador viaja en la imagen de `memory-api`, que ya tiene la conexión a la base. Desde la carpeta del stack, define las dos variables como arriba y pasa el fichero por la entrada estándar, sin montarlo ni cambiar sus permisos. Con el archivo del registro añade `-f kairos-compose.yaml` después de `-p kairos`.
-
-```sh
-docker compose -p kairos exec -T memory-api python -m memory_platform.admin set-password --username "${KAIROS_USERNAME:?}" --password-file /dev/stdin < "${KAIROS_PASSWORD_FILE:?}"
-```
-
-El operador cierra todas las sesiones de la cuenta y mantiene sus claves de API. Añade `--revoke-keys` solo si también debes retirarlas. Si la cuenta estaba deshabilitada, otro administrador general debe pulsar **Rehabilitar** en **Usuarios**, o el operador puede usar `enable-user` como indica [Operación](operations.md#claves-y-acceso). Retira el fichero temporal conforme a las normas de tu instalación. El bootstrap se reserva para el alta inicial.
+Si la cuenta estaba deshabilitada, otro administrador general debe pulsar **Rehabilitar** en **Usuarios**, o el operador puede usar `enable-user` como indica [Operación](operations.md#claves-y-acceso). El bootstrap se reserva para el alta inicial.
 
 ## Al terminar
 
@@ -195,15 +176,15 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 
 | Acción | Operación de la API | Capacidad o condición | Comando de consola |
 |---|---|---|---|
-| Entrar | `POST /v1/auth/login` | Cuenta activa | — |
+| Entrar con contraseña (retirada) | `POST /v1/auth/login` | Ninguna: responde 410 `password_auth_removed` | — |
 | Entrar con Google | `POST /v1/auth/google/start` | Cuenta activa con su identidad de Google vinculada | — |
 | Consultar la cuenta y sus capacidades | `GET /v1/auth/me` | Sesión | — |
 | Salir | `POST /v1/auth/logout` | Sesión | — |
-| Cambiar la contraseña propia | `POST /v1/auth/password` | Las sesiones reciben `account.password` mientras exista el acceso por contraseña, hasta la T-43 de H2. | `admin set-password` para recuperación |
+| Cambiar la contraseña propia (retirada) | `POST /v1/auth/password` | Ninguna: responde 410 `password_auth_removed` | — |
 | Ver mis sesiones | `GET /v1/auth/sessions` | `account.sessions` | — |
 | Cerrar las demás sesiones | `POST /v1/auth/sessions/revoke-others` | `account.sessions` | — |
 | Listar usuarios | `GET /v1/users/directory` | `users.list` | — |
-| Crear usuario | `POST /v1/users` | `delegate` | — |
+| Crear usuario con contraseña (retirada) | `POST /v1/users` | Ninguna: responde 410 `use_invitation` | — |
 | Deshabilitar o rehabilitar | `PATCH /v1/users/{user_id}` | `users.manage` | `admin disable-user` / `admin enable-user` |
 | Sustituir permisos | `PUT /v1/users/{user_id}/grants` | `users.manage` | — |
 | Ver sesiones de un usuario | `GET /v1/users/{user_id}/sessions` | `users.manage` | — |

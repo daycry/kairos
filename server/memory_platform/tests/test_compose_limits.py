@@ -20,9 +20,13 @@ def compose():
 
 
 class SecretFileTests(unittest.TestCase):
-    def test_all_three_bindings_require_the_external_secret_directory(self):
-        for secret, filename in {'memory_postgres': 'postgres_password', 'memory_dsn': 'dsn',
-                                 'memory_bootstrap': 'bootstrap_password'}.items():
+    def test_no_service_needs_a_bootstrap_password(self):
+        """A bind of a missing file stops the start: an installation without that file has to update like any other (T-43)."""
+        self.assertNotIn('bootstrap_password', COMPOSE.read_text(encoding='utf-8').lower())
+        self.assertNotIn('memory_bootstrap}', COMPOSE.read_text(encoding='utf-8'))
+
+    def test_every_binding_requires_the_external_secret_directory(self):
+        for secret, filename in {'memory_postgres': 'postgres_password', 'memory_dsn': 'dsn'}.items():
             path = compose()['secrets'][secret]['file']
             self.assertRegex(path, r'^\$\{MEMORY_SECRETS_DIR:\?[^}]*MEMORY_SECRETS_DIR[^}]*\}/' + filename + '$')
 

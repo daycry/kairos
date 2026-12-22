@@ -9,30 +9,14 @@ What decides an access is NOT here: the resolver (`store_auth.py`) reads `is_adm
 those to change an access is declared on `READ_EXCEPTIONS` of that walk, with its reason.
 """
 import secrets
-from contextlib import nullcontext
 
 from .config import DEFAULT_PROJECTS_PER_USER
 from . import limits, passwords
-from .auth import cleanup_attempt, lock_attempts, token_hash
+from .auth import token_hash
 from .auth_scope import invalidate_auth
 from .errors import Conflict, Forbidden, MemoryError, NotFound
 from .store_auth import OWNED_PROJECTS, SHARE_LEVELS, audit_issuance_credential
 from .store_common import as_dict, canonical, new_id
-
-# `POST /v1/auth/password`: at most this many CORRECT changes per user in the last 15 minutes (fix1 of the review of phase 2, gap 1). The failures have their own limit (10 per user or per IP,
-# the one of the login). A person changes a password once; five leave room for a typing mistake that was accepted, a password manager and a second device, and bound what a stolen session
-# can make the service derive (two derivations of 128 MB per change) to a handful per quarter of an hour.
-PASSWORD_CHANGES_PER_WINDOW = 5
-# The count does not read `audit_events` whole (fix2 of the review of phase 2, gap 2: 1 M old rows cost 190 ms per request). There is no index on `happened_at` and the schema is closed (version 13), so it
-# is bounded by the primary key: `id` is an identity that the same INSERT assigns together with `happened_at`, so both grow together. LAST_OLD_EVENT is a backward walk of the key that stops at the first row
-# older than the window (a few buffers however large the table is) and CHANGES_WAIT reads only the `id` above it, still filtering by `happened_at`. Limit declared in design.md DC-5: the order by `id` is the
-# order of the clock only to the microsecond, so a row whose `id` and `happened_at` disagree at the very edge of the window (two sessions inserting in the same microsecond, or a clock stepped back by minutes)
-# may be counted or missed by that margin.
-LAST_OLD_EVENT = "SELECT id FROM memory.audit_events WHERE happened_at<=clock_timestamp()-interval '15 minutes' ORDER BY id DESC LIMIT 1"
-# The seconds until the oldest of the last PASSWORD_CHANGES_PER_WINDOW changes leaves the window (the `Retry-After` of the 429), or no row when there are fewer.
-CHANGES_WAIT = ("SELECT ceil(extract(epoch FROM happened_at + interval '15 minutes' - clock_timestamp()))::bigint AS wait FROM memory.audit_events WHERE id>%s AND actor_id=%s "
-                "AND action='password.changed' AND happened_at>clock_timestamp()-interval '15 minutes' ORDER BY happened_at DESC OFFSET %s LIMIT 1")
-
 
 # The advisory lock that serialises every disabling and enabling (T-13): «the last active administrator» is a count over several rows, and two disablings of two different administrators at once
 # would each see the other one still active. Under it the count is exact: each statement of READ COMMITTED sees what the previous holder committed.
@@ -42,15 +26,6 @@ ADMINS_LOCK = 'access-admins'
 # longest grace a request may ask for is ROTATION_GRACE_MAX (the model refuses more with 422): the point of a rotation is that the old key goes away.
 ROTATION_GRACE = 86400
 ROTATION_GRACE_MAX = 7 * 86400
-
-
-def password_changes_left(c, actor):
-    """429 `too_many_attempts` (`limits.too_many`, with `Retry-After`) when the user already made `PASSWORD_CHANGES_PER_WINDOW` correct changes in the last 15 minutes (counted in the audit
-    events of `password.changed`, bounded by the key: see above)."""
-    old = c.execute(LAST_OLD_EVENT).fetchone()
-    row = c.execute(CHANGES_WAIT, (old['id'] if old else 0, actor['id'], PASSWORD_CHANGES_PER_WINDOW - 1)).fetchone()
-    if row:
-        raise limits.too_many('too_many_attempts', row['wait'])
 
 
 def member_level(permissions):
@@ -130,87 +105,6 @@ class AccessMixin:
         """The end of every writer of access: the audit event of the change, then the permission cache of this transaction emptied (what was resolved before the change must not outlive it)."""
         self._audit(c, actor, action, project_id, resource_id)
         invalidate_auth(c)
-
-    def change_password(self, actor, current, new, client_ip='', slot=None):
-        """`POST /v1/auth/password`: with the right current password, replace the hash, close every OTHER session of the user and keep this one and the keys.
-
-        Check the live session, new password and limits before taking a gate slot. Under the user and IP advisory locks, check the failure limits again and reserve
-        one attempt before deriving, outside any transaction. A wrong password keeps the reservation and is audited. An internal error removes the reservation when
-        the database is reachable. A success removes it in the transaction that replaces the hash and closes the other sessions.
-        """
-        bucket = limits.ip_bucket(client_ip)
-        with self.transaction() as c:
-            self._active(c, actor)  # the credential is alive: a revoked one is 401 before anything else is said about the request
-            if actor.get('credential_type') != 'session':
-                raise Forbidden('Only a signed-in session may change the password')
-            passwords.check_length(new)  # before anything is derived
-            limits.check_user_or_ip(c, actor['id'], bucket)
-            password_changes_left(c, actor)
-            stored = c.execute('SELECT password_hash FROM memory.actors WHERE id=%s', (actor['id'],)).fetchone()['password_hash']
-        key = limits.password_change_key(actor['id'])
-        attempt = None
-        verified_wrong = False
-        try:
-            with (slot or nullcontext)():
-                with self.transaction() as c:
-                    lock_attempts(c, key, bucket)
-                    limits.check_user_or_ip(c, actor['id'], bucket)
-                    attempt = c.execute(
-                        'INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s) RETURNING id', (key, bucket),
-                    ).fetchone()['id']
-                right = passwords.verify_password(current, stored)
-                verified_wrong = not right
-                fresh = passwords.hash_password(new) if right else None
-            if not right:
-                with self.transaction() as c:
-                    self._audit(c, actor, 'password.change_failed', resource_id=actor['id'])
-            else:
-                with self.transaction() as c:
-                    # The row of the user is locked first (`admin set-password`, the login that replaces an old hash and another change take it too): the count of changes is exact for two requests at once, and
-                    # `WHERE password_hash=<the one verified>` keeps a password changed meanwhile from being overwritten. The session is checked AFTER the lock, with the cache emptied (fix1 of the review of
-                    # phase 3, gap 2): a disabling, `users/{id}/sessions/revoke` or `revoke-others` that closed it while this derived holds that row until it commits, and then this request is 401, with
-                    # nothing changed and no event. Only the other LIVE sessions are closed (gap 5): an expired one is already dead.
-                    c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR NO KEY UPDATE', (actor['id'],))
-                    invalidate_auth(c)
-                    self._active(c, actor)
-                    password_changes_left(c, actor)
-                    if not c.execute('UPDATE memory.actors SET password_hash=%s WHERE id=%s AND password_hash=%s', (fresh, actor['id'], stored)).rowcount:
-                        raise Conflict('The password changed while this request was running')
-                    c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND id<>%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (actor['id'], actor['session_id']))
-                    c.execute('DELETE FROM memory.login_attempts WHERE id=%s', (attempt,))
-                    self._access_changed(c, actor, 'password.changed', resource_id=actor['id'])
-                return {'changed': True}
-        except Exception:
-            # Once verified wrong, this attempt must count even if auditing fails.
-            if not verified_wrong:
-                cleanup_attempt(self, attempt)
-            raise
-        raise MemoryError('invalid_current_password', 'The current password is not correct', 403)
-
-    def set_password(self, username, new, revoke_keys=False, *, legacy_cost=False):
-        """`admin set-password`: the recovery of an account by the operator (no actor, no current password). The user's hash is replaced and EVERY session of the user is closed, the
-        current one too: whoever knew the old password may be the one holding a session. The API keys of the user stay (they are credentials of their own) unless `revoke_keys`: then
-        they are revoked in the same transaction, which is what recovering an account that someone else had access to needs (a key that person made would otherwise keep working).
-        The audit event is `password.reset`, with no actor (the operator is not an actor of the service) and the user as the resource, plus `keys.revoked` when keys were revoked.
-        Returns what the command may print: the user and how many sessions and keys it closed (the live ones: an expired session is already dead and is not rewritten), never the password or its hash.
-        Derive once outside the transaction. Legacy mode also reports other accounts whose hashes cannot be read by 0.4.1."""
-        fresh = passwords.hash_password(new, legacy_cost=legacy_cost)
-        with self.transaction() as c:
-            row = c.execute('SELECT id FROM memory.actors WHERE username=%s', (username,)).fetchone()
-            if not row:
-                raise NotFound()
-            c.execute('UPDATE memory.actors SET password_hash=%s WHERE id=%s', (fresh, row['id']))
-            closed = c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (row['id'],)).rowcount
-            keys = c.execute('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL', (row['id'],)).rowcount if revoke_keys else 0
-            if keys:
-                self._audit(c, {'id': None}, 'keys.revoked', resource_id=row['id'])
-            self._access_changed(c, {'id': None}, 'password.reset', resource_id=row['id'])
-            result = {'username': username, 'sessions_revoked': closed, 'keys_revoked': keys}
-            if legacy_cost:
-                others = c.execute('SELECT username,password_hash FROM memory.actors WHERE id<>%s AND password_hash<>%s ORDER BY username',
-                                   (row['id'], passwords.SERVICE_PASSWORD_HASH)).fetchall()
-                result['incompatible_users'] = [other['username'] for other in others if not passwords.legacy_hash_compatible(other['password_hash'])]
-        return result
 
     def set_key_limits(self, key_id, value):
         """`admin set-key-limits` (CA-18, T-57): the limits of one key (`limits.check_key_limits`; None = the global values again), replacing what it had. The only writer of
@@ -574,8 +468,8 @@ class AccessMixin:
         (gap 3: no answer tells a key of another user from an invented id); a project administrator who could issue a key like it would otherwise get a token that acts as its owner.
 
         Order: the credential is alive (401), the key exists (404) and the caller may rotate it (404/403), all WITHOUT a lock (gap 4: a caller that may not rotate the key never waits
-        for, nor makes wait, the rows of its owner); then the rows of the caller and of the owner of the key (`FOR SHARE`, in the order of their ids: a disabling, `set-password
-        --revoke-keys`, a logout or a revocation that changes them waits for this rotation or makes it wait, never both) and the row of the key (`FOR NO KEY UPDATE`: two rotations of
+        for, nor makes wait, the rows of its owner); then the rows of the caller and of the owner of the key (`FOR SHARE`, in the order of their ids: a disabling,
+        a logout or a revocation that changes them waits for this rotation or makes it wait, never both) and the row of the key (`FOR NO KEY UPDATE`: two rotations of
         one key wait for each other and the second sees `replaced_by`), the cache emptied and the caller authorized AGAIN (401/403/404), and only then the state of the key: revoked,
         expired or already rotated is 409 and nothing is issued. The event `key.rotated` carries `{"key": <old id>, "replaced_by": <new id>}` (canonical JSON in `resource_id`, as
         `grants.replaced`), never the token."""

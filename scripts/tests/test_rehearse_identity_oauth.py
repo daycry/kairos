@@ -24,6 +24,7 @@ class Fixture:
     def __init__(self, root, fault=None):
         self.root, self.fault = root, fault
         self.commands, self.reads, self.clients, self.calls = [], [], [], []
+        self.users = []
         self.state = 'setup'
         self.image = ''
         self.private = root / '.private' / ('rehearsal-' + PROJECT)
@@ -35,7 +36,6 @@ class Fixture:
             assert '--embed-stub' in cmd
             directory = Path(cmd[cmd.index('--secret-dir') + 1])
             directory.mkdir()
-            (directory / 'bootstrap_password').write_text('synthetic-password\n')
             (self.private / 'memory-platform.env').touch()
             override = SCRIPT['deployment'].isolation_override(PROJECT, 18080, 18081, embed_stub=True)
             (self.private / 'compose.override.yml').write_text(override, encoding='utf-8')
@@ -44,6 +44,11 @@ class Fixture:
                 raise KeyboardInterrupt
             return int(self.fault == 'deploy'), '', 'synthetic-password'
         assert cmd[0] == 'docker'
+        if cmd[1] == 'compose' and 'exec' in cmd:
+            want = json.loads(cmd[-1])
+            if want['username'] != 'admin':
+                self.users.append(want)
+            return 0, json.dumps({'id': want['username'][3:] + '-id', 'session': want['username']}), ''
         if cmd[1] == 'compose':
             assert cmd[2:4] == ['-p', PROJECT]
             assert cmd[-3:] == ['down', '-v', '--remove-orphans']
@@ -69,17 +74,10 @@ class Portal:
         self.f, self.origin = fixture, origin
         self.headers, self.user = {}, None
 
-    def login(self, password):
-        assert password == 'synthetic-password'
-        self.user = 'admin'
+    def enter(self, session):
+        self.user, self.headers['X-CSRF-Token'] = session, 'test-csrf'
 
     def request(self, path, value=None, method=None):
-        if path == '/v1/users':
-            assert self.user == 'admin'
-            return {'id': value['username'][3:] + '-id'}
-        if path == '/v1/auth/login':
-            self.user = value['username']
-            return {'csrf_token': 'test-csrf'}
         if path == '/v1/projects':
             assert self.user == ('admin' if value['id'] == 'h1-seed' else 'h1-owner')
             return {}
@@ -196,6 +194,8 @@ class H1Tests(unittest.TestCase):
 
     def test_h1(self):
         report, f = self.exercise()
+        self.assertEqual([(want['username'], want['user']) for want in f.users],
+                         [('h1-owner', {'project_ids': ['h1-seed'], 'scopes': ['read']}), ('h1-member', {'project_ids': ['h1-shared'], 'scopes': ['read', 'admin']})])
         self.assertTrue(all(report[k] is True for k in SCRIPT['MARKS']))
         self.assertEqual(f.clients, ['claude-code', 'codex', 'opencode'])
         self.assertEqual(f.reads, [(s, r) for s in ('before', 'shared', 'removed') for r in ROUTES])

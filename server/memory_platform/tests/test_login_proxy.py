@@ -14,13 +14,9 @@ import unittest
 
 import uvicorn
 
-from memory_platform import limits, passwords
-from memory_platform.app import SERVER_OPTIONS, create_app
-from memory_platform.config import Settings
-from memory_platform.tests import test_passwords as pw
+from memory_platform.app import SERVER_OPTIONS
+from memory_platform.tests.test_oidc_flow import CALLBACK, ORIGIN, START, GoogleFixture
 
-ORIGIN = 'http://127.0.0.1:5173'
-WRONG = 'not-the-password-999'
 A, B, NEAR, FAR = '127.0.0.11', '127.0.0.12', '127.0.0.2', '127.0.0.3'
 
 
@@ -81,15 +77,12 @@ def request(target, source, method, path, body=None, headers=None):
     return answer.status, answer.headers, json.loads(data) if data else None  # headers: case-insensitive
 
 
-class ProxyFixture(pw.Fixture):
+class ProxyFixture(GoogleFixture):
     TRUSTED = (NEAR + '/32', FAR + '/32')
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(limits.configure_login, limits.DEFAULT_MAX_FAILURES, limits.DEFAULT_WINDOW)
-        gate = passwords.GATE
-        self.addCleanup(setattr, passwords, 'GATE', gate)
-        app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False, trusted_proxies=self.TRUSTED), store=self.store, auth=self.auth)
+        app = self.application(mount_mcp=False, trusted_proxies=self.TRUSTED)
         port = free_port()
         self.server = uvicorn.Server(uvicorn.Config(app, **{**SERVER_OPTIONS, 'host': '127.0.0.1', 'port': port}))
         thread = threading.Thread(target=self.server.run, daemon=True)
@@ -106,9 +99,15 @@ class ProxyFixture(pw.Fixture):
         self.addCleanup(proxy.close)
         return proxy.address
 
-    def login(self, target, source, password=pw.PASSWORD, forwarded=None):
-        headers = {'Origin': ORIGIN, **({'X-Forwarded-For': forwarded} if forwarded else {})}
-        return request(target, source, 'POST', '/v1/auth/login', {'username': 'ana', 'password': password}, headers)
+    def fails(self, target, source, forwarded=None, times=1):
+        """The code of a callback that no login started (`rate_limited` once the IP is blocked)."""
+        for _ in range(times):
+            status, headers, _ = request(target, source, 'GET', CALLBACK + '?state=unknown&code=x', headers={'X-Forwarded-For': forwarded} if forwarded else {})
+            self.assertEqual(status, 303)
+        return headers['location'].partition('error=')[2]
+
+    def starts(self, target, source, forwarded=None):
+        return request(target, source, 'POST', START, {'purpose': 'login'}, {'Origin': ORIGIN, **({'X-Forwarded-For': forwarded} if forwarded else {})})
 
     def stored(self, table):
         with self.psycopg.connect(self.dsn) as c:
@@ -116,40 +115,38 @@ class ProxyFixture(pw.Fixture):
 
 
 class LoginThroughProxyTests(ProxyFixture):
-    def test_ca13_through_the_proxy_a_fails_ten_times_b_enters_and_the_eleventh_of_a_gets_429_with_retry_after(self):
+    def test_ca13_through_the_proxy_a_fails_ten_times_b_goes_on_and_a_gets_429_with_retry_after(self):
         proxy = self.proxy(self.api, NEAR)
-        for _ in range(10):
-            self.assertEqual(self.login(proxy, A, WRONG)[0], 401)
-        self.assertEqual(self.login(proxy, B)[0], 200, 'B, from another IP, enters')
-        status, headers, body = self.login(proxy, A)
+        self.assertEqual(self.fails(proxy, A, times=10), 'access_denied')
+        self.assertEqual(self.fails(proxy, A), 'rate_limited')
+        self.assertEqual(self.starts(proxy, B)[0], 200, 'B, from another IP, goes on')
+        status, headers, body = self.starts(proxy, A)
         self.assertEqual((status, body['error']['code']), (429, 'rate_limited'))
         self.assertGreaterEqual(int(headers['Retry-After']), 1)
-        self.assertEqual((self.stored('login_attempts'), self.stored('web_sessions')), ([A], [B]), 'the API keeps the IP of each client, never the one of the proxy')
+        self.assertEqual((self.stored('login_attempts'), self.stored('oidc_states')), ([A], [B]), 'the API keeps the IP of each client, never the one of the proxy')
 
     def test_two_chained_trusted_proxies_give_the_rightmost_untrusted_address(self):
         near = self.proxy(self.api, NEAR)
         far = self.proxy(near, FAR)
-        self.assertEqual(self.login(far, B, forwarded='203.0.113.66')[0], 200, 'what B wrote on the left is not believed')
-        self.assertEqual(self.stored('web_sessions'), [B])
-        for _ in range(10):
-            self.login(far, A, WRONG, forwarded='203.0.113.77')
-        self.assertEqual(self.login(far, A, forwarded='203.0.113.78')[0], 429, 'a new address on the left each time does not dodge the block')
-        self.assertEqual(self.login(far, B)[0], 200)
+        self.assertEqual(self.starts(far, B, '203.0.113.66')[0], 200, 'what B wrote on the left is not believed')
+        self.assertEqual(self.stored('oidc_states'), [B])
+        self.fails(far, A, '203.0.113.77', times=10)
+        self.assertEqual(self.starts(far, A, '203.0.113.78')[0], 429, 'a new address on the left each time does not dodge the block')
+        self.assertEqual(self.starts(far, B)[0], 200)
         self.assertEqual(self.stored('login_attempts'), [A])
 
     def test_a_peer_that_is_not_a_trusted_proxy_is_the_client_whatever_header_it_sends(self):
         for index in range(10):
-            self.assertEqual(self.login(self.api, A, WRONG, forwarded=f'203.0.113.{index}')[0], 401)
-        self.assertEqual(self.login(self.api, A, forwarded='203.0.113.200')[0], 429)
-        self.assertEqual(self.login(self.proxy(self.api, NEAR), B)[0], 200)
+            self.assertEqual(self.fails(self.api, A, f'203.0.113.{index}'), 'access_denied')
+        self.assertEqual(self.starts(self.api, A, '203.0.113.200')[0], 429)
+        self.assertEqual(self.starts(self.proxy(self.api, NEAR), B)[0], 200)
         self.assertEqual(self.stored('login_attempts'), [A])
 
     def test_a_proxy_that_does_not_send_the_header_puts_every_client_behind_one_address(self):
         # What happened before T-27 (and what a `web/nginx.conf` without the header would bring back): the failures of A block B.
         proxy = self.proxy(self.api, NEAR, forward=False)
-        for _ in range(10):
-            self.login(proxy, A, WRONG)
-        self.assertEqual(self.login(proxy, B)[0], 429)
+        self.fails(proxy, A, times=10)
+        self.assertEqual(self.starts(proxy, B)[0], 429)
         self.assertEqual(self.stored('login_attempts'), [NEAR])
 
 
@@ -157,14 +154,13 @@ class UntrustedProxyTests(ProxyFixture):
     TRUSTED = ()
 
     def test_without_trusted_proxies_the_header_of_the_proxy_is_ignored_as_before(self):
-        proxy = self.proxy(self.api, NEAR)
-        self.assertEqual(self.login(proxy, B)[0], 200)
-        self.assertEqual(self.stored('web_sessions'), [NEAR])
+        self.fails(self.proxy(self.api, NEAR), B)
+        self.assertEqual(self.stored('login_attempts'), [NEAR])
 
     def test_uvicorn_does_not_take_the_header_on_its_own_from_the_loopback(self):
         # uvicorn trusts `X-Forwarded-For` from FORWARDED_ALLOW_IPS (127.0.0.1 by default) unless `proxy_headers` is off (SERVER_OPTIONS): MEMORY_TRUSTED_PROXIES is the only authority
-        self.assertEqual(self.login(self.api, '127.0.0.1', forwarded='203.0.113.50')[0], 200)
-        self.assertEqual(self.stored('web_sessions'), ['127.0.0.1'])
+        self.fails(self.api, '127.0.0.1', '203.0.113.50')
+        self.assertEqual(self.stored('login_attempts'), ['127.0.0.1'])
 
 
 if __name__ == '__main__':

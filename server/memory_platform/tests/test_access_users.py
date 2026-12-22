@@ -1,6 +1,6 @@
 """CA-03 (T-13): disabling and enabling a user, from `PATCH /v1/users/{id}` and from `admin disable-user`/`enable-user`, on one writer of `store_access.py`.
 
-The oracle: with a session and two keys, after the user is disabled the three get 401 on their next request and the login answers as a wrong password; once enabled, the keys that were not
+The oracle: with a session and two keys, after the user is disabled the three get 401 on their next request and the login is refused; once enabled, the keys that were not
 revoked work again and the sessions do not. Disabling oneself or the last active administrator is 409, also with two requests at once.
 """
 import json
@@ -11,23 +11,24 @@ from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
-from memory_platform import auth as auth_module, limits, passwords, store_auth
+from memory_platform import auth as auth_module, limits, store_auth
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import Conflict, Forbidden, MemoryError, Unauthorized
 from memory_platform.store_identity import IdentityMixin
-from memory_platform.tests import test_passwords as pw
+from memory_platform.tests import accounts
+from memory_platform.tests.accounts import open_session, sign_in
 
 ORIGIN = 'http://127.0.0.1:5173'
 
 
-class UsersFixture(pw.Fixture):
+class UsersFixture(accounts.Fixture):
     def setUp(self):
         super().setUp()
         self.auth = Auth(self.store, [ORIGIN])
         self.app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False), store=self.store, auth=self.auth)
-        self.bea = self.store.create_user(self.admin, {'username': 'bea', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read', 'admin']})['id']
+        self.bea = self.store.create_user(self.admin, {'username': 'bea', 'project_ids': ['p1'], 'scopes': ['read', 'admin']})['id']
         self.observer = self.psycopg.connect(self.dsn, autocommit=True)
         self.addCleanup(self.observer.close)
 
@@ -37,19 +38,19 @@ class UsersFixture(pw.Fixture):
         self.addCleanup(client.__exit__, None, None, None)
         return client
 
-    def session(self, username='bea', password=pw.PASSWORD):
+    def session(self, username='bea'):
         """A client with its own cookie jar and the headers its state-changing requests need (origin and CSRF)."""
         client = self.client()
-        login = client.post('/v1/auth/login', json={'username': username, 'password': password}, headers={'Origin': ORIGIN})
-        self.assertEqual(login.status_code, 200, login.text)
-        return client, {'Origin': ORIGIN, 'X-CSRF-Token': login.json()['csrf_token']}
+        login = sign_in(self.auth, username, 'testclient')
+        client.cookies.set('memory_session', login['session_token'])
+        return client, {'Origin': ORIGIN, 'X-CSRF-Token': login['csrf_token']}
 
     def root(self):
-        return self.session('root-user', 'root-password-123')
+        return self.session('root-user')
 
     def key_of(self, username='bea'):
         self.logins = getattr(self, 'logins', 0) + 1
-        actor = self.auth.login(username, pw.PASSWORD, '198.51.100.%d' % self.logins)['actor']
+        actor = sign_in(self.auth, username, '198.51.100.%d' % self.logins)['actor']
         return self.store.create_key(actor, {'name': 'k', 'project_ids': ['p1'], 'scopes': ['read']})['token']
 
     def with_key(self, token, path='/v1/projects'):
@@ -144,18 +145,6 @@ class DisableRouteTests(UsersFixture):
         self.assertEqual(self.patch_user(root, headers, self.bea, {'disabled': False}).status_code, 200)
         self.assertEqual(self.with_key(token), 401)
 
-    def test_the_login_of_a_disabled_user_answers_as_a_wrong_password(self):
-        root, headers = self.root()
-        self.assertEqual(self.patch_user(root, headers, self.bea, {'disabled': True}).status_code, 200)
-        client = self.client()
-        right = client.post('/v1/auth/login', json={'username': 'bea', 'password': pw.PASSWORD}, headers={'Origin': ORIGIN})
-        wrong = client.post('/v1/auth/login', json={'username': 'bea', 'password': 'not-the-password-999'}, headers={'Origin': ORIGIN})
-        self.assertEqual((right.status_code, right.json()['error']), (wrong.status_code, wrong.json()['error']))
-        self.assertEqual(right.status_code, 401)
-        with pw.Derivations() as spy, self.assertRaises(Unauthorized):
-            self.auth.login('bea', pw.PASSWORD, '192.0.2.90')
-        self.assertEqual(spy.calls, [passwords.TARGET], 'the same cost as a wrong password')
-
     def test_disabling_oneself_is_409_and_changes_nothing(self):
         self.make_admin('bea')  # root is not the last active administrator: the refusal is Â«never oneselfÂ»
         root, headers = self.root()
@@ -204,11 +193,11 @@ class DisableRouteTests(UsersFixture):
 
 
 class ClosingSkipsTheExpiredSessionsTests(UsersFixture):
-    """fix1 of the review of phase 3 (gap 5): disabling, `admin set-password` and the change of password close only the sessions that are still alive, as the two closings of T-15 do: a
+    """fix1 of the review of phase 3 (gap 5): disabling closes only the sessions that are still alive, as the two closings of T-15 do: a
     session that expired is already dead, rewriting it costs a write per row of a table without pruning, and `sessions_revoked` counts what `users/{id}/sessions/revoke` counts."""
 
     def sessions(self, n):
-        return [self.auth.login('bea', pw.PASSWORD, '198.51.100.%d' % (80 + i))['actor'] for i in range(n)]
+        return [sign_in(self.auth, 'bea', '198.51.100.%d' % (80 + i))['actor'] for i in range(n)]
 
     def expire(self, actor):
         self.observer.execute("UPDATE memory.web_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id=%s", (actor['session_id'],))
@@ -221,18 +210,6 @@ class ClosingSkipsTheExpiredSessionsTests(UsersFixture):
         self.expire(gone)
         self.assertEqual(self.store.operator_set_disabled('bea', True)['sessions_revoked'], 1)
         self.assertEqual((self.revoked(gone), self.revoked(live)), (False, True))
-
-    def test_set_password_closes_only_the_live_sessions(self):
-        gone, live = self.sessions(2)
-        self.expire(gone)
-        self.assertEqual(self.store.set_password('bea', 'another-password-456')['sessions_revoked'], 1)
-        self.assertEqual((self.revoked(gone), self.revoked(live)), (False, True))
-
-    def test_the_change_of_password_closes_only_the_other_live_sessions(self):
-        mine, gone, other = self.sessions(3)
-        self.expire(gone)
-        self.assertEqual(self.store.change_password(mine, pw.PASSWORD, 'another-password-456', '198.51.100.89'), {'changed': True})
-        self.assertEqual((self.revoked(mine), self.revoked(gone), self.revoked(other)), (False, False, True))
 
 
 class LastAdministratorTests(UsersFixture):
@@ -262,8 +239,8 @@ class LastAdministratorTests(UsersFixture):
         self.assertEqual(self.count('SELECT count(*) FROM memory.actors WHERE is_admin AND NOT disabled'), 1)
 
     def test_two_administrators_who_disable_each_other_at_once_leave_one(self):
-        root = self.auth.login('root-user', 'root-password-123', '192.0.2.91')['actor']
-        bea = self.auth.login('bea', pw.PASSWORD, '192.0.2.92')['actor']
+        root = sign_in(self.auth, 'root-user', '192.0.2.91')['actor']
+        bea = sign_in(self.auth, 'bea', '192.0.2.92')['actor']
         waited, first, second = self.run_pair(lambda: self.store.set_user_disabled(root, self.bea, True), lambda: self.store.set_user_disabled(bea, self.admin['id'], True), 'user.disabled')
         self.assertTrue(waited)
         self.assertIsInstance(first, dict, first)
@@ -271,7 +248,7 @@ class LastAdministratorTests(UsersFixture):
         self.assertEqual(self.count('SELECT count(*) FROM memory.actors WHERE is_admin AND NOT disabled'), 1)
 
     def test_an_administrator_and_the_operator_at_once(self):
-        root = self.auth.login('root-user', 'root-password-123', '192.0.2.93')['actor']
+        root = sign_in(self.auth, 'root-user', '192.0.2.93')['actor']
         waited, first, second = self.run_pair(lambda: self.store.set_user_disabled(root, self.bea, True), lambda: self.store.operator_set_disabled('root-user', True), 'user.disabled')
         self.assertTrue(waited)
         self.assertIsInstance(first, dict, first)
@@ -285,8 +262,8 @@ class CallerLockTests(UsersFixture):
     (`LastAdministratorTests.test_two_administrators_who_disable_each_other_at_once_leave_one`)."""
 
     def test_an_administrator_whose_session_is_closed_while_the_disabling_waits_is_401(self):
-        first = self.auth.login('root-user', 'root-password-123', '198.51.100.71')['actor']
-        other = self.auth.login('root-user', 'root-password-123', '198.51.100.72')['actor']
+        first = sign_in(self.auth, 'root-user', '198.51.100.71')['actor']
+        other = sign_in(self.auth, 'root-user', '198.51.100.72')['actor']
         waited, closed, disabled = self.run_pair(lambda: self.store.revoke_other_sessions(other), lambda: self.store.set_user_disabled(first, self.bea, True), 'sessions.revoked')
         self.assertTrue(waited, 'the disabling did not wait for the row of its caller')
         self.assertEqual(closed, {'revoked': 1})
@@ -304,12 +281,12 @@ class CreateUserRaceTests(UsersFixture):
 
     def setUp(self):
         super().setUp()
-        self.delegate = self.auth.login('bea', pw.PASSWORD, '198.51.100.70')['actor']  # administrator of p1, not global: it delegates
-        self.root_actor = self.auth.login('root-user', 'root-password-123', '198.51.100.73')['actor']
+        self.delegate = sign_in(self.auth, 'bea', '198.51.100.70')['actor']  # administrator of p1, not global: it delegates
+        self.root_actor = sign_in(self.auth, 'root-user', '198.51.100.73')['actor']
         self.since = self.count('SELECT coalesce(max(id), 0) FROM memory.audit_events')  # the events of the fixture (bea's own `user.created`) are not this test's
 
     def create(self):
-        return self.store.create_user(self.delegate, {'username': 'shadow', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
+        return self.store.create_user(self.delegate, {'username': 'shadow', 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
 
     def shadow(self):
         return self.count("SELECT count(*) FROM memory.actors WHERE username='shadow'")
@@ -354,38 +331,24 @@ class CreateUserRaceTests(UsersFixture):
 class DisableLoginRaceTests(UsersFixture):
     """A login in progress and the disabling of its user: no session of that login outlives the disabling, also after the user is enabled again."""
 
-    def test_a_user_disabled_during_the_derivation_of_the_login_gets_no_session(self):
-        real, fired = passwords._derive, []
-
-        def derive(password, salt, params):
-            digest = real(password, salt, params)
-            if not fired:
-                fired.append(1)
-                self.store.operator_set_disabled('bea', True)
-            return digest
-        with patch.object(passwords, '_derive', derive), self.assertRaises(Unauthorized):
-            self.auth.login('bea', pw.PASSWORD, '192.0.2.94')
-        self.assertEqual(self.count('SELECT count(*) FROM memory.web_sessions WHERE actor_id=%s', self.bea), 0)
-
     def test_a_session_the_login_opens_while_the_disabling_waits_is_revoked_with_the_others(self):
         """The login has inserted its session and not committed (it holds `FOR SHARE` on the row of the user); the disabling waits for it and then closes that session too: enabling the user
         later does not bring it back."""
         entered, release, out = threading.Event(), threading.Event(), {}
-        real = self.store._describe
+        real = self.auth._open_session
 
-        def describe(c, row, credential_type, credential_id=None):
-            actor = real(c, row, credential_type, credential_id)
-            if threading.current_thread() is login:
-                entered.set()
-                release.wait(60)
-            return actor
+        def opened(*args):
+            session = real(*args)
+            entered.set()
+            release.wait(60)
+            return session
 
         def run():
             try:
-                out['login'] = self.auth.login('bea', pw.PASSWORD, '192.0.2.95')
+                out['login'] = open_session(self.auth, 'bea', '192.0.2.95')
             except BaseException as exc:
                 out['login'] = exc
-        with patch.object(self.store, '_describe', describe):
+        with patch.object(self.auth, '_open_session', opened):
             login = threading.Thread(target=run)
             login.start()
             self.assertTrue(entered.wait(60))
@@ -450,7 +413,7 @@ class GrantsTests(UsersFixture):
 
     def test_own_key_inventory_and_revocation_survive_removing_all_grants(self):
         session, headers = self.session()
-        actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.50')['actor']
+        actor = sign_in(self.auth, 'bea', '198.51.100.50')['actor']
         self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'p2','admin')", (self.bea,))
         keys = [self.store.create_key(actor, {'name': name, 'project_ids': ['p2'], 'scopes': ['read']})
                 for name in ('already-revoked', 'still-live')]
@@ -489,7 +452,7 @@ class GrantsTests(UsersFixture):
                 self.assertEqual([key['id'] for key in listed.json()['items']], [retained['id']])
 
     def test_a_key_loses_admin_on_a_project_the_owner_can_still_read(self):
-        actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.50')['actor']
+        actor = sign_in(self.auth, 'bea', '198.51.100.50')['actor']
         key = self.store.create_key(actor, {'name': 'old', 'project_ids': ['p1'], 'scopes': ['admin', 'read']})
         headers = {'Authorization': 'Bearer ' + key['token']}
         payload = {'capture_mode': 'summary', 'temporal_projection': False}
@@ -504,7 +467,7 @@ class GrantsTests(UsersFixture):
         from memory_platform.tests.chain_harness import BASE, ChainClient
 
         self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'p2','admin')", (self.bea,))
-        actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.50')['actor']
+        actor = sign_in(self.auth, 'bea', '198.51.100.50')['actor']
         key = self.store.create_key(actor, {'name': 'both', 'project_ids': ['p1', 'p2'], 'scopes': ['read']})
         headers = {'Authorization': 'Bearer ' + key['token'], 'Accept': 'application/json, text/event-stream'}
         app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN, BASE), mount_mcp=True), store=self.store, auth=self.auth)
@@ -524,7 +487,7 @@ class GrantsTests(UsersFixture):
 
     def test_the_oracle_the_session_and_the_key_lose_the_project_taken_away_on_their_next_request(self):
         session, _ = self.session()
-        actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.50')['actor']
+        actor = sign_in(self.auth, 'bea', '198.51.100.50')['actor']
         token = self.store.create_key(actor, {'name': 'k', 'project_ids': ['p1'], 'scopes': ['read']})['token']
         self.observer.execute('UPDATE memory.api_keys SET project_ids=%s::jsonb WHERE actor_id=%s', ('["p1","p2"]', self.bea))  # a key over both projects
         for path in ('/v1/projects/p1/policy', '/v1/projects/p2/policy'):
@@ -589,7 +552,7 @@ class GrantsTests(UsersFixture):
         self.assertEqual(len(self.grants(self.bea)), 4)
 
     def test_two_replacements_of_one_user_at_once_wait_for_each_other(self):
-        root = self.auth.login('root-user', 'root-password-123', '198.51.100.60')['actor']
+        root = sign_in(self.auth, 'root-user', '198.51.100.60')['actor']
         first = [{'project_id': 'p1', 'permissions': ['read']}]
         second = [{'project_id': 'p2', 'permissions': ['write']}]
         waited, one, two = self.run_pair(lambda: self.store.replace_grants(root, self.bea, first), lambda: self.store.replace_grants(root, self.bea, second), 'grants.replaced')
@@ -601,8 +564,8 @@ class GrantsTests(UsersFixture):
 
     def test_a_caller_disabled_while_it_waits_is_401(self):
         self.make_admin('bea')
-        root = self.auth.login('root-user', 'root-password-123', '198.51.100.61')['actor']
-        bea = self.auth.login('bea', pw.PASSWORD, '198.51.100.62')['actor']
+        root = sign_in(self.auth, 'root-user', '198.51.100.61')['actor']
+        bea = sign_in(self.auth, 'bea', '198.51.100.62')['actor']
         waited, disabled, replaced = self.run_pair(lambda: self.store.set_user_disabled(bea, self.admin['id'], True), lambda: self.store.replace_grants(root, self.bea, []), 'user.disabled')
         self.assertTrue(waited)
         self.assertIsInstance(disabled, dict, disabled)
@@ -610,8 +573,8 @@ class GrantsTests(UsersFixture):
         self.assertEqual(len(self.grants(self.bea)), 4)
 
     def test_a_caller_that_is_not_the_global_administrator_is_refused_before_it_waits_for_any_lock(self):
-        root = self.auth.login('root-user', 'root-password-123', '198.51.100.63')['actor']
-        bea = self.auth.login('bea', pw.PASSWORD, '198.51.100.64')['actor']
+        root = sign_in(self.auth, 'root-user', '198.51.100.63')['actor']
+        bea = sign_in(self.auth, 'bea', '198.51.100.64')['actor']
         for refused in (lambda: self.store.replace_grants(bea, self.bea, []), lambda: self.store.set_user_disabled(bea, self.admin['id'], True)):
             waited, replaced, outcome = self.run_pair(lambda: self.store.replace_grants(root, self.bea, [{'project_id': 'p1', 'permissions': ['read']}]), refused, 'grants.replaced')
             self.assertFalse(waited, 'a credential that may not do it took a lock')
@@ -626,7 +589,7 @@ class CredentialEndRaceTests(UsersFixture):
 
     def setUp(self):
         super().setUp()
-        self.root_actor = self.auth.login('root-user', 'root-password-123', '198.51.100.80')['actor']
+        self.root_actor = sign_in(self.auth, 'root-user', '198.51.100.80')['actor']
 
     def made(self):
         return self.count("SELECT count(*) FROM memory.api_keys WHERE name='made'"), self.count("SELECT count(*) FROM memory.actors WHERE username='made'")
@@ -634,7 +597,7 @@ class CredentialEndRaceTests(UsersFixture):
     def create(self, what, actor):
         if what == 'key':
             return lambda: self.store.create_key(actor, {'name': 'made', 'project_ids': ['p1'], 'scopes': ['read']})
-        return lambda: self.store.create_user(actor, {'username': 'made', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']})
+        return lambda: self.store.create_user(actor, {'username': 'made', 'project_ids': ['p1'], 'scopes': ['read']})
 
     def end(self, credential):
         return (lambda: self.store.revoke_key(self.root_actor, self.key_id)) if credential == 'key' else (lambda: self.auth.logout(self.session_token))
@@ -678,7 +641,7 @@ class CredentialEndRaceTests(UsersFixture):
         self.observer.execute("DELETE FROM memory.project_grants WHERE actor_id IN (SELECT id FROM memory.actors WHERE username='made')")
         self.observer.execute("DELETE FROM memory.actors WHERE username='made'")
         self.observer.execute("DELETE FROM memory.api_keys WHERE name='made'")
-        login = self.auth.login('bea', pw.PASSWORD, '198.51.100.%d' % (82 + self.count('SELECT count(*) FROM memory.web_sessions') % 100))
+        login = sign_in(self.auth, 'bea', '198.51.100.%d' % (82 + self.count('SELECT count(*) FROM memory.web_sessions') % 100))
         self.session_actor, self.session_token = login['actor'], login['session_token']
         key = self.store.create_key(self.session_actor, {'name': 'k', 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
         self.key_id, self.key_actor = key['id'], self.auth.authenticate_bearer(key['token'])
@@ -691,7 +654,7 @@ class RevokeKeyLocksTests(UsersFixture):
 
     def setUp(self):
         super().setUp()
-        self.bea_actor = self.auth.login('bea', pw.PASSWORD, '198.51.100.120')['actor']
+        self.bea_actor = sign_in(self.auth, 'bea', '198.51.100.120')['actor']
 
     def key(self):
         return self.store.create_key(self.bea_actor, {'name': 'k', 'project_ids': ['p1'], 'scopes': ['read']})
@@ -702,7 +665,7 @@ class RevokeKeyLocksTests(UsersFixture):
     def test_the_end_of_the_session_of_the_caller_and_a_revocation_wait_for_each_other(self):
         for order, n in (('the end of the session first', 121), ('the revocation first', 122)):
             with self.subTest(order=order):
-                login = self.auth.login('root-user', 'root-password-123', '198.51.100.%d' % n)
+                login = sign_in(self.auth, 'root-user', '198.51.100.%d' % n)
                 made = self.key()
                 if order == 'the end of the session first':
                     waited, ended, revoked = self.run_held(lambda: self.auth.logout(login['session_token']), lambda: self.store.revoke_key(login['actor'], made['id']), auth_module, 'invalidate_auth')
@@ -727,7 +690,7 @@ class RevokeKeyLocksTests(UsersFixture):
         self.assertEqual(self.with_key(target['token']), 200)
 
     def test_an_owning_session_is_checked_again_after_waiting_for_logout(self):
-        login = self.auth.login('bea', pw.PASSWORD, '198.51.100.125')
+        login = sign_in(self.auth, 'bea', '198.51.100.125')
         target = self.key()
         waited, ended, result = self.run_held(lambda: self.auth.logout(login['session_token']),
                                              lambda: self.store.revoke_key(login['actor'], target['id']),
@@ -739,8 +702,8 @@ class RevokeKeyLocksTests(UsersFixture):
         self.assertEqual(self.events('key.revoked', target['id']), 0)
 
     def test_a_caller_that_may_not_revoke_the_key_is_refused_before_it_waits_for_any_lock(self):
-        root = self.auth.login('root-user', 'root-password-123', '198.51.100.123')['actor']
-        ana = self.auth.login('ana', pw.PASSWORD, '198.51.100.124')['actor']  # read on p1: may not revoke the keys of p1
+        root = sign_in(self.auth, 'root-user', '198.51.100.123')['actor']
+        ana = sign_in(self.auth, 'ana', '198.51.100.124')['actor']  # read on p1: may not revoke the keys of p1
         target, other = self.key(), self.key()
         # the revocation of another key of bea holds the rows of bea and of root with its transaction open
         waited, revoked, refused = self.run_pair(lambda: self.store.revoke_key(root, other['id']), lambda: self.store.revoke_key(ana, target['id']), 'key.revoked')
@@ -776,7 +739,7 @@ class LookupTests(UsersFixture):
 
     def setUp(self):
         super().setUp()
-        self.ids = {name: self.store.create_user(self.admin, {'username': name, 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']})['id'] for name in ('cai', 'dan')}
+        self.ids = {name: self.store.create_user(self.admin, {'username': name, 'project_ids': ['p1'], 'scopes': ['read']})['id'] for name in ('cai', 'dan')}
         self.ids.update(ana=self.count("SELECT id FROM memory.actors WHERE username='ana'"), bea=self.bea)
 
     def identity(self, user, subject, email, issuer='https://issuer-a.example'):

@@ -36,8 +36,8 @@ class FakePortal:
     def __init__(self, origin):
         self.origin, self.requests = origin, []
 
-    def login(self, password):
-        self.requests.append(('login', password))
+    def enter(self, session):
+        self.requests.append(('enter', session))
 
     def logout(self):
         self.requests.append(('logout',))

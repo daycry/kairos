@@ -216,6 +216,44 @@ class PortalVerificationTests(unittest.TestCase):
             with patch.object(deploy.Portal, 'exchange', exchange):
                 return deploy.verify_runtime({'projects': []}, root, key if key_file else None)
 
+    def runtime_without_password(self, answers, *, file):
+        with tempfile.TemporaryDirectory() as directory:
+            if file:
+                (Path(directory) / 'bootstrap_password').write_text('only-a-test-password', encoding='utf-8')
+            paths = []
+
+            def exchange(portal, path, *args, **kwargs):
+                paths.append(path)
+                return answers[path]
+
+            with patch.object(deploy.Portal, 'exchange', exchange):
+                return deploy.verify_runtime({'projects': [{'id': 'p1'}], 'documents': []}, Path(directory)), paths
+
+    def test_an_update_neither_needs_nor_asks_for_a_bootstrap_password(self):
+        """T-43: with the file of 0.5.0 (the new release answers 410) and without it, the check ends well and says that `/mcp` was not checked and what to pass."""
+        gone = {'/v1/auth/login': (410, b'{"error":{"code":"password_auth_removed"}}'), '/health/ready': (200, b'{}')}
+        for file, expected in ((True, ['/v1/auth/login', '/health/ready']), (False, ['/health/ready'])):
+            with self.subTest(file=file):
+                report, paths = self.runtime_without_password(gone, file=file)
+                self.assertEqual(paths, expected)
+                self.assertIs(report['mcp_checked'], False)
+                self.assertIn('--verify-key-file', deploy.verified_message(report))
+
+    def test_a_portal_that_does_not_answer_still_fails_without_a_password(self):
+        with self.assertRaises(deploy.DeploymentError):
+            self.runtime_without_password({'/health/ready': (503, b'')}, file=False)
+
+    def test_a_password_that_an_older_release_refuses_is_a_failure(self):
+        with self.assertRaises(deploy.DeploymentError):
+            self.runtime_without_password({'/v1/auth/login': (401, b'{}')}, file=True)
+
+    def test_a_rehearsal_session_is_refused_for_the_installed_project(self):
+        for compose in (['docker', 'compose', '-p', deploy.DEFAULT_PROJECT], ['docker', 'compose']):
+            run = Mock()
+            with self.subTest(compose=compose), self.assertRaisesRegex(deploy.DeploymentError, 'isolated'):
+                deploy.rehearsal_session(run, compose)
+            run.assert_not_called()
+
     def test_runtime_checks_the_current_session_through_the_published_port_even_without_projects(self):
         self.assertFalse(self.verify('198.51.100.40')['mcp_checked'])
         self.assertEqual([path for _, path, _ in self.calls], ['/v1/auth/login', '/v1/auth/sessions', '/v1/auth/logout'])

@@ -3,28 +3,21 @@ import uuid
 import unittest
 from unittest.mock import patch
 
-from memory_platform.auth import Auth, hash_password, verify_password
-from memory_platform.errors import Forbidden, MemoryError, NotFound, Unauthorized
+from memory_platform.auth import Auth
+from memory_platform.errors import Forbidden, NotFound, Unauthorized
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_store import create_core, event
 
 
 
 class AuthTests(unittest.TestCase):
 
-    def test_versioned_scrypt(self):
-        first=hash_password('synthetic-password-123')
-        second=hash_password('synthetic-password-123')
-        assert first!=second
-        assert verify_password('synthetic-password-123',first)
-        assert not verify_password('wrong',first)
-
-
     def test_cookie_csrf_exact_origin_expiry_and_revocation(self):
         store,admin,pid=create_core()
         name='user-'+uuid.uuid4().hex
-        store.create_user(admin,{'username':name,'password':'synthetic-password-123','project_ids':[pid],'scopes':['read']})
+        store.create_user(admin,{'username':name,'project_ids':[pid],'scopes':['read']})
         auth=Auth(store,['https://memory.example'])
-        login=auth.login(name,'synthetic-password-123','192.0.2.8')
+        login=sign_in(auth, name, '192.0.2.8')
         actor=auth.authenticate_session(login['session_token'])
         auth.require_csrf(actor,login['csrf_token'],'https://memory.example')
         for origin in ('https://memory.example.evil','https://memory.example/','null',None):
@@ -37,7 +30,7 @@ class AuthTests(unittest.TestCase):
             auth.authenticate_session(login['session_token'])
         with self.assertRaises(Unauthorized):
             store.list_notes(actor,pid)
-        second=auth.login(name,'synthetic-password-123','192.0.2.8')
+        second=sign_in(auth, name, '192.0.2.8')
         with store.transaction() as c:
             c.execute("UPDATE memory.web_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id=%s",(second['actor']['session_id'],))
         with self.assertRaises(Unauthorized):
@@ -60,19 +53,6 @@ class AuthTests(unittest.TestCase):
             store.list_notes(actor,pid)
 
 
-    def test_login_database_throttle(self):
-        store,admin,pid=create_core()
-        auth=Auth(store)
-        username='missing-'+uuid.uuid4().hex
-        ip='synthetic-'+uuid.uuid4().hex
-        for _ in range(10):
-            with self.assertRaises(Unauthorized):
-                auth.login(username,'invalid',ip)
-        with self.assertRaises(MemoryError) as caught:
-            auth.login(username,'invalid',ip)
-        assert caught.exception.status_code==429
-
-
 class ResolverDelegationTests(unittest.TestCase):
     """The reads that decide an access live in the resolver of `store_auth.py` (CA-38 a, DC-1): the actor of a proven credential, the visible projects and the right to list keys."""
 
@@ -93,7 +73,7 @@ class ResolverDelegationTests(unittest.TestCase):
 
     def test_list_keys_asks_the_resolver_whether_the_caller_administers_somewhere(self):
         store, admin, pid = create_core()
-        reader = store.create_user(admin, {'username': 'reader-' + uuid.uuid4().hex[:10], 'password': 'synthetic-password-123', 'project_ids': [pid], 'scopes': ['read']})
+        reader = store.create_user(admin, {'username': 'reader-' + uuid.uuid4().hex[:10], 'project_ids': [pid], 'scopes': ['read']})
         with patch.object(store, '_admin_somewhere', wraps=store._admin_somewhere) as somewhere:
             store.list_keys(admin)
             with self.assertRaises(Forbidden):

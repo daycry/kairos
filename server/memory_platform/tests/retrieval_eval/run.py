@@ -369,7 +369,7 @@ def load_negatives(path, corpus_records):
 
 
 def _setup(dsn):
-    from memory_platform.auth import hash_password
+    from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
     from memory_platform.store import Store
     store = Store(dsn, embedding_enabled=True)  # the write paths queue the embed jobs that _index runs through the product worker
     store.migrate()
@@ -377,7 +377,7 @@ def _setup(dsn):
     actor_id = str(uuid.uuid4())
     with store.transaction() as c:
         c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)',
-                  (actor_id, 'eval-' + suffix, hash_password('fixture-password-123')))
+                  (actor_id, 'eval-' + suffix, EXTERNAL_PASSWORD_HASH))
     actor = {'id': actor_id, 'credential_type': 'bootstrap'}
     project = 'eval-' + suffix
     store.create_project(actor, {'id': project, 'title': 'Retrieval evaluation (synthetic)'})

@@ -8,6 +8,7 @@ from unittest.mock import patch
 import uuid
 
 from memory_platform.store import Store
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.schema_history import SCHEMA_V12
 
 PACKAGE = Path(__file__).parents[1]
@@ -442,7 +443,8 @@ class AccessSchemaTests(unittest.TestCase):
     def seed_release_041(self):
         """A database as release 0.4.1 left it (SCHEMA_V12, frozen) with a user, a project, a grant, a key without expiry and a session."""
         from memory_platform.agent_store import migrate_agent_schema
-        from memory_platform.auth import hash_password, token_hash
+        from memory_platform.auth import token_hash
+        from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
         from memory_platform.corpus_answers import migrate_corpus_answers
         from memory_platform.extended_store import migrate_extended_schema
         from memory_platform.store_vectors import migrate_vector_indexes
@@ -457,20 +459,19 @@ class AccessSchemaTests(unittest.TestCase):
             for table, names in (('api_keys', self.API_KEYS), ('web_sessions', self.WEB_SESSIONS)):
                 self.assertEqual(set(names) & set(self.columns(c, table)), set(), 'the fixture must be the previous release')
             c.execute("INSERT INTO memory.projects(id,title) VALUES('p1','Project 1')")
-            c.execute("INSERT INTO memory.actors(id,username,password_hash) VALUES('u1','ana',%s)", (hash_password('synthetic-password-123'),))
+            c.execute("INSERT INTO memory.actors(id,username,password_hash) VALUES('u1','ana',%s)", (EXTERNAL_PASSWORD_HASH,))
             c.execute("INSERT INTO memory.project_grants VALUES('u1','p1','read')")
             c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes) VALUES('k1','u1','old',%s,'mp_old',%s::jsonb,%s::jsonb)", (token_hash('mp_old-key'), '["p1"]', '["read"]'))
             c.execute("INSERT INTO memory.web_sessions(id,actor_id,token_hash,csrf_hash,expires_at) VALUES('s1','u1',%s,%s,clock_timestamp()+interval '1 hour')", (token_hash('old-session'), token_hash('csrf')))
 
     def test_login_digest_migration_preserves_rows_and_password_change_buckets(self):
         import hashlib
-        from memory_platform.limits import password_change_key
 
         self.seed_release_041()
         username = 'mp_' + 'F' * 43
         # The old name can already resemble a digest. It must still be hashed once.
         digest_like_name = 'h1:' + 'f' * 64
-        reserved = password_change_key('u1')
+        reserved = 'password-change:'.ljust(128, ':') + ':u1'  # what 0.5.0 wrote
         with self.psycopg.connect(self.dsn) as c:
             for name in (username, digest_like_name, 'x' * 128, reserved):
                 c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (name, '192.0.2.9'))
@@ -516,7 +517,7 @@ class AccessSchemaTests(unittest.TestCase):
         auth = Auth(store)
         self.assertEqual(auth.authenticate_bearer('mp_old-key')['id'], 'u1')
         self.assertEqual(auth.authenticate_session('old-session')['id'], 'u1')
-        self.assertEqual(auth.login('ana', 'synthetic-password-123', '192.0.2.9')['actor']['id'], 'u1')
+        self.assertEqual(sign_in(auth, 'ana', '192.0.2.9')['actor']['id'], 'u1')
         # A pre-13 client can still send exactly the same Bearer through the separate MCP service.
         with ChainClient(create_app(Settings(self.dsn, mount_mcp=False), store=store)) as api:
             health(self, api, {'Authorization': 'Bearer mp_old-key'}, 'p1')

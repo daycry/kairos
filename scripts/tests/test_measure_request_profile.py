@@ -164,9 +164,10 @@ class RequestProfileTests(unittest.TestCase):
         runner.web = Mock()
         runner.web.request.return_value = {'id': 'synthetic-key-id', 'token': 'synthetic-profile-test-token'}
         runner.probe_provision = Mock(return_value={'key': 'created', 'key_id': 'synthetic-probe-id'})
-        with tempfile.TemporaryDirectory() as work, patch.object(profile.access, 'bootstrap_password', return_value='fixture'):
+        with tempfile.TemporaryDirectory() as work, patch.object(runner, 'sign_in') as sign_in:
             runner.work = Path(work)
             runner.fixtures()
+        sign_in.assert_called_once_with(runner.web)
         runner.web.request.assert_any_call('/v1/projects/profile/policy',
                                            {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')
         self.assertIn('synthetic-probe-id', runner.key_ids)

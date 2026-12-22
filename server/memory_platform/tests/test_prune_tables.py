@@ -395,10 +395,10 @@ class ClientContractTests(PruneDatabase):
 
     def setUp(self):
         super().setUp()
-        from memory_platform.auth import hash_password
+        from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
         self.store.extraction_enabled = True
         with self.store.transaction() as c:
-            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', ('admin1', 'admin1', hash_password('fixture-password-123')))
+            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', ('admin1', 'admin1', EXTERNAL_PASSWORD_HASH))
         self.actor = {'id': 'admin1', 'credential_type': 'bootstrap'}
         self.store.create_project(self.actor, {'id': 'pc', 'title': 'Contract'})
         self.store.set_policy(self.actor, 'pc', {'capture_mode': 'summary', 'temporal_projection': True})

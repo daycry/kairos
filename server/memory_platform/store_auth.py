@@ -1,13 +1,12 @@
 """Store mixin: migration, actors, projects, policy, users and keys."""
 import secrets
-from contextlib import nullcontext
 from pathlib import Path
 
 from psycopg import errors as pg_errors
 
 from .config import DEFAULT_PROJECTS_PER_USER, migration_maintenance_work_mem
 from .auth import KEY_EXPIRY_MAX, SCOPES, token_hash
-from .passwords import check_length, hash_password
+from .passwords import EXTERNAL_PASSWORD_HASH
 from .privacy import has_sensitive
 from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
 from .auth_scope import _cached, _identity, invalidate_auth
@@ -17,10 +16,9 @@ from .store_common import as_dict, canonical, new_id, clean
 # `tests/test_capabilities.py`): `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `projects.create`
 # POST /v1/projects (any session, T-14; never a key); `account.sessions` the sessions of the caller. Per project, `delegate` adds the
 # permissions the credential may hand on to a new user and `delegate_keys` those it may hand on to a new key (`_delegate`); `projects.<id>` (T-17) the permissions of THIS credential there and,
-# for a session, the levels it may share and whether it may offer ownership. Sessions also get
-# account.password while POST /v1/auth/password is available (until T-43 in H2).
+# for a session, the levels it may share and whether it may offer ownership.
 GLOBAL_ADMIN_ACTIONS = ('users.list', 'users.manage')
-SESSION_ACTIONS = ('account.password', 'account.sessions')
+SESSION_ACTIONS = ('account.sessions',)
 CHECKED_PERMISSIONS = ('publish', 'read', 'validate', 'write')  # what `projects.<id>.permissions` may hold: the ones a client decides a control with (`admin` is what `_delegate` already shows)
 OWNED_PROJECTS = 'SELECT count(*) AS n FROM memory.projects WHERE owner_actor_id=%s AND NOT personal'  # what the quota counts (`create_project`, `transfer_project`, `project_quota`)
 PROJECT_PERMISSIONS = ('admin', 'publish', 'read', 'validate', 'write')  # what the creator of a project, and its new owner on a transfer (`admin` alone), receive
@@ -83,13 +81,13 @@ class AuthMixin:
             from .corpus_answers import migrate_corpus_answers
             migrate_corpus_answers(c)
 
-    def bootstrap_user(self, username, password):
-        hashed = hash_password(password)
+    def bootstrap_user(self, username):
+        """The first account, a global administrator, on an empty database. It has no password: it enters once a Google identity is linked to it (the pending link of T-48)."""
         with self.transaction() as c:
             c.execute('SELECT pg_advisory_xact_lock(688090884124)')
             if c.execute('SELECT 1 FROM memory.actors LIMIT 1').fetchone():
                 raise Conflict('Bootstrap has already been completed')
-            row = c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true) RETURNING id,username,is_admin', (new_id(), username, hashed)).fetchone()
+            row = c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true) RETURNING id,username,is_admin', (new_id(), username, EXTERNAL_PASSWORD_HASH)).fetchone()
             invalidate_auth(c)
         return dict(row, scopes=sorted(SCOPES), project_ids=[], credential_type='bootstrap')
 
@@ -183,7 +181,7 @@ class AuthMixin:
     def _capabilities(self, c, actor):
         """What the credential may do, asked to the resolver itself (no SQL of its own: it cannot drift from what the routes check). The instance actions:
         those of the global administrator when `_global_admin` admits it (a session, never a key), and the account ones for a session (the check of
-        `change_password` and of the session routes). Per visible project, each permission that `_delegate` admits alone (`admin` there and the
+        the session routes). Per visible project, each permission that `_delegate` admits alone (`admin` there and the
         permission, bounded by the projects and permissions of a key): `delegate_keys` for a new key (`create_key`), and `delegate` for a new user
         (`create_user`), the same map except for a key with an expiry, which `create_user` refuses whatever it delegates (fix1 of the review of phase 13,
         D1). A capability published here opens nothing: each route still asks the resolver.
@@ -400,36 +398,26 @@ class AuthMixin:
             return inherited
         return None
 
-    def create_user(self, actor, user, slot=None):
-        """Order of DC-5 / fix1 of the review of phase 2 (gap 2): 1) authorize and refuse a duplicate, in a transaction that derives nothing; 2) the slot of the gate (`slot`, a callable that
-        returns a context manager: the route gives `passwords.GATE.hold(ip)`) and the derivation of the password, OUTSIDE any transaction; 3) the insert, in a transaction that authorizes and checks the
-        duplicate AGAIN, because the permissions of the credential (or the username) may have changed while the password was derived. A credential that may not create users, or a taken name,
-        costs no derivation and no slot of the gate."""
+    def create_user(self, actor, user):
+        """A user with `scopes` on `project_ids`, which the credential must be able to delegate. No route calls it: `POST /v1/users` answers 410 `use_invitation`, and an account is born when an
+        invitation is accepted (T-47). The new account has no password and, until an identity is linked to it, no way in."""
         data = as_dict(user)
-
-        def may_create(c):  # 403/401 for a credential that may not delegate this, 409 for a username that exists; no derivation
-            self._delegate(c, actor, data['project_ids'], data['scopes'])
-            self._issue_users(c, actor)
-            if c.execute('SELECT 1 FROM memory.actors WHERE username=%s', (data['username'],)).fetchone():
-                raise Conflict('Username already exists')
-        with self.transaction() as c:
-            may_create(c)
-        _require_public_metadata(data['username'])
-        check_length(data['password'])
-        with (slot or nullcontext)():
-            password = hash_password(data['password'])
         try:
             with self.transaction() as c:
-                # The row of the delegate is locked BEFORE it is authorized again (fix1 of the review of phase 3, gap 1; the pattern of `create_key`): a disabling of the delegate or a
+                # The row of the delegate is locked BEFORE it is authorized (fix1 of the review of phase 3, gap 1; the pattern of `create_key`): a disabling of the delegate or a
                 # replacement of its grants holds that row until it commits, so this waits for it and the check that follows (with the cache emptied) sees it: 401 or 403, nothing created.
                 # If this creation gets there first, they wait for it and come after it; the user created stays (it was authorized when it committed; disabling the delegate or taking its
                 # grants away does not undo the users it created), and the audit shows `user.created` before their event.
                 if actor and actor.get('id'):
                     c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
                     invalidate_auth(c)
-                may_create(c)
+                self._delegate(c, actor, data['project_ids'], data['scopes'])
+                self._issue_users(c, actor)
+                if c.execute('SELECT 1 FROM memory.actors WHERE username=%s', (data['username'],)).fetchone():
+                    raise Conflict('Username already exists')
+                _require_public_metadata(data['username'])
                 aid = new_id()
-                c.execute('INSERT INTO memory.actors(id,username,password_hash) VALUES(%s,%s,%s)', (aid, data['username'], password))
+                c.execute('INSERT INTO memory.actors(id,username,password_hash) VALUES(%s,%s,%s)', (aid, data['username'], EXTERNAL_PASSWORD_HASH))
                 for project in data['project_ids']:
                     for scope in data['scopes']:
                         c.execute('INSERT INTO memory.project_grants VALUES(%s,%s,%s) ON CONFLICT DO NOTHING', (aid, project, scope))
@@ -471,8 +459,8 @@ class AuthMixin:
         token, kid = 'mp_'+secrets.token_urlsafe(48), new_id()
         with self.transaction() as c:
             # The row of the owner is locked BEFORE the credential is checked (fix2 of the review of phase 2, gap 1): the INSERT of the key only takes `FOR KEY SHARE` on it, which does not
-            # conflict with the `UPDATE` of `admin set-password --revoke-keys`, so a key made in parallel would escape its `UPDATE api_keys`. `FOR SHARE` waits for that transaction and, once it
-            # commits, the check below (a new statement, with the cache emptied) sees the session or the key revoked: 401. If this creation wins, `set-password` waits for it and revokes the new key.
+            # conflict with the `FOR NO KEY UPDATE` of whoever disables the owner or closes its session, so a key made in parallel would escape it. `FOR SHARE` waits for that transaction and, once it
+            # commits, the check below (a new statement, with the cache emptied) sees the session or the key revoked: 401. If this creation wins, the other waits for it.
             if actor and actor.get('id'):
                 c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
                 invalidate_auth(c)

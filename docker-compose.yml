@@ -14,7 +14,6 @@ x-memory-environment: &memory-environment
   MEMORY_CORPUS_ANSWER: ${MEMORY_CORPUS_ANSWER:-off}
   MEMORY_MOUNT_MCP: ${MEMORY_MOUNT_MCP:-1}  # the internal MCP of memory-api, deprecated; 0 unmounts it (T-51, removed in 0.5.0)
   MEMORY_EMBEDDING_MODEL: ${MEMORY_EMBEDDING_MODEL:-nomic-embed-text}
-  MEMORY_BOOTSTRAP_PASSWORD_FILE: /run/secrets/memory_bootstrap
   MEMORY_EMBED_ENABLED: '1'
   MEMORY_MIGRATION_MAINTENANCE_WORK_MEM: ${MEMORY_MIGRATION_MAINTENANCE_WORK_MEM:-256MB}
   MEMORY_VECTOR_EXACT_FALLBACK_MS: ${MEMORY_VECTOR_EXACT_FALLBACK_MS:-1500}
@@ -32,7 +31,6 @@ x-memory-environment: &memory-environment
   MEMORY_FUSION_WEIGHTS: ${MEMORY_FUSION_WEIGHTS:-}
   MEMORY_ABSTAIN_THRESHOLDS: ${MEMORY_ABSTAIN_THRESHOLDS:-}  # abstention (parameter `abstain`): cosine threshold per embeddings model, `model=threshold,...`; empty = none yet (uncalibrated)
   MEMORY_ABSTAIN_DEFAULT: ${MEMORY_ABSTAIN_DEFAULT:-off}  # `on` abstains when the request does not say; `off` keeps the answer identical to before
-  MEMORY_LOGIN_CONCURRENCY: ${MEMORY_LOGIN_CONCURRENCY:-2}  # password derivations of memory-api at once (login, change of password, new user): ~128 MB each, 2 fits memory-api at 1 GB (docs/configuration.md); more waiters get 503 `login_busy`
 
 # json-file rotation of every service (T-55): 3 files of 10 MB each, so no container fills the disk with its log.
 x-logging: &logging
@@ -127,7 +125,7 @@ services:
     profiles: [memory-bootstrap]
     restart: 'no'
     environment: *memory-environment
-    secrets: [memory_dsn, memory_bootstrap]
+    secrets: [memory_dsn]
     entrypoint: [python, -m, memory_platform.admin]
     command: [bootstrap, --with-projects]
     networks: [memory-data]
@@ -296,7 +294,7 @@ services:
     build: {context: ., dockerfile: server/memory_platform/Dockerfile, target: operator}
     profiles: [memory-admin]
     environment: *memory-environment
-    secrets: [memory_dsn, memory_bootstrap]
+    secrets: [memory_dsn]
     entrypoint: [python, -m, memory_platform.admin]
     volumes: [memory-backups:/backups]
     networks: [memory-data]
@@ -403,4 +401,3 @@ secrets:
   memory_google_client_secret: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/google_client_secret'}
   memory_postgres: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/postgres_password'}
   memory_dsn: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/dsn'}
-  memory_bootstrap: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/bootstrap_password'}

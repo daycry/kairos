@@ -925,8 +925,7 @@ class QuotaPersistenceTests(unittest.TestCase):
         self.assertEqual(self.write(self.process(), leaf['token'], 3), 1)
 
     def user(self, actor, name, grant):
-        from memory_platform.tests import test_passwords as pw
-        return self.store.create_user(actor, dict(grant, username=name + '-' + self.pid, password=pw.PASSWORD))
+        return self.store.create_user(actor, dict(grant, username=name + '-' + self.pid))
 
     def test_t100_a_key_with_limits_or_whose_family_has_them_creates_no_users_and_its_capabilities_say_so(self):
         # T-99 S1-1a: a key with limits created a user, whose session issued a key with no limits and a family of its own (an escape from set-key-limits and the quota)

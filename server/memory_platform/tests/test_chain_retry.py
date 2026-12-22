@@ -118,8 +118,7 @@ class ChainRebuildTests(unittest.TestCase):
         self.assertEqual([(method, status) for method, _, status in sent], [('POST', 404)])
 
     def test_another_actor_with_read_and_write_hides_and_cannot_touch_the_corpora_of_the_first(self):
-        user = self.store.create_user(self.admin, {'username': 'peer-' + uuid.uuid4().hex[:10], 'password': 'synthetic-password-123',
-                                                   'project_ids': [self.pid], 'scopes': ['read', 'write']})
+        user = self.store.create_user(self.admin, {'username': 'peer-' + uuid.uuid4().hex[:10], 'project_ids': [self.pid], 'scopes': ['read', 'write']})
         peer = self.key(self.admin, ['read', 'write'], owner={'id': user['id']})
         for arguments in ({'name': 'c1'}, {'name': 'c1', 'expected_version': 0}, {'name': 'c1', 'expected_version': 1}, {'name': 'c1', 'force': True}):
             with self.subTest(arguments=arguments):

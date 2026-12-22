@@ -3,7 +3,7 @@ import asyncio
 from collections import Counter
 import hmac
 import json
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 
 import httpx
 import jwt
@@ -32,6 +32,12 @@ class GoogleStub:
         self.cache_control = 'public, max-age=3600'
         self.discovery_status = self.jwks_status = self.token_status = 200
         self.form = {}
+
+    def sign_in_as(self, username, authorize_url):
+        """What Google does when the user of `accounts.link` signs in at `authorize_url`: the address of the callback it sends the browser to."""
+        query = {name: value for name, [value] in parse_qs(urlsplit(authorize_url).query).items()}
+        self.claims.update(sub='subject-of-' + username, nonce=query['nonce'], email=username + '@example.invalid')
+        return query['redirect_uri'] + '?' + urlencode({'state': query['state'], 'code': 'synthetic-code'})
 
     def token(self, *, alg='RS256', kid='first', foreign=False, **headers):
         now = int(self.clock())

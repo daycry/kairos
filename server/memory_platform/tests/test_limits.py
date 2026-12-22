@@ -113,14 +113,14 @@ class OpenAPILimitTests(unittest.TestCase):
                 responses = operation['responses']
                 with self.subTest(path=path, method=method):
                     if kind == 'exempt':
-                        self.assertEqual('429' in responses, operation['operationId'] in ('memory_login', 'memory_google_start'))  # the two logins keep their own 429 (the block by IP)
+                        self.assertEqual('429' in responses, operation['operationId'] in ('memory_login', 'memory_google_start'))  # the login with Google has its own 429 (the block by IP); the one with a password only keeps it documented (DC-09)
                         continue
                     seen += 1
                     refused = responses['429']
                     self.assertEqual(refused['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
                     self.assertEqual(refused['content']['application/json']['schema']['$ref'], '#/components/schemas/Error')
                     if operation['operationId'] == 'memory_change_password':
-                        self.assertIn('rate_limited', refused['description'])  # its own 429 (failed attempts, too many changes); a session has no quota
+                        self.assertIn('rate_limited', refused['description'])  # the one it had, still documented (DC-09)
                         continue
                     for code in limits.CLASS_CODES[kind]:
                         self.assertIn(code, refused['description'])
@@ -417,7 +417,7 @@ class RateLimitRouteTests(unittest.TestCase):
                 self.assertEqual(client.get('/health/live').status_code, 200)
                 self.assertEqual(client.get('/health/live', headers=headers('k1')).status_code, 200)
                 login = client.post('/v1/auth/login', json={'username': 'u', 'password': 'p'}, headers={'Origin': 'http://127.0.0.1:5173', **headers('k1')})
-                self.assertEqual(login.status_code, 200, login.text)
+                self.assertEqual(login.status_code, 410, login.text)
                 self.assertEqual(client.get('/metrics').status_code, 200)
                 self.assertEqual(client.post('/v1/auth/logout', headers=headers('k1')).status_code, 200)  # authenticated, and exempt
 

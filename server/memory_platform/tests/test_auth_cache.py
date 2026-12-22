@@ -38,6 +38,7 @@ from memory_platform.config import Settings
 from memory_platform.errors import Forbidden, NotFound, Unauthorized
 from memory_platform.store import Store
 from memory_platform.store_pool import close_pool
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_store import create_core, event
 from memory_platform.tests.test_store_pool import pool_store
 
@@ -68,7 +69,7 @@ class Fixture(unittest.TestCase):
     def user(self, projects, scopes=('read',)):
         """A non-admin user with grants on `projects` and a bearer actor for him (no key restriction beyond his own grants is possible, so the key lists the same)."""
         name = 'u-' + uuid.uuid4().hex[:12]
-        created = self.store.create_user(self.admin, {'username': name, 'password': 'synthetic-password-123', 'project_ids': projects, 'scopes': list(scopes)})
+        created = self.store.create_user(self.admin, {'username': name, 'project_ids': projects, 'scopes': list(scopes)})
         return {'id': created['id'], 'credential_type': 'bootstrap'}
 
     def pooled(self, size=1):
@@ -417,7 +418,7 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
         writers, problems = writers_that_do_not_empty()
         self.assertEqual(problems, [])
         self.assertTrue({('store_auth.py', 'revoke_key'), ('store_auth.py', 'create_key'), ('store_auth.py', 'create_user'), ('store_auth.py', 'create_project'),
-                         ('store_auth.py', 'bootstrap_user'), ('auth.py', 'logout'), ('auth.py', 'login'), ('auth.py', 'refresh_csrf'), ('store_access.py', 'change_password'),
+                         ('store_auth.py', 'bootstrap_user'), ('auth.py', 'logout'), ('auth.py', '_open_session'), ('auth.py', 'refresh_csrf'),
                          ('store_access.py', 'transfer_project'), ('store_access.py', 'set_member'), ('store_access.py', 'remove_member')} <= writers, sorted(writers))
 
     def test_every_writer_of_store_access_ends_in_the_door_and_the_door_audits_and_empties(self):
@@ -425,8 +426,8 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
         # records the audit event and empties the cache (a mutant that drops either leaves a writer that audits nothing or keeps a revoked permission alive in its transaction)
         writers, problems = door_problems()
         self.assertEqual(problems, [])
-        self.assertTrue({'change_password', 'set_password', '_set_disabled', 'replace_grants', 'revoke_other_sessions', 'revoke_user_sessions', 'rotate_key', 'transfer_project', 'set_member', 'remove_member'} <= set(writers),
-                        'the walk sees the writers of T-09, T-10, T-13, T-14, T-15, T-16 and T-20: a scan that finds none would pass for the wrong reason')
+        self.assertTrue({'_set_disabled', 'replace_grants', 'revoke_other_sessions', 'revoke_user_sessions', 'rotate_key', 'transfer_project', 'set_member', 'remove_member'} <= set(writers),
+                        'the walk sees the writers of T-13, T-14, T-15, T-16 and T-20: a scan that finds none would pass for the wrong reason')
 
     def test_a_write_to_a_table_that_is_not_spelled_out_fails_unless_it_is_reviewed(self):
         # `sql.SQL('UPDATE memory.{}')`, an f-string or a concatenation can write the permission tables without the literal name: any write whose target is not a plain table fails
@@ -562,15 +563,14 @@ class EveryTransactionTests(unittest.TestCase):
         ('admin.py', 'store_fingerprints'): 'operator command on a direct connection', ('admin.py', 'inspect_store'): 'operator command', ('admin.py', 'content_manifest'): 'operator command',
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',
         ('auth.py', 'authenticate_bearer'): 'it IS the credential check (reads the key itself, every request, no cache)', ('auth.py', 'authenticate_session'): 'it IS the credential check',
-        ('auth.py', 'cleanup_attempt'): 'compensates a failed request by deleting only its reservation id, even if the request has no live credential',
         ('auth.py', 'save_write_quota'): 'writes the count of the daily quota of a key that `authenticate_bearer` already proved; it resolves no permission (T-56)',
         ('store_access.py', 'set_key_limits'): 'operator command (admin set-key-limits): the limits of a key, no request actor (T-57)',
         ('auth.py', 'google_login'): 'the ID token of Google was proved before; it locks the row of the user, reads that it is enabled and opens the session (T-40)',
         ('store_identity.py', 'save_oidc_state'): 'a login that starts: no actor yet (T-40)', ('store_identity.py', 'consume_oidc_state'): 'a login in course: no actor yet (T-40)',
         ('store_identity.py', 'record_google_failure'): 'a refused login: no actor (T-40)',
-        ('auth.py', 'login'): 'proves a password; opens the session', ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
+        ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
         ('observability.py', '_read'): 'metrics read, no actor', ('store.py', 'transaction'): 'the provider of the transaction', ('auth_scope.py', 'savepoint'): 'a savepoint, not a transaction',
-        ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor', ('store_access.py', 'set_password'): 'operator command (admin set-password): recovers an account, no request actor',
+        ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor',
         ('store_access.py', 'operator_set_disabled'): 'operator command (admin disable-user/enable-user): no request actor; the writer it shares with the route (`_set_disabled`) checks the actor when there is one', ('store_jobs.py', 'stored_item_vector'): 'worker, no actor',
         ('store_jobs.py', 'job_outcome'): 'worker, keyed by fence', ('store_jobs.py', 'claim_job'): 'worker', ('store_jobs.py', 'renew_lease'): 'worker', ('store_jobs.py', 'complete_job'): 'worker, keyed by fence',
         ('store_jobs.py', 'fail_job'): 'worker, keyed by fence', ('store_pool.py', 'ready_probe'): 'health probe, no actor',
@@ -1985,9 +1985,9 @@ def store_calls(store, actor, pid, other, key_id):
     document = {'document_id': str(uuid.uuid4()), 'version': 1, 'title': 'T', 'content': 'C', 'source': {'uri': 'fixture://d', 'sha256': hashlib.sha256(b'C').hexdigest()},
                 'validation': {'status': 'validated', 'evidence': ['e'], 'validated_by': 't'}}
     return {
-        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'change_password': lambda: store.change_password(actor, 'synthetic-password-123', 'another-password-456'), 'create_key': lambda: store.create_key(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read']}),
+        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_key': lambda: store.create_key(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read']}),
         'create_project': lambda: store.create_project(actor, {'id': project_name(), 'title': 't'}),
-        'create_user': lambda: store.create_user(actor, {'username': 'u-' + uuid.uuid4().hex[:10], 'password': 'synthetic-password-123', 'project_ids': [pid], 'scopes': ['read']}),
+        'create_user': lambda: store.create_user(actor, {'username': 'u-' + uuid.uuid4().hex[:10], 'project_ids': [pid], 'scopes': ['read']}),
         'delete_document': lambda: store.delete_document(actor, pid, 'nope', 1), 'document_manifest': lambda: store.document_manifest(actor, pid),
         'document_status': lambda: store.document_status(actor, pid, 'nope'), 'get_current_items': lambda: store.get_current_items(actor, pid),
         'get_document': lambda: store.get_document(actor, pid, 'nope'), 'get_event_receipt': lambda: store.get_event_receipt(actor, 'nope'), 'get_item': lambda: store.get_item(actor, pid, 'nope'),
@@ -2021,10 +2021,10 @@ class MetricsAdminModeRealStoreTests(Fixture):
 
     def test_admin_session_200_admin_key_403_non_admin_session_403(self):
         app = create_app(Settings(self.store.dsn, metrics_mode='admin'), store=self.store)
-        admin_session = self.auth.login(self.pid, 'fixture-password-123', 'fixture-' + uuid.uuid4().hex)['session_token']  # `create_core` names the administrator like the project
+        admin_session = sign_in(self.auth, self.pid, 'fixture-' + uuid.uuid4().hex)['session_token']  # `create_core` names the administrator like the project
         name = 'u-' + uuid.uuid4().hex[:12]
-        self.store.create_user(self.admin, {'username': name, 'password': 'synthetic-password-123', 'project_ids': [self.pid], 'scopes': ['read']})
-        user_session = self.auth.login(name, 'synthetic-password-123', 'fixture-' + uuid.uuid4().hex)['session_token']
+        self.store.create_user(self.admin, {'username': name, 'project_ids': [self.pid], 'scopes': ['read']})
+        user_session = sign_in(self.auth, name, 'fixture-' + uuid.uuid4().hex)['session_token']
         key = self.store.create_key(self.admin, {'name': 'metrics', 'project_ids': self.projects, 'scopes': ['read', 'admin']})['token']
         with TestClient(app) as client:
             self.assertEqual(client.get('/metrics', cookies={'memory_session': admin_session}).status_code, 200)
@@ -2074,7 +2074,7 @@ class RouteTableTests(Fixture):
         for route in self.client.app.routes:
             path = getattr(route, 'path', '')
             if not path.startswith('/v1') or path in ('/v1/auth/login', '/v1/auth/google/start'):
-                continue  # login proves a password and takes no credential; `/v1/auth/me` and `/v1/auth/logout` accept a bearer and are in the table
+                continue  # neither takes a credential; `/v1/auth/me` and `/v1/auth/logout` accept a bearer and are in the table
             for method in sorted(getattr(route, 'methods', set()) - {'HEAD', 'OPTIONS'}):
                 found.append((method, path))
         return found
@@ -2130,8 +2130,8 @@ class AccessRoutesTableTests(Fixture):
     def dead(self, kind):
         """A fresh credential of a fresh user (administrator of the project), alive, and the function that kills it the way `kind` says."""
         name = 'd-' + uuid.uuid4().hex[:12]
-        self.store.create_user(self.admin, {'username': name, 'password': 'synthetic-password-123', 'project_ids': [self.pid], 'scopes': ['read', 'admin']})
-        login = self.auth.login(name, 'synthetic-password-123', 'fixture-' + uuid.uuid4().hex)
+        self.store.create_user(self.admin, {'username': name, 'project_ids': [self.pid], 'scopes': ['read', 'admin']})
+        login = sign_in(self.auth, name, 'fixture-' + uuid.uuid4().hex)
         key = self.store.create_key(login['actor'], {'name': 'dead', 'project_ids': [self.pid], 'scopes': ['read', 'admin']})
 
         def sql(statement, *args):
@@ -2166,7 +2166,7 @@ class AccessRoutesTableTests(Fixture):
 
 
     def test_every_access_route_that_changes_state_demands_the_origin_and_the_csrf_token(self):
-        login = self.auth.login(self.pid, 'fixture-password-123', 'fixture-' + uuid.uuid4().hex)  # `create_core` names the global administrator like the project
+        login = sign_in(self.auth, self.pid, 'fixture-' + uuid.uuid4().hex)  # `create_core` names the global administrator like the project
         cookies, token = {'memory_session': login['session_token']}, login['csrf_token']
         for method, path in ACCESS_ROUTES:
             if method == 'GET':

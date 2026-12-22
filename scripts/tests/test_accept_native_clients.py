@@ -648,6 +648,17 @@ class NativeAcceptanceTests(unittest.TestCase):
                     with self.assertRaises(native.AcceptanceError):request(route)
         self.assertEqual(requests[0].get_method(),'GET');self.assertEqual(requests[0].get_header('Authorization'),'Bearer synthetic-read-key');admin.assert_not_called()
 
+    def test_without_passwords_the_script_says_so_and_changes_nothing(self):
+        """T-43: a release without passwords gives a script no administrative access until T-48; with the file of 0.5.0 (410) and without it the message is the same."""
+        error=native.urllib.error.HTTPError('http://127.0.0.1/v1/auth/login',410,'Gone',{},io.BytesIO(b'{}'))
+        for old_file in (False,True):
+            opener=Mock();opener.open.side_effect=error
+            if old_file:(self.secret/'bootstrap_password').write_text('synthetic-password',encoding='utf-8')
+            with self.subTest(old_file=old_file),patch.object(native.urllib.request,'build_opener',return_value=opener):
+                with self.assertRaisesRegex(native.AcceptanceError,'password_auth_removed'):
+                    with native.administrator(self.secret):self.fail('no session')
+            self.assertEqual(opener.open.call_count,int(old_file))
+
     def test_dispatcher_is_warmed_before_starting_native_client(self):
         self.prepare();private=self.secret/'native-acceptance'/native.latest();calls=[]
         with patch.object(native,'private_directory',return_value=private),patch.object(native,'command',return_value=['synthetic-native-client']),patch.object(native,'warm_dispatcher',side_effect=lambda root:calls.append('worker')),patch.object(native.subprocess,'run',side_effect=lambda *a,**k:(calls.append('native') or SimpleNamespace(returncode=0))):

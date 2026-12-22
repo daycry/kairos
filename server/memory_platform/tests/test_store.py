@@ -25,9 +25,9 @@ def create_core(extraction=False):
     # Dedicated fixtures use globally unique names and projects, never truncate shared data.
     suffix = uuid.uuid4().hex[:14]
     with store.transaction() as c:
-        from memory_platform.auth import hash_password
+        from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
         aid = str(uuid.uuid4())
-        c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (aid,'test-'+suffix,hash_password('fixture-password-123')))
+        c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (aid,'test-'+suffix,EXTERNAL_PASSWORD_HASH))
     actor = {'id':aid,'credential_type':'bootstrap'}
     pid = 'test-'+suffix
     store.create_project(actor, {'id':pid,'title':'Isolated synthetic test'})
@@ -140,6 +140,6 @@ class StoreTests(unittest.TestCase):
         key=store.create_key(actor,{'name':'narrow','project_ids':[pid],'scopes':['read','admin']})
         scoped=Auth(store).authenticate_bearer(key['token'])
         with self.assertRaises(NotFound):
-            store.create_user(scoped,{'username':'bad-'+uuid.uuid4().hex,'password':'long-enough-password','project_ids':[other],'scopes':['admin']})
+            store.create_user(scoped,{'username':'bad-'+uuid.uuid4().hex,'project_ids':[other],'scopes':['admin']})
         with self.assertRaises(Forbidden):
             store.create_project(scoped,{'id':pid+'-forbidden','title':'No'})

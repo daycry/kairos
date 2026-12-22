@@ -641,6 +641,10 @@ class SetupTests(Volumes):
         super().setUp()
         self.store = MagicMock()
         self.store.transaction.return_value.__enter__.return_value.execute.return_value.fetchone.return_value = None
+        # The rest of the wizard stays tested for T-109, which has to remove this line together with the switch.
+        ready = patch.object(self.first_run, 'GOOGLE_SETUP', True)
+        ready.start()
+        self.addCleanup(ready.stop)
         self.server = None
 
     def run_setup(self, scenario):
@@ -666,11 +670,31 @@ class SetupTests(Volumes):
         data = dict({'code': self.code(), 'password': PASSWORD, 'provider': 'off'}, **fields)
         return client.post('/setup/finish', json=data, headers=headers)
 
+    def test_pending_of_t109_the_wizard_refuses_before_it_creates_or_saves_anything(self):
+        """T-43 leaves no passwords and the wizard cannot configure Google yet: an account that nobody can use must not be created in silence."""
+        answers = []
+        with patch.object(self.first_run, 'GOOGLE_SETUP', False), self.assertRaises(SystemExit):
+            self.run_setup(lambda client: answers.append(self.finish(client)))
+        self.assertEqual(answers[0].status_code, 501)
+        self.assertIn('no tiene contraseñas', answers[0].json()['error'])
+        self.assertIn('0.5.0', answers[0].json()['error'])
+        self.store.bootstrap_user.assert_not_called()
+        for name in ('PENDING', 'READY'):
+            self.assertFalse(self.path(name).exists(), name)
+        self.assertFalse((self.path('PRIVATE')/'generation.json').exists())
+        self.assertTrue(self.path('CODE').exists())
+
+    def test_the_wizard_as_published_is_pending(self):
+        spec = importlib.util.spec_from_file_location('kairos_first_run_published', ROOT/'packaging/standalone/first_run.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertIs(module.GOOGLE_SETUP, False, 'T-109 removes the switch, this test and the one above')
+
     def test_a_complete_setup_creates_admin_publishes_the_settings_and_forgets_the_code(self):
         answers = []
         self.run_setup(lambda client: answers.append(self.finish(client)))
         self.assertEqual((answers[0].status_code, answers[0].json()), (200, {'status': 'installed'}))
-        self.store.bootstrap_user.assert_called_once_with('admin', PASSWORD)
+        self.store.bootstrap_user.assert_called_once_with('admin')
         self.assertEqual(json.loads(self.path('READY').read_text())['MEMORY_ALLOWED_ORIGINS'], ORIGIN)
         self.assertEqual((self.path('STATE')/'origin').read_text(), ORIGIN + '\n')
         self.assertFalse(self.path('PENDING').exists())
@@ -695,27 +719,6 @@ class SetupTests(Volumes):
         self.assertEqual(answers[3], 2, 'both codes went through compare_digest (the list never reaches it)')
         self.assertEqual(answers[4].status_code, 200)
         self.store.bootstrap_user.assert_called_once()
-
-    def test_the_password_has_between_12_and_1024_characters(self):
-        answers = {}
-
-        def scenario(client):
-            for password in ('p' * 11, 'p' * 1025, 12345678901234, None):
-                answers[repr(password)[:20]] = self.finish(client, password=password)
-            answers['12'] = self.finish(client, password='p' * 12)
-        self.run_setup(scenario)
-        for label, answer in answers.items():
-            with self.subTest(password=label):
-                if label == '12':
-                    self.assertEqual(answer.status_code, 200)
-                else:
-                    self.assertEqual((answer.status_code, answer.json()['error']), (400, 'La contraseña debe tener entre 12 y 1024 caracteres.'))
-        self.store.bootstrap_user.assert_called_once_with('admin', 'p' * 12)
-
-    def test_1024_characters_are_accepted(self):
-        answers = []
-        self.run_setup(lambda client: answers.append(self.finish(client, password='p' * 1024)))
-        self.assertEqual(answers[0].status_code, 200)
 
     def test_the_origin_must_name_the_host_the_proxy_kept(self):
         answers = []

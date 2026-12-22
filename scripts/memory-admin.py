@@ -46,7 +46,6 @@ def prepare(argv):
     password = write_once('postgres_password', secrets.token_urlsafe(36))
     from urllib.parse import quote
     write_once('dsn', f'postgresql://memory:{quote(password, safe="")}@memory-postgres:5432/agent_memory')
-    write_once('bootstrap_password', secrets.token_urlsafe(24))
     try:
         deploy.prepare_google_secret(destination)
     except deploy.DeploymentError as error:
@@ -67,7 +66,7 @@ def prepare(argv):
         output.chmod(0o600)
     print(f'Private files prepared at {destination}. No existing secret was replaced.')
     print(f'Compose path configuration: {output}')
-    print('Read bootstrap_password privately for the first portal login; do not paste it into chat.')
+    print('Nobody has a password: people sign in to the portal with Google. Configure it as docs/configuration.md says.')
     if os.name == 'nt':
         print('Windows: use an owner-restricted NTFS directory outside OneDrive; chmod does not set NTFS ACLs. Docker Desktop must be allowed to read its bind mounts.')
 

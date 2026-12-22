@@ -72,7 +72,7 @@ class SecretDirectoryTests(unittest.TestCase):
         unsafe = self.root / 'roundtrip-secret'
         with patch.object(deploy, 'Portal', side_effect=deploy.DeploymentError('fixture reached portal')) as portal:
             with self.assertRaisesRegex(deploy.DeploymentError, 'secrets_dir_unsafe'):
-                deploy.roundtrip('http://127.0.0.1:25175', 'fixture-password', unsafe, self.root)
+                deploy.roundtrip('http://127.0.0.1:25175', lambda portal: None, unsafe, self.root)
         portal.assert_not_called()
         self.assertFalse(unsafe.exists())
 

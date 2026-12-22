@@ -4,7 +4,6 @@ import argparse
 import importlib.util
 import json
 from pathlib import Path
-import secrets
 import shutil
 import sys
 import tempfile
@@ -78,13 +77,11 @@ class IdentityRehearsal(access.AccessRehearsal):
         require(not check or not code, f'{self.steps[-1]}: isolated command exited {code}')
         return out
 
-    def user(self, admin, name, project, scopes):
-        credentials = dict(username=name, password=secrets.token_urlsafe(32))
-        actor = admin.request('/v1/users', dict(credentials, project_ids=[project], scopes=scopes))
+    def user(self, name, project, scopes):
         session = self.portal_factory(self.api_origin)
         session.headers['Origin'] = self.web_origin
-        session.headers['X-CSRF-Token'] = session.request('/v1/auth/login', credentials)['csrf_token']
-        return actor['id'], session
+        actor = self.sign_in(session, name, user=dict(project_ids=[project], scopes=scopes))
+        return actor, session
 
     @staticmethod
     def key(session):
@@ -94,13 +91,13 @@ class IdentityRehearsal(access.AccessRehearsal):
 
     def fixtures(self):
         admin = self.portal_factory(self.web_origin)
-        admin.login(ops.bootstrap_password(self.work / 'secrets/bootstrap_password'))
+        self.sign_in(admin)
         admin.request('/v1/projects', dict(id='h1-seed', title='H1 seed'))
-        _, self.owner = self.user(admin, 'h1-owner', 'h1-seed', ['read'])
+        _, self.owner = self.user('h1-owner', 'h1-seed', ['read'])
         self.owner.request('/v1/projects', dict(id=DATA_PROJECT, title='H1 shared'))
         self.owner_key = self.key(self.owner)
         # Issuing a key requires admin. Remove the temporary grants before testing sharing.
-        actor, self.member = self.user(admin, 'h1-member', DATA_PROJECT, ['read', 'admin'])
+        actor, self.member = self.user('h1-member', DATA_PROJECT, ['read', 'admin'])
         self.member_key = self.key(self.member)
         admin.request(f'/v1/users/{actor}/grants', {'grants': []}, method='PUT')
         self.membership = f'/v1/projects/{DATA_PROJECT}/members/{actor}'

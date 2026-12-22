@@ -758,9 +758,8 @@ def prepare_google_secret(directory, warn=lambda text: print('WARNING: ' + text,
 
 
 def bootstrap_password(path):
-    """The password of `secrets/bootstrap_password` with the rule of `password_from_file` (server/memory_platform/admin.py), the one `admin bootstrap` created the account with:
-    the text minus ONE final line break (LF or CR LF) and nothing else; a file that is not UTF-8 or that starts with a UTF-8 byte order mark is `password_file_invalid` without a
-    byte of it. The host cannot import memory_platform, so the rule is repeated here; scripts/tests/test_bootstrap_password_file.py runs the same cases against this copy and the server's."""
+    """The password of `secrets/bootstrap_password`, for the releases up to 0.5.0 that this script may still verify (a rollback): the text minus ONE final line break (LF or CR LF) and nothing
+    else; a file that is not UTF-8 or that starts with a UTF-8 byte order mark is `password_file_invalid` without a byte of it (`password_from_file` of those releases)."""
     raw = Path(path).read_bytes()
     if raw.startswith(b'\xef\xbb\xbf'):
         raise DeploymentError('password_file_invalid: the file starts with a byte order mark; save it as UTF-8 without BOM')
@@ -1317,13 +1316,21 @@ class Deployment:
         print(f"PASS no language model: chat calls {report['chat_calls']}; embed calls {report['embed_calls']}", flush=True)
         return report
 
+    def enter_isolated(self, portal):
+        """Sign the administrator of an isolated stack in: with the password in a release that has one (a rollback), else with `rehearsal_session`."""
+        password = safe_path(self.secret_dir / 'bootstrap_password')
+        if password.is_file() and portal.login(bootstrap_password(password)):
+            return
+        session = rehearsal_session(self.run, self.compose)['session']
+        self.secret_values.append(session)
+        portal.enter(session)
+
     def run_roundtrip(self):
         """CLI -> memory-web (`/mcp/`) -> kairos-mcp -> `/v1` -> PostgreSQL, then the worker and the stub: write one observation and find it by search (T-72, CA-31)."""
-        password = bootstrap_password(safe_path(self.secret_dir / 'bootstrap_password'))
         origin = f'http://127.0.0.1:{self.web_port}'
         before = self.spy_report()
         with tempfile.TemporaryDirectory(prefix='roundtrip-', dir=self.secret_dir) as directory:
-            result = roundtrip(origin, password, Path(directory), self.root, warnings=self.report.setdefault('warnings', []))
+            result = roundtrip(origin, self.enter_isolated, Path(directory), self.root, warnings=self.report.setdefault('warnings', []))
         after = self.spy_report()
         if after['chat_calls']:
             raise DeploymentError(f"The server asked a language model {after['chat_calls']} time(s) during the round trip; there must be none")
@@ -1430,7 +1437,10 @@ class Deployment:
             self.run([sys.executable, str(self.root / 'scripts/memory-admin.py'), 'prepare',
                       '--secret-dir', str(self.secret_dir),
                       '--env-output', str(self.private / 'memory-platform.env')])
-        for name in ('postgres_password', 'dsn', 'bootstrap_password'):
+        old_password = safe_path(self.secret_dir / 'bootstrap_password')
+        if old_password.is_file():  # of a release with passwords: nothing asks for it, but it is still a secret
+            self.secret_values.append(old_password.read_text(encoding='utf-8', errors='replace').strip())
+        for name in ('postgres_password', 'dsn'):
             path = safe_path(self.secret_dir / name)
             if not path.is_file() or not path.read_text(encoding='utf-8').strip():
                 raise DeploymentError('Existing private configuration is incomplete; nothing was replaced')
@@ -1500,7 +1510,8 @@ class Deployment:
         return None
 
     def rollback(self):
-        """`--rollback` (T-63, CA-24, O-06): reset the admin password at the legacy cost before restoring the previous images. No backup, migration, bootstrap or backfill.
+        """`--rollback` (T-63, CA-24, O-06): restore the previous images. No backup, migration, bootstrap or backfill, and no password is touched:
+        this release never changed the hashes that the previous one stored (T-43), so its accounts enter there as before.
 
         See docs/operations.md for the rollback requirements. Without recorded tags (or if one is gone) it ends with
         `no_previous_images` before any service, image or volume is touched. The images are put back in `:latest` and only the services of the four tagged images are recreated, with
@@ -1543,39 +1554,13 @@ class Deployment:
         if not live_operator or live_operator == target.get('operator'):
             pinned_operator = self.rollback_operator_image(recorded, previous, target.get('operator'))
         newer_operator = pinned_operator or (live_operator if live_operator != target.get('operator') else None)
-        skip_reset = not newer_operator and not differing
-        manifest_image = pinned_operator
-        if not (pinned_operator or live_operator):
-            if not skip_reset or not target.get('operator'):
-                raise DeploymentError('rollback_password_reset_failed: the operator image is unavailable; no service was changed')
-            manifest_image = target['operator']
+        manifest_image = pinned_operator or (None if live_operator else target.get('operator'))
+        if not (live_operator or manifest_image):
+            raise DeploymentError('the operator image is unavailable; no service was changed')
         before = self.long_operator('content-manifest', image=manifest_image)
-        incompatible = None  # not checked when the reset is skipped (`null`, never an empty list that reads as «none»)
-        warning = None
-        if skip_reset:
-            warning = 'Admin password reset skipped: no newer operator is available and the services already run the destination images.'
-        else:
-            try:
-                # Compose mounts the same bootstrap_password file read by verify_runtime.
-                reset = self.operator('set-password', '--username', 'admin', '--password-file', '/run/secrets/memory_bootstrap',
-                                      '--legacy-cost', name=self.container_name('rollback-password'), image=pinned_operator)
-                incompatible = reset.get('incompatible_users') if isinstance(reset, dict) and reset.get('status') == 'password_set' else None
-                if not isinstance(incompatible, list) or not all(isinstance(name, str) for name in incompatible):
-                    raise DeploymentError('Unexpected password reset result')
-            except DeploymentError:
-                raise DeploymentError('rollback_password_reset_failed: could not reset admin from bootstrap_password using the newer operator; no service was changed') from None
-        self.report['rollback'] = {'from': running, 'to': dict(previous), 'migrated': False, 'retagged': list(stale), 'recreated': differing,
-                                   'operator_image': None if skip_reset else pinned_operator or live_operator, 'admin_password_reset': not skip_reset,
-                                   'incompatible_users': incompatible}
-        if warning:
-            self.report['rollback']['warning'] = warning
+        self.report['rollback'] = {'from': running, 'to': dict(previous), 'migrated': False, 'retagged': list(stale), 'recreated': differing, 'operator_image': newer_operator}
         self.report['status'] = 'in_progress'
         self.save_report()  # Preserve the newer operator id even if interrupted after retagging.
-        if warning:
-            print(warning, flush=True)
-        else:
-            usernames = ', '.join(printable(name, limit=1024) for name in incompatible)
-            print('Users whose password hashes need a reset on Kairos 0.4.1: ' + (usernames or 'none'), flush=True)
         for name in stale:
             self.run(['docker', 'tag', previous[name], self.image(name)])
         if differing:  # only the containers that are not at the target: one that already is stays as it is (fix3)
@@ -1662,6 +1647,7 @@ class Deployment:
         self.step('bootstrap')
         if not existing:
             self.operator('bootstrap', name=self.container_name('bootstrap'))
+            self.warn('the account admin was created without a password and has no Google identity linked yet: nobody can sign in to the portal until it has one')
         after = self.long_operator('content-manifest')
         if before:
             compare_content(before, after)
@@ -1741,21 +1727,66 @@ class Portal:
             raise DeploymentError('Runtime verification failed; check access and service status without resending data') from None
 
     def login(self, password):
-        self.headers['X-CSRF-Token'] = self.request('/v1/auth/login', {'username': 'admin', 'password': password})['csrf_token']
+        """The session of `admin` in a release with passwords (up to 0.5.0); False in one that has none."""
+        body = {'username': 'admin', 'password': password}
+        status, content = self.exchange('/v1/auth/login', body)
+        if status == 410:
+            return False
+        if status >= 400:
+            raise DeploymentError('Runtime verification failed; check access and service status without resending data')
+        self.headers['X-CSRF-Token'] = decode_json(content)['csrf_token']
+        return True
+
+    def enter(self, session):
+        """Use a session that is already open (`rehearsal_session`)."""
+        self.headers['Cookie'] = 'memory_session=' + session
+        self.headers['X-CSRF-Token'] = self.request('/v1/auth/me')['csrf_token']
 
     def logout(self):
         self.request('/v1/auth/logout', {})
 
 
+REHEARSAL_SESSION = """
+import json, sys
+from memory_platform import oidc
+from memory_platform.auth import Auth
+from memory_platform.config import Settings
+from memory_platform.store import Store
+want = json.loads(sys.argv[1])
+store = Store(Settings.from_env().dsn)
+with store.transaction() as c:
+    admin = c.execute('SELECT id FROM memory.actors WHERE is_admin AND NOT disabled ORDER BY username LIMIT 1').fetchone()
+if want.get('user'):
+    store.create_user({'id': admin['id'], 'credential_type': 'bootstrap'}, dict(want['user'], username=want['username']))
+with store.transaction() as c:
+    c.execute('INSERT INTO memory.actor_identities(issuer,subject,actor_id) SELECT %s,%s,id FROM memory.actors WHERE username=%s ON CONFLICT DO NOTHING',
+              (oidc.ISSUER, 'rehearsal-' + want['username'], want['username']))
+    actor = c.execute('SELECT id FROM memory.actors WHERE username=%s', (want['username'],)).fetchone()
+print(json.dumps({'id': actor['id'], 'session': Auth(store).google_login({'sub': 'rehearsal-' + want['username']}, want.get('ip', ''))}))
+"""
+
+
+def rehearsal_session(run, compose, username='admin', **want):
+    """`{id, session}`: a session of an ISOLATED rehearsal, for a user with a synthetic Google identity, as its callback would open it. `user`: create the user with these projects and scopes.
+
+    Nobody has a password and a rehearsal has no Google. This is the operator of the disposable stack writing in its own database (`docker compose exec`), not a way into the server: it needs
+    what already reads the whole database, and it refuses the installed project."""
+    project = compose[compose.index('-p') + 1] if '-p' in compose else DEFAULT_PROJECT
+    if project == DEFAULT_PROJECT:
+        raise DeploymentError('A rehearsal session is only for an isolated --project-name')
+    return decode_json(run(compose + ['exec', '-T', 'memory-api', 'python', '-c', REHEARSAL_SESSION, json.dumps(dict(want, username=username))]))
+
+
 def verified_message(verification):
     """Console line of a finished deployment: a skipped `/mcp/` check is said, not hidden behind a plain success."""
     if not verification.get('mcp_checked', True):
-        return 'Kairos deployment verified; /mcp not checked: the installation has no projects.'
+        return 'Kairos deployment verified; /mcp not checked: ' + verification.get('reason', 'the installation has no projects') + '.'
     if verification.get('projects_not_checked'):
         return f"Kairos deployment verified; /mcp not checked for {verification['projects_not_checked']} projects (a temporary key names at most {MAX_KEY_PROJECTS})."
     return 'Kairos deployment verified.'
 
 
+NO_PASSWORD = 'Kairos has no passwords to log in with. To check the tools, the documents and their hashes, pass --verify-key-file with a read key for every project'
 MAX_KEY_PROJECTS = 100  # `KeyInput.project_ids` of the server
 
 
@@ -1779,6 +1810,7 @@ def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1
 
     `/mcp/` of the web entry is kairos-mcp, which takes a Bearer and never the portal cookie: with a session login the check first creates a read key
     for the projects of the manifest (at most 100, what a key can name; the rest is reported as not checked) and revokes it at the end, also when the check fails.
+    Only the releases up to 0.5.0 have a password to log in with. Without one, and without `key_file`, the check says what it could not read and does not fail.
     """
     portal = Portal(origin, login_origin=login_origin)
     request = portal.request
@@ -1788,10 +1820,14 @@ def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1
     else:
         if check_client_ip:
             portal.headers['X-Forwarded-For'] = PORTAL_PROBE_IP
+        password = safe_path(secret_dir / 'bootstrap_password')
         try:
-            portal.login(bootstrap_password(safe_path(secret_dir / 'bootstrap_password')))
+            entered = password.is_file() and portal.login(bootstrap_password(password))
         finally:
             portal.headers.pop('X-Forwarded-For', None)
+        if not entered:
+            request('/health/ready')  # through the web entry, like the rest of the check
+            return {'transport': 'MCP HTTP', 'tools': [], 'projects': 0, 'documents_verified': 0, 'mcp_checked': False, 'reason': NO_PASSWORD}
     try:
         if not key_file:
             if check_client_ip:
@@ -1801,7 +1837,7 @@ def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1
                                           'MEMORY_TRUSTED_PROXIES; clients may share a single login rate-limit bucket.')
             if not manifest['projects']:
                 # A verification key needs at least one project. Report that only the session was checked.
-                return {'transport': 'MCP HTTP', 'tools': [], 'projects': 0, 'documents_verified': 0, 'mcp_checked': False, 'reason': 'the installation has no project to authorize a key on'}
+                return {'transport': 'MCP HTTP', 'tools': [], 'projects': 0, 'documents_verified': 0, 'mcp_checked': False, 'reason': 'the installation has no projects'}
             granted = sorted(p['id'] for p in manifest['projects'])[:MAX_KEY_PROJECTS]
             key_name = 'deployment-verify-' + uuid.uuid4().hex[:8]
             created = request('/v1/keys', {'name': key_name, 'project_ids': granted, 'scopes': ['read']})
@@ -1951,15 +1987,15 @@ class CliBridge:
         self.child.stdout.close()
 
 
-def roundtrip(origin, password, key_directory, root, wait_seconds=90, warnings=None):
+def roundtrip(origin, enter, key_directory, root, wait_seconds=90, warnings=None):
     """The three components end to end through the web entry (T-72, CA-31): the CLI talks to `/mcp/` of nginx, which is kairos-mcp, which calls `/v1`.
 
-    A project and a read/write key are created through the portal; the CLI bridge writes one observation with `remember` and searches for it until the worker
+    `enter(portal)` signs the administrator in. A project and a read/write key are created through the portal; the CLI bridge writes one observation with `remember` and searches for it until the worker
     has indexed it. `allowed_hosts` parity: nginx forwards the `Host` it received, so kairos-mcp must accept the host names of the published origins and refuse any other.
     """
     key_directory = validate_secret_dir(key_directory, root)
     portal = Portal(origin)
-    portal.login(password)
+    enter(portal)
     key_id = key_file = bridge = None
     try:
         if REHEARSAL_PROJECT_ID not in {project['id'] for project in portal.request('/v1/projects')['projects']}:  # a retry of a failed rehearsal finds it
@@ -2074,7 +2110,7 @@ def main(argv=None, root=ROOT):
     parser.add_argument('--dry-run', action='store_true', help='Print the plan only (the default; it cannot be combined with --apply)')
     parser.add_argument('--fresh', action='store_true', help='Allow first installation; never replace existing secrets')
     parser.add_argument('--secret-dir', help='Existing private secret directory outside the repository')
-    parser.add_argument('--verify-key-file', help='Optional existing read key for all projects, if the admin password was changed')
+    parser.add_argument('--verify-key-file', help='Read key for all projects: without it the documents and the tools are not checked, because there is no password to log in with')
     parser.add_argument('--project-name', default=DEFAULT_PROJECT,
                         help='Isolated rehearsal: own compose project, volumes, networks, image tags, ports and private directory (never the installed project)')
     parser.add_argument('--api-port', type=int, default=DEFAULT_API_PORT, help='Isolated rehearsal only: host port of the API')

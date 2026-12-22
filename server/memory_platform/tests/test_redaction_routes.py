@@ -2,7 +2,7 @@
 import hashlib
 import json
 import logging
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from contextvars import ContextVar
 from io import StringIO
 from secrets import token_hex
@@ -22,6 +22,7 @@ from memory_platform.corpus_answers import CorpusAnswers
 from memory_platform.observability import JsonFormatter
 from memory_platform.privacy import REDACTED, has_sensitive, sanitize_payload
 from memory_platform.store import Store, digest
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.capture_fixtures import synthetic_capture
 from memory_platform.tests.test_store import create_core, event
 
@@ -64,9 +65,6 @@ TEXT_WRITES = {
         'Una respuesta o cita que no se puede escanear cuenta como sensible.'),
     ('POST', '/v1/projects'): ('`id`, `title`', ADMIN_POLICY),
     ('POST', '/v1/keys'): ('`name`', ADMIN_POLICY),
-    ('POST', '/v1/users'): ('`username`', ADMIN_POLICY),
-    ('POST', '/v1/auth/login'): (
-        '`username`', 'Guarda el resumen SHA-256 `h1:` del nombre en los intentos fallidos.'),
 }
 FAMILY_TESTS = {
     ('POST', '/v1/events'): 'test_events_redact_capture',
@@ -80,12 +78,11 @@ FAMILY_TESTS = {
     ('POST', CORPUS + '/answers'): 'test_corpus_answers_reject_sensitive_questions_and_generated_answers',
     ('POST', '/v1/projects'): 'test_admin_writes_reject_secrets_in_names',
     ('POST', '/v1/keys'): 'test_admin_writes_reject_secrets_in_names',
-    ('POST', '/v1/users'): 'test_admin_writes_reject_secrets_in_names',
-    ('POST', '/v1/auth/login'): 'test_failed_login_persists_only_the_username_digest',
 }
 # The remaining operations persist no caller-provided free text.
 NO_TEXT_WRITES = {
     ('POST', '/v1/auth/google/start'),
+    ('POST', '/v1/auth/login'),
     ('POST', '/v1/auth/logout'),
     ('POST', '/v1/auth/password'),
     ('POST', '/v1/auth/sessions/revoke-others'),
@@ -101,6 +98,7 @@ NO_TEXT_WRITES = {
     ('POST', CORPUS + '/prime'),
     ('POST', CORPUS + '/rebuild'),
     ('POST', '/v1/keys/{key_id}/rotate'),
+    ('POST', '/v1/users'),
     ('PATCH', '/v1/users/{user_id}'),
     ('PUT', '/v1/users/{user_id}/grants'),
     ('POST', '/v1/users/{user_id}/sessions/revoke'),
@@ -119,7 +117,9 @@ NO_TEXT_BODY_EXCEPTIONS = {
     ('POST', '/v1/auth/google/start'): (
         {'invitation_token', 'return_to'}, 'The token is not stored. `return_to` is stored only as a path of the portal (`safe_return_to`, else `/app`), in a row of ten minutes that no search reads.'),
     ('POST', '/v1/auth/password'): (
-        {'current_password', 'new_password'}, 'Credentials are verified or hashed.'),
+        {'current_password', 'new_password'}, 'Answers 410 and reads nothing (T-43).'),
+    ('POST', '/v1/auth/login'): ({'username', 'password'}, 'Answers 410 and reads nothing (T-43).'),
+    ('POST', '/v1/users'): ({'username', 'password', 'project_ids[]'}, 'Answers 410 and reads nothing (T-43).'),
     ('POST', PROJECT + '/observations/get'): ({'ids[]'}, 'Existing observation references.'),
     ('PUT', '/v1/users/{user_id}/grants'): ({'grants[].project_id'}, 'Existing project references.'),
     ('PUT', PROJECT + '/owner'): ({'actor_id'}, 'Existing user reference: it is looked up, never stored as text.'),
@@ -289,45 +289,6 @@ class LoginNameDigestTests(unittest.TestCase):
         self.assertEqual(len(set(digests.values())), len(names))
         self.assertEqual(login_name_digest(names[-1]), login_name_digest(names[-1][:128]))
 
-    def test_login_and_password_change_use_the_same_account_digest(self):
-        from memory_platform import auth, limits
-        from memory_platform.app import _password_slot
-        from memory_platform.errors import Unauthorized
-
-        name, ip = 'FixtureUser', '192.0.2.9'
-        expected = 'h1:' + hashlib.sha256(name.encode()).hexdigest()
-        bucket = limits.ip_bucket(ip)
-        store, connection = Mock(), Mock()
-        store.transaction.side_effect = lambda: nullcontext(connection)
-
-        def execute(query, params=None):
-            result = Mock()
-            if query.startswith('INSERT INTO memory.login_attempts'):
-                result.fetchone.return_value = {'id': 1}
-            elif query == limits.USER_FAILURES:
-                result.fetchone.return_value = {'n': 0}
-            else:
-                result.fetchone.return_value = None
-            return result
-
-        connection.execute.side_effect = execute
-        with patch.object(auth.passwords.GATE, 'hold') as hold, \
-                patch.object(auth.limits, 'check_ip'), \
-                patch.object(auth, 'check_login', return_value=(False, None)):
-            with self.assertRaises(Unauthorized):
-                auth.Auth(store).login(name, 'fixture-password', ip)
-            _password_slot({'id': 'actor', 'username': name}, ip)
-
-        self.assertEqual([call.args for call in hold.call_args_list],
-                         [(bucket, ('username', expected)),
-                          (bucket, ('actor', 'actor'), ('username', expected))])
-        statements = connection.execute.call_args_list
-        self.assertIn(('login-user:' + expected,),
-                      [call.args[1] for call in statements if 'pg_advisory_xact_lock' in call.args[0]])
-        self.assertEqual([call.args[1] for call in statements
-                          if call.args[0].startswith('INSERT INTO memory.login_attempts')], [(expected, bucket)])
-        self.assertEqual([call.args[1]['user'] for call in statements if call.args[0] == limits.USER_FAILURES], [expected])
-
 
 class RedactionRouteTests(unittest.TestCase):
     def setUp(self):
@@ -414,18 +375,13 @@ class RedactionRouteTests(unittest.TestCase):
         value['payload']['validation_status'] = 'validated'
         self.assert_rejected(route, value, 'sensitive_source_requires_review')
 
-    def test_failed_login_persists_only_the_username_digest(self):
-        value = {'username': self.secret, 'password': 'fixture-password-123'}
-        expected = 'h1:' + hashlib.sha256(self.secret.encode()).hexdigest()
-        with patch('memory_platform.auth.check_login', return_value=(False, None)):
-            response = self.client.post('/v1/auth/login', json=value, headers={'Origin': self.origin})
-        self.assertEqual(response.status_code, 401, response.text)
+    def test_the_routes_of_the_password_persist_nothing(self):
+        for route, value in (('/v1/auth/login', {'username': self.secret, 'password': self.secret}),
+                             ('/v1/auth/password', {'current_password': self.secret, 'new_password': self.secret}),
+                             ('/v1/users', {'username': self.secret, 'password': self.secret, 'project_ids': [self.project], 'scopes': ['read']})):
+            with self.subTest(route=route):
+                self.assertEqual(self.client.post(route, json=value, headers={'Origin': self.origin}).status_code, 410)
         self.assert_secret_absent()
-        with self.store.transaction() as connection:
-            row = connection.execute(
-                'SELECT count(*) AS n FROM memory.login_attempts WHERE username=%s', (expected,),
-            ).fetchone()
-        self.assertEqual(row['n'], 1)
 
     def test_family_tracking_excludes_requests_rejected_before_privacy(self):
         route = ('POST', '/v1/events')
@@ -555,11 +511,9 @@ class RedactionRouteTests(unittest.TestCase):
         origin = 'http://127.0.0.1:5173'
         settings = Settings(self.store.dsn, mount_mcp=False, allowed_origins=(origin,))
         with TestClient(self.tracked_app(settings), headers={'Origin': origin}) as admin:
-            login = admin.post('/v1/auth/login', json={
-                'username': self.project, 'password': 'fixture-password-123',
-            })
-            self.assertEqual(login.status_code, 200, login.text)
-            admin.headers['X-CSRF-Token'] = login.json()['csrf_token']
+            login = sign_in(auth.Auth(self.store), self.project)
+            admin.cookies.set('memory_session', login['session_token'])
+            admin.headers['X-CSRF-Token'] = login['csrf_token']
             self.assert_rejected('/v1/projects', {
                 'id': 'test-' + token_hex(7), 'title': self.secret,
             }, 'invalid_request', admin)
@@ -567,12 +521,7 @@ class RedactionRouteTests(unittest.TestCase):
                 'id': self.secret, 'title': 'Fixture',
             }, 'invalid_request', admin)
         target = {'project_ids': [self.project], 'scopes': ['read']}
-        for route, payload in (
-            ('/v1/keys', dict(target, name=self.secret)),
-            ('/v1/users', dict(target, username=self.secret, password='fixture-password-123')),
-        ):
-            with self.subTest(route=route):
-                self.assert_rejected(route, payload, 'invalid_request')
+        self.assert_rejected('/v1/keys', dict(target, name=self.secret), 'invalid_request')
 
 
     def test_embedded_token_keys_are_redacted_before_persistence(self):

@@ -292,6 +292,11 @@ def publish():
     PENDING.replace(READY)
 
 
+GOOGLE_SETUP = False  # T-109 turns it on, with the questions about Google
+PENDING_GOOGLE = ('Esta versión de Kairos no tiene contraseñas y el asistente todavía no sabe configurar la entrada con Google. '
+                  'No se ha creado ninguna cuenta ni se ha guardado nada: usa la versión 0.5.0 del paquete hasta que se publique una que lo haga.')
+
+
 def setup(store):
     import uvicorn
     from fastapi import FastAPI, Request
@@ -325,9 +330,9 @@ def setup(store):
                 return error('Recarga el portal para comprobar el estado.', 409)
             if not isinstance(data, dict) or not hmac.compare_digest(str(data.get('code', '')).encode(), code.encode()):
                 return error('Comprueba el código de instalación.', 403)
-            password = data.get('password')
-            if not isinstance(password, str) or not 12 <= len(password) <= 1024:
-                return error('La contraseña debe tener entre 12 y 1024 caracteres.')
+            # T-109: until the wizard asks for the Google client and the e-mail of the administrator, an installation would end with an account that nobody can use.
+            if not GOOGLE_SETUP:
+                return error(PENDING_GOOGLE, 501)
             origin = request.headers.get('origin', '')
             if urlsplit(origin).netloc != request.headers.get('host'):
                 return error('El proxy debe conservar el Host original.')
@@ -337,7 +342,7 @@ def setup(store):
         try:
             atomic(PRIVATE / 'generation.json', json.dumps(private), 0o400)
             atomic(PENDING, json.dumps(config))
-            store.bootstrap_user('admin', password)
+            store.bootstrap_user('admin')
             publish()
         except Exception:
             server.should_exit = True

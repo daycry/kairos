@@ -122,6 +122,7 @@ class FakePortal:
 
     def login(self, password):
         self.calls.append(('login', None))
+        return True
         self.client_ip = self.headers.get('X-Forwarded-For')
 
     def logout(self):
@@ -302,7 +303,7 @@ class RevocationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(deploy, 'Portal', portal):
             private = Path(directory) / 'private'
             with self.assertRaises(deploy.DeploymentError):  # `exchange` answers 500: the Host check fails before the bridge starts
-                deploy.roundtrip('http://127.0.0.1:15173', 'synthetic-password', private, ROOT)
+                deploy.roundtrip('http://127.0.0.1:15173', lambda portal: portal.login('synthetic-password'), private, ROOT)
             self.assertFalse((private / 'roundtrip.key').exists())
         calls = FakePortal.instances[0].calls
         self.assertIn(('DELETE', '/v1/keys/key-1', None), calls)
@@ -313,7 +314,7 @@ class RevocationTests(unittest.TestCase):
         portal, warnings = self.portal(fail_delete=True, roundtrip_projects=[deploy.REHEARSAL_PROJECT_ID]), []
         with tempfile.TemporaryDirectory() as directory, patch.object(deploy, 'Portal', portal), contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(deploy.DeploymentError) as caught:
-                deploy.roundtrip('http://127.0.0.1:15173', 'synthetic-password', Path(directory), ROOT, warnings=warnings)
+                deploy.roundtrip('http://127.0.0.1:15173', lambda portal: portal.login('synthetic-password'), Path(directory), ROOT, warnings=warnings)
         self.assertIn('allowed_hosts', str(caught.exception))
         self.assertEqual(warnings[0]['key_id'], 'key-1')
 
