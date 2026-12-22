@@ -36,6 +36,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/memory-api': { target, changeOrigin: false, rewrite: (path: string) => path.replace(/^\/memory-api(?=\/|$)/, '') },
         '/v1': { target, changeOrigin: false },
+        '/oauth/google/callback': { target, changeOrigin: false },
         '/mcp': { target, changeOrigin: false },
         '/health/ready': { target, changeOrigin: false },
       },

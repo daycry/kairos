@@ -53,6 +53,8 @@ SHARE_ROUTES = [('GET', '/v1/projects/{project_id}/members'), ('PUT', '/v1/proje
 # The access routes that need no capability, and why (reviewed list: a new access route must be added to a table above or here, with its reason).
 NO_CAPABILITY = {
     ('POST', '/v1/auth/login'): 'proves a password; no credential yet',
+    ('POST', '/v1/auth/google/start'): 'starts a login with Google; no credential yet (T-40)',
+    ('GET', '/oauth/google/callback'): 'ends a login with Google; no credential yet (T-40)',
     ('GET', '/v1/auth/me'): 'any live credential reads itself (and its capabilities)',
     ('POST', '/v1/auth/logout'): 'any session closes itself',
     ('GET', '/v1/keys'): 'the caller lists its own keys (the global administrator every key); decided per key, not per capability',

@@ -7,10 +7,10 @@ export const session = { actions: ['account.password', 'account.sessions'], dele
 const allowed = { alpha: ['read', 'write', 'publish', 'validate', 'admin'] };
 export const admin = { actions: [...session.actions, 'projects.create', 'users.list', 'users.manage'], delegate: allowed, delegate_keys: allowed };
 
-export async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'publish', 'validate'], capabilities = admin, route = '?view=search', handler, time } = {}) {
+export async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'publish', 'validate'], capabilities = admin, route = '?view=search', pathname = '/portal.html', visited = [], handler, time } = {}) {
   const { document, body, globals } = createDom();
   const mount = document.createElement('div'); mount.id = 'memory-app'; body.append(mount);
-  const calls = []; const location = { search: route, pathname: '/portal.html', origin: 'http://localhost:5173' };
+  const calls = []; const location = { search: route, pathname, origin: 'http://localhost:5173', assign(url) { visited.push(url); } };
   const streams = [];
   const actor = { id: 'ana-id', username: 'Ana', scopes, project_ids: ['alpha'] };
   const fetch = async (url, options) => {
@@ -25,7 +25,7 @@ export async function portal({ loggedIn = true, scopes = ['read', 'write', 'admi
     if (path.endsWith('/policy')) return new Response(JSON.stringify({ capture_mode: 'summary', temporal_projection: false }));
     return new Response(JSON.stringify({ items: [] }));
   };
-  const context = vm.createContext({ document, window: new EventTarget(), location, history: { pushState(_a, _b, url) { location.search = url.includes('?') ? `?${url.split('?')[1]}` : ''; } },
+  const context = vm.createContext({ document, window: new EventTarget(), location, history: Object.fromEntries(['pushState', 'replaceState'].map(name => [name, (_a, _b, url) => { location.search = url.includes('?') ? `?${url.split('?')[1]}` : ''; }])),
     ...globals,
     Event, EventTarget, setTimeout, clearTimeout, fetch, Response, URL, URLSearchParams, AbortController, DOMException, Intl, crypto: webcrypto, TextEncoder, TextDecoder,
     ...(time ? { Date: time.Date, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout } : {}),

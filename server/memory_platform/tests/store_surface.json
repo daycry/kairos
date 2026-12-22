@@ -213,6 +213,11 @@
       "kind": "function",
       "signature": "(self, job_id, fence, receipt)"
     },
+    "consume_oidc_state": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, state, binding, client_ip)"
+    },
     "create_key": {
       "contextmanager": false,
       "kind": "function",
@@ -398,6 +403,11 @@
       "kind": "function",
       "signature": "(self, actor, project_id, event_id)"
     },
+    "record_google_failure": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client_ip)"
+    },
     "remove_member": {
       "contextmanager": false,
       "kind": "function",
@@ -442,6 +452,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, key_id, grace_seconds=None)"
+    },
+    "save_oidc_state": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, state, binding, nonce, verifier, return_to, client_ip)"
     },
     "search_documents": {
       "contextmanager": false,

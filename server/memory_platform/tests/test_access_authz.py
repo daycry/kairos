@@ -84,7 +84,7 @@ class CsrfTests(AccessAuthzFixture):
     allowed is 403 before anything changes."""
 
     def state_changing_routes(self):
-        return sorted((method, path) for method, path in access_routes(self.app) if method not in ('GET', 'HEAD', 'OPTIONS') and path != '/v1/auth/login')
+        return sorted((method, path) for method, path in access_routes(self.app) if method not in ('GET', 'HEAD', 'OPTIONS') and path not in ('/v1/auth/login', '/v1/auth/google/start'))
 
     def test_the_walk_covers_the_administration_account_key_and_project_routes(self):
         self.assertLessEqual({('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('POST', '/v1/users/{user_id}/sessions/revoke'), ('POST', '/v1/users'),

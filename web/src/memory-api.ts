@@ -10,6 +10,8 @@ const messages: Record<string, string> = {
   corpus_answer_input_budget: 'La selección y el historial superan el tamaño admitido. Acota las fuentes o empieza una conversación nueva.',
   validation_error: 'Revisa los campos y sus límites antes de volver a enviar.',
   sensitive_source_requires_review: 'Esta corrección o fuente validada contiene datos sensibles. Revisa y retira esos datos antes de crear un nuevo envío.',
+  google_unavailable: 'Google no responde. Espera un momento y vuelve a intentarlo.',
+  oidc_not_configured: 'El acceso con Google no está configurado en este servidor.',
   rate_limited: 'Se alcanzó el límite de peticiones.',
   quota_exceeded: 'Se agotó la cuota diaria de escrituras.',
   too_many_streams: 'Se alcanzó el límite de flujos de actividad abiertos.',
@@ -35,10 +37,10 @@ export class MemoryApiError extends Error {
   }
 }
 
-const QUOTA_EXEMPT_POSTS = new Set(['/v1/auth/login', '/v1/search', '/v1/context', '/v1/details', '/v1/graph', '/v1/timeline']);
+const QUOTA_EXEMPT_POSTS = new Set(['/v1/auth/login', '/v1/auth/google/start', '/v1/search', '/v1/context', '/v1/details', '/v1/graph', '/v1/timeline']);
 const PROJECT_READ_POST = /^\/v1\/projects\/[^/]+\/(?:observations\/get|corpora\/.+\/query)$/;
 /** Identity routes wait on their own: a refused login or password change never blocks the work of the portal. */
-const IDENTITY_ROUTES = new Set(['/v1/auth/me', '/v1/auth/login', '/v1/auth/password']);
+const IDENTITY_ROUTES = new Set(['/v1/auth/me', '/v1/auth/login', '/v1/auth/google/start', '/v1/auth/password']);
 
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
@@ -119,6 +121,11 @@ export class MemoryApi {
     if (!result.actor || !Array.isArray(result.actor.scopes) || typeof result.csrf_token !== 'string') throw new MemoryApiError(502, 'invalid_response');
     this.csrf = result.csrf_token;
     return result;
+  }
+  /** The address of Google where a login starts; the cookie that ties it to this browser stays with the browser. */
+  async googleStart(returnTo: string): Promise<string> {
+    const { authorize_url } = await this.request<{ authorize_url: string }>('/v1/auth/google/start', 'POST', { purpose: 'login', return_to: returnTo });
+    return authorize_url;
   }
   async logout(): Promise<void> { await this.request('/v1/auth/logout', 'POST'); this.clearSession(); }
 

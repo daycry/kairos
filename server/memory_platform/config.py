@@ -47,6 +47,13 @@ def public_url_from_env() -> str:
     return f'{parsed.scheme}://{authority}'
 
 
+def allowed_domains_from_env() -> tuple:
+    domains = tuple(v.strip().lower() for v in os.environ.get('MEMORY_OIDC_ALLOWED_DOMAINS', '').split(',') if v.strip())
+    if not all(re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}', domain) for domain in domains):
+        raise ValueError('MEMORY_OIDC_ALLOWED_DOMAINS must be a comma-separated list of domains, for example example.com')
+    return domains
+
+
 def secret(name: str, *, required: bool = False) -> str:
     filename = os.environ.get(name + '_FILE')
     value = Path(filename).read_text(encoding='utf-8').strip() if filename else os.environ.get(name, '').strip()
@@ -751,6 +758,7 @@ class Settings:
     public_url: str = ''
     oidc_google_client_id: str = ''
     oidc_google_client_secret_file: str = ''
+    oidc_allowed_domains: tuple[str, ...] = ()  # MEMORY_OIDC_ALLOWED_DOMAINS: Google Workspace domains (`hd`) that may enter; empty = any
 
     def require_google_oidc(self) -> str:
         """Gate Google routes and read the secret only when needed, never from a plain variable."""
@@ -819,6 +827,7 @@ class Settings:
         return cls(
             public_url=public_url_from_env(),
             oidc_google_client_id=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_ID', '').strip(),
+            oidc_allowed_domains=allowed_domains_from_env(),
             oidc_google_client_secret_file=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE', '').strip(),
             dsn=secret('MEMORY_DSN', required=True), allowed_origins=origins,
             cookie_secure=secure, session_ttl=int(os.environ.get('MEMORY_SESSION_TTL', '43200')),

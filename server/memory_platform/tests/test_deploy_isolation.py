@@ -103,6 +103,7 @@ class IsolatedDeploymentTests(unittest.TestCase):
         (root / 'docker-compose.yml').write_text(COMPOSE.read_text(encoding='utf-8'), encoding='utf-8')
         folder = root.parent / 'rehearsal-secrets'
         folder.mkdir()
+        folder.chmod(0o700)
         for name in ('postgres_password', 'dsn', 'bootstrap_password'):
             (folder / name).write_text('synthetic-only', encoding='utf-8')
         return folder

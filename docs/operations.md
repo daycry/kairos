@@ -411,6 +411,7 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 | `login_attempts` | Intentos más antiguos que la ventana | 30 días | `MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS` |
 | `web_sessions` | Sesiones **caducadas o revocadas** hace más que la ventana; una sesión viva (no caducada ni revocada) nunca | 30 días | `MEMORY_RETENTION_WEB_SESSIONS_DAYS` |
 | `audit_events` | Filas de auditoría más antiguas que la ventana | 365 días | `MEMORY_RETENTION_AUDIT_EVENTS_DAYS` |
+| `oidc_states` | Inicios de sesión con Google ya usados o caducados (duran 10 minutos) | sin ventana: se borran en cada ejecución | — |
 | `jobs` | Solo trabajos `failed` cuya última programación (`created_at` y `available_at`) es anterior a la ventana **y que ningún cliente puede alcanzar** (los huérfanos, ver abajo) | 90 días | `MEMORY_RETENTION_JOBS_FAILED_DAYS` |
 | `events` | Eventos de captura anteriores a la ventana, **solo si la activas** | sin ventana: no se poda | `MEMORY_RETENTION_EVENTS_DAYS` |
 

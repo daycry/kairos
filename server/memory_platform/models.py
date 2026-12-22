@@ -82,6 +82,15 @@ class Login(Model):
     username: Annotated[str, Field(max_length=LOGIN_USERNAME_MAX_LENGTH)]
     password: Annotated[str, Field(max_length=1024)]
 
+class GoogleStart(Model):
+    """`POST /v1/auth/google/start`. A `return_to` that is not a path of the portal is replaced by `/app`."""
+    purpose: Literal['login', 'invitation']
+    invitation_token: Annotated[str, Field(max_length=200)] | None = None
+    return_to: Annotated[str, Field(max_length=2000)] | None = None
+
+class GoogleAuthorize(Model):
+    authorize_url: str = Field(description='Where the browser goes to sign in with Google')
+
 class ExtractionStatus(Model):
     """What the extraction of facts does for a project (T-10, CA-05): the portal warns when the box «keep facts and relations» has no effect."""
     server_enabled: bool = Field(description='MEMORY_EXTRACT_ENABLED of the server: false means a capture with `generate` is accepted and no `extract` job is created')

@@ -1,15 +1,42 @@
 """Store mixin: what the identity of a user is asked for (design.md DC-04, DC-05). It decides and writes no access: the writers of access are `store_access.py`, and what decides an access is the resolver.
 
-T-16: the exact search of the user to share a project with. Later phases add the rest of the identity here (the identities of a user, the invitations).
+T-16: the exact search of the user to share a project with. T-40: the state of a login with Google. Later phases add the rest of the identity here (the identities of a user, the invitations).
 """
 from . import limits
+from .auth import login_name_digest, token_hash
 from .auth_scope import invalidate_auth
 from .errors import Forbidden, MemoryError
+from .store_common import new_id
 
 NOT_FOUND = ('user_not_found', 'User not found', 404)  # the one answer of every lookup that finds no user: absent, disabled, ambiguous
 
 
+OIDC_STATE_TTL = 600  # seconds between `google/start` and its callback: the row and the cookie `kairos_oidc`
+
+
 class IdentityMixin:
+    # The three steps below are transactions of their own: nothing is open while Google is asked (DC-02).
+    def save_oidc_state(self, state, binding, nonce, verifier, return_to, client_ip):
+        """The row of one login with Google. Of `state` and of `binding` (the cookie) only the hashes are stored. 429 for an IP blocked by its failures."""
+        with self.transaction() as c:
+            limits.check_ip(c, limits.ip_bucket(client_ip))
+            c.execute("INSERT INTO memory.oidc_states(id,state_hash,binding_hash,nonce,code_verifier,purpose,return_to,client_ip,expires_at) "
+                      "VALUES(%s,%s,%s,%s,%s,'login',%s,%s,clock_timestamp()+(%s * interval '1 second'))",
+                      (new_id(), token_hash(state), token_hash(binding), nonce, verifier, return_to, client_ip, OIDC_STATE_TTL))
+
+    def consume_oidc_state(self, state, binding, client_ip):
+        """Spend the state of a callback and return its row, or None: unknown, already spent, expired, or of another browser (which does not spend it). One UPDATE, so of two callbacks
+        at once one gets the row. 429 for an IP blocked by its failures."""
+        with self.transaction() as c:
+            limits.check_ip(c, limits.ip_bucket(client_ip))
+            return c.execute('UPDATE memory.oidc_states SET consumed_at=clock_timestamp() WHERE state_hash=%s AND binding_hash=%s AND consumed_at IS NULL AND expires_at>clock_timestamp() '
+                             'RETURNING nonce,code_verifier,purpose,return_to', (token_hash(state), token_hash(binding))).fetchone()
+
+    def record_google_failure(self, client_ip):
+        """A refused callback is a failure of the login of the IP, under the fixed name `oidc`: nothing of the request or of the account is kept."""
+        with self.transaction() as c:
+            limits.record_failure(c, login_name_digest('oidc'), limits.ip_bucket(client_ip))
+
     def lookup_user(self, actor, q):
         """`GET /v1/users/lookup?q=` (T-16, CA-13, DC-04): the ONE user whose e-mail (in `actor_identities`, without distinguishing case) or username is exactly `q`, as `{actor_id, username}`.
         There is no way to ask for more than one: no prefix, no pattern, no list. A session only (a key, whatever it carries, is 403), for any user, and a limit per user (`limits.check_lookups`,

@@ -731,8 +731,8 @@ def safe_path(path):
     return path
 
 
-def prepare_google_secret(directory):
-    """Mount an empty file until the operator supplies the Google secret in place."""
+def prepare_google_secret(directory, warn=lambda text: print('WARNING: ' + text, file=sys.stderr, flush=True)):
+    """Mount an empty file until the operator supplies the Google secret in place. Only a secret that is there needs an owner-only directory: without Google an existing one is just warned about."""
     path = safe_path(directory / 'google_client_secret')
     try:
         try:
@@ -748,7 +748,9 @@ def prepare_google_secret(directory):
         if os.name != 'nt':
             # Like the DSN, Compose binds this file directly for UID 10001.
             if directory.stat().st_mode & 0o077:
-                raise DeploymentError('Google client secret requires an owner-only directory (0700)')
+                if value:
+                    raise DeploymentError('Google client secret requires an owner-only directory (0700)')
+                warn('the secrets directory is open to other users of this host. Google login is not configured, so nothing stops; make it owner-only (chmod 700) before writing google_client_secret')
             path.chmod(0o444)
         return value
     except (OSError, ValueError):
@@ -1433,7 +1435,7 @@ class Deployment:
             if not path.is_file() or not path.read_text(encoding='utf-8').strip():
                 raise DeploymentError('Existing private configuration is incomplete; nothing was replaced')
             self.secret_values.append(path.read_text(encoding='utf-8').strip())
-        google_secret = prepare_google_secret(self.secret_dir)
+        google_secret = prepare_google_secret(self.secret_dir, self.warn)
         if google_secret:
             self.secret_values.append(google_secret)
         for path in self.compose_env_files():

@@ -88,6 +88,7 @@ class DeploymentTests(unittest.TestCase):
             root.mkdir()
             secrets = work / 'private-secrets'
             secrets.mkdir()
+            secrets.chmod(0o700)
             for name in ('postgres_password', 'dsn', 'bootstrap_password'):
                 (secrets/name).write_text('synthetic-only', encoding='utf-8')
             instance = deploy.Deployment(SimpleNamespace(fresh=False, secret_dir=str(secrets), verify_key_file=None), root)
