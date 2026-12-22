@@ -794,12 +794,14 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     def listing(kind, method):
         from .activity import page_anchor, page_cursor
+        from .routes_overview import collection_filters
         def endpoint(project_id: str, limit: int = Query(default=50, ge=1, le=100), cursor: str | None = Query(default=None, max_length=4000),
                      category: str = Query(default='', max_length=200), session_id: str = Query(default='', max_length=200),
-                     q: str = Query(default='', max_length=4000), actor=Depends(identity)):
-            if kind in ('observations', 'rules', 'activity-log') or (kind in ('notes', 'sessions', 'jobs', 'history') and (category or session_id or q)):
+                     q: str = Query(default='', max_length=4000), actor=Depends(identity), added=Depends(collection_filters(kind))):
+            added = {name: value for name, value in added.items() if value is not None}  # A2 and A3 (DC-11): only what was sent
+            if added or kind in ('observations', 'rules', 'activity-log') or (kind in ('notes', 'sessions', 'jobs', 'history') and (category or session_id or q)):
                 from .portal_store import PortalStore
-                return PortalStore(store).page(actor, project_id, kind, category=category, session_id=session_id, query=q, limit=limit, cursor=cursor)
+                return PortalStore(store).page(actor, project_id, kind, category=category, session_id=session_id, query=q, limit=limit, cursor=cursor, **added)
             if category or session_id or q:
                 raise MemoryError('unsupported_filter', 'This collection does not support content filters', 422)
             anchor = page_anchor(cursor, kind, project_id)

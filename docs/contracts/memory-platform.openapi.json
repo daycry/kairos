@@ -2955,6 +2955,44 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "recent",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+              "title": "Order"
+            }
+          },
+          {
+            "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+              "title": "Since"
+            }
           }
         ],
         "responses": {
@@ -3694,6 +3732,44 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "recent",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+              "title": "Order"
+            }
+          },
+          {
+            "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+              "title": "Since"
+            }
           }
         ],
         "responses": {
@@ -3811,6 +3887,69 @@
               "maxLength": 4000,
               "title": "Q",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only the jobs in this state, filtered in the server before the page.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the jobs in this state, filtered in the server before the page.",
+              "title": "State"
+            }
+          },
+          {
+            "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "recent",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+              "title": "Order"
+            }
+          },
+          {
+            "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+              "title": "Since"
             }
           }
         ],
@@ -4300,6 +4439,67 @@
               "maxLength": 4000,
               "title": "Q",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only the memories with this validation status, filtered in the server before the page.",
+            "in": "query",
+            "name": "validation_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "observed",
+                    "unverified",
+                    "validated"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the memories with this validation status, filtered in the server before the page.",
+              "title": "Validation Status"
+            }
+          },
+          {
+            "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "recent",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+              "title": "Order"
+            }
+          },
+          {
+            "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+              "title": "Since"
             }
           }
         ],
@@ -7265,6 +7465,29 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "description": "Only the memories with this validation status, filtered in the server before the page.",
+            "in": "query",
+            "name": "validation_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "observed",
+                    "unverified",
+                    "validated"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the memories with this validation status, filtered in the server before the page.",
+              "title": "Validation Status"
+            }
           }
         ],
         "responses": {
@@ -7437,6 +7660,44 @@
               "maxLength": 4000,
               "title": "Q",
               "type": "string"
+            }
+          },
+          {
+            "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "recent",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+              "title": "Order"
+            }
+          },
+          {
+            "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+              "title": "Since"
             }
           }
         ],

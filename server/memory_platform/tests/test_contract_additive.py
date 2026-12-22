@@ -210,7 +210,9 @@ class ContractAdditiveTests(unittest.TestCase):
         paths = self.exported['memory-platform.openapi.json']['paths']
         for path, operations in base_paths.items():
             for method, operation in operations.items():
-                self.assertEqual(paths[path][method].get('parameters'), operation.get('parameters'), (path, method))
+                known, found = operation.get('parameters') or [], paths[path][method].get('parameters') or []
+                self.assertEqual(found[:len(known)], known, (path, method))
+                self.assertFalse([parameter['name'] for parameter in found[len(known):] if parameter['required']], (path, method, 'a new parameter is optional (CA-67)'))
                 self.assertEqual(paths[path][method].get('requestBody'), operation.get('requestBody'), (path, method))
         self.assertGreater(len(paths), len(base_paths))  # C-02 added the new ones
 
