@@ -85,6 +85,7 @@ FAMILY_TESTS = {
 }
 # The remaining operations persist no caller-provided free text.
 NO_TEXT_WRITES = {
+    ('POST', '/v1/auth/google/start'),
     ('POST', '/v1/auth/logout'),
     ('POST', '/v1/auth/password'),
     ('POST', '/v1/auth/sessions/revoke-others'),
@@ -115,6 +116,8 @@ NO_TEXT_WRITES = {
 # Expected free strings in otherwise non-persisting request bodies.
 # Exact field lists force a decision when any of these models grows.
 NO_TEXT_BODY_EXCEPTIONS = {
+    ('POST', '/v1/auth/google/start'): (
+        {'invitation_token', 'return_to'}, 'The token is not stored. `return_to` is stored only as a path of the portal (`safe_return_to`, else `/app`), in a row of ten minutes that no search reads.'),
     ('POST', '/v1/auth/password'): (
         {'current_password', 'new_password'}, 'Credentials are verified or hashed.'),
     ('POST', PROJECT + '/observations/get'): ({'ids[]'}, 'Existing observation references.'),

@@ -196,6 +196,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Acción | Operación de la API | Capacidad o condición | Comando de consola |
 |---|---|---|---|
 | Entrar | `POST /v1/auth/login` | Cuenta activa | — |
+| Entrar con Google | `POST /v1/auth/google/start` | Cuenta activa con su identidad de Google vinculada | — |
 | Consultar la cuenta y sus capacidades | `GET /v1/auth/me` | Sesión | — |
 | Salir | `POST /v1/auth/logout` | Sesión | — |
 | Cambiar la contraseña propia | `POST /v1/auth/password` | Las sesiones reciben `account.password` mientras exista el acceso por contraseña, hasta la T-43 de H2. | `admin set-password` para recuperación |
