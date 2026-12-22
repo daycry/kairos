@@ -1,6 +1,6 @@
 """`X-Kairos-Tool-Profile`: a request may ask for a short `tools/list`. Calls, permissions and limits do not change.
 
-The internal MCP has the same table (`server/memory_platform/tool_profiles.py`): nothing is imported from the server here (CA-08), a test there keeps both equal.
+The internal MCP has the same table: nothing is imported from the server here (CA-08), a test on the server side keeps both equal.
 """
 from mcp import types
 
