@@ -598,6 +598,15 @@ class RotationTests(KeysFixture):
                 with self.assertRaises(Unauthorized):
                     self.store.list_keys(login['actor'])  # and the session is closed
 
+    def test_a_disabling_of_the_owner_waits_for_the_rotation_of_her_key_and_reaches_the_new_one(self):
+        # The rotation by somebody else locks the row of the OWNER: what ends her access comes after it, and the key it issued is not left out.
+        root = sign_in(self.auth, 'root-user', '198.51.100.91')['actor']
+        waited, rotated, disabled = self.run_pair(lambda: self.store.rotate_key(root, self.old['id']), lambda: self.store.operator_set_disabled('bea', True), 'key.rotated')
+        self.assertTrue(waited, 'the disabling did not wait for the rotation')
+        self.assertIsInstance(rotated, dict, rotated)
+        self.assertIsInstance(disabled, dict, disabled)
+        self.assertEqual([self.with_key(self.old['token']), self.with_key(rotated['token'])], [401, 401])
+
     def test_a_global_administrator_demoted_while_the_rotation_waits_gets_the_404_and_no_key(self):
         # fix2 of the review of phase 4 (attempt 2, row 1): the caller is authorized AGAIN under the locks, with the same rule (owner or global administrator), not only with
         # `_delegate`. zed is the global administrator and administers p1 with every permission of the key, so `_delegate` alone would let her through; another transaction takes

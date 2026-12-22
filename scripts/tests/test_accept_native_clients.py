@@ -9,7 +9,7 @@ import sys
 import unittest
 from contextlib import contextmanager
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock,patch
 
 spec=importlib.util.spec_from_file_location('native_acceptance',Path(__file__).resolve().parents[1]/'accept-native-clients.py')
 native=importlib.util.module_from_spec(spec);spec.loader.exec_module(native)

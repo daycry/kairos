@@ -217,7 +217,7 @@ class PortalVerificationTests(unittest.TestCase):
                 return deploy.verify_runtime({'projects': []}, root, key if key_file else None)
 
     def runtime_without_password(self, answers, *, file):
-        with tempfile.TemporaryDirectory() as directory:
+        with workspace() as directory:
             if file:
                 (Path(directory) / 'bootstrap_password').write_text('only-a-test-password', encoding='utf-8')
             paths = []

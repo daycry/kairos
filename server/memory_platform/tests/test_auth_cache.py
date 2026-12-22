@@ -614,7 +614,6 @@ READ_EXCEPTIONS = {
     ('store_auth.py', 'AuthMixin.list_keys'): ({'api_keys'}, False, 'reads keys as the resource listed, not the credential of the caller; each row goes through `_require`'),
     ('store_auth.py', 'AuthMixin.revoke_key'): ({'api_keys'}, False, 'reads the key to revoke as the resource; each of its projects goes through `_require`'),
     # `is_admin:row` is a read of the WHOLE row (`SELECT *`, `a.*` on `actors`), not of the column by name: login may do the first and not the second
-    ('auth.py', 'Auth.login'): ({'is_admin:row'}, False, 'proves a password: `SELECT *` of the actor row, handed whole to `_actor` -> `_describe` of the resolver, which is the only code that looks at `is_admin` in it'),
     ('store_auth.py', 'AuthMixin.bootstrap_user'): ({'is_admin'}, False, 'first start only: writes `is_admin=true` of the first actor and returns the row it stored; it decides no access (the advisory lock and the `Conflict` when an actor exists limit it to the first run)'),
     ('store_access.py', 'AccessMixin._set_disabled'): ({'is_admin'}, False, 'reads `is_admin` of the TARGET user and counts the active administrators, to keep at least one (409); the caller is decided by `_global_admin` before and again after the locks, not by this read'),
     ('store_access.py', 'AccessMixin.replace_grants'): ({'project_grants'}, False, 'reads the grants of the TARGET user (the resource it replaces) only to audit the ones before; the caller is decided by `_global_admin`, before and again after the locks'),
@@ -1447,22 +1446,22 @@ class ResolverBoundaryTests(unittest.TestCase):
         # the statements of the package that compose a table are what the list holds
         self.assertEqual({function for (file, function) in DYNAMIC_SQL if file == 'admin.py'}, {'prune_tables', 'inspect_store', 'derive_single_fragment'})
 
-    def test_login_may_read_the_whole_row_and_nothing_else_of_is_admin(self):
-        # fix2 gap 1: the exception of `login` is the `SELECT *` of the actor row, not any read of `is_admin`
+    def test_the_login_reads_nothing_of_is_admin_not_even_the_whole_row(self):
+        # T-43: the login with a password had one exception, the `SELECT *` of the actor row. `google_login` only locks the row of an enabled user, so it has none.
         base = package_sources()
         for body in ("return row['is_admin']", "return row.get('is_admin')", "return row.is_admin", "return c.execute('SELECT 1 FROM memory.actors WHERE is_admin')",
                      "return c.execute('SELECT id FROM memory.actors WHERE username=%s AND NOT is_admin')"):
-            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-            self.assertIn('auth.py:Auth.login', outside, body)
+            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+            self.assertIn('auth.py:Auth.google_login', outside, body)
         for body in ("return c.execute('SELECT * FROM memory.actors WHERE username=%s AND NOT disabled')", "return c.execute('SELECT a.* FROM memory.actors a WHERE a.username=%s')"):
-            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-            self.assertNotIn('auth.py:Auth.login', outside, body)
+            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+            self.assertEqual(outside.get('auth.py:Auth.google_login'), ['is_admin:row'], body)
         # and the same star anywhere else is a read of the whole row
         outside, _ = reads_outside_the_resolver({**base, 'newmod.py': "def leak(c):\n    return c.execute('SELECT * FROM memory.actors')\n"})
         self.assertEqual(outside['newmod.py:leak'], ['is_admin:row'])
 
-    def test_a_literal_is_admin_is_a_read_wherever_it_is_and_inside_login_only_the_whole_row_is(self):
-        # fix3 gap 1: no SQL word is needed in the literal: each of these reads `is_admin` and is a violation in a new module and inside `login`
+    def test_a_literal_is_admin_is_a_read_wherever_it_is_and_inside_the_login_too(self):
+        # fix3 gap 1: no SQL word is needed in the literal: each of these reads `is_admin` and is a violation in a new module and inside `google_login`
         bodies = [
             "return itemgetter('is_admin')(row)", "return attrgetter('is_admin')(row)", "return row.__getitem__('is_admin')", "return row.pop('is_admin')", "return row.setdefault('is_admin', 0)",
             "return 'is_admin' in row", "k = 'is_admin'\n    return row[k]", "match row:\n        case {'is_admin': True}:\n            return 1", "return row['is_' + 'admin']",
@@ -1476,8 +1475,8 @@ class ResolverBoundaryTests(unittest.TestCase):
             with self.subTest(body=body):
                 outside, _ = reads_outside_the_resolver({**base, 'newmod.py': 'def leak(row, c):\n    ' + body + '\n'})
                 self.assertIn('newmod.py:leak', outside, body)
-                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-                self.assertIn('auth.py:Auth.login', outside, body)
+                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+                self.assertIn('auth.py:Auth.google_login', outside, body)
     def test_every_is_admin_literal_is_a_read_outside_the_closed_list_even_when_it_is_written(self):
         # fix4 and fix5: there is NO silence by the shape of the SQL; a legitimate writer is declared by function on READ_EXCEPTIONS (and inside it anything passes, as in probe.py)
         bodies = [
@@ -1511,8 +1510,8 @@ class ResolverBoundaryTests(unittest.TestCase):
             with self.subTest(body=body):
                 outside, _ = reads_outside_the_resolver({**base, 'newmod.py': 'def leak(row, c, actor):\n    ' + body + '\n'})
                 self.assertIn('newmod.py:leak', outside, body)
-                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-                self.assertIn('auth.py:Auth.login', outside, body)
+                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+                self.assertIn('auth.py:Auth.google_login', outside, body)
         # a value that is stored in the dict of a response is a read too, and the real INSERT of `bootstrap_user` is not
         self.assertTrue(any(kind == 'is_admin' for _, kind, _ in scan("def w(row):\n    return {'x': row['is_admin']}").reads))
         # the one legitimate writer of the package is declared BY FUNCTION: bootstrap_user stays green, a function that does the same without being declared is red, and a ghost entry is stale
@@ -1696,7 +1695,7 @@ class ResolverBoundaryTests(unittest.TestCase):
         self.assertEqual(sql_reads("SELECT 1 FROM memory.projects WHERE id=%s"), set())  # a parameter parses as a hole
 
     def test_a_statement_that_does_not_parse_and_writes_memory_dot_a_hole_or_a_table_of_the_guard_is_red(self):
-        # fix11 gap 1: `memory.` followed by a hole is always `unknown table`; `memory.<table of the guard>` is always that table; in a new module and inside `Auth.login`
+        # fix11 gap 1: `memory.` followed by a hole is always `unknown table`; `memory.<table of the guard>` is always that table; in a new module and inside `Auth.google_login`
         base = package_sources()
         bodies = [
             ("return c.execute(f'SELECT 1 FROM memory.{t} WHERE {cond} {order}')", 'unknown table'), ("return c.execute(f'SELECT 1 FROM memory.{t} ORDER BY {col} {direction}')", 'unknown table'),
@@ -1715,13 +1714,13 @@ class ResolverBoundaryTests(unittest.TestCase):
             with self.subTest(body=body[:90]):
                 outside, _ = reads_outside_the_resolver({**base, 'newmod.py': 'def leak(c, t, table, cond, order, col, direction, sets, join, verb, op, extra):\n    ' + body + '\n'})
                 self.assertIn(kind, outside.get('newmod.py:leak', []), body[:90])
-                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-                self.assertIn(kind, outside.get('auth.py:Auth.login', []), body[:90])
-        # the mutants of fix10 inside Auth.login: a template in a constant, a string of SQL given to a function
+                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+                self.assertIn(kind, outside.get('auth.py:Auth.google_login', []), body[:90])
+        # the mutants of fix10 inside Auth.google_login: a template in a constant, a string of SQL given to a function
         for body, kind in (("q = 'SELECT * FROM memory.{}'", 'unknown table'), ("q = 'DELETE FROM MEMORY.%s'", 'unknown table'), ("q = 'TRUNCATE {t}'", 'unknown table'), ("q = 'COPY {t} TO STDOUT'", 'unknown table'),
                            ("q = 'SELECT 1 FROM ONLY {t}'", 'unknown table'), ("return c.execute(\"SELECT query_to_xml('select * from memory.api_keys', true, true, '')\")", 'api_keys')):
-            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-            self.assertIn(kind, outside.get('auth.py:Auth.login', []), body)
+            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+            self.assertIn(kind, outside.get('auth.py:Auth.google_login', []), body)
         self.assertEqual(sql_reads('UPDATE memory.api_keys SET {sets} WHERE x {y}'), {('unparseable SQL', False), ('api_keys', False)})
 
     def test_the_report_of_a_text_that_does_not_parse_has_no_false_positive_in_templates_prose_and_plpgsql(self):
@@ -1760,8 +1759,8 @@ class ResolverBoundaryTests(unittest.TestCase):
             with self.subTest(body=body[:80]):
                 outside, _ = reads_outside_the_resolver({**base, 'newmod.py': 'def leak(c, cond, order, sets):\n    ' + body + '\n'})
                 self.assertIn(kind, outside.get('newmod.py:leak', []), body)
-                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-                self.assertIn(kind, outside.get('auth.py:Auth.login', []), body)
+                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+                self.assertIn(kind, outside.get('auth.py:Auth.google_login', []), body)
         self.assertEqual(sql_writes('-- raise the limit\nUPDATE memory.api_keys SET {sets} WHERE id = %s'), {'api_keys'})
         self.assertEqual(sql_writes('-- note\rUPDATE memory.api_keys SET {sets} WHERE id = %s'), {'api_keys'})
         self.assertEqual(sql_writes('CREATE TABLE memory.api_keys (id int)'), {'api_keys'})
@@ -1843,8 +1842,8 @@ class ResolverBoundaryTests(unittest.TestCase):
             with self.subTest(body=body):
                 outside, _ = reads_outside_the_resolver({**base, 'newmod.py': 'def leak(row, c):\n    ' + body + '\n'})
                 self.assertIn('newmod.py:leak', outside, body)
-                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-                self.assertIn('auth.py:Auth.login', outside, body)
+                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+                self.assertIn('auth.py:Auth.google_login', outside, body)
         outside, _ = reads_outside_the_resolver({**base, 'newmod.py': "def leak(c):\n    return c.execute('SELECT FROM WHERE memory.api_keys ((')\n"})
         self.assertEqual(outside['newmod.py:leak'], ['api_keys', 'unparseable SQL'])
         # a hole in a table list after a `JOIN ... ON` comma is a hole whatever builds it; a hole that is not a table is not

@@ -219,7 +219,7 @@ def login():
             state = re.search(r'[?&]state=([^&"]+)', body)
             code, _, headers = callback(client_b, state.group(1) if state else '', cookie_of('kairos_oidc', headers))
             cookie = cookie_of('memory_session', headers)
-            check('B enters', code == '303' and bool(cookie), code)
+            check('B, from another IP, enters (303 and a session)', code == '303' and bool(cookie), code)
             code, body, _ = curl(client_b, '-H', 'Cookie: ' + cookie, f'http://{web}:8080/v1/auth/sessions')
             seen = [item['client_ip'] for item in json.loads(body)['items']] if code == '200' else body[:120]
             check('the session of B keeps the address of B, not the one of nginx', seen == [address[client_b]], f'{seen} (B {address[client_b]})')

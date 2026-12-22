@@ -498,7 +498,7 @@ class RefusalMetricsTests(unittest.TestCase):
             self.assertLessEqual(labels, {'class', 'reason'}, line)
             self.assertNotIn('k1', line)
             self.assertNotIn(TOKENS['k1'], line)
-        self.assertEqual(set(limits.LIMIT_REASONS), {'rate_limited', 'quota_exceeded', 'too_many_streams', 'login_busy'})
+        self.assertEqual(set(limits.LIMIT_REASONS), {'rate_limited', 'quota_exceeded', 'too_many_streams'})
 
     def test_the_log_line_of_a_refusal_has_the_id_of_the_key_and_never_its_token_once_a_minute(self):
         app, _ = stream_app(rate_limit_per_minute=60, rate_limit_burst=1)

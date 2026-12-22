@@ -29,6 +29,10 @@ BASELINES = {'6008da0': BASE, '23ced03': BASE_23CED03, '6d8590b': BASE_6D8590B} 
 KINDS = {'kairos-mcp.json': 'mcp', 'memory-platform.openapi.json': 'openapi'}
 REGISTRY = load_registry()
 EXPECTED_TOOLS = 34
+# CA-19 (T-43) retires the passwords: these routes answer 410 and what these answers said is no longer true. The ONLY texts of a baseline that may change, one by one; no answer, header, schema
+# or body of theirs is dropped, and everything else of these routes is compared like the rest.
+RETIRED_BY_CA19 = {('/v1/auth/login', '429'), ('/v1/auth/login', '503'), ('/v1/auth/password', '403'), ('/v1/auth/password', '409'), ('/v1/auth/password', '422'),
+                   ('/v1/auth/password', '429'), ('/v1/auth/password', '503'), ('/v1/users', '403'), ('/v1/users', '503')}
 
 
 def load_exporter():
@@ -51,6 +55,16 @@ def endpoints(declared):
     return found
 
 
+def retire(baseline, exported):
+    """The baseline with the texts of `RETIRED_BY_CA19` as they are now, only on a route that says it is gone (`deprecated` and a 410)."""
+    baseline = copy.deepcopy(baseline)
+    for path, status in RETIRED_BY_CA19:
+        old, new = (contract['paths'].get(path, {}).get('post', {'responses': {}}) for contract in (baseline, exported))
+        if status in old['responses'] and status in new['responses'] and new.get('deprecated') is True and '410' in new['responses']:
+            old['responses'][status]['description'] = new['responses'][status]['description']
+    return baseline
+
+
 class ContractAdditiveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -68,7 +82,7 @@ class ContractAdditiveTests(unittest.TestCase):
                 self.assertIn('429', responses)
                 limited = responses['429']
                 self.assertIn('rate_limited', limited['description'])
-                self.assertEqual('too_many_attempts' in limited['description'], route == '/v1/auth/password')
+                self.assertNotIn('too_many_attempts', limited['description'])
                 self.assertEqual(limited['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
                 self.assertEqual(limited['content']['application/json']['schema']['$ref'], '#/components/schemas/Error')
 
@@ -98,7 +112,34 @@ class ContractAdditiveTests(unittest.TestCase):
                 'description': 'Validation Error',
                 'content': {'application/json': {'schema': {'$ref': '#/components/schemas/HTTPValidationError'}}},
             })
-        self.assertEqual(compatible(baseline, json.loads(json.dumps(exported)), KINDS[name], REGISTRY), [], context)
+        exported = json.loads(json.dumps(exported))
+        if name == 'memory-platform.openapi.json':
+            baseline = retire(baseline, exported)
+        self.assertEqual(compatible(baseline, exported, KINDS[name], REGISTRY), [], context)
+
+    def test_ca19_only_the_declared_texts_of_the_retired_routes_change(self):
+        name = 'memory-platform.openapi.json'
+        base, exported = json.loads((BASE_6D8590B / name).read_text(encoding='utf-8')), self.exported[name]
+        found = compatible(base, exported, 'openapi', REGISTRY)
+        self.assertEqual({violation.split(': ', 1)[0] for violation in found}, {f'F2 $.paths.{path}.post.responses.{status}.description' for path, status in RETIRED_BY_CA19},
+                         'an entry that is not needed leaves the list')
+
+        def losses(change):
+            contract = copy.deepcopy(exported)
+            change(contract['paths'])
+            return compatible(retire(base, contract), contract, 'openapi', REGISTRY)
+        self.assertEqual(losses(lambda paths: None), [])
+        for label, change in {
+            'an answer of a retired route': lambda paths: paths['/v1/auth/login']['post']['responses'].pop('429'),
+            'a header of it': lambda paths: paths['/v1/auth/password']['post']['responses']['429'].pop('headers'),
+            'its body': lambda paths: paths['/v1/users']['post'].pop('requestBody'),
+            'another text of it': lambda paths: paths['/v1/auth/password']['post']['responses']['401'].update(description='other'),
+            'its 410': lambda paths: paths['/v1/auth/login']['post']['responses'].pop('410'),
+            'the route': lambda paths: paths['/v1/users'].pop('post'),
+            'the text of another route': lambda paths: paths['/v1/keys']['post']['responses']['422'].update(description='other'),
+        }.items():
+            with self.subTest(label):
+                self.assertTrue(losses(change))
 
     def test_ca33_the_exported_contracts_only_gain_and_still_have_thirty_four_tools(self):
         for name, value in self.exported.items():

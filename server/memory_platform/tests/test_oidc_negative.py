@@ -129,6 +129,24 @@ class TokenTests(Refusals):
         with patch.object(self.store, 'consume_oidc_state', side_effect=RuntimeError(state)):
             self.refused(self.callback(state), '/login?error=service_unavailable', 0)
 
+    def test_an_error_while_the_session_opens_does_not_spend_the_failures_of_the_ip(self):
+        for _ in range(11):  # one more than the limit
+            state = self.start()['state']
+            with patch.object(Auth, '_open_session', side_effect=RuntimeError('session unavailable')):
+                self.refused(self.callback(state), '/login?error=service_unavailable', 0)
+        self.assertEqual(self.callback(self.start()['state']).headers['location'], '/app')
+
+    def test_the_metric_counts_the_failures_and_nothing_else(self):
+        def counted():
+            return observability.LOGIN_USER_FAILURES._value.get()
+        before = counted()
+        for self.stub.token_status in (200, 503):
+            self.callback(self.start()['state'])
+        self.assertEqual(counted(), before)
+        self.stub.token_status = 400
+        self.callback(self.start()['state'])
+        self.assertEqual(counted(), before + 1)
+
 
 class AccountTests(Refusals):
     TABLES = ('actors', 'actor_identities', 'projects', 'project_grants', 'pending_links', 'invitations', 'audit_events', 'api_keys')
