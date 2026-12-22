@@ -8,7 +8,7 @@ The server and kairos-mcp are at version 0.5.0 in this tree. The `@daycry/kairos
 
 ### Added
 
-- **Short tool list for agents.** With the header `X-Kairos-Tool-Profile: agent`, `tools/list` returns only the seven tools an agent uses, about 79% fewer characters. Without it nothing changes, and every other tool can still be called by name. Servers announce the profiles in `capabilities.features.tool_profiles` of `GET /v1/auth/me`. [Setup for Claude Code, Codex and OpenCode](docs/integration.md#lista-corta-de-herramientas-para-agentes).
+- **Short tool list for agents.** With the header `X-Kairos-Tool-Profile: agent`, `tools/list` returns only the eight tools an agent uses, about 78% fewer characters. Without it nothing changes, and every other tool can still be called by name. Servers announce the profiles in `capabilities.features.tool_profiles` of `GET /v1/auth/me`. [Setup for Claude Code, Codex and OpenCode](docs/integration.md#lista-corta-de-herramientas-para-agentes).
 
 ## [0.5.0] - 2026-12-21
 

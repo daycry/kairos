@@ -56,7 +56,7 @@ Solo `Authorization: Bearer <clave>`; el esquema puede ir en cualquier combinaci
 
 ### Lista corta (`X-Kairos-Tool-Profile`)
 
-Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo `search`, `context`, `get_observations`, `remember`, `event_status`, `timeline` y `details`, con las mismas definiciones. Sin la cabecera, con un valor desconocido o con valores repetidos que no coinciden, la lista llega completa. Las demás herramientas se pueden seguir llamando por su nombre. Los perfiles están en `kairos_mcp/tool_profiles.py`; un test del servidor comprueba que coinciden con los del MCP interno.
+Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo `projects`, `search`, `context`, `get_observations`, `remember`, `event_status`, `timeline` y `details`, con las mismas definiciones. Sin la cabecera, con un valor desconocido o con valores repetidos que no coinciden, la lista llega completa. Las demás herramientas se pueden seguir llamando por su nombre. Los perfiles están en `kairos_mcp/tool_profiles.py`; un test del servidor comprueba que coinciden con los del MCP interno.
 
 Claude Code:
 

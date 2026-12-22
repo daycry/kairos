@@ -12,7 +12,7 @@ from memory_platform.config import Settings
 from memory_platform.errors import Unauthorized
 from memory_platform.tests.chain_harness import BASE, ChainMode, chain_app, chain_variant
 
-AGENT = {'search', 'context', 'get_observations', 'remember', 'event_status', 'timeline', 'details'}
+AGENT = {'projects', 'search', 'context', 'get_observations', 'remember', 'event_status', 'timeline', 'details'}
 NAME = 'X-Kairos-Tool-Profile'
 HEADERS = {'Authorization': 'Bearer fixture', 'Accept': 'application/json, text/event-stream'}
 
@@ -41,7 +41,7 @@ class ToolProfileTests(ChainMode, unittest.TestCase):
             full = self.post(client, message('tools/list'))['tools']
             self.assertEqual(len(full), 34)
             expected = [tool for tool in full if tool['name'] in AGENT]
-            self.assertEqual(len(expected), 7)
+            self.assertEqual(len(expected), 8)
             for values, wanted in ((('agent',), expected), ((), full), (('AGENT',), expected), (('agent', 'agent'), expected),
                                    (('agent', 'other'), full), (('other',), full), (('',), full), (('agent',), expected)):
                 with self.subTest(values=values):
@@ -49,10 +49,11 @@ class ToolProfileTests(ChainMode, unittest.TestCase):
             self.assertLessEqual(len(json.dumps(expected)), 0.30 * len(json.dumps(full)))
 
     def test_a_tool_outside_the_profile_is_called_as_always(self):
-        call = message('tools/call', {'name': 'projects', 'arguments': {}})
+        call = message('tools/call', {'name': 'important_workflow', 'arguments': {}})
         with self.open(self.app) as client:
-            plain = self.post(client, call)
-            with self.assertNoLogs('mcp.server.lowlevel.server', 'WARNING'):  # the SDK warns of a tool missing from its cache: the short list must not get there
+            # The SDK warns of a tool missing from its cache: neither the first call, that fills it, nor the short list may leave it incomplete.
+            with self.assertNoLogs('mcp.server.lowlevel.server', 'WARNING'):
+                plain = self.post(client, call)
                 self.post(client, message('tools/list'), 'agent')
                 profiled = self.post(client, call, 'agent')
         self.assertFalse(plain.get('isError'), plain)
@@ -65,7 +66,7 @@ class ToolProfileTests(ChainMode, unittest.TestCase):
             async with app.router.lifespan_context(app), httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as client:
                 return await asyncio.gather(*(client.post('/mcp/', headers={**HEADERS, **({NAME: 'agent'} if index % 2 else {})}, json=message('tools/list')) for index in range(40)))
         for index, response in enumerate(asyncio.run(run())):
-            self.assertEqual(len(response.json()['result']['tools']), 7 if index % 2 else 34)
+            self.assertEqual(len(response.json()['result']['tools']), 8 if index % 2 else 34)
 
     def test_auth_me_announces_the_profiles(self):
         with self.open(self.app) as client:

@@ -8,7 +8,7 @@ El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sig
 
 ### Añadido
 
-- **Lista corta de herramientas para agentes.** Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo las siete herramientas que usa un agente, con cerca de un 79 % menos de caracteres. Sin ella no cambia nada, y las demás herramientas se pueden seguir llamando por su nombre. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. [Configuración en Claude Code, Codex y OpenCode](docs/integration.md#lista-corta-de-herramientas-para-agentes).
+- **Lista corta de herramientas para agentes.** Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo las ocho herramientas que usa un agente, con cerca de un 78 % menos de caracteres. Sin ella no cambia nada, y las demás herramientas se pueden seguir llamando por su nombre. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. [Configuración en Claude Code, Codex y OpenCode](docs/integration.md#lista-corta-de-herramientas-para-agentes).
 
 ## [0.5.0] - 2026-12-21
 

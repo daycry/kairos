@@ -3,7 +3,8 @@
 `GET /v1/auth/me` announces the names of this table. kairos-mcp has the same one (`mcp/kairos_mcp/tool_profiles.py`): `tests/test_tool_profiles.py` keeps both equal.
 """
 HEADER = 'X-Kairos-Tool-Profile'
-TOOL_PROFILES = {'agent': ('search', 'context', 'get_observations', 'remember', 'event_status', 'timeline', 'details')}
+# `projects` is in the profile because `search`, `context` and `timeline` ask for `project_ids`: without it an agent cannot find out which ones it has.
+TOOL_PROFILES = {'agent': ('projects', 'search', 'context', 'get_observations', 'remember', 'event_status', 'timeline', 'details')}
 
 
 def requested(headers):
@@ -24,5 +25,5 @@ def install(server):
         names = requested(request.headers) if request is not None else None
         if names is None:
             return answer
-        return types.ServerResult(types.ListToolsResult(tools=[tool for tool in answer.root.tools if tool.name in names]))
+        return types.ServerResult(answer.root.model_copy(update={'tools': [tool for tool in answer.root.tools if tool.name in names]}))
     server.request_handlers[types.ListToolsRequest] = listed

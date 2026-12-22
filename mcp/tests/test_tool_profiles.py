@@ -10,7 +10,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import BASE, CONTRACT, HEADERS, Harness
 
-AGENT = {'search', 'context', 'get_observations', 'remember', 'event_status', 'timeline', 'details'}
+AGENT = {'projects', 'search', 'context', 'get_observations', 'remember', 'event_status', 'timeline', 'details'}
 NAME = 'X-Kairos-Tool-Profile'
 LIST = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}
 FULL = [tool['name'] for tool in CONTRACT['tools']]
@@ -33,7 +33,7 @@ class ToolProfileTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response
 
-    def test_the_agent_profile_lists_its_seven_tools_with_the_definitions_of_the_full_list(self):
+    def test_the_agent_profile_lists_its_eight_tools_with_the_definitions_of_the_full_list(self):
         full = {tool['name']: tool for tool in self.listed().json()['result']['tools']}
         short = self.listed('agent').json()['result']['tools']
         self.assertEqual({tool['name'] for tool in short}, AGENT)
@@ -57,10 +57,10 @@ class ToolProfileTests(unittest.TestCase):
 
     def test_a_tool_outside_the_profile_is_called_as_always_and_a_short_list_does_not_reach_the_cache_of_the_sdk(self):
         headers = {**HEADERS, NAME: 'agent'}
-        plain = self.harness.call('projects')
         with self.assertNoLogs('mcp.server.lowlevel.server', 'WARNING'):  # it warns of a tool missing from its cache, and then skips the output schema
+            plain = self.harness.call('important_workflow')
             self.listed('agent')
-            profiled = self.harness.call('projects', headers=headers)
+            profiled = self.harness.call('important_workflow', headers=headers)
         self.assertFalse(profiled.error, profiled.text)
         self.assertEqual(profiled.raw, plain.raw)
         self.assertEqual(names(self.listed()), FULL)
