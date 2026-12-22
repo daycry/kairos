@@ -273,16 +273,52 @@ class PrivateSurfaceTests(unittest.TestCase):
                 for secret in (*self.sentinels.values(), *extra):
                     self.assertNotIn(secret.encode(), path.read_bytes(), path.name)
 
-    def test_empty_google_secret_also_requires_private_directory(self):
+    def test_only_a_google_secret_that_is_there_requires_a_private_directory(self):
         path = self.secrets / 'google_client_secret'
-        path.write_bytes(b'')
         # Exercise the POSIX branch even on Windows, without changing pathlib's platform.
         directory = MagicMock()
         directory.__truediv__.return_value = path
         directory.stat.return_value.st_mode = 0o755
-        with patch.object(deploy, 'os', SimpleNamespace(name='posix')), patch.object(Path, 'chmod'):
+        with patch.object(deploy, 'os', SimpleNamespace(name='posix')), patch.object(Path, 'chmod') as chmod:
             with self.assertRaisesRegex(deploy.DeploymentError, '0700'):
                 deploy.prepare_google_secret(directory)
+            chmod.assert_not_called()
+            path.write_bytes(b'')
+            warn = Mock()
+            self.assertEqual(deploy.prepare_google_secret(directory, warn), '')
+        self.assertIn('chmod 700', warn.call_args.args[0])
+
+    if os.name != 'nt':
+        def test_posix_deployment_with_an_open_secrets_directory(self):
+            self.instance.args.fresh = False
+            self.instance.private.mkdir(parents=True)
+            (self.instance.private / 'memory-platform.env').touch()
+            secret = self.secrets / 'google_client_secret'
+            secret.chmod(0o600)
+            self.secrets.chmod(0o755)
+            with patch.object(self.instance, 'run') as run, self.assertRaisesRegex(deploy.DeploymentError, '0700'):
+                self.instance.prepare()
+            run.assert_not_called()
+            self.assertEqual(stat.S_IMODE(secret.stat().st_mode), 0o600, 'refused before any permission changes')
+
+            effective = {'secrets': {'memory_postgres': {'file': str(self.secrets / 'postgres_password')}},
+                         'volumes': {name: {'name': name} for name in self.instance.volumes}}
+            for state in ('empty', 'missing'):
+                secret.unlink()
+                if state == 'empty':
+                    secret.touch()
+                for mode, warned in ((0o755, True), (0o700, False)):
+                    self.secrets.chmod(mode)
+                    self.instance.report.pop('warnings', None)
+                    output = io.StringIO()
+                    with self.subTest(state=state, mode=oct(mode)), patch.object(self.instance, 'run', return_value=json.dumps(effective)), \
+                            patch.object(self.instance, 'probe', return_value=None), contextlib.redirect_stderr(output):
+                        self.instance.prepare()
+                        self.assertEqual('chmod 700' in output.getvalue(), warned)
+                        self.assertEqual(bool(self.instance.report.get('warnings')), warned)
+                        for private in (*self.sentinels.values(), str(self.secrets)):
+                            self.assertNotIn(private, output.getvalue())
+                        self.assertEqual(stat.S_IMODE(self.secrets.stat().st_mode), mode, 'the directory of the operator is left alone')
 
     def test_unusable_probe_output_is_not_evidence_of_rotation(self):
         with patch.object(self.instance, 'probe', return_value='unexpected output'), patch.object(self.instance, 'warn') as warn:

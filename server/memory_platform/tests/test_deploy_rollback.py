@@ -134,6 +134,7 @@ class Harness:
         (self.root / 'docker-compose.yml').write_text(COMPOSE.read_text(encoding='utf-8'), encoding='utf-8')
         self.secrets = work / 'private-secrets'
         self.secrets.mkdir()
+        self.secrets.chmod(0o700)
         for name in ('postgres_password', 'dsn', 'bootstrap_password'):
             (self.secrets / name).write_text('synthetic-only', encoding='utf-8')
         self.private = self.root / '.private' / ('rehearsal-' + PROJECT)
