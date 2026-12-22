@@ -1181,7 +1181,7 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 - **Previsión IA**: 751 k in / 65 k out tok
 - **Dependencias**: T-35, T-36
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`, `scripts/deploy-memory.py`, `server/memory_platform/tests/test_deploy.py`, `server/memory_platform/tests/test_deploy_isolation.py`, `server/memory_platform/tests/test_deploy_rollback.py`, `server/memory_platform/tests/test_deploy_secret_dir.py`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - lectura: `review.md` sin Critical ni Important abiertos
@@ -1190,16 +1190,18 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 **Criterios de aceptación**
 - [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
 
+**fix3 · 2026-12-22** Commit `ad91666`. En Linux, un despliegue sin secreto de Google fallaba si `secrets/` no era 0700. Ahora avisa y sigue; con el secreto presente, sigue siendo un error antes de tocar nada. En la imagen Linux, los cuatro módulos de despliegue pasan, con los dos casos sobre permisos reales.
+
 ---
 
 ## Fase 11 — Login con Google (CA-16 a CA-18, DC-01, DC-02)
 
-**Estado**: borrador · **Hito**: H2 · **Estimado**: 125,4h (104,5h base) · **Real**: — · **Coste est.**: 6.270 € · **Tokens est.**: 3219 k
+**Estado**: en-progreso · **Hito**: H2 · **Estimado**: 125,4h (104,5h base) · **Real**: — · **Coste est.**: 6.270 € · **Tokens est.**: 3219 k
 
 ### T-38 — Proveedor OIDC simulado con su JWKS
 
 - **Descripción**: Descubrimiento, JWKS e `id_token` manipulables detrás del proxy simulado; reloj inyectado (DC-15).
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 10h · real —
 - **Tiempo IA (ejec.)**: est. 1.03h · real —
 - **Previsión IA**: 283 k in / 25 k out tok
@@ -1209,12 +1211,19 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Sirve los casos de CA-17 sin red real
+- [x] Sirve los casos de CA-17 sin red real — `test_oidc_stub.py` y `test_oidc_negative.py` con el proveedor detrás de `egress.client()`
+
+**Notas · 2026-12-22** Commits `faf5fc8` (T-38) y `fd0e068` (fix1).
+
+- RED: `test_oidc_stub.StubTests.test_signing_controls` falló con `jwt.exceptions.InvalidKeyError: The specified key is an asymmetric key` con PyJWT 2.15.1 · 2026-12-22. La versión fijada se niega a firmar `HS256` con una clave pública; en local solo se había probado la 2.13.0.
+- fix1: el proveedor firma `HS256` a mano, como lo haría un atacante.
+
+- **Changelog**: Sin cambios para quien usa Kairos: proveedor de Google simulado para las pruebas.
 
 ### T-39 — `oidc.py`: descubrimiento, JWKS en caché y validación del `id_token`
 
 - **Descripción**: DC-01: PyJWT sin `PyJWKClient`, JWKS acotado y una recarga cada 5 min como mucho, `RS256` antes de buscar clave y comprobaciones de `iss`, `aud`, `azp`, `nonce`, `email_verified` y `hd`.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 18h · real —
 - **Tiempo IA (ejec.)**: est. 1.85h · real —
 - **Previsión IA**: 510 k in / 44 k out tok
@@ -1224,19 +1233,31 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Cien `kid` desconocidos → como mucho una descarga
-- [ ] El paquete sin conexión no cambia
+- [x] Cien `kid` desconocidos → como mucho una descarga — `test_unknown_burst_and_rotation`
+- [x] El paquete sin conexión no cambia — el commit de la T-39 solo fija en `requirements.txt` las versiones que la imagen ya resolvía: `cryptography` 50.0.2 y PyJWT 2.15.1, comprobadas en la imagen de pruebas
+
+**Notas · 2026-12-22** Commits `6c8bb08` (T-39), `bed8134` (fix1) y `3e46bc0` (fix2).
+
+- RED: `test_oidc.GoogleTests` falló con 4 errores y 6 fallos en 5 pruebas nuevas (clave conocida tras caducar, petición cancelada, descarga colgada, descubrimiento con Google caído y extremos sin HTTPS) · 2026-12-22.
+- Una clave conocida sirve hasta 24 h después de la última descarga buena. Es la vida máxima que DC-01 da a una respuesta buena, así que un fallo nunca alarga una clave más de lo que Google podría haber pedido. Sigue habiendo una descarga cada 5 minutos como mucho.
+- Cada descarga es una tarea compartida. Quien se va deja la descarga en marcha para los demás, y no se abre otra.
+- Un `kid` desconocido tras una descarga fallida da `google_unavailable`, no `access_denied`: puede ser una clave nueva de Google y no debe contar como fallo de la IP.
+- Hallado al revisar contra DC-01: el descubrimiento fallaba entero al cumplir 24 h si Google no respondía, y reintentaba sin límite. Ahora sirve un día más y se reintenta cada 60 s. Se exige HTTPS también en `authorization_endpoint` y `token_endpoint`. Cada petición a Google acaba en 10 s, para que las tres de un callback quepan en los 45 s de nginx.
+- fix2: una descarga fallida deja la línea `google_download_failed` con el tipo de excepción y qué descarga era (regla B-01), sin datos del proveedor.
+- `_decode` ya no usa métodos privados de PyJWT: la API pública comprueba firma, algoritmo, `aud` y presencia, y las fechas se comparan en `oidc.py` con el reloj inyectado.
+
+- **Changelog**: Un fallo breve de Google ya no impide entrar durante cinco minutos.
 
 ### T-40 — Flujo con Google: `google/start`, callback de un solo uso y sesión
 
 - **Descripción**: DC-02: `google/start`, `oidc_states` ligado a la cookie `kairos_oidc`, callback de un solo uso que resuelve el caso en una transacción, 303 a `return_to` validado y botón en `/login`.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
 - **Previsión IA**: 340 k in / 30 k out tok
 - **Dependencias**: T-39
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/routes_identity.py`, `server/memory_platform/store_identity.py`, `server/memory_platform/auth.py`, `server/memory_platform/limits.py`, `server/memory_platform/admin.py`, `docs/contracts/memory-platform.openapi.json`, `web/nginx.conf`, `web/src/entry-pages.ts`, `server/memory_platform/tests/test_oidc_flow.py`
+- **Archivos**: `server/memory_platform/routes_identity.py`, `server/memory_platform/store_identity.py`, `server/memory_platform/auth.py`, `server/memory_platform/limits.py`, `server/memory_platform/admin.py`, `docs/contracts/memory-platform.openapi.json`, `web/nginx.conf`, `web/src/entry-pages.ts`, `server/memory_platform/tests/test_oidc_flow.py`, `server/memory_platform/app.py`, `server/memory_platform/oidc.py`, `server/memory_platform/config.py`, `server/memory_platform/models.py`, `docker-compose.yml`, `docs/configuration.md`, `docs/operations.md`, `web/src/memory-api.ts`, `web/src/memory-portal.ts`, `web/src/memory-portal.css`, `web/vite.config.ts`, `web/tests/entry-pages.test.mjs`, `web/tests/portal-fixture.mjs`, `server/memory_platform/tests/test_nginx_routes.py`, `server/memory_platform/tests/test_prune_tables.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_access_authz.py`
 - **Cubre (tests)**: E2E-01
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
@@ -1244,15 +1265,31 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
   - `WEB` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Sesión con cookie y CSRF como hoy y `last_login_at` actualizado
-- [ ] `prune-tables` purga `oidc_states` consumidas o caducadas
+- [x] Sesión con cookie y CSRF como hoy y `last_login_at` actualizado — `FlowTests.test_a_linked_user_gets_the_session_of_today`
+- [x] `prune-tables` purga `oidc_states` consumidas o caducadas — `PruneStatesTests.test_spent_and_expired_rows_go_and_a_live_one_stays`
 
 **Notas**: Patrón: `server/memory_platform/app.py:421` (login de hoy) y `test_prune_tables.py`.
+
+**Notas · 2026-12-22** Commit `12ac7b7`.
+
+- RED: `test_oidc_flow` falló con 1 error de importación (`memory_platform.routes_identity` no existía) · 2026-12-22. Portal: 13 de 14 pruebas de `entry-pages.test.mjs` fallaron con «missing button Entrar con Google» · 2026-12-22.
+- La versión 16 del esquema basta: no hay migración.
+- El callback no reserva el intento antes de hablar con Google, como hace la contraseña: el `state` tiene 384 bits y un solo uso, así que no hay secreto que adivinar, y cada `state` cuesta un `start`, limitado a 30 por minuto e IP. El fallo se escribe después, y una petición cancelada no gasta los fallos de la IP.
+- `MEMORY_OIDC_ALLOWED_DOMAINS` faltaba en la T-36: se añade en `config.py`, Compose y `docs/configuration.md`.
+- Códigos fuera de la lista de DC-02 en `/login?error=`: `oidc_not_configured`, `rate_limited` y `service_unavailable`. Sin ellos la navegación acabaría en un JSON con el código y el `state` en la barra de direcciones.
+- `return_to` se valida con una forma cerrada (`/app…`), al guardarlo y al salir. No admite `%`: un filtro con espacios o tildes en la URL vuelve a `/app`.
+- `oidc_states` no tiene ventana de retención: cada `prune-tables` borra lo usado y lo caducado.
+- nginx: el callback tiene su propia `location` sin registro de errores, porque sus líneas llevan la petición entera (código y `state`).
+- Propósito `invitation`: `start` responde 403 `access_denied` y el callback niega. La fase 13 lo resuelve en el punto marcado de `routes_identity.py`; ahí debe decidir entre DC-02 (identidad vinculada → sesión) y DC-03 (`already_registered`) para un sujeto ya vinculado que trae una invitación.
+- Imagen Linux de pruebas: `test_oidc_flow` y `test_oidc_negative`, 39 pruebas `OK`; guardas y tablas afectadas, 195 pruebas `OK`. `CONTRACT` en `python:3.13` → `OK`, solo añade. `nginx -t` → correcto.
+- Portal: `npm test` → 153 pruebas, `fail 0`; `typecheck` y `build` → exit 0.
+
+- **Changelog**: Se puede entrar en el portal con una cuenta de Google vinculada; la contraseña sigue funcionando.
 
 ### T-41 — Rechazos del callback, sujeto desconocido y fallos por IP
 
 - **Descripción**: Un test por caso de CA-17 y DC-01; cada fallo cuenta en `login_attempts`; un sujeto desconocido no crea nada y recibe el mensaje de un deshabilitado.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
 - **Previsión IA**: 340 k in / 30 k out tok
@@ -1262,7 +1299,17 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Ningún caso abre sesión; cada control con su mutante
+- [x] Ningún caso abre sesión; cada control con su mutante — 46 mutantes en la imagen Linux, 0 vivos
+
+**Notas · 2026-12-22**
+
+- Cada rechazo suma un fallo a la IP con el nombre fijo `oidc` y ninguno abre sesión. No cuentan los que no son culpa de quien entra: Google caído, secreto o redirección mal configurados y volver atrás en Google con un `state` bueno.
+- Una imagen o un marco de otra página (`Sec-Fetch-Dest` distinto de `document`) se rechaza antes de mirar nada y sin contar: si contara, cualquier página podría bloquear la IP de quien la visita.
+- Sujeto desconocido y usuario deshabilitado: misma respuesta, byte a byte salvo el identificador de la petición y la fecha de la cookie, y ninguna fila nueva en ocho tablas.
+- Mutantes: la primera pasada dejó vivos dos. `return_to` sin validar al guardar lo tapaba la validación de salida; buscar la identidad solo por emisor lo tapaba el `UPDATE`, que la vuelve a exigir. Se añadieron la comprobación de lo guardado y `test_each_subject_opens_its_own_user`. El mutante de la cookie moría por un SQL mal formado; corregido, lo mata `test_the_link_of_an_attacker_is_good_for_nothing_in_another_browser`.
+- `test_oidc_negative` en la imagen Linux: 22 pruebas `OK`. La `SUITE` completa la pasa GitHub al subir la rama: pendiente de su resultado.
+
+- **Changelog**: Un acceso con Google rechazado no dice por qué y cuenta para el bloqueo por IP.
 
 ### T-42 — Revisión y cierre de fase
 
