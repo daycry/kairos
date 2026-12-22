@@ -15,6 +15,10 @@ DISCOVERY = ISSUER + '/.well-known/openid-configuration'
 MIN_TTL = 300
 DAY = 86400
 LEEWAY = 60
+TIMEOUT = 10  # seconds per request to Google: a callback makes three at most, below the 45 s of nginx
+KEYS_MAX_AGE = DAY  # since the last good download: the longest life a good answer may have, so a failure never makes a key live longer than Google could have asked for
+DISCOVERY_RETRY = 60  # seconds between two attempts after a failed discovery
+DISCOVERY_MAX_AGE = 2 * DAY  # its life is a day; a day more while it cannot be renewed
 
 
 class InvalidToken(DomainError):
@@ -41,7 +45,7 @@ def _ttl(header):
 
 
 async def _fetch(url):
-    async with egress.client() as http:
+    async with asyncio.timeout(TIMEOUT), egress.client() as http:
         response = await http.get(url)
         response.raise_for_status()
         if len(response.content) > 65536:
@@ -65,57 +69,70 @@ def _keys(document):
 
 
 class _Cache:
+    """Discovery and signing keys of the process. A download is ONE task that every caller waits for: a caller that goes away (its client closed) does not cancel it, so the
+    reload it asked for still serves the others. The state changes only between awaits of one event loop, so it needs no lock.
+    A failed download keeps what there was: a known key is good for KEYS_MAX_AGE since the last good download, the discovery document for DISCOVERY_MAX_AGE."""
+
     def __init__(self, clock):
         self.clock = clock
-        self.discovery_lock = asyncio.Lock()
-        self.keys_lock = asyncio.Lock()
+        self.flights = {}
         self.document = {}
-        self.discovery_until = self.keys_until = self.retry_at = 0
-        self.keys = {}
+        self.keys, self.keys_known = {}, False  # `keys_known`: the last download went well, so what is not in `keys` does not exist
+        self.discovery_until = self.discovery_retry_at = self.discovery_loaded = 0
+        self.keys_until = self.retry_at = self.keys_loaded = 0
+
+    async def _join(self, download, retry_at):
+        """Wait for the download in flight, or start one when `retry_at` has come."""
+        flight = self.flights.get(download.__name__)
+        if flight is None or flight.done():
+            if self.clock() < retry_at:
+                return
+            flight = self.flights[download.__name__] = asyncio.create_task(download())
+        await asyncio.wait({flight})  # cancelling the caller leaves the task alone (`await flight` would cancel it)
+
+    async def _load_discovery(self):
+        self.discovery_retry_at = self.clock() + DISCOVERY_RETRY
+        try:
+            document, _ = await _fetch(DISCOVERY)
+            if document['issuer'] != ISSUER or not all(
+                    document[name].startswith('https://') for name in ('authorization_endpoint', 'token_endpoint', 'jwks_uri')):
+                raise ValueError
+        except Exception:
+            return  # Never chain a provider exception into a public error.
+        self.document = document
+        self.discovery_loaded = self.clock()
+        self.discovery_until = self.discovery_loaded + DAY
 
     async def discovery(self):
-        async with self.discovery_lock:
-            if self.clock() < self.discovery_until:
-                return self.document.copy()
-            try:
-                doc, _ = await _fetch(DISCOVERY)
-                if doc['issuer'] != ISSUER or not doc['jwks_uri'].startswith('https://'):
-                    raise ValueError
-            except Exception:
-                pass  # Never chain a provider exception into a public error.
-            else:
-                self.document = doc
-                self.discovery_until = self.clock() + DAY
-                return doc.copy()
+        if self.clock() >= self.discovery_until:
+            await self._join(self._load_discovery, self.discovery_retry_at)
+        if not self.document or self.clock() >= self.discovery_loaded + DISCOVERY_MAX_AGE:
             raise GoogleUnavailable()
+        return self.document.copy()
+
+    async def _load_keys(self):
+        # Reserve the window even on failure. Publish only a complete validated set.
+        self.retry_at = self.clock() + MIN_TTL
+        self.keys_known = False
+        try:
+            document = await self.discovery()
+            document, header = await _fetch(document['jwks_uri'])
+            keys, ttl = _keys(document), _ttl(header)
+        except Exception:
+            return
+        self.keys, self.keys_known = keys, True
+        self.keys_loaded = self.clock()
+        self.keys_until = self.keys_loaded + ttl
 
     async def key(self, kid):
-        async with self.keys_lock:
-            now = self.clock()
-            fresh = now < self.keys_until
-            if fresh and kid in self.keys:
-                return self.keys[kid]
-            if now < self.retry_at:
-                if fresh:
-                    raise InvalidToken()
-                raise GoogleUnavailable()
-
-            # Reserve the window even on failure. Publish only a complete validated set.
-            self.retry_at = now + MIN_TTL
-            doc = await self.discovery()
-            try:
-                document, header = await _fetch(doc['jwks_uri'])
-                keys = _keys(document)
-                ttl = _ttl(header)
-            except Exception:
-                pass
-            else:
-                self.keys = keys
-                self.keys_until = self.clock() + ttl
-                if kid not in keys:
-                    raise InvalidToken()
-                return keys[kid]
-            raise GoogleUnavailable()
+        if self.clock() >= self.keys_until or kid not in self.keys:
+            await self._join(self._load_keys, self.retry_at)
+        now = self.clock()
+        if kid in self.keys and now < self.keys_loaded + KEYS_MAX_AGE:
+            return self.keys[kid]
+        if now < self.keys_until and self.keys_known:  # after a failed download an unknown key may be a new one of Google: it is not the fault of the token
+            raise InvalidToken()
+        raise GoogleUnavailable()
 
 
 _cache = _Cache(time.time)
@@ -126,19 +143,15 @@ async def discovery():
 
 
 def _decode(token, key, client_id, now):
-    # PyJWT's decode() reads system time. Use its date validators with our injected clock.
-    verifier = jwt.PyJWT()
-    claims = verifier.decode(token, key, algorithms=['RS256'], audience=client_id, options={
+    # PyJWT checks dates against the system time only: it checks the rest, and the dates are compared here with the injected clock.
+    claims = jwt.decode(token, key, algorithms=['RS256'], audience=client_id, options={
         'require': ['aud', 'iat', 'exp', 'sub'], 'strict_aud': True,
         'verify_iat': False, 'verify_exp': False, 'verify_nbf': False,
     })
-    for name in ('iat', 'exp', 'nbf'):
-        if name in claims and type(claims[name]) is not int:
-            raise InvalidToken()
-    verifier._validate_exp(claims, now, LEEWAY)
-    verifier._validate_iat(claims, now, LEEWAY)
-    if 'nbf' in claims:
-        verifier._validate_nbf(claims, now, LEEWAY)
+    if any(type(claims[name]) is not int for name in ('iat', 'exp', 'nbf') if name in claims):
+        raise InvalidToken()
+    if claims['exp'] <= now - LEEWAY or claims['iat'] > now + LEEWAY or claims.get('nbf', 0) > now + LEEWAY:
+        raise InvalidToken()
     return claims
 
 

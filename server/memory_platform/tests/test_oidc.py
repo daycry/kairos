@@ -82,12 +82,86 @@ class GoogleTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(oidc.GoogleUnavailable):
             await self.verify(self.stub.token(kid='new'))
         await self.verify()
-        with self.assertRaises(oidc.InvalidToken):
+        with self.assertRaises(oidc.GoogleUnavailable):
             await self.verify(self.stub.token(kid='other'))
         self.assertEqual(self.stub.calls[self.stub.jwks_url], 2)
-        self.now += 3600
+
+    async def test_a_known_key_outlives_its_expiry_while_google_fails(self):
+        await self.verify()
+        start = self.now
+        self.now += 3600  # the end of max-age
+        self.stub.jwks_status = 503
+        for _ in range(3):
+            await self.verify()
+        with self.assertRaises(oidc.GoogleUnavailable):
+            await self.verify(self.stub.token(kid='other'))
+        self.assertEqual(self.stub.calls[self.stub.jwks_url], 2, 'one attempt per window')
+        self.now += 300
+        await self.verify()
+        self.assertEqual(self.stub.calls[self.stub.jwks_url], 3)
+        self.now = start + 86399
+        await self.verify()
+        self.now += 1  # a day after the last good download
         with self.assertRaises(oidc.GoogleUnavailable):
             await self.verify()
+
+    async def test_a_key_withdrawn_by_google_stops_with_the_next_good_download(self):
+        await self.verify()
+        old = self.stub.token()
+        self.now += 3600
+        self.stub.jwks['keys'][0]['kid'] = 'second'
+        with self.assertRaises(oidc.InvalidToken):
+            await self.verify(old)
+
+    async def test_a_cancelled_request_does_not_cancel_the_download_of_the_others(self):
+        release, handle = asyncio.Event(), self.stub.handle
+
+        async def slow(request):
+            await release.wait()
+            return await handle(request)
+
+        with patch.object(self.stub, 'handle', slow):
+            first = asyncio.create_task(self.verify())
+            await asyncio.sleep(0.01)
+            first.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await first
+            second = asyncio.create_task(self.verify())  # joins the download in flight, inside the window
+            await asyncio.sleep(0.01)
+            release.set()
+            await second
+        await self.verify()
+        self.assertEqual(self.stub.calls, {self.stub.discovery_url: 1, self.stub.jwks_url: 1})
+
+    async def test_a_hung_download_ends(self):
+        async def hang(request):
+            await asyncio.Event().wait()
+
+        with patch.object(oidc, 'TIMEOUT', 0.01), patch.object(self.stub, 'handle', hang):
+            with self.assertRaises(oidc.GoogleUnavailable):
+                await asyncio.wait_for(self.verify(), 5)
+
+    async def test_discovery_failures_keep_the_document_for_a_day_and_are_throttled(self):
+        await oidc.discovery()
+        self.now += 86400
+        self.stub.discovery_status = 503
+        for _ in range(5):
+            await oidc.discovery()
+        self.assertEqual(self.stub.calls[self.stub.discovery_url], 2)
+        self.now += 60
+        await oidc.discovery()
+        self.assertEqual(self.stub.calls[self.stub.discovery_url], 3)
+        self.now += 86400 - 60
+        with self.assertRaises(oidc.GoogleUnavailable):
+            await oidc.discovery()
+
+    async def test_discovery_needs_every_endpoint_over_https(self):
+        for name in ('authorization_endpoint', 'token_endpoint', 'jwks_uri'):
+            for value in ('http://accounts.google.com/x', None):
+                self.now += 60
+                with self.subTest(name=name, value=value), patch.dict(self.stub.discovery, {name: value}):
+                    with self.assertRaises(oidc.GoogleUnavailable):
+                        await oidc.discovery()
 
     async def test_cache_lifetimes(self):
         self.stub.cache_control = 'max-age=1'
