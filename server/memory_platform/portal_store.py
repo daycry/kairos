@@ -110,13 +110,13 @@ class PortalStore:
         by_state, state_value = ('AND j.state=%s', (state,)) if 'state' in filters else ('', ())
         by_validation, validation_value = (f'AND {VALIDATION}=%s', (validation_status,)) if 'validation_status' in filters else ('', ())
         edge = None
-        # The pages of A2 and A3 are planned with their values: the generic plan of a prepared statement does not know that an absent filter admits every row, and gives up the index of the order.
-        fresh = {'prepare': False} if added else {}
         with self.store.transaction() as c:
             self.store._require(c, actor, project, 'read')
+            if added:  # planned with their values, in this transaction only: a generic plan does not know that an absent filter admits every row, and gives up the index of the order
+                c.execute('SET LOCAL plan_cache_mode=force_custom_plan')
             if 'validation_status' in filters:
                 ahead = c.execute(f"""SELECT i.id,i.occurred_at FROM memory.memory_items i WHERE i.project_id=%s AND NOT i.deleted AND i.superseded_by IS NULL
-                    AND {seek} ORDER BY {ordering} OFFSET %s LIMIT 2""", (project, *place, VALIDATION_SCAN-1), **fresh).fetchall()
+                    AND {seek} ORDER BY {ordering} OFFSET %s LIMIT 2""", (project, *place, VALIDATION_SCAN-1)).fetchall()
                 if len(ahead) == 2:  # the last memory this page examines, and there is another after it
                     edge = ahead[0]
                     stop, last = ('(i.occurred_at,i.id)>=(%s,%s)', (edge['occurred_at'], edge['id'])) if 'order' in filters else ('i.id<=%s', (edge['id'],))
@@ -127,7 +127,7 @@ class PortalStore:
                     AND (%s='' OR EXISTS(SELECT 1 FROM memory.memory_items i WHERE i.project_id=s.project_id AND i.session_id=s.id
                         AND NOT i.deleted AND i.superseded_by IS NULL AND i.payload->>'category'=%s))
                     AND (%s='' OR {fts_inline(SESSION_TEXT)})
-                    ORDER BY {ordering} LIMIT %s""", (project, *place, session_id, session_id, category, category, query, query, query, query, limit+1), **fresh).fetchall()
+                    ORDER BY {ordering} LIMIT %s""", (project, *place, session_id, session_id, category, category, query, query, query, query, limit+1)).fetchall()
                 items = clean(records[:limit])
             elif kind == 'jobs':
                 records = c.execute(f"""SELECT j.id,j.project_id,j.item_id,j.version,j.destination,j.operation,j.state,j.attempts,j.error_code,j.created_at
@@ -137,14 +137,14 @@ class PortalStore:
                     AND (%s='' OR COALESCE(i.payload->>'category',d.body->>'category')=%s)
                     AND (%s='' OR i.session_id=%s)
                     AND (%s='' OR {fts_inline(JOB_TEXT)})
-                    ORDER BY {ordering} LIMIT %s""", (project, *place, *state_value, category, category, session_id, session_id, query, query, query, query, limit+1), **fresh).fetchall()
+                    ORDER BY {ordering} LIMIT %s""", (project, *place, *state_value, category, category, session_id, session_id, query, query, query, query, limit+1)).fetchall()
                 items = clean(records[:limit])
             elif kind == 'history':
                 records = c.execute(f"""SELECT e.id AS event_id,e.body,e.created_at FROM memory.events e WHERE e.project_id=%s
                     AND {seek} AND (%s='' OR e.body->'payload'->>'category'=%s)
                     AND (%s='' OR e.body->>'session_id'=%s)
                     AND (%s='' OR {fts_inline(HISTORY_TEXT)})
-                    ORDER BY {ordering} LIMIT %s""", (project, *place, category, category, session_id, session_id, query, query, query, query, limit+1), **fresh).fetchall()
+                    ORDER BY {ordering} LIMIT %s""", (project, *place, category, category, session_id, session_id, query, query, query, query, limit+1)).fetchall()
                 items = clean(records[:limit])
             elif kind == 'activity-log':
                 records = c.execute(f"""SELECT e.id AS event_id,e.project_id,e.created_at,
@@ -154,7 +154,7 @@ class PortalStore:
                     AND (%s='' OR e.body->'payload'->>'category'=%s)
                     AND (%s='' OR e.body->>'session_id'=%s)
                     AND (%s='' OR {fts_inline(ACTIVITY_TEXT)})
-                    ORDER BY {ordering} LIMIT %s""", (project, *place, category, category, session_id, session_id, query, query, query, query, limit+1), **fresh).fetchall()
+                    ORDER BY {ordering} LIMIT %s""", (project, *place, category, category, session_id, session_id, query, query, query, query, limit+1)).fetchall()
                 items = [dict(clean(row), ref=f"episodic:{project}:{row['item_id']}:{row['version']}") for row in records[:limit]]
             else:
                 records = c.execute(f"""SELECT {item_columns('i.')} FROM memory.memory_items i WHERE i.project_id=%s
@@ -164,7 +164,7 @@ class PortalStore:
                     AND (%s='' OR i.session_id=%s)
                     AND (%s!='rules' OR (i.payload->'tags') ? 'kairos:rule')
                     AND (%s='' OR {fts_inline(NOTE_TEXT,stored='i.search_vector')})
-                    ORDER BY {ordering} LIMIT %s""", (project, *place, *validation_value, category, category, session_id, session_id, kind, query, query, query, query, limit+1), **fresh).fetchall()
+                    ORDER BY {ordering} LIMIT %s""", (project, *place, *validation_value, category, category, session_id, session_id, kind, query, query, query, query, limit+1)).fetchall()
                 items = [self.store._item(row) for row in records[:limit]]
         more = len(records) > limit
         key = 'event_id' if kind in ('activity-log', 'history') else 'id' if kind in ('sessions', 'jobs') else 'item_id'
