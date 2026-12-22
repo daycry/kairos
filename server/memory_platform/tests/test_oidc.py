@@ -196,11 +196,11 @@ class GoogleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_key_that_is_no_use_is_skipped_and_the_good_one_still_signs(self):
         def jwk(size, **changes):
-            public = rsa.generate_private_key(public_exponent=65537, key_size=size).public_key()
-            return dict(jwt.algorithms.RSAAlgorithm.to_jwk(public, as_dict=True), kid='other', use='sig', alg='RS256', **changes)
+            key = rsa.generate_private_key(public_exponent=65537, key_size=size)
+            return {**jwt.algorithms.RSAAlgorithm.to_jwk(key if changes else key.public_key(), as_dict=True), 'kid': 'other', 'use': 'sig', 'alg': 'RS256', **changes}
         good, other = self.stub.jwks['keys'][0], jwk(2048)
         useless = {'elliptic curve': {'kty': 'EC', 'kid': 'other', 'use': 'sig', 'crv': 'P-256', 'x': 'x', 'y': 'y'}, 'to encrypt': dict(other, use='enc'), 'another algorithm': dict(other, alg='RS512'),
-                   'private': dict(other, d='AQAB'), 'small': jwk(1024), 'no type': {'kid': 'other'}, 'no kid': {k: v for k, v in other.items() if k != 'kid'}, 'to sign': dict(other, key_ops=['sign']),
+                   'private': jwk(2048, key_ops=['verify']), 'small': jwk(1024), 'no type': {'kid': 'other'}, 'no kid': {k: v for k, v in other.items() if k != 'kid'}, 'to sign': dict(other, key_ops=['sign']),
                    'empty modulus': dict(other, n=''), 'text': 'other', 'nothing': None}
         for label, entry in useless.items():
             with self.subTest(label):
