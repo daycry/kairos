@@ -11,6 +11,7 @@ from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import MemoryError, NotFound
+from memory_platform import portal_store
 from memory_platform.portal_store import PortalStore
 from memory_platform.store import digest
 from memory_platform.tests.test_store import create_core, event
@@ -305,6 +306,25 @@ class RecentOrderTests(unittest.TestCase):
                     self.assertEqual({item['item_id'] for item in page['items']}, {ids[name, rule] for name in names for rule in ((True,) if path == 'rules' else (True, False))})
                     self.assertEqual({item['validation_status'] for item in page['items']}, {status})
 
+    def test_a_page_by_validation_status_examines_a_bounded_stretch_and_its_cursor_goes_on_from_there(self):
+        """No index covers the status: a rare one would read the whole project (4.5 s with 400,000 memories). A page stops after `VALIDATION_SCAN` of them, says so and the walk still finds them all."""
+        expected = seed_recent(self.store, self.project, 40)['notes']
+        rare = {expected[index] for index in (3, 4, 30)}
+        with self.store.transaction() as c:
+            c.execute("UPDATE memory.memory_items SET payload=jsonb_set(payload,'{validation_status}','\"unverified\"') WHERE project_id=%s AND id=ANY(%s)", (self.project, list(rare)))
+        client = self.client()
+        for order, wanted in (({'order': 'recent'}, [identity for identity in expected if identity in rare]), ({}, sorted(rare))):
+            for path in ('notes', 'rules') if not order else ('notes',):
+                with self.subTest(order=order, path=path), patch.object(portal_store, 'VALIDATION_SCAN', 7):
+                    self.assertEqual(self.walk(client, path, validation_status='unverified', **order), wanted if path == 'notes' else [])
+        with patch.object(portal_store, 'VALIDATION_SCAN', 7):
+            page = client.get('/v1/notes', params={'project_id': self.project, 'validation_status': 'unverified', 'order': 'recent'}).json()
+            self.assertEqual(([item['item_id'] for item in page['items']], page['has_more'], page['scan_limited']), (expected[3:5], True, True))
+            full = client.get('/v1/notes', params={'project_id': self.project, 'validation_status': 'unverified', 'order': 'recent', 'limit': 1}).json()
+            self.assertEqual(([item['item_id'] for item in full['items']], 'scan_limited' in full), ([expected[3]], False))
+        with patch.object(portal_store, 'VALIDATION_SCAN', 40):  # exactly the project: there is nothing beyond
+            self.assertFalse(client.get('/v1/notes', params={'project_id': self.project, 'validation_status': 'unverified'}).json()['has_more'])
+
     def test_the_new_order_keeps_the_filters_of_before_and_the_permissions_of_the_project(self):
         store, service = self.store, self.service
         wanted = event(self.project, generate=False, session_id='wanted', occurred_at='2026-11-02T10:00:00Z', payload={'title': 'Older', 'content': 'x', 'category': 'API'})
@@ -325,6 +345,8 @@ class RecentOrderTests(unittest.TestCase):
     def test_the_pages_of_the_new_order_read_their_index_and_never_sort_the_project(self):
         """The plan of each page of `order=recent` that has an index for its dates: an index scan and no sort (the volume is measured outside the suite)."""
         seed_recent(self.store, self.project, 400)
+        with self.store.transaction() as c:  # the plan must not depend on when the autovacuum looked at the tables
+            c.execute('ANALYZE memory.memory_items, memory.jobs, memory.events')
         indexes = {'notes': 'memory_items_occurred', 'jobs': 'jobs_created', 'history': 'memory_events_activity', 'activity-log': 'memory_events_activity'}
         for kind, index in indexes.items():
             for extra in ({}, {'state': 'succeeded'}) if kind == 'jobs' else ({},):
@@ -335,7 +357,7 @@ class RecentOrderTests(unittest.TestCase):
                         self.service.page(self.actor, self.project, kind, limit=20, order='recent', since=START, cursor=first['next_cursor'], **extra)
                     self.assertEqual(len(plans), 2)
                     for plan in plans:
-                        self.assertIn('jobs_state_created' if extra else index, plan)
+                        self.assertRegex(plan, 'jobs_(state_)?created' if extra else index)  # with every job in that state both indexes cost the same
                         self.assertNotIn('Sort', plan)
 
 
@@ -348,12 +370,12 @@ def explained(store, plans):
     def spied():
         with original() as connection:
             class Spy:
-                def execute(_, query, params=None):
+                def execute(_, query, params=None, **kw):
                     if 'ORDER BY' in query and 'LIMIT' in query:
                         connection.execute('SET LOCAL enable_seqscan=off')
                         connection.execute('SET LOCAL enable_bitmapscan=off')
                         plans.append('\n'.join(row['QUERY PLAN'] for row in connection.execute('EXPLAIN '+query, params).fetchall()))
-                    return connection.execute(query, params)
+                    return connection.execute(query, params, **kw)
 
                 def __getattr__(_, name):
                     return getattr(connection, name)
