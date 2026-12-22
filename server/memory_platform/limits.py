@@ -49,6 +49,7 @@ LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams', 'login_bu
 CLASSES = ('exempt', 'identity', 'read', 'write', 'stream')
 ROUTE_CLASSES = {
     'memory_liveness': 'exempt', 'memory_readiness': 'exempt', 'memory_metrics': 'exempt', 'memory_login': 'exempt', 'memory_logout': 'exempt',
+    'memory_google_start': 'exempt', 'memory_google_callback': 'exempt',  # no credential yet: `IpWindow` and the block by IP of the login
     'memory_identity': 'identity',
     'memory_activity': 'stream',
     # reads (some of them POST: a query in a body)
@@ -797,6 +798,38 @@ def check_ip(c, client_ip):
     wait = _wait(c, IP_WAIT, ip=client_ip)
     if wait is not None:
         raise too_many('rate_limited', wait)
+
+
+def record_failure(c, name, client_ip):
+    """One more failure of the IP (`ip_bucket`), under the `h1:` digest of a name."""
+    c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (name, client_ip))
+
+
+# ---- the routes without a credential (DC-15) ----
+IP_WINDOWS = {'google_start': (30, 60)}  # class -> requests of an IP in any window of so many seconds
+
+
+class IpWindow:
+    """At most IP_WINDOWS[kind] requests of an IP (`ip_bucket`) per class, in memory of the process like the buckets: 429 `rate_limited`. A refused request does not count.
+    Above `max_entries` the IP that asked longest ago is forgotten."""
+
+    def __init__(self, *, clock=time.monotonic, max_entries=MAX_BUCKETS):
+        self.clock, self.max_entries = clock, max_entries
+        self._lock, self._entries = threading.Lock(), OrderedDict()
+
+    def charge(self, kind, client_ip):
+        maximum, window = IP_WINDOWS[kind]
+        key, now = (kind, ip_bucket(client_ip)), self.clock()
+        with self._lock:
+            times = [moment for moment in self._entries.pop(key, ()) if moment > now - window]
+            wait = times[0] + window - now if len(times) >= maximum else None
+            if wait is None:
+                times.append(now)
+            self._entries[key] = times
+            if len(self._entries) > self.max_entries:
+                self._entries.popitem(last=False)
+        if wait is not None:
+            raise too_many('rate_limited', wait)
 
 
 def password_change_key(user_id):

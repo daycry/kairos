@@ -14,6 +14,7 @@ ISSUER = 'https://accounts.google.com'
 DISCOVERY = ISSUER + '/.well-known/openid-configuration'
 MIN_TTL = 300
 DAY = 86400
+EXCHANGE_ERRORS = ('invalid_client', 'invalid_request', 'redirect_uri_mismatch', 'unauthorized_client')  # the ones the log may name
 LEEWAY = 60
 TIMEOUT = 10  # seconds per request to Google: a callback makes three at most, below the 45 s of nginx
 KEYS_MAX_AGE = DAY  # since the last good download: the longest life a good answer may have, so a failure never makes a key live longer than Google could have asked for
@@ -51,6 +52,33 @@ async def _fetch(url):
         if len(response.content) > 65536:
             raise ValueError
         return response.json(), response.headers.get('cache-control', '')
+
+
+async def exchange_code(code, verifier, redirect_uri, client_id, client_secret):
+    """The ID token Google gives for the code of a callback, with the PKCE verifier of its flow. Google's access token is dropped here.
+    `invalid_grant` is the fault of the code (InvalidToken); any other answer is not of the user: a wrong secret, a redirect URI that is not registered, an outage."""
+    document = await discovery()
+    status = error = token = None
+    try:
+        async with asyncio.timeout(TIMEOUT), egress.client() as http:
+            response = await http.post(document['token_endpoint'], data={
+                'grant_type': 'authorization_code', 'code': code, 'code_verifier': verifier, 'redirect_uri': redirect_uri,
+                'client_id': client_id, 'client_secret': client_secret})
+            status = response.status_code
+            body = response.json()
+            if status == 200:
+                token = body['id_token']
+            else:
+                error = body.get('error')
+    except Exception as exc:  # Only its type is told: the request carries the code and the secret.
+        observability.log_failure('google_download_failed', exc, 'warning', stage='token')
+    if isinstance(token, str):
+        return token
+    if status == 400 and error == 'invalid_grant':
+        raise InvalidToken()
+    if status is not None:
+        observability.log_event('google_exchange_failed', 'warning', status=status, code=error if error in EXCHANGE_ERRORS else 'other')
+    raise GoogleUnavailable()
 
 
 def _keys(document):

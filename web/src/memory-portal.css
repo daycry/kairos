@@ -251,6 +251,8 @@ input:disabled, textarea:disabled, select:disabled { opacity: .75; }
 .login-box h2 { font-size: 27px; letter-spacing: -.035em; }
 .login-box > .muted { font-size: 13px; margin-bottom: 30px; }
 .login-box form > .button { width: 100%; margin: 10px 0 18px; }
+.google-entry { margin-bottom: 24px; }
+.google-entry > .button { width: 100%; }
 .login-box > .hint { font-size: 11px; }
 .map-toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
 .map-status { color: var(--muted); font-size: 12px; margin-bottom: 14px; overflow-wrap: anywhere; }

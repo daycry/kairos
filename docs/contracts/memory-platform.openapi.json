@@ -987,6 +987,64 @@
         "title": "Features",
         "type": "object"
       },
+      "GoogleAuthorize": {
+        "additionalProperties": false,
+        "properties": {
+          "authorize_url": {
+            "description": "Where the browser goes to sign in with Google",
+            "title": "Authorize Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorize_url"
+        ],
+        "title": "GoogleAuthorize",
+        "type": "object"
+      },
+      "GoogleStart": {
+        "additionalProperties": false,
+        "description": "`POST /v1/auth/google/start`. A `return_to` that is not a path of the portal is replaced by `/app`.",
+        "properties": {
+          "invitation_token": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invitation Token"
+          },
+          "purpose": {
+            "enum": [
+              "login",
+              "invitation"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "return_to": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return To"
+          }
+        },
+        "required": [
+          "purpose"
+        ],
+        "title": "GoogleStart",
+        "type": "object"
+      },
       "GrantsInput": {
         "additionalProperties": false,
         "description": "`PUT /v1/users/{id}/grants`: every permission per project the user keeps; a project left out is taken away, an empty list takes every project away.",
@@ -2997,6 +3055,83 @@
           }
         },
         "summary": "Endpoint"
+      }
+    },
+    "/v1/auth/google/start": {
+      "post": {
+        "operationId": "memory_google_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleAuthorize"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "forbidden: the request has no allowed origin. access_denied: the invitation is not valid"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: too many starts from the client, or too many failed logins",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "oidc_not_configured: the server has no Google client. google_unavailable: Google does not answer"
+          }
+        },
+        "summary": "Google Start"
       }
     },
     "/v1/auth/login": {

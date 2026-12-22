@@ -256,6 +256,7 @@ def backfill_chunks(store, model, *, batch=200, max_jobs=None, project=None, ret
 #   login_attempts  attempts older than the window.
 #   web_sessions    sessions that EXPIRED or were REVOKED longer ago than the window; a live session (not expired, not revoked) is never touched.
 #   audit_events    audit rows older than the window.
+#   oidc_states     logins with Google that are spent or expired: they are good for nothing, so they have no window (ENDED_AT_ONCE).
 #   jobs            only `failed` jobs, last scheduled (created_at and available_at) before the window, that NO client can still reach (the MCP/REST contract stays as it is):
 #                   no receipt in `projection_receipts` (the receipt references it and says the work was done), not cited by the receipt of any kept `events` row
 #                   (`event_status` and the idempotent `ingest_event` read it), and not a job of the CURRENT version of its document or item (`document_status` lists those and
@@ -270,9 +271,11 @@ RETENTION_TABLES = {
     'login_attempts': ('t.happened_at < %(cutoff)s', 0),
     'web_sessions': ('(t.expires_at < %(cutoff)s OR (t.revoked_at IS NOT NULL AND t.revoked_at < %(cutoff)s))', ''),
     'audit_events': ('t.happened_at < %(cutoff)s', 0),
+    'oidc_states': ('(t.expires_at < %(cutoff)s OR t.consumed_at IS NOT NULL)', ''),
     'events': ('t.created_at < %(cutoff)s', ''),  # before `jobs`: a job cited only by an event this run removes can go in the same run
     'jobs': (JOBS_PREDICATE, ''),
 }
+ENDED_AT_ONCE = {'oidc_states': 0}  # no window to configure: the cutoff is the instant of the run
 PRUNE_BATCH_MAX = 5000
 PRUNE_AUDIT_ACTION = 'retention_prune'
 
@@ -289,6 +292,7 @@ def prune_tables(store, windows, *, batch=1000, dry_run=False, tables=None, now=
     from datetime import timedelta
     if isinstance(batch, bool) or not isinstance(batch, int) or not 1 <= batch <= PRUNE_BATCH_MAX:
         raise ValueError(f'batch must be an integer between 1 and {PRUNE_BATCH_MAX}')
+    windows = {**windows, **ENDED_AT_ONCE}
     selected = list(RETENTION_TABLES) if tables is None else list(tables)
     if any(table not in RETENTION_TABLES for table in selected) or any(table not in windows for table in RETENTION_TABLES):
         raise ValueError('prune-tables knows the tables ' + ', '.join(RETENTION_TABLES) + ' and needs a window (or None) for each')

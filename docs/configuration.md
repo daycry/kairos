@@ -59,14 +59,15 @@ El script lee `.env` y después `.private/memory-platform.env`. Si el directorio
 | `MEMORY_PUBLIC_URL` | Vacía | Origen público fijo, por ejemplo `https://kairos.example.com`. Se admite HTTP solo para `localhost` en desarrollo. Puede incluir puerto y una barra final, que se elimina. Se rechazan credenciales, rutas, consultas y fragmentos. |
 | `MEMORY_OIDC_GOOGLE_CLIENT_ID` | Vacía | Identificador público del cliente web de Google, por ejemplo `123-abc.apps.googleusercontent.com` (ficticio). |
 | `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE` | Sin ruta fuera de Compose | Compose fija `/run/secrets/memory_google_client_secret` solo en la API. Es la ruta dentro del contenedor. |
+| `MEMORY_OIDC_ALLOWED_DOMAINS` | Vacía | Dominios de Google Workspace que pueden entrar, separados por comas, por ejemplo `example.com`. Se compara con la reclamación `hd` de Google, exacta y sin subdominios. Vacía: sin restricción. Un valor inválido detiene el arranque. |
 
-Configura las dos primeras variables en `.env`. La redirección de Google se construirá con el origen configurado y `/oauth/google/callback`, por ejemplo `https://kairos.example.com/oauth/google/callback`. Una URL inválida provoca un error de configuración al arrancar.
+Configura las dos primeras variables en `.env`. La redirección de Google se construye con el origen configurado y `/oauth/google/callback`, por ejemplo `https://kairos.example.com/oauth/google/callback`. Una URL inválida provoca un error de configuración al arrancar.
 
 Antes del despliegue, guarda únicamente el secreto en `google_client_secret` dentro de `MEMORY_SECRETS_DIR`, en una línea de texto UTF-8 sin BOM. Usa un gestor de secretos o un editor privado. Evita pegar el valor en comandos, variables de entorno o archivos de Compose. El despliegue usa ese fichero directamente. Si falta, tanto `deploy-memory.py` como `memory-admin.py prepare` crean un fichero vacío y conservan cualquier valor existente. Para configurarlo después o rotarlo, sustituye el fichero en el directorio privado y vuelve a desplegar la API para renovar el montaje.
 
-En Linux, usa un directorio exclusivo del propietario (`0700`). Como con el DSN, el despliegue deja el fichero en solo lectura (`0444`) para que el UID 10001 pueda leer el montaje. En Windows restringe la ACL del directorio al propietario y permite el acceso de Docker Desktop.
+En Linux, usa un directorio exclusivo del propietario (`0700`). Con el secreto puesto, el despliegue se detiene si no lo es; mientras el fichero está vacío solo avisa. Como con el DSN, el despliegue deja el fichero en solo lectura (`0444`) para que el UID 10001 pueda leer el montaje. En Windows restringe la ACL del directorio al propietario y permite el acceso de Docker Desktop.
 
-La API puede arrancar sin Google. Las futuras rutas de acceso con Google deberán llamar a `Settings.require_google_oidc()`. Si falta el origen, el identificador o un secreto legible y válido, lanza `OidcNotConfigured` (HTTP 503, código `oidc_not_configured`). Si están configurados, devuelve el secreto leído del fichero. Esta configuración todavía no habilita el inicio de sesión.
+La API puede arrancar sin Google. Si falta el origen, el identificador o un secreto legible y válido, «Entrar con Google» responde 503 con el código `oidc_not_configured` y el acceso con contraseña sigue igual. Solo entra una cuenta de Google ya vinculada a un usuario activo.
 
 ## Opciones disponibles en `.env`
 

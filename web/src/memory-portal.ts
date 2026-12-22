@@ -1,6 +1,7 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, mergePages, createEvent, lines, safeHttpUrl, can } from './memory-api.ts';
 import { el, button, date, searchText, formatError, panel, field, check, submitButton, formError, dialog } from './portal-ui.ts';
+import { googleEntry, takeLoginError } from './entry-pages.ts';
 import { canOpenAccount } from './memory-types.ts';
 import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Policy, Row, Payload } from './memory-types.ts';
 
@@ -134,7 +135,7 @@ function showLogin(error?: unknown): void {
     catch (err) { status.textContent = formatError(err); }
     finally { send.disabled = false; }
   });
-  box.append(form, el('p', 'hint', 'Tu sesión se conserva de forma segura en este navegador. Las claves para agentes se gestionan dentro del portal.'));
+  box.append(googleEntry(api, takeLoginError()), form, el('p', 'hint', 'Tu sesión se conserva de forma segura en este navegador. Las claves para agentes se gestionan dentro del portal.'));
   screen.append(story, box); mount.append(screen); username.focus(); document.title = 'Entrar · Kairos';
 }
 

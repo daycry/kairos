@@ -72,7 +72,8 @@ class RouteClassTableTests(unittest.TestCase):
         self.assertEqual(classes['memory_identity'], 'identity')
         for operation in ('memory_liveness', 'memory_readiness', 'memory_metrics', 'memory_login', 'memory_logout'):
             self.assertEqual(classes[operation], 'exempt', operation)
-        self.assertEqual([op for op, kind in classes.items() if kind == 'exempt'], ['memory_liveness', 'memory_readiness', 'memory_metrics', 'memory_login', 'memory_logout'])
+        self.assertEqual([op for op, kind in classes.items() if kind == 'exempt'], ['memory_liveness', 'memory_readiness', 'memory_metrics', 'memory_login', 'memory_logout',
+                                                                                         'memory_google_start', 'memory_google_callback'])
         self.assertEqual([op for op, kind in classes.items() if kind == 'identity'], ['memory_identity'])
         self.assertEqual([op for op, kind in classes.items() if kind == 'stream'], ['memory_activity'])
         # Not by method: two POST that read, and a DELETE and a POST that write.
@@ -112,7 +113,7 @@ class OpenAPILimitTests(unittest.TestCase):
                 responses = operation['responses']
                 with self.subTest(path=path, method=method):
                     if kind == 'exempt':
-                        self.assertEqual('429' in responses, operation['operationId'] == 'memory_login')  # the login keeps its own 429 (the block by IP)
+                        self.assertEqual('429' in responses, operation['operationId'] in ('memory_login', 'memory_google_start'))  # the two logins keep their own 429 (the block by IP)
                         continue
                     seen += 1
                     refused = responses['429']

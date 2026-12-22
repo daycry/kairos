@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from .config import LOGIN_USERNAME_MAX_LENGTH
 from .errors import Forbidden, MemoryError, NotFound, Unauthorized
 from .auth_scope import invalidate_auth, savepoint
-from . import limits, observability, passwords
+from . import limits, observability, oidc, passwords
 from .store_pool import connection_wait
 from .passwords import check_login, hash_password, verify_password  # noqa: F401  (re-exported: the callers and tests that import them from here)
 
@@ -150,7 +150,6 @@ class Auth:
                 right, rehash = check_login(password, row['password_hash'] if row else None)
                 if not right or not row:
                     raise Unauthorized()
-                session, csrf, sid = secrets.token_urlsafe(48), secrets.token_urlsafe(32), secrets.token_hex(16)
                 for retried in (False, True):
                     with self.store.transaction() as c:
                         # Between the verification above and this insert another transaction may have changed the password (`admin set-password`, `POST /v1/auth/password`, another login that replaced an
@@ -171,11 +170,11 @@ class Auth:
                                         c.execute('UPDATE memory.actors SET password_hash=%s WHERE id=%s AND password_hash=%s', (rehash, row['id'], row['password_hash']))
                                 except Exception as exc:
                                     observability.log_failure('password_rehash_failed', exc, 'warning')  # the type only, never the message; the login goes on
-                            saved = c.execute("INSERT INTO memory.web_sessions(id,actor_id,token_hash,csrf_hash,expires_at,client_ip) VALUES(%s,%s,%s,%s,clock_timestamp()+(%s * interval '1 second'),%s) RETURNING expires_at", (sid, row['id'], token_hash(session), token_hash(csrf), self.session_ttl, client_ip)).fetchone()
+                            session, csrf, sid, expires_at = self._open_session(c, row['id'], client_ip)
                             c.execute('DELETE FROM memory.login_attempts WHERE id=%s', (attempt,))  # a success is not a failure: only its own row goes
                             invalidate_auth(c)
                             actor = self._actor(c, row, 'session', sid)
-                            return {'actor': actor, 'session_token': session, 'csrf_token': csrf, 'expires_at': saved['expires_at'].isoformat()}
+                            return {'actor': actor, 'session_token': session, 'csrf_token': csrf, 'expires_at': expires_at.isoformat()}
                     # The hash is not the verified one. Most often a second login of the same user replaced an old hash a moment ago, and the password is still right: the transaction above is closed,
                     # the password is verified ONCE against the hash that is there now (one more derivation, inside the same slot of the gate) and the session is tried one more time. If the hash changes
                     # again, or the password does not verify (`set-password`, a change of password), 401 and no session: the old password never opens a session with a new hash.
@@ -192,6 +191,27 @@ class Auth:
             except Exception:
                 cleanup_attempt(self.store, attempt)
                 raise
+
+    def _open_session(self, c, actor_id, client_ip):
+        """A new web session of the actor, whose row the caller holds and has checked: (token, CSRF token, id, expiry)."""
+        session, csrf, sid = secrets.token_urlsafe(48), secrets.token_urlsafe(32), secrets.token_hex(16)
+        saved = c.execute("INSERT INTO memory.web_sessions(id,actor_id,token_hash,csrf_hash,expires_at,client_ip) VALUES(%s,%s,%s,%s,clock_timestamp()+(%s * interval '1 second'),%s) RETURNING expires_at", (sid, actor_id, token_hash(session), token_hash(csrf), self.session_ttl, client_ip)).fetchone()
+        invalidate_auth(c)
+        return session, csrf, sid, saved['expires_at']
+
+    def google_login(self, claims, client_ip=''):
+        """The token of a new session for the user whose Google identity is the `sub` of these VALIDATED claims (`oidc.validate_id_token`), or None: unknown subject and disabled user alike.
+        The identity is (issuer, subject); the e-mail is kept for information only and never finds a user (DC-03). Creates nothing but the session."""
+        identity, email = (oidc.ISSUER, claims['sub']), claims.get('email')
+        with self.store.transaction() as c:
+            found = c.execute('SELECT actor_id FROM memory.actor_identities WHERE issuer=%s AND subject=%s', identity).fetchone()
+            # The row of the user first, as `login` does: it waits for whoever is disabling the user, and the identity is read again after the wait.
+            if not found or not c.execute('SELECT 1 FROM memory.actors WHERE id=%s AND NOT disabled FOR SHARE', (found['actor_id'],)).fetchone():
+                return None
+            invalidate_auth(c)
+            linked = c.execute('UPDATE memory.actor_identities SET last_login_at=clock_timestamp(), email=COALESCE(%s,email) WHERE issuer=%s AND subject=%s AND actor_id=%s RETURNING actor_id',
+                               (email if isinstance(email, str) else None, *identity, found['actor_id'])).fetchone()
+            return self._open_session(c, linked['actor_id'], client_ip)[0] if linked else None
 
     def logout(self, token):
         with self.store.transaction() as c:

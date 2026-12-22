@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from psycopg import errors as pg_errors
 from . import models as m
 from . import observability
+from . import routes_identity
 from . import schemas
 from .auth import Auth, login_name_digest, save_write_quota
 from . import limits, passwords, store_jobs
@@ -451,14 +452,19 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
                 store._global_admin(c, actor)  # the resolver decides, not the `is_admin` that travels in the actor dictionary
             return metrics_response()
 
+    def set_session(response, token):
+        response.set_cookie(COOKIE, token, max_age=settings.session_ttl, httponly=True, secure=settings.cookie_secure, samesite='strict', path='/')
+
     @app.post('/v1/auth/login', operation_id='memory_login', responses={429: RATE_LIMIT_ERROR, 503: LOGIN_BUSY_ERROR})
     def login(payload: m.Login, request: Request):
         if request.headers.get('origin') not in settings.allowed_origins:
             raise Forbidden('Invalid login origin')
         result = auth.login(payload.username, payload.password, client_ip(request))
         response = JSONResponse({'actor': public_actor(result['actor']), 'csrf_token': result['csrf_token']})
-        response.set_cookie(COOKIE, result['session_token'], max_age=settings.session_ttl, httponly=True, secure=settings.cookie_secure, samesite='strict', path='/')
+        set_session(response, result['session_token'])
         return response
+
+    routes_identity.add_google_routes(app, settings, store, auth, client_ip, set_session)
 
     @app.get('/v1/auth/me', operation_id='memory_identity', responses={200: {'model': m.Identity}})
     def me(actor=Depends(identity)):

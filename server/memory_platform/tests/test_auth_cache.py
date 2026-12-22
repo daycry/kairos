@@ -565,6 +565,9 @@ class EveryTransactionTests(unittest.TestCase):
         ('auth.py', 'cleanup_attempt'): 'compensates a failed request by deleting only its reservation id, even if the request has no live credential',
         ('auth.py', 'save_write_quota'): 'writes the count of the daily quota of a key that `authenticate_bearer` already proved; it resolves no permission (T-56)',
         ('store_access.py', 'set_key_limits'): 'operator command (admin set-key-limits): the limits of a key, no request actor (T-57)',
+        ('auth.py', 'google_login'): 'the ID token of Google was proved before; it locks the row of the user, reads that it is enabled and opens the session (T-40)',
+        ('store_identity.py', 'save_oidc_state'): 'a login that starts: no actor yet (T-40)', ('store_identity.py', 'consume_oidc_state'): 'a login in course: no actor yet (T-40)',
+        ('store_identity.py', 'record_google_failure'): 'a refused login: no actor (T-40)',
         ('auth.py', 'login'): 'proves a password; opens the session', ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
         ('observability.py', '_read'): 'metrics read, no actor', ('store.py', 'transaction'): 'the provider of the transaction', ('auth_scope.py', 'savepoint'): 'a savepoint, not a transaction',
         ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor', ('store_access.py', 'set_password'): 'operator command (admin set-password): recovers an account, no request actor',
@@ -2070,7 +2073,7 @@ class RouteTableTests(Fixture):
         found = []
         for route in self.client.app.routes:
             path = getattr(route, 'path', '')
-            if not path.startswith('/v1') or path == '/v1/auth/login':
+            if not path.startswith('/v1') or path in ('/v1/auth/login', '/v1/auth/google/start'):
                 continue  # login proves a password and takes no credential; `/v1/auth/me` and `/v1/auth/logout` accept a bearer and are in the table
             for method in sorted(getattr(route, 'methods', set()) - {'HEAD', 'OPTIONS'}):
                 found.append((method, path))
@@ -2101,7 +2104,7 @@ class RouteTableTests(Fixture):
 ACCESS_ROUTES = (('GET', '/v1/users/directory'), ('POST', '/v1/auth/password'), ('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/auth/sessions'),
                  ('POST', '/v1/auth/sessions/revoke-others'), ('POST', '/v1/users/{user_id}/sessions/revoke'), ('GET', '/v1/users/{user_id}/sessions'),
                  ('POST', '/v1/keys/{key_id}/rotate'), ('GET', '/v1/users/lookup'))
-EARLIER_ACCOUNT_ROUTES = {('POST', '/v1/auth/login'), ('GET', '/v1/auth/me'), ('POST', '/v1/auth/logout'), ('GET', '/v1/users'), ('POST', '/v1/users'),
+EARLIER_ACCOUNT_ROUTES = {('POST', '/v1/auth/login'), ('POST', '/v1/auth/google/start'), ('GET', '/v1/auth/me'), ('POST', '/v1/auth/logout'), ('GET', '/v1/users'), ('POST', '/v1/users'),
                           ('GET', '/v1/keys'), ('POST', '/v1/keys'), ('DELETE', '/v1/keys/{key_id}')}
 ORIGIN = 'http://127.0.0.1:5173'
 
@@ -2146,7 +2149,7 @@ class AccessRoutesTableTests(Fixture):
     def test_the_table_is_every_new_route_of_account_and_users(self):
         found = {(method, route.path) for route in self.client.app.routes for method in getattr(route, 'methods', set()) - {'HEAD', 'OPTIONS'}
                  if route.path.startswith(('/v1/auth', '/v1/users', '/v1/keys'))}
-        self.assertEqual(found - EARLIER_ACCOUNT_ROUTES, set(ACCESS_ROUTES), 'a new route of account or users needs its row here')
+        self.assertEqual(found - EARLIER_ACCOUNT_ROUTES, set(ACCESS_ROUTES), 'a new route of account or users needs its row here (the two logins take no credential)')
 
     def test_every_access_route_answers_401_to_a_dead_credential(self):
         for method, path in ACCESS_ROUTES:
