@@ -19,6 +19,8 @@ export function takeLoginError(): string {
   return Object.hasOwn(loginErrors, code) ? loginErrors[code] : 'No se pudo completar el acceso con Google. Vuelve a intentarlo.';
 }
 
+const maxReturnTo = 512; // MAX_RETURN_TO of the server, which goes to /app for a longer one
+
 /** «Entrar con Google»: the server gives the address of Google and the browser goes there (never a link: DC-02). */
 export function googleEntry(api: MemoryApi, error = ''): HTMLElement {
   const box = el('div', 'google-entry');
@@ -28,8 +30,9 @@ export function googleEntry(api: MemoryApi, error = ''): HTMLElement {
     enter.disabled = true; status.textContent = 'Abriendo Google…';
     try {
       const inPortal = location.pathname === '/app' || location.pathname.startsWith('/app/');
-      const target = new URL(await api.googleStart(inPortal ? location.pathname + location.search : '/app'));
-      if (target.protocol !== 'https:') throw new Error('No se pudo abrir Google. Vuelve a intentarlo.');
+      const page = location.pathname + location.search;
+      const target = new URL(await api.googleStart(inPortal && page.length <= maxReturnTo ? page : '/app'));
+      if (target.origin !== 'https://accounts.google.com') throw new Error('No se pudo abrir Google. Vuelve a intentarlo.');
       location.assign(target.href);
     } catch (failure) { status.textContent = formatError(failure); enter.disabled = false; }
   }

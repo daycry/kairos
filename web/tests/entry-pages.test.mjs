@@ -25,8 +25,17 @@ test('from a page of the portal it comes back to that page', async () => {
   assert.equal(app.started()[0].body.return_to, '/app?view=search&project=alpha');
 });
 
-test('an address that is not HTTPS is not opened', async () => {
-  for (const authorize_url of ['javascript:alert(1)', 'http://accounts.google.com/', '/app']) {
+test('a page with a long address comes back to the start of the portal', async () => {
+  for (const [length, expected] of [[512, undefined], [513, '/app']]) {
+    const route = '?view=' + 'a'.repeat(length - '/app?view='.length);
+    const app = await login({ pathname: '/app', route });
+    await app.click('Entrar con Google');
+    assert.equal(app.started()[0].body.return_to, expected ?? '/app' + route);
+  }
+});
+
+test('only Google over HTTPS is opened', async () => {
+  for (const authorize_url of ['javascript:alert(1)', 'http://accounts.google.com/', '/app', 'https://evil.invalid/', 'https://accounts.google.com.evil.invalid/', 'https://accounts.google.com@evil.invalid/', 'https://accounts.google.com:8443/']) {
     const app = await login({ answer: { authorize_url } });
     const enter = await app.click('Entrar con Google');
     assert.deepEqual(app.visited, []);

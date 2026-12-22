@@ -86,7 +86,7 @@ class GoogleStart(Model):
     """`POST /v1/auth/google/start`. A `return_to` that is not a path of the portal is replaced by `/app`."""
     purpose: Literal['login', 'invitation']
     invitation_token: Annotated[str, Field(max_length=200)] | None = None
-    return_to: Annotated[str, Field(max_length=2000)] | None = None
+    return_to: str | None = None  # no maximum here: a long one is not a path of the portal, and the login goes on to `/app`
 
 class GoogleAuthorize(Model):
     authorize_url: str = Field(description='Where the browser goes to sign in with Google')

@@ -11,11 +11,13 @@ from .errors import DomainError
 
 
 ISSUER = 'https://accounts.google.com'
+AUTHORIZE = ISSUER + '/'  # where the browser is sent: only Google, whatever the discovery document says
 DISCOVERY = ISSUER + '/.well-known/openid-configuration'
 MIN_TTL = 300
 DAY = 86400
 EXCHANGE_ERRORS = ('invalid_client', 'invalid_request', 'redirect_uri_mismatch', 'unauthorized_client')  # the ones the log may name
 LEEWAY = 60
+MIN_KEY_BITS = 2048
 TIMEOUT = 10  # seconds per request to Google: a callback makes three at most, below the 45 s of nginx
 KEYS_MAX_AGE = DAY  # since the last good download: the longest life a good answer may have, so a failure never makes a key live longer than Google could have asked for
 DISCOVERY_RETRY = 60  # seconds between two attempts after a failed discovery
@@ -81,18 +83,29 @@ async def exchange_code(code, verifier, redirect_uri, client_id, client_secret):
     raise GoogleUnavailable()
 
 
+def _usable(entry):
+    """The RSA public key of an entry of the key set that may sign an ID token, or None: other type, use or algorithm, a private key, less than MIN_KEY_BITS, or malformed."""
+    try:
+        if (not isinstance(entry['kid'], str) or not entry['kid'] or entry['kty'] != 'RSA' or 'd' in entry
+                or entry.get('use', 'sig') != 'sig' or entry.get('alg', 'RS256') != 'RS256' or entry.get('key_ops', ['verify']) != ['verify']):
+            return None
+        key = jwt.PyJWK.from_dict(entry, algorithm='RS256').key
+        return key if key.key_size >= MIN_KEY_BITS else None
+    except (KeyError, TypeError, ValueError, jwt.PyJWTError):
+        return None
+
+
 def _keys(document):
+    """The signing keys by `kid`. An entry that is no use is skipped, not an error: Google may publish another kind of key, and refusing the whole set would leave nobody able to enter.
+    Of two usable entries with one `kid` neither is kept: nothing says which one it names."""
     entries = document['keys']
     if not isinstance(entries, list) or not 1 <= len(entries) <= 20:
         raise ValueError
-    keys = {}
-    for entry in entries:
-        kid = entry['kid']
-        if (not isinstance(kid, str) or not kid or kid in keys or entry['kty'] != 'RSA'
-                or entry['use'] != 'sig' or entry.get('alg', 'RS256') != 'RS256'
-                or 'd' in entry or entry.get('key_ops', ['verify']) != ['verify']):
-            raise ValueError
-        keys[kid] = jwt.PyJWK.from_dict(entry, algorithm='RS256').key
+    keys = [(entry['kid'], key) for entry in entries if (key := _usable(entry))]
+    named = [kid for kid, _ in keys]
+    keys = {kid: key for kid, key in keys if named.count(kid) == 1}
+    if not keys:
+        raise ValueError
     return keys
 
 
@@ -122,8 +135,8 @@ class _Cache:
         self.discovery_retry_at = self.clock() + DISCOVERY_RETRY
         try:
             document, _ = await _fetch(DISCOVERY)
-            if document['issuer'] != ISSUER or not all(
-                    document[name].startswith('https://') for name in ('authorization_endpoint', 'token_endpoint', 'jwks_uri')):
+            if document['issuer'] != ISSUER or not document['authorization_endpoint'].startswith(AUTHORIZE) or not all(
+                    document[name].startswith('https://') for name in ('token_endpoint', 'jwks_uri')):
                 raise ValueError
         except Exception as exc:  # Only its type is told, and it is never chained into a public error.
             observability.log_failure('google_download_failed', exc, 'warning', stage='discovery')

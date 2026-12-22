@@ -131,10 +131,10 @@ from memory_platform.tests.accounts import link
 from memory_platform.tests.oidc_stub import GoogleStub
 google = GoogleStub(time.time)
 sign = google.token
-def token(**options):  # whoever arrives is `ana`, with the nonce of the login in course
+def token(**options):  # whoever arrives is `ana`, with the nonce of the login in course; the code `refused` gets a token of another login
     with store.transaction() as c:
         nonce = c.execute('SELECT nonce FROM memory.oidc_states ORDER BY created_at DESC LIMIT 1').fetchone()['nonce']
-    google.claims.update(sub='subject-of-ana', nonce=nonce)
+    google.claims.update(sub='subject-of-ana', nonce='other' if google.form.get('code') == 'refused' else nonce)
     return sign(**options)
 google.token = token
 egress.client = google.client
@@ -172,8 +172,11 @@ def login():
         args = ['-X', 'POST', f'http://{web}:8080/v1/auth/google/start', '-H', 'Origin: ' + ORIGIN, '-H', 'Content-Type: application/json', '--data', '{"purpose": "login"}']
         return curl(client, *args, *(['-H', 'X-Forwarded-For: ' + forwarded] if forwarded else []))
 
-    def callback(client, state='unknown', cookie='kairos_oidc=unknown'):
-        return curl(client, '-H', 'Cookie: ' + cookie, f'http://{web}:8080/oauth/google/callback?code=synthetic-code&state={state}')
+    def callback(client, started, code='synthetic-code'):
+        """The callback of the login that `start` began (its answer)."""
+        state = re.search(r'[?&]state=([^&"]+)', started[1])
+        return curl(client, '-H', 'Cookie: ' + (cookie_of('kairos_oidc', started[2]) or 'kairos_oidc=unknown'),
+                    f'http://{web}:8080/oauth/google/callback?code={code}&state={state.group(1) if state else "unknown"}')
 
     def cookie_of(name, headers):
         found = re.search(rf'(?im)^set-cookie: *({name}=[^;]+)', headers)
@@ -211,13 +214,13 @@ def login():
                 if curl(client_b, f'http://{web}:8080/health/live')[0] == '200':
                     break
                 docker('exec', client_b, 'sleep', '0.3', check=False)
-            refused = [re.search(r'(?im)^location: *(\S+)', callback(client_a)[2]) for _ in range(10)]
+            refused = [re.search(r'(?im)^location: *(\S+)', callback(client_a, start(client_a), 'refused')[2]) for _ in range(10)]
             refused = [found and found.group(1) for found in refused]
             check('ten failures of A through nginx are refused', refused == ['/login?error=access_denied'] * 10, refused)
-            code, body, headers = start(client_b)
+            started = start(client_b)
+            code, body = started[:2]
             check('B, from another IP, starts the login (200)', code == '200', code + ' ' + body[:120])
-            state = re.search(r'[?&]state=([^&"]+)', body)
-            code, _, headers = callback(client_b, state.group(1) if state else '', cookie_of('kairos_oidc', headers))
+            code, _, headers = callback(client_b, started)
             cookie = cookie_of('memory_session', headers)
             check('B, from another IP, enters (303 and a session)', code == '303' and bool(cookie), code)
             code, body, _ = curl(client_b, '-H', 'Cookie: ' + cookie, f'http://{web}:8080/v1/auth/sessions')

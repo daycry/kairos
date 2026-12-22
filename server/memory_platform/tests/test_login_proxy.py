@@ -11,6 +11,7 @@ import json
 import socket
 import threading
 import unittest
+from urllib.parse import parse_qs, urlsplit
 
 import uvicorn
 
@@ -82,6 +83,7 @@ class ProxyFixture(GoogleFixture):
 
     def setUp(self):
         super().setUp()
+        self.stub.token_status = 400
         app = self.application(mount_mcp=False, trusted_proxies=self.TRUSTED)
         port = free_port()
         self.server = uvicorn.Server(uvicorn.Config(app, **{**SERVER_OPTIONS, 'host': '127.0.0.1', 'port': port}))
@@ -100,9 +102,12 @@ class ProxyFixture(GoogleFixture):
         return proxy.address
 
     def fails(self, target, source, forwarded=None, times=1):
-        """The code of a callback that no login started (`rate_limited` once the IP is blocked)."""
+        """Logins that this client started and that Google refuses (`token_status`): the code of the last callback, `rate_limited` once the IP is blocked."""
         for _ in range(times):
-            status, headers, _ = request(target, source, 'GET', CALLBACK + '?state=unknown&code=x', headers={'X-Forwarded-For': forwarded} if forwarded else {})
+            started, headers, body = self.starts(target, source, forwarded)
+            state = parse_qs(urlsplit(body['authorize_url']).query)['state'][0] if started == 200 else 'unknown'
+            cookie = (headers['set-cookie'] or '').partition(';')[0]
+            status, headers, _ = request(target, source, 'GET', f'{CALLBACK}?state={state}&code=x', headers={'Cookie': cookie, **({'X-Forwarded-For': forwarded} if forwarded else {})})
             self.assertEqual(status, 303)
         return headers['location'].partition('error=')[2]
 
@@ -123,7 +128,7 @@ class LoginThroughProxyTests(ProxyFixture):
         status, headers, body = self.starts(proxy, A)
         self.assertEqual((status, body['error']['code']), (429, 'rate_limited'))
         self.assertGreaterEqual(int(headers['Retry-After']), 1)
-        self.assertEqual((self.stored('login_attempts'), self.stored('oidc_states')), ([A], [B]), 'the API keeps the IP of each client, never the one of the proxy')
+        self.assertEqual((self.stored('login_attempts'), self.stored('oidc_states')), ([A], [A, B]), 'the API keeps the IP of each client, never the one of the proxy')
 
     def test_two_chained_trusted_proxies_give_the_rightmost_untrusted_address(self):
         near = self.proxy(self.api, NEAR)

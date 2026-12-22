@@ -1,6 +1,6 @@
 """Login with Google (design.md DC-02): `POST /v1/auth/google/start` and `GET /oauth/google/callback`.
 
-The browser that starts gets the cookie `kairos_oidc`; the row of `oidc_states` keeps its hash and the hash of `state`, so the callback is good once, for ten minutes and in that browser
+The browser that starts gets the cookie of the flow (`state_cookie`); the row of `oidc_states` keeps its hash and the hash of `state`, so the callback is good once, for ten minutes and in that browser
 only. No transaction is open while Google is asked. The callback answers a navigation: always a 303, to a path of the portal or to `/login?error=<code>`. The code, the ID token, the state,
 the secret and the e-mail of whoever is refused reach no log, no URL of ours and no error.
 """
@@ -18,9 +18,7 @@ from . import limits, models as m, observability, oidc
 from .errors import Forbidden, MemoryError
 from .store_identity import OIDC_STATE_TTL
 
-STATE_COOKIE = 'kairos_oidc'
 CALLBACK = '/oauth/google/callback'
-COOKIE_PATH = '/oauth/google/'
 HOME = '/app'
 # A closed form, not a list of what is forbidden: no scheme, host, backslash, control character, percent sign, dot segment or fragment fits in it.
 PORTAL_PATH = re.compile(r'/app(?:/[A-Za-z0-9_-]+)*/?(?:\?[A-Za-z0-9_.~=&-]*)?')
@@ -41,7 +39,18 @@ def safe_return_to(value):
     return value if isinstance(value, str) and len(value) <= MAX_RETURN_TO and PORTAL_PATH.fullmatch(value) else HOME
 
 
+def state_cookie(secure):
+    """Name and path of the cookie of the flow. With HTTPS the prefix `__Host-` (it needs `Secure` and the path `/`) keeps a sibling subdomain from planting its own; without, only this path sees it."""
+    return ('__Host-kairos_oidc', '/') if secure else ('kairos_oidc', '/oauth/google/')
+
+
+def prefetched(request):
+    """The browser asks on its own, before anybody goes there: it must not spend the login the user is about to finish."""
+    return any('prefetch' in request.headers.get(name, '').lower() for name in ('sec-purpose', 'purpose'))
+
+
 def add_google_routes(app, settings, store, auth, client_ip, set_session):
+    cookie_name, cookie_path = state_cookie(settings.cookie_secure)
     window = app.state.ip_window = limits.IpWindow()
 
     @app.post('/v1/auth/google/start', operation_id='memory_google_start', response_model=m.GoogleAuthorize, responses=START_ERRORS)
@@ -61,7 +70,7 @@ def add_google_routes(app, settings, store, auth, client_ip, set_session):
             'response_type': 'code', 'scope': 'openid email profile', 'client_id': settings.oidc_google_client_id,
             'redirect_uri': settings.public_url + CALLBACK, 'state': state, 'nonce': nonce,
             'code_challenge': challenge, 'code_challenge_method': 'S256', 'prompt': 'select_account'})})
-        response.set_cookie(STATE_COOKIE, binding, max_age=OIDC_STATE_TTL, httponly=True, secure=settings.cookie_secure, samesite='lax', path=COOKIE_PATH)
+        response.set_cookie(cookie_name, binding, max_age=OIDC_STATE_TTL, httponly=True, secure=settings.cookie_secure, samesite='lax', path=cookie_path)
         return response
 
     @app.get(CALLBACK, operation_id='memory_google_callback', include_in_schema=False)
@@ -70,14 +79,16 @@ def add_google_routes(app, settings, store, auth, client_ip, set_session):
         token = flow = code = None
         stage = 'state'  # the step that refused, for the log
         try:
-            # An image or a frame of another page is not a login: refused before anything, so no page can spend the failures of the IP of who visits it.
-            if request.headers.get('sec-fetch-dest', 'document') != 'document':
+            # An image, a frame or a prefetch is not a login: refused before anything is spent.
+            if request.headers.get('sec-fetch-dest', 'document') != 'document' or prefetched(request):
                 raise MemoryError('access_denied', 'Access denied', 403)
             secret = await run_in_threadpool(settings.require_google_oidc)
+            flow = await run_in_threadpool(store.consume_oidc_state, query.get('state', ''), request.cookies.get(cookie_name, ''), ip)
+            # A state that is unknown, spent, expired or of another browser is refused and is NOT a failure of the IP: any page can send its visitors here with one, and ten would leave them
+            # without a login. There is nothing to guess either: the state has 384 bits.
+            if not flow:
+                raise oidc.InvalidToken()
             try:
-                flow = await run_in_threadpool(store.consume_oidc_state, query.get('state', ''), request.cookies.get(STATE_COOKIE, ''), ip)
-                if not flow:
-                    raise oidc.InvalidToken()
                 if 'error' in query:  # the user went back, or Google refused: the state was good, so it is not a failure of the IP
                     raise MemoryError('access_denied', 'Access denied', 403)
                 stage = 'token'
@@ -105,7 +116,7 @@ def add_google_routes(app, settings, store, auth, client_ip, set_session):
             observability.log_failure('google_callback_failed', exc, stage=stage)  # the type only
         response = RedirectResponse('/login?error=' + code if code else safe_return_to(flow['return_to']), 303, headers={'Referrer-Policy': 'no-referrer'})
         if flow:
-            response.delete_cookie(STATE_COOKIE, path=COOKIE_PATH, httponly=True, secure=settings.cookie_secure, samesite='lax')
+            response.delete_cookie(cookie_name, path=cookie_path, httponly=True, secure=settings.cookie_secure, samesite='lax')
         if not code:
             set_session(response, token)
         return response

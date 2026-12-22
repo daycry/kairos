@@ -2,6 +2,9 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
+from cryptography.hazmat.primitives.asymmetric import rsa
+import jwt
+
 from memory_platform import egress, oidc
 from memory_platform.tests.oidc_stub import GoogleStub
 
@@ -157,7 +160,8 @@ class GoogleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_discovery_needs_every_endpoint_over_https(self):
         for name in ('authorization_endpoint', 'token_endpoint', 'jwks_uri'):
-            for value in ('http://accounts.google.com/x', None):
+            foreign = ('https://evil.invalid/x', 'https://accounts.google.com.evil.invalid/x', 'https://accounts.google.com@evil.invalid/x', 'https://accounts.google.com:8443/x')
+            for value in ('http://accounts.google.com/x', None, *(foreign if name == 'authorization_endpoint' else ())):
                 self.now += 60
                 with self.subTest(name=name, value=value), patch.dict(self.stub.discovery, {name: value}):
                     with self.assertRaises(oidc.GoogleUnavailable):
@@ -189,6 +193,34 @@ class GoogleTests(unittest.IsolatedAsyncioTestCase):
             self.stub.jwks['keys'] = keys
             with self.subTest(count=len(keys)), self.assertRaises(oidc.GoogleUnavailable):
                 await self.verify()
+
+    async def test_a_key_that_is_no_use_is_skipped_and_the_good_one_still_signs(self):
+        def jwk(size, **changes):
+            public = rsa.generate_private_key(public_exponent=65537, key_size=size).public_key()
+            return dict(jwt.algorithms.RSAAlgorithm.to_jwk(public, as_dict=True), kid='other', use='sig', alg='RS256', **changes)
+        good, other = self.stub.jwks['keys'][0], jwk(2048)
+        useless = {'elliptic curve': {'kty': 'EC', 'kid': 'other', 'use': 'sig', 'crv': 'P-256', 'x': 'x', 'y': 'y'}, 'to encrypt': dict(other, use='enc'), 'another algorithm': dict(other, alg='RS512'),
+                   'private': dict(other, d='AQAB'), 'small': jwk(1024), 'no type': {'kid': 'other'}, 'no kid': {k: v for k, v in other.items() if k != 'kid'}, 'to sign': dict(other, key_ops=['sign']),
+                   'empty modulus': dict(other, n=''), 'text': 'other', 'nothing': None}
+        for label, entry in useless.items():
+            with self.subTest(label):
+                self.now += 86400  # what is known from the case before is gone
+                self.stub.jwks['keys'] = [entry]
+                with self.assertRaises(oidc.GoogleUnavailable):
+                    await self.verify()
+                self.now += 300
+                self.stub.jwks['keys'] = [entry, good]
+                await self.verify()
+                self.assertEqual(list(oidc._cache.keys), ['first'])
+        self.now += 86400
+        self.stub.jwks['keys'] = [dict(other, kid='first'), good, other]
+        with self.assertRaises(oidc.InvalidToken):  # two keys of one name: neither is known
+            await self.verify()
+
+    async def test_a_key_that_does_not_say_its_use_or_its_algorithm_is_good(self):
+        good = self.stub.jwks['keys'][0]
+        self.stub.jwks['keys'] = [{k: v for k, v in good.items() if k not in ('use', 'alg')}]
+        await self.verify()
 
     async def test_safe_errors(self):
         token = self.stub.token()

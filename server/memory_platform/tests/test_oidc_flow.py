@@ -25,6 +25,7 @@ HOST = 'kairos.example.com'
 ORIGIN = 'https://' + HOST
 SECRET = 'synthetic-client-secret'
 START, CALLBACK = '/v1/auth/google/start', '/oauth/google/callback'
+FLOW_COOKIE = '__Host-kairos_oidc'
 
 
 class GoogleFixture(accounts.Fixture):
@@ -105,7 +106,7 @@ class FlowTests(GoogleFixture):
         session = next(c for c in cookies if c.startswith('memory_session='))
         for attribute in ('HttpOnly', 'Secure', 'SameSite=strict', 'Path=/', 'Max-Age=43200'):
             self.assertIn(attribute, session)
-        self.assertTrue(any(c.startswith('kairos_oidc="";') and 'Path=/oauth/google/' in c for c in cookies), 'the cookie of the flow is deleted')
+        self.assertTrue(any(c.startswith(FLOW_COOKIE + '="";') and 'Path=/;' in c + ';' and 'Secure' in c for c in cookies), 'the cookie of the flow is deleted')
 
         me = self.browser.get('/v1/auth/me').json()
         self.assertEqual(me['actor']['username'], 'ana')
@@ -120,8 +121,10 @@ class FlowTests(GoogleFixture):
     def test_the_cookie_of_the_flow_and_what_the_row_keeps(self):
         answer = self.ask()
         cookie = answer.headers['set-cookie']
-        for attribute in ('HttpOnly', 'Secure', 'SameSite=lax', 'Path=/oauth/google/', 'Max-Age=600'):
-            self.assertIn(attribute, cookie)
+        self.assertTrue(cookie.startswith(FLOW_COOKIE + '='), 'a subdomain cannot plant it')
+        self.assertNotIn('domain', cookie.lower())
+        for attribute in ('HttpOnly', 'Secure', 'SameSite=lax', 'Path=/;', 'Max-Age=600'):
+            self.assertIn(attribute, cookie + ';')
         binding = cookie.split('=', 1)[1].split(';')[0]
         state = parse_qs(urlsplit(answer.json()['authorize_url']).query)['state'][0]
         with self.psycopg.connect(self.dsn) as c:
@@ -130,6 +133,22 @@ class FlowTests(GoogleFixture):
         self.assertAlmostEqual(float(seconds), 600, delta=2)
         self.assertNotIn(state, json.dumps(row))
         self.assertNotIn(binding, json.dumps(row))
+
+    def test_without_https_the_cookie_has_no_prefix_and_its_own_path(self):
+        browser = self.client(self.application(cookie_secure=False))
+        answer = self.ask(browser)
+        cookie, params = answer.headers['set-cookie'], parse_qs(urlsplit(answer.json()['authorize_url']).query)
+        self.assertTrue(cookie.startswith('kairos_oidc='))
+        self.assertIn('Path=/oauth/google/', cookie)
+        self.assertNotIn('Secure', cookie)
+        self.stub.claims['nonce'] = params['nonce'][0]
+        self.assertEqual(self.callback(params['state'][0], browser).headers['location'], '/app')
+
+    def test_with_https_the_cookie_without_the_prefix_is_not_read(self):
+        state = self.start()['state']
+        victim = self.client()
+        self.carry(victim, 'kairos_oidc', self.browser.cookies[FLOW_COOKIE], '/oauth/google/')
+        self.assertEqual(self.callback(state, victim).headers['location'], '/login?error=access_denied')
 
     def test_nothing_of_google_is_stored(self):
         tokens, real = [], self.stub.token
@@ -165,11 +184,11 @@ class FlowTests(GoogleFixture):
         self.assertEqual(self.sessions(), 1)
 
     def test_two_callbacks_at_once_open_one_session(self):
-        state, cookie = self.start()['state'], self.browser.cookies['kairos_oidc']
+        state, cookie = self.start()['state'], self.browser.cookies[FLOW_COOKIE]
         browsers, barrier, answers = [self.client() for _ in range(4)], threading.Barrier(4), []
 
         def call(browser):
-            self.carry(browser, 'kairos_oidc', cookie, '/oauth/google/')
+            self.carry(browser, FLOW_COOKIE, cookie, '/')
             barrier.wait()
             answers.append(self.callback(state, browser).headers['location'])
         threads = [threading.Thread(target=call, args=(browser,)) for browser in browsers]
@@ -217,6 +236,25 @@ class StartTests(GoogleFixture):
         self.sql("INSERT INTO memory.login_attempts(username,client_ip) SELECT 'x','192.0.2.1' FROM generate_series(1,10)")
         answer = self.ask()
         self.assertEqual((answer.status_code, answer.json()['error']['code']), (429, 'rate_limited'))
+
+    def test_the_window_is_charged_before_the_purpose_is_looked_at(self):
+        for _ in range(30):
+            self.assertEqual(self.ask(purpose='invitation', invitation_token='kinv_x').status_code, 403)
+        self.assertEqual(self.ask(purpose='invitation', invitation_token='kinv_x').status_code, 429)
+
+    def test_a_return_to_of_any_length_is_the_home_of_the_portal_and_not_a_422(self):
+        for length, stored in ((512, 512), (513, 4), (5000, 4)):
+            self.start(return_to='/app?view=' + 'a' * (length - 10))
+            self.assertEqual(self.one('SELECT length(return_to) FROM memory.oidc_states ORDER BY created_at DESC LIMIT 1'), stored)
+
+    def test_a_login_takes_a_bounded_batch_of_expired_rows_away(self):
+        self.sql("INSERT INTO memory.oidc_states(id,state_hash,binding_hash,nonce,code_verifier,purpose,return_to,client_ip,expires_at) "
+                 "SELECT 'old'||g,'s'||g,'b','n','v','login','/app','192.0.2.9',clock_timestamp()-g*interval '1 minute' FROM generate_series(1,25) g")
+        live = self.start()['state']
+        self.assertEqual(self.one("SELECT array_agg(id ORDER BY expires_at) FROM memory.oidc_states WHERE id LIKE 'old%%'"), ['old5', 'old4', 'old3', 'old2', 'old1'], 'the oldest first')
+        self.start()
+        self.assertEqual(self.one('SELECT count(*) FROM memory.oidc_states'), 2)
+        self.assertEqual(self.one('SELECT count(*) FROM memory.oidc_states WHERE state_hash=%s', token_hash(live)), 1, 'a login in course stays')
 
     def test_google_down(self):
         self.stub.discovery_status = 503

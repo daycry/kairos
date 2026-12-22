@@ -1029,7 +1029,6 @@
           "return_to": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {

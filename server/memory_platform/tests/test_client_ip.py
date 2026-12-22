@@ -6,6 +6,7 @@ header is ignored and the peer is the client, as before. The proxy is simulated 
 """
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from memory_platform import config, limits
 from memory_platform.app import _address, client_address
@@ -136,9 +137,13 @@ class HttpTests(GoogleFixture):
         return self.client(through(app or self.app, peer))
 
     def fails(self, client, forwarded, times=1):
+        """Logins that this client started and that Google refuses; where the last one ends."""
         client.headers['X-Forwarded-For'] = forwarded
-        for _ in range(times):
-            location = self.callback('unknown', client).headers['location']
+        with patch.object(self.stub, 'token_status', 400):
+            for _ in range(times):
+                started = self.ask(client)
+                state = parse_qs(urlsplit(started.json()['authorize_url']).query)['state'][0] if started.status_code == 200 else 'unknown'
+                location = self.callback(state, client).headers['location']
         return location
 
     def enters(self, client, forwarded):
@@ -157,7 +162,7 @@ class HttpTests(GoogleFixture):
         self.assertEqual((blocked.status_code, blocked.json()['error']['code']), (429, 'rate_limited'))
         self.assertGreaterEqual(int(blocked.headers['Retry-After']), 1)
         self.enters(proxy, '203.0.113.2')
-        self.assertEqual((self.stored('login_attempts'), self.stored('web_sessions'), self.stored('oidc_states')), (['203.0.113.1'], ['203.0.113.2'], ['203.0.113.2']))
+        self.assertEqual((self.stored('login_attempts'), self.stored('web_sessions'), sorted(self.stored('oidc_states'))), (['203.0.113.1'], ['203.0.113.2'], ['203.0.113.1', '203.0.113.2']))
         self.assertEqual([s['client_ip'] for s in proxy.get('/v1/auth/sessions').json()['items']], ['203.0.113.2'])
 
     def test_a_header_from_a_peer_that_is_not_trusted_neither_dodges_the_block_nor_blocks_another_ip(self):
@@ -167,6 +172,26 @@ class HttpTests(GoogleFixture):
         self.assertEqual(self.fails(attacker, '203.0.113.9'), '/login?error=rate_limited', 'the header does not dodge the block')
         self.enters(self.through('10.0.0.2'), '203.0.113.9')
         self.assertEqual(self.stored('login_attempts'), ['198.51.100.7'])
+
+    def test_what_the_client_writes_in_the_header_is_not_believed_behind_the_proxy(self):
+        # The proxy appends the address it saw: what is on its left came from the client, in the start and in the callback alike.
+        proxy = self.through('10.0.0.2')
+        for index in range(10):
+            self.assertEqual(self.fails(proxy, f'198.51.100.{index}, 203.0.113.1'), '/login?error=access_denied')
+        self.assertEqual((self.stored('login_attempts'), self.stored('oidc_states')), (['203.0.113.1'], ['203.0.113.1']))
+        self.assertEqual(self.fails(proxy, '198.51.100.99, 203.0.113.1'), '/login?error=rate_limited')
+        self.assertEqual(self.ask(proxy).status_code, 429)
+        self.enters(proxy, '203.0.113.1, 198.51.100.0')  # one of the addresses A wrote is not blocked
+
+    def test_an_ipv6_network_is_one_client_behind_the_proxy(self):
+        proxy = self.through('10.0.0.2')
+        for index in range(1, 11):
+            self.assertEqual(self.fails(proxy, f'2001:db8:0:1::{index:x}'), '/login?error=access_denied')
+        self.assertEqual(self.stored('login_attempts'), ['2001:db8:0:1::/64'])
+        self.assertEqual(self.fails(proxy, '2001:db8:0:1::ff'), '/login?error=rate_limited')
+        self.assertEqual(self.ask(proxy).status_code, 429)
+        self.enters(proxy, '2001:db8:0:2::ff')
+        self.assertEqual(self.stored('web_sessions'), ['2001:db8:0:2::ff'], 'the session keeps the full address')
 
     def test_metrics_in_internal_mode_is_still_404_through_the_proxy(self):
         proxy = self.through('10.0.0.2')

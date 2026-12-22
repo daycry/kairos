@@ -1,12 +1,16 @@
-"""CA-17, CA-18 (T-41, DC-01, DC-02): every refusal of the callback. None opens a session, each one counts as a failure of the login of the IP, and nothing of the request is told."""
+"""CA-17, CA-18 (T-41, DC-01, DC-02): every refusal of the callback. None opens a session and nothing of the request is told. Only a login that this
+browser had started counts as a failure of its IP: a page can send its visitors to the callback, and it must not leave them without a login."""
+import asyncio
 import logging
+import threading
+import time
 from unittest.mock import patch
 
 import httpx
 
-from memory_platform import egress, observability
+from memory_platform import egress, observability, oidc
 from memory_platform.auth import Auth, login_name_digest
-from memory_platform.tests.test_oidc_flow import CALLBACK, SECRET, GoogleFixture
+from memory_platform.tests.test_oidc_flow import CALLBACK, FLOW_COOKIE, SECRET, GoogleFixture
 
 DENIED = '/login?error=access_denied'
 
@@ -24,37 +28,47 @@ class Refusals(GoogleFixture):
 class StateTests(Refusals):
     def test_an_unknown_or_missing_state(self):
         self.start()
-        self.refused(self.callback('other'))
-        self.refused(self.callback(None), failures=2)
+        self.refused(self.callback('other'), failures=0)
+        self.refused(self.callback(None), failures=0)
         self.assertFalse(self.stub.calls[self.stub.token_url], 'Google is not asked')
 
     def test_a_repeated_state(self):
-        state, cookie = self.start()['state'], self.browser.cookies['kairos_oidc']
+        state, cookie = self.start()['state'], self.browser.cookies[FLOW_COOKIE]
         self.assertEqual(self.callback(state).headers['location'], '/app')
         self.sql('DELETE FROM memory.web_sessions')
-        self.carry(self.browser, 'kairos_oidc', cookie, '/oauth/google/')
-        self.refused(self.callback(state))
+        self.carry(self.browser, FLOW_COOKIE, cookie, '/')
+        self.refused(self.callback(state), failures=0)
         self.assertEqual(self.stub.calls[self.stub.token_url], 1)
 
     def test_an_expired_state(self):
         state = self.start()['state']
         self.sql('UPDATE memory.oidc_states SET expires_at=clock_timestamp()')
-        self.refused(self.callback(state))
+        self.refused(self.callback(state), failures=0)
 
     def test_the_link_of_an_attacker_is_good_for_nothing_in_another_browser(self):
         # Login CSRF: the attacker starts, signs in with Google and sends the callback. The victim has no cookie, or the one of a flow of its own.
         attacker, victim = self.browser, self.client()
         state = self.start(attacker)['state']
-        self.refused(self.callback(state, victim))
+        self.refused(self.callback(state, victim), failures=0)
         self.start(victim)
-        self.refused(self.callback(state, victim), failures=2)
+        self.refused(self.callback(state, victim), failures=0)
         self.assertFalse(self.stub.calls[self.stub.token_url])
         self.assertEqual(self.one('SELECT count(*) FROM memory.oidc_states WHERE consumed_at IS NOT NULL'), 0, 'nor does the victim spend the state')
 
-    def test_a_page_cannot_spend_the_failures_of_its_visitors(self):
-        for destination in ('image', 'iframe', 'empty'):
-            self.refused(self.browser.get(CALLBACK, params={'state': 'x'}, headers={'Sec-Fetch-Dest': destination}), failures=0)
-        self.refused(self.browser.get(CALLBACK, params={'state': 'x'}, headers={'Sec-Fetch-Dest': 'document'}))
+    def test_a_page_cannot_leave_its_visitors_without_a_login(self):
+        # An image, a frame, a prefetch of `speculationrules` (a document of no site), windows in a loop, and a browser without `Sec-Fetch-*`: more than the limit of each.
+        for headers in ({'Sec-Fetch-Dest': 'image'}, {'Sec-Fetch-Dest': 'iframe'}, {'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Site': 'none', 'Sec-Purpose': 'prefetch;prerender'},
+                        {'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Site': 'cross-site'}, {}):
+            for _ in range(11):
+                self.refused(self.browser.get(CALLBACK, params={'state': 'x', 'code': 'x'}, headers=headers), failures=0)
+        self.assertEqual(self.callback(self.start()['state']).headers['location'], '/app')
+
+    def test_a_prefetch_or_a_frame_does_not_spend_the_login_in_course(self):
+        state = self.start()['state']
+        for headers in ({'Sec-Purpose': 'prefetch'}, {'Sec-Purpose': 'Prefetch;anonymous-client-ip'}, {'Purpose': 'prefetch'}, {'Sec-Fetch-Dest': 'iframe'}):
+            self.refused(self.browser.get(CALLBACK, params={'state': state, 'code': 'x'}, headers=headers), failures=0)
+        self.assertFalse(self.stub.calls[self.stub.token_url])
+        self.assertEqual(self.callback(state).headers['location'], '/app')
 
     def test_a_state_for_an_invitation_opens_nothing_yet(self):
         state = self.start()['state']
@@ -62,13 +76,13 @@ class StateTests(Refusals):
         self.refused(self.callback(state))
 
     def test_the_user_goes_back_at_google(self):
-        state, cookie = self.start()['state'], self.browser.cookies['kairos_oidc']
+        state, cookie = self.start()['state'], self.browser.cookies[FLOW_COOKIE]
         self.refused(self.callback(state, code=None, error='access_denied'), failures=0)
-        self.carry(self.browser, 'kairos_oidc', cookie, '/oauth/google/')
-        self.refused(self.callback(state))  # it was spent
+        self.carry(self.browser, FLOW_COOKIE, cookie, '/')
+        self.refused(self.callback(state), failures=0)  # it was spent
 
-    def test_an_error_with_a_foreign_state_is_a_failure(self):
-        self.refused(self.callback('other', code=None, error='access_denied'))
+    def test_an_error_with_a_foreign_state_is_refused_like_any_other(self):
+        self.refused(self.callback('other', code=None, error='access_denied'), failures=0)
 
     def test_a_bad_return_to_is_the_home_of_the_portal(self):
         bad = self.start(return_to='//evil.invalid')['state']
@@ -123,6 +137,19 @@ class TokenTests(Refusals):
                 self.refused(self.callback(state), unavailable, 0)
         self.stub.jwks_status = 503
         self.refused(self.callback(self.start()['state']), unavailable, 0)
+
+    def test_a_google_that_never_answers_the_code_is_cut_and_does_not_count(self):
+        handle, state = self.stub.handle, self.start()['state']
+
+        async def hang(request):
+            if str(request.url) == self.stub.token_url:
+                await asyncio.sleep(30)
+            return await handle(request)
+        self.assertEqual(oidc.TIMEOUT, 10)
+        began = time.monotonic()
+        with patch.object(oidc, 'TIMEOUT', 0.2), patch.object(self.stub, 'handle', hang):
+            self.refused(self.callback(state), '/login?error=google_unavailable', 0)
+        self.assertLess(time.monotonic() - began, 15)
 
     def test_a_failure_of_ours_answers_the_navigation(self):
         state = self.start()['state']
@@ -203,14 +230,32 @@ class AccountTests(Refusals):
         with patch.object(self.stub, 'handle', disabling):
             self.refused(self.callback(state))
 
+    def test_a_disabling_that_has_not_committed_makes_the_login_wait_and_then_refuses_it(self):
+        # Without the lock on the row of the user, the login reads that the user is enabled and opens a session that the disabling has already missed.
+        answers, state = [], self.start()['state']
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute('UPDATE memory.actors SET disabled=true WHERE id=%s', (self.ana,))
+            login = threading.Thread(target=lambda: answers.append(self.callback(state)))
+            login.start()
+            deadline, waited = time.monotonic() + 30, 0
+            while not waited and login.is_alive() and time.monotonic() < deadline:
+                waited = self.one("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'")
+            c.commit()
+        login.join(30)
+        self.assertTrue(waited, 'the login did not wait for the disabling')
+        self.refused(answers[0])
+
 
 class LimitTests(Refusals):
     def test_ten_failures_block_the_ip_and_no_other_ip(self):
-        state = self.start()['state']
+        state, cookie = self.start()['state'], self.browser.cookies[FLOW_COOKIE]
+        self.stub.token_status = 400
         for _ in range(10):
-            self.callback('other')
+            self.callback(self.start()['state'])
+        self.stub.token_status = 200
+        self.carry(self.browser, FLOW_COOKIE, cookie, '/')
         self.refused(self.callback(state), '/login?error=rate_limited', 10)
-        self.assertEqual(self.one('SELECT count(*) FROM memory.oidc_states WHERE consumed_at IS NOT NULL'), 0)
+        self.assertEqual(self.one('SELECT count(*) FROM memory.oidc_states WHERE consumed_at IS NULL'), 1, 'a blocked IP does not spend its state')
         self.assertEqual(self.ask().status_code, 429)
         other = self.client(ip='192.0.2.2')
         self.assertEqual(self.callback(self.start(other)['state'], other).headers['location'], '/app')
@@ -235,7 +280,7 @@ class SilenceTests(Refusals):
         def run(**claims):
             params = self.start()
             verifier = self.one('SELECT code_verifier FROM memory.oidc_states ORDER BY created_at DESC LIMIT 1')
-            secrets.extend((params['state'], params['nonce'], verifier, self.browser.cookies['kairos_oidc']))
+            secrets.extend((params['state'], params['nonce'], verifier, self.browser.cookies[FLOW_COOKIE]))
             with patch.dict(self.stub.claims, claims):
                 answers.append(self.callback(params['state']))
         with patch.object(self.stub, 'token', lambda **k: tokens.append(real(**k)) or tokens[-1]):

@@ -11,15 +11,19 @@ from .store_common import new_id
 NOT_FOUND = ('user_not_found', 'User not found', 404)  # the one answer of every lookup that finds no user: absent, disabled, ambiguous
 
 
-OIDC_STATE_TTL = 600  # seconds between `google/start` and its callback: the row and the cookie `kairos_oidc`
+OIDC_STATE_TTL = 600  # seconds between `google/start` and its callback: the row and the cookie of the flow
+OIDC_STATE_SWEEP = 20  # expired rows that a new login takes away with it: more than it adds, and few enough to cost nothing
 
 
 class IdentityMixin:
     # The three steps below are transactions of their own: nothing is open while Google is asked (DC-02).
     def save_oidc_state(self, state, binding, nonce, verifier, return_to, client_ip):
-        """The row of one login with Google. Of `state` and of `binding` (the cookie) only the hashes are stored. 429 for an IP blocked by its failures."""
+        """The row of one login with Google. Of `state` and of `binding` (the cookie) only the hashes are stored. 429 for an IP blocked by its failures.
+        It takes some expired rows away: nobody has to run `prune-tables` for the table to stay small."""
         with self.transaction() as c:
             limits.check_ip(c, limits.ip_bucket(client_ip))
+            c.execute('DELETE FROM memory.oidc_states WHERE id IN (SELECT id FROM memory.oidc_states WHERE expires_at<clock_timestamp() ORDER BY expires_at LIMIT %s FOR UPDATE SKIP LOCKED)',
+                      (OIDC_STATE_SWEEP,))
             c.execute("INSERT INTO memory.oidc_states(id,state_hash,binding_hash,nonce,code_verifier,purpose,return_to,client_ip,expires_at) "
                       "VALUES(%s,%s,%s,%s,%s,'login',%s,%s,clock_timestamp()+(%s * interval '1 second'))",
                       (new_id(), token_hash(state), token_hash(binding), nonce, verifier, return_to, client_ip, OIDC_STATE_TTL))
@@ -33,7 +37,7 @@ class IdentityMixin:
                              'RETURNING nonce,code_verifier,purpose,return_to', (token_hash(state), token_hash(binding))).fetchone()
 
     def record_google_failure(self, client_ip):
-        """A refused callback is a failure of the login of the IP, under the fixed name `oidc`: nothing of the request or of the account is kept."""
+        """A login that this browser really started and was refused is a failure of its IP, under the fixed name `oidc`: nothing of the request or of the account is kept."""
         with self.transaction() as c:
             limits.record_failure(c, login_name_digest('oidc'), limits.ip_bucket(client_ip))
 

@@ -46,8 +46,9 @@ class RemovedTests(GoogleFixture):
         self.assertEqual(self.callback(self.start()['state']).headers['location'], '/app', 'fifteen of them do not block the login with Google')
 
     def test_a_blocked_ip_gets_the_same_answer(self):
+        self.stub.token_status = 400
         for _ in range(10):
-            self.callback('unknown')
+            self.callback(self.start()['state'])
         self.assertEqual(self.ask().status_code, 429)
         self.gone(self.login())
         self.assertEqual(self.failures(), 10)
