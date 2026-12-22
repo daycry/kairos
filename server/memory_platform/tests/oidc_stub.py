@@ -1,6 +1,8 @@
 """Synthetic Google endpoints. Patch egress.client with stub.client."""
 import asyncio
 from collections import Counter
+import hmac
+import json
 from urllib.parse import parse_qsl
 
 import httpx
@@ -41,12 +43,18 @@ class GoogleStub:
             key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         if alg == 'none':
             key = None
-        elif alg.startswith('HS'):
-            key = self.key.public_key().public_bytes(
-                serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
         if kid is not None:
             headers['kid'] = kid
+        if alg.startswith('HS'):
+            # By hand: PyJWT refuses to sign with a public key as the secret, which is what an attacker does.
+            parts = [json.dumps(part).encode() for part in ({'alg': alg, 'typ': 'JWT', **headers}, claims)]
+            signed = b'.'.join(jwt.utils.base64url_encode(part) for part in parts)
+            signature = hmac.digest(self.public_der(), signed, 'sha' + alg[2:])
+            return (signed + b'.' + jwt.utils.base64url_encode(signature)).decode()
         return jwt.encode(claims, key, algorithm=alg, headers=headers)
+
+    def public_der(self):
+        return self.key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
 
     async def handle(self, request):
         url = str(request.url)

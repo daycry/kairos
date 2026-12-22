@@ -1,3 +1,4 @@
+import hmac
 import unittest
 
 import jwt
@@ -37,6 +38,9 @@ class StubTests(unittest.IsolatedAsyncioTestCase):
             jwt.decode(stub.token(foreign=True), key, algorithms=['RS256'])
         self.assertEqual(jwt.get_unverified_header(stub.token(alg='none'))['alg'], 'none')
         der = key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
-        jwt.decode(stub.token(alg='HS256'), der, algorithms=['HS256'],
-                   options={'verify_exp': False}, audience='test-client')
+        token = stub.token(alg='HS256')
+        signed, _, signature = token.rpartition('.')
+        self.assertEqual(hmac.digest(der, signed.encode(), 'sha256'), jwt.utils.base64url_decode(signature))
+        self.assertEqual(jwt.get_unverified_header(token), {'alg': 'HS256', 'typ': 'JWT', 'kid': 'first'})
+        self.assertEqual(jwt.decode(token, options={'verify_signature': False})['sub'], 'test-subject')
         self.assertEqual(jwt.get_unverified_header(stub.token(kid='other'))['kid'], 'other')
