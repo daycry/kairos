@@ -233,6 +233,8 @@ PROJECTS = {
 }
 QUOTA = {'project administrator': {'used': 0, 'limit': 10}, 'user': {'used': 0, 'limit': 10}}  # the administrator has no quota and a key creates no project
 
+FEATURES = {'observation_state': True, 'version': 1, 'server_extraction': False, 'fact_predicates': 1}  # T-86 (CA-71): the same for everyone; `projects` only has the ones of the credential
+
 
 class CapabilitiesTests(CapabilitiesFixture):
     def test_each_profile_receives_its_capabilities_and_a_key_never_users_or_account(self):
@@ -241,7 +243,7 @@ class CapabilitiesTests(CapabilitiesFixture):
                 client, headers, username = self.profile(name)
                 capabilities = self.me(client, headers, username)['capabilities']
                 actions, delegate, delegate_keys = EXPECTED[name]
-                self.assertEqual(capabilities, {'features': {'observation_state': True}, 'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys, 'projects': PROJECTS[name],
+                self.assertEqual(capabilities, {'features': {**FEATURES, 'projects': {project: {'temporal_projection': False} for project in PROJECTS[name]}}, 'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys, 'projects': PROJECTS[name],
                                                 **({'project_quota': QUOTA[name]} if name in QUOTA else {})})
                 self.assertFalse({'apps.manage', 'invites.manage', 'tokens.ci'} & set(capabilities['actions']), 'retired or not yet published')
                 if username is None:
@@ -461,6 +463,17 @@ class ProjectCapabilitiesTests(CapabilitiesFixture):
         self.assertEqual(self.projects(client, headers, 'ana')['p1']['permissions'], ['read'])
         self.store.replace_grants(self.admin, self.ids('ana'), [])
         self.assertEqual(self.projects(client, headers, 'ana'), {})
+
+    def test_the_features_say_the_projection_of_the_projects_of_the_credential_and_only_of_those(self):
+        """T-86 (CA-71): the figure of a project the credential does not see is a leak, however small."""
+        self.store.set_policy(self.admin, 'p1', {'capture_mode': 'summary', 'temporal_projection': True})
+        client, headers = self.session('ana')  # `read` on p1 only
+        self.assertEqual(self.me(client, headers, 'ana')['capabilities']['features']['projects'], {'p1': {'temporal_projection': True}})
+        self.store.replace_grants(self.admin, self.ids('ana'), [])
+        features = self.me(client, headers, 'ana')['capabilities']['features']
+        self.assertEqual(features, {**FEATURES, 'projects': {}})
+        self.store.extraction_enabled = True
+        self.assertTrue(self.me(client, headers, 'ana')['capabilities']['features']['server_extraction'])
 
     def test_the_quota_is_the_projects_owned_without_the_personal_one_and_only_a_user_with_a_session_has_it(self):
         self.store.projects_per_user = 3

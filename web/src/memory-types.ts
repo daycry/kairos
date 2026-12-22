@@ -3,7 +3,11 @@ export type Layer = 'episodic' | 'documental' | 'temporal';
 export interface Actor { id: string; username?: string | null; scopes: Scope[]; project_ids: string[] }
 export type Action = 'account.password' | 'account.sessions' | 'projects.create' | 'users.list' | 'users.manage'
   | 'apps.manage' | 'invites.manage' | 'tokens.ci' | (string & {});
-export interface Features { observation_state: boolean }
+/** What the server does with what a client sends: whether it extracts facts itself and, per project, whether the facts are drawn on the map or only stored. */
+export interface Features {
+  observation_state: boolean; version?: number | null; server_extraction?: boolean | null; fact_predicates?: number | null;
+  projects?: Record<string, { temporal_projection: boolean }> | null;
+}
 export interface ProjectQuota { used: number; limit: number }
 export interface ProjectCapabilities {
   permissions: ('read' | 'write' | 'publish' | 'validate')[];

@@ -188,8 +188,17 @@ class ProjectQuota(Model):
     used: Annotated[int, Field(ge=0)]
     limit: Annotated[int, Field(ge=1)]
 
+class ProjectFeatures(Model):
+    temporal_projection: bool
+
 class Features(Model):
+    """What this server does with what a client sends (CA-71). `server_extraction`: it extracts facts itself; `fact_predicates`: version of the closed list of structural predicates;
+    `projects`: per project of the credential, whether its facts are drawn on the Map (`temporal_projection`) or only stored."""
     observation_state: bool
+    version: int | None = None
+    server_extraction: bool | None = None
+    fact_predicates: int | None = None
+    projects: dict[str, ProjectFeatures] | None = None
 
 class Capabilities(Model):
     """`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);

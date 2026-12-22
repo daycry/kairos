@@ -464,8 +464,9 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def me(actor=Depends(identity)):
         # A key also says which one it is and when it expires (DC-7: `kairos doctor` keeps it, without the key): `key: {id, name, prefix, expires_at}`; a session has no `key`.
         # `capabilities` (T-72): what the credential may do, computed by the resolver (`store.capabilities`); the portal shows controls from it, each route still decides.
+        may = store.capabilities(actor)
         found = {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else '',
-                 'capabilities': {**store.capabilities(actor), 'features': {'observation_state': True}}}
+                 'capabilities': {**may, 'features': {'observation_state': True, **may.get('features', {})}}}
         if actor.get('credential_type') == 'bearer' and actor.get('key'):
             found['key'] = actor['key']
         return found

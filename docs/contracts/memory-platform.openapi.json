@@ -1146,10 +1146,58 @@
       },
       "Features": {
         "additionalProperties": false,
+        "description": "What this server does with what a client sends (CA-71). `server_extraction`: it extracts facts itself; `fact_predicates`: version of the closed list of structural predicates;\n`projects`: per project of the credential, whether its facts are drawn on the Map (`temporal_projection`) or only stored.",
         "properties": {
+          "fact_predicates": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Predicates"
+          },
           "observation_state": {
             "title": "Observation State",
             "type": "boolean"
+          },
+          "projects": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ProjectFeatures"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projects"
+          },
+          "server_extraction": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Extraction"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -2448,6 +2496,20 @@
           "permissions"
         ],
         "title": "ProjectCapabilities",
+        "type": "object"
+      },
+      "ProjectFeatures": {
+        "additionalProperties": false,
+        "properties": {
+          "temporal_projection": {
+            "title": "Temporal Projection",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "temporal_projection"
+        ],
+        "title": "ProjectFeatures",
         "type": "object"
       },
       "ProjectGrant": {

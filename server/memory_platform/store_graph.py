@@ -1,4 +1,5 @@
 """Store mixin: timeline, native facts and graph data."""
+from collections import Counter
 import hashlib
 import re
 
@@ -19,6 +20,142 @@ def tag_names(tags,prefixes):
     """The `(prefix, name)` of the tags `prefix:name` with one of these prefixes and a name that is not blank, each once and in order."""
     found=dict.fromkeys((tag.partition(':')[0],tag.partition(':')[2].strip()) for tag in tags or () if isinstance(tag,str))
     return [(prefix,name) for prefix,name in found if prefix in prefixes and name]
+
+
+# The closed list of structural predicates (CA-70), documented in `docs/integration.md`: a version only adds. Any other predicate is free text and is drawn as a plain fact.
+STRUCTURAL_PREDICATES_VERSION=1
+STRUCTURAL_PREDICATES=('tiene_tarea','toca','pertenece_a','tiene_artefacto','se_apoya_en','afecta_a')
+# The bounds of the Map (DC-12). `limit` (100 at most) is for memories, documents and entities; the nodes that only join them have their own.
+MAX_ANCHOR_NODES,MAX_LINKS,MAX_FACT_LINKS=100,400,100
+# The edges of a memory in order of priority, with the label the Map shows. None comes from a model: they are the data the memory was stored with.
+EDGE_LABELS={'supersedes':'sustituye a','evidence':'se apoya en','mentions':'menciona','session':'de la sesión','initiative':'de la iniciativa','artifact':'del artefacto'}
+
+
+def _document_node(project_id,document_id,version,title,category,tags):
+    ref=f"documental:{project_id}:{document_id}:{version}"
+    return {'id':ref,'name':title,'type':'document','project_id':project_id,'category':category,'tags':tags,'ref':ref,'validation_status':'validated'}
+
+
+def _entity_node(project_id,name,ref,validation_status):
+    return {'id':'entity:'+project_id+':'+hashlib.sha256(name.casefold().encode()).hexdigest()[:24],'name':name,'type':'entity','project_id':project_id,'category':'','tags':[],'ref':ref,'validation_status':validation_status}
+
+
+def _anchor_node(project_id,kind,name):
+    return {'id':kind+':'+project_id+':'+hashlib.sha256(name.encode()).hexdigest()[:24],'name':name,'type':kind,'project_id':project_id,'category':'','tags':[]}
+
+
+def _related(store,actor,projects,memories,documents,cited_too):
+    """`(memory, the memories it replaced)` for the memories of the map, in one query (index `memory_items_superseded`), and in `documents` those their evidence cites that were not loaded, in another."""
+    cited={(item['project_id'],found) for item in memories for found in document_ids(item['project_id'],item.get('evidence'))}-set(documents) if cited_too else set()
+    with store.transaction() as c:
+        store._visible_projects(c,actor)  # leaves in the cache of the transaction what `_require` would read project by project
+        for pid in projects:
+            store._require(c,actor,pid,'read')
+        replaced={}
+        for row in c.execute("""SELECT i.project_id,i.id,i.version,i.superseded_by,i.payload->>'title' AS title,i.payload->>'category' AS category,COALESCE(i.payload->>'validation_status','observed') AS validation_status
+            FROM unnest(%s::text[],%s::text[]) AS p(project_id,id) JOIN memory.memory_items i ON i.project_id=p.project_id AND i.superseded_by=p.id
+            WHERE NOT i.deleted ORDER BY i.occurred_at DESC,i.id LIMIT %s""",([item['project_id'] for item in memories],[item['item_id'] for item in memories],MAX_LINKS)):
+            replaced.setdefault((row['project_id'],row['superseded_by']),[]).append(row)
+        if cited:
+            for row in c.execute("""SELECT d.project_id,d.id,d.version,d.body->>'title' AS title,COALESCE(d.body->>'category','') AS category,COALESCE(d.body->'tags','[]'::jsonb) AS tags
+                FROM unnest(%s::text[],%s::text[]) AS p(project_id,id) JOIN memory.documents d ON d.project_id=p.project_id AND d.id=p.id WHERE NOT d.deleted""",([pid for pid,_ in cited],[found for _,found in cited])):
+                documents[row['project_id'],row['id']]=_document_node(row['project_id'],row['id'],row['version'],row['title'],row['category'],row['tags'])
+    return [(item,replaced.get((item['project_id'],item['item_id']),())) for item in memories]
+
+
+def _edges(item,replaced,documents,projected):
+    """`(ref of the memory, {kind: the nodes it is joined to})`, from what was already read. Every node is of the project of the memory."""
+    pid,ref=item['project_id'],item['ref']
+    names={'iniciativa':'initiative','artefacto':'artifact'}
+    found={kind:[] for kind in EDGE_LABELS}
+    for row in replaced:
+        old=f"episodic:{pid}:{row['id']}:{row['version']}"
+        found['supersedes'].append({'id':old,'name':row['title'] or '','type':'memory','project_id':pid,'category':row['category'] or '','tags':[],'ref':old,'validation_status':row['validation_status'],'superseded':True})
+    found['evidence']=[documents[pid,cited] for cited in sorted(document_ids(pid,item.get('evidence'))) if (pid,cited) in documents]
+    if projected:
+        found['mentions']=[_entity_node(pid,fact[end],ref,item['validation_status']) for fact in item.get('facts') or () for end in ('subject','object')]
+    if item['session_id'].strip():
+        found['session'].append(dict(_anchor_node(pid,'session',item['session_id']),agent_id=item['agent_id']))
+    for prefix,name in tag_names(item.get('tags'),names):
+        found[names[prefix]].append(_anchor_node(pid,names[prefix],name))
+    return ref,{kind:list({node['id']:node for node in nodes}.values()) for kind,nodes in found.items()}
+
+
+class _Map:
+    """The nodes and links of one answer, with their bounds."""
+    def __init__(self,limit):
+        self.limit,self.nodes,self.links,self.drawn=limit,{},[],set()
+        self.shown=self.anchors=0
+        self.truncated={'links':False,'anchors':False}
+
+    def node(self,value):
+        """A memory, a document or an entity: `limit` of them."""
+        if value['id'] not in self.nodes:
+            if self.shown>=self.limit:
+                return False
+            self.shown+=1
+        self.nodes[value['id']]=value
+        return True
+
+    def anchor(self,value):
+        """A node that is there for what it joins: out of `limit`, with a bound of its own."""
+        if value['id'] not in self.nodes:
+            if self.anchors>=MAX_ANCHOR_NODES:
+                self.truncated['anchors']=True
+                return False
+            self.anchors+=1
+            self.nodes[value['id']]=value
+        return True
+
+    def link(self,key,value):
+        if key in self.drawn:
+            return True
+        if len(self.links)>=MAX_LINKS:
+            self.truncated['links']=True
+            return False
+        self.drawn.add(key)
+        self.links.append(value)
+        return True
+
+    def facts(self,facts):
+        for fact,ends in facts:
+            if fact['ref'] in self.drawn or not all(end['id'] in self.nodes for end in ends):
+                continue
+            if sum(link['kind']=='fact' for link in self.links)>=MAX_FACT_LINKS:
+                self.truncated['links']=True
+                return
+            self.link(fact['ref'],{'source':ends[0]['id'],'target':ends[1]['id'],'label':fact['predicate'],'project_id':fact['project_id'],'evidence_refs':[fact['ref']],'evidence_quote':fact['evidence_quote'],'valid_from':fact.get('valid_from'),'valid_until':fact.get('valid_until'),
+                                   'kind':'fact',**({'structural':True} if fact['predicate'] in STRUCTURAL_PREDICATES else {})})
+
+    def edge(self,ref,kind,target):
+        self.link((ref,kind,target['id']),{'source':ref,'target':target['id'],'label':EDGE_LABELS[kind],'project_id':target['project_id'],'evidence_refs':[ref],'kind':kind})
+
+    def memories(self,edges):
+        """First one edge for each memory, so that none is isolated while there is room: the one to what most memories share, and among equals the one of most priority. Then the rest by priority.
+        A document or an entity that no longer fits in `limit` takes a place among the anchors if it joins something (a cited document, an entity two memories mention)."""
+        joined=Counter(target['id'] for _,kinds in edges for targets in kinds.values() for target in targets)
+        def admit(kind,target):
+            if target['id'] in self.nodes or (kind in ('evidence','mentions') and self.node(target)):
+                return True
+            if kind=='mentions' and joined[target['id']]<2:
+                self.truncated['anchors']=True
+                return False
+            return self.anchor(target)
+        for ref,kinds in edges:
+            for kind,target in sorted(((kind,target) for kind,targets in kinds.items() for target in targets),key=lambda edge:-joined[edge[1]['id']]):  # stable: `kinds` comes by priority
+                if admit(kind,target):
+                    self.edge(ref,kind,target)
+                    break
+        for kind in EDGE_LABELS:
+            for ref,kinds in edges:
+                for target in kinds[kind]:
+                    if admit(kind,target):
+                        self.edge(ref,kind,target)
+
+    def answer(self,projects):
+        counted=Counter(link['kind'] for link in self.links)
+        return {'nodes':list(self.nodes.values()),'links':self.links,'partial':False,
+                'stats':{'nodes':len(self.nodes),'links':len(self.links),'project_ids':projects,'links_by_kind':{kind:counted[kind] for kind in ('fact',*EDGE_LABELS)},'truncated':self.truncated}}
 
 
 class GraphMixin:
@@ -84,19 +221,18 @@ class GraphMixin:
         q=request.get('q','')
         limit=min(max(request.get('limit',100),1),100)
         layers=request.get('layers',['episodic','documental','temporal'])
-        nodes,links={},[]
-        def node(value):
-            if value['id'] in nodes or len(nodes)<limit:
-                nodes[value['id']]=value
-                return True
-            return False
-        for pid in projects:
-            self.require_permission(actor,pid,'read')
+        view=_Map(limit)
+        with self.transaction() as c:
+            for pid in projects:
+                self._require(c,actor,pid,'read')
+            projected={row['id'] for row in c.execute("SELECT id FROM memory.projects WHERE id=ANY(%s) AND COALESCE((policy->>'temporal_projection')::boolean,false)",(projects,))} if 'temporal' in layers else set()
+        memories,documents,facts=[],{},[]
         if 'episodic' in layers:
             for item in self.search_items(actor,projects,q,limit,request.get('categories'),request.get('tags')):
                 if item.get('lexical_match'):
                     continue  # graph nodes come from exact lexical matches only; approximate title matches would be unmarked nodes
-                node({'id':item['ref'],'name':item.get('title',''),'type':'memory','project_id':item['project_id'],'category':item.get('category',''),'tags':item.get('tags',[]),'ref':item['ref'],'validation_status':item['validation_status']})
+                if view.node({'id':item['ref'],'name':item.get('title',''),'type':'memory','project_id':item['project_id'],'category':item.get('category',''),'tags':item.get('tags',[]),'ref':item['ref'],'validation_status':item['validation_status']}):
+                    memories.append(item)
         if 'documental' in layers:
             for pid in projects:
                 for doc in self.list_documents(actor,pid,limit):
@@ -106,15 +242,17 @@ class GraphMixin:
                         continue
                     if request.get('tags') and not set(doc.get('tags',[])).intersection(request['tags']):
                         continue
-                    ref=f"documental:{pid}:{doc['document_id']}:{doc['version']}"
-                    node({'id':ref,'name':doc['title'],'type':'document','project_id':pid,'category':doc.get('category',''),'tags':doc.get('tags',[]),'ref':ref,'validation_status':'validated'})
+                    found=_document_node(pid,doc['document_id'],doc['version'],doc['title'],doc.get('category',''),doc.get('tags',[]))
+                    if view.node(found):
+                        documents[pid,doc['document_id']]=found
         if 'temporal' in layers:
             for fact in self.search_native_facts(actor,projects,q,100,request.get('categories'),request.get('tags')):
-                ids=[]
-                for value in (fact['subject'],fact['object']):
-                    nid='entity:'+fact['project_id']+':'+hashlib.sha256(value.casefold().encode()).hexdigest()[:24]
-                    ids.append(nid)
-                    node({'id':nid,'name':value,'type':'entity','project_id':fact['project_id'],'category':'','tags':[],'ref':f"episodic:{fact['project_id']}:{fact['item_id']}:{fact['version']}",'validation_status':fact['validation_status']})
-                if all(nid in nodes for nid in ids) and len(links)<100:
-                    links.append({'source':ids[0],'target':ids[1],'label':fact['predicate'],'project_id':fact['project_id'],'evidence_refs':[fact['ref']],'evidence_quote':fact['evidence_quote'],'valid_from':fact.get('valid_from'),'valid_until':fact.get('valid_until')})
-        return {'nodes':list(nodes.values()),'links':links,'stats':{'nodes':len(nodes),'links':len(links),'project_ids':projects},'partial':False}
+                ends=[_entity_node(fact['project_id'],value,f"episodic:{fact['project_id']}:{fact['item_id']}:{fact['version']}",fact['validation_status']) for value in (fact['subject'],fact['object'])]
+                for end in ends:
+                    view.node(end)
+                facts.append((fact,ends))
+        view.facts(facts)
+        if memories:
+            view.memories([_edges(item,old,documents,item['project_id'] in projected) for item,old in _related(self,actor,projects,memories,documents,'documental' in layers)])
+            view.facts(facts)  # those whose two entities entered with the memories that mention them
+        return view.answer(projects)

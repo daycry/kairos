@@ -280,9 +280,9 @@ Reglas:
 
 - **Desconocido = texto libre.** Un predicado que no está en la lista se acepta y se guarda como texto libre, igual que hoy: la lista no rechaza nada. Solo los predicados de la lista reciben estilo y filtro propios en el Mapa (`structural: true` en su enlace).
 - **Se escriben tal cual**, en minúsculas y con guion bajo. Una variante (`Toca`, `toca a`) es texto libre.
-- **Versionada.** En una versión futura, `GET /v1/auth/me` publicará en `capabilities.features.fact_predicates` la versión de predicados admitida. Este campo aún no está disponible. Una versión nueva solo añade predicados; nunca cambia ni retira uno, así que un cliente de la versión 1 sigue siendo válido.
+- **Versionada.** `GET /v1/auth/me` publica en `capabilities.features.fact_predicates` la versión de predicados admitida. Si falta, el servidor es anterior a la lista y dibuja todos los hechos igual. Una versión nueva solo añade predicados; nunca cambia ni retira uno, así que un cliente de la versión 1 sigue siendo válido.
 - **Sin negociación.** Un cliente envía solo los predicados de la versión que conoce, aunque el servidor anuncie una mayor. Si el servidor anuncia una menor, el cliente los envía igual: los que el servidor no conoce se guardan como texto libre. No hay negociación de versión.
-- Si `capabilities.features.projects.<id>.temporal_projection` es `false`, los hechos del proyecto se guardan pero no se dibujan en el Mapa (CA-71).
+- Si `capabilities.features.projects.<id>.temporal_projection` es `false`, los hechos del proyecto se guardan pero no se dibujan en el Mapa (CA-71). `capabilities.features.server_extraction` indica si el servidor extrae hechos por su cuenta.
 
 El contrato de clientes OAuth ([`docs/contracts/kairos-oauth-clients.md`](contracts/kairos-oauth-clients.md), en borrador) remite a esta lista.
 

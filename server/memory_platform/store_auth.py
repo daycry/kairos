@@ -12,6 +12,7 @@ from .privacy import has_sensitive
 from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
 from .auth_scope import _cached, _identity, invalidate_auth
 from .store_common import as_dict, canonical, new_id, clean
+from .store_graph import STRUCTURAL_PREDICATES_VERSION
 
 # The closed vocabulary of the instance actions `capabilities` publishes (T-72, design.md O2). Each one names the routes it opens (the table of
 # `tests/test_capabilities.py`): `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `projects.create`
@@ -222,7 +223,7 @@ class AuthMixin:
             actions.update(SESSION_ACTIONS)
         if not key and actor.get('credential_type') in ('session', 'bootstrap'):
             actions.add('projects.create')  # the check of `create_project`: any session or the bootstrap, never a key
-        delegate, shown = {}, {}
+        delegate, shown, projection = {}, {}, {}
         for project in self._visible_projects(c, actor):
             entry = {'permissions': []}
             for permission in CHECKED_PERMISSIONS:
@@ -240,6 +241,7 @@ class AuthMixin:
                     entry['owner_offer'] = self._offer_info(project)
             if entry['permissions']:
                 shown[project['id']] = entry
+                projection[project['id']] = {'temporal_projection': bool(project['policy'].get('temporal_projection'))}
             allowed = []
             for scope in sorted(SCOPES):
                 try:
@@ -264,7 +266,9 @@ class AuthMixin:
                 entry['owner_offer'] = self._offer_info(offer)
                 if self._has_owner_room(quota, offer['owner_actor_id'], actor['id']):
                     entry['can_accept_owner_offer'] = True
-        found = {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate, 'projects': shown}
+        found = {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate, 'projects': shown,
+                 # T-86 (CA-71): whether the facts a client sends are drawn, in the projects where this credential may do something, and whether the server extracts them itself
+                 'features': {'version': 1, 'server_extraction': bool(getattr(self, 'extraction_enabled', False)), 'fact_predicates': STRUCTURAL_PREDICATES_VERSION, 'projects': projection}}
         if quota:
             found['project_quota'] = quota
         return found
