@@ -242,7 +242,7 @@ class CapabilitiesTests(CapabilitiesFixture):
                 client, headers, username = self.profile(name)
                 capabilities = self.me(client, headers, username)['capabilities']
                 actions, delegate, delegate_keys = EXPECTED[name]
-                self.assertEqual(capabilities, {'features': {'observation_state': True}, 'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys, 'projects': PROJECTS[name],
+                self.assertEqual(capabilities, {'features': {'observation_state': True, 'tool_profiles': ['agent']}, 'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys, 'projects': PROJECTS[name],
                                                 **({'project_quota': QUOTA[name]} if name in QUOTA else {})})
                 self.assertFalse({'apps.manage', 'invites.manage', 'tokens.ci'} & set(capabilities['actions']), 'retired or not yet published')
                 if username is None:
