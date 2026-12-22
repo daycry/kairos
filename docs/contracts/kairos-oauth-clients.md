@@ -1,3 +1,5 @@
+**English** · [Español](kairos-oauth-clients.es.md)
+
 # Kairos OAuth clients contract
 
 | | |
