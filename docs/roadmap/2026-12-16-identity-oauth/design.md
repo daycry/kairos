@@ -380,13 +380,41 @@ El token es `mpo_` seguido de 32 bytes aleatorios en base64url y se guarda con h
 - **R13 · Qué gasta el código y qué revoca.** Un verificador, cliente o `redirect_uri` incorrectos responden `invalid_grant`, pero ni gastan el código ni revocan. Un «segundo intercambio» (CA-33) es el que los trae correctos: solo ese revoca. Así, quien encuentre un código usado en un historial no puede desconectar al usuario.
 - **R14 · Límites, errores y página.** `/oauth/revoke`: 60 por minuto e IP. Todo `/oauth/*` responde los errores como `{"error": "<texto>", "error_description"}`, también 413, 429 y 503. La página de error la emite la API con su propia CSP (`frame-ancestors 'none'`), que se comprueba también a través de nginx, y no repite ningún parámetro recibido.
 
+**Reglas R15 a R34 (2026-12-23), para programar la fase 18.** Salen de una revisión de seguridad del diseño hecha antes de escribir el código. Cada una lleva su prueba negativa. Donde contradigan otro texto de este diseño, mandan ellas. R1, R4, R7 y R9 valen también aquí.
+
+*Dispositivo:*
+
+- **R15 · Solo el cliente propio.** `/oauth/device_authorization` y el sondeo admiten solo los clientes de `FIRST_PARTY`; cualquier otro recibe 401 `invalid_client`, sin consultar la base ni descargar nada. DCR y CIMD dejan de conceder el tipo de dispositivo; si solo piden ese, `invalid_client_metadata`. Con el código del navegador, una aplicación sin verificar solo puede volver al equipo del usuario o a un host permitido; con un dispositivo, el token iría a cualquier máquina.
+- **R16 · Petición y crecimiento.** Las reglas de formulario, `scope` y `resource` de R10 y R12. Sin `resource` vale `<url>`; uno ajeno es `invalid_target`. 30 por minuto e IP, y cada alta borra hasta 20 caducadas. Sin tope global: un extraño lo usaría para cerrar el flujo a todos.
+- **R17 · Códigos.** `device_code`: 32 bytes aleatorios. `user_code`: 8 letras de `BCDFGHJKLMNPQRSTVWXZ`. Al leerlo se pasa a mayúsculas y se quitan guiones y espacios. Si choca con otro se genera de nuevo, hasta tres veces, y después 503.
+- **R18 · Intentos por usuario, no por sesión.** Cinco códigos bien formados y erróneos en 15 min dan 429 al usuario en todas sus sesiones, también con un código correcto. Se cuentan en la base, bajo bloqueo y antes de buscar, como `check_lookups`. Sin límite por IP ni total. El código de error es propio, `too_many_codes`: con `rate_limited`, el portal entero se pararía 15 minutos.
+- **R19 · Un solo 404.** Código mal formado, desconocido, caducado o ya decidido: el mismo 404 y el mismo cuerpo. El mal formado no gasta intento.
+- **R20 · La petición es de quien escribió el código.** `device/verify` guarda `actor_id` en la concesión pendiente; si otro la verifica después, pasa a ser suya. En `flow='device'`, ver y decidir exigen ese `actor_id`; si no, 404. Sin esto, alguien con cuenta verifica su propio código y manda a otro directamente al consentimiento, sin la página del código ni su aviso.
+- **R21 · La página no hace nada sola y dice la verdad.** Sin sesión solo se ve el botón de Google, y el código sobrevive a la vuelta. Con `?user_code=` se rellena el campo, pero no se envía hasta pulsar. El consentimiento muestra el código y pide compararlo con el del aparato. Texto: «Lo pide un programa que dice ser Kairos Mem, quizá en otro equipo. Si alguien te ha enviado este enlace o este código, recházalo». Aquí no vale «Cualquier programa de tu equipo puede presentarse así».
+- **R22 · Orden del sondeo.** Busca y bloquea la fila por el hash del `device_code`, y sigue este orden: otro cliente, `invalid_grant` sin cambiar nada; ya canjeada, `invalid_grant`, revoca el token y audita `oauth.code_reused` (como R13); rechazada, `access_denied`; caducada, `expired_token`; aprobada, emite, aunque el sondeo llegue antes de tiempo; pendiente, `slow_down` o `authorization_pending`. Si el usuario está desactivado o perdió algún permiso, `invalid_grant` y no se emite nada, tampoco con menos proyectos.
+- **R23 · `slow_down` barato y sin castigo.** Un sondeo de una concesión pendiente hace un solo `UPDATE` de su fila, sin auditoría. Si llega pronto, el intervalo sube 5 s, hasta 30. Un código desconocido no escribe. El sondeo tiene su clase de IP, `device_poll`, 300 por minuto, separada de los 60 del canje: varios dispositivos tras una IP no pueden cortar los canjes de los demás.
+- **R24 · Plazos.** Al aprobar, `expires_at = decided_at + 60 s`, como en R6. Las filas `device` pendientes, rechazadas o caducadas se conservan 10 min más, en el barrido y en `prune-tables`, para que `expired_token` no dependa del tráfico ajeno.
+
+*Tokens de CI, claves y lista:*
+
+- **R25 · Emitir y rotar exigen sesión.** `POST /v1/keys` y `…/rotate` dan 403 a cualquier Bearer antes de decir nada de la clave, y `delegate` y `delegate_keys` son `{}` para un Bearer. Una `mp_` robada con `admin` se renovaría sola para siempre.
+- **R26 · Ninguna `mp_` nueva fuera del servicio.** Lista cerrada de los `INSERT` en `api_keys`: `issue_token`, la rotación y los escritores de servicio (sonda y `kairos-it`). `create_key` sale del servidor y queda como ayuda de pruebas.
+- **R27 · Validación.** Primero 403, después 422. `ttl_days` ausente o distinto de 90, 180 o 365, o `expires_at` presente: `invalid_key_expiry`. Permisos que no son un nivel exacto: `invalid_level`. `admin` en cada proyecto.
+- **R28 · Rotar conserva la identidad.** El sucesor `ci` tiene el mismo dueño, nombre, proyectos, permisos, límites y familia de cupo, aunque lo rote el administrador general. Los permisos se copian tal cual, sean o no un nivel. Una clave con `admin` responde 409: hay que emitir un token nuevo.
+- **R29 · 409 antes que 403.** Para su dueño o el administrador general, rotar un `oauth` da 409 `reconnect_required`, y un `service`, 409 `conflict`, sin preguntar por `admin` en los proyectos. Para los demás, el 404 de hoy.
+- **R30 · La sonda no es heredada.** `probe-provision` emite `kind='service'` y, si reutiliza una clave `legacy` suya, la cambia a `service`. `revoke-legacy-keys` salta además las claves de cuentas de servicio y dice cuántas saltó, sea cual sea el orden de los dos comandos.
+- **R31 · Revocar en bloque.** `revoke-legacy-keys` actúa en una transacción, incluye las que están en gracia, no toca `oauth`, `ci` ni `service`, y audita el número. Con `--dry-run` lista nombre y dueño sin cambiar nada.
+- **R32 · Quién ve qué.** Cada fila de `GET /v1/keys` gana el dueño (`id` y nombre). Un usuario ve solo las suyas, también si administra un proyecto. El administrador general ve todas, pero «Mi cuenta» muestra solo las propias. `project_id` filtra lo que ya se ve; uno ajeno o inexistente da lista vacía. Si los permisos no son un nivel, se muestran uno a uno.
+- **R33 · La tabla no crece con cada login.** `prune-tables` borra las filas `oauth` revocadas o caducadas hace más de 90 días. Nunca `legacy`, `ci` ni `service`, que comparten cupo. Volver a entrar no revoca el token anterior en el servidor, porque varias máquinas usan el mismo `client_id`; lo hace el cliente.
+- **R34 · Contrato y versión.** El OpenAPI solo crece: `ttl_days` opcional, `expires_at` obsoleto sin quitarlo, `project_id` al final, campos y respuestas nuevos. El comportamiento sí rompe (sin `ttl_days`, 422): va como cambio incompatible en el CHANGELOG, en la 0.7.0.
+
 R1, R4 y R7 valen igual para el flujo de dispositivo de la fase 18.
 
-**Dispositivo (K5):**
+**Dispositivo (K5)**, con las reglas R15 a R24:
 
 - `device_code` y `user_code` son aleatorios, y la base solo guarda sus hashes. El `user_code` tiene 8 caracteres de un alfabeto sin vocales ni caracteres ambiguos, y se muestra como `XXXX-XXXX`.
 - `verification_uri` es `MEMORY_PUBLIC_URL/app/device`; `verification_uri_complete` añade `?user_code=`.
-- La concesión vive 600 s, con un intervalo de 5 s. Un sondeo antes de `last_poll_at + interval` responde `slow_down` y suma 5 s al intervalo.
+- La concesión vive 600 s, con un intervalo de 5 s. Un sondeo antes de `last_poll_at + interval` responde `slow_down` y suma 5 s al intervalo, hasta 30.
 - Las respuestas son `authorization_pending`, `access_denied`, `expired_token` y, tras aprobar, el token. El `device_code` es de un solo uso.
 
 **`/oauth/revoke`.** Busca el token por su hash. Si es `oauth` y su `client_id` coincide con el que pide, lo revoca con el escritor propio de R2. Responde 200 siempre (CA-37), salvo 429 (R14).
@@ -917,6 +945,7 @@ Fuera de este repositorio, en `kairos-mem` (K8): manifiestos de plugin de los tr
 
 | Fecha | Cambio |
 |---|---|
+| 2026-12-23 | Reglas R15 a R34 del dispositivo, los tokens de CI y la lista de aplicaciones, escritas antes de programar la fase 18. Decisiones de producto tomadas con la recomendación del revisor: textos de R21, un Bearer ya no rota claves (R25), 409 al rotar una clave con `admin` (R28), el propietario de un proyecto no ve las aplicaciones de los miembros (R32) y 90 días para olvidar tokens terminados (R33) |
 | 2026-12-23 | Reglas R1 a R14 de la autorización, escritas antes de programar la fase 17 a partir de una revisión de seguridad del diseño |
 | 2026-12-23 | Consentimiento y emisión `oauth` siguen CA-34: bastan los permisos del nivel en el proyecto, sin `admin`. Los tokens `ci` siguen exigiendo `admin` (`_delegate`) |
 | 2026-12-16 | T-04, correcciones de las sesiones custom-agents y kairos-mem: `kairos-mem` es el único cliente preregistrado (custom-agents 5.0.0 no hace OAuth; DC-06, DC-13); `redirect_uri` de loopback con ruta idéntica y puerto libre (`/callback` para `kairos-mem`); `<url>` como recurso canónico; `status` de CA-73 con `kind`, `permissions`, `features` y `checked_at`; sin `credential.json` como interfaz (DC-17) |

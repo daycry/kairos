@@ -135,3 +135,25 @@ Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 
 | A-5 | Minor | `redirect_uri` con parámetros de la respuesta en su consulta | `5be7ab8` |
 
 - **CI**: `6e3c62b` con los seis trabajos en verde y 2.864 pruebas del servidor, sin omitidas. El mínimo sube a 2.864.
+
+## Fase 17 — Autorización, consentimiento, emisión y revocación (T-62 a T-66)
+
+- **Fecha**: 2026-12-23
+- **Servidor** (`2e5a38d..6b73afe`): 0 Critical, 3 Important, 2 Minor. 34 mutantes, 32 detectados; los dos restantes son equivalentes.
+- **Portal y pruebas** (`6b73afe..d5abca6`): 0 Critical, 2 Important, 7 Minor. 52 mutantes, 37 detectados; los que importaban se cubren en los arreglos.
+- **Confirmación de los arreglos** (hasta `6e3c62b`): 0 Critical, 0 Important, 1 Minor. 8 mutantes, todos detectados. Del mismo encargo salen las reglas R15 a R34 de `design.md`.
+
+| # | Grado | Hallazgo | Arreglo |
+|---|---|---|---|
+| I-1 servidor | Important | Quien solo tiene `admin` en un proyecto aprobaba un token que recibía 403 en todo | `595a432`, `c389914` |
+| I-2 servidor | Important | Una IP sin cuenta agotaba las descargas CIMD de todos | `a175176` |
+| I-3 servidor | Important | 10.000 registros sin token cerraban el DCR hasta 30 días | `2d8a370` |
+| M-1, M-2 servidor | Minor | 404 ante un fallo pasajero de descarga; 503 sin `no-store` | `da8a01b`, `557e8ce` |
+| I-1 portal | Important | Un cambio de cuenta en otra pestaña conservaba lo marcado y casi no se avisaba | `2ca77f7` |
+| I-2 portal | Important | Un token enviado fuera por kairos-mcp no ponía nada en rojo | `6e3c62b` |
+| M-1 a M-7 portal | Minor | Textos ajenos, desbordes en móvil, foco, contrato y controles sin prueba | `2ca77f7`, `6e3c62b` |
+| M-1 confirmación | Minor | Un 401, 403 o 3xx del host borra la copia buena de un documento CIMD | Fase 18 |
+
+- **Programas reales** (laboratorio sobre `dfc5dd1`): los cuatro completan el flujo por HTTP y HTTPS, con `/mcp` y `/mcp/`; resultados en `improvement-plan.md`.
+- **CI**: `6e3c62b` con los seis trabajos en verde y 2.864 pruebas del servidor, sin omitidas.
+- **Sin comprobar**: Google detrás de un dominio HTTPS, Cloudflare, lectores de pantalla, Firefox y Safari.

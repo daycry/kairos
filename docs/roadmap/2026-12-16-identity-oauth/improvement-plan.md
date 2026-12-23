@@ -229,6 +229,22 @@ Los rellenan las mediciones antes de las tareas que dependen de ellas.
 - **C7 · `iss` no es opcional (T-62).** Con `authorization_response_iss_parameter_supported: true`, Claude Code y Codex rechazan una vuelta sin `iss`; OpenCode la acepta. Sin el anuncio, Codex cambia a `/callback/<id>` y a una URL de CIMD distinta por servidor. DC-06 ya lo cumple; falta la prueba de que `iss` es idéntico a `issuer`.
 - **C8 · `localhost` y plazos (T-59, T-62).** Claude Code registra `localhost`, así que la excepción de DC-06 es obligatoria. Los clientes esperan unos 5 min y la concesión `pending` vive 10: aprobar después del quinto minuto lleva a un puerto cerrado.
 
+### Clientes reales contra el servidor de H3 (T-67, 2026-12-23)
+
+**Cómo se midió.** API, kairos-mcp, `memory-egress`, PostgreSQL y nginx con el `nginx.conf` del repositorio, sobre `dfc5dd1`, en contenedores Linux aislados. HTTPS con una CA de prueba. La aprobación la hizo un guion con una sesión sembrada, por las rutas del portal; las herramientas las llamó el cliente real con un modelo simulado.
+
+| Programa | Registro | Resultado con `/mcp` y `/mcp/`, por HTTP y HTTPS |
+|---|---|---|
+| kairos-mem 1.4.3 | Cliente propio | Entrar, guardar, sincronizar, buscar, `status`, `doctor` y salir |
+| Claude Code 2.1.357 | CIMD, o DCR con CIMD apagado | Entrar, 34 herramientas, leer, escribir, revocar y volver a entrar |
+| Codex CLI 0.180.0 | CIMD, o DCR con CIMD apagado | Lo mismo |
+| OpenCode 1.19.6 | Siempre DCR | Lo mismo |
+
+- `memory-egress` descargó los documentos reales de `claude.ai` y `chatgpt.com`, y el servidor los aceptó.
+- **C5, confirmada:** con un solo host en `MEMORY_OAUTH_CIMD_HOSTS`, el otro cliente no entra y la página de error no le ayuda. Se corrige en la fase 18.
+- **C2 y C6, confirmadas** contra el servidor real.
+- Tras revocar, los cuatro piden entrar de nuevo; ninguno abre el navegador solo.
+
 ---
 
 ## Análisis de impacto
