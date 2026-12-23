@@ -105,3 +105,18 @@ Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 
 - **Contratos:** MCP sin diferencias incompatibles con la 0.5.0; OpenAPI, solo los textos de las rutas de contraseña retiradas.
 - **Ensayo (T-51):** etapas `h2` y `h1` con todas sus marcas en `true`; actualización real desde la 0.5.0 y vuelta, copia y recuperación, Mapa y lista corta de herramientas. Encontró un defecto (`localhost` frente a `127.0.0.1`, 403), arreglado en `269c7f1`.
 - **Límites declarados:** la fase `verify` de `deploy-memory.py` no llegó a ejecutarse en el ensayo de actualización por la carga del equipo; los correos de `invitations` y `pending_links` no tienen borrado automático; un NUL que entre por el MCP interno en desuso no devuelve cuota.
+
+## Fase 15 — Metadatos, 401 y recurso (T-54 a T-57)
+
+- **Fecha**: 2026-12-23
+- **Revisión**: `1690370..e1f7f45`, un revisor de contexto propio con las lentes de seguridad, corrección, pruebas y documentación: **0 Critical, 1 Important, 3 Minor**, los cuatro corregidos. El coordinador ha leído el diff de los arreglos (`60bdd83`, `6e6e22d`).
+
+| # | Grado | Hallazgo | Arreglo |
+|---|---|---|---|
+| 1 | Important | `/mcp` sin barra final respondía 307 a `http://<Host>/mcp/`: detrás de HTTPS el cliente perdía `Authorization`. También ocurre en la 0.6.0 publicada | `60bdd83`: `/mcp` se atiende igual que `/mcp/` |
+| 2 | Minor | Redirecciones por la barra final hechas con `Host` bajo `/oauth/` | `60bdd83`: `redirect_slashes=False` |
+| 3 | Minor | La prueba de «nunca da más de lo que tiene» solo probaba la falta de `admin` | `6e6e22d`: regla de CA-34 y casos de lectura y escritura |
+| 4 | Minor | Frase ambigua en `CHANGELOG.es.md` | `60bdd83` |
+
+- **CI**: `6e6e22d` con los seis trabajos en verde y 2.721 pruebas del servidor, sin omitidas. El mínimo sube a 2.721.
+- **Sin comprobar**: los tres clientes reales contra este código y detrás de HTTPS (T-75).

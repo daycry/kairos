@@ -219,7 +219,7 @@ cd client && npm test
 cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these and the script tests, a [search quality gate](docs/operations-tuning.md#measure-retrieval-quality-retrieval-eval) and the check that the exported contracts match the code. It fails if the backend suite has fewer than 2677 tests or skips one. Never run the tests against a database in use.
+The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these and the script tests, a [search quality gate](docs/operations-tuning.md#measure-retrieval-quality-retrieval-eval) and the check that the exported contracts match the code. It fails if the backend suite has fewer than 2721 tests or skips one. Never run the tests against a database in use.
 
 Documentation is written in English (`X.md`) and Spanish (`X.es.md`). `scripts/tests/test_docs_bilingual.py` checks that both editions match.
 
