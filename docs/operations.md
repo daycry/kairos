@@ -35,7 +35,7 @@ This is the entry to the operations guide: what to look at, what to do and where
 | Embeddings | Included | Your Ollama server |
 | Ports on `127.0.0.1` | 5173 | 5173 (web) and 8790 (API) |
 | Backups | [Copy of the volumes](operations-backup.md#copy-the-quick-package) | Commands and a scheduled copy |
-| `memory-admin` console | No | Yes |
+| `memory-admin` console | Its account and key commands, [inside `memory-api`](operations-access.md#console-commands) | Yes |
 
 Do not mix them: each installation has its own volumes. Unless it says otherwise, this guide describes the advanced deployment, and its commands run from the root of the repository with the `.env` prepared.
 
@@ -77,7 +77,7 @@ Its volumes hold keys and passwords. Keep them together and protect the copies.
 | `memory-admin` | Console of the operator. It runs command by command |
 | `memory-backup`, `memory-probe` | Optional: external copy and probe |
 
-The ports only listen on the host itself. To enter from outside, put an HTTPS proxy in front of `5173` and set `MEMORY_ALLOWED_ORIGINS` and `MEMORY_COOKIE_SECURE=1` ([remote server](server-install.md#install-on-a-remote-server)). Do not publish `8790`.
+The ports only listen on the host itself. To enter from outside, put an HTTPS proxy in front of `5173` set `MEMORY_PUBLIC_URL`, `MEMORY_ALLOWED_ORIGINS` and `MEMORY_COOKIE_SECURE=1`, and register the new return address in your Google client ([remote server](server-install.md#install-on-a-remote-server)). Do not publish `8790`.
 
 ## Regular review
 

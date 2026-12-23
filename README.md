@@ -35,7 +35,7 @@ What sets it apart:
 - **Every result has a source.** An entry keeps its origin, version, date and validation state. Generated text is never marked as validated on its own.
 - **It works without a language model.** Hybrid search (text in Spanish and English, plus vectors) runs on the CPU of your server. Text generation is optional and off by default.
 - **Permissions per project.** People and agents see only the projects they were given, at the level they were given: `read`, `write`, `publish`, `validate` or `admin`.
-- **Capture is a decision.** A new project starts with automatic capture off.
+- **Capture is a decision.** A new project saves nothing until an administrator turns capture on.
 - **One MCP contract.** The three clients use the same 34 tools, published in [`docs/contracts/kairos-mcp.json`](docs/contracts/kairos-mcp.json).
 
 | Search by the task at hand | Open the evidence before you decide |
@@ -103,6 +103,8 @@ Other ways to install:
 
 ### Try the handover
 
+First, in **Configuración → Proyectos y políticas** (Settings → Projects and policies), set **Memoria que se puede capturar** (Memory that can be captured) to **Resúmenes y aprendizajes** (Summaries and learnings) and press **Guardar política** (Save policy). Until you do, a new project accepts no memories, not even the ones you ask for.
+
 On Friday you agree with Claude Code how to avoid charging a customer twice. On Monday you open Codex on another machine.
 
 **1 · In Claude Code**, with a key that can write:
@@ -135,10 +137,10 @@ They are three separate projects. Each one works without the other two.
 | Project | What it does | Relation with Kairos |
 |---|---|---|
 | **Kairos** (this repository) | The server, the portal, the MCP server and the `@daycry/kairos` client | — |
-| [**kairos-mem**](https://github.com/daycry/kairos-mem) 1.0.0 | Memory plugin for Claude Code, Codex and OpenCode. It captures sessions and keeps them on your disk, without an account | It can sync that local memory with a Kairos server |
+| [**kairos-mem**](https://github.com/daycry/kairos-mem) | Memory plugin for Claude Code, Codex and OpenCode 2. It keeps on your disk, without an account, the decisions and pending items of each session, and gives them to the agent in the next one | It can sync that memory with a Kairos server that includes OAuth for clients. Version 0.6.0 does not: with it, the plugin only works in local |
 | [**custom-agents**](https://github.com/daycry/custom-agents) | Development workflow: requirements, plan, review and evidence | It publishes approved knowledge in Kairos and shares the state of the work. [Integration](docs/integration.md) |
 
-`kairos-mem login` needs the OAuth server of Kairos, which **0.5.0 does not include**: it arrives in a later version. With 0.5.0, `kairos-mem` works in local, and agents reach the server with the client and the key described above. The [OAuth contract for clients](docs/contracts/kairos-oauth-clients.md) is still a draft.
+**`kairos-mem` cannot connect to Kairos 0.6.0.** `kairos-mem login` needs a server that is also an OAuth server for clients, which arrives in a version after 0.6.0; its [contract](docs/contracts/kairos-oauth-clients.md) is still a draft. The API keys of Kairos do not replace it: `kairos-mem` has no command to connect with one. Today agents reach the server with the client and the key described above, or with the [MCP registered by hand](docs/integration.md#short-list-of-tools-for-agents).
 
 ## Security and privacy
 
@@ -171,7 +173,7 @@ The advanced deployment uses the `MEMORY_*` variables. Both are in [Configuratio
 
 ## Update
 
-**Advanced deployment.** From the root of the updated repository, look at the plan and apply it:
+**Advanced deployment.** From 0.5.0, first [set up the sign-in with Google](docs/operations-upgrade.md#from-050-sign-in-with-google): without it nobody can enter the portal. Then [get the new code](docs/operations-upgrade.md#update), look at the plan and apply it from the root of the repository:
 
 ```sh
 python scripts/deploy-memory.py
@@ -186,7 +188,7 @@ Read the [changelog](CHANGELOG.md) before any update.
 
 ## Backups
 
-- **Quick install.** Stop the stack with `docker compose -p kairos -f kairos-compose.yaml stop` and copy its six volumes **together**: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` and `kairos_identity` (0.5.0 does not have the last one). They contain credentials: protect the copy. Never use `down -v`.
+- **Quick install.** Stop the stack with `docker compose -p kairos -f kairos-compose.yaml stop` and copy its six volumes **together**: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` and `kairos_identity` (0.5.0 does not have the last one). The exact commands are in [Copy the quick package](docs/operations-backup.md#copy-the-quick-package). They contain credentials: protect the copy. Never use `down -v`.
 - **Advanced deployment.** `memory-admin backup` writes a copy with a SHA-256 manifest. The optional `memory-backup` service makes encrypted copies on a schedule and sends them out of the server. [Backups and restore](docs/operations-backup.md).
 
 A copy is only useful if it restores. Test it in an isolated database.

@@ -49,14 +49,27 @@ Instálalo **fuera** del árbol web de Hestia (`/home/<usuario>/web/...`), por e
 ```sh
 git clone https://github.com/daycry/kairos.git /opt/kairos
 cd /opt/kairos
+git checkout $(git describe --tags --abbrev=0 --match "v*")
 cp .env.example .env
 ```
 
-En `.env`:
+La tercera orden te sitúa en la última versión publicada: `main` puede ir por delante.
+
+Crea un cliente de Google de tipo **Aplicación web** con la URI de redirección `https://kairos.example.com/oauth/google/callback`: las personas entran en el portal solo con Google. Después, en `.env`:
 
 - `MEMORY_SECRETS_DIR=/srv/kairos/secrets`: una ruta absoluta fuera del checkout y fuera de carpetas sincronizadas. El script la valida y rechaza las rutas inseguras.
-- `MEMORY_ALLOWED_ORIGINS=https://kairos.example.com`: el origen exacto, sin barra final.
+- `MEMORY_PUBLIC_URL=https://kairos.example.com`: la dirección a la que vuelve Google. El fichero de ejemplo trae la local: cámbiala.
+- `MEMORY_OIDC_GOOGLE_CLIENT_ID=123-abc.apps.googleusercontent.com`: el ID de tu cliente.
+- `MEMORY_ALLOWED_ORIGINS=https://kairos.example.com`: la misma dirección, sin barra final.
 - `MEMORY_COOKIE_SECURE=1`.
+
+Crea el directorio de los secretos:
+
+```sh
+install -d -m 700 /srv/kairos/secrets
+```
+
+Con un editor, guarda el secreto del cliente, en una línea, en `/srv/kairos/secrets/google_client_secret`. Los detalles están en [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api).
 
 Despliega igual que en la guía general:
 
@@ -65,7 +78,7 @@ python3 scripts/deploy-memory.py
 python3 scripts/deploy-memory.py --apply --fresh --secret-dir /srv/kairos/secrets --google-email admin@example.com
 ```
 
-La salida debe terminar con `Kairos deployment verified`. Los puertos `5173` (web) y `8790` (API) quedan enlazados a `127.0.0.1`. No los publiques en otra interfaz ni abras PostgreSQL.
+El despliegue ha terminado bien cuando escribe `Kairos deployment verified`. En una primera instalación esa línea sigue con `; /mcp not checked: …`, y es normal: todavía no hay ninguna clave. Si detrás sale un aviso de que nadie puede entrar (`nobody can sign in`), dice qué falta. Los puertos `5173` (web) y `8790` (API) quedan enlazados a `127.0.0.1`. No los publiques en otra interfaz ni abras PostgreSQL.
 
 ## 4. Dominio, plantilla y certificado en Hestia
 
@@ -135,7 +148,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5173/                 
 ```sh
 curl -sI https://kairos.example.com/ | head -n1                                      # HTTP/2 200
 curl -s -o /dev/null -w '%{http_code}\n' https://kairos.example.com/metrics          # 404
-python3 scripts/deploy-memory.py --apply                                              # termina con «Kairos deployment verified»
+python3 scripts/deploy-memory.py --apply                                              # «Kairos deployment verified», sin ningún aviso detrás
 ```
 
 Entra en `https://kairos.example.com/app/` con la cuenta de Google del administrador (`--google-email` en la instalación, o `memory-admin link-identity`, como explica [Acceso inicial](server-install.es.md#acceso-inicial-y-primer-proyecto)). Después comprueba que la sesión guarda **tu** IP, y no `127.0.0.1` ni la pasarela de Docker, siguiendo [Claves y acceso](operations-access.es.md#límites-de-acceso-y-ip-del-cliente). Esta comprobación sustituye a la de la cadena Caddy → `portal-edge` → nginx → API de la guía general: aquí la cadena es nginx de Hestia → `portal-edge` → nginx → API.
@@ -152,4 +165,4 @@ Puedes usar Portainer para consultar Kairos: contenedores, logs y estado. Kairos
 ## Copias de seguridad y actualizaciones
 
 - Las copias de seguridad de Hestia no incluyen los volúmenes de Docker. Usa las copias cifradas de Kairos y prueba la restauración aislada, como se describe en [operación y recuperación](operations-backup.es.md).
-- Al actualizar Hestia no cambia nada en Kairos, porque las plantillas con nombre propio se conservan. Al actualizar Kairos, trae el código nuevo, ejecuta `python3 scripts/deploy-memory.py --apply` y vuelve a verificar. Para pasar de 0.4.x a 0.5.0 añade `--stop-services-before-migrate`.
+- Al actualizar Hestia no cambia nada en Kairos, porque las plantillas con nombre propio se conservan. Para actualizar Kairos, sigue [Actualizar Kairos](operations-upgrade.es.md#actualizar) y vuelve a verificar. Desde la 0.5.0, [configura antes la entrada con Google](operations-upgrade.es.md#desde-la-050-entrar-con-google): sin ella nadie puede entrar en el portal. Para pasar de 0.4.x a 0.5.0 añade `--stop-services-before-migrate`.

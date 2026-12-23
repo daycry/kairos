@@ -6,7 +6,7 @@ El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sig
 
 ## [Sin publicar]
 
-**Cambio incompatible: las personas entran solo con Google.** Lee antes [los pasos para actualizar](docs/server-install.es.md#actualizar-desde-la-050). Necesitas un cliente de Google propio (gratuito) y un dominio con HTTPS, o HTTP en `localhost` o `127.0.0.1`. Las claves de API no cambian: los agentes y kairos-mem siguen funcionando incluso antes de configurar Google.
+**Cambio incompatible: las personas entran solo con Google.** Lee antes los pasos para actualizar tu instalación: [instalación rápida](docs/server-install.es.md#actualizar-desde-la-050) o [despliegue avanzado](docs/operations-upgrade.es.md#desde-la-050-entrar-con-google). Necesitas un cliente de Google propio (gratuito) y un dominio con HTTPS, o HTTP en `localhost` o `127.0.0.1`. Las claves de API no cambian: los agentes siguen funcionando incluso antes de configurar Google.
 
 ### Añadido — Entrar con Google (identity-oauth, hito H2)
 
@@ -18,7 +18,7 @@ El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sig
 
 ### Añadido — Agentes y portal
 
-- **Lista corta de herramientas para agentes.** Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo las ocho herramientas que usa un agente, con cerca de un 78 % menos de caracteres. Sin ella no cambia nada, y las demás herramientas se pueden seguir llamando por su nombre. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. Hace falta un cliente que envíe la cabecera: actualizar el servidor no la activa. [Configuración en Claude Code, Codex y OpenCode](docs/integration.es.md#lista-corta-de-herramientas-para-agentes).
+- **Lista corta de herramientas para agentes.** Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo las ocho herramientas que usa un agente, con cerca de un 78 % menos de caracteres. Sin ella no cambia nada, y las demás herramientas se pueden seguir llamando por su nombre. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. Hace falta un cliente que envíe la cabecera, y hoy eso significa registrar el MCP a mano: actualizar el servidor no la activa. [Configuración en Claude Code, Codex y OpenCode](docs/integration.es.md#lista-corta-de-herramientas-para-agentes).
 - **El Mapa enseña cómo se relacionan las memorias**: misma sesión, iniciativa o artefacto, documento citado, memoria sustituida y entidades mencionadas, con un filtro por tipo de relación. Avisa cuando deja relaciones fuera.
 - **Consultas nuevas en la API**, que el portal usará en una versión posterior: qué necesita atención (`/v1/overview`), qué dejó una sesión, las versiones de una memoria, la salud de la cola, y listados de más reciente a más antiguo filtrados por fecha y estado.
 - **Documentación en inglés y español.** Todas las páginas tienen las dos ediciones, contrastadas con el código. La guía de operación está ahora dividida por tareas. [Índice](docs/index.es.md).
@@ -29,6 +29,7 @@ El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sig
 - **Las copias de la instalación rápida** deben incluir el volumen nuevo `identity`, que guarda el secreto del cliente de Google. [Copias](docs/operations-backup.es.md#copiar-el-paquete-rápido).
 - **`GET /v1/graph`** devuelve más nodos y enlaces, cada uno con su `kind`.
 - **Una captura desactivada** tiene su propio código de error, `capture_disabled`.
+- **El despliegue avanzado te avisa** al final cuando nadie puede entrar en el portal: nombra el ajuste de Google que falta, o dice que `MEMORY_PUBLIC_URL` no es un origen permitido. El código de salida no cambia.
 - **El MCP interno** de `memory-api` sigue en desuso y se retira en la 1.0.0, no en la 0.5.0 como anunciaba el código.
 
 ### Retirado

@@ -39,11 +39,17 @@ Si la API está arrancando, espera unos segundos y repite únicamente el segundo
 Abre [el portal en el host Docker](http://127.0.0.1:5173/) o la dirección HTTPS definitiva, y sigue el asistente:
 
 1. **Código.** Escribe el código temporal. Cambia si reinicias la API antes de terminar.
-2. **Google.** El asistente muestra la dirección de retorno, por ejemplo `http://127.0.0.1:5173/oauth/google/callback`, con un botón para copiarla. En Google crea un cliente de tipo **Aplicación web** y añade esa dirección en **URIs de redireccionamiento autorizados**. Copia en el asistente el ID y el secreto del cliente, y escribe tu correo de Google.
+2. **Google.** En un proyecto nuevo de Google Cloud, Google pide antes la pantalla de consentimiento: nombre de la aplicación, correo de contacto y público. Si dejas la aplicación en modo de pruebas, añade a sus usuarios de prueba el correo de cada persona que vaya a entrar. El asistente muestra la dirección de retorno, por ejemplo `http://127.0.0.1:5173/oauth/google/callback`, con un botón para copiarla. En Google crea un cliente de tipo **Aplicación web** y añade esa dirección en **URIs de redireccionamiento autorizados**. Copia en el asistente el ID y el secreto del cliente, y escribe tu correo de Google.
 3. **Memoria.** Deja la generación de texto desactivada o elige proveedor y funciones.
 4. **Confirmación.** Revisa la dirección y pulsa **Instalar Kairos**.
 
-Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Configuración** y crea tu primer proyecto. Si la aplicación de Google está en modo de pruebas, añade los correos a sus usuarios de prueba.
+Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Configuración** y crea tu primer proyecto.
+
+Si se pasan las 72 horas, o escribiste mal el correo, prepara otro vínculo con el correcto. Con el ZIP, omite `-f kairos-compose.yaml`; con Portainer, ejecuta en la consola de `memory-api` la parte que empieza por `python`:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin link-identity --username admin --email admin@example.com
+```
 
 ## Instalación sin conexión con el ZIP
 
@@ -84,9 +90,9 @@ Espera al arranque de la API antes de consultar el código y sigue los pasos del
 
 La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google, y una instalación existente recibe su cliente con el trabajo `configure-google`. Conserva los datos, las claves, los permisos y los ajustes.
 
-Antes de actualizar, para el stack y haz una [copia de todos los volúmenes](#copias-de-seguridad). Después, desde la misma carpeta y con el mismo `.env`:
+Antes de actualizar, para el stack y haz una [copia de todos los volúmenes](#copias-de-seguridad). Los agentes y el portal se paran desde ahí hasta que termina el `up -d` del paso 1: lo que tarden la copia y la descarga de las imágenes. La base solo gana un índice. Después, desde la misma carpeta y con el mismo `.env`:
 
-1. Sustituye `kairos-compose.yaml` por el de la versión nueva y actualiza:
+1. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.5.0.yaml`, que necesitas para volver atrás, guarda en su lugar el de la versión nueva y actualiza:
 
    ```sh
    docker compose -p kairos -f kairos-compose.yaml up -d
@@ -117,11 +123,13 @@ Repite el comando. `configure-google` comprueba todas las respuestas antes de es
 
 ### Volver a la 0.5.0
 
-Arranca de nuevo el Compose de la 0.5.0, con el mismo `.env`:
+Arranca de nuevo el Compose de la 0.5.0, con el mismo `.env`. Usa el que renombraste, o guarda con ese nombre [el publicado](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-compose.yaml):
 
 ```sh
-docker compose -p kairos -f kairos-compose.yaml up -d --remove-orphans
+docker compose -p kairos -f kairos-compose-0.5.0.yaml up -d --remove-orphans
 ```
+
+Con el ZIP, ejecútalo en la carpeta de la 0.5.0 sin `-f kairos-compose-0.5.0.yaml`. Con Portainer, vuelve a poner en el stack el fichero de la 0.5.0.
 
 Se conservan los datos y las claves, y las personas entran con la contraseña que tenían. Las cuentas creadas con Google no tienen contraseña y no pueden entrar. Si más adelante vuelves a actualizar, el cliente de Google sigue configurado.
 
@@ -152,7 +160,7 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin list-identities
 ```
 
-El primer comando también recupera a un administrador que ha perdido su cuenta de Google. La [guía de identidad](https://github.com/daycry/kairos/blob/main/docs/identity.md) explica el resto.
+El primer comando también recupera a un administrador que ha perdido su cuenta de Google. La [guía de identidad](https://github.com/daycry/kairos/blob/main/docs/identity.es.md) explica el resto: donde escribe `docker compose --profile memory-admin run --rm --no-deps memory-admin`, usa `docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin`.
 
 ## Variables opcionales
 
@@ -201,6 +209,6 @@ Las credenciales de PostgreSQL se generan al inicio. El asistente no vuelve a ej
 
 ### Copias de seguridad
 
-Para el stack con `docker compose -p kairos stop` y copia **juntos** sus seis volúmenes: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` y `kairos_identity`. Una instalación 0.5.0 tiene los cinco primeros. Contienen credenciales: protege la copia. Una copia de un solo volumen no sirve.
+Para el stack con `docker compose -p kairos stop` y copia **juntos** sus seis volúmenes: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` y `kairos_identity`. Una instalación 0.5.0 tiene los cinco primeros. Las órdenes exactas están en [Copiar el paquete rápido](https://github.com/daycry/kairos/blob/main/docs/operations-backup.es.md#copiar-el-paquete-rápido). Contienen credenciales: protege la copia. Una copia de un solo volumen no sirve.
 
 Guías de Portainer para [importar imágenes](https://docs.portainer.io/user/docker/images/import) y [crear stacks](https://docs.portainer.io/user/docker/stacks/add).

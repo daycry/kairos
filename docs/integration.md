@@ -6,7 +6,7 @@ This page is the contract for whoever connects an agent or a plugin to the Kairo
 
 | You want | Use |
 |---|---|
-| Automatic memory in Claude Code, Codex or OpenCode | [`kairos-mem`](https://github.com/daycry/kairos-mem), the recommended plugin for agents. Today it captures locally; its synchronisation with the server needs OAuth access, which version 0.5.0 of Kairos does not include |
+| Automatic memory in Claude Code, Codex or OpenCode | [`kairos-mem`](https://github.com/daycry/kairos-mem), the recommended plugin for agents. With Kairos 0.6.0 it only keeps memory on your disk: to sync it needs a server with OAuth for clients, which arrives in a version after 0.6.0, and it has no command to use an API key |
 | Connect an agent to the server with a key | [`kairos install`](install.md), from the [earlier client](../client/README.md), or the direct MCP configuration on [this page](#short-list-of-tools-for-agents) |
 | Write your own integration | The contract on this page |
 
@@ -176,7 +176,20 @@ The whole list takes about 49,000 characters, which some clients load in every s
 - Without the header, or with an unknown value, the whole list arrives without an error. Case does not matter. If the header is repeated, all its values must match; otherwise the whole list arrives.
 - It works the same in kairos-mcp and in the internal MCP. The server announces the profiles in `capabilities.features.tool_profiles` of `GET /v1/auth/me`. If the field is missing, the server is earlier and may ignore the header.
 
-In the examples, `KAIROS_API_KEY` is an environment variable with your key. Replace the URL with that of your portal.
+**Who can use it today.** Any agent whose MCP you register by hand with a Kairos API key, as in the examples below. The server offers the list from version 0.6.0, but the client has to ask for it: updating the server changes nothing on its own. These two do not get the short list:
+
+- The bridge that `kairos install` sets up: it does not send the header, so it keeps showing the whole list. In each project use the bridge or the manual registration, not both.
+- `kairos-mem`: it knows how to ask for the list (since its version 1.1.0), but it cannot connect to Kairos 0.6.0, which has no OAuth for clients.
+
+In the examples, replace the URL with that of your portal. `KAIROS_API_KEY` is an environment variable with your key; set it in the terminal from which you open the agent, reading it from its private file:
+
+```sh
+export KAIROS_API_KEY="$(cat ~/private/kairos-agent.key)"
+```
+
+```powershell
+$env:KAIROS_API_KEY = (Get-Content -Raw C:/Private/kairos-agent.key).Trim()
+```
 
 **Claude Code**, in `.mcp.json` ([documentation](https://code.claude.com/docs/en/mcp)):
 
@@ -225,7 +238,7 @@ http_headers = { "X-Kairos-Tool-Profile" = "agent" }
 }
 ```
 
-The local bridge that `kairos install` sets up does not send this header, so it keeps showing the whole list.
+To check it, open the agent again. In Claude Code, `/mcp` shows eight tools next to `kairos`.
 
 ### Capture off
 

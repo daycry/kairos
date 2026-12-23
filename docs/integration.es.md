@@ -6,7 +6,7 @@ Esta página es el contrato para quien conecta un agente o un plugin con el serv
 
 | Quieres | Usa |
 |---|---|
-| Memoria automática en Claude Code, Codex u OpenCode | [`kairos-mem`](https://github.com/daycry/kairos-mem), el plugin recomendado para los agentes. Hoy captura en local; su sincronización con el servidor necesita el acceso OAuth, que la versión 0.5.0 de Kairos no incluye |
+| Memoria automática en Claude Code, Codex u OpenCode | [`kairos-mem`](https://github.com/daycry/kairos-mem), el plugin recomendado para los agentes. Con Kairos 0.6.0 solo guarda memoria en tu disco: para sincronizarla necesita un servidor con OAuth para clientes, que llega en una versión posterior a la 0.6.0, y no tiene ninguna orden para usar una clave de API |
 | Conectar un agente con el servidor mediante una clave | [`kairos install`](install.es.md), del [cliente anterior](../client/README.es.md), o la configuración MCP directa de [esta página](#lista-corta-de-herramientas-para-agentes) |
 | Escribir tu propia integración | El contrato de esta página |
 
@@ -170,7 +170,20 @@ La lista completa ocupa unos 49.000 caracteres, que algunos clientes cargan en c
 - Sin la cabecera, o con un valor desconocido, la lista llega completa y sin error. No se distinguen mayúsculas. Si la cabecera se repite, todos los valores deben coincidir; si no, la lista llega completa.
 - Funciona igual en kairos-mcp y en el MCP interno. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. Si falta el campo, el servidor es anterior y puede ignorar la cabecera.
 
-En los ejemplos, `KAIROS_API_KEY` es una variable de entorno con tu clave. Sustituye la URL por la de tu portal.
+**Quién puede usarla hoy.** Cualquier agente cuyo MCP registres a mano con una clave de API de Kairos, como en los ejemplos de abajo. El servidor ofrece la lista desde la versión 0.6.0, pero es el cliente quien tiene que pedirla: actualizar el servidor no cambia nada por sí solo. Estos dos no reciben la lista corta:
+
+- El puente que configura `kairos install`: no envía la cabecera, así que sigue mostrando la lista completa. En cada proyecto usa el puente o el registro a mano, no los dos.
+- `kairos-mem`: sabe pedir la lista (desde su versión 1.1.0), pero no puede conectarse a Kairos 0.6.0, que no tiene OAuth para clientes.
+
+En los ejemplos, sustituye la URL por la de tu portal. `KAIROS_API_KEY` es una variable de entorno con tu clave; defínela en la terminal desde la que abres el agente, leyéndola de su fichero privado:
+
+```sh
+export KAIROS_API_KEY="$(cat ~/private/kairos-agent.key)"
+```
+
+```powershell
+$env:KAIROS_API_KEY = (Get-Content -Raw C:/Private/kairos-agent.key).Trim()
+```
 
 **Claude Code**, en `.mcp.json` ([documentación](https://code.claude.com/docs/en/mcp)):
 
@@ -219,7 +232,7 @@ http_headers = { "X-Kairos-Tool-Profile" = "agent" }
 }
 ```
 
-El puente local que configura `kairos install` no envía esta cabecera, así que sigue mostrando la lista completa.
+Para comprobarlo, abre de nuevo el agente. En Claude Code, `/mcp` muestra ocho herramientas junto a `kairos`.
 
 ### Captura desactivada
 

@@ -35,7 +35,7 @@ Esta es la entrada de la guía de operaciones: qué mirar, qué hacer y dónde e
 | Embeddings | Incluidos | Tu servidor Ollama |
 | Puertos en `127.0.0.1` | 5173 | 5173 (web) y 8790 (API) |
 | Copias | [Copia de los volúmenes](operations-backup.es.md#copiar-el-paquete-rápido) | Órdenes y copia programada |
-| Consola `memory-admin` | No | Sí |
+| Consola `memory-admin` | Sus órdenes de cuentas y claves, [dentro de `memory-api`](operations-access.es.md#órdenes-de-consola) | Sí |
 
 No mezcles los dos: cada instalación tiene sus propios volúmenes. Salvo que se diga lo contrario, esta guía describe el despliegue avanzado, y sus órdenes se ejecutan desde la raíz del repositorio con el `.env` preparado.
 
@@ -77,7 +77,7 @@ Sus volúmenes contienen claves y contraseñas. Consérvalos juntos y protege la
 | `memory-admin` | Consola del operador. Se ejecuta por órdenes |
 | `memory-backup`, `memory-probe` | Opcionales: copia externa y sonda |
 
-Los puertos solo escuchan en el propio equipo. Para entrar desde fuera pon un proxy HTTPS delante de `5173` y define `MEMORY_ALLOWED_ORIGINS` y `MEMORY_COOKIE_SECURE=1` ([servidor remoto](server-install.es.md#instalar-en-un-servidor-remoto)). No publiques `8790`.
+Los puertos solo escuchan en el propio equipo. Para entrar desde fuera pon un proxy HTTPS delante de `5173`, define `MEMORY_PUBLIC_URL`, `MEMORY_ALLOWED_ORIGINS` y `MEMORY_COOKIE_SECURE=1` y registra la nueva dirección de retorno en tu cliente de Google ([servidor remoto](server-install.es.md#instalar-en-un-servidor-remoto)). No publiques `8790`.
 
 ## Revisión habitual
 

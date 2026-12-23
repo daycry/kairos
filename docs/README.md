@@ -14,4 +14,4 @@
 
 See the [full index](index.md), or find where each function is implemented in the [maintenance index](RAG-INDEX.md). The portal includes the manual, in Spanish, at `/docs/`. The screenshots use synthetic data.
 
-Every guide has an English page (`X.md`) and a Spanish one (`X.es.md`). The [index](index.md#languages) says which ones still lack one of the two.
+Every guide has an English page (`X.md`) and a Spanish one (`X.es.md`).

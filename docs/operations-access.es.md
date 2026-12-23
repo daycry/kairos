@@ -13,10 +13,16 @@ Las personas entran al portal con Google. Los agentes usan claves de API. No hay
 | Entender un 429 | [Peticiones y cuota](#límites-de-peticiones-y-cuota) o [accesos](#límites-de-acceso-y-ip-del-cliente) |
 | Saber quién hizo qué | [Auditoría](#auditoría) |
 
-Las órdenes de consola de esta página son para el despliegue avanzado y tienen esta forma:
+En el despliegue avanzado, las órdenes de consola de esta página tienen esta forma:
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps memory-admin <orden>
+```
+
+En el paquete rápido, ejecuta las mismas órdenes dentro de `memory-api`. Con el ZIP, omite `-f kairos-compose.yaml`:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin <orden>
 ```
 
 ## Órdenes de consola

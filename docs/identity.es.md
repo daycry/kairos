@@ -67,6 +67,8 @@ Para usar la API como persona, entra antes en el portal con Google y copia el va
 
 Cada cliente conserva su propia cookie y cabecera CSRF. Si vuelves a consultar `GET /v1/auth/me` con una sesión, actualiza `X-CSRF-Token` con el nuevo `csrf_token`. Las claves y los enlaces de invitación se muestran solo al crearlos. Si se pierde la respuesta o falla la escritura del fichero, revisa el inventario y revoca la emisión sin guardar antes de repetir. No imprimas las respuestas de creación.
 
+**Con el paquete rápido**, el asistente ya creó `admin`: sáltate el paso 1. En los comandos de consola, cambia `docker compose --profile memory-admin run --rm --no-deps memory-admin` por `docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin`. Con el ZIP, omite `-f kairos-compose.yaml`.
+
 ## 1. Primer administrador
 
 `bootstrap` crea la primera cuenta, `admin`, en una base vacía. Con `--google-email`, la cuenta de Google que tenga esa dirección verificada entra como `admin` la primera vez que inicie sesión, dentro de las 72 horas siguientes (`MEMORY_INVITE_TTL`). Desde entonces la cuenta queda vinculada por su identificador de Google y la dirección deja de contar. Si instalaste con `deploy-memory.py --apply --fresh --google-email`, este paso ya está hecho.
@@ -113,7 +115,7 @@ A partir de aquí, cada titular usa su propia sesión en su terminal. Si usáis 
 
 ## 3. Proyecto propio y compartido
 
-**Portal.** Como Lucía, crea el proyecto en **Configuración**. El portal todavía no tiene una pantalla para compartirlo con otra persona: usa la API.
+**Portal.** Como Lucía, crea el proyecto en **Configuración**. Un administrador general puede dar acceso después a Marta en **Usuarios → Editar permisos**. Un propietario que no es administrador general todavía no tiene pantalla para hacerlo: usa la API.
 
 **API.** Quien crea un proyecto es su propietario y tiene todos los permisos. La captura nace desactivada; el ejemplo la abre a resúmenes para que la máquina pueda guardar una nota. Marta debe haber aceptado su invitación.
 

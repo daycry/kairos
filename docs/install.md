@@ -20,7 +20,15 @@ Save the key without the `Bearer` prefix, quotes or JSON in a private file outsi
 
 The package is `@daycry/kairos`, version `0.4.2`. **Version 0.4.2 is not published on npm**, and it works with the 0.5.0 server. A new clone does not contain the generated package, because `client/artifacts/` is in `.gitignore`. To install from a clone, first generate the tarball and then install that file.
 
-Clone the repository with `git clone https://github.com/daycry/kairos.git`. From its `client` folder, generate the local tarball (it publishes nothing):
+Clone the repository and move to the last published version, because `main` can be ahead of it:
+
+```sh
+git clone https://github.com/daycry/kairos.git
+cd kairos
+git checkout $(git describe --tags --abbrev=0 --match "v*")
+```
+
+From its `client` folder, generate the local tarball (it publishes nothing). On Linux and macOS, use `mkdir -p artifacts` instead of `New-Item …`:
 
 ```powershell
 New-Item -ItemType Directory -Force ./artifacts | Out-Null
