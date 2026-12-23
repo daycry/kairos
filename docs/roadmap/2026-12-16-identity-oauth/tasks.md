@@ -1560,22 +1560,29 @@ Repuestas en `ab12c5c`: un error interno no gasta los fallos de la IP, la métri
 ### T-109 — Paquete autónomo: Google en el asistente y en una instalación ya sellada
 
 - **Descripción**: El asistente pide el cliente de Google y el correo del administrador en vez de una contraseña. Una tarea `configure-google` los añade a una instalación 0.5.0 ya sellada, que hoy no tiene forma de recibirlos. La prueba de humo de `publish-images.yml` (línea 136) deja de enviar una contraseña.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
 - **Previsión IA**: 340 k in / 30 k out tok
 - **Dependencias**: T-48, T-49
 - **Tipo**: devops
-- **Archivos**: `packaging/standalone/first_run.py`, `packaging/standalone/setup/index.html`, `packaging/standalone/setup/setup.js`, `packaging/standalone/stack.py`, `packaging/standalone/README.md`, `.github/workflows/publish-images.yml`, `scripts/tests/test_standalone_first_run.py`, `docs/server-install.md`
+- **Archivos**: `packaging/standalone/first_run.py`, `packaging/standalone/setup/index.html`, `packaging/standalone/setup/setup.js`, `packaging/standalone/stack.py`, `packaging/standalone/README.md`, `.github/workflows/publish-images.yml`, `scripts/tests/test_standalone_first_run.py`, `docs/server-install.md`, `docs/server-install.es.md`, `README.md`, `README.es.md`, `docs/architecture.md`, `docs/architecture.es.md`, `docs/index.es.md`, `docs/RAG-INDEX.es.md`, `packaging/standalone/README.es.md`, `packaging/standalone/bundle.py`, `packaging/standalone/setup/setup.css`, `scripts/tests/test_standalone_package.py`, `scripts/tests/test_ci_workflow.py`, `scripts/tests/test_docs_bilingual.py`
 - **Verificación**:
   - `SCRIPTS -p test_standalone_first_run.py` → `OK`
   - lectura: `publish-images.yml` termina el asistente sin contraseña
 
 **Criterios de aceptación**
-- [ ] El asistente deja una instalación en la que entra el administrador con Google; `GOOGLE_SETUP` desaparece
-- [ ] Una instalación 0.5.0 sellada recibe el cliente de Google con `configure-google`, sin perder datos ni claves
+- [x] El asistente deja una instalación en la que entra el administrador con Google; `GOOGLE_SETUP` desaparece
+- [x] Una instalación 0.5.0 sellada recibe el cliente de Google con `configure-google`, sin perder datos ni claves
 
-**Notas**: Sale de la T-43. Hasta entonces el asistente responde 501 y no crea nada; `main` no debe publicar imágenes con ese estado.
+- **Changelog**: La instalación rápida pide un cliente de Google en vez de una contraseña. Una 0.5.0 lo recibe con `configure-google`, sin perder datos ni claves.
+
+**Notas**: Sale de la T-43.
+
+RED: `test_standalone_*.py` falló con 87 pruebas, 3 fallos y 83 errores (sin IDENTITY, Invalid, public_origin ni configure-google) · 2026-12-23.
+
+GREEN: `test_standalone_*` 88 OK en Linux y Windows; `test_ci_workflow` 54, `test_docs_bilingual` 8 y `test_kairos_it` 4 OK. Docker, con Google simulado: alta con Chromium; 0.5.0 publicada → actualizada (clave, búsqueda y MCP siguen; `oidc_not_configured`, sin 500) → `configure-google` → entra `admin`; SIGKILL antes de cada tipo de escritura y repetición; los dos pasos del workflow. Corregido: el reinicio incluye `memory-web` (nginx guardaba una IP vieja y MCP daba 502). Sin probar: Google real y `memory-egress` en ese camino (los sustituye el doble).
+Deuda: páginas pendientes de T-107 sin el volumen `identity` (`docs/operations.md`).
 
 ### T-50 — Revisión y cierre de fase
 
