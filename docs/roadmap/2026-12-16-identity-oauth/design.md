@@ -342,8 +342,8 @@ Una `redirect_uri` de loopback (RFC 8252 §7.3) coincide si el esquema es `http`
 
 - Muestra el nombre del cliente y el host de su `redirect_uri`.
 - Preselecciona el nivel pedido, ningún proyecto y 90 días.
-- Ofrece solo los proyectos donde `_delegate` de la sesión admite todos los permisos del nivel.
-- Al decidir, vuelve a comprobar `_delegate`.
+- Ofrece solo los proyectos donde la sesión tiene **todos los permisos del nivel** (CA-34, un `_require` por permiso). No exige `admin`: conectar un agente propio no reparte acceso a otra persona, y un miembro con lectura y escritura debe poder hacerlo. Corrección del 2026-12-23: antes decía `_delegate`, que sí lo exige.
+- Al decidir, vuelve a comprobarlo.
 
 **Emisión en `/oauth/token`, concesión de código:**
 
@@ -354,7 +354,7 @@ Una `redirect_uri` de loopback (RFC 8252 §7.3) coincide si el esquema es `http`
    - la misma `redirect_uri`, es decir, la cadena que se envió en la autorización;
    - `S256(code_verifier)` igual al desafío, comparado en tiempo constante;
    - un recurso válido.
-3. Vuelve a comprobar `_delegate` del usuario. Si ha perdido algún permiso, responde `invalid_grant`.
+3. Vuelve a comprobar que el usuario tiene los permisos del nivel en cada proyecto (la misma regla del consentimiento, sin `admin`). Si ha perdido alguno, responde `invalid_grant`.
 4. En la misma transacción emite el token con `store_access.issue_token` (una fila `kind=oauth` en `api_keys`, que termina en `_access_changed`), marca la concesión como `exchanged` y anota `key_id`.
 5. Si el código ya se había intercambiado, responde `invalid_grant`, **revoca** `key_id` y audita `oauth.code_reused` (CA-33).
 6. Respuesta: `{access_token: "mpo_…", token_type: "Bearer", expires_in, scope}`, sin `refresh_token`.
@@ -459,7 +459,7 @@ Se añade la línea base `contracts_base_6d8590b`, con los contratos que tenía 
   - `oauth`;
   - `ci`;
   - `service`: la de `probe-provision`, que crea la CLI y escribe en un fichero.
-- **`POST /v1/keys`** emite un token de CI `mpo_` (`kind=ci`).
+- **`POST /v1/keys`** emite un token de CI `mpo_` (`kind=ci`). Sigue pasando por `_delegate` (`admin` en cada proyecto), como las claves de hoy.
   - Exige sesión: con un Bearer responde 403.
   - `KeyInput` gana `ttl_days` (90, 180 o 365). Es opcional en el esquema y obligatorio en el servidor: si falta, o si llega `expires_at`, la respuesta es 422 `invalid_key_expiry`.
   - Los `scopes` deben coincidir exactamente con un nivel. Con `admin`, 422.
@@ -896,6 +896,7 @@ Fuera de este repositorio, en `kairos-mem` (K8): manifiestos de plugin de los tr
 
 | Fecha | Cambio |
 |---|---|
+| 2026-12-23 | Consentimiento y emisión `oauth` siguen CA-34: bastan los permisos del nivel en el proyecto, sin `admin`. Los tokens `ci` siguen exigiendo `admin` (`_delegate`) |
 | 2026-12-16 | T-04, correcciones de las sesiones custom-agents y kairos-mem: `kairos-mem` es el único cliente preregistrado (custom-agents 5.0.0 no hace OAuth; DC-06, DC-13); `redirect_uri` de loopback con ruta idéntica y puerto libre (`/callback` para `kairos-mem`); `<url>` como recurso canónico; `status` de CA-73 con `kind`, `permissions`, `features` y `checked_at`; sin `credential.json` como interfaz (DC-17) |
 | 2026-12-16 | DC-17 y DC-13 ajustados según el orquestador: cliente preregistrado `kairos-mem`; corte sin retrocompatibilidad (`kairos-mem` 1.0.0 y custom-agents 5.0.0, sin respaldo `mp_`); `kairos-it.py` como prueba de contrato del servidor; `server/VERSION` como único origen de versión; `mcp-write-tools.json` en `docs/contracts/`; eventos «golden» en JSON |
 | 2026-12-16 | Diseño creado (`borrador`) sobre `f19a39e`: DC-01 a DC-17 y opciones O1, O2 y O3, con O1 recomendada. Incluye la ampliación de CA-15 (`capabilities.projects`, `89c0619`) y K8 (`kairos-mem`, `f19a39e`). Opciones presentadas al usuario a través del orquestador |

@@ -68,7 +68,7 @@ test-plan: test-plan.md
 | Fase 11 — Login con Google (CA-16 a CA-18, DC-01, DC-02) | 5 | 5 | 100.0% | 0 / 125.4h | 0 / 12.9h | 0 / 3.2h | 0 / 3219 k |
 | Fase 12 — Sin contraseñas y «Mi cuenta» (CA-19, CA-20) | 3 | 3 | 100.0% | 0 / 43.8h | 0 / 4.5h | 0 / 1.1h | 0 / 1124 k |
 | Fase 13 — Invitaciones, vínculos y recuperación por CLI (CA-22 a CA-27, DC-03) | 6 | 6 | 100.0% | 0 / 139.8h | 0 / 14.4h | 0 / 3.6h | 0 / 3663 k |
-| Fase 14 — Cierre del hito H2: identidad con Google | 2 | 3 | 66.7% | 0 / 15.6h | 0 / 4.1h | 0 / 1.0h | 0 / 1027 k |
+| Fase 14 — Cierre del hito H2: identidad con Google | 3 | 3 | 100.0% | 0 / 15.6h | 0 / 4.1h | 0 / 1.0h | 0 / 1027 k |
 | Fase 15 — Prototipo de clientes, metadatos, 401 y recurso (CA-28, CA-29, CA-35, CA-36) | 1 | 5 | 20.0% | 0 / 84.6h | 0 / 11.8h | 0 / 2.9h | 0 / 2948 k |
 | Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15) | 0 | 3 | 0% | 0 / 79.8h | 0 / 8.2h | 0 / 2.0h | 0 / 2048 k |
 | Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 0 | 6 | 0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **60** | **109** | **55.0%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| **TOTAL** | **61** | **109** | **56.0%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1336,7 +1336,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ## Fase 14 — Cierre del hito H2: identidad con Google
 
-**Estado**: en-progreso · **Hito**: H2 · **Estimado**: 15,6h (13,0h base) · **Real**: — · **Coste est.**: 780 € · **Tokens est.**: 1027 k
+**Estado**: completado · **Hito**: H2 · **Estimado**: 15,6h (13,0h base) · **Real**: — · **Coste est.**: 780 € · **Tokens est.**: 1027 k
 
 ### T-51 — Ensayo aislado de H2 (requiere OK para `docker compose up`)
 
@@ -1391,7 +1391,8 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-53 — Comprobaciones de cierre, CHANGELOG y PR del hito H2 (requiere OK)
 
 - **Descripción**: **El PR requiere OK expreso del usuario.** Suites, contratos, `CHANGELOG*.md` (contraseñas retiradas; sin publicar hasta 0.5.0) y PR.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 2h · real —
 - **Tiempo IA (ejec.)**: est. 0.21h · real —
 - **Previsión IA**: 57 k in / 5 k out tok
@@ -1403,8 +1404,16 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `gh pr view --json number,state` → `state: OPEN`
 
 **Criterios de aceptación**
-- [ ] OK del usuario anotado en `Notas`
-- [ ] Nada publicado ni desplegado
+- [x] OK del usuario anotado en `Notas`
+- [x] Nada desplegado; la publicación la pidió el usuario (ver `Notas`)
+
+**Notas**:
+
+- OK del usuario (2026-12-23): «ya he entrado, publica la 0.6.0», después de entrar con el Google real en un Kairos local. Sustituye el criterio «nada publicado».
+- [PR 18](https://github.com/daycry/kairos/pull/18) fusionada en `main` (`f55b4f3`) y Kairos 0.6.0 publicada: ZIP, Compose e imágenes en GHCR, con descarga pública comprobada.
+- `SUITE` en la CI de `9bd4857`: seis trabajos en verde, 2.677 pruebas del servidor.
+- Después de publicar: actualización 0.5.0 → 0.6.0 con el Compose y las imágenes públicas, correcta (servicios sanos, clave anterior aceptada, contraseñas en 410).
+- Límite: el cliente de Google solo se ha probado en `localhost`, no detrás de un dominio HTTPS.
 
 ---
 
@@ -1605,6 +1614,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 **Criterios de aceptación**
 - [ ] Respuesta sin `refresh_token` y con `Cache-Control: no-store`
+- [ ] La redacción reconoce `mpo_` en `privacy.py` y en `redaction-cases.json`, antes de publicar la primera versión que emite tokens; hash nuevo comunicado a `kairos-mem` y `custom-agents`
 
 ### T-64 — `/oauth/revoke`, CSRF, origen, `frame-ancestors` y `state`
 
