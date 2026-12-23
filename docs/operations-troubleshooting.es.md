@@ -18,7 +18,7 @@ La última orden es solo para el despliegue avanzado. Reúne el estado y los úl
 |---|---|---|
 | El portal no abre | `memory-web` o el proxy HTTPS | Prueba `http://127.0.0.1:5173/health/live` en el servidor. Si responde, el problema está en tu proxy |
 | Nadie puede entrar con Google | Google no configurado o sin salida | Mira el aviso del portal y la [salida hacia Google](operations-access.es.md#salida-hacia-google) |
-| Una persona no puede entrar | No tiene usuario, está deshabilitada o su cuenta no está vinculada | `list-identities`, y después `link-identity` o una invitación ([identidad](identity.md)) |
+| Una persona no puede entrar | No tiene usuario, está deshabilitada o su cuenta no está vinculada | `list-identities`, y después `link-identity` o una invitación ([identidad](identity.es.md)) |
 | Lo guardado no aparece en la búsqueda | El trabajador no avanza | [Cola atascada](operations-monitoring.es.md#cola-atascada) |
 | La búsqueda encuentra palabras pero no significados | Ollama no responde o falta el modelo | [Conectar con Ollama](operations-tuning.es.md#conectar-con-ollama) |
 | Un agente no guarda nada | Captura desactivada en el proyecto, o cola en el equipo | Política del proyecto en **Configuración**, y `kairos doctor --online` en el equipo |
@@ -64,7 +64,7 @@ El registro anota cada rechazo como `limit_rejected`, con el `key_id` o el `user
 | `store_timeout` | Una consulta superó su plazo | Mira cuál es antes de subir el plazo |
 | `service_unavailable` | La base no responde, u otro fallo no previsto | `memory-postgres` y su espacio en disco. Si está sana, busca `unhandled_exception` por `request_id` |
 | `not_ready` | Lo da `/health/ready` cuando no puede usar la base | `memory-postgres` y la fase `migrate` |
-| `google_unavailable`, `oidc_not_configured` | Google no responde, o el servidor no tiene cliente de Google | [Salida hacia Google](operations-access.es.md#salida-hacia-google) o [identidad](identity.md) |
+| `google_unavailable`, `oidc_not_configured` | Google no responde, o el servidor no tiene cliente de Google | [Salida hacia Google](operations-access.es.md#salida-hacia-google) o [identidad](identity.es.md) |
 
 Una búsqueda en la que solo falla una capa responde 200 con `partial`. No es una caída.
 
@@ -95,7 +95,7 @@ Si se corta la conexión al enviar, puede que el servidor lo haya guardado. El c
 
 - No borres la cola del equipo ni crees el mismo contenido con otro identificador: duplicarías memorias.
 - No publiques otra copia de un documento porque tarde en indexarse. Consulta antes su estado con `document_status`.
-- Si haces una integración propia, sigue el [contrato de integración](integration.md).
+- Si haces una integración propia, sigue el [contrato de integración](integration.es.md).
 
 ## Redacción en rutas de escritura
 
@@ -125,4 +125,4 @@ Antes de guardar, Kairos busca secretos en el texto. En las capturas los oculta;
 | `invalid_capture_text`, `capture_tree_too_large` | El texto lleva JSON que no se puede revisar: demasiado anidado o con números enormes | Simplifícalo o guárdalo como texto resumido |
 | `redaction_budget_exceeded` | Revisar el texto cuesta demasiado | Divídelo o acórtalo |
 
-Un rechazo no guarda nada ni gasta cuota. Un `<private>` sin cerrar oculta todo lo que sigue en esa captura. En `structured`, los **nombres** de los campos y los números siguen visibles: no pongas ahí datos privados. La lista de formatos reconocidos está en [configuración](configuration.md).
+Un rechazo no guarda nada ni gasta cuota. Un `<private>` sin cerrar oculta todo lo que sigue en esa captura. En `structured`, los **nombres** de los campos y los números siguen visibles: no pongas ahí datos privados. La lista de formatos reconocidos está en [configuración](configuration.es.md).

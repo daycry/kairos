@@ -137,7 +137,7 @@ Son tres proyectos separados. Cada uno funciona sin los otros dos.
 |---|---|---|
 | **Kairos** (este repositorio) | El servidor, el portal, el servidor MCP y el cliente `@daycry/kairos` | — |
 | [**kairos-mem**](https://github.com/daycry/kairos-mem) 1.0.0 | Plugin de memoria para Claude Code, Codex y OpenCode. Captura las sesiones y las guarda en tu disco, sin cuenta | Puede sincronizar esa memoria local con un servidor Kairos |
-| [**custom-agents**](https://github.com/daycry/custom-agents) | Flujo de desarrollo: requisitos, plan, revisión y evidencias | Publica en Kairos el conocimiento aprobado y comparte el estado del trabajo. [Integración](docs/integration.md) |
+| [**custom-agents**](https://github.com/daycry/custom-agents) | Flujo de desarrollo: requisitos, plan, revisión y evidencias | Publica en Kairos el conocimiento aprobado y comparte el estado del trabajo. [Integración](docs/integration.es.md) |
 
 <!-- H2: login -->
 `kairos-mem login` necesita el servidor OAuth de Kairos, que **la 0.5.0 no incluye**: llega en una versión posterior. Con la 0.5.0, `kairos-mem` funciona en local y los agentes llegan al servidor con el cliente y la clave descritos arriba. El [contrato OAuth para clientes](docs/contracts/kairos-oauth-clients.es.md) sigue siendo un borrador.
@@ -152,10 +152,10 @@ Son tres proyectos separados. Cada uno funciona sin los otros dos.
 | Análisis local de código | Una opción del cliente | La máquina del agente |
 
 - **Proveedores externos.** Si eliges uno, recibe el texto que necesitan esas funciones. El agente que conectes también puede enviar a su propio modelo lo que encuentre.
-- **Secretos.** El cliente y el servidor redactan los formatos que reconocen, y los bloques marcados con `<private>`, antes de guardar. La redacción no detecta todos los secretos: consulta sus [límites conocidos](docs/configuration.md#límites-conocidos-de-la-redacción).
+- **Secretos.** El cliente y el servidor redactan los formatos que reconocen, y los bloques marcados con `<private>`, antes de guardar. La redacción no detecta todos los secretos: consulta sus [límites conocidos](docs/configuration.es.md#límites-conocidos-de-la-redacción).
 - **El texto recuperado es un dato.** Una fuente puede contener instrucciones erróneas o maliciosas. Los agentes no deben seguirlas.
 - **Red.** La base de datos no publica ningún puerto. El portal escucha en loopback y un origen remoto exige HTTPS. No expongas el puerto HTTP a Internet.
-- **Límites.** Cada credencial tiene un ritmo de peticiones y una cuota diaria de escritura, y los inicios de sesión fallidos repetidos se bloquean. [Valores](docs/configuration.md).
+- **Límites.** Cada credencial tiene un ritmo de peticiones y una cuota diaria de escritura, y los inicios de sesión fallidos repetidos se bloquean. [Valores](docs/configuration.es.md).
 
 ## Configuración esencial
 
@@ -169,7 +169,7 @@ La instalación rápida no necesita variables en local. Para cambiar algo, crea 
 | `KAIROS_EMBED_THREADS` | `2` | Quieres dar más o menos CPU a E5 (de 1 a 32) |
 | `KAIROS_TRUSTED_PROXIES` | El proxy web y la pasarela del stack | Hay otro proxy delante y Kairos debe ver la IP de cada cliente |
 
-El despliegue avanzado usa las variables `MEMORY_*`. Las dos modalidades están en [Configuración](docs/configuration.md).
+El despliegue avanzado usa las variables `MEMORY_*`. Las dos modalidades están en [Configuración](docs/configuration.es.md).
 
 ## Actualizar
 
@@ -229,11 +229,11 @@ La documentación se escribe en inglés (`X.md`) y en español (`X.es.md`). `scr
 |---|---|
 | Instalar el servidor | [Servidor](docs/server-install.es.md) · [HestiaCP](docs/server-install-hestia.es.md) · [Paquete de instalación rápida](packaging/standalone/README.md) |
 | Conectar un agente | [Clientes](docs/install.es.md) |
-| Usar el portal | [Manual](docs/manual.md) |
-| Gestionar personas, proyectos y claves | [Identidad](docs/identity.md) |
-| Elegir modelos, puertos y políticas | [Configuración](docs/configuration.md) |
+| Usar el portal | [Manual](docs/manual.es.md) |
+| Gestionar personas, proyectos y claves | [Identidad](docs/identity.es.md) |
+| Elegir modelos, puertos y políticas | [Configuración](docs/configuration.es.md) |
 | Operar, copiar y restaurar | [Operación](docs/operations.es.md) |
-| Construir sobre Kairos | [Contratos](docs/contracts/README.es.md) · [Integración](docs/integration.md) · [Servidor MCP](mcp/README.md) |
+| Construir sobre Kairos | [Contratos](docs/contracts/README.es.md) · [Integración](docs/integration.es.md) · [Servidor MCP](mcp/README.es.md) |
 | Saber cómo está hecho | [Arquitectura](docs/architecture.es.md) · [Elección del modelo de embeddings](packaging/standalone/EMBEDDINGS.es.md) |
 | Seguir el desarrollo | [Registro de cambios](CHANGELOG.es.md) · [Roadmap](docs/roadmap/README.md) |
 

@@ -246,4 +246,4 @@ Cada equipo guarda en disco sus capturas hasta que el servidor las acepta. **El 
 - `capture_queue_stale` significa que hay capturas esperando más de 900 s. `KAIROS_QUEUE_STALE_SECONDS` cambia ese umbral. El estado pasa a `degraded` y la orden sale con 1.
 - `capture_queue: {"status": "unreadable"}` significa que no pudo leer el fichero.
 
-Las causas y soluciones están en la [guía del cliente](../client/README.md).
+Las causas y soluciones están en la [guía del cliente](../client/README.es.md).

@@ -131,7 +131,7 @@ Set `MEMORY_SECRETS_DIR` before you use Compose. Its directory must be outside t
 
 Do not copy credentials into `.env.example`, the README or the repository. Git ignores `.env` and `.private`.
 
-Kairos has no passwords: people sign in to the portal with Google, and without a Google client nobody can get in. Configure it before you install. Its variables and its secret file are in [Google configuration](configuration.md#configuración-de-google-en-memory-api).
+Kairos has no passwords: people sign in to the portal with Google, and without a Google client nobody can get in. Configure it before you install. Its variables and its secret file are in [Google configuration](configuration.md#google-setup-in-memory-api).
 
 ## First installation
 

@@ -73,13 +73,13 @@ node .kairos/runtime/0.4.2/bin/kairos.mjs doctor --root . --online
 
 La primera comprobación valida archivos, hashes y configuración local. La segunda inicializa MCP y consulta herramientas y proyectos. Es de lectura: no crea memorias, no publica documentos y no prueba al trabajador de generación. Un estado `ready` significa que esas comprobaciones terminaron; no certifica la aceptación completa de tu cliente.
 
-Reabre el cliente si necesita recargar sus servidores. Revisa que aparece `kairos`, autoriza su conexión conforme a las reglas del cliente y pide listar proyectos. Después haz una búsqueda sobre un proyecto autorizado y abre un detalle. Para comprobar escritura, usa solo un proyecto de prueba con captura permitida, registra un resumen autorizado, espera `event_status` y recupéralo. El recorrido está descrito en [integración](integration.md).
+Reabre el cliente si necesita recargar sus servidores. Revisa que aparece `kairos`, autoriza su conexión conforme a las reglas del cliente y pide listar proyectos. Después haz una búsqueda sobre un proyecto autorizado y abre un detalle. Para comprobar escritura, usa solo un proyecto de prueba con captura permitida, registra un resumen autorizado, espera `event_status` y recupéralo. El recorrido está descrito en [integración](integration.es.md).
 
 ## Los tres componentes y la ruta MCP
 
 Kairos son tres componentes: el servidor (`memory-api` y `memory-worker`, único con acceso a PostgreSQL), **kairos-mcp** (`memory-mcp`, el servicio que publica las 34 herramientas MCP y las traduce a `/v1`) y el cliente (este paquete, el CLI y su puente stdio). El servidor y kairos-mcp comparten versión, hoy la 0.5.0; el cliente lleva la suya, hoy la 0.4.2. Para instalar un cliente solo necesitas la dirección base del servidor y una clave: el puente construye `/mcp/` y el proxy de la entrada web la enruta a kairos-mcp, que usa tu misma clave contra `/v1`. `doctor --online` comprueba esa ruta.
 
-El MCP interno de `memory-api` (`:8790/mcp/`) está en desuso desde la 0.4.0. La 0.5.0 lo conserva en el despliegue avanzado, montado mientras `MEMORY_MOUNT_MCP` valga `1` (su valor por defecto); el paquete rápido lo desmonta. Se retirará en una versión posterior. Un cliente instalado con esta versión no lo usa. Si tienes una conexión antigua que apunta a `http://127.0.0.1:8790/mcp/` o a `/memory-api/mcp/`, vuelve a instalar con la dirección base de la entrada web (`install --replace`); la guía de migración y la forma de localizar a los rezagados están en [Integración](integration.md#migración-el-mcp-interno-queda-en-desuso-y-se-retira-en-la-050) y en [Operación](operations-upgrade.es.md#retirar-el-mcp-interno).
+El MCP interno de `memory-api` (`:8790/mcp/`) está en desuso desde la 0.4.0. La 0.5.0 lo conserva en el despliegue avanzado, montado mientras `MEMORY_MOUNT_MCP` valga `1` (su valor por defecto); el paquete rápido lo desmonta. Se retirará en una versión posterior. Un cliente instalado con esta versión no lo usa. Si tienes una conexión antigua que apunta a `http://127.0.0.1:8790/mcp/` o a `/memory-api/mcp/`, vuelve a instalar con la dirección base de la entrada web (`install --replace`); la guía de migración y la forma de localizar a los rezagados están en [Integración](integration.es.md#el-mcp-interno-en-desuso-se-retira-en-la-100) y en [Operación](operations-upgrade.es.md#retirar-el-mcp-interno).
 
 ## Recuperar una instalación local
 
@@ -180,8 +180,8 @@ Referencias de integración: [hooks de Codex](https://learn.chatgpt.com/docs/hoo
 
 ## Límites del instalador
 
-La navegación local de código es una opción independiente de la captura: `--code-analysis on` añade herramientas locales al proxy y fija su raíz. El valor predeterminado es `off`. Cambiarlo requiere `--replace` y todos los clientes gestionados. No se explora ni publica todo el repositorio. La entrega actual informa expresamente de sus límites léxicos: [análisis local](code-analysis.md). Para revisar el artefacto y distinguir instalación local de disponibilidad pública, consulta [entrega CLI](release-cli.md).
+La navegación local de código es una opción independiente de la captura: `--code-analysis on` añade herramientas locales al proxy y fija su raíz. El valor predeterminado es `off`. Cambiarlo requiere `--replace` y todos los clientes gestionados. No se explora ni publica todo el repositorio. La entrega actual informa expresamente de sus límites léxicos: [análisis local](code-analysis.es.md). Para revisar el artefacto y distinguir instalación local de disponibilidad pública, consulta [entrega CLI](release-cli.es.md).
 
 No crea usuarios, claves ni proyectos; no arranca Docker ni los clientes y no lee transcripciones. La instalación básica prepara MCP; los hooks requieren las opciones anteriores. La integración que decide cuándo llamar `remember` debe respetar autorización, privacidad e identidades estables. El paquete no se ha publicado todavía en npm.
 
-Fuente: [guía del paquete](../client/README.md), [manifiesto](../client/package.json) y [entrada ejecutable](../client/bin/kairos.mjs).
+Fuente: [guía del paquete](../client/README.es.md), [manifiesto](../client/package.json) y [entrada ejecutable](../client/bin/kairos.mjs).

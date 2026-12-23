@@ -105,7 +105,7 @@ El despliegue crea un fichero `google_client_secret` vacío si falta, porque Com
 docker compose --profile memory up -d --no-deps --force-recreate memory-api
 ```
 
-La configuración de Google está en [identidad](identity.md).
+La configuración de Google está en [identidad](identity.es.md).
 
 ## Qué bloquea cada migración
 
@@ -328,7 +328,7 @@ No cambies a otra versión mayor de PostgreSQL cambiando solo la imagen: el volu
 `/mcp/` en la entrada web lo sirve `memory-mcp` (kairos-mcp). La API conserva además un MCP interno en `http://127.0.0.1:8790/mcp/` y en `/memory-api/mcp/` de la entrada web. Está en desuso. La 0.5.0 todavía lo incluye y una versión posterior lo quitará. Puedes apagarlo ya:
 
 1. Busca clientes que aún lo usen: `docker compose logs memory-api` y filtra por `mcp_legacy_used`.
-2. Pásalos a la dirección de la entrada web ([integración](integration.md)).
+2. Pásalos a la dirección de la entrada web ([integración](integration.es.md)).
 3. Cuando no aparezca ninguno durante un tiempo representativo, pon `MEMORY_MOUNT_MCP=0` en `.env` y recrea la API con `docker compose --profile memory up -d memory-api`. Esas direcciones pasarán a responder 404.
 
 Para volver a activarlo, pon `MEMORY_MOUNT_MCP=1`. El paquete rápido ya lo trae apagado.

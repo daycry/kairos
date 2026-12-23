@@ -76,7 +76,7 @@ A la espera del traslado de la fase 25, `scripts/accept-native-clients.py`, `scr
 
 ## Observaciones estructuradas
 
-Un cliente que quiera que el servidor compruebe una observación pone el documento en `payload.structured` del evento que envía a `POST /v1/observations` (o a la herramienta `observation_add`). El documento lleva su propio `schema_version`, que elige el esquema. Si no cumple, la respuesta es un 422 `invalid_observation` con la ruta JSON del primer error y sin contenido. Un evento sin `payload.structured` no se valida. Los límites están en los ficheros de esquema (`maxLength`, `maxItems`), y [integración](../integration.md#observaciones-estructuradas-con-esquema-versionado) los recoge.
+Un cliente que quiera que el servidor compruebe una observación pone el documento en `payload.structured` del evento que envía a `POST /v1/observations` (o a la herramienta `observation_add`). El documento lleva su propio `schema_version`, que elige el esquema. Si no cumple, la respuesta es un 422 `invalid_observation` con la ruta JSON del primer error y sin contenido. Un evento sin `payload.structured` no se valida. Los límites están en los ficheros de esquema (`maxLength`, `maxItems`), y [integración](../integration.es.md#observaciones-estructuradas-con-esquema-versionado) los recoge.
 
 ## Validar un documento en local
 

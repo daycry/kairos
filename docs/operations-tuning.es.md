@@ -4,7 +4,7 @@
 
 Los valores por defecto sirven para una instalación pequeña. Cambia uno solo si has visto un síntoma, de uno en uno, y mide antes y después con los mismos datos. Subir plazos o concurrencia a ciegas suele esconder el problema. Esta página es para el despliegue avanzado.
 
-La lista completa de variables está en [configuración](configuration.md). Los límites de peticiones por clave están en [claves y acceso](operations-access.es.md#límites-de-peticiones-y-cuota).
+La lista completa de variables está en [configuración](configuration.es.md). Los límites de peticiones por clave están en [claves y acceso](operations-access.es.md#límites-de-peticiones-y-cuota).
 
 ## Cómo cambiar un valor
 
@@ -116,7 +116,7 @@ Encola un trabajo por cada documento o nota vigente sin fragmentos. Puedes repet
 
 ### No responder cuando nada encaja
 
-La abstención hace que una búsqueda diga que no hay nada relevante en vez de devolver lo menos malo. Está apagada (`MEMORY_ABSTAIN_DEFAULT=off`) y necesita un umbral por modelo en `MEMORY_ABSTAIN_THRESHOLDS`. Sin umbral, una petición que la pida responde normal, con `abstention: "uncalibrated"`. `nomic-embed-text` no tiene hoy un umbral recomendado; véase [configuración](configuration.md).
+La abstención hace que una búsqueda diga que no hay nada relevante en vez de devolver lo menos malo. Está apagada (`MEMORY_ABSTAIN_DEFAULT=off`) y necesita un umbral por modelo en `MEMORY_ABSTAIN_THRESHOLDS`. Sin umbral, una petición que la pida responde normal, con `abstention: "uncalibrated"`. `nomic-embed-text` no tiene hoy un umbral recomendado; véase [configuración](configuration.es.md).
 
 ## Borrar datos antiguos (`prune-tables`)
 

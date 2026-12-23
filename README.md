@@ -152,7 +152,7 @@ They are three separate projects. Each one works without the other two.
 | Local code analysis | An option of the client | The machine of the agent |
 
 - **External providers.** If you choose one, it receives the text those functions need. The agent you connect may also send what it finds to its own model.
-- **Secrets.** Client and server redact the formats they recognise, and blocks marked `<private>`, before saving. Redaction does not catch every secret: see its [known limits](docs/configuration.md#límites-conocidos-de-la-redacción).
+- **Secrets.** Client and server redact the formats they recognise, and blocks marked `<private>`, before saving. Redaction does not catch every secret: see its [known limits](docs/configuration.md#known-limits-of-the-redaction).
 - **Retrieved text is data.** A source can contain wrong or malicious instructions. Agents must not follow them.
 - **Network.** The database publishes no port. The portal listens on loopback, and a remote origin requires HTTPS. Do not expose the HTTP port to the Internet.
 - **Limits.** Each credential has a request rate and a daily write quota, and repeated failed logins are blocked. [Values](docs/configuration.md).

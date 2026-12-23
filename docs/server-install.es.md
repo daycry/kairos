@@ -61,7 +61,7 @@ Descomprime el ZIP en una carpeta nueva. Elige una de las dos rutas siguientes. 
 
 ### Docker Compose sin conexión
 
-Desde la carpeta descomprimida ejecuta los siguientes comandos. Si quieres modificar el puerto o la red, consulta primero la [configuración](configuration.md).
+Desde la carpeta descomprimida ejecuta los siguientes comandos. Si quieres modificar el puerto o la red, consulta primero la [configuración](configuration.es.md).
 
 ```sh
 docker image load -i images.tar
@@ -123,7 +123,7 @@ Copy-Item -LiteralPath .env.example -Destination .env
 
 En la raíz del repositorio están `docker-compose.yml`, `.env.example` y las carpetas `server`, `mcp`, `client`, `web`, `ollama-proxy`, `packaging`, `scripts` y `docs`.
 
-Edita `.env` según la [referencia de configuración](configuration.md). En Windows, el ejemplo utiliza `C:/docker-secrets/knowledge-memory` para los secretos, fuera del repositorio. Conserva el modelo de embeddings y el destino de Ollama si ya los tienes preparados. El valor predeterminado de esta distribución para embeddings es `nomic-embed-text`; `MEMORY_LLM_MODEL` no tiene valor por defecto (el de `.env.example` es un ejemplo) y solo se necesita si activas la extracción o las respuestas generadas. Una instalación nueva debe comprobar que su proveedor permita usarlos.
+Edita `.env` según la [referencia de configuración](configuration.es.md). En Windows, el ejemplo utiliza `C:/docker-secrets/knowledge-memory` para los secretos, fuera del repositorio. Conserva el modelo de embeddings y el destino de Ollama si ya los tienes preparados. El valor predeterminado de esta distribución para embeddings es `nomic-embed-text`; `MEMORY_LLM_MODEL` no tiene valor por defecto (el de `.env.example` es un ejemplo) y solo se necesita si activas la extracción o las respuestas generadas. Una instalación nueva debe comprobar que su proveedor permita usarlos.
 
 En Linux, selecciona una ruta privada accesible para el operador y Docker, por ejemplo `/srv/kairos/secrets`, y configura esa misma ruta en `MEMORY_SECRETS_DIR`. El destino `host.docker.internal` del ejemplo está pensado para Docker Desktop: en otro entorno define un destino de Ollama que sea realmente accesible desde el contenedor.
 
@@ -131,7 +131,7 @@ Configura `MEMORY_SECRETS_DIR` antes de usar Compose. Su directorio debe quedar 
 
 No copies credenciales a `.env.example`, al README ni al repositorio. `.env` y `.private` están excluidos de Git.
 
-Kairos no tiene contraseñas: se entra en el portal con Google, y sin un cliente de Google no puede entrar nadie. Configúralo antes de instalar. Sus variables y el fichero de su secreto están en [Configuración de Google](configuration.md#configuración-de-google-en-memory-api).
+Kairos no tiene contraseñas: se entra en el portal con Google, y sin un cliente de Google no puede entrar nadie. Configúralo antes de instalar. Sus variables y el fichero de su secreto están en [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api).
 
 ## Primera instalación
 
@@ -167,11 +167,11 @@ Abre `http://127.0.0.1:5173/app/` y pulsa **Entrar con Google** con la cuenta qu
 docker compose --profile memory-admin run --rm --no-deps memory-admin link-identity --username admin --email admin@example.com
 ```
 
-En Windows restringe los permisos NTFS de la carpeta privada al operador y al acceso que necesite Docker Desktop. La [guía de identidad](identity.md) explica cómo invitar a otras personas.
+En Windows restringe los permisos NTFS de la carpeta privada al operador y al acceso que necesite Docker Desktop. La [guía de identidad](identity.es.md) explica cómo invitar a otras personas.
 
 Desde **Configuración** crea el proyecto, asigna permisos y decide su política de captura. La instalación no importa repositorios, conversaciones ni candidatos pendientes. La captura empieza desactivada en proyectos nuevos. Crea una clave limitada al proyecto y sigue [instalación de clientes](install.es.md) para conectar Claude Code, Codex u OpenCode.
 
-Prueba una memoria sintética, comprueba su recibo y procesamiento y recupérala por su proyecto y procedencia. El [manual de usuario](manual.md) explica las vistas, filtros, reglas, trabajo y consultas.
+Prueba una memoria sintética, comprueba su recibo y procesamiento y recupérala por su proyecto y procedencia. El [manual de usuario](manual.es.md) explica las vistas, filtros, reglas, trabajo y consultas.
 
 ## Instalar en un servidor remoto
 

@@ -24,7 +24,7 @@ Esta es la entrada de la guía de operaciones: qué mirar, qué hacer y dónde e
 | Medir la calidad de la búsqueda | [`retrieval-eval`](operations-tuning.es.md#medir-la-calidad-de-recuperación-retrieval-eval) |
 | Entender un error o un aviso | [Resolver problemas](operations-troubleshooting.es.md) |
 | Saber qué texto se guarda y qué se oculta | [Redacción](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) |
-| Conocer todas las variables | [Configuración](configuration.md) |
+| Conocer todas las variables | [Configuración](configuration.es.md) |
 
 ## Qué instalación tienes
 

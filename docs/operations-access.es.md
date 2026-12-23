@@ -2,7 +2,7 @@
 
 # Claves, usuarios y límites de acceso
 
-Las personas entran al portal con Google. Los agentes usan claves de API. No hay contraseñas. La [guía de identidad](identity.md) explica cada procedimiento completo por el portal, la API y la consola; esta página reúne lo que necesita quien opera el servidor.
+Las personas entran al portal con Google. Los agentes usan claves de API. No hay contraseñas. La [guía de identidad](identity.es.md) explica cada procedimiento completo por el portal, la API y la consola; esta página reúne lo que necesita quien opera el servidor.
 
 | Quiero… | Dónde |
 |---|---|
@@ -66,7 +66,7 @@ Pueden rotarla su dueño o el administrador general. Una clave ya rotada, revoca
 
 1. **Deshabilítala** en **Usuarios** o con `disable-user`. Sus sesiones y claves dejan de valer en la petición siguiente. Sus proyectos y memorias se conservan.
 2. En una baja definitiva, ejecuta también `revoke-keys`, para que sus claves no vuelvan si algún día se rehabilita.
-3. **Transfiere sus proyectos.** Deshabilitar no cambia la propiedad. Ofrece cada proyecto a otra persona, que debe aceptarlo ([identidad](identity.md)). Hasta entonces, quitarle permisos en su propio proyecto responde 409 `project_owner`.
+3. **Transfiere sus proyectos.** Deshabilitar no cambia la propiedad. Ofrece cada proyecto a otra persona, que debe aceptarlo ([identidad](identity.es.md)). Hasta entonces, quitarle permisos en su propio proyecto responde 409 `project_owner`.
 
 Si una integración usa una clave de esa persona, crea antes otra a nombre de su nuevo responsable.
 
