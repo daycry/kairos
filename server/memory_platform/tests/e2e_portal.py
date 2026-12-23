@@ -707,12 +707,50 @@ def delegation_flow(page, other, _client):
     snapshot(other, 'E2E-04-non-admin')
 
 
+def invitation_flow(page, other, _client):
+    login(page, 'fixture-admin', keyboard=True)
+    open_settings(page, 'users')
+    type_field(page.get_by_label('Correo de Google', exact=True), 'invited-person@example.invalid')
+    page.locator('#create-invitation').get_by_label('Proyecto Alfa (project-a)', exact=True).select_option('read')
+    activate(button(page, 'Crear invitación'))
+    dialog = page.get_by_role('dialog')
+    link = dialog.get_by_label('Enlace de la invitación', exact=True).input_value()
+    token = link.partition('#')[2]
+    assert link.startswith(BASE + '/app/invite#kinv_'), 'the link of the fixture'
+    activate(button(dialog, 'Cerrar'))
+    expect(page.locator('body')).not_to_contain_text('kinv_')
+    row = access_row(page, 'invited-person@example.invalid')
+    expect(row).to_contain_text('Pendiente')
+    snapshot(page, 'E2E-05-invitations')
+    # The invited browser: the token travels once, in the body of the start, and no address keeps it.
+    asked, visited = [], []
+    other.on('request', lambda r: asked.append((r.url, r.post_data or '')))
+    other.on('framenavigated', lambda frame: visited.append(frame.url))
+    other.goto(link)
+    accept = button(other, 'Aceptar con Google')
+    expect(accept).to_be_visible()
+    assert other.evaluate('location.href') == BASE + '/app/invite'
+    snapshot(other, 'E2E-05-invite')
+    at_google(other, 'invited-person')
+    activate(accept)
+    expect(button(other, 'Salir')).to_be_visible()
+    assert not [url for url, _ in asked if token in url], 'no request has the token in its address'
+    assert [url for url, body in asked if token in body] == [API + '/auth/google/start']
+    assert token not in visited[-1]
+    expect(other.locator('body')).to_contain_text('Personal de invited-person')
+    other.go_back()
+    expect(other.get_by_role('heading', name='Abre otra vez el enlace', exact=True)).to_be_visible()
+    assert token not in other.url
+    activate(button(page, 'Actualizar invitaciones'))
+    expect(access_row(page, 'invited-person@example.invalid').first).to_contain_text('Aceptada')
+
+
 def run_access_views():
     # Keep one-time key displays out of traces, and never share cookies between actors.
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
         for name, flow in (('E2E-01-global-users', global_users_flow), ('E2E-02-my-account', account_flow),
-                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow)):
+                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow)):
             page = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
             other = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
             client = pw.request.new_context()
