@@ -68,7 +68,7 @@ People only sign in with Google. In the quick package you give these data during
 
 | Variable | Default | Use |
 |---|---|---|
-| `MEMORY_PUBLIC_URL` | Empty | Fixed public origin, for example `https://kairos.example.com`. `localhost` and `127.0.0.1` are declared with HTTP; any other name, with HTTPS. It can include a port and a final slash, which is removed. Credentials, paths, queries and fragments are refused |
+| `MEMORY_PUBLIC_URL` | Empty | Fixed public origin, for example `https://kairos.example.com`. `localhost` and `127.0.0.1` are declared with HTTP; any other name, with HTTPS. It can include a port and a final slash, which is removed. Credentials, paths, queries and fragments are refused. The [OAuth metadata](#oauth-metadata) is built from it |
 | `MEMORY_OIDC_GOOGLE_CLIENT_ID` | Empty | Public identifier of the Google web client, for example `123-abc.apps.googleusercontent.com` (made up) |
 | `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE` | No path outside Compose | Compose sets `/run/secrets/memory_google_client_secret`, only in the API. It is the path inside the container |
 | `MEMORY_OIDC_ALLOWED_DOMAINS` | Empty | Google Workspace domains that may enter, separated by commas, for example `example.com`. They are compared with the domain (`hd`) that Google declares, exactly and without subdomains. A Gmail account has no domain, so it stays out. Empty: no restriction. An invalid value stops the start |
@@ -84,6 +84,10 @@ The sign-in always ends at `MEMORY_PUBLIC_URL`, so that origin must also be in `
 **Without Google nobody enters the portal.** The API still starts, but if the origin, the identifier or a valid secret is missing, **Entrar con Google** (Sign in with Google) answers 503 `oidc_not_configured`. Open sessions last until they expire, and API keys keep working.
 
 **Way out to the Internet.** `memory-api` does not go out directly: it talks to Google through `memory-egress`, a proxy that only accepts `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`. Compose sets it up by itself; see [operations](operations-access.md#way-out-to-google).
+
+### OAuth metadata
+
+An OAuth client finds out where to sign in from three public documents, which need no credential: `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server`. Every address in them comes from `MEMORY_PUBLIC_URL`, never from the request. While it is empty, the three answer 404. Any other path of `/.well-known/` is a 404 too.
 
 ## Options in `.env`
 

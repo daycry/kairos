@@ -228,7 +228,7 @@ Create **one configuration rule** (Rules → Configuration Rules) that turns Bro
 | Paths | What for |
 |---|---|
 | `/mcp` (and `/mcp/`) | the MCP endpoint |
-| `/.well-known/` | the OAuth metadata that clients will read (not served yet) |
+| `/.well-known/` | the OAuth metadata that clients read before they sign in |
 | `/oauth/` | the return from Google (`/oauth/google/callback`) and, later, the authorization flow |
 
 Example expression: `(http.host eq "kairos.example.com") and (starts_with(http.request.uri.path, "/mcp") or starts_with(http.request.uri.path, "/.well-known/") or starts_with(http.request.uri.path, "/oauth/"))`, with **Browser Integrity Check: Off**. If you have WAF or "Bot Fight Mode" rules that also act on those paths, give them an equivalent exception. Do not turn the check off for the rest of the domain: the portal stays protected.

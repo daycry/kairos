@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from psycopg import errors as pg_errors
 from . import models as m
+from . import oauth_routes
 from . import observability
 from . import routes_identity
 from . import schemas
@@ -472,6 +473,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         raise password_removed()  # not a failed login: nothing is counted against the IP
 
     routes_identity.add_google_routes(app, settings, store, auth, client_ip, set_session)
+    oauth_routes.add_metadata_routes(app, settings)
 
     @app.get('/v1/auth/me', operation_id='memory_identity', responses={200: {'model': m.Identity}})
     def me(actor=Depends(identity)):

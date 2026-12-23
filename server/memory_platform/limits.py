@@ -50,6 +50,7 @@ CLASSES = ('exempt', 'identity', 'read', 'write', 'stream')
 ROUTE_CLASSES = {
     'memory_liveness': 'exempt', 'memory_readiness': 'exempt', 'memory_metrics': 'exempt', 'memory_login': 'exempt', 'memory_logout': 'exempt',
     'memory_google_start': 'exempt', 'memory_google_callback': 'exempt',  # no credential yet: `IpWindow` and the block by IP of the login
+    'oauth_protected_resource': 'exempt', 'oauth_protected_resource_mcp': 'exempt', 'oauth_authorization_server': 'exempt', 'well_known_unknown': 'exempt',  # fixed text of the settings, read before there is a credential
     'memory_identity': 'identity',
     'memory_activity': 'stream',
     # reads (some of them POST: a query in a body)

@@ -82,6 +82,11 @@ class StandaloneTest(unittest.TestCase):
         self.assertIn('location = /setup/finish',config)
         self.assertIn('location = / { if (!-f /state/installed.json)',config)
         self.assertIn('location /mcp',config)
+        source = (ROOT/'web/nginx.conf').read_text(encoding='utf-8')
+        for path in ('= /.well-known/oauth-protected-resource', '= /.well-known/oauth-protected-resource/mcp', '= /.well-known/oauth-authorization-server', '/oauth/'):
+            with self.subTest(path=path):  # as in the repository: neither the assistant nor its redirection to /setup/ touches what the OAuth clients read
+                [line] = [line for line in source.splitlines() if line.strip().startswith('location %s {' % path)]
+                self.assertIn(line, config.splitlines())
 
     def test_local_default(self):
         visible, private = self.setup.configuration({'provider':'off','key':'ignored','model':'unused','answers':'on'},

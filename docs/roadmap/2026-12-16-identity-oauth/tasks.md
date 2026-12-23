@@ -1432,7 +1432,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-55 — Metadatos RFC 9728 y RFC 8414 y rutas de nginx
 
 - **Descripción**: Rutas `/.well-known/` de DC-06 derivadas de `MEMORY_PUBLIC_URL`, nunca de `Host`; ubicaciones exactas en nginx para ellas, `/oauth/` y las páginas `/app/*` (DC-07).
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
@@ -1442,9 +1442,12 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Cualquier otra ruta de `/.well-known/` responde 404
+- [x] Cualquier otra ruta de `/.well-known/` responde 404 — `test_any_other_path_is_a_404` (11 rutas en la API) y `test_t55_…` en `test_nginx_routes`; además, nginx real sin red con `web/nginx.conf` y con el del paquete rápido: las tres rutas llegan a la API y otras siete dan 404
+- RED: `test_oauth_metadata`, `test_nginx_routes` y `test_nginx_portal` fallaron con 404 donde se espera 200 y sin las ubicaciones de nginx (10 fallos y 10 errores en 26 pruebas), y `test_standalone_package` con 4 errores · 2026-12-23
+- RED: `test_any_other_path_is_a_404` falló con 307 donde se espera 404: con una barra final, Starlette redirige a una dirección hecha con `Host` · 2026-12-23
+- **Changelog**: El servidor publica los metadatos con los que un cliente OAuth averigua dónde entrar, también para `/mcp`. Salen de `MEMORY_PUBLIC_URL`; sin ella responden 404.
 
-**Notas**: Patrón: `server/memory_platform/tests/test_nginx_routes.py`.
+**Notas**: Patrón: `server/memory_platform/tests/test_nginx_routes.py`. El documento del servidor de autorización ya anuncia los cinco endpoints del diseño, que aún no existen: `AnnouncedRoutesTests` los lista en `PENDING` con su tarea, exige que cada una quite el suyo y falla si `server/VERSION` deja de ser `0.6.0` con alguno pendiente. `client_id_metadata_document_supported` es `false` hasta T-60. Las rutas no están en el OpenAPI, como las de Google.
 
 ### T-56 — `WWW-Authenticate` en `memory-api` y `kairos-mcp`
 

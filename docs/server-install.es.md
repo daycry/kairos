@@ -228,7 +228,7 @@ Crea **una regla de configuración** (Rules → Configuration Rules) que apague 
 | Rutas | Para qué |
 |---|---|
 | `/mcp` (y `/mcp/`) | el endpoint MCP |
-| `/.well-known/` | los metadatos de OAuth que leerán los clientes (aún no se sirven) |
+| `/.well-known/` | los metadatos de OAuth que leen los clientes antes de entrar |
 | `/oauth/` | la vuelta de Google (`/oauth/google/callback`) y, más adelante, el flujo de autorización |
 
 Expresión de ejemplo: `(http.host eq "kairos.example.com") and (starts_with(http.request.uri.path, "/mcp") or starts_with(http.request.uri.path, "/.well-known/") or starts_with(http.request.uri.path, "/oauth/"))`, con **Browser Integrity Check: Off**. Si tienes reglas WAF o de «Bot Fight Mode» que también actúan sobre esas rutas, ponles una excepción equivalente. No apagues el control para el resto del dominio: el portal sigue protegido.

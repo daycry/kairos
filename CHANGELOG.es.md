@@ -6,6 +6,10 @@ El servidor y kairos-mcp están en la versión 0.6.0. El CLI `@daycry/kairos` si
 
 ## [Sin publicar]
 
+### Añadido — OAuth para clientes (identity-oauth, hito H3)
+
+- **Metadatos de OAuth.** El servidor publica los documentos con los que un cliente averigua dónde entrar (`/.well-known/oauth-protected-resource`, el mismo para `/mcp` y `/.well-known/oauth-authorization-server`). Sus direcciones salen de `MEMORY_PUBLIC_URL`; sin ella responden 404. [Configuración](docs/configuration.es.md#metadatos-de-oauth).
+
 ## [0.6.0] - 2026-12-23
 
 **Cambio incompatible: las personas entran solo con Google.** Lee antes los pasos para actualizar tu instalación: [instalación rápida](docs/server-install.es.md#actualizar-desde-la-050) o [despliegue avanzado](docs/operations-upgrade.es.md#desde-la-050-entrar-con-google). Necesitas un cliente de Google propio (gratuito) y un dominio con HTTPS, o HTTP en `localhost` o `127.0.0.1`. Las claves de API no cambian: los agentes siguen funcionando incluso antes de configurar Google.

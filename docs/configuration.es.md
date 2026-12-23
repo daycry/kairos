@@ -64,7 +64,7 @@ Las personas entran solo con Google. En el paquete rápido estos datos se dan du
 
 | Variable | Por defecto | Uso |
 |---|---|---|
-| `MEMORY_PUBLIC_URL` | Vacía | Origen público fijo, por ejemplo `https://kairos.example.com`. `localhost` y `127.0.0.1` se declaran con HTTP; cualquier otro nombre, con HTTPS. Puede incluir puerto y una barra final, que se elimina. Se rechazan credenciales, rutas, consultas y fragmentos |
+| `MEMORY_PUBLIC_URL` | Vacía | Origen público fijo, por ejemplo `https://kairos.example.com`. `localhost` y `127.0.0.1` se declaran con HTTP; cualquier otro nombre, con HTTPS. Puede incluir puerto y una barra final, que se elimina. Se rechazan credenciales, rutas, consultas y fragmentos. De él salen los [metadatos de OAuth](#metadatos-de-oauth) |
 | `MEMORY_OIDC_GOOGLE_CLIENT_ID` | Vacía | Identificador público del cliente web de Google, por ejemplo `123-abc.apps.googleusercontent.com` (ficticio) |
 | `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE` | Sin ruta fuera de Compose | Compose fija `/run/secrets/memory_google_client_secret` solo en la API. Es la ruta dentro del contenedor |
 | `MEMORY_OIDC_ALLOWED_DOMAINS` | Vacía | Dominios de Google Workspace que pueden entrar, separados por comas, por ejemplo `example.com`. Se compara con el dominio (`hd`) que declara Google, exacto y sin subdominios. Una cuenta de Gmail no tiene dominio, así que queda fuera. Vacía: sin restricción. Un valor inválido detiene el arranque |
@@ -80,6 +80,10 @@ La entrada con Google termina siempre en `MEMORY_PUBLIC_URL`, así que ese orige
 **Sin Google nadie entra en el portal.** La API arranca igual, pero si falta el origen, el identificador o un secreto válido, **Entrar con Google** responde 503 `oidc_not_configured`. Las sesiones abiertas duran hasta su caducidad y las claves de API siguen funcionando.
 
 **Salida a Internet.** `memory-api` no sale directamente: habla con Google a través de `memory-egress`, un proxy que solo admite `accounts.google.com`, `oauth2.googleapis.com` y `www.googleapis.com`. El Compose lo configura solo; ver [operaciones](operations-access.es.md#salida-hacia-google).
+
+### Metadatos de OAuth
+
+Un cliente OAuth averigua dónde entrar con tres documentos públicos, que no piden credencial: `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` y `/.well-known/oauth-authorization-server`. Todas sus direcciones salen de `MEMORY_PUBLIC_URL`, nunca de la petición. Mientras esté vacía, los tres responden 404. Cualquier otra ruta de `/.well-known/` también es un 404.
 
 ## Opciones disponibles en `.env`
 
