@@ -85,3 +85,23 @@ Cada fase cierra con una revisión adversarial de contexto fresco. El detalle de
 ## Unión de las ramas de H2
 
 - `f3ff722` une el portal, el perfil corto de herramientas y la documentación con el login. La primera CI falló en dos módulos de pruebas que usaban un ayudante de contraseñas ya retirado; `ab77a82` lo corrige y la CI queda en verde con 2.654 pruebas del servidor.
+
+## Fase 14 — Cierre del hito H2 (T-51 y T-52)
+
+Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 Critical, 0 Important, 9 Minor**. Los nueve quedan corregidos antes de publicar:
+
+| # | Hallazgo | Arreglo |
+|---|---|---|
+| M1, M6 | Faltaban los pasos de Google del despliegue avanzado y una frase negaba la actualización del paquete rápido | `0e9da44` |
+| M2 | Sin claves de Google en memoria, el reintento tardaba 5 min | `f5dee85`: 60 s |
+| M3 | Un `up -d` durante `configure-google` borraba el secreto nuevo | `2281f1f`: el arranque espera el cerrojo |
+| M4 | `memory-egress` sobraba tras volver a la 0.5.0 | `b41ffa9`: procedimiento en la guía |
+| M5 | No se decía que `invitations` y `pending_links` conservan el correo | `b5e2208` |
+| M7 | `memory-egress` ignoraba SIGTERM | `6cf14e0`: `init: true` |
+| M8 | Un 422 por NUL gastaba cuota | `54ebc11`: se devuelve; dos pruebas nuevas para las mutaciones N2 y N3 |
+| M9 | Restos del campo de contraseña | `2dd31f4` |
+
+- **Mutaciones:** 38 válidas, 34 detectadas; dos de las que sobrevivían (N2 y N3) ya se detectan y las otras dos son equivalentes o irrelevantes.
+- **Contratos:** MCP sin diferencias incompatibles con la 0.5.0; OpenAPI, solo los textos de las rutas de contraseña retiradas.
+- **Ensayo (T-51):** etapas `h2` y `h1` con todas sus marcas en `true`; actualización real desde la 0.5.0 y vuelta, copia y recuperación, Mapa y lista corta de herramientas. Encontró un defecto (`localhost` frente a `127.0.0.1`, 403), arreglado en `269c7f1`.
+- **Límites declarados:** la fase `verify` de `deploy-memory.py` no llegó a ejecutarse en el ensayo de actualización por la carga del equipo; los correos de `invitations` y `pending_links` no tienen borrado automático; un NUL que entre por el MCP interno en desuso no devuelve cuota.

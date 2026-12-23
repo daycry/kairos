@@ -2,11 +2,15 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sigue en la 0.4.2. El 16 de diciembre de 2026 el responsable publicó la release v0.4.2 de GitHub (etiqueta en `5ae1442`, con el ZIP sin conexión), que contiene los PR #9 a #12. Después fusionó el PR #13 y, con su workflow `publish-images.yml`, publicó las cinco imágenes `ghcr.io/daycry/kairos:0.4.2-*`; la versión 0.5.0 incorpora el código del PR #13. Este registro no recoge ninguna publicación del CLI en npm. El MCP interno sigue disponible en la 0.5.0, aunque está en desuso.
+El servidor y kairos-mcp están en la versión 0.6.0. El CLI `@daycry/kairos` sigue en la 0.4.2; este registro no recoge ninguna publicación suya en npm. El MCP interno, en desuso, sigue disponible en la 0.6.0.
 
 ## [Sin publicar]
 
+## [0.6.0] - 2026-12-23
+
 **Cambio incompatible: las personas entran solo con Google.** Lee antes los pasos para actualizar tu instalación: [instalación rápida](docs/server-install.es.md#actualizar-desde-la-050) o [despliegue avanzado](docs/operations-upgrade.es.md#desde-la-050-entrar-con-google). Necesitas un cliente de Google propio (gratuito) y un dominio con HTTPS, o HTTP en `localhost` o `127.0.0.1`. Las claves de API no cambian: los agentes siguen funcionando incluso antes de configurar Google.
+
+**El plugin `kairos-mem` todavía no sincroniza con esta versión.** Entra con OAuth para clientes, que llegará en una versión posterior. Con la 0.6.0 guarda la memoria en tu equipo; para conectar un agente al servidor, usa una clave de API ([guía del cliente](docs/install.es.md)).
 
 ### Añadido — Entrar con Google (identity-oauth, hito H2)
 

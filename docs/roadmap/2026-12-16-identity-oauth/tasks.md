@@ -68,7 +68,7 @@ test-plan: test-plan.md
 | Fase 11 — Login con Google (CA-16 a CA-18, DC-01, DC-02) | 5 | 5 | 100.0% | 0 / 125.4h | 0 / 12.9h | 0 / 3.2h | 0 / 3219 k |
 | Fase 12 — Sin contraseñas y «Mi cuenta» (CA-19, CA-20) | 3 | 3 | 100.0% | 0 / 43.8h | 0 / 4.5h | 0 / 1.1h | 0 / 1124 k |
 | Fase 13 — Invitaciones, vínculos y recuperación por CLI (CA-22 a CA-27, DC-03) | 6 | 6 | 100.0% | 0 / 139.8h | 0 / 14.4h | 0 / 3.6h | 0 / 3663 k |
-| Fase 14 — Cierre del hito H2: identidad con Google | 0 | 3 | 0% | 0 / 15.6h | 0 / 4.1h | 0 / 1.0h | 0 / 1027 k |
+| Fase 14 — Cierre del hito H2: identidad con Google | 2 | 3 | 66.7% | 0 / 15.6h | 0 / 4.1h | 0 / 1.0h | 0 / 1027 k |
 | Fase 15 — Prototipo de clientes, metadatos, 401 y recurso (CA-28, CA-29, CA-35, CA-36) | 0 | 5 | 0% | 0 / 84.6h | 0 / 11.8h | 0 / 2.9h | 0 / 2948 k |
 | Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15) | 0 | 3 | 0% | 0 / 79.8h | 0 / 8.2h | 0 / 2.0h | 0 / 2048 k |
 | Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 0 | 6 | 0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **57** | **109** | **52.3%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| **TOTAL** | **59** | **109** | **54.1%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1341,7 +1341,8 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-51 — Ensayo aislado de H2 (requiere OK para `docker compose up`)
 
 - **Descripción**: **Requiere OK expreso del usuario.** Etapa `h2` con Google simulado detrás de `memory-egress`: login, invitación, vínculo por CLI, sin contraseñas y salida limitada a la lista.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 7h · real —
 - **Tiempo IA (ejec.)**: est. 0.72h · real —
 - **Previsión IA**: 198 k in / 17 k out tok
@@ -1372,7 +1373,8 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-52 — Revisión del diff completo del hito H2
 
 - **Descripción**: Lentes completas sobre el diff del hito.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 2.5h · real —
 - **Previsión IA**: 690 k in / 60 k out tok
@@ -1384,12 +1386,12 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos
+- [x] Sin Critical ni Important abiertos — 0 y 0; los 9 Minor, corregidos; veredicto en `review.md`; CI verde en los seis trabajos en `ee3d29d` (2.677 pruebas del servidor)
 
 ### T-53 — Comprobaciones de cierre, CHANGELOG y PR del hito H2 (requiere OK)
 
 - **Descripción**: **El PR requiere OK expreso del usuario.** Suites, contratos, `CHANGELOG*.md` (contraseñas retiradas; sin publicar hasta 0.5.0) y PR.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 2h · real —
 - **Tiempo IA (ejec.)**: est. 0.21h · real —
 - **Previsión IA**: 57 k in / 5 k out tok

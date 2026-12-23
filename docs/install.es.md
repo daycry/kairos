@@ -18,7 +18,7 @@ Guarda la clave sin prefijo `Bearer`, comillas ni JSON en un fichero privado ext
 
 ## Distribución disponible
 
-El paquete propio se llama `@daycry/kairos`, versión `0.4.2`. **La versión 0.4.2 no está publicada en npm** y funciona con el servidor 0.5.0. Un clon nuevo no contiene el paquete generado porque `client/artifacts/` está en `.gitignore`. Para instalar desde un clon, genera primero el tarball y después instala ese fichero.
+El paquete propio se llama `@daycry/kairos`, versión `0.4.2`. **La versión 0.4.2 no está publicada en npm** y funciona con el servidor 0.6.0. Un clon nuevo no contiene el paquete generado porque `client/artifacts/` está en `.gitignore`. Para instalar desde un clon, genera primero el tarball y después instala ese fichero.
 
 Clona el repositorio y sitúate en la última versión publicada, porque `main` puede ir por delante:
 
@@ -85,9 +85,9 @@ Reabre el cliente si necesita recargar sus servidores. Revisa que aparece `kairo
 
 ## Los tres componentes y la ruta MCP
 
-Kairos son tres componentes: el servidor (`memory-api` y `memory-worker`, único con acceso a PostgreSQL), **kairos-mcp** (`memory-mcp`, el servicio que publica las 34 herramientas MCP y las traduce a `/v1`) y el cliente (este paquete, el CLI y su puente stdio). El servidor y kairos-mcp comparten versión, hoy la 0.5.0; el cliente lleva la suya, hoy la 0.4.2. Para instalar un cliente solo necesitas la dirección base del servidor y una clave: el puente construye `/mcp/` y el proxy de la entrada web la enruta a kairos-mcp, que usa tu misma clave contra `/v1`. `doctor --online` comprueba esa ruta.
+Kairos son tres componentes: el servidor (`memory-api` y `memory-worker`, único con acceso a PostgreSQL), **kairos-mcp** (`memory-mcp`, el servicio que publica las 34 herramientas MCP y las traduce a `/v1`) y el cliente (este paquete, el CLI y su puente stdio). El servidor y kairos-mcp comparten versión, hoy la 0.6.0; el cliente lleva la suya, hoy la 0.4.2. Para instalar un cliente solo necesitas la dirección base del servidor y una clave: el puente construye `/mcp/` y el proxy de la entrada web la enruta a kairos-mcp, que usa tu misma clave contra `/v1`. `doctor --online` comprueba esa ruta.
 
-El MCP interno de `memory-api` (`:8790/mcp/`) está en desuso desde la 0.4.0. La 0.5.0 lo conserva en el despliegue avanzado, montado mientras `MEMORY_MOUNT_MCP` valga `1` (su valor por defecto); el paquete rápido lo desmonta. Se retirará en la versión 1.0.0. Un cliente instalado con esta versión no lo usa. Si tienes una conexión antigua que apunta a `http://127.0.0.1:8790/mcp/` o a `/memory-api/mcp/`, vuelve a instalar con la dirección base de la entrada web (`install --replace`); la guía de migración y la forma de localizar a los rezagados están en [Integración](integration.es.md#el-mcp-interno-en-desuso-se-retira-en-la-100) y en [Operación](operations-upgrade.es.md#retirar-el-mcp-interno).
+El MCP interno de `memory-api` (`:8790/mcp/`) está en desuso desde la 0.4.0. La 0.6.0 lo conserva en el despliegue avanzado, montado mientras `MEMORY_MOUNT_MCP` valga `1` (su valor por defecto); el paquete rápido lo desmonta. Se retirará en la versión 1.0.0. Un cliente instalado con esta versión no lo usa. Si tienes una conexión antigua que apunta a `http://127.0.0.1:8790/mcp/` o a `/memory-api/mcp/`, vuelve a instalar con la dirección base de la entrada web (`install --replace`); la guía de migración y la forma de localizar a los rezagados están en [Integración](integration.es.md#el-mcp-interno-en-desuso-se-retira-en-la-100) y en [Operación](operations-upgrade.es.md#retirar-el-mcp-interno).
 
 ## Recuperar una instalación local
 

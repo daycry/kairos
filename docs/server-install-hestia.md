@@ -165,4 +165,4 @@ You can use Portainer to look at Kairos: containers, logs and state. Kairos appe
 ## Backups and updates
 
 - Hestia backups do not include Docker volumes. Use the encrypted copies of Kairos and test the isolated restore, as described in [operations and recovery](operations-backup.md).
-- Updating Hestia changes nothing in Kairos, because templates with a name of their own are kept. To update Kairos, follow [Update Kairos](operations-upgrade.md#update) and verify again. From 0.5.0, first [set up the sign-in with Google](operations-upgrade.md#from-050-sign-in-with-google): without it nobody can enter the portal. To go from 0.4.x to 0.5.0, add `--stop-services-before-migrate`.
+- Updating Hestia changes nothing in Kairos, because templates with a name of their own are kept. To update Kairos, follow [Update Kairos](operations-upgrade.md#update) and verify again. From 0.5.0, first [set up the sign-in with Google](operations-upgrade.md#from-050-sign-in-with-google): without it nobody can enter the portal. To go from 0.4.x to 0.6.0, add `--stop-services-before-migrate`.

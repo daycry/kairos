@@ -4,13 +4,13 @@
 
 Node installer and local MCP bridge for **Claude Code, Codex CLI and OpenCode**. Each agent starts a small stdio process that talks to the authenticated MCP of Kairos with a key. The extraction, the indexes and the memory stay in the server.
 
-> **This is the earlier client.** The recommended plugin for agents is [`kairos-mem`](https://github.com/daycry/kairos-mem), which keeps the memory on your computer. With the 0.5.0 server, this client is the way to connect an agent to the server with a key.
+> **This is the earlier client.** The recommended plugin for agents is [`kairos-mem`](https://github.com/daycry/kairos-mem), which keeps the memory on your computer. With the 0.6.0 server, this client is the way to connect an agent to the server with a key.
 
 It requires **Node.js 20.12 or later**. It has no npm dependencies, needs no Python and runs no third-party install scripts.
 
 ## Distribution status
 
-- Its name is `@daycry/kairos`, version `0.4.2`, and the executable is `kairos`. It works with the 0.5.0 server.
+- Its name is `@daycry/kairos`, version `0.4.2`, and the executable is `kairos`. It works with the 0.6.0 server.
 - **It is not published on npm.** A similar name in the registry is not this project. `npx @daycry/kairos install` will only work when it is published.
 - **The repository does not contain the package**: `artifacts/` is in `.gitignore`, so you have to build it.
 

@@ -2,11 +2,15 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server and kairos-mcp are at version 0.5.0 in this tree. The `@daycry/kairos` CLI remains at 0.4.2. On 2026-12-16 the maintainer published the GitHub release v0.4.2 (tag at `5ae1442`, with the offline ZIP), which contains PR #9 to #12. Later the maintainer merged PR #13 and, with its `publish-images.yml` workflow, published the five images `ghcr.io/daycry/kairos:0.4.2-*`; version 0.5.0 includes the code from PR #13. This changelog does not record an npm publication of the CLI. The deprecated internal MCP remains available in 0.5.0.
+The server and kairos-mcp are at version 0.6.0. The `@daycry/kairos` CLI stays at 0.4.2; this changelog does not record an npm publication of it. The deprecated internal MCP is still available in 0.6.0.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 **Breaking: people sign in only with Google.** Read the update steps of your installation first: [quick install](docs/server-install.md#update-from-050) or [advanced deployment](docs/operations-upgrade.md#from-050-sign-in-with-google). You need a Google client of your own (free), and an HTTPS domain name or HTTP on `localhost` or `127.0.0.1`. API keys do not change, so agents keep working even before you configure Google.
+
+**The `kairos-mem` plugin does not synchronize with this version yet.** It signs in with OAuth for clients, which comes in a later version. With 0.6.0 it keeps the memory on your computer; to connect an agent to the server, use an API key ([client guide](docs/install.md)).
 
 ### Added — Sign in with Google (identity-oauth, milestone H2)
 

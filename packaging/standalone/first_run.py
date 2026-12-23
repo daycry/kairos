@@ -615,7 +615,7 @@ def configure_google(store, username, ask):
             raise SystemExit(f'El cliente de Google está guardado, pero no se pudo preparar la entrada de «{username}» ({type(failure).__name__}). Repite el comando.') from None
         print(f"\nLa cuenta de Google {link['email']} entrará como «{username}» la primera vez que inicie sesión. Tiene hasta {link['expires_at'][:16].replace('T', ' ')} (UTC).")
     print(f'\nConfiguración guardada. Aplícala con `restart memory-api memory-mcp memory-web` en el mismo `docker compose`:\n\n'
-          f'    docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-mcp memory-web\n\nDespués abre {origin}/ y pulsa «Entrar con Google».')
+          f'    docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-mcp memory-web\n\nSi tu proyecto o tu fichero Compose se llaman de otra forma, usa esos nombres.\n\nDespués abre {origin}/ y pulsa «Entrar con Google».')
 
 
 def open_store():
