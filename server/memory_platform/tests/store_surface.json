@@ -338,6 +338,11 @@
       "kind": "function",
       "signature": "(self, actor, event)"
     },
+    "issue_token": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, kind, name, projects, scopes, ttl_days, *, client_id=None, client_name=None, resource=None, grant_id=None)"
+    },
     "list_activity": {
       "contextmanager": false,
       "kind": "function",

@@ -1474,7 +1474,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-57 — `kind`, `client_id` y `resource` en el resolvedor; token ligado al recurso
 
 - **Descripción**: `authenticate_bearer` filtra por recurso; `store_access.issue_token` emite `oauth`/`ci` con hash; mismos límites, auditoría y revocación que una clave (DC-07, DC-10).
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 14h · real —
 - **Tiempo IA (ejec.)**: est. 1.44h · real —
 - **Previsión IA**: 397 k in / 34 k out tok
@@ -1484,9 +1484,12 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Un token de otro recurso no se distingue de uno inválido (401 `invalid_token`)
+- [x] Un token de otro recurso no se distingue de uno inválido (401 `invalid_token`) — `test_a_token_of_another_resource_is_the_same_as_one_nobody_issued`: ocho recursos ajenos y uno vacío dan el mismo estado, cuerpo y cabecera que un token inventado en `/v1`, en el MCP interno y en `kairos-mcp`
+- RED: con `issue_token` ya escrito y sin el filtro, `test_oauth_resource` falló con 200 donde se espera 401 en las tres puertas (15 fallos y 1 error en 17 pruebas) · 2026-12-23
+- RED: `test_it_is_not_rotated` falló porque el resumen del portal ofrecía rotar un token `oauth`, que `rotate_key` rechaza · 2026-12-23
+- **Changelog**: El servidor solo acepta tokens OAuth (`mpo_`) emitidos para su propia dirección, con los mismos límites, auditoría y revocación que una clave. Las claves `mp_` no cambian. `GET /v1/auth/me` dice el `kind` de la clave y su `client_name`.
 
-**Notas**: Patrón: `server/memory_platform/auth.py:88-95` y `test_revocation_matrix.py`.
+**Notas**: Patrón: `server/memory_platform/auth.py:88-95` y `test_revocation_matrix.py`. Sin migración: el esquema 16 ya tenía las columnas. La matriz de revocación se repite entera con un token `oauth` (caducado, revocado, usuario deshabilitado, proyecto retirado y flujo abierto). Un `Auth` sin recursos rechaza todo token `oauth`. `issue_token` aún no tiene ruta: la usarán T-63 y T-69. Se adelanta de T-71 el 409 `reconnect_required` al rotar un `oauth`, porque la rotación daría una clave `mp_` sin recurso. `_delegate` exige `admin` en el proyecto, así que un miembro sin `admin` no puede obtener un token: decidir antes de T-61, porque el contrato de clientes solo pide los permisos del nivel.
 
 ### T-58 — Revisión y cierre de fase
 

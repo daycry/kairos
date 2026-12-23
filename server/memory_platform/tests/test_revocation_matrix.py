@@ -1,6 +1,6 @@
 """CA-11 (T-22): the revocation matrix. A key that answers 200 on `/v1`, on the internal `/mcp` and on the `/mcp` of kairos-mcp, and that keeps an activity stream open, gets 401
 on the NEXT request of each route once it is revoked, once it expires and once its owner is disabled; the open stream closes within one poll interval and a margin. A session of the
-portal that is closed, or whose user is disabled, gets 401 too.
+portal that is closed, or whose user is disabled, gets 401 too. The same matrix runs with a token issued by OAuth (T-57, CA-35) in the place of the key.
 
 Where each route is: `/v1` and the internal `/mcp` are the server application (the internal MCP authenticates with the same functions as `/v1`, `mcp.py` `AuthenticatedMCP`: this
 matrix confirms the hypothesis of the spec); the `/mcp` of kairos-mcp is kairos-mcp in process in front of that application (`chain_harness.py`: every call it makes is the real `/v1`
@@ -26,6 +26,7 @@ from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 from memory_platform.tests.test_store_pool import pool_store
 
 BASE = 'http://localhost:8790'
+URL = 'https://kairos.example.com'
 POLL = 0.05  # the poll interval of the stream in these tests (2 s in a deployment)
 MARGIN = 2.0  # what a busy test container may add to one poll before the closing frame is sent
 ACCEPT = 'application/json, text/event-stream'
@@ -35,11 +36,13 @@ ROUTES = ('/v1', '/mcp internal', '/mcp kairos-mcp')
 
 
 class MatrixFixture(UsersFixture):
+    kind = 'legacy'
+
     def setUp(self):
         super().setUp()
         self.pooled = pool_store(self.dsn, minimum=1, maximum=1)
         self.addCleanup(close_pool, self.pooled)
-        self.auth = Auth(self.pooled, [ORIGIN, BASE])
+        self.auth = Auth(self.pooled, [ORIGIN, BASE], resources=(URL,))
         self.app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN, BASE), mount_mcp=True), store=self.pooled, auth=self.auth,
                               activity_duration=20.0, activity_poll_interval=POLL)
         self.chain = ChainClient(self.app, base_url=BASE)
@@ -47,12 +50,18 @@ class MatrixFixture(UsersFixture):
         self.addCleanup(self.chain.__exit__, None, None, None)
         self.root_actor = sign_in(self.auth, 'root-user', '198.51.100.200')['actor']
 
+    def credential(self, actor, project, scopes):
+        if self.kind == 'legacy':
+            return self.pooled.create_key(actor, {'name': 'matrix', 'project_ids': [project], 'scopes': scopes})
+        with self.pooled.transaction() as c:
+            return self.pooled.issue_token(c, actor, 'oauth', 'matrix', [project], scopes, 90, client_id='c1', client_name='Client', resource=URL)
+
     def owner(self):
         """A fresh user, administrator of p1, and a key of it (each cause kills a credential of its own)."""
         name = 'm-' + uuid.uuid4().hex[:10]
         user = self.store.create_user(self.admin, {'username': name, 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
         actor = sign_in(self.auth, name, '198.51.100.%d' % (uuid.uuid4().int % 200 + 1))['actor']
-        return user['id'], self.store.create_key(actor, {'name': 'matrix', 'project_ids': ['p1'], 'scopes': ['read']})
+        return user['id'], self.credential(actor, 'p1', ['read'])
 
     def kill(self, cause, user_id, key):
         if cause == 'revoked':
@@ -187,7 +196,7 @@ class K1MatrixTests(MatrixFixture):
         self.share('read_write')
         self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'k1','admin')", (self.ids['member'],))
         actor = sign_in(self.auth, 'member', '198.51.100.120')['actor']
-        key = self.pooled.create_key(actor, {'name': 'k1', 'project_ids': ['k1'], 'scopes': ['read', 'write']})
+        key = self.credential(actor, 'k1', ['publish', 'read', 'validate', 'write'])
         self.observer.execute("DELETE FROM memory.project_grants WHERE actor_id=%s AND project_id='k1' AND permission='admin'", (self.ids['member'],))
         return key
 
@@ -263,6 +272,14 @@ class K1MatrixTests(MatrixFixture):
         self.assertIsNotNone(seconds, 'the stream ended without the closing frame: ' + text[-300:])
         self.assertLessEqual(seconds, POLL + MARGIN, 'the stream outlived the access for %.2f s' % seconds)
         self.assertEqual(self.state(self.chain.get('/v1/projects/k1/capture-policy', headers={'Authorization': 'Bearer ' + key['token']}), '/v1'), 'gone')
+
+
+class OAuthRevocationMatrixTests(RevocationMatrixTests):
+    kind = 'oauth'
+
+
+class OAuthK1MatrixTests(K1MatrixTests):
+    kind = 'oauth'
 
 
 if __name__ == '__main__':

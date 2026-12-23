@@ -29,6 +29,7 @@ ADMINS_LOCK = 'access-admins'
 # longest grace a request may ask for is ROTATION_GRACE_MAX (the model refuses more with 422): the point of a rotation is that the old key goes away.
 ROTATION_GRACE = 86400
 ROTATION_GRACE_MAX = 7 * 86400
+TOKEN_DAYS = (90, 180, 365)  # the validities of a token (DC-06, DC-10)
 
 
 def member_level(permissions):
@@ -635,6 +636,34 @@ class AccessMixin:
             self._access_changed(c, actor, 'member.removed', project_id, canonical({'user': member_id, 'before': before}))
         return {'project_id': project_id, 'actor_id': member_id, 'removed': True}
 
+    def issue_token(self, c, actor, kind, name, projects, scopes, ttl_days, *, client_id=None, client_name=None, resource=None, grant_id=None):
+        """An `mpo_` token (T-57, CA-35, DC-10), in the transaction `c` of the caller: what else changes with it (the grant it is exchanged for) is committed with it or not at all.
+        `kind` is `oauth` (a client, for the user that approved it, valid only at `resource`: `Auth.authenticate_bearer`) or `ci`. It is a row of `api_keys`, so its limits, audit, use and
+        revocation are those of a key. Shown once in this answer; only the hash is kept.
+
+        `actor` is the user the token acts as: with its session, or as `bootstrap` when the user approved earlier and the request that issues has no session. Never a key. What it may hand
+        out is decided here and now by `_delegate`, as for a key, with the row of the user locked first (see `create_key`)."""
+        if kind not in ('oauth', 'ci') or (kind == 'oauth' and not (client_id and resource)):
+            raise ValueError('A token is `ci`, or `oauth` with its client and its resource')
+        c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
+        invalidate_auth(c)
+        self._delegate(c, actor, projects, scopes)
+        if actor['credential_type'] == 'bearer':
+            raise Forbidden('An API key cannot issue a token')
+        if tuple(sorted(scopes)) not in SHARE_LEVELS.values():
+            raise MemoryError('invalid_level', 'The permissions of a token are those of a level: read, write or read_write', 422)
+        if ttl_days not in TOKEN_DAYS:
+            raise MemoryError('invalid_key_expiry', 'A token is valid for 90, 180 or 365 days', 422)
+        _require_public_metadata(name, client_name)
+        token, kid = 'mpo_' + secrets.token_urlsafe(32), new_id()
+        expires = c.execute("SELECT clock_timestamp()+(%s * interval '1 day') AS at", (ttl_days,)).fetchone()['at']
+        c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at,kind,client_id,client_name,resource,grant_id) '
+                  'VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,%s,%s)',
+                  (kid, actor['id'], name, token_hash(token), token[:10], canonical(projects), canonical(scopes), expires, kind, client_id, client_name, resource, grant_id))
+        self._access_changed(c, actor, 'key.created', resource_id=kid)
+        audit_issuance_credential(self._audit, c, actor, 'key.created', kid)
+        return {'id': kid, 'token': token, 'project_ids': projects, 'scopes': scopes, 'expires_at': expires.isoformat()}
+
     def rotate_key(self, actor, key_id, grace_seconds=None):
         """`POST /v1/keys/{id}/rotate` (CA-07): a new key with the name, projects and permissions of the old one and the SAME owner (`actor_id`: the rotation replaces the key of
         a machine, whichever of the two that may do it asks for it), shown once in this answer. The old key stops at the end of the grace (`grace_seconds`, ROTATION_GRACE by default,
@@ -668,7 +697,7 @@ class AccessMixin:
                 raise NotFound()
             may_rotate(c, found)  # before any lock
             c.execute('SELECT id FROM memory.actors WHERE id=ANY(%s) ORDER BY id FOR SHARE', ([actor['id'], found['actor_id']],))
-            key = c.execute("SELECT actor_id,name,project_ids,scopes,COALESCE(quota_root_id,id) AS family,limits,revoked_at,replaced_by,expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired FROM memory.api_keys WHERE id=%s FOR NO KEY UPDATE", (key_id,)).fetchone()
+            key = c.execute("SELECT actor_id,name,project_ids,scopes,COALESCE(quota_root_id,id) AS family,limits,kind,revoked_at,replaced_by,expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired FROM memory.api_keys WHERE id=%s FOR NO KEY UPDATE", (key_id,)).fetchone()
             invalidate_auth(c)
             may_rotate(c, key)  # again, after the waits: authorization before the 422 and the 409s
             if not isinstance(grace, int) or isinstance(grace, bool) or not 0 <= grace <= ROTATION_GRACE_MAX:  # the route's model refuses it first; this is for the other callers
@@ -679,6 +708,8 @@ class AccessMixin:
                 raise Conflict('An expired key cannot be rotated')
             if key['replaced_by']:
                 raise Conflict('This key was already rotated')
+            if key['kind'] == 'oauth':  # its successor would be a key that no resource bounds (DC-10); the client signs in again
+                raise MemoryError('reconnect_required', 'The token of an application is not rotated: connect the application again', 409)
             token, kid = 'mp_'+secrets.token_urlsafe(48), new_id()
             _, issuer = self._active(c, actor)
             # The limits of the successor: those of the old key; rotated by a key (of its family), the strictest of the two (T-100; fix3: a limit that only one has is kept only if stricter

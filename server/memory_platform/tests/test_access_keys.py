@@ -27,7 +27,7 @@ from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 from memory_platform.tests.test_store_pool import pool_store
 
-KEY_FIELDS = {'id', 'name', 'prefix', 'expires_at', 'project_ids', 'scopes'}  # T-11: what the key may reach, so a client can tell a 403 of the scope from a rejected key
+KEY_FIELDS = {'id', 'name', 'prefix', 'expires_at', 'project_ids', 'scopes', 'kind', 'client_name'}  # T-11: what the key may reach, so a client can tell a 403 of the scope from a rejected key
 # Every update of `last_used_at` that moves it forward is one write (a row dated back by the test is not)
 COUNT_WRITES = """
 CREATE TABLE public.key_touches(n serial PRIMARY KEY, key_id text NOT NULL);
@@ -196,7 +196,7 @@ class KeysOfTheEarlierReleaseTests(unittest.TestCase):
         with TestClient(create_app(Settings(self.case.dsn, mount_mcp=False), store=self.store, auth=Auth(self.store))) as client:
             me = client.get('/v1/auth/me', headers={'Authorization': 'Bearer mp_old-key'})
             self.assertEqual(me.status_code, 200, me.text)
-            self.assertEqual(me.json()['key'], {'id': 'k1', 'name': 'old', 'prefix': 'mp_old', 'expires_at': None, 'project_ids': ['p1'], 'scopes': ['read']})
+            self.assertEqual(me.json()['key'], {'id': 'k1', 'name': 'old', 'prefix': 'mp_old', 'expires_at': None, 'project_ids': ['p1'], 'scopes': ['read'], 'kind': 'legacy', 'client_name': None})
         with self.case.psycopg.connect(self.case.dsn) as c:
             self.assertEqual(c.execute("SELECT expires_at, last_used_at IS NOT NULL FROM memory.api_keys WHERE id='k1'").fetchone(), (None, True))
 

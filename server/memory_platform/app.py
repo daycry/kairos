@@ -262,7 +262,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         store = Store(settings.dsn, settings.project_maps, embedding_enabled=getattr(settings, 'embed_enabled', True))
         store.extraction_enabled = getattr(settings, 'extract_enabled', False)
         attach_pool(store, settings, 'api')
-    auth = auth or Auth(store, settings.allowed_origins, settings.session_ttl)
+    auth = auth or Auth(store, settings.allowed_origins, settings.session_ttl, resources=oauth_routes.resources(settings.public_url))
     limits.configure_login(settings.login_max_failures, settings.login_window, settings.login_ipv6_prefix)  # the block of the login by the IP of the client (CA-13)
     if retrieval is None:
         from .retrieval import Retrieval

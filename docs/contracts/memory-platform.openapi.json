@@ -1733,6 +1733,18 @@
         "additionalProperties": false,
         "description": "The key a request was made with (DC-7): never the token.",
         "properties": {
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The application an `oauth` token was issued to.",
+            "title": "Client Name"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -1747,6 +1759,19 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "default": "legacy",
+            "description": "How it was issued: an `mp_` key, a token of an OAuth client, a token for a CI or one of the server itself. Ignore the values you do not know.",
+            "enum": [
+              "legacy",
+              "oauth",
+              "ci",
+              "service"
+            ],
+            "title": "Kind",
+            "type": "string",
+            "x-kairos-open-enum": true
           },
           "name": {
             "title": "Name",

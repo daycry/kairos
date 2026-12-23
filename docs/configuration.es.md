@@ -87,6 +87,8 @@ Un cliente OAuth averigua dónde entrar con tres documentos públicos, que no pi
 
 Cada 401 de `/v1` y de `/mcp/` lleva la cabecera `WWW-Authenticate: Bearer resource_metadata="…"`, que envía al cliente a esos documentos, y añade `error="invalid_token"` cuando llegó un token. El cuerpo no cambia. Sin `MEMORY_PUBLIC_URL`, la cabecera no nombra ningún documento.
 
+Un token emitido por OAuth (`mpo_`) solo vale en la dirección para la que se emitió: `MEMORY_PUBLIC_URL` o esa dirección más `/mcp`. En cualquier otra es un token desconocido. Si cambias la dirección, cada aplicación tiene que conectarse de nuevo. Las claves `mp_` no dependen de ella.
+
 ## Opciones disponibles en `.env`
 
 Son las opciones que más se cambian. El Compose las lee de `.env`: después de cambiarlas vuelve a desplegar los servicios; no basta con recargar el navegador.

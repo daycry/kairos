@@ -12,6 +12,11 @@ SCOPES = ['read', 'write']
 CHALLENGE = {'WWW-Authenticate': {'description': 'Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error="invalid_token"`', 'schema': {'type': 'string'}}}
 
 
+def resources(public_url):
+    """The resources a token of this server may name (RFC 8707; `Auth.authenticate_bearer`): two names of the same one, because kairos-mcp forwards to `/v1`."""
+    return (public_url, public_url + MCP) if public_url else ()
+
+
 def challenge(public_url, authorization):
     """The `WWW-Authenticate` of a 401 of `/v1`. Without a public URL there are no metadata to name."""
     scheme, _, token = (authorization or '').partition(' ')

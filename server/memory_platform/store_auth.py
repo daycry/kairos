@@ -71,9 +71,11 @@ def key_alerts(store, actor, key_ids):
     has to act on. `rotatable`: the caller may rotate them, by the rule of `rotate_key` (the owner or the global administrator, with a credential that may issue the key)."""
     with store.transaction() as c:
         store._visible_projects(c, actor)  # leaves in the cache of the transaction what `_delegate` would read project by project
-        keys = c.execute('SELECT id,actor_id,project_ids,scopes,COALESCE(quota_root_id,id) AS family,replaced_by FROM memory.api_keys WHERE id=ANY(%s)', (list(key_ids),)).fetchall()
+        keys = c.execute('SELECT id,actor_id,project_ids,scopes,COALESCE(quota_root_id,id) AS family,replaced_by,kind FROM memory.api_keys WHERE id=ANY(%s)', (list(key_ids),)).fetchall()
         rotatable = set()
         for key in keys:
+            if key['kind'] == 'oauth':  # `rotate_key` refuses it: the application connects again
+                continue
             try:
                 if key['actor_id'] != actor['id']:
                     store._global_admin(c, actor)
@@ -152,7 +154,8 @@ class AuthMixin:
                             'JOIN memory.api_keys root ON root.id=COALESCE(key.quota_root_id,key.id) WHERE key.id=%s', (credential_id,)).fetchone()
             actor.update(is_admin=False, key_id=credential_id, scopes=key['scopes'], project_ids=key['project_ids'],
                          key={'id': key['id'], 'name': key['name'], 'prefix': key['prefix'], 'expires_at': key['expires_at'].isoformat() if key['expires_at'] else None,
-                                'project_ids': sorted(key['project_ids']), 'scopes': sorted(key['scopes'])},  # T-11: the reach of the key itself (never the grants of its owner)
+                                'project_ids': sorted(key['project_ids']), 'scopes': sorted(key['scopes']),
+                                'kind': key['kind'], 'client_name': key['client_name']},  # T-11: the reach of the key itself (never the grants of its owner)
                          # for the limits of the request only (`limits.Limits.admit`), never published: the count of its daily quota and its own limits (T-56, T-57)
                          key_quota={'root': key['quota_root_id'] or credential_id, 'day': key['quota_day'], 'used': key['quota_used']}, key_limits=key['limits'])
         else:

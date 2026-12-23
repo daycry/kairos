@@ -91,6 +91,8 @@ An OAuth client finds out where to sign in from three public documents, which ne
 
 Every 401 of `/v1` and `/mcp/` carries the header `WWW-Authenticate: Bearer resource_metadata="…"`, which sends the client to those documents, and adds `error="invalid_token"` when a token came. The body does not change. Without `MEMORY_PUBLIC_URL` the header names no document.
 
+A token issued by OAuth (`mpo_`) is only valid at the address it was issued for: `MEMORY_PUBLIC_URL` or that address plus `/mcp`. Anywhere else it is an unknown token. If you change the address, every application has to connect again. The `mp_` keys do not depend on it.
+
 ## Options in `.env`
 
 These are the options people change most. Compose reads them from `.env`: after a change, deploy the services again; reloading the browser is not enough.

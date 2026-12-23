@@ -243,6 +243,8 @@ class KeyIdentity(Model):
     expires_at: str | None = None
     project_ids: list[str] = Field(default_factory=list, description='What the key itself reaches (T-11), sorted: a client compares it with what a tool needs to tell a 403 of the scope from a key the server rejected.')
     scopes: list[PERMISSION] = Field(default_factory=list, description='The permissions the key itself carries (T-11), sorted.')
+    kind: Literal['legacy', 'oauth', 'ci', 'service'] = Field(default='legacy', description='How it was issued: an `mp_` key, a token of an OAuth client, a token for a CI or one of the server itself. Ignore the values you do not know.', json_schema_extra={'x-kairos-open-enum': True})
+    client_name: str | None = Field(default=None, description='The application an `oauth` token was issued to.')
 
 class Identity(Model):
     """`GET /v1/auth/me`: the actor, a fresh CSRF token for a session (empty for a key), the key of a bearer request and the capabilities (both optional)."""

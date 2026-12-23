@@ -54,13 +54,14 @@ def login_name_digest(username):
 
 
 class Auth:
-    def __init__(self, store, allowed_origins=(), session_ttl=43200, clock=None, record_use=True):
+    def __init__(self, store, allowed_origins=(), session_ttl=43200, clock=None, record_use=True, resources=()):
         self.store = store
         self.allowed_origins = frozenset(allowed_origins)
         self.session_ttl = session_ttl
         self.clock = clock or time.monotonic  # injected by the tests of `last_used_at`
         self.next_use = {}  # key id -> clock from which this process may try again to write its `last_used_at`
         self.warned = {}  # key id -> clock of the last `key_last_used_deferred` of the key by this process
+        self.resources = list(resources)  # what a token issued by OAuth may be for (`oauth_routes.resources`); without any, none of them is accepted
         self.record_use = record_use  # False: a check of a key that is not a request (`probe.valid_key`) leaves its last use alone (fix1 of the review of phase 4, gap 9)
 
     def _actor(self, c, row, credential_type, credential_id=None):
@@ -70,7 +71,9 @@ class Auth:
         if not token:
             raise Unauthorized()
         with self.store.transaction() as c:
-            row = c.execute('SELECT a.*, k.id AS credential_id FROM memory.api_keys k JOIN memory.actors a ON a.id=k.actor_id WHERE k.token_hash=%s AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>clock_timestamp()) AND NOT a.disabled', (token_hash(token),)).fetchone()
+            # A token issued by OAuth for another server is as unknown as one nobody issued (T-57, CA-36): nothing here or in the answer tells them apart.
+            row = c.execute("SELECT a.*, k.id AS credential_id FROM memory.api_keys k JOIN memory.actors a ON a.id=k.actor_id WHERE k.token_hash=%s AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>clock_timestamp()) AND NOT a.disabled "
+                            "AND (k.kind<>'oauth' OR k.resource=ANY(%s::text[]))", (token_hash(token), self.resources)).fetchone()
             if not row:
                 raise Unauthorized()
             actor = self._actor(c, row, 'bearer', row['credential_id'])
