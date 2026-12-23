@@ -241,4 +241,6 @@ The [documentation index](docs/index.md) lists them all.
 
 Questions and problems go to [Issues](https://github.com/daycry/kairos/issues). Say which client and versions you use, and replace private content with made-up data.
 
-The client is under the [MIT license](client/LICENSE). The [notice of the package](packaging/standalone/NOTICE.md) covers the embeddings model it includes.
+## License
+
+Kairos is under the [MIT license](LICENSE): server, portal, MCP server, client and quick package. The [notice of the package](packaging/standalone/NOTICE.md) covers the embeddings model it includes.

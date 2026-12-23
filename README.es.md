@@ -241,4 +241,6 @@ El [índice de la documentación](docs/index.es.md) las recoge todas.
 
 Las preguntas y los problemas van a [Issues](https://github.com/daycry/kairos/issues). Indica el cliente y las versiones que usas y sustituye el contenido privado por datos ficticios.
 
-El cliente tiene [licencia MIT](client/LICENSE). El [aviso del paquete](packaging/standalone/NOTICE.es.md) cubre el modelo de embeddings que incluye.
+## Licencia
+
+Kairos tiene [licencia MIT](LICENSE): servidor, portal, servidor MCP, cliente y paquete rápido. El [aviso del paquete](packaging/standalone/NOTICE.es.md) cubre el modelo de embeddings que incluye.

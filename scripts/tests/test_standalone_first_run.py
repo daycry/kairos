@@ -1295,6 +1295,7 @@ class BundleTests(unittest.TestCase):
             self.assertNotIn(b'\r', (self.output/name).read_bytes(), name)
         self.assert_sha256sum_verifies(self.output/'SHA256SUMS')
         listed = (self.output/'SHA256SUMS').read_text()
+        self.assertIn('  LICENSE\n', listed)  # MIT asks for its text in every copy
         for page in ('README', 'NOTICE', 'EMBEDDINGS'):  # each page links its other language
             for name in (page + '.md', page + '.es.md'):
                 self.assertIn(name, listed)

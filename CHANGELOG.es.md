@@ -22,6 +22,7 @@ El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sig
 - **El Mapa enseña cómo se relacionan las memorias**: misma sesión, iniciativa o artefacto, documento citado, memoria sustituida y entidades mencionadas, con un filtro por tipo de relación. Avisa cuando deja relaciones fuera.
 - **Consultas nuevas en la API**, que el portal usará en una versión posterior: qué necesita atención (`/v1/overview`), qué dejó una sesión, las versiones de una memoria, la salud de la cola, y listados de más reciente a más antiguo filtrados por fecha y estado.
 - **Documentación en inglés y español.** Todas las páginas tienen las dos ediciones, contrastadas con el código. La guía de operación está ahora dividida por tareas. [Índice](docs/index.es.md).
+- **Licencia MIT para todo el repositorio.** Hasta ahora solo la declaraba el cliente. El ZIP sin conexión la incluye. [Licencia](LICENSE).
 
 ### Cambiado
 

@@ -22,6 +22,7 @@ The server and kairos-mcp are at version 0.5.0 in this tree. The `@daycry/kairos
 - **The Map shows how memories relate**: same session, initiative or artifact, cited document, replaced memory and mentioned entities, with a filter by kind of relation. It says when it leaves relations out.
 - **New reads in the API**, which the portal will use in a later version: what needs attention (`/v1/overview`), what a session left, the versions of a memory, the health of the queue, and listings from newest to oldest filtered by date and status.
 - **Documentation in English and Spanish.** Every page has both editions, checked against the code. The operations guide is now split by task. [Index](docs/index.md).
+- **MIT license for the whole repository.** Until now only the client declared one. The offline ZIP includes it. [License](LICENSE).
 
 ### Changed
 
