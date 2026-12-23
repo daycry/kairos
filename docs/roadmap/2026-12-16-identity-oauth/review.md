@@ -120,3 +120,18 @@ Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 
 
 - **CI**: `6e6e22d` con los seis trabajos en verde y 2.721 pruebas del servidor, sin omitidas. El mínimo sube a 2.721.
 - **Sin comprobar**: los tres clientes reales contra este código y detrás de HTTPS (T-75).
+
+## Fase 16 — Clientes OAuth: propios, DCR y CIMD (T-59 y T-60)
+
+- **Fecha**: 2026-12-23
+- **Revisión**: `e1f7f45..b8e0a11`, un revisor de contexto propio (Opus) con las lentes de seguridad, corrección y pruebas: **0 Critical, 0 Important, 5 Minor**, los cinco corregidos. Del mismo encargo salen las reglas R1 a R14 de `design.md`, escritas antes de programar la fase 17.
+
+| # | Grado | Hallazgo | Arreglo |
+|---|---|---|---|
+| A-1 | Minor | La tabla de clientes registrados crece sin tope global | `5be7ab8`, y `2d8a370` tras la revisión de la fase 17 (I-3) |
+| A-2 | Minor | Nombres de aplicación invisibles o con caracteres ignorables | `5be7ab8` |
+| A-3 | Minor | La prueba de compresión no probaba la defensa | `2fdc90e` |
+| A-4 | Minor | Errores de `/oauth/*` sin la forma de los RFC en 413, 429 y 503 | `5be7ab8` |
+| A-5 | Minor | `redirect_uri` con parámetros de la respuesta en su consulta | `5be7ab8` |
+
+- **CI**: `6e3c62b` con los seis trabajos en verde y 2.864 pruebas del servidor, sin omitidas. El mínimo sube a 2.864.

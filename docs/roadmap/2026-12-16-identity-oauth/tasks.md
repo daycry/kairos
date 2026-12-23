@@ -70,7 +70,7 @@ test-plan: test-plan.md
 | Fase 13 — Invitaciones, vínculos y recuperación por CLI (CA-22 a CA-27, DC-03) | 6 | 6 | 100.0% | 0 / 139.8h | 0 / 14.4h | 0 / 3.6h | 0 / 3663 k |
 | Fase 14 — Cierre del hito H2: identidad con Google | 3 | 3 | 100.0% | 0 / 15.6h | 0 / 4.1h | 0 / 1.0h | 0 / 1027 k |
 | Fase 15 — Prototipo de clientes, metadatos, 401 y recurso (CA-28, CA-29, CA-35, CA-36) | 5 | 5 | 100.0% | 0 / 84.6h | 0 / 11.8h | 0 / 2.9h | 0 / 2948 k |
-| Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15) | 0 | 3 | 0% | 0 / 79.8h | 0 / 8.2h | 0 / 2.0h | 0 / 2048 k |
+| Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15) | 3 | 3 | 100.0% | 0 / 79.8h | 0 / 8.2h | 0 / 2.0h | 0 / 2048 k |
 | Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 0 | 6 | 0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
 | Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | 0 | 5 | 0% | 0 / 142.8h | 0 / 14.7h | 0 / 3.7h | 0 / 3665 k |
 | Fase 19 — Cierre del hito H3: OAuth para clientes | 0 | 4 | 0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **65** | **109** | **59.6%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| **TOTAL** | **68** | **109** | **62.4%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1528,12 +1528,13 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ## Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15)
 
-**Estado**: en-progreso · **Hito**: H3 · **Estimado**: 79,8h (66,5h base) · **Real**: — · **Coste est.**: 3.990 € · **Tokens est.**: 2048 k
+**Estado**: completado · **Hito**: H3 · **Estimado**: 79,8h (66,5h base) · **Real**: — · **Coste est.**: 3.990 € · **Tokens est.**: 2048 k
 
 ### T-59 — Clientes propios, DCR y límites por IP
 
 - **Descripción**: Constante `kairos-mem`; DCR solo de clientes públicos con loopback o hosts permitidos; `IpWindow` de DC-15; purga de los que no obtienen token.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
 - **Previsión IA**: 340 k in / 30 k out tok
@@ -1556,7 +1557,8 @@ T-59 fix2 (2026-12-23, I-3 de la revisión de T-67): como mucho 100 registros si
 ### T-60 — CIMD por la salida controlada, sin SSRF
 
 - **Descripción**: DC-06: solo hosts permitidos (vacío por defecto), por `egress.client()`, sin redirecciones, ≤ 5 KB y 5 s, `client_id` idéntico y caché acotada; servidor HTTPS simulado.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 18h · real —
 - **Tiempo IA (ejec.)**: est. 1.85h · real —
 - **Previsión IA**: 510 k in / 44 k out tok
@@ -1579,7 +1581,8 @@ T-60 fix2 (2026-12-23, I-2): 5 descargas por minuto e IP, cobradas antes que las
 ### T-61 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 36,0 h de revisión + 0,5 h de cierre. Superficie: SSRF, registro abusivo y coincidencia de `redirect_uri`; revisión a 1,2 ×.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 36.5h · real —
 - **Tiempo IA (ejec.)**: est. 3.75h · real —
 - **Previsión IA**: 1034 k in / 90 k out tok
@@ -1592,7 +1595,7 @@ T-60 fix2 (2026-12-23, I-2): 5 descargas por minuto e IP, cobradas antes que las
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido
 
 ---
 
