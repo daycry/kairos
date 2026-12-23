@@ -1708,7 +1708,7 @@ T-63 fix1 (2026-12-23, M-2): el 503 de una excepción no prevista lleva `Cache-C
 - **Previsión IA**: 567 k in / 49 k out tok
 - **Dependencias**: T-64, T-65
 - **Tipo**: test
-- **Archivos**: `server/memory_platform/tests/oauth_test_client.py`, `server/memory_platform/tests/test_oauth_e2e.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_no_token_egress.py`
+- **Archivos**: `server/memory_platform/tests/oauth_test_client.py`, `server/memory_platform/tests/test_oauth_e2e.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_no_token_egress.py`, `server/memory_platform/tests/test_egress_static.py`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
@@ -1719,6 +1719,11 @@ T-63 fix1 (2026-12-23, M-2): el 503 de una excepción no prevista lleva `Cache-C
 - **Changelog**: n/a: pruebas.
 
 **Notas**: `test_oauth_e2e` usa sockets reales de loopback: la API y kairos-mcp en una dirección, como tras nginx, y el documento CIMD por el proxy `memory-egress` real. nginx no está en ese recorrido (lo cubren `test_nginx_routes` y `test_nginx_portal`). `ask_token` admite cualquier concesión: T-68 añade ahí el dispositivo, sin pruebas omitidas ahora. `test_no_token_egress` mira lo que envían los dos servidores, las direcciones pedidas y redirigidas y los registros antes de la redacción. Quedan fuera del recorrido vivo las rutas que no ejecuta, que cubre la lista estática de salidas.
+
+**fix1 (revisión, 2026-12-23)**: un token enviado por kairos-mcp a otro host podía no poner nada en rojo. La vigilancia viva mira también `httpx.Client` (sin contar lo que pide el hilo de la prueba, que es el de sus propios clientes). `test_egress_static` recorre `mcp/kairos_mcp/`: solo `client.py` tiene `httpx`, con un cliente, y la lista de paquetes que importa es cerrada. `test_no_token_egress` tiene la lista cerrada de lo que se hace con ese cliente. Las dos van en la imagen de pruebas del servidor, que lleva `mcp/`, así que la CI las ejecuta en `server`. La fábrica `egress` solo se admite como `from . import egress`. `test_auth_cache`: `forget_client_document` entra en la lista cerrada de excepciones; llegó con T-60 fix2 en la otra rama, solo borra la copia del documento público (`oauth_clients`, `kind='cimd'`) y no lee permisos.
+- RED: dos mutantes de `ApiClient.send` (`httpx.Client` en todas las rutas y `AsyncClient` solo en `/v1/search`) pasaban las 10 pruebas anteriores. Ahora el primero cae en `test_kairos_mcp` y `test_nothing_leaves`, y el segundo en `test_kairos_mcp`. La CI de `dfc5dd1` falló solo en la lista de `test_auth_cache` · 2026-12-23
+- Resultado: `test_auth_cache`, `test_oauth_e2e`, `test_egress_static` y `test_no_token_egress`, 85 pruebas, 0 fallos, errores y omitidas; suite de `mcp/`, 172 pruebas, OK. `SUITE` completa: pendiente de la CI.
+- Límite: el recorrido vivo solo llama a la herramienta `projects`; una fuga en otra ruta de kairos-mcp la detecta la lista estática, no la viva.
 
 ### T-67 — Revisión y cierre de fase
 

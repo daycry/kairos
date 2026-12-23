@@ -609,7 +609,7 @@ class EveryTransactionTests(unittest.TestCase):
         modules = {'store_oauth.py', 'oauth_clients.py', 'oauth_routes.py', 'oidc.py', 'store_identity.py', 'routes_identity.py'}
         paths = {key: why for key, why in self.NOT_REQUEST_PATHS.items() if key[0] in modules}
         reads = {key: why for key, (_, _, why) in READ_EXCEPTIONS.items() if key[0] in modules or key[1] == 'AccessMixin._revoke_token'}
-        self.assertEqual({name for _, name in paths}, {'register_client', 'oauth_client', 'save_client_document', 'create_oauth_request', 'revoke_oauth_token', 'exchange_code',
+        self.assertEqual({name for _, name in paths}, {'register_client', 'oauth_client', 'save_client_document', 'forget_client_document', 'create_oauth_request', 'revoke_oauth_token', 'exchange_code',
                                                        'save_oidc_state', 'consume_oidc_state', 'open_invitation', 'record_google_failure'})
         self.assertEqual({name for _, name in reads}, {'OAuthMixin.revoke_oauth_token', 'AccessMixin._revoke_token', 'IdentityMixin.list_invitations'})
         for key, why in {**paths, **reads}.items():
