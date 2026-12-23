@@ -1336,27 +1336,38 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ## Fase 14 — Cierre del hito H2: identidad con Google
 
-**Estado**: borrador · **Hito**: H2 · **Estimado**: 15,6h (13,0h base) · **Real**: — · **Coste est.**: 780 € · **Tokens est.**: 1027 k
+**Estado**: en-progreso · **Hito**: H2 · **Estimado**: 15,6h (13,0h base) · **Real**: — · **Coste est.**: 780 € · **Tokens est.**: 1027 k
 
 ### T-51 — Ensayo aislado de H2 (requiere OK para `docker compose up`)
 
 - **Descripción**: **Requiere OK expreso del usuario.** Etapa `h2` con Google simulado detrás de `memory-egress`: login, invitación, vínculo por CLI, sin contraseñas y salida limitada a la lista.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 7h · real —
 - **Tiempo IA (ejec.)**: est. 0.72h · real —
 - **Previsión IA**: 198 k in / 17 k out tok
 - **Dependencias**: T-50, T-109
 - **Tipo**: devops
-- **Archivos**: `scripts/rehearse-identity-oauth.py`, `scripts/tests/test_rehearse_identity_oauth.py`
+- **Archivos**: `scripts/rehearse-identity-oauth.py`, `scripts/tests/test_rehearse_identity_oauth.py`, `server/memory_platform/tests/google_server.py`, `server/memory_platform/tests/test_oidc_stub.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/tests/test_oidc_flow.py`, `docs/operations-backup.md`, `docs/operations-backup.es.md`
 - **Verificación**:
   - `SCRIPTS -p test_rehearse_identity_oauth.py` → `OK`
   - `python scripts/rehearse-identity-oauth.py --project-name kairos-oauth-h2 --embed-stub --stage h2` → `google_login`, `invitation_accepted`, `cli_recovery`, `no_passwords` y `egress_allowlist`
 
 **Criterios de aceptación**
-- [ ] OK del usuario anotado en `Notas`
-- [ ] Proyecto retirado; nada `knowledge-graphs-*`
+- [x] OK del usuario anotado en `Notas`
+- [x] Proyecto retirado; nada `knowledge-graphs-*`
+
+- RED: `test_the_other_name_of_this_machine_is_told_the_public_address` falló con 403 donde se espera 409 · 2026-12-23
+- **Changelog**: Si abres Kairos con `localhost` y su dirección pública usa `127.0.0.1` (o al revés), el botón de Google te lleva a la dirección pública en vez de dar un error.
 
 **Notas**: Incluye 3 h de revisión a 0,75 ×.
+
+- OK del usuario (2026-12-22): implementar, probar en Docker local y publicar de forma autónoma.
+- Ensayo real (2026-12-23): `google_login: true`, `invitation_accepted: true`, `cli_recovery: true`, `no_passwords: true`, `egress_allowlist: true`; `cleanup: complete`. Google simulado detrás del `memory-egress` real, sin cambiar producción: red interna del ensayo con una subred que Python considera global, los tres nombres de Google como alias y una CA de un solo uso.
+- Defecto encontrado y arreglado (`269c7f1`): en el paquete rápido, `localhost` con la URL pública en `127.0.0.1` respondía 403.
+- Salida: `test_rehearse_identity_oauth` 12 pruebas `OK`; `test_oidc_flow` 27 `OK`; `test_oidc_stub` 3 `OK`; `test_docs_bilingual` 8 `OK`.
+- Comprobaciones manuales, todas probadas: alta nueva en navegador, 0.5.0 real a 0.6.0 y vuelta, copia y recuperación del paquete rápido (sh y PowerShell), Mapa, lista corta de herramientas, intercambio de IP y `localhost`.
+- Alcance ampliado por el coordinador: `docs/operations-backup*` gana «Poner en servicio la base restaurada» y «Recuperar el paquete rápido», escritas a partir de lo ejecutado. No ejecutados al pie de la letra: los pasos 6 a 8 de «Restaurar desde la copia externa», que crean una red con `docker network`, fuera de lo permitido en este ensayo; el mismo `restore-check` sí se ejecutó dentro de Compose.
+- Tiempo real sin medir (`usage-meter` no se arrancó en este worktree).
 
 ### T-52 — Revisión del diff completo del hito H2
 
