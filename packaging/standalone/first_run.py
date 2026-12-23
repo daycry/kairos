@@ -1,4 +1,5 @@
-"""First start on a fresh set of Compose volumes. Never mounted in the regular API."""
+"""First start on a fresh set of Compose volumes, the seal of what it leaves, and `configure-google` for an installation that is already sealed."""
+import argparse
 from contextlib import suppress
 import hmac
 import json
@@ -13,6 +14,7 @@ from urllib.parse import urlsplit
 
 STATE = Path('/state')
 PRIVATE = Path('/provider')
+IDENTITY = Path('/identity')  # the secret of the Google client: only the API and the root jobs mount it, never the service that talks to the providers
 PG_PASSWORD = Path('/pg/password')
 DSN = Path('/database/dsn')
 RUNTIME = 10001  # the uid and gid of memory-api, memory-worker and inference
@@ -22,7 +24,8 @@ CODE = Path('/tmp/kairos-setup-code')
 MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9./:_-]{0,159}')
 SEAL_WAIT = 300  # seconds the API waits for the `seal` job before it stops (and its restart policy tries again)
 # The only settings the setup writes to installed.json and the only ones `main` turns into the environment of api and worker (T-100 S2-1).
-SETTINGS = ('MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_LLM_MODEL', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER')
+SETTINGS = ('MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_LLM_MODEL', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER',
+            'MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE')
 SEAL_MARK = 'sealed'  # written by root in the settings volume as the last step of `seal_state` (fix2 of T-100)
 
 
@@ -38,6 +41,27 @@ def atomic(path, value, mode=0o644, uid=None):
         if uid is not None:
             os.fchown(file.fileno(), uid, uid)
     tmp.replace(path)
+
+
+CALLBACK = '/oauth/google/callback'
+SECRET_FILE = 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE'
+SECRET_NAME = re.compile(r'client-secret-[0-9a-f]{16}')  # a new name for each secret: installed.json says which one is in use
+CLIENT_ID = re.compile(r'[0-9]{1,32}(?:-[a-z0-9_]{1,64})?\.apps\.googleusercontent\.com')
+CLIENT_SECRET = re.compile(r'[!-~]{8,256}')
+EMAIL = re.compile(r'[!-?A-~]+@[!-?A-~]+')  # the form that the server takes (store_identity.EMAIL)
+ERRORS = {
+    'origin': 'La dirección de Kairos debe ser https:// con un nombre de dominio, o http:// solo en localhost o 127.0.0.1. Google no admite otras.',
+    'client_id': 'Comprueba el ID de cliente de Google: termina en .apps.googleusercontent.com.',
+    'client_secret': 'Comprueba el secreto del cliente de Google: cópialo entero, sin espacios. No es el ID de cliente.',
+    'email': 'Comprueba el correo de Google de la cuenta de administración.',
+}
+
+
+class Invalid(ValueError):
+    """An answer that is not good. It names the field, never the value: a secret may have been pasted in any of them."""
+    def __init__(self, field):
+        super().__init__(ERRORS[field])
+        self.field = field
 
 
 SEALING = '.sealing'  # suffix of the copy root writes beside each file before it replaces it
@@ -75,19 +99,33 @@ def _reseal(path, mode):
             raise SystemExit(f'Refusing to seal {path.name}: it is too large (it grew while it was read).')
     copy = path.with_name(path.name + SEALING)
     copy.unlink(missing_ok=True)
-    with os.fdopen(os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o600), 'wb') as file:
+    _replace(copy, path, data, mode)
+
+
+def _create(path, data, mode):
+    """A new file of root that the runtime group may read. Nobody may write it from the moment it exists, so one cut halfway does not break the seal of its volume."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+    with os.fdopen(os.open(path, flags, 0o400 if os.name == 'posix' else 0o600), 'wb') as file:  # Windows (the tests) does not replace or remove a read-only file
         file.write(data)
         file.flush()
         os.fchmod(file.fileno(), mode)
         os.fchown(file.fileno(), 0, RUNTIME)
         os.fsync(file.fileno())
-    copy.replace(path)
+
+
+def _sync(folder):
     if os.name == 'posix':  # the folder entry must reach the disk too, or a crash can bring back the file the runtime wrote
-        folder = os.open(path.parent, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+        folder = os.open(folder, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
         try:
             os.fsync(folder)
         finally:
             os.close(folder)
+
+
+def _replace(copy, path, data, mode):
+    _create(copy, data, mode)
+    copy.replace(path)
+    _sync(path.parent)
 
 
 def _provider_entries():
@@ -132,6 +170,36 @@ def seal_provider():
     settings = _provider_file()
     if settings:
         _reseal(settings, 0o440)
+
+
+def _identity_entries():
+    """Every entry of the identity volume, in order; SystemExit, naming it, for the first one that is not a secret of the setup (or the copy of an interrupted seal)."""
+    entries = []
+    for name in sorted(os.listdir(IDENTITY)):
+        entry = IDENTITY / name
+        info = os.lstat(entry)
+        if not SECRET_NAME.fullmatch(name.removesuffix(SEALING)) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise SystemExit(f'Refusing to seal the identity volume: {name} is not a regular file that the setup writes. '
+                             'Something other than the setup changed the volume; inspect it before starting Kairos.')
+        _check_size(name, info)
+        entries.append(entry)
+    return entries
+
+
+def _identity_files():
+    """With the folder already closed: the entries to seal, without the copies of an interrupted seal."""
+    for entry in _identity_entries():
+        if entry.name.endswith(SEALING):
+            entry.unlink()
+    return _identity_entries()
+
+
+def _drop_unused():
+    """Remove the secrets that installed.json does not name: a client that was changed, or an attempt that was cut."""
+    used = Path(str(json.loads(READY.read_text()).get(SECRET_FILE, ''))).name if READY.exists() else ''
+    for entry in _identity_entries():
+        if entry.name != used:
+            entry.unlink()
 
 
 def _state_entries():
@@ -179,18 +247,23 @@ def seal_state():
 
 
 def seal():
-    """Every refusal comes before the first change to any file (fix3 of T-100). The entries of both volumes are checked first; then both folders are closed to the
-    runtime (the first changes: owner and mode of the two folders); then everything is checked again, since the runtime could plant an entry until each folder was closed;
-    and only then is any file replaced. An entry planted at any moment stops the seal with both folders closed and every file as it was: without the mark of
+    """Every refusal comes before the first change to any file (fix3 of T-100). The entries of the three volumes are checked first; then the folders are closed to the
+    runtime (the first changes: owner and mode of the folders); then everything is checked again, since the runtime could plant an entry until each folder was closed;
+    and only then is any file replaced. An entry planted at any moment stops the seal with the folders closed and every file as it was: without the mark of
     `seal_state`, `sealed()` stays False, the API does not start and the next start repeats the seal."""
     _state_entries()
     _provider_entries()
+    _identity_entries()
     _close(PRIVATE, 0o550)
+    _close(IDENTITY, 0o550)
     _close(STATE, 0o555)
-    settings, entries = _provider_file(), _state_files()
+    settings, clients, entries = _provider_file(), _identity_files(), _state_files()
     if settings:
         _reseal(settings, 0o440)
+    for client in clients:
+        _reseal(client, 0o440)
     _seal_state_files(entries)
+    _drop_unused()
 
 
 def _sealed(folder):
@@ -204,17 +277,20 @@ def _sealed_file(path):
 
 
 def sealed():
-    """`seal` ran to its end: root owns the provider and settings volumes and nobody may write them, the mark that `seal_state` writes last is there, and root owns every
-    file of the settings volume and the provider settings and nobody may write them (fix2 of T-100). Anything it cannot read is not sealed."""
+    """`seal` ran to its end: root owns the provider, identity and settings volumes and nobody may write them, the mark that `seal_state` writes last is there, and root owns
+    every file of the three and nobody may write them (fix2 of T-100). Anything it cannot read is not sealed."""
     try:
-        if not (_sealed(PRIVATE) and _sealed(STATE)):
+        if not (_sealed(PRIVATE) and _sealed(IDENTITY) and _sealed(STATE)):
             return False
         names = os.listdir(STATE)
         files = [STATE / name for name in names]
         provider = os.listdir(PRIVATE)
         if any(name != PROVIDER_NAME for name in provider):
             return False  # fix3 of T-100: nothing but generation.json lives in the provider volume
-        files += [PRIVATE / name for name in provider]
+        clients = os.listdir(IDENTITY)
+        if not all(SECRET_NAME.fullmatch(name) for name in clients):
+            return False
+        files += [PRIVATE / name for name in provider] + [IDENTITY / name for name in clients]
         return SEAL_MARK in names and all(_sealed_file(path) for path in files)
     except OSError:
         return False
@@ -236,27 +312,73 @@ def prepare():
         atomic(dsn, expected, 0o400, RUNTIME)
     if READY.exists():
         seal()
-    elif _sealed(STATE) or _sealed(PRIVATE):
+    elif _sealed(STATE) or _sealed(PRIVATE) or _sealed(IDENTITY):
         # T-100 S2-1: only `seal` leaves a volume like this, so Kairos was installed and installed.json went missing. Never reopen the volumes to the runtime.
         raise SystemExit('Kairos was already installed on these volumes but its settings (installed.json) are missing. '
                          'Restore the original set of volumes; the setup does not run again on an installed stack.')
     else:
-        # Not installed: the setup writes the settings and provider volumes. Through root, so the mode can be restored without CAP_FOWNER.
+        # Not installed: the setup writes the settings, provider and identity volumes. Through root, so the mode can be restored without CAP_FOWNER.
         os.chown(STATE, RUNTIME, RUNTIME)
-        os.chown(PRIVATE, 0, RUNTIME)
-        os.chmod(PRIVATE, 0o700)
-        os.chown(PRIVATE, RUNTIME, RUNTIME)
+        for folder in (PRIVATE, IDENTITY):
+            os.chown(folder, 0, RUNTIME)
+            os.chmod(folder, 0o700)
+            os.chown(folder, RUNTIME, RUNTIME)
+
+
+def public_origin(value):
+    """The address as a browser writes it (lower case, no default port), or Invalid: what MEMORY_PUBLIC_URL takes, which is what Google takes in a redirect URI."""
+    match = re.fullmatch(r'(https?)://([a-z0-9.-]+)(?::([0-9]{1,5}))?/?', value.strip().lower())
+    if not match:
+        raise Invalid('origin')
+    scheme, host, port = match.groups()
+    labels = host.split('.')
+    local = host in ('localhost', '127.0.0.1')
+    if (scheme != ('http' if local else 'https') or port and not 1 <= int(port) <= 65535
+            or not all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in labels)
+            or not local and re.fullmatch(r'[0-9]+|0x[0-9a-f]*', labels[-1])):
+        raise Invalid('origin')
+    return f'{scheme}://{host}' + (f':{int(port)}' if port and int(port) != {'http': 80, 'https': 443}[scheme] else '')
+
+
+def public_settings(origin):
+    return {'MEMORY_PUBLIC_URL': origin, 'MEMORY_ALLOWED_ORIGINS': origin, 'MEMORY_COOKIE_SECURE': str(int(origin.startswith('https:')))}
+
+
+def client_id(value):
+    value = value.strip() if isinstance(value, str) else ''
+    if not CLIENT_ID.fullmatch(value):
+        raise Invalid('client_id')
+    return value
+
+
+def client_secret(value):
+    value = value.strip() if isinstance(value, str) else ''
+    if not CLIENT_SECRET.fullmatch(value) or value.endswith('.apps.googleusercontent.com'):
+        raise Invalid('client_secret')
+    return value
+
+
+def google_email(value):
+    value = value.strip() if isinstance(value, str) else ''
+    if len(value) > 254 or not EMAIL.fullmatch(value):
+        raise Invalid('email')
+    return value.lower()
+
+
+def google_client(data):
+    """The three answers about Google: the ID of the client, its secret and the address of the administrator."""
+    return client_id(data.get('client_id')), client_secret(data.get('client_secret')), google_email(data.get('email'))
+
+
+def new_secret():
+    """Where a secret goes: always a new name, so the one in use is never changed. Nothing reads it until installed.json names it."""
+    return IDENTITY / f'client-secret-{secrets.token_hex(8)}'
 
 
 def configuration(data, origin):
     """Only store a closed set of non-sensitive settings in the shared state."""
-    parsed = urlsplit(origin)
-    local = parsed.hostname in ('localhost', '127.0.0.1', '::1')
-    if (not parsed.hostname or parsed.scheme not in ('http', 'https') or
-            parsed.scheme == 'http' and not local or parsed.username is not None or
-            parsed.password is not None or parsed.path or parsed.query or parsed.fragment or
-            not re.fullmatch(r'https?://[a-zA-Z0-9.\[\]:-]+', origin) or parsed.port == 0):
-        raise ValueError('origin')
+    if public_origin(origin) != origin:
+        raise Invalid('origin')
     provider = data['provider']
     if provider not in ('off', 'local', 'openai', 'anthropic', 'opencode'):
         raise ValueError('provider')
@@ -280,9 +402,7 @@ def configuration(data, origin):
                 or url.password is not None or url.query or url.fragment or url.port == 0
                 or len(endpoint) > 500 or (key and url.scheme != 'https')):
             raise ValueError('endpoint')
-    settings = {'MEMORY_ALLOWED_ORIGINS': origin, 'MEMORY_COOKIE_SECURE': str(int(parsed.scheme == 'https')),
-                'MEMORY_LLM_MODEL': model, 'MEMORY_EXTRACT_ENABLED': str(int(extract)),
-                'MEMORY_CORPUS_ANSWER': 'on' if answer else 'off'}
+    settings = {**public_settings(origin), 'MEMORY_LLM_MODEL': model, 'MEMORY_EXTRACT_ENABLED': str(int(extract)), 'MEMORY_CORPUS_ANSWER': 'on' if answer else 'off'}
     return settings, {'provider': provider, 'key': key, 'endpoint': endpoint, 'model': model}
 
 
@@ -290,11 +410,6 @@ def publish():
     config = json.loads(PENDING.read_text())
     atomic(STATE / 'origin', config['MEMORY_ALLOWED_ORIGINS'] + '\n')
     PENDING.replace(READY)
-
-
-GOOGLE_SETUP = False  # T-109 turns it on, with the questions about Google
-PENDING_GOOGLE = ('Esta versión de Kairos no tiene contraseñas y el asistente todavía no sabe configurar la entrada con Google. '
-                  'No se ha creado ninguna cuenta ni se ha guardado nada: usa la versión 0.5.0 del paquete hasta que se publique una que lo haga.')
 
 
 def setup(store):
@@ -330,26 +445,31 @@ def setup(store):
                 return error('Recarga el portal para comprobar el estado.', 409)
             if not isinstance(data, dict) or not hmac.compare_digest(str(data.get('code', '')).encode(), code.encode()):
                 return error('Comprueba el código de instalación.', 403)
-            # T-109: until the wizard asks for the Google client and the e-mail of the administrator, an installation would end with an account that nobody can use.
-            if not GOOGLE_SETUP:
-                return error(PENDING_GOOGLE, 501)
             origin = request.headers.get('origin', '')
             if urlsplit(origin).netloc != request.headers.get('host'):
                 return error('El proxy debe conservar el Host original.')
             config, private = configuration(data, origin)
+            google_id, secret, email = google_client(data)
+        except Invalid as wrong:
+            return error(str(wrong))
         except (ValueError, KeyError, TypeError, AttributeError):
-            return error('Comprueba la dirección del portal (HTTPS en remoto), el modelo y los datos del proveedor.')
+            return error('Comprueba el modelo y los datos del proveedor de generación de texto.')
         try:
+            for name in os.listdir(IDENTITY):
+                (IDENTITY / name).unlink()  # an attempt that was cut before the account existed
+            file = new_secret()
+            atomic(file, secret, 0o400)
             atomic(PRIVATE / 'generation.json', json.dumps(private), 0o400)
-            atomic(PENDING, json.dumps(config))
-            store.bootstrap_user('admin')
+            atomic(PENDING, json.dumps({**config, 'MEMORY_OIDC_GOOGLE_CLIENT_ID': google_id, SECRET_FILE: str(file)}))
+            store.bootstrap_user('admin', email)  # with the link of its Google account, in one transaction
             publish()
         except Exception:
             server.should_exit = True
             return error('No se pudo completar el alta. Espera al reinicio y vuelve a abrir el portal.', 503)
         CODE.unlink(missing_ok=True)
-        with suppress(OSError):
-            os.chmod(PRIVATE, 0o500)  # until the `seal` job takes the folder (seal_provider): no more writes from this process by mistake
+        for folder in (PRIVATE, IDENTITY):
+            with suppress(OSError):
+                os.chmod(folder, 0o500)  # until the `seal` job takes the folder: no more writes from this process by mistake
         server.should_exit = True
         return {'status': 'installed'}
 
@@ -359,13 +479,122 @@ def setup(store):
         raise SystemExit(1)
 
 
-def main(role):
+def reconfigure(changes, private=()):
+    """Change the settings of a sealed installation. Root writes them already sealed: the volumes are never handed back to the runtime, and the mark of the seal stays.
+
+    `private`: (path, text) of what the services read as a file. Each one goes to a NEW name that a setting of `changes` names. The rename of installed.json is the one step that
+    changes the installation: cut before it, everything is as it was (what is left over is not used by anything); after it, everything is new. Repeating it cleans up and finishes.
+    Another job (a change of provider) can use it in the same way: a file with a new name in its volume and the setting that names it."""
+    for name in os.listdir(STATE):
+        if name.endswith(SEALING):
+            (STATE / name).unlink()  # a previous run that was cut
+    config = {**json.loads(READY.read_text()), **changes}
+    for path, text in private:
+        _create(path, text.encode(), 0o440)
+        _sync(path.parent)
+    for path, text in ((READY, json.dumps(config)), (STATE / 'origin', config['MEMORY_ALLOWED_ORIGINS'] + '\n')):  # memory-mcp reads the second one
+        _replace(path.with_name(f'{path.name}.{secrets.token_hex(8)}{SEALING}'), path, text.encode(), 0o444)
+    _drop_unused()
+    if json.loads(READY.read_text()) != config or not all(path.exists() for path, _ in private) or not sealed():
+        raise SystemExit('Otro proceso ha cambiado la configuración a la vez. Repite el comando.')
+
+
+def ask_google(installed, admin):
+    """The answers of `configure-google`: from the terminal, or as JSON on the standard input when there is none. Never from arguments or variables, which `docker inspect` shows."""
+    if not sys.stdin.isatty():
+        try:
+            data = json.loads(sys.stdin.read(16384))
+            if not isinstance(data, dict) or not data.keys() <= {'public_url', 'client_id', 'client_secret', 'email'} or not all(isinstance(value, str) for value in data.values()):
+                raise ValueError
+            return data
+        except (ValueError, TypeError):
+            raise SystemExit('Se esperaba en la entrada un objeto JSON con client_id, client_secret, email y, si cambia, public_url. No se ha cambiado nada.') from None
+    from getpass import getpass
+
+    def question(read, text, check, kept=None):
+        """Ask until the answer is good. An empty one is `kept`, when there is something to keep."""
+        while True:
+            answer = read(text)
+            if not answer.strip() and kept is not None:
+                return kept
+            try:
+                return check(answer)
+            except Invalid as wrong:
+                print(wrong)
+    current, known = installed['MEMORY_ALLOWED_ORIGINS'], installed.get('MEMORY_OIDC_GOOGLE_CLIENT_ID', '')
+    linked = ', '.join(identity['email'] for identity in admin['identities'])
+    keep = ' (Intro para conservar el actual)' if known else ''
+    try:
+        print('Configura la entrada con Google. No se guarda nada hasta el final; Ctrl+C lo cancela.\n')
+        origin = question(input, f'Dirección con la que se abre Kairos [{current}]: ', lambda answer: public_origin(answer.strip() or current))
+        print('\nEn https://console.cloud.google.com/auth/clients crea un cliente de tipo «Aplicación web»\n'
+              f'(o abre el que ya tienes) y añade este URI de redireccionamiento autorizado, tal cual:\n\n    {origin}{CALLBACK}\n')
+        client = question(input, f'ID de cliente{keep}: ', client_id, known or None)
+        same = known and client == known
+        secret = question(getpass, f"Secreto del cliente, no se muestra al escribirlo{keep if same else ''}: ", client_secret, '' if same else None)
+        email = question(input, f"Correo de Google de «{admin['username']}»" + (f' (Intro para conservar {linked})' if linked else '') + ': ', google_email, '' if linked else None)
+        return {'public_url': origin, 'client_id': client, 'client_secret': secret, 'email': email}
+    except (EOFError, KeyboardInterrupt):
+        raise SystemExit('\nCancelado. No se ha cambiado nada.') from None
+
+
+def configure_google(store, username, ask):
+    """Give a sealed installation (0.5.0, or one that changes its client) a Google client, and its administrator the link to enter. Only who can start containers can run it: no
+    service and no route reaches it. Everything is checked before the first change. The keys, the data and the other settings are not touched."""
+    if not READY.exists():
+        raise SystemExit('Kairos todavía no está instalado: termina el asistente en el portal, que ya pregunta por Google.')
+    if not sealed():
+        raise SystemExit('La configuración no está sellada. Ejecuta antes `docker compose up -d` con el Compose nuevo, espera a que termine y repite este comando.')
+    installed = json.loads(READY.read_text())
+    try:
+        admin = store.operator_list_identities(username)[0]
+    except Exception as failure:
+        raise SystemExit(f'No se pudo consultar a «{username}» en la base de datos ({type(failure).__name__}). Comprueba el nombre y que la instalación esté en marcha. '
+                         'No se ha cambiado nada.') from None
+    if admin['disabled'] or not admin['administrator']:
+        raise SystemExit(f'«{username}» no es un administrador activo: elige otro con --username. No se ha cambiado nada.')
+    answers = ask(installed, admin)
+    try:
+        origin = public_origin(answers.get('public_url') or installed['MEMORY_ALLOWED_ORIGINS'])
+        changes, private = {**public_settings(origin), 'MEMORY_OIDC_GOOGLE_CLIENT_ID': client_id(answers.get('client_id'))}, []
+        used = Path(installed.get(SECRET_FILE, '/'))
+        if answers.get('client_secret') or changes['MEMORY_OIDC_GOOGLE_CLIENT_ID'] != installed.get('MEMORY_OIDC_GOOGLE_CLIENT_ID') or not used.is_file():
+            private.append((new_secret(), client_secret(answers.get('client_secret'))))
+            changes[SECRET_FILE] = str(private[0][0])
+        linked = [identity['email'].lower() for identity in admin['identities']]
+        email = google_email(answers.get('email')) if answers.get('email') or not linked else ''
+    except Invalid as wrong:
+        raise SystemExit(f'{wrong} No se ha cambiado nada.') from None
+    reconfigure(changes, private)
+    if email and email not in linked:
+        try:
+            link = store.operator_link_identity(username, email)
+        except Exception as failure:
+            raise SystemExit(f'El cliente de Google está guardado, pero no se pudo preparar la entrada de «{username}» ({type(failure).__name__}). Repite el comando.') from None
+        print(f"\nLa cuenta de Google {link['email']} entrará como «{username}» la primera vez que inicie sesión. Tiene hasta {link['expires_at'][:16].replace('T', ' ')} (UTC).")
+    print(f'\nConfiguración guardada. Aplícala con `restart memory-api memory-mcp memory-web` en el mismo `docker compose`:\n\n'
+          f'    docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-mcp memory-web\n\nDespués abre {origin}/ y pulsa «Entrar con Google».')
+
+
+def open_store():
+    from memory_platform.config import Settings
+    from memory_platform.store import Store
+    settings = Settings.from_env()
+    store = Store(settings.dsn)
+    store.invite_ttl = settings.invite_ttl  # how long the link of the administrator is good for
+    return store
+
+
+def main(role, arguments=()):
     if role == 'prepare':
         return prepare()
+    if role == 'configure-google':
+        parser = argparse.ArgumentParser(prog='configure-google', description='Configura la entrada con Google en una instalación existente. Pide los datos por la terminal.', allow_abbrev=False)
+        parser.add_argument('--username', default='admin', help='Administrador que entrará con la cuenta de Google (admin)')
+        username = parser.parse_args(arguments).username
+        return configure_google(open_store() if READY.exists() else None, username, ask_google)
     if role == 'api' and not READY.exists():
-        from memory_platform.config import Settings
-        from memory_platform.store import Store
-        setup(Store(Settings.from_env().dsn))
+        setup(open_store())
     while not READY.exists():
         time.sleep(1)
     if role == 'seal':
@@ -388,4 +617,4 @@ def main(role):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2:])

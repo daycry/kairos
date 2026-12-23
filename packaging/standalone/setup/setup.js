@@ -10,7 +10,24 @@ const next = byId('next');
 const back = byId('back');
 const provider = fields.namedItem('provider');
 form.noValidate = true;
+const last = pages.length - 1;
+const memory = pages.indexOf(byId('generation').closest('section'));
+const redirect = byId('redirect');
 byId('origin').textContent = location.origin;
+redirect.textContent = location.origin + '/oauth/google/callback';
+// The server decides (first_run.public_origin). This only says it before anybody goes to Google.
+const loopback = ['localhost', '127.0.0.1'].includes(location.hostname);
+const usable = location.protocol === (loopback ? 'http:' : 'https:') && (loopback || !/^(\[.*|.*\.)?(\d+|0x[\da-f]*)?\]?$/.test(location.hostname));
+byId('address').hidden = usable;
+byId('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(redirect.textContent);
+    byId('copy').textContent = 'Copiada';
+  } catch {
+    getSelection().selectAllChildren(redirect);
+    byId('copy').textContent = 'Pulsa Ctrl+C';
+  }
+};
 function go(to) {
   index = to;
   error.textContent = '';
@@ -20,7 +37,8 @@ function go(to) {
     else steps[i].removeAttribute('aria-current');
   });
   back.hidden = index === 0;
-  next.textContent = index === 2 ? 'Instalar Kairos' : 'Continuar';
+  next.textContent = index === last ? 'Instalar Kairos' : 'Continuar';
+  byId('account').textContent = 'admin · ' + fields.namedItem('email').value.trim();
   byId('chosen').textContent = provider.selectedOptions[0].textContent +
     (provider.value === 'off' ? '' : ' · ' + fields.namedItem('model').value);
   pages[index].querySelector('h1').focus();
@@ -68,15 +86,14 @@ form.onsubmit = async event => {
   error.textContent = '';
   for (const field of pages[index].querySelectorAll('input,select')) if (!field.reportValidity()) return;
   const data = Object.fromEntries(new FormData(form));
-  if (data.password !== data.repeat) { error.textContent = 'Las contraseñas no coinciden.'; return; }
-  if (index === 1 && data.provider === 'opencode' && (data.model.trim().endsWith('-free') || data.model.includes('/'))) {
+  if (!usable) { error.textContent = byId('address').textContent; return; }
+  if (index === memory && data.provider === 'opencode' && (data.model.trim().endsWith('-free') || data.model.includes('/'))) {
     error.textContent = 'Usa el ID de un modelo de pago sin prefijo de proveedor.'; return;
   }
-  if (index === 1 && data.provider !== 'off' && !data.answers && !data.extract) {
+  if (index === memory && data.provider !== 'off' && !data.answers && !data.extract) {
     error.textContent = 'Selecciona al menos una función o desactiva la generación.'; return;
   }
-  if (index < 2) { go(index+1); return; }
-  delete data.repeat;
+  if (index < last) { go(index+1); return; }
   next.disabled = back.disabled = true;
   try {
     const result = await fetch('/setup/finish', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});

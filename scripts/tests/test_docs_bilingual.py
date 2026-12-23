@@ -23,7 +23,6 @@ PENDING = {
     'docs/operations.md',
     'docs/release-cli.md',
     'mcp/README.md',
-    'packaging/standalone/README.md',
 }
 
 # Not pages of the public documentation, each with its reason.

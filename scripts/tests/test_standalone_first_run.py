@@ -22,7 +22,9 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
 ORIGIN = 'http://localhost:5173'
-PASSWORD = 'synthetic-pass-01'  # synthetic, 17 characters
+CLIENT_ID = '123456789012-synthetic0client.apps.googleusercontent.com'
+CLIENT_SECRET = 'synthetic-client-secret'
+EMAIL = 'admin@example.com'
 
 
 def module(name):
@@ -41,10 +43,10 @@ class Volumes(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
-        for name in ('state', 'provider', 'pg', 'database', 'tmp'):
+        for name in ('state', 'provider', 'identity', 'pg', 'database', 'tmp'):
             (root/name).mkdir()
         self.root = root
-        paths = dict(STATE=root/'state', PRIVATE=root/'provider', READY=root/'state'/'installed.json', PENDING=root/'state'/'installing.json',
+        paths = dict(STATE=root/'state', PRIVATE=root/'provider', IDENTITY=root/'identity', READY=root/'state'/'installed.json', PENDING=root/'state'/'installing.json',
                      CODE=root/'tmp'/'kairos-setup-code', PG_PASSWORD=root/'pg'/'password', DSN=root/'database'/'dsn')
         for name, value in paths.items():
             patcher = patch.object(self.first_run, name, value)
@@ -96,9 +98,10 @@ class PrepareTests(Volumes):
         self.assertEqual(self.path('DSN').read_text(), f'postgresql://memory:{password}@memory-postgres:5432/agent_memory')
         self.assertEqual([call[2:] for call in self.calls if call[0] == 'fchown'], [(999, 999), (10001, 10001)], 'the password belongs to postgres, the dsn to the runtime')
         self.assertIn(('chown', self.path('STATE'), 10001, 10001), self.calls)
-        self.assertEqual([call for call in self.calls if call[1] == self.path('PRIVATE')],
-                         [('chown', self.path('PRIVATE'), 0, 10001), ('chmod', self.path('PRIVATE'), 0o700), ('chown', self.path('PRIVATE'), 10001, 10001)],
-                         'not installed: the setup can write the provider volume')
+        for name in ('PRIVATE', 'IDENTITY'):
+            self.assertEqual([call for call in self.calls if call[1] == self.path(name)],
+                             [('chown', self.path(name), 0, 10001), ('chmod', self.path(name), 0o700), ('chown', self.path(name), 10001, 10001)],
+                             'not installed: the setup can write the provider and identity volumes')
 
     def test_a_second_start_keeps_the_password_and_the_dsn(self):
         self.first_run.prepare()
@@ -142,11 +145,12 @@ class PrepareTests(Volumes):
         settings.write_text('{}')
         self.calls.clear()
         self.first_run.prepare()
-        folders = [call for call in self.calls if call[1] in (self.path('PRIVATE'), self.path('STATE'))]
+        folders = [call for call in self.calls if call[1] in (self.path('PRIVATE'), self.path('IDENTITY'), self.path('STATE'))]
         follow = ('follow_symlinks', False)
         self.assertEqual(folders, [('chown', self.path('PRIVATE'), 0, 10001, follow), ('chmod', self.path('PRIVATE'), 0o550),
+                                   ('chown', self.path('IDENTITY'), 0, 10001, follow), ('chmod', self.path('IDENTITY'), 0o550),
                                    ('chown', self.path('STATE'), 0, 10001, follow), ('chmod', self.path('STATE'), 0o555)],
-                         'root owns both folders (first) and the runtime group only reads them; the start never hands them back to the runtime')
+                         'root owns the three folders (first) and the runtime group only reads them; the start never hands them back to the runtime')
         self.assertEqual(self.file_calls(), [('fchmod', 0o440), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 0)],
                          'the provider settings, installed.json and the mark: copies owned by root, never the files the runtime may hold open')
 
@@ -154,14 +158,14 @@ class PrepareTests(Volumes):
         # T-100 S2-1: the runtime (or anyone) removing installed.json must not make the next start reopen the provider and settings volumes to the runtime.
         self.first_run.prepare()
         real = os.stat
-        for name in ('STATE', 'PRIVATE'):
+        for name in ('STATE', 'PRIVATE', 'IDENTITY'):
             with self.subTest(sealed=name), patch.object(self.first_run.os, 'stat', lambda path, *args, name=name, **options: (
                     SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | 0o555) if Path(path) == self.path(name) else real(path, *args, **options))):
                 self.calls.clear()
                 with self.assertRaises(SystemExit) as stop:
                     self.first_run.prepare()
                 self.assertIn('already installed', str(stop.exception))
-                self.assertEqual([call for call in self.calls if call[1] in (self.path('STATE'), self.path('PRIVATE'))], [], 'nothing is reopened')
+                self.assertEqual([call for call in self.calls if call[1] in (self.path('STATE'), self.path('PRIVATE'), self.path('IDENTITY'))], [], 'nothing is reopened')
 
 
 class SealTests(Volumes):
@@ -252,7 +256,7 @@ class SealTests(Volumes):
         mark = self.mark()
 
         def fake(uid, mode):
-            return lambda path, *args, **options: (SimpleNamespace(st_uid=uid, st_mode=stat.S_IFDIR | mode) if Path(path) in (self.path('PRIVATE'), self.path('STATE'))
+            return lambda path, *args, **options: (SimpleNamespace(st_uid=uid, st_mode=stat.S_IFDIR | mode) if Path(path) in (self.path('PRIVATE'), self.path('IDENTITY'), self.path('STATE'))
                                                    else real(path, *args, **options))
         for uid, mode, expected in ((0, 0o550, True), (0, 0o500, True), (10001, 0o500, False), (0, 0o750, False), (0, 0o570, False), (0, 0o552, False)):
             with self.subTest(uid=uid, mode=oct(mode)), patch.object(self.first_run.os, 'stat', fake(uid, mode)), self.stats({}, {mark: (0, 0o444, 1)}):
@@ -302,6 +306,7 @@ class StateSealTests(Volumes):
         settings.write_bytes(b'o' * limit)
         self.first_run._reseal(settings, 0o444)
         self.assertEqual(settings.stat().st_size, limit)
+        settings.unlink()  # sealed: nobody writes it
         settings.write_bytes(b'o' * (limit + 1))
         self.calls.clear()
         with self.assertRaises(SystemExit) as stop:
@@ -345,6 +350,7 @@ class StateSealTests(Volumes):
             self.first_run._reseal(settings, 0o444)
         self.assertEqual(asked, [(limit + 1,)], 'one bounded read')
         # a file that grows after fstat (the runtime may keep a descriptor open): the bounded read still refuses it
+        settings.unlink()
         settings.write_bytes(b'o' * (limit + 10))
         small = lambda fd: SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_size=1, st_nlink=1, st_uid=0)
         with patch.object(self.first_run.os, 'fstat', small), self.assertRaises(SystemExit) as stop:
@@ -404,7 +410,7 @@ class StateSealTests(Volumes):
         self.assertEqual(self.calls, [], 'nothing is sealed: neither the folder nor any entry')
         mark = self.path('STATE')/self.first_run.SEAL_MARK
         self.assertFalse(os.path.lexists(mark))
-        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550}
+        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550, self.path('IDENTITY'): 0o550}
         with self.stats(folders, {self.path('READY'): (0, 0o444, 1)}):
             self.assertIs(self.first_run.sealed(), False, 'even with both folders as a seal leaves them: there is no mark')
         self.calls.clear()
@@ -473,16 +479,17 @@ class StateSealTests(Volumes):
     def test_the_seal_job_checks_everything_before_changing_a_file(self):
         # fix3 of T-100: both folders are closed and every entry checked before the first file is replaced
         order = []
-        names = ('_state_entries', '_provider_entries', '_close', '_provider_file', '_state_files', '_reseal', '_seal_state_files')
+        names = ('_state_entries', '_provider_entries', '_identity_entries', '_close', '_provider_file', '_identity_files', '_state_files', '_reseal', '_seal_state_files', '_drop_unused')
         patches = {name: patch.object(self.first_run, name, side_effect=lambda *args, name=name: order.append((name, *args)) or (
-            self.path('PRIVATE')/'generation.json' if name == '_provider_file' else ['entry'] if name == '_state_files' else None)) for name in names}
+            self.path('PRIVATE')/'generation.json' if name == '_provider_file' else ['entry'] if name == '_state_files' else ['secret'] if name == '_identity_files' else None)) for name in names}
         with contextlib.ExitStack() as stack:
             for item in patches.values():
                 stack.enter_context(item)
             self.first_run.seal()
         generation = self.path('PRIVATE')/'generation.json'
-        self.assertEqual(order, [('_state_entries',), ('_provider_entries',), ('_close', self.path('PRIVATE'), 0o550), ('_close', self.path('STATE'), 0o555),
-                                 ('_provider_file',), ('_state_files',), ('_reseal', generation, 0o440), ('_seal_state_files', ['entry'])])
+        self.assertEqual(order, [('_state_entries',), ('_provider_entries',), ('_identity_entries',), ('_close', self.path('PRIVATE'), 0o550), ('_close', self.path('IDENTITY'), 0o550),
+                                 ('_close', self.path('STATE'), 0o555), ('_provider_file',), ('_identity_files',), ('_state_files',), ('_reseal', generation, 0o440),
+                                 ('_reseal', 'secret', 0o440), ('_seal_state_files', ['entry']), ('_drop_unused',)])
 
     def test_an_entry_planted_while_the_seal_runs_leaves_both_folders_closed_and_no_file_changed(self):
         # fix3 of T-100: it used to leave /provider sealed and /state not, against the docstring
@@ -498,24 +505,26 @@ class StateSealTests(Volumes):
             with self.assertRaises(SystemExit) as stop:
                 self.first_run.seal()
         self.assertIn('planted is not expected', str(stop.exception))
-        self.assertEqual([call[:2] for call in self.calls if call[0] == 'chown'], [('chown', self.path('PRIVATE')), ('chown', self.path('STATE'))], 'both folders closed')
+        self.assertEqual([call[:2] for call in self.calls if call[0] == 'chown'], [('chown', self.path('PRIVATE')), ('chown', self.path('IDENTITY')), ('chown', self.path('STATE'))],
+                         'the folders are closed')
         self.assertEqual(self.file_calls(), [], 'no file replaced')
         self.assertFalse(os.path.lexists(self.path('STATE')/self.first_run.SEAL_MARK))
 
-    def test_sealed_needs_both_volumes(self):
+    def test_sealed_needs_the_three_volumes(self):
         real = os.stat
 
         def fake(*roots):
             return lambda path, *args, **options: (SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | 0o550) if Path(path) in roots
                                                    else real(path, *args, **options))
         mark = self.mark()
-        for roots, expected in (((self.path('PRIVATE'),), False), ((self.path('STATE'),), False), ((self.path('PRIVATE'), self.path('STATE')), True)):
+        state, provider, identity = (self.path(name) for name in ('STATE', 'PRIVATE', 'IDENTITY'))
+        for roots, expected in (((provider, identity), False), ((state, identity), False), ((state, provider), False), ((state, provider, identity), True)):
             with self.subTest(roots=roots), patch.object(self.first_run.os, 'stat', fake(*roots)), self.stats({}, {mark: (0, 0o444, 1)}):
                 self.assertIs(self.first_run.sealed(), expected)
 
     def test_a_file_that_vanishes_while_it_is_checked_is_not_sealed(self):
         # B-M2 of fix3 of T-100: the OSError of the check counts as not sealed
-        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550}
+        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550, self.path('IDENTITY'): 0o550}
         ready = self.path('READY')
         ready.write_text('{}')
         mark = self.mark()
@@ -533,7 +542,7 @@ class StateSealTests(Volumes):
                 self.assertIs(self.first_run.sealed(), False)
 
     def test_sealed_needs_nothing_but_the_settings_in_the_provider_volume(self):
-        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550}
+        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550, self.path('IDENTITY'): 0o550}
         self.mark()
         (self.path('PRIVATE')/'extra').write_text('x')
         with self.stats(folders, {self.path('STATE')/self.first_run.SEAL_MARK: (0, 0o444, 1), self.path('PRIVATE')/'extra': (0, 0o440, 1)}):
@@ -541,7 +550,7 @@ class StateSealTests(Volumes):
 
     def test_sealed_needs_the_mark_and_every_file_sealed(self):
         # fix2 of T-100: the folders alone said nothing of the files in them
-        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550}
+        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550, self.path('IDENTITY'): 0o550}
         ready, origin, settings = self.path('READY'), self.path('STATE')/'origin', self.path('PRIVATE')/'generation.json'
         mark = self.path('STATE')/self.first_run.SEAL_MARK
         for path in (ready, origin, settings):
@@ -588,11 +597,12 @@ class MainTests(Volumes):
         self.assertEqual(steps.mock_calls, [call.sealed(), call.sleep(1), call.sealed(), call.sleep(1), call.sealed(),
                                             call.execv(sys.executable, [sys.executable, '-m', 'memory_platform.app'])])
 
-    def test_only_the_five_settings_of_the_setup_become_the_environment(self):
+    def test_only_the_settings_of_the_setup_become_the_environment(self):
         # T-100 S2-1: a closed list; anything else in installed.json is ignored with a warning.
         settings, _ = self.first_run.configuration({'provider': 'off'}, ORIGIN)
+        settings.update(MEMORY_OIDC_GOOGLE_CLIENT_ID=CLIENT_ID, MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE='/identity/client-secret-' + '0' * 16)
         self.assertEqual(sorted(settings), sorted(self.first_run.SETTINGS))
-        self.assertEqual(len(self.first_run.SETTINGS), 5)
+        self.assertEqual(len(self.first_run.SETTINGS), 8)
         self.path('READY').write_text(json.dumps(dict(settings, MEMORY_TRUSTED_PROXIES='0.0.0.0/0', MEMORY_RATE_LIMIT='0')))
         stderr = io.StringIO()
         with patch.dict(os.environ, {'MEMORY_TRUSTED_PROXIES': '10.0.0.2/32'}), contextlib.redirect_stderr(stderr), \
@@ -641,10 +651,6 @@ class SetupTests(Volumes):
         super().setUp()
         self.store = MagicMock()
         self.store.transaction.return_value.__enter__.return_value.execute.return_value.fetchone.return_value = None
-        # The rest of the wizard stays tested for T-109, which has to remove this line together with the switch.
-        ready = patch.object(self.first_run, 'GOOGLE_SETUP', True)
-        ready.start()
-        self.addCleanup(ready.stop)
         self.server = None
 
     def run_setup(self, scenario):
@@ -667,41 +673,63 @@ class SetupTests(Volumes):
 
     def finish(self, client, **fields):
         headers = fields.pop('headers', {'Origin': ORIGIN})
-        data = dict({'code': self.code(), 'password': PASSWORD, 'provider': 'off'}, **fields)
+        data = dict({'code': self.code(), 'client_id': CLIENT_ID, 'client_secret': CLIENT_SECRET, 'email': EMAIL, 'provider': 'off'}, **fields)
         return client.post('/setup/finish', json=data, headers=headers)
-
-    def test_pending_of_t109_the_wizard_refuses_before_it_creates_or_saves_anything(self):
-        """T-43 leaves no passwords and the wizard cannot configure Google yet: an account that nobody can use must not be created in silence."""
-        answers = []
-        with patch.object(self.first_run, 'GOOGLE_SETUP', False), self.assertRaises(SystemExit):
-            self.run_setup(lambda client: answers.append(self.finish(client)))
-        self.assertEqual(answers[0].status_code, 501)
-        self.assertIn('no tiene contraseñas', answers[0].json()['error'])
-        self.assertIn('0.5.0', answers[0].json()['error'])
-        self.store.bootstrap_user.assert_not_called()
-        for name in ('PENDING', 'READY'):
-            self.assertFalse(self.path(name).exists(), name)
-        self.assertFalse((self.path('PRIVATE')/'generation.json').exists())
-        self.assertTrue(self.path('CODE').exists())
-
-    def test_the_wizard_as_published_is_pending(self):
-        spec = importlib.util.spec_from_file_location('kairos_first_run_published', ROOT/'packaging/standalone/first_run.py')
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        self.assertIs(module.GOOGLE_SETUP, False, 'T-109 removes the switch, this test and the one above')
 
     def test_a_complete_setup_creates_admin_publishes_the_settings_and_forgets_the_code(self):
         answers = []
         self.run_setup(lambda client: answers.append(self.finish(client)))
         self.assertEqual((answers[0].status_code, answers[0].json()), (200, {'status': 'installed'}))
-        self.store.bootstrap_user.assert_called_once_with('admin')
-        self.assertEqual(json.loads(self.path('READY').read_text())['MEMORY_ALLOWED_ORIGINS'], ORIGIN)
+        self.store.bootstrap_user.assert_called_once_with('admin', EMAIL)
+        config = json.loads(self.path('READY').read_text())
+        self.assertEqual([config[key] for key in ('MEMORY_ALLOWED_ORIGINS', 'MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID')], [ORIGIN, ORIGIN, CLIENT_ID])
+        secret, = self.path('IDENTITY').iterdir()
+        self.assertRegex(secret.name, r'^client-secret-[0-9a-f]{16}$')
+        self.assertEqual((config['MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE'], secret.read_text()), (str(secret), CLIENT_SECRET))
+        self.assertEqual([call[2] for call in self.calls if call[0] == 'fchmod'], [0o400, 0o400, 0o400, 0o644, 0o644], 'code, secret and provider settings; then the public settings')
+        for folder in ('STATE', 'PRIVATE'):
+            for file in self.path(folder).iterdir():
+                self.assertNotIn(CLIENT_SECRET, file.read_text(), file.name)
+        self.assertNotIn(CLIENT_SECRET, answers[0].text)
         self.assertEqual((self.path('STATE')/'origin').read_text(), ORIGIN + '\n')
         self.assertFalse(self.path('PENDING').exists())
         self.assertFalse(self.path('CODE').exists(), 'the code ends with the setup')
-        self.assertNotIn(PASSWORD, self.path('READY').read_text())
         self.assertTrue(self.server.should_exit)
-        self.assertIn(('chmod', self.path('PRIVATE'), 0o500), self.calls, 'the process stops writing the provider volume until prepare seals it')
+        for name in ('PRIVATE', 'IDENTITY'):
+            self.assertIn(('chmod', self.path(name), 0o500), self.calls, 'the process stops writing the volume until the seal')
+
+    def test_the_wizard_names_the_field_that_is_wrong_without_repeating_it(self):
+        cases = [('client_id', 'not-a-client'), ('client_id', CLIENT_SECRET), ('client_id', 'https://' + CLIENT_ID), ('client_id', None), ('client_id', 7),
+                 ('client_secret', ''), ('client_secret', 'short'), ('client_secret', 'with a space in it'), ('client_secret', 'x' * 257), ('client_secret', CLIENT_ID),
+                 ('client_secret', 's\u00e9cret-synthetic'), ('client_secret', None), ('email', 'admin'), ('email', 'a@b@example.com'), ('email', '\u00e1dmin@example.com'),
+                 ('email', 'a' * 250 + '@example.com'), ('email', None)]
+        answers = []
+
+        def scenario(client):
+            answers.extend(self.finish(client, **{field: value}) for field, value in cases)
+            answers.append(self.finish(client, client_id=f' {CLIENT_ID} ', email=' Admin@Example.com '))  # pasted with spaces
+        self.run_setup(scenario)
+        for (field, value), answer in zip(cases, answers):
+            with self.subTest(field=field, value=value):
+                self.assertEqual((answer.status_code, answer.json()), (400, {'error': self.first_run.ERRORS[field]}))
+        self.assertEqual(answers[-1].status_code, 200)
+        self.store.bootstrap_user.assert_called_once_with('admin', EMAIL)
+
+    def test_the_page_asks_for_google_and_shows_the_address_to_register(self):
+        page, script = ((ROOT/'packaging/standalone/setup'/name).read_text(encoding='utf-8') for name in ('index.html', 'setup.js'))
+        self.assertNotIn('contrase\u00f1a', page.lower())
+        for field in ('client_id', 'client_secret', 'email'):
+            self.assertIn(f'name="{field}"', page)
+        self.assertRegex(page, r'<input name="client_secret" type="password"')
+        self.assertIn("location.origin + '/oauth/google/callback'", script)
+        self.assertIn('id="copy"', page)
+
+    def test_a_secret_left_by_an_interrupted_attempt_is_removed_by_the_next_one(self):
+        for name in ('client-secret-' + 'a' * 16, 'client-secret-' + 'b' * 16 + '.tmp'):
+            (self.path('IDENTITY')/name).write_text('old-synthetic-secret')
+        self.run_setup(lambda client: self.finish(client))
+        secret, = self.path('IDENTITY').iterdir()
+        self.assertEqual(secret.read_text(), CLIENT_SECRET)
 
     def test_the_code_is_compared_in_constant_time_and_a_wrong_one_is_refused(self):
         answers = []
@@ -736,7 +764,7 @@ class SetupTests(Volumes):
         answers = []
 
         def scenario(client):
-            answers.append(client.post('/setup/finish', content=json.dumps({'code': self.code(), 'password': PASSWORD, 'provider': 'off'}),
+            answers.append(client.post('/setup/finish', content=json.dumps({'code': self.code(), 'client_id': CLIENT_ID, 'client_secret': CLIENT_SECRET, 'email': EMAIL, 'provider': 'off'}),
                                        headers={'Origin': ORIGIN, 'Content-Type': 'text/plain'}))
             answers.append(self.finish(client))
         self.run_setup(scenario)
@@ -796,7 +824,7 @@ class SetupTests(Volumes):
         self.run_setup(scenario)
         for answer in answers[:2]:
             self.assertEqual(answer.status_code, 400)
-            self.assertIn('Comprueba la dirección del portal', answer.json()['error'])
+            self.assertIn('Comprueba el modelo', answer.json()['error'])
         self.assertEqual(answers[2].status_code, 200)
         self.assertEqual(json.loads((self.path('PRIVATE')/'generation.json').read_text())['provider'], 'off')
 
@@ -815,6 +843,264 @@ class SetupTests(Volumes):
             self.first_run.setup(self.store)
         self.assertIn('Database already configured', str(stop.exception))
         self.assertFalse(self.path('READY').exists())
+
+
+class IdentitySealTests(Volumes):
+    """T-109: the volume with the secret of the Google client is sealed like the one of the provider."""
+
+    def setUp(self):
+        super().setUp()
+        self.secret = self.path('IDENTITY')/('client-secret-' + 'a' * 16)
+        self.path('READY').write_text(json.dumps({'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE': str(self.secret)}))
+
+    def test_the_seal_keeps_the_secret_in_use_and_removes_the_others(self):
+        self.secret.write_text(CLIENT_SECRET)
+        (self.path('IDENTITY')/('client-secret-' + 'b' * 16)).write_text('unused')
+        (self.path('IDENTITY')/(self.secret.name + self.first_run.SEALING)).write_text('half')
+        self.first_run.seal()
+        self.assertEqual({path.name: path.read_text() for path in self.path('IDENTITY').iterdir()}, {self.secret.name: CLIENT_SECRET})
+        self.assertEqual(self.file_calls().count(('fchmod', 0o440)), 2)
+
+    def test_anything_but_a_secret_in_the_identity_volume_is_refused_before_any_change(self):
+        victim = self.root/'pg'/'password'
+        victim.write_text('v' * 64)
+        limit = self.first_run.MAX_SEAL_BYTES
+        plants = {'an unknown name': ('other', Path.touch), 'a longer name': (self.secret.name + 'a', Path.touch), 'a folder': (self.secret.name, Path.mkdir),
+                  'a hard link': (self.secret.name, lambda path: os.link(victim, path)), 'a large file': (self.secret.name, lambda path: path.write_bytes(b'x' * (limit + 1)))}
+        for what, (name, plant) in plants.items():
+            with self.subTest(what):
+                entry = self.path('IDENTITY')/name
+                plant(entry)
+                with self.assertRaises(SystemExit) as stop:
+                    self.first_run.seal()
+                self.assertIn('Refusing to seal', str(stop.exception))
+                self.assertEqual(self.calls, [])
+                entry.rmdir() if entry.is_dir() else entry.unlink()
+
+    def test_sealed_checks_every_entry_of_the_identity_volume(self):
+        self.secret.write_text(CLIENT_SECRET)
+        mark = self.mark()
+        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550, self.path('IDENTITY'): 0o550}
+        good = {self.path('READY'): (0, 0o444, 1), mark: (0, 0o444, 1), self.secret: (0, 0o440, 1)}
+        with self.stats(folders, good):
+            self.assertIs(self.first_run.sealed(), True)
+        for value in ((10001, 0o440, 1), (0, 0o460, 1), (0, 0o440, 2)):
+            with self.subTest(value=value), self.stats(folders, {**good, self.secret: value}):
+                self.assertIs(self.first_run.sealed(), False)
+        extra = self.path('IDENTITY')/'extra'
+        extra.touch()
+        with self.stats(folders, {**good, extra: (0, 0o440, 1)}):
+            self.assertIs(self.first_run.sealed(), False)
+
+
+class PublicOriginTests(unittest.TestCase):
+    def test_it_takes_exactly_what_the_server_takes(self):
+        """The address goes to MEMORY_PUBLIC_URL: one that the server refuses would leave the API without starting."""
+        first_run = module('first_run')
+        with patch.object(sys, 'path', [str(ROOT/'server'), *sys.path]):
+            from memory_platform.config import public_url_from_env
+        good = {'https://kairos.example.com': None, 'https://kairos.example.com:8443': None, 'http://localhost:5173': None, 'http://127.0.0.1:15300': None, 'http://localhost': None,
+                ' https://Kairos.Example.com:443/ ': 'https://kairos.example.com', 'http://localhost:80': 'http://localhost'}
+        for value, expected in good.items():
+            with self.subTest(value=value), patch.dict(os.environ, MEMORY_PUBLIC_URL=expected or value):
+                self.assertEqual(first_run.public_origin(value), expected or value)
+                self.assertEqual(public_url_from_env(), expected or value)
+        for value in ('http://kairos.example.com', 'https://localhost:5173', 'http://[::1]:5173', 'https://192.0.2.7', 'https://kairos.0x7f', 'https://user@kairos.example.com',
+                      'https://kairos.example.com/app', 'https://kairos.example.com?x', 'https://kairos.example.com#x', 'https://kairos.example.com:0', 'https://kairos.example.com:70000',
+                      'https://-kairos.example.com', 'https://kairos..example.com', 'https://', 'kairos.example.com'):
+            with self.subTest(value=value):
+                with self.assertRaises(first_run.Invalid) as wrong:
+                    first_run.public_origin(value)
+                self.assertEqual(wrong.exception.field, 'origin')
+                with patch.dict(os.environ, MEMORY_PUBLIC_URL=value), self.assertRaises(ValueError):
+                    public_url_from_env()
+        with self.assertRaises(first_run.Invalid):
+            first_run.public_origin('')
+
+
+class ConfigureGoogleTests(Volumes):
+    """T-109: `configure-google` on an installation that is already sealed (0.5.0, or a later change of client)."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = {'MEMORY_ALLOWED_ORIGINS': ORIGIN, 'MEMORY_COOKIE_SECURE': '0', 'MEMORY_LLM_MODEL': 'm', 'MEMORY_EXTRACT_ENABLED': '1', 'MEMORY_CORPUS_ANSWER': 'off'}
+        self.install()
+        (self.path('PRIVATE')/'generation.json').write_text('{"provider": "openai", "key": "synthetic-key"}')
+        self.admin = {'username': 'admin', 'administrator': True, 'disabled': False, 'identities': [], 'pending': []}
+        self.store = MagicMock()
+        self.store.operator_list_identities.side_effect = lambda name: [self.admin]
+        self.store.operator_link_identity.return_value = {'username': 'admin', 'email': EMAIL, 'expires_at': '2027-01-01T00:00:00+00:00'}
+        patcher = patch.object(self.first_run, 'sealed', return_value=True)
+        self.sealed = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.answers = {'client_id': CLIENT_ID, 'client_secret': CLIENT_SECRET, 'email': EMAIL}
+
+    def install(self):
+        """The settings volume as 0.5.0 leaves it, and an empty identity volume."""
+        for folder in ('STATE', 'IDENTITY'):
+            for path in self.path(folder).iterdir():
+                path.unlink()
+        self.path('READY').write_text(json.dumps(self.config))
+        (self.path('STATE')/'origin').write_text(ORIGIN + '\n')
+        self.mark()
+
+    def files(self):
+        return {str(path.relative_to(self.root)): path.read_bytes() for folder in ('STATE', 'PRIVATE', 'IDENTITY') for path in self.path(folder).iterdir()}
+
+    def configure(self, **answers):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.first_run.configure_google(self.store, 'admin', lambda installed, user: {**self.answers, **answers})
+        return out.getvalue()
+
+    def installed(self):
+        return json.loads(self.path('READY').read_text())
+
+    def refused(self, **answers):
+        with self.assertRaises(SystemExit) as stop:
+            self.configure(**answers)
+        return str(stop.exception)
+
+    def test_it_adds_the_client_and_keeps_everything_else(self):
+        out = self.configure()
+        secret, = self.path('IDENTITY').iterdir()
+        self.assertEqual(self.installed(), {**self.config, 'MEMORY_PUBLIC_URL': ORIGIN, 'MEMORY_OIDC_GOOGLE_CLIENT_ID': CLIENT_ID,
+                                            'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE': str(secret)})
+        self.assertEqual(secret.read_text(), CLIENT_SECRET)
+        self.assertIn('synthetic-key', (self.path('PRIVATE')/'generation.json').read_text())
+        self.store.operator_link_identity.assert_called_once_with('admin', EMAIL)
+        self.assertNotIn(CLIENT_SECRET, out)
+        self.assertIn('restart memory-api memory-mcp memory-web', out)  # with memory-web: nginx resolves names when it starts, and Docker may swap the addresses of the other two
+        self.assertIn(EMAIL, out)
+        self.assertEqual([call for call in self.calls if call[0] in ('chown', 'chmod')], [], 'the volumes are never handed back to the runtime')
+        self.assertEqual(self.file_calls(), [('fchmod', 0o440), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 10001)])
+        self.assertTrue((self.path('STATE')/self.first_run.SEAL_MARK).exists())
+
+    def test_nothing_changes_when_an_answer_is_wrong_or_the_installation_is_not_ready(self):
+        before, errors = self.files(), self.first_run.ERRORS
+        for change, field in (({'client_id': 'wrong'}, 'client_id'), ({'client_secret': 'bad secret'}, 'client_secret'), ({'email': 'wrong'}, 'email'),
+                              ({'public_url': 'http://kairos.example.com'}, 'origin'), ({'client_secret': ''}, 'client_secret'), ({'email': ''}, 'email')):
+            with self.subTest(change=change):
+                self.assertIn(errors[field], self.refused(**change))
+        for change in ({'disabled': True}, {'administrator': False}):
+            with self.subTest(change=change), patch.dict(self.admin, change):
+                self.assertIn('administrador', self.refused())
+        with patch.object(self.store, 'operator_list_identities', side_effect=RuntimeError('host=memory-postgres password=x')):
+            self.assertNotIn('password', self.refused())
+        with patch.object(self.first_run, 'sealed', return_value=False):
+            self.assertIn('up -d', self.refused())
+        self.assertEqual(self.files(), before)
+        self.path('READY').unlink()
+        self.assertIn('asistente', self.refused())
+        self.store.operator_link_identity.assert_not_called()
+
+    def test_a_cut_at_any_step_leaves_the_old_or_the_new_settings_whole_and_a_repeat_finishes(self):
+        """Every change of the disk (a write, a rename, a removal) and the link fail in turn, for a first configuration and for a change of client."""
+        class Cut(BaseException):
+            pass
+
+        def attempt(step):
+            """Run the job and cut it at its change number `step`; True when it got to the end."""
+            count = 0
+
+            def cutting(real):
+                def run(*args, **options):
+                    nonlocal count
+                    count += 1
+                    if count == step:
+                        raise Cut()
+                    return real(*args, **options)
+                return run
+            with patch.object(self.first_run.os, 'fsync', cutting(os.fsync)), patch.object(Path, 'replace', cutting(Path.replace)), \
+                    patch.object(Path, 'unlink', cutting(Path.unlink)), patch.object(self.store, 'operator_link_identity', cutting(self.store.operator_link_identity)):
+                try:
+                    self.configure()
+                except Cut:
+                    return False
+            return True
+        for first in (True, False):
+            step, done = 0, False
+            while not done:
+                step += 1
+                self.install()
+                if not first:
+                    self.configure(client_id='1-old.apps.googleusercontent.com', client_secret='old-synthetic-secret')
+                old = self.installed()
+                done = attempt(step)
+                with self.subTest(first=first, step=step):
+                    now = self.installed()
+                    if now != old:
+                        self.assertEqual(now['MEMORY_OIDC_GOOGLE_CLIENT_ID'], CLIENT_ID)
+                    if 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE' in now:
+                        self.assertEqual(Path(now['MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE']).read_text(), CLIENT_SECRET if now != old else 'old-synthetic-secret',
+                                         'the secret always goes with its client')
+                    self.assertTrue((self.path('STATE')/self.first_run.SEAL_MARK).exists(), 'the API can start after a cut')
+                    self.configure()
+                    self.assertEqual(self.installed()['MEMORY_OIDC_GOOGLE_CLIENT_ID'], CLIENT_ID)
+                    secret, = self.path('IDENTITY').iterdir()
+                    self.assertEqual(secret.read_text(), CLIENT_SECRET)
+                    self.assertEqual(sorted(os.listdir(self.path('STATE'))), ['installed.json', 'origin', 'sealed'])
+            self.assertGreater(step, 6)
+
+    def test_a_later_change_can_keep_the_secret_the_administrator_and_the_address(self):
+        self.configure()
+        self.store.operator_link_identity.reset_mock()
+        self.admin['identities'] = [{'email': 'Admin@example.com'}]
+        self.configure(client_secret='', email='')
+        self.assertEqual(self.installed()['MEMORY_OIDC_GOOGLE_CLIENT_ID'], CLIENT_ID)
+        self.assertEqual(Path(self.installed()['MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE']).read_text(), CLIENT_SECRET)
+        self.configure()  # the address is already linked: no new door is opened
+        self.store.operator_link_identity.assert_not_called()
+        self.assertIn(self.first_run.ERRORS['client_secret'], self.refused(client_id='2-other.apps.googleusercontent.com', client_secret=''), 'another client needs its own secret')
+
+    def test_a_new_public_address_changes_the_origin_the_cookies_and_mcp_together(self):
+        self.configure(public_url='https://Kairos.example.com/')
+        config = self.installed()
+        self.assertEqual([config[key] for key in ('MEMORY_PUBLIC_URL', 'MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE')], ['https://kairos.example.com', 'https://kairos.example.com', '1'])
+        self.assertEqual((self.path('STATE')/'origin').read_text(), 'https://kairos.example.com\n')
+
+    def test_the_answers_come_from_the_terminal_without_showing_the_secret(self):
+        terminal = SimpleNamespace(isatty=lambda: True)
+        with patch.object(sys, 'stdin', terminal), patch('builtins.input', side_effect=['', CLIENT_ID, EMAIL]), \
+                patch('getpass.getpass', return_value=CLIENT_SECRET) as hidden, contextlib.redirect_stdout(io.StringIO()) as out:
+            answers = self.first_run.ask_google(self.config, self.admin)
+        self.assertEqual(answers, {'public_url': ORIGIN, 'client_id': CLIENT_ID, 'client_secret': CLIENT_SECRET, 'email': EMAIL})
+        hidden.assert_called_once()
+        self.assertIn(ORIGIN + '/oauth/google/callback', out.getvalue(), 'the exact address to register')
+        self.assertNotIn(CLIENT_SECRET, out.getvalue())
+
+    def test_a_wrong_answer_is_asked_again_and_enter_keeps_what_there_is(self):
+        def ask(lines, hidden, **installed):
+            with patch.object(sys, 'stdin', SimpleNamespace(isatty=lambda: True)), patch('builtins.input', side_effect=lines), patch('getpass.getpass', side_effect=hidden), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                return self.first_run.ask_google({**self.config, **installed}, self.admin), out.getvalue()
+        errors = self.first_run.ERRORS
+        answers, out = ask(['http://kairos.example.com', '', '', 'wrong', CLIENT_ID, '', EMAIL], ['', 'bad secret', CLIENT_SECRET])
+        self.assertEqual(answers, {'public_url': ORIGIN, **self.answers})
+        self.assertEqual([out.count(errors[field]) for field in ('origin', 'client_id', 'client_secret', 'email')], [1, 2, 2, 1])
+        self.admin['identities'] = [{'email': EMAIL}]
+        known = {'MEMORY_OIDC_GOOGLE_CLIENT_ID': CLIENT_ID}
+        self.assertEqual(ask(['', '', ''], [''], **known)[0], {'public_url': ORIGIN, 'client_id': CLIENT_ID, 'client_secret': '', 'email': ''})
+        other = '2-other.apps.googleusercontent.com'
+        self.assertEqual(ask(['', other, ''], ['', CLIENT_SECRET], **known)[0], {'public_url': ORIGIN, 'client_id': other, 'client_secret': CLIENT_SECRET, 'email': ''})
+        with self.assertRaises(SystemExit) as stop:
+            ask(['', KeyboardInterrupt()], [])
+        self.assertIn('Cancelado', str(stop.exception))
+
+    def test_the_answers_come_as_json_when_there_is_no_terminal(self):
+        def ask(text):
+            with patch.object(sys, 'stdin', io.StringIO(text)):
+                return self.first_run.ask_google(self.config, self.admin)
+        self.assertEqual(ask(json.dumps(self.answers)), self.answers)
+        for text in ('', '[]', '{"client_secret": 1}', json.dumps({**self.answers, 'other': 'x'}), CLIENT_SECRET):
+            with self.subTest(text=text), self.assertRaises(SystemExit) as stop:
+                ask(text)
+            self.assertNotIn(CLIENT_SECRET, str(stop.exception))
+
+    def test_the_role_takes_the_name_of_the_administrator(self):
+        with patch.object(self.first_run, 'open_store', return_value=self.store), patch.object(self.first_run, 'configure_google') as job:
+            self.first_run.main('configure-google', ['--username', 'lucia'])
+            self.first_run.main('configure-google')
+        self.assertEqual([done.args for done in job.call_args_list], [(self.store, 'lucia', self.first_run.ask_google), (self.store, 'admin', self.first_run.ask_google)])
 
 
 class StackSettingsTests(unittest.TestCase):
@@ -879,7 +1165,25 @@ class StackSettingsTests(unittest.TestCase):
         mounts = {name: [volume for volume in service.get('volumes', []) if volume.startswith('provider:')] for name, service in services.items()}
         self.assertEqual({name: volumes for name, volumes in mounts.items() if volumes},
                          {'prepare': ['provider:/provider'], 'seal': ['provider:/provider'], 'memory-api': ['provider:/provider'],
-                          'inference': ['provider:/provider:ro']})
+                          'inference': ['provider:/provider:ro'], 'configure-google': ['provider:/provider:ro']})
+
+    def test_the_client_secret_reaches_only_the_api_and_the_root_jobs(self):
+        services = self.stack.stack('multilingual-e5-small', 384)['services']
+        mounts = {name: volume for name, service in services.items() for volume in service.get('volumes', []) if volume.startswith('identity:')}
+        self.assertEqual(mounts, dict.fromkeys(('prepare', 'seal', 'memory-api', 'configure-google'), 'identity:/identity'))
+        for name, service in services.items():
+            self.assertFalse([key for key in service.get('environment', {}) if 'OIDC_GOOGLE' in key or key == 'MEMORY_PUBLIC_URL'], name)
+
+    def test_configure_google_is_a_root_job_that_only_docker_starts(self):
+        services = self.stack.stack('multilingual-e5-small', 384)['services']
+        job = services['configure-google']
+        self.assertEqual({key: job.get(key) for key in ('image', 'user', 'profiles', 'restart', 'networks', 'network_mode', 'cap_add', 'cap_drop', 'read_only', 'security_opt', 'entrypoint',
+                                                        'environment', 'volumes', 'ports', 'depends_on')},
+                         {'image': self.stack.TAGS['api'], 'user': '0:0', 'profiles': ['configure'], 'restart': 'no', 'networks': ['memory-data'], 'network_mode': None,
+                          'cap_add': ['CHOWN', 'DAC_OVERRIDE'], 'cap_drop': ['ALL'], 'read_only': True, 'security_opt': ['no-new-privileges:true'],
+                          'entrypoint': ['python', '-m', 'first_run', 'configure-google'], 'environment': {'MEMORY_DSN_FILE': '/database/dsn'},
+                          'volumes': ['settings:/state', 'provider:/provider:ro', 'identity:/identity', 'api-dsn:/database:ro'], 'ports': None, 'depends_on': None})
+        self.assertEqual([name for name, service in services.items() if 'profiles' in service], ['configure-google'], '`up` never starts it')
 
     def test_a_root_job_seals_the_provider_volume_as_soon_as_the_setup_ends(self):
         # C1 of the second closing round: no later `compose up` is needed; the API waits for it before starting (MainTests).
@@ -888,7 +1192,7 @@ class StackSettingsTests(unittest.TestCase):
         self.assertEqual({key: seal[key] for key in ('image', 'user', 'network_mode', 'restart', 'cap_add', 'cap_drop', 'read_only', 'entrypoint', 'volumes', 'depends_on')},
                          {'image': self.stack.TAGS['api'], 'user': '0:0', 'network_mode': 'none', 'restart': 'no', 'cap_add': ['CHOWN', 'DAC_OVERRIDE'],
                           'cap_drop': ['ALL'], 'read_only': True, 'entrypoint': ['python', '-m', 'first_run', 'seal'],
-                          'volumes': ['settings:/state', 'provider:/provider'], 'depends_on': {'prepare': {'condition': 'service_completed_successfully'}}})
+                          'volumes': ['settings:/state', 'provider:/provider', 'identity:/identity'], 'depends_on': {'prepare': {'condition': 'service_completed_successfully'}}})
         self.assertEqual([name for name, service in services.items() if 'seal' in (service.get('depends_on') or {})], [],
                          'nothing waits for a job that waits for the setup')
 

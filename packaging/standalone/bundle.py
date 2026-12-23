@@ -23,7 +23,7 @@ WEIGHTS = {
 }
 
 
-GUIDES = ('NOTICE.md','NOTICE.es.md','EMBEDDINGS.md','EMBEDDINGS.es.md')  # English and Spanish
+GUIDES = ('README.es.md','NOTICE.md','NOTICE.es.md','EMBEDDINGS.md','EMBEDDINGS.es.md')  # English and Spanish
 
 
 def checksum(path):

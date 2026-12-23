@@ -1,0 +1,190 @@
+[English](README.md) · **Español**
+
+# Kairos · Instalación rápida en Docker o Portainer
+
+Paquete para un único host Linux x86-64 con Docker Engine 28+, o Docker Desktop con contenedores Linux. Requiere Compose 2.33.1+ por la prioridad de las redes. En Portainer utiliza Docker Standalone con un motor de Compose compatible. No se ha preparado para Swarm. El ZIP de distribución incluye los modelos y las imágenes.
+
+A Kairos se entra con una cuenta de Google. No tiene contraseñas. Los agentes usan claves de API y no necesitan Google.
+
+## Antes de empezar
+
+1. **Decide la dirección definitiva.** En el propio equipo sirve `http://127.0.0.1:5173` o `http://localhost:5173`: usa siempre la misma. En un servidor remoto prepara antes un proxy HTTPS con un nombre de dominio, que conserve la cabecera Host y el origen de la petición. Google no admite direcciones IP ni HTTP fuera del propio equipo.
+2. **Ten a mano una cuenta de Google** que pueda crear un cliente en [Google Cloud, Clientes](https://console.cloud.google.com/auth/clients). Es gratuito. El asistente te muestra la dirección exacta que debes registrar.
+
+## Instalación desde el registro
+
+[**Descargar kairos-compose.yaml**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+
+Elige **una** ruta para una instalación nueva. Docker y Portainer descargan las cinco imágenes desde `ghcr.io/daycry/kairos`. Si el host está desconectado o el archivo Compose aún no figura en **Assets**, usa el ZIP sin conexión.
+
+### Docker Compose
+
+Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía y abre una terminal allí. En Linux también puedes descargarlo con `curl -fLO https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml`. Para comprobar que el archivo es el publicado, guarda junto a él `kairos-compose.yaml.sha256` de la misma versión y ejecuta `sha256sum -c kairos-compose.yaml.sha256`; debe responder `OK`. La 0.4.2 no lo tiene. Desde la 0.5.0, cada imagen va fijada por su digest: Docker descarga exactamente el contenido publicado aunque una etiqueta cambie.
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml up -d
+docker compose -p kairos -f kairos-compose.yaml exec memory-api cat /tmp/kairos-setup-code
+```
+
+Si la API está arrancando, espera unos segundos y repite únicamente el segundo comando.
+
+### Portainer Standalone
+
+1. Abre **Stacks → Add stack**, asigna el nombre `kairos` y elige **Upload**.
+2. Sube [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) y pulsa **Deploy the stack**. El host necesita acceso a `ghcr.io`. En local puedes dejar las variables predeterminadas.
+3. En **Containers**, abre la consola de `memory-api`, selecciona `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`.
+
+### Primer acceso
+
+Abre [el portal en el host Docker](http://127.0.0.1:5173/) o la dirección HTTPS definitiva, y sigue el asistente:
+
+1. **Código.** Escribe el código temporal. Cambia si reinicias la API antes de terminar.
+2. **Google.** El asistente muestra la dirección de retorno, por ejemplo `http://127.0.0.1:5173/oauth/google/callback`, con un botón para copiarla. En Google crea un cliente de tipo **Aplicación web** y añade esa dirección en **URIs de redireccionamiento autorizados**. Copia en el asistente el ID y el secreto del cliente, y escribe tu correo de Google.
+3. **Memoria.** Deja la generación de texto desactivada o elige proveedor y funciones.
+4. **Confirmación.** Revisa la dirección y pulsa **Instalar Kairos**.
+
+Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Configuración** y crea tu primer proyecto. Si la aplicación de Google está en modo de pruebas, añade los correos a sus usuarios de prueba.
+
+## Instalación sin conexión con el ZIP
+
+[**Descargar Kairos 0.5.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+
+En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión para verificar el ZIP antes de extraerlo.
+
+En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
+
+```sh
+sha256sum -c kairos-0.5.0-linux-amd64.zip.sha256
+```
+
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.5.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+
+Descomprime el ZIP en una carpeta nueva y elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional. La búsqueda y los agentes funcionan sin conexión; para entrar en el portal, el servidor y el navegador necesitan llegar a Google.
+
+### Docker Compose sin conexión
+
+Abre una terminal en la carpeta que contiene `compose.yaml`.
+
+```sh
+docker image load -i images.tar
+docker compose -p kairos up -d
+docker compose -p kairos exec memory-api cat /tmp/kairos-setup-code
+```
+
+Espera al arranque de la API antes de consultar el código y sigue los pasos del [primer acceso](#primer-acceso).
+
+### Portainer sin conexión
+
+1. En el entorno de destino abre **Images → Import** y carga `images.tar`. Si el proxy limita el tamaño de las subidas, utiliza `docker image load -i images.tar` en ese host. Comprueba que se han cargado las cinco imágenes `kairos-local/*` descritas en `images.json`.
+2. Abre **Stacks → Add stack → Upload**, usa el nombre `kairos` y sube `compose.yaml`. Utiliza las imágenes locales sin forzar nuevas descargas. Puedes cargar `variables.env` o indicar solo los valores que quieras cambiar.
+3. Pulsa **Deploy the stack**. Los trabajos `prepare` y `memory-migrate` finalizan con código 0. Es normal que el resto de los servicios espere al asistente. El trabajo `seal` también lo espera y finaliza con código 0 al terminar el alta.
+4. En **Containers**, abre la consola de `memory-api`, elige `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`. Sigue los pasos del [primer acceso](#primer-acceso).
+
+## Actualizar desde la 0.5.0
+
+La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google, y una instalación existente recibe su cliente con el trabajo `configure-google`. Conserva los datos, las claves, los permisos y los ajustes.
+
+Antes de actualizar, para el stack y haz una [copia de todos los volúmenes](#copias-de-seguridad). Después, desde la misma carpeta y con el mismo `.env`:
+
+1. Sustituye `kairos-compose.yaml` por el de la versión nueva y actualiza:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml up -d
+   ```
+
+   Los agentes vuelven a funcionar con sus claves de siempre. El portal responde «El acceso con Google no está configurado en este servidor» hasta que termines.
+
+2. Configura Google. El comando muestra la dirección exacta que debes registrar y pide el ID de cliente, el secreto (no se ve al escribirlo) y tu correo de Google:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml run --rm configure-google
+   ```
+
+3. Aplica el cambio:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-mcp memory-web
+   ```
+
+El portal puede tardar un minuto en volver. Ábrelo y pulsa **Entrar con Google** antes de 72 horas. Vincula después las demás cuentas, como se explica en [cuentas](#cuentas).
+
+- **Con el ZIP sin conexión**, extrae la versión nueva en otra carpeta, copia tu `.env`, ejecuta primero `docker image load -i images.tar` y usa los mismos comandos sin `-f kairos-compose.yaml`.
+- **Con Portainer**, actualiza el stack con el Compose nuevo. Portainer no puede hacer las preguntas del paso 2: ejecútalo en una terminal del host con el mismo archivo y el mismo nombre de stack en `-p`. Reinicia después `memory-api`, `memory-mcp` y, al final, `memory-web` desde **Containers**.
+
+### Si algo se interrumpe
+
+Repite el comando. `configure-google` comprueba todas las respuestas antes de escribir y cambia de configuración en un solo paso: si se corta, queda la anterior o la nueva, enteras, y la API arranca con cualquiera de las dos. Si se corta antes de preparar tu entrada, repetirlo la prepara.
+
+### Cambiar de cliente, de correo o de dirección
+
+`configure-google` sirve también más adelante. Intro conserva el valor actual. Si cambias la dirección con la que se abre Kairos, cambia también el origen que admiten el portal y MCP; registra antes en Google la dirección de retorno nueva. Un correo nuevo se añade al que ya estaba vinculado; `unlink-identity` retira el anterior. Con `--username nombre` la cuenta de Google se vincula a otro administrador.
+
+El comando necesita permiso para usar Docker en el host. Ningún servicio ni ninguna página del portal puede ejecutarlo.
+
+Para automatizarlo, pásale un objeto JSON por la entrada estándar, con `client_id`, `client_secret`, `email` y, si cambia, `public_url`. Guarda ese fichero con permisos solo para tu cuenta y bórralo al terminar:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml run --rm -T configure-google < google.json
+```
+
+## Cuentas
+
+Invita a otras personas desde **Configuración → Usuarios**. Para un usuario que ya existía en la 0.5.0, prepara el vínculo desde la consola. Dura 72 horas:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin link-identity --username lucia --email lucia@example.com
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin list-identities
+```
+
+El primer comando también recupera a un administrador que ha perdido su cuenta de Google. La [guía de identidad](https://github.com/daycry/kairos/blob/main/docs/identity.md) explica el resto.
+
+## Variables opcionales
+
+Ninguna es obligatoria para uso local. En Docker Compose copia `variables.env` a `.env` antes de levantar el stack si quieres modificar estos valores.
+
+| Variable | Predeterminado | Para qué sirve |
+|---|---|---|
+| `KAIROS_BIND` | `127.0.0.1` | IP del host que recibe las conexiones al portal |
+| `KAIROS_PORT` | `5173` | Puerto del portal y de los accesos a la API y MCP mediante el portal |
+| `KAIROS_NET` | `10.245.238` | Tres primeros octetos de una red privada libre. Se usan las subredes .0/29 y .8/29 |
+| `KAIROS_EMBED_THREADS` | `2` | Hilos de CPU del motor semántico, entre 1 y 32 |
+| `KAIROS_TRUSTED_PROXIES` | `<KAIROS_NET>.2/32,<KAIROS_NET>.9/32` | Proxies cuya cabecera `X-Forwarded-For` acepta la API para conocer la IP del cliente. El valor sustituye la lista completa: si añades un proxy HTTPS de otro equipo, conserva las dos direcciones predeterminadas y añade solo la IP exacta de ese proxy. Sin él, todos sus clientes comparten la IP del proxy y su bloqueo de inicio de sesión. Usa direcciones o redes de al menos /24 (IPv4) o /64 (IPv6) y nunca las de los clientes |
+
+Si el proxy HTTPS está en el propio host, puede dirigirse a `127.0.0.1:5173`. Si está en otro equipo, elige en `KAIROS_BIND` una IP privada accesible solo desde el proxy. El portal registra el origen exacto del navegador, incluido el puerto, y utiliza cookies seguras en HTTPS. No expongas directamente el puerto HTTP a Internet.
+
+## Inteligencia artificial
+
+El paquete incluye [Multilingual E5 Small en CPU](EMBEDDINGS.es.md). La búsqueda local y las herramientas MCP de recuperación funcionan sin cuenta externa, Ollama ni GPU. La generación de texto está **desactivada por defecto**. Durante el alta puedes elegir un servidor compatible con OpenAI que admita Chat Completions y esquemas JSON, OpenAI, Anthropic u OpenCode Cloud. Selecciona únicamente las funciones que necesites. La extracción envía al proveedor la captura que deba procesarse y las respuestas envían la pregunta y las fuentes seleccionadas. Pueden generar costes.
+
+### OpenCode Cloud
+
+En **Memoria** elige **OpenCode Cloud**, introduce una clave de API de OpenCode Console y el ID del modelo sin prefijo. El asistente sugiere algunos modelos del [catálogo de Chat Completions](https://opencode.ai/docs/console/models/). Comprueba que el modelo elegido admita `response_format` con `json_schema`. El asistente guarda la configuración sin realizar llamadas de pago. La [API de OpenCode](https://opencode.ai/docs/console/api/inference/) requiere un modelo disponible para clientes externos. Los modelos gratuitos de chat están restringidos a OpenCode. Kairos no simula sesiones de agentes de programación ni garantiza la cobertura de [Go](https://opencode.ai/docs/console/go/). Revisa la facturación de tu espacio de trabajo.
+
+### Otros servidores
+
+Para un servidor compatible en el host, indica la URL base, por ejemplo `http://host.docker.internal:8080/v1`. Usa HTTPS si requiere clave. El nombre del modelo debe existir en el proveedor. Las credenciales de las aplicaciones de escritorio no se utilizan.
+
+## Dónde se guardan los secretos
+
+El secreto del cliente de Google y la clave del proveedor de IA se guardan en ficheros de dos volúmenes privados, `identity` y `provider`, fuera del YAML, de las variables de entorno y de `docker inspect`. El motor de inferencia no monta el de Google. Kairos no cifra estos volúmenes: protege el acceso al host y las copias de seguridad.
+
+Solo el asistente los escribe. En cuanto termina el alta, el trabajo `seal` pasa a root y deja en solo lectura esos dos volúmenes y el de configuración (`settings`), que guarda las opciones del alta. La API no empieza a servir hasta que los tres están sellados.
+
+- **Antes de sellar** comprueba que cada volumen contiene solo los ficheros normales que escribe el asistente. Si encuentra un enlace, una carpeta o cualquier otra entrada, se detiene sin sustituir ningún fichero, con los volúmenes ya cerrados a la API, que no arranca hasta que lo revises.
+- **Al sellar**, root no cambia el dueño y el modo de cada fichero en su sitio: escribe una copia en un fichero nuevo y la renombra sobre el original. Un descriptor de escritura que la API hubiera abierto antes ya no alcanza lo sellado.
+- **Al acabar** deja la marca `sealed`. La API solo da el sellado por bueno con esa marca y con todos los ficheros de root y en solo lectura.
+- **Al arrancar**, la API y el trabajador solo aplican las opciones que escribe el asistente e ignoran, con un aviso en el registro, cualquier otra variable del fichero.
+
+`configure-google` escribe como root los ficheros ya sellados y nunca devuelve los volúmenes a la API. Si `seal` falla, la API no arranca; revisa su registro con `docker compose -p kairos logs seal`.
+
+## Operación
+
+Usa `docker compose -p kairos ps -a` para comprobar los servicios, con `-f kairos-compose.yaml` si instalaste desde el registro. El portal expone `/health/ready` una vez configurado. Para parar y volver a levantar el stack conserva el nombre del proyecto y todos sus volúmenes. No uses la opción `-v` de `down`. Cambiar de modelo de embeddings requiere reindexar el contenido.
+
+Las credenciales de PostgreSQL se generan al inicio. El asistente no vuelve a ejecutarse: cada arranque usa la configuración sellada. Si en unos volúmenes ya instalados falta `installed.json`, `prepare` se detiene con un error y no reabre los volúmenes; restaura entonces el conjunto original. No apuntes este paquete a la base de otro despliegue. Los perfiles avanzados de copias externas, sonda y operador del repositorio se gestionan por separado.
+
+### Copias de seguridad
+
+Para el stack con `docker compose -p kairos stop` y copia **juntos** sus seis volúmenes: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` y `kairos_identity`. Una instalación 0.5.0 tiene los cinco primeros. Contienen credenciales: protege la copia. Una copia de un solo volumen no sirve.
+
+Guías de Portainer para [importar imágenes](https://docs.portainer.io/user/docker/images/import) y [crear stacks](https://docs.portainer.io/user/docker/stacks/add).

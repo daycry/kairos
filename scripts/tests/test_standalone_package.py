@@ -44,8 +44,9 @@ class StandaloneTest(unittest.TestCase):
         self.assertIn('127.0.0.1',services['memory-web']['ports'][0])
         self.assertEqual(services['prepare']['network_mode'], 'none')
         self.assertNotIn('ollama', services)
-        for service in services.values():
-            self.assertFalse({'build','profiles','secrets'} & set(service))
+        for name, service in services.items():
+            self.assertFalse({'build','secrets'} & set(service))
+            self.assertEqual('profiles' in service, name == 'configure-google')
             self.assertEqual(service['pull_policy'], 'never')
             self.assertTrue(all(v.split(':')[0] in stack['volumes'] for v in service.get('volumes', [])))
         for role in ('worker','api','migrate'):

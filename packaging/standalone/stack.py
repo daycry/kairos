@@ -36,14 +36,20 @@ def stack(model, dimensions):
     services['prepare'] = dict(process, image=TAGS['api'], pull_policy='never', restart='no',
                                user='0:0', network_mode='none', cap_add=['CHOWN', 'DAC_OVERRIDE'],
                                entrypoint=['python', '-m', 'first_run', 'prepare'],
-                               volumes=['db-password:/pg', 'api-dsn:/database', 'settings:/state', 'provider:/provider'])
-    # Waits for the end of the setup and seals the provider volume right away (first_run.seal_provider), without another `compose up`. memory-api waits for it before
+                               volumes=['db-password:/pg', 'api-dsn:/database', 'settings:/state', 'provider:/provider', 'identity:/identity'])
+    # Waits for the end of the setup and seals its three volumes right away (first_run.seal), without another `compose up`. memory-api waits for it before
     # it becomes the application; nothing depends on it, because it waits for the setup that memory-api serves.
     services['seal'] = dict(process, image=TAGS['api'], pull_policy='never', restart='no',
                             user='0:0', network_mode='none', cap_add=['CHOWN', 'DAC_OVERRIDE'],
                             entrypoint=['python', '-m', 'first_run', 'seal'],
-                            volumes=['settings:/state', 'provider:/provider'],
+                            volumes=['settings:/state', 'provider:/provider', 'identity:/identity'],
                             depends_on={'prepare': {'condition': 'service_completed_successfully'}})
+    # `docker compose run --rm configure-google`: the Google client of an installation that is already sealed (first_run.configure_google). Behind a profile, so `up` never starts it. The
+    # database network is internal; the job has no other one.
+    services['configure-google'] = dict(process, image=TAGS['api'], pull_policy='never', restart='no', profiles=['configure'],
+                                        user='0:0', networks=['memory-data'], cap_add=['CHOWN', 'DAC_OVERRIDE'],
+                                        entrypoint=['python', '-m', 'first_run', 'configure-google'], environment={'MEMORY_DSN_FILE': '/database/dsn'},
+                                        volumes=['settings:/state', 'provider:/provider:ro', 'identity:/identity', 'api-dsn:/database:ro'])
     pg = services['memory-postgres']
     pg['environment']['POSTGRES_PASSWORD_FILE'] = '/pg/password'
     pg['volumes'].append('db-password:/pg:ro')
@@ -52,7 +58,8 @@ def stack(model, dimensions):
         service = services['memory-'+role]
         env = service['environment']
         for field in ('MEMORY_BOOTSTRAP_PASSWORD_FILE', 'MEMORY_PROJECT_MAP_FILE', 'MEMORY_LLM_MODEL',
-                      'MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER'):
+                      'MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER',
+                      'MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE'):
             env.pop(field, None)
         env.update(MEMORY_DSN_FILE='/database/dsn', MEMORY_EMBEDDING_MODEL=model,
                    MEMORY_VECTOR_INDEXES=f'{model}:{dimensions}', MEMORY_EMBED_BATCH='4',
@@ -63,7 +70,7 @@ def stack(model, dimensions):
             service['entrypoint'] = ['python', '-m', 'first_run', role]
             service['volumes'].append('settings:/state' + (':ro' if role == 'worker' else ''))
     api = services['memory-api']
-    api['volumes'].append('provider:/provider')  # written once by the setup; the `seal` job seals it read-only as soon as the setup ends (first_run.seal_provider)
+    api['volumes'] += ['provider:/provider', 'identity:/identity']  # written once by the setup; the `seal` job seals them read-only as soon as the setup ends (first_run.seal)
     api['networks'].pop('webui')
     api['networks']['portal-api']['ipv4_address'] = NETWORK+'.3'
     api['environment']['MEMORY_TRUSTED_PROXIES'] = '$'+'{KAIROS_TRUSTED_PROXIES:-'+NETWORK+'.2/32,'+NETWORK+'.9/32}'
@@ -98,7 +105,7 @@ def stack(model, dimensions):
         networks[name] = {'internal': name=='portal-api','ipam':{'config':[
             {'subnet':NETWORK+f'.{subnet}/29','gateway':NETWORK+f'.{gateway}'}]}}
     return {'services':services,'networks':networks,'volumes':{name:{} for name in
-            ('db-password','api-dsn','memory-postgres-data','settings','provider')}}
+            ('db-password','api-dsn','memory-postgres-data','settings','provider','identity')}}
 
 
 REGISTRY = 'ghcr.io/daycry/kairos'
