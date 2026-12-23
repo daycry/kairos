@@ -51,16 +51,7 @@ No hay una sección de decisiones aprobadas, porque este repositorio no tiene co
 
 ## Idiomas
 
-El inglés es el idioma por defecto (`X.md`) y la edición en español está a su lado (`X.es.md`). Estas páginas siguen en un solo idioma:
-
-| Solo en español | Solo en inglés |
-|---|---|
-| [Manual](manual.es.md) | [Análisis local](code-analysis.es.md) |
-| [Configuración](configuration.es.md) | [Entrega CLI](release-cli.es.md) |
-| [Identidad](identity.es.md) | [Estudio del parser](cli-parser-research.es.md) |
-| [Integración](integration.es.md) | |
-| [Operación](operations.es.md) | |
-| README del [cliente](../client/README.es.md), del [servidor MCP](../mcp/README.es.md) y del [paquete](../packaging/standalone/README.md) | |
+El inglés es el idioma por defecto (`X.md`) y la edición en español está a su lado (`X.es.md`). Todas las páginas tienen las dos, salvo el [README del paquete rápido](../packaging/standalone/README.md), que sigue solo en español.
 
 El roadmap conserva el idioma en que se escribió cada plan.
 
