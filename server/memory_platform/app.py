@@ -342,10 +342,12 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         finally:
             observability.REQUEST_ID.reset(token)
 
-    def error(request, code, message, status, retry_after=None):
+    def error(request, code, message, status, retry_after=None, public_url=None):
         request_id = getattr(request.state, 'request_id', str(uuid.uuid4()))
         headers = {'X-Request-ID': request_id}
         body = {'code': code, 'message': message}
+        if public_url:
+            body['public_url'] = public_url  # `UsePublicUrl`: the one of the settings
         if retry_after:
             # DC-2: the plazo in whole seconds, in the header and in the body (a 429 of `limits.too_many` also carries it in its fixed message)
             body['retry_after'] = int(retry_after)
@@ -357,7 +359,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         app.state.limits.refund(getattr(request.state, 'quota_charged', None), exc)  # a write the redaction refused gives its write back to the quota (H12; J5)
         if exc.code in limits.LIMIT_REASONS:  # CA-21: by class of the operation and reason, never by key or user
             observability.LIMIT_REJECTIONS.labels(limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)), exc.code).inc()
-        return error(request, exc.code, exc.message, exc.status_code, getattr(exc, 'retry_after', None))
+        return error(request, exc.code, exc.message, exc.status_code, getattr(exc, 'retry_after', None), getattr(exc, 'public_url', None))
 
     async def store_failure(request, exc):
         # A plazo of the database, not an outage: the pool had no connection within MEMORY_POOL_TIMEOUT (`store_busy`) or PostgreSQL cancelled the statement at its

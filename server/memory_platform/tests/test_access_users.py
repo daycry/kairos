@@ -256,6 +256,46 @@ class LastAdministratorTests(UsersFixture):
         self.assertFalse(self.disabled('root-user'))
 
 
+class WayInTests(UsersFixture):
+    """T-50 (M-3): a disabling never takes away the last administrator that can enter (a linked Google identity), as `set-admin --off` and `unlink-identity`; while nobody has an identity (an
+    instance just updated) only the count of active administrators decides."""
+    def setUp(self):
+        super().setUp()
+        self.make_admin('bea')
+
+    def old_session(self, username):
+        """The actor of a session opened before the update: it lives, and its user has no identity."""
+        actor = sign_in(self.auth, username)['actor']
+        self.observer.execute('DELETE FROM memory.actor_identities WHERE actor_id=%s', (actor['id'],))
+        return actor
+
+    def test_the_only_administrator_that_can_enter_is_not_disabled_until_another_one_can(self):
+        bea = self.old_session('bea')
+        sign_in(self.auth, 'root-user')
+        for name, disable in (('the operator', lambda: self.store.operator_set_disabled('root-user', True)), ('the portal', lambda: self.store.set_user_disabled(bea, self.admin['id'], True))):
+            with self.subTest(name), self.assertRaisesRegex(Conflict, 'that can enter'):
+                disable()
+        self.assertFalse(self.disabled('root-user'))
+        self.assertEqual(self.events('user.disabled', self.admin['id']), 0)
+        self.store.operator_link_identity('bea', 'bea@example.com')
+        with self.assertRaises(Conflict):  # a promise is not an identity yet
+            self.store.operator_set_disabled('root-user', True)
+        sign_in(self.auth, 'bea')
+        self.assertTrue(self.store.set_user_disabled(bea, self.admin['id'], True)['disabled'])
+
+    def test_an_administrator_that_cannot_enter_and_an_ordinary_user_are_disabled_as_before(self):
+        root = sign_in(self.auth, 'root-user')['actor']
+        sign_in(self.auth, 'ana')
+        self.assertTrue(self.store.operator_set_disabled('ana', True)['disabled'])
+        self.assertTrue(self.store.set_user_disabled(root, self.bea, True)['disabled'])
+
+    def test_while_nobody_has_an_identity_an_administrator_disables_another(self):
+        root = self.old_session('root-user')
+        self.assertTrue(self.store.set_user_disabled(root, self.bea, True)['disabled'])
+        with self.assertRaises(Conflict):
+            self.store.operator_set_disabled('root-user', True)
+
+
 class CallerLockTests(UsersFixture):
     """fix1 of the review of phase 3 (gap 4): the disabling locks the row of its caller too (with the target, in the order of their ids, as `replace_grants` does) and checks the credential
     again after the wait: an administrator whose session is closed meanwhile disables nobody. Two administrators who disable each other at once do not wait in a circle

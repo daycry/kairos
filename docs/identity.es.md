@@ -221,6 +221,8 @@ Si la cuenta está deshabilitada, otro administrador general pulsa **Rehabilitar
 
 **Portal.** Como administrador general, abre **Usuarios → Usuarios de la instancia**, localiza a Lucía, pulsa **Deshabilitar** y confirma. En **Claves para agentes**, revoca las claves restantes de su inventario si la baja es definitiva. Sus proyectos siguen siendo suyos: [transfiérelos](#transferir-la-propiedad-de-un-proyecto) si alguien debe continuar con ellos.
 
+Kairos responde 409 si deshabilitas al último administrador activo o al único con una cuenta de Google vinculada. Antes, otro administrador tiene que poder entrar (`link-identity` y un primer acceso).
+
 **API.** Deshabilitar cierra todas las sesiones e interrumpe el uso de todas las claves del titular.
 
 ```python

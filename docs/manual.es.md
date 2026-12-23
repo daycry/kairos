@@ -288,7 +288,7 @@ Se entra solo por invitación y con Google. **Configuración → Usuarios** apar
 
 - **Editar permisos** muestra las casillas de cada proyecto. **Guardar permisos** sustituye toda la asignación del usuario. Desmarcar todas las casillas de un proyecto retira su acceso. **Cerrar** descarta los cambios pendientes.
 - **Ver sesiones** muestra las sesiones activas. **Cerrar sesiones** y **Confirmar** obligan a iniciar sesión de nuevo en todos los navegadores, incluido el actual si seleccionas tu propia cuenta.
-- **Deshabilitar** y **Confirmar** cierran las sesiones y bloquean el acceso. No puedes deshabilitar tu propia cuenta ni al último administrador activo. **Rehabilitar** permite volver a entrar.
+- **Deshabilitar** y **Confirmar** cierran las sesiones y bloquean el acceso. No puedes deshabilitar tu propia cuenta ni al último administrador activo que puede entrar. **Rehabilitar** permite volver a entrar.
 
 | Permiso | Capacidad |
 |---|---|

@@ -1794,7 +1794,7 @@ def verified_message(verification):
 
 
 NO_PASSWORD = 'Kairos has no passwords to log in with. To check the tools, the documents and their hashes, pass --verify-key-file with a read key for every project'
-STALE_PASSWORD = ('the previous release answers, but it refuses the password of the file bootstrap_password: it was changed in the portal. '
+STALE_PASSWORD = ('the previous release answers, but it refuses the password of the file bootstrap_password: the file may be old, or the account admin does not exist or is disabled. '
                   'To check the tools, the documents and their hashes, pass --verify-key-file with a read key for every project')
 MAX_KEY_PROJECTS = 100  # `KeyInput.project_ids` of the server
 

@@ -8,7 +8,7 @@ import base64
 import hashlib
 import re
 import secrets
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -28,6 +28,7 @@ LOGIN_ERRORS = frozenset({'access_denied', 'already_registered', 'email_unverifi
 
 START_ERRORS = {
     403: {'model': m.Error, 'description': 'forbidden: the request has no allowed origin. invitation_invalid: the invitation is unknown, used, revoked or expired'},
+    409: {'model': m.UsePublicUrl, 'description': 'use_public_url: the origin is allowed but is another host than the public URL, where Google returns; start again at `public_url`'},
     429: {'model': m.Error, 'description': 'rate_limited: too many starts from the client, or too many failed logins',
           'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}}},
     503: {'model': m.Error, 'description': 'oidc_not_configured: the server has no Google client. google_unavailable: Google does not answer'},
@@ -47,6 +48,13 @@ INVITE_REVOKE_ERRORS = {
     404: {'model': m.Error, 'description': 'No such invitation'},
     409: {'model': m.Error, 'description': 'conflict: it was already accepted'},
 }
+
+
+class UsePublicUrl(MemoryError):
+    """The cookie of the flow would stay on the host of the request and the callback arrives at the one of `public_url`: that login could never end."""
+    def __init__(self, public_url):
+        super().__init__('use_public_url', 'Google login starts at the public URL of the server', 409)
+        self.public_url = public_url
 
 
 def safe_return_to(value):
@@ -73,6 +81,8 @@ def add_google_routes(app, settings, store, auth, client_ip, set_session):
         if request.headers.get('origin') not in settings.allowed_origins:
             raise Forbidden('Invalid login origin')
         await run_in_threadpool(settings.require_google_oidc)
+        if urlsplit(request.headers['origin']).hostname != urlsplit(settings.public_url).hostname:  # the host only: a cookie is shared by every port of its host
+            raise UsePublicUrl(settings.public_url)
         ip = client_ip(request)
         window.charge('google_start', ip)
         invitation_id = await run_in_threadpool(store.open_invitation, payload.invitation_token or '') if payload.purpose == 'invitation' else None

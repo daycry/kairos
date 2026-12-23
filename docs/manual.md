@@ -290,7 +290,7 @@ People only enter by invitation and with Google. **Configuración → Usuarios**
 
 - **Editar permisos** (Edit permissions) shows the check boxes of each project. **Guardar permisos** (Save permissions) replaces the whole assignment of the user. Clearing every box of a project removes the access. **Cerrar** discards the pending changes.
 - **Ver sesiones** (See sessions) shows the active sessions. **Cerrar sesiones** (Close sessions) and **Confirmar** force a new sign-in in every browser, the current one too if you select your own account.
-- **Deshabilitar** (Disable) and **Confirmar** close the sessions and block the access. You cannot disable your own account or the last active administrator. **Rehabilitar** (Enable again) lets the person enter again.
+- **Deshabilitar** (Disable) and **Confirmar** close the sessions and block the access. You cannot disable your own account or the last active administrator that can enter. **Rehabilitar** (Enable again) lets the person enter again.
 
 | Permission | What it allows |
 |---|---|

@@ -75,6 +75,8 @@ People only sign in with Google. In the quick package you give these data during
 
 Put `MEMORY_PUBLIC_URL` and `MEMORY_OIDC_GOOGLE_CLIENT_ID` in `.env`. In the Google console, register that origin plus `/oauth/google/callback` as the redirect URI, for example `https://kairos.example.com/oauth/google/callback`. An invalid URL stops the start with an error that names the variable.
 
+The sign-in always ends at `MEMORY_PUBLIC_URL`, so that origin must also be in `MEMORY_ALLOWED_ORIGINS`. If somebody opens the portal at another allowed host (for example `localhost` when the public URL uses `127.0.0.1`), the button takes them to the public URL and they press it again there.
+
 **The secret goes in a file.** Save it in `google_client_secret` inside `MEMORY_SECRETS_DIR`: only the value, in one line of UTF-8 text without BOM. Use a secret manager or a private editor: do not paste it in commands, environment variables or Compose files. If the file is missing, `deploy-memory.py` and `memory-admin.py prepare` create an empty one; if it exists, they keep its value. To set it later or rotate it, replace the file and deploy the API again.
 
 **Permissions.** On Linux use a directory that only its owner can open (`0700`). With the secret in place, the deployment stops if it is not; with an empty file it only warns. The deployment leaves the file read-only (`0444`) so that the user of the container (UID 10001) can read it. On Windows restrict the ACL of the directory to its owner and allow access to Docker Desktop.
@@ -493,7 +495,8 @@ Kairos looks for data that looks like a secret and replaces it with a marker bef
 | `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-`, `xoxs-` | 16 ASCII letters, digits or hyphens |
 | `AKIA` | 16 ASCII upper-case letters or digits |
 | `AIza` | 30 ASCII letters, digits, hyphens or underscores |
-| `mp_` | 43 ASCII letters, digits, hyphens or underscores |
+| `mp_` (Kairos key), `kinv_` (Kairos invitation) | 43 ASCII letters, digits, hyphens or underscores |
+| `GOCSPX-` (secret of a Google client) | 20 ASCII letters, digits, hyphens or underscores |
 | `Bearer` followed by a space or a tab | 16 token characters, or a JWT of the next format |
 | JWT whose first segment starts with `eyJ` | 8 base64url characters after `eyJ` and 8 in each of the other two segments |
 

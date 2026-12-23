@@ -227,6 +227,8 @@ If the account is disabled, enable it before you link it: another general admini
 
 **Portal.** As the general administrator, open **Usuarios → Usuarios de la instancia** (Users → Users of the instance), find Lucía, press **Deshabilitar** (Disable) and confirm. In **Claves para agentes**, revoke the remaining keys of her inventory if the departure is final. Her projects are still hers: [transfer them](#transfer-the-ownership-of-a-project) if someone must go on with them.
 
+Kairos answers 409 if you disable the last active administrator, or the only one with a linked Google account. Let another administrator enter first (`link-identity` and a first login).
+
 **API.** Disabling closes every session and stops every key of the owner.
 
 ```python

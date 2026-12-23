@@ -207,7 +207,7 @@ class AccessMixin:
 
     def set_user_disabled(self, actor, user_id, disabled):
         """`PATCH /v1/users/{id}` (CA-03): the global administrator disables or enables a user. Disabling closes every session of the user and leaves the keys without value while it lasts
-        (`actors.disabled` is checked by every credential); enabling brings back the keys that were not revoked, not the sessions. Never oneself, never the last active administrator (409).
+        (`actors.disabled` is checked by every credential); enabling brings back the keys that were not revoked, not the sessions. Never oneself, never the last active administrator that can enter (409, `_keep_an_administrator`).
         `disabled` None (a body without a change) is 422 `invalid_user_update`, decided AFTER the caller is authorized: someone who may not do it gets 403 whatever it sends."""
         with self.transaction() as c:
             self._global_admin(c, actor)  # 401/403 before anything is locked
@@ -217,7 +217,7 @@ class AccessMixin:
 
     def operator_set_disabled(self, username, disabled):
         """`admin disable-user`/`enable-user` (DC-10): the same writer, with no request actor (the operator is not an actor of the service, so «never oneself» does not apply; «never the last
-        active administrator» does)."""
+        active administrator that can enter» does)."""
         with self.transaction() as c:
             row = c.execute('SELECT id FROM memory.actors WHERE username=%s', (username,)).fetchone()
             if not row:
@@ -245,8 +245,8 @@ class AccessMixin:
             raise NotFound()
         if disabled and actor and user_id == actor['id']:
             raise Conflict('An administrator cannot disable itself')
-        if disabled and target['is_admin'] and not target['disabled'] and c.execute('SELECT count(*) AS n FROM memory.actors WHERE is_admin AND NOT disabled').fetchone()['n'] <= 1:
-            raise Conflict('The last active administrator cannot be disabled')
+        if disabled and target['is_admin']:
+            self._keep_an_administrator(c, user_id)
         c.execute('UPDATE memory.actors SET disabled=%s WHERE id=%s', (disabled, user_id))
         closed = c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (user_id,)).rowcount if disabled else 0
         if disabled:
@@ -268,13 +268,14 @@ class AccessMixin:
 
     def _keep_an_administrator(self, c, user_id):
         """409 when the instance would be left without an active global administrator besides this user or, if this user can enter today, without another one that can (a linked identity).
+        While no administrator can enter (an instance just updated, before anybody links an account), only the first half decides. A pending link is not an identity: nobody proved that address.
         Under the lock of ADMINS_LOCK, which every writer of `is_admin` and `disabled` and the unlinking take."""
         row = c.execute("""SELECT count(*) FILTER (WHERE a.id<>%(user)s) AS others,count(*) FILTER (WHERE a.id<>%(user)s AND i.actor_id IS NOT NULL) AS others_enter,
                                   bool_or(a.id=%(user)s) AS administers,bool_or(a.id=%(user)s AND i.actor_id IS NOT NULL) AS enters
                            FROM memory.actors a LEFT JOIN (SELECT DISTINCT actor_id FROM memory.actor_identities) i ON i.actor_id=a.id
                            WHERE a.is_admin AND NOT a.disabled""", {'user': user_id}).fetchone()
         if row['administers'] and (not row['others'] or row['enters'] and not row['others_enter']):
-            raise Conflict('The last active administrator that can enter cannot lose the role or its last identity')
+            raise Conflict('The last active administrator that can enter cannot be disabled or lose the role or its last identity')
 
     def _promise_identity(self, c, user_id, email):
         """Leave a pending link: the first login of a new Google account with this verified address enters as the user (`_use_pending_link`). It replaces the open link of the address, whoever it

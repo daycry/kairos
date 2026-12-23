@@ -1,4 +1,4 @@
-import type { MemoryApi } from './memory-api.ts';
+import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import { button, el, formatError } from './portal-ui.ts';
 
 /** What `/login?error=` may say. The code comes from the URL, so only a known one gets its text; nothing of the URL is shown. */
@@ -42,13 +42,22 @@ export function googleEntry(api: MemoryApi, error = '', invitation = ''): HTMLEl
   const enter = button(invitation ? 'Aceptar con Google' : 'Entrar con Google', () => void start());
   async function start(): Promise<void> {
     enter.disabled = true; status.textContent = 'Abriendo Google…';
+    const inPortal = location.pathname === '/app' || location.pathname.startsWith('/app/');
+    const page = location.pathname + location.search;
+    const returnTo = !invitation && inPortal && page.length <= maxReturnTo ? page : '/app';
     try {
-      const inPortal = location.pathname === '/app' || location.pathname.startsWith('/app/');
-      const page = location.pathname + location.search;
-      const target = new URL(await api.googleStart(!invitation && inPortal && page.length <= maxReturnTo ? page : '/app', invitation));
+      const target = new URL(await api.googleStart(returnTo, invitation));
       if (target.origin !== 'https://accounts.google.com') throw new Error('No se pudo abrir Google. Vuelve a intentarlo.');
       location.assign(target.href);
-    } catch (failure) { status.textContent = formatError(failure); enter.disabled = false; }
+    } catch (failure) {
+      if (failure instanceof MemoryApiError && failure.publicUrl) {
+        // This host is not the one Google returns to. The token of an invitation goes in the fragment, as in its link: it reaches no server and no log, and that page takes it out of the address.
+        status.textContent = 'Abriendo la dirección pública de Kairos. Pulsa allí otra vez el botón…';
+        location.assign(failure.publicUrl + (invitation ? invitePage + '#' + invitation : returnTo));
+        return;
+      }
+      status.textContent = formatError(failure); enter.disabled = false;
+    }
   }
   box.append(enter, status);
   return box;

@@ -71,6 +71,8 @@ Las personas entran solo con Google. En el paquete rápido estos datos se dan du
 
 Pon `MEMORY_PUBLIC_URL` y `MEMORY_OIDC_GOOGLE_CLIENT_ID` en `.env`. En la consola de Google registra como URI de redirección ese origen más `/oauth/google/callback`, por ejemplo `https://kairos.example.com/oauth/google/callback`. Una URL inválida detiene el arranque con un error que nombra la variable.
 
+La entrada con Google termina siempre en `MEMORY_PUBLIC_URL`, así que ese origen también debe estar en `MEMORY_ALLOWED_ORIGINS`. Si alguien abre el portal en otro host permitido (por ejemplo `localhost` cuando la URL pública usa `127.0.0.1`), el botón le lleva a la URL pública y allí lo pulsa otra vez.
+
 **El secreto va en un fichero.** Guárdalo en `google_client_secret` dentro de `MEMORY_SECRETS_DIR`, solo el valor, en una línea de texto UTF-8 sin BOM. Usa un gestor de secretos o un editor privado: no lo pegues en comandos, variables de entorno ni archivos de Compose. Si el fichero falta, `deploy-memory.py` y `memory-admin.py prepare` crean uno vacío; si existe, conservan su valor. Para ponerlo más tarde o rotarlo, sustituye el fichero y vuelve a desplegar la API.
 
 **Permisos.** En Linux usa un directorio exclusivo del propietario (`0700`). Con el secreto puesto, el despliegue se detiene si no lo es; con el fichero vacío solo avisa. El despliegue deja el fichero en solo lectura (`0444`) para que el usuario del contenedor (UID 10001) pueda leerlo. En Windows restringe la ACL del directorio al propietario y permite el acceso de Docker Desktop.
@@ -475,7 +477,8 @@ Kairos busca datos con aspecto de secreto y los sustituye por un marcador antes 
 | `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-`, `xoxs-` | 16 caracteres ASCII alfanuméricos o guion |
 | `AKIA` | 16 mayúsculas ASCII o dígitos |
 | `AIza` | 30 caracteres ASCII alfanuméricos, guion o guion bajo |
-| `mp_` | 43 caracteres ASCII alfanuméricos, guion o guion bajo |
+| `mp_` (clave de Kairos), `kinv_` (invitación de Kairos) | 43 caracteres ASCII alfanuméricos, guion o guion bajo |
+| `GOCSPX-` (secreto de un cliente de Google) | 20 caracteres ASCII alfanuméricos, guion o guion bajo |
 | `Bearer` seguido de espacio o tabulador | 16 caracteres de token, o un JWT del formato siguiente |
 | JWT con primer segmento `eyJ` | 8 caracteres base64url después de `eyJ` y 8 en cada uno de los dos segmentos restantes |
 

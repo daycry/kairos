@@ -620,10 +620,10 @@ READ_EXCEPTIONS = {
     ('store_auth.py', 'AuthMixin.revoke_key'): ({'api_keys'}, False, 'reads the key to revoke as the resource; each of its projects goes through `_require`'),
     # `is_admin:row` is a read of the WHOLE row (`SELECT *`, `a.*` on `actors`), not of the column by name: login may do the first and not the second
     ('store_auth.py', 'AuthMixin.bootstrap_user'): ({'is_admin'}, False, 'first start only: writes `is_admin=true` of the first actor and returns the row it stored; it decides no access (the advisory lock and the `Conflict` when an actor exists limit it to the first run)'),
-    ('store_access.py', 'AccessMixin._set_disabled'): ({'is_admin'}, False, 'reads `is_admin` of the TARGET user and counts the active administrators, to keep at least one (409); the caller is decided by `_global_admin` before and again after the locks, not by this read'),
+    ('store_access.py', 'AccessMixin._set_disabled'): ({'is_admin'}, False, 'reads `is_admin` of the TARGET user, to keep at least one administrator (409, `_keep_an_administrator`); the caller is decided by `_global_admin` before and again after the locks, not by this read'),
     # T-48: the commands of the operator. No request is being decided: whoever runs `memory-admin` holds the database.
     ('store_access.py', 'AccessMixin._operator_target'): ({'is_admin'}, False, 'operator commands: reads the TARGET user, its role and its state, to answer what the command did'),
-    ('store_access.py', 'AccessMixin._keep_an_administrator'): ({'is_admin'}, False, 'operator commands: counts the administrators that can enter, to keep at least one (409)'),
+    ('store_access.py', 'AccessMixin._keep_an_administrator'): ({'is_admin'}, False, 'operator commands and the disabling: counts the administrators that can enter, to keep at least one (409)'),
     ('store_access.py', 'AccessMixin.operator_set_admin'): ({'is_admin'}, False, 'operator command: WRITES the role of the target user'),
     ('store_access.py', 'AccessMixin.operator_list_identities'): ({'is_admin'}, False, 'operator command: shows the role of each user'),
     ('store_access.py', 'AccessMixin.replace_grants'): ({'project_grants'}, False, 'reads the grants of the TARGET user (the resource it replaces) only to audit the ones before; the caller is decided by `_global_admin`, before and again after the locks'),

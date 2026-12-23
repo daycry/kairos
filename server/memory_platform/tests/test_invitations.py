@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from memory_platform import config
 from memory_platform.auth import Auth, token_hash
-from memory_platform.errors import Conflict, MemoryError
+from memory_platform.errors import Conflict, Forbidden, MemoryError
 from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import UsersFixture
 from memory_platform.tests.test_oidc_flow import ORIGIN, GoogleFixture
@@ -128,6 +128,17 @@ class CreateTests(InvitationFixture):
         answer = browser.post(ROUTE, json={}, headers=self.csrf)
         self.assertEqual((answer.status_code, answer.json()['error']['code']), (503, 'oidc_not_configured'))
         self.assertEqual(self.listed(), [])
+        ana, headers = self.signed_in('ana')
+        browser.cookies.set('memory_session', ana.cookies['memory_session'])
+        self.assertEqual(browser.post(ROUTE, json={}, headers=headers).status_code, 403, 'only the administrator learns that there is no Google client')
+
+    def test_its_life_is_the_one_of_the_settings(self):
+        self.root = self.client(self.application(invite_ttl=3600))
+        login = sign_in(self.auth, 'root-user')
+        self.root.cookies.set('memory_session', login['session_token'])
+        self.csrf = {'Origin': ORIGIN, 'X-CSRF-Token': login['csrf_token']}
+        iid, _ = self.invite()
+        self.assertAlmostEqual(float(self.one('SELECT extract(epoch FROM expires_at-created_at) FROM memory.invitations WHERE id=%s', iid)), 3600, delta=2)
 
     def test_each_one_spends_the_bucket_of_the_session(self):
         browser = self.client(self.application(rate_limit_per_minute=1, rate_limit_burst=3))
@@ -345,6 +356,18 @@ class AcceptRaceTests(InvitationFixture):
         self.store.operator_set_disabled('root-user', False)
         self.assertEqual(self.run_pair(disable, self.joins('two', 'two@example.com', other), 'user.disabled'), (True, True, 'invitation_invalid'))
         self.assertEqual(self.users(), 3)
+
+    def test_whoever_invites_or_revokes_loses_the_role_at_the_same_time(self):
+        self.sql("UPDATE memory.actors SET is_admin=true WHERE username='ana'")
+        iid, _ = self.invite()
+        actor = sign_in(self.auth, 'root-user')['actor']
+        withdraw = lambda: self.store.operator_set_admin('root-user', False)['administrator']
+        for name, change in (('creating', lambda: self.store.create_invitation(actor)), ('revoking', lambda: self.store.revoke_invitation(actor, iid))):
+            with self.subTest(name):
+                waited, withdrawn, refused = self.run_pair(withdraw, change, 'user.admin_withdrawn')
+                self.assertEqual((waited, withdrawn, type(refused)), (True, False, Forbidden))
+                self.store.operator_set_admin('root-user', True)
+                self.assertEqual([i['status'] for i in self.listed()], ['pending'], 'neither made nor revoked')
 
     def test_a_project_offered_is_deleted_at_the_same_time(self):
         self.store.create_project(self.admin, {'id': 'gone', 'title': 'Gone'})
