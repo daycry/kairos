@@ -157,6 +157,41 @@ class AuthorizeTests(OAuthFixture):
         self.assertIn('MCP', page)
         self.assertNotIn('cierra la sesi\u00f3n', self.ask(redirect_uri='http://127.0.0.1/x').text)
 
+    def test_an_application_of_a_host_that_is_not_allowed_is_told_whom_to_ask(self):
+        # the announcement of CIMD is for everybody: with the host of one provider, the programs of the others come with their document too, and connecting again changes nothing
+        whom, again = 'Kairos no admite esta aplicaci\u00f3n en este servidor. Pide a quien lo administra que la permita.', 'cierra la sesi\u00f3n'
+        address, other = 'https://other.example.com/agent/canary.json', 'dcr_' + 'x' * 32
+        for given, client_id, text in (({'oauth_cimd_hosts': ('app.example.com',)}, address, whom), ({'oauth_cimd_hosts': ('app.example.com',), 'oauth_dcr': False}, address, whom), ({'oauth_dcr': False}, address, whom),
+                                       ({}, address, again),  # CIMD is off: the program that connects again registers itself
+                                       ({'oauth_cimd_hosts': ('app.example.com',)}, other, again), ({'oauth_cimd_hosts': ('app.example.com',)}, 'http://other.example.com/x.json', again),
+                                       ({'oauth_cimd_hosts': ('app.example.com',)}, 'https://other.example.com/x.json?canary', again), ({'oauth_cimd_hosts': ('app.example.com',)}, address + 'x' * 512, again)):
+            with self.subTest(given=given, client_id=client_id[:60]), patch.object(egress, 'client', side_effect=AssertionError('a download')):
+                answer = self.ask(self.server(**given), client_id=client_id)
+                self.assert_page(answer)
+                self.assertEqual((whom in answer.text, again in answer.text), (text == whom, text == again), answer.text)
+                self.assertEqual('does not accept this application' in answer.text, text == whom, 'in English too')
+                self.assertNotIn('canary', answer.text)
+                self.assertNotIn('other.example', answer.text)
+        # an allowed host whose document is not good is not this case
+        with patch.object(egress, 'client', return_value=answers(404)):
+            self.assertIn(again, self.ask(self.server(oauth_cimd_hosts=('app.example.com',)), client_id='https://app.example.com/gone.json').text)
+
+    def test_the_start_warns_when_one_of_the_two_known_hosts_is_missing(self):
+        for hosts, missing in ((('claude.ai',), 'chatgpt.com'), (('app.example.com', 'chatgpt.com'), 'claude.ai')):
+            with self.subTest(hosts=hosts), self.assertLogs('kairos', level='WARNING') as logged:
+                self.server(oauth_cimd_hosts=hosts)
+                self.assertEqual([(record.kairos_event, record.kairos_fields) for record in logged.records], [('oauth_cimd_host_missing', {'code': missing})])
+        for hosts in ((), ('app.example.com',), ('chatgpt.com', 'claude.ai')):
+            with self.subTest(hosts=hosts), self.assertNoLogs('kairos', level='WARNING'):
+                self.server(oauth_cimd_hosts=hosts)
+
+    def test_an_answer_writes_its_spaces_so_that_every_program_reads_them(self):
+        location = self.ask(response_type=..., state='a b+c').headers['location']
+        self.assertNotIn('+', location)
+        self.assertIn('error_description=response_type%20is%20required', location)
+        found = self.answered(location)
+        self.assertEqual((found['error_description'], found['state']), ('response_type is required', 'a b+c'))
+
     def test_a_repeated_parameter_is_a_page(self):
         for name in ('client_id', 'redirect_uri', 'state', 'resource', 'scope', 'code_challenge'):
             with self.subTest(name=name):
@@ -243,7 +278,7 @@ class DownloadTests(OAuthFixture):
 
     def test_a_document_that_cannot_be_downloaded_now_is_not_an_unknown_client(self):
         app = self.server(oauth_cimd_hosts=('app.example.com',))
-        for failure in ({'side_effect': RuntimeError('canary')}, *({'return_value': answers(status)} for status in (408, 429, 500, 502, 503, 504))):
+        for failure in ({'side_effect': RuntimeError('canary')}, *({'return_value': answers(status)} for status in (301, 302, 401, 403, 408, 429, 500, 502, 503, 504))):
             with self.subTest(failure=failure), patch.object(egress, 'client', **failure):
                 answer = self.ask(app, client_id=self.CLIENT)
                 self.assert_page(answer, 503)

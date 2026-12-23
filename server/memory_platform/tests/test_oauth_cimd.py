@@ -108,7 +108,7 @@ class ResolveTests(CimdFixture):
         for status, headers in ((301, {'Location': 'https://app.example.com/other.json'}), (302, {'Location': '/other.json'}), (307, {'Location': 'http://127.0.0.1/x'}), (400, {}), (403, {}), (404, {}), (410, {}), (201, {}), (203, {})):
             with self.subTest(status=status):
                 self.publish(DOCUMENT, status, **headers)
-                self.assertEqual(self.resolve(), 'invalid_client')
+                self.assertEqual(self.resolve(), 'invalid_client' if status in (404, 410) else 'temporarily_unavailable')  # nobody gets in with any of them
         self.assertEqual(set(self.host.asked), {PATH})
 
     def test_five_kilobytes(self):
@@ -232,7 +232,7 @@ class CacheTests(CimdFixture):
         self.assertEqual(self.resolve().name, 'Renamed', 'a copy never replaces a document that can be downloaded')
 
     def test_a_document_that_is_no_longer_good_takes_its_copy_away(self):
-        for body, status in ((b'{}', 200), (json.dumps({**DOCUMENT, 'client_id': CLIENT + 'x'}).encode(), 200), (b'x' * 6000, 200), (b'', 404), (b'', 410), (b'', 301)):
+        for body, status in ((b'{}', 200), (json.dumps({**DOCUMENT, 'client_id': CLIENT + 'x'}).encode(), 200), (b'x' * 6000, 200), (b'', 404), (b'x' * 6000, 404), (b'', 410)):
             with self.subTest(size=len(body), status=status):
                 self.publish(DOCUMENT)
                 self.assertEqual(self.resolve().client_id, CLIENT)
@@ -241,6 +241,21 @@ class CacheTests(CimdFixture):
                 self.assertEqual(self.resolve(), 'invalid_client')
                 self.publish(b'', 503)
                 self.assertEqual(self.resolve(), 'temporarily_unavailable', 'nor is it used later')
+
+    def test_what_says_nothing_of_the_document_leaves_its_copy(self):
+        # a firewall in front of its host answers for it: 401, 403, or a redirect to its own page. Only 404, 410 or a document that is not valid come from who publishes it
+        known = self.resolve()
+        for status in (201, 204, 301, 302, 303, 307, 308, 400, 401, 403, 405, 406, 407, 408, 418, 421, 425, 429, 451, 500, 502, 503, 520):
+            for body in (b'', b'x' * 6000):
+                with self.subTest(status=status, size=len(body)):
+                    self.expire()
+                    self.publish(body, status, Location='https://evil.example/client.json')
+                    self.assertEqual((self.resolve(), self.stored()), (known, 1))
+        self.expire('25 hours')
+        for status in (301, 401, 403):
+            with self.subTest(status=status, copy='too old'):
+                self.publish(b'', status)
+                self.assertEqual(self.resolve(), 'temporarily_unavailable')
 
     def test_a_copy_that_is_too_old_is_not_used(self):
         self.resolve()

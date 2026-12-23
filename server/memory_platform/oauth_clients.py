@@ -31,6 +31,7 @@ ANSWER_PARAMETERS = frozenset({'code', 'state', 'iss', 'error', 'error_descripti
 _INVISIBLE = re.compile('[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8'
                         '\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]')
 CIMD_BYTES, CIMD_SECONDS, CIMD_DOWNLOADS = 5120, 5, 4  # of a document: its size, the time for all of it, and how many at once (Google shares the tunnels of the proxy)
+KNOWN_HOSTS = ('claude.ai', 'chatgpt.com')  # where Claude Code and Codex have their documents
 CIMD_RETRY = 60  # seconds, for whoever finds that a document cannot be downloaded now
 _REST = r"(?:[A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*"  # no fragment, backslash, space or control character
 _LOOPBACK = re.compile(r'http://(?P<host>127\.0\.0\.1|\[::1\]|localhost)(?::(?P<port>[1-9][0-9]{0,4}))?(?P<rest>(?:/%s)?)' % _REST)
@@ -82,6 +83,19 @@ FIRST_PARTY = {'kairos-mem': Client('kairos-mem', 'Kairos Mem', ('http://127.0.0
 def well_formed(client_id):
     """Whether it looks like the identifier of a client, without asking anybody."""
     return client_id in FIRST_PARTY or (len(client_id) <= MAX_REDIRECT_URI and bool(_REGISTERED.fullmatch(client_id) or _DOCUMENT.fullmatch(client_id)))
+
+
+def host_not_allowed(client_id, settings):
+    """Whether it is the address of a document whose host only the administrator can allow. With CIMD off and the registration open it is not: the program that connects again registers itself."""
+    address = _DOCUMENT.fullmatch(client_id or '')
+    return bool(address and len(client_id) <= MAX_REDIRECT_URI and address['host'] not in settings.oauth_cimd_hosts and (settings.oauth_cimd_hosts or not settings.oauth_dcr))
+
+
+def warn_of_missing_hosts(settings):
+    """The announcement of CIMD is for every program: with the host of only one of these two, the ones of the other come with their document too and do not get in."""
+    missing = [host for host in KNOWN_HOSTS if host not in settings.oauth_cimd_hosts]
+    if len(missing) == 1:
+        observability.log_event('oauth_cimd_host_missing', 'warning', code=missing[0])
 
 
 def may_use_a_device(client_id):
@@ -204,7 +218,8 @@ class Clients:
         return client
 
     async def _download(self, url, client_ip):
-        """The client, or None: its host answered and the document is not good, so its copy is of no use either."""
+        """The client, or None: whoever publishes the document took it away (404, 410) or published one that is not good, so its copy is of no use either. Any other answer says nothing of the
+        document: a firewall in front of its host may refuse this server (401, 403) or send it to a page of its own, and that must not leave out the ones that already use it."""
         self.window.charge('client_document_ip', client_ip)
         try:
             self.window.charge('client_document', '')  # of everybody: the addresses are chosen by whoever asks
@@ -219,8 +234,8 @@ class Clients:
             client, seconds = _from_document(url, answer.json()), _life(answer.headers.get('cache-control', ''))
         except Exception as exc:  # only its type is told: the address and the document are text of the client
             observability.log_failure('oauth_client_document_failed', exc, 'warning')
-            status = answer.status_code if answer is not None else getattr(exc, 'status', 0)
-            if not status or status in (408, 429) or status >= 500:  # nobody answered, or the host has a bad moment: this says nothing of the client
+            status = answer.status_code if answer is not None else getattr(exc, 'status', 0)  # 0: nobody answered
+            if status not in (200, 404, 410):
                 raise MemoryError('temporarily_unavailable', 'The document of the client cannot be downloaded now; try again later', 503, retry_after=CIMD_RETRY) from None
             await run_in_threadpool(self.store.forget_client_document, url)
             return None

@@ -8,7 +8,7 @@ Like the callback of Google, the rest of these routes are not in the OpenAPI: th
 import base64
 import hashlib
 import re
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl, quote, urlencode
 
 from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -62,6 +62,8 @@ DEVICE_ERRORS = {
 PAGES = {
     'invalid_client': ('Kairos no conoce esta aplicaci\u00f3n. En el programa que la abri\u00f3, cierra la sesi\u00f3n del servidor MCP de Kairos y vuelve a conectarlo.',
                        'Kairos does not know this application. In the program that opened this page, sign out of the Kairos MCP server and connect it again.'),
+    'host_not_allowed': ('Kairos no admite esta aplicaci\u00f3n en este servidor. Pide a quien lo administra que la permita.',
+                         'Kairos does not accept this application on this server. Ask whoever runs it to allow it.'),
     'invalid_redirect_uri': ('La direcci\u00f3n de vuelta de la aplicaci\u00f3n no est\u00e1 permitida. Actualiza el programa o pregunta a quien administra este servidor.',
                              'The return address of the application is not allowed. Update the program, or ask whoever runs this server.'),
     'invalid_request': ('El programa ha hecho una petici\u00f3n que no es v\u00e1lida. Vuelve a \u00e9l e int\u00e9ntalo otra vez.', 'The program made a request that is not valid. Go back to it and try again.'),
@@ -118,7 +120,8 @@ def asked_scopes(scope):
 
 def client_redirect(uri, issuer, state, **answer):
     """The address that takes the answer of the authorization back to the client, with who answers (RFC 9207)."""
-    return uri + ('&' if '?' in uri else '?') + urlencode({**answer, **({'state': state} if state else {}), 'iss': issuer})
+    # `%20` and not `+`: Codex shows an `error_description` as it comes
+    return uri + ('&' if '?' in uri else '?') + urlencode({**answer, **({'state': state} if state else {}), 'iss': issuer}, quote_via=quote)
 
 
 def resources(public_url):
@@ -180,6 +183,7 @@ def add_metadata_routes(app, settings):
 
 def add_client_routes(app, settings, store, client_ip):
     app.state.oauth_clients = oauth_clients.Clients(store, settings)
+    oauth_clients.warn_of_missing_hosts(settings)
 
     @app.post(REGISTER, operation_id='oauth_register', include_in_schema=False, status_code=201)
     async def register(request: Request):
@@ -206,7 +210,7 @@ def add_client_routes(app, settings, store, client_ip):
         except Exception as exc:
             code = exc.code if isinstance(exc, MemoryError) else None
             if code == 'invalid_client':
-                return page('invalid_client', 400)
+                return page('host_not_allowed' if oauth_clients.host_not_allowed(request.query_params.get('client_id'), settings) else 'invalid_client', 400)
             if code == 'rate_limited':
                 observability.LIMIT_REJECTIONS.labels('exempt', code).inc()
                 return page('rate_limited', 429, exc.retry_after)
