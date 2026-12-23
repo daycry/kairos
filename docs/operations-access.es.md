@@ -41,23 +41,31 @@ No necesitan sesión, no muestran secretos y quedan en la auditoría sin actor. 
 
 ## Claves de los agentes
 
-Una clave se muestra **una sola vez**, al crearla o rotarla. El portal las gestiona en **Configuración → Claves para agentes** («claves de los agentes»). La lista enseña su nombre, sus diez primeros caracteres, proyectos, permisos, caducidad y último uso.
+Lo que se crea hoy es un **token de CI** (`mpo_…`), para un proceso sin navegador. Las claves `mp_…` de versiones anteriores siguen valiendo, pero ya no se crean. Aquí, «clave» es cualquiera de las dos.
+
+Una clave se muestra **una sola vez**, al crearla o rotarla. El portal las gestiona en **Configuración → Tokens y claves**. La lista enseña su nombre, sus diez primeros caracteres, proyectos, permisos, caducidad y último uso.
 
 - **Permisos.** Una clave nunca puede más que su dueño. Si le quitas un permiso, sus claves lo pierden en la petición siguiente.
-- **Caducidad.** No caduca salvo que lo pidas al crearla. Una clave caducada recibe 401, igual que una revocada.
+- **Quién.** Solo una sesión del portal con `admin` en cada proyecto crea un token. Una clave no puede crear ni rotar otra: recibe 403.
+- **Nivel.** Lectura, escritura o lectura y escritura. Otra combinación de permisos responde 422 `invalid_level`.
+- **Caducidad.** Un token vale 90, 180 o 365 días. Las claves `mp_…` conservan la suya, o ninguna. Una clave caducada recibe 401, igual que una revocada.
 - **Último uso.** Es orientativo: se guarda como mucho una vez por minuto. No prueba que una clave *no* se haya usado.
 - **Una clave por equipo o integración**, creada desde una sesión del portal. Así puedes cortar una sin parar las demás.
 
 ### Rotar una clave
 
-La clave nueva conserva dueño, nombre, proyectos, permisos, límites y caducidad. La antigua sigue valiendo durante la gracia: 24 horas por defecto, de 0 a 604.800 segundos (7 días).
+La sustituta es un token de CI: conserva dueño, nombre, proyectos, permisos y límites, y vale 90, 180 o 365 días desde ese momento. La antigua sigue valiendo durante la gracia: 24 horas por defecto, de 0 a 604.800 segundos (7 días).
 
-1. En **Claves para agentes**, ajusta **Gracia en segundos** y pulsa **Rotar**.
-2. Escribe la nueva en el fichero privado del cliente.
+1. En **Tokens y claves**, ajusta **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**.
+2. Escribe el nuevo en el fichero privado del cliente.
 3. Comprueba el cliente con `kairos doctor --online`.
 4. Revoca la antigua, o deja que venza la gracia.
 
-Pueden rotarla su dueño o el administrador general. Una clave ya rotada, revocada o caducada responde 409.
+Pueden rotarla, desde una sesión, su dueño o el administrador general, con `admin` en sus proyectos. Una clave ya rotada, revocada o caducada responde 409. También responden 409 las que no se rotan:
+
+- El token de una aplicación (`reconnect_required`): vuelve a conectarla.
+- La clave de un servicio, como la sonda: la renueva su orden de consola.
+- Una clave con `admin`: crea un token nuevo y revócala.
 
 ### Una clave filtrada o un equipo perdido
 
@@ -122,7 +130,7 @@ docker compose --profile memory-admin run --rm --no-deps memory-admin set-key-li
 
 ### Claves que comparten límite
 
-Una clave rotada y su sucesora comparten cuota y ritmo. Lo mismo ocurre con una clave creada *por otra clave*: rotar o crear claves así no da más margen, y una sola puede agotar el de toda la familia. Para una integración aparte, crea la clave desde una sesión del portal: empieza con su propio contador.
+Una clave rotada y su sucesora comparten cuota y ritmo. Lo mismo ocurre con las que una clave creó en la 0.6.0 o antes: una sola puede agotar el margen de toda la familia. Para una integración aparte, crea otro token: empieza con su propio contador.
 
 Por la misma razón, no hay un máximo por persona. Alguien con sesión puede crear varias claves, cada una con su cuota. Revisa la lista de vez en cuando.
 

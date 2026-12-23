@@ -87,7 +87,7 @@ Otras formas de instalar:
 
 ## Conecta Claude Code, Codex u OpenCode
 
-1. En **Configuración → Claves para agentes**, crea una clave para tu proyecto con los permisos que necesite el agente. Guárdala en un fichero privado fuera del repositorio.
+1. En **Configuración → Tokens y claves**, crea un token para tu proyecto con los permisos que necesite el agente. Guárdalo en un fichero privado fuera del repositorio.
 2. Sigue la [guía del cliente](docs/install.es.md). Necesita Node 20.12 o posterior y un comando, que primero te enseña lo que va a escribir. El cliente `@daycry/kairos` está en la 0.4.2, funciona con el servidor 0.6.0 y no está en npm: su paquete se genera desde un clon.
 3. En tu proyecto, comprueba la conexión:
 

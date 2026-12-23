@@ -6,7 +6,16 @@ El servidor y kairos-mcp están en la versión 0.6.0. El CLI `@daycry/kairos` si
 
 ## [Sin publicar]
 
+**Cambio incompatible: `POST /v1/keys` ya no crea claves `mp_`.** Ahora crea un token de CI (`mpo_`) que siempre caduca. Las claves que ya tienes siguen valiendo. Si un programa tuyo llama a esta ruta o rota claves, cámbialo antes de actualizar:
+
+- Envía `ttl_days` (90, 180 o 365) y quita `expires_at`. Sin `ttl_days`, o con `expires_at`, responde 422 `invalid_key_expiry`.
+- Envía exactamente los permisos de un nivel: `["read"]`, `["publish","validate","write"]` o `["publish","read","validate","write"]`. Otra combinación, como `["read","write"]`, responde 422 `invalid_level`. Ya no se puede dar `admin`.
+- Usa una sesión del portal con `admin` en los proyectos. Una clave ya no puede crear ni rotar otras (ni a sí misma), ni crear usuarios: recibe 403. Si tenías una automatización que renovaba su propia clave, renuévala tú desde el portal antes de que caduque.
+- Rotar una clave da un token de CI de 90 días, o de los que pida `ttl_days`: ya no conserva la caducidad de la anterior. Una clave con `admin` no se puede rotar: crea un token nuevo y revócala.
+
 ### Añadido — OAuth para clientes (identity-oauth, hito H3)
+
+- **Tokens de CI.** Para un proceso sin navegador, crea un token en **Configuración → Tokens y claves**: eliges los proyectos, si puede leer, escribir o las dos cosas, y 90, 180 o 365 días. Se muestra una sola vez. [Identidad](docs/identity.es.md).
 
 - **Metadatos de OAuth.** El servidor publica los documentos con los que un cliente averigua dónde entrar (`/.well-known/oauth-protected-resource`, el mismo para `/mcp`, y `/.well-known/oauth-authorization-server`). Sus direcciones salen de `MEMORY_PUBLIC_URL`; sin ella responden 404. [Configuración](docs/configuration.es.md#metadatos-de-oauth).
 - **Cada 401 dice dónde entrar.** Los 401 de `/v1` y `/mcp/` llevan `WWW-Authenticate` con la dirección de los metadatos, y `error="invalid_token"` cuando llegó un token. El cuerpo no cambia.

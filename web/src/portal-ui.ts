@@ -52,9 +52,14 @@ export function check(parent: HTMLElement, label: string | HTMLElement[], checke
 export function submitButton(form: HTMLFormElement, label: string): HTMLButtonElement { const b = button(label); b.type = 'submit'; form.append(b); return b; }
 export function formError(form: HTMLElement): HTMLElement { const p = el('p', 'form-status'); p.setAttribute('role', 'status'); form.append(p); return p; }
 
-export function dialog(title: string, subtitle?: string): { dialog: HTMLDialogElement; body: HTMLElement; status: HTMLElement } {
+/** Text of somebody else inside a sentence of ours: it can neither be markup nor change the direction of what surrounds it. */
+export function isolated(text: string): HTMLElement { return el('bdi', '', text); }
+
+export type Sentence = string | (string | HTMLElement)[];
+
+export function dialog(title: string, subtitle?: Sentence): { dialog: HTMLDialogElement; body: HTMLElement; status: HTMLElement } {
   const d = el('dialog', 'dialog'); const top = el('header', 'dialog-heading'); const heading = el('h2', '', title); heading.id = `dialog-${crypto.randomUUID()}`; d.setAttribute('aria-labelledby', heading.id);
-  top.append(heading, button('Cerrar', () => { const event = new Event('cancel', { cancelable: true }); if (d.dispatchEvent(event)) d.close(); }, 'button quiet')); const body = el('div', 'dialog-body'); if (subtitle) body.append(el('p', 'muted', subtitle)); const status = el('p', 'form-status'); status.setAttribute('role', 'status');
+  top.append(heading, button('Cerrar', () => { const event = new Event('cancel', { cancelable: true }); if (d.dispatchEvent(event)) d.close(); }, 'button quiet')); const body = el('div', 'dialog-body'); if (subtitle) { const text = el('p', 'muted'); text.append(...[subtitle].flat().map(part => typeof part === 'string' ? el('span', '', part) : part)); body.append(text); } const status = el('p', 'form-status'); status.setAttribute('role', 'status');
   d.append(top, body, status); document.body.append(d); const trigger = document.activeElement as HTMLElement | null;
   d.addEventListener('close', () => { d.remove(); trigger?.focus(); }, { once: true }); d.showModal(); return { dialog: d, body, status };
 }
@@ -71,7 +76,7 @@ export function fieldError(input: HTMLElement, error: HTMLElement): (message?: s
   };
 }
 
-export function panelDialog(signal: AbortSignal, title: string, subtitle?: string) {
+export function panelDialog(signal: AbortSignal, title: string, subtitle?: Sentence) {
   const view = dialog(title, subtitle);
   const close = () => view.dialog.close();
   signal.addEventListener('abort', close, { once: true });
@@ -79,7 +84,7 @@ export function panelDialog(signal: AbortSignal, title: string, subtitle?: strin
   return view;
 }
 
-export function confirmAction(signal: AbortSignal, title: string, description: string, action: () => void): void {
+export function confirmAction(signal: AbortSignal, title: string, description: Sentence, action: () => void): void {
   const { dialog: d, body } = panelDialog(signal, title, description);
   body.append(button('Confirmar', () => { d.close(); if (!signal.aborted) action(); }, 'button danger'));
 }

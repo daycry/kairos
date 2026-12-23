@@ -2,21 +2,24 @@
 
 # Identidad, equipos y claves de Kairos
 
-Las personas entran en el portal con su cuenta de Google. Kairos no tiene contraseñas. Los agentes usan una clave de API de Kairos (`mp_…`), que emite una persona. La clave de un proveedor de IA, si lo activas, es otra cosa: la configura quien instala el servidor y solo la usa el servidor.
+Las personas entran en el portal con su cuenta de Google. Kairos no tiene contraseñas. Una aplicación con OAuth se conecta sola y obtiene su token cuando la apruebas. Un proceso sin navegador usa un **token de CI** (`mpo_…`), que crea una persona y siempre caduca. Las claves `mp_…` de versiones anteriores siguen valiendo, pero ya no se crean. En esta guía, «clave» es cualquiera de las dos. La clave de un proveedor de IA, si lo activas, es otra cosa: la configura quien instala el servidor y solo la usa el servidor.
 
 Crea **un usuario por persona, una clave por máquina y otra por integración**. Limita cada clave a los proyectos y permisos que necesita. Registra el titular, el destino, el identificador de clave y la fecha de renovación. Guarda el valor secreto solo en el almacén privado del destino.
 
 | Uso | Permisos en el proyecto |
 |---|---|
 | Consultar información | `read` |
-| Consultar y guardar notas desde una máquina | `read`, `write` |
-| Consultar y publicar documentos validados desde custom-agents | `read`, `publish`, `validate` |
+| Guardar notas y publicar documentos validados, sin consultar | `publish`, `validate`, `write` |
+| Consultar, guardar notas y publicar documentos validados | `publish`, `read`, `validate`, `write` |
+
+Un token de CI lleva exactamente los permisos de una de estas tres filas: en el portal, **Lectura**, **Escritura** o **Lectura y escritura**.
 
 Reglas que conviene saber:
 
 - La política de captura del proyecto puede restringir aún más lo que guarda una clave con `write`.
 - `admin` permite administrar el proyecto y delegar permisos. Administrar la instancia entera requiere la sesión de un administrador general.
 - Una clave pertenece siempre al usuario que la emitió, aunque la rote otra persona.
+- Solo una sesión del portal crea o rota claves. Una clave no puede: recibe 403.
 - Una clave nunca puede más que su titular: el servidor aplica la intersección de los permisos de ambos. `admin` en un proyecto equivale a todos ellos, pero la clave solo tiene los que se le dieron, y nunca `admin` si no lo lleva. Da a la cuenta los permisos que vayan a usar sus claves.
 
 En este ejemplo **Lucía es la propietaria del proyecto** `equipo-datos`, lo comparte con Marta y se responsabiliza también de la integración. Al darle de baja se detendrán ambas conexiones. Si la integración debe sobrevivir a su salida, su nuevo responsable debe emitir una clave propia y verificar la conexión antes de la baja. Reserva la emisión de claves a los responsables autorizados del proyecto.
@@ -33,7 +36,6 @@ Elige una vía. En el portal abre **Configuración**. En la API usa una consola 
 
 ```python
 import os
-from datetime import datetime, timedelta, timezone
 from getpass import getpass
 from pathlib import Path
 from httpx import Client
@@ -56,10 +58,9 @@ def guardar(respuesta, campo="token"):
         fichero.write(dato[campo])
     return dato["id"], ruta
 
-def emitir(cliente, nombre, permisos):
-    vence = datetime.now(timezone.utc) + timedelta(days=30)
+def emitir(cliente, nombre, permisos, dias=90):
     datos = {"name": nombre, "project_ids": [proyecto], "scopes": permisos,
-             "expires_at": vence.isoformat()}
+             "ttl_days": dias}
     return guardar(cliente.post("/v1/keys", json=datos))
 ```
 
@@ -129,33 +130,33 @@ _ = titular.put(f"/v1/projects/{proyecto}/members/{marta}", json={"level": "read
 
 ## 4. Alta de máquina
 
-**Portal.** Como Lucía, abre **Claves para agentes**, pon `lucia-portatil`, elige `equipo-datos` y marca solo **Consultar** y **Capturar memoria**. Fija **Caducidad (hora local)** a 30 días. Pulsa **Crear clave**, guarda el valor en el equipo y pulsa **Cerrar**. Anota el nombre y el prefijo que aparecen bajo **Claves emitidas**. Si necesitas el identificador para operar por API, busca esa combinación en `GET /v1/keys`.
+**Portal.** Como Lucía, abre **Tokens y claves**, pon `lucia-portatil`, elige `equipo-datos`, los permisos **Lectura y escritura** y la caducidad **90 días**. Pulsa **Crear token**, guarda el valor en el equipo y pulsa **Cerrar**. Anota el nombre y el prefijo que aparecen bajo **Tokens y claves emitidos**. Si necesitas el identificador para operar por API, busca esa combinación en `GET /v1/keys`.
 
-**API.** Este ejemplo y el siguiente solicitan 30 días de vigencia. Sin `expires_at` la clave carece de caducidad. Configura el [cliente](install.es.md) con el fichero indicado por `equipo_ruta`. El nombre del fichero corresponde al identificador de la clave.
+**API.** `ttl_days` es obligatorio y vale 90, 180 o 365. Los permisos tienen que ser exactamente los de un nivel, en cualquier orden. Configura el [cliente](install.es.md) con el fichero indicado por `equipo_ruta`. El nombre del fichero corresponde al identificador de la clave.
 
 ```python
-equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["read", "write"])
+equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["publish", "read", "validate", "write"])
 ```
 
 ## 5. Alta de integración
 
-**Portal.** En **Claves para agentes**, pon `custom-agents` y elige `equipo-datos`. Marca solo **Consultar**, **Publicar documentos** y **Validar aprendizajes**. Fija la caducidad, pulsa **Crear clave** y guarda el valor en el almacén de la integración.
+**Portal.** En **Tokens y claves**, pon `custom-agents`, elige `equipo-datos`, los permisos **Lectura y escritura** y la caducidad. Pulsa **Crear token** y guarda el valor en el almacén de la integración.
 
 **API.** Entrega el fichero de `integracion_ruta` únicamente a la integración.
 
 ```python
-integracion_id, integracion_ruta = emitir(titular, "custom-agents", ["read", "publish", "validate"])
+integracion_id, integracion_ruta = emitir(titular, "custom-agents", ["publish", "read", "validate", "write"])
 ```
 
-Para comprobar la conexión MCP, llama a `projects` con `{}` y después a `capture_policy` con `{"project_id":"equipo-datos"}`. El proyecto debe figurar en la lista y la política debe devolver `capture_allowed: false` porque la clave de publicación carece de `write`. Consulta el [contrato de integración](integration.es.md) para probar la publicación.
+Para comprobar la conexión MCP, llama a `projects` con `{}` y después a `capture_policy` con `{"project_id":"equipo-datos"}`. El proyecto debe figurar en la lista, y `capture_allowed` dice si la política del proyecto deja guardar capturas con esa clave. Consulta el [contrato de integración](integration.es.md) para probar la publicación.
 
 **Aplicaciones que entran solas.** Un agente con OAuth no necesita clave: [se registra, pide acceso y obtiene un token](configuration.es.md#aplicaciones-oauth). Para ello abre una página del portal en el navegador. Entra, comprueba qué aplicación lo pide y a dónde vuelve, elige **Nivel de acceso**, **Proyectos** y **Duración del acceso**, y pulsa **Permitir acceso** o **Rechazar**. Permítelo solo si acabas de iniciar tú esa conexión. Una aplicación que se ha registrado ella misma aparece como no verificada, aunque se llame Kairos. La petición vale 10 minutos; si caduca, vuelve a conectar desde el programa.
 
 ## 6. Rotación
 
-**Portal.** En **Claves para agentes**, localiza la clave por nombre y prefijo. Ajusta **Gracia en segundos** antes de pulsar **Rotar**. Para un corte inmediato indica 0 y pulsa **Confirmar** cuando se solicite. Guarda la nueva clave y sustituye el fichero configurado en el cliente.
+**Portal.** En **Tokens y claves**, localiza la clave por nombre y prefijo. Ajusta **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**. Para un corte inmediato indica 0 segundos y pulsa **Confirmar** cuando se solicite. Guarda el token nuevo y sustituye el fichero configurado en el cliente.
 
-**API.** El ejemplo corta el acceso anterior en la siguiente petición. Para una transición programada elige entre 1 y 604800 segundos. El valor predeterminado es 86400. La rotación conserva la caducidad original. Para ampliar la vigencia, emite una clave independiente y retira la anterior.
+**API.** El ejemplo corta el acceso anterior en la siguiente petición. Para una transición programada elige entre 1 y 604800 segundos. El valor predeterminado es 86400. El resultado es siempre un token de CI, que vale `ttl_days` días (90, 180 o 365; si no lo indicas, 90) y conserva titular, nombre, proyectos, permisos y límites. No se pueden rotar el token de una aplicación, la clave de un servicio ni una clave con `admin`: responden 409.
 
 ```python
 anterior_id = equipo_id
@@ -170,21 +171,21 @@ La última línea sustituye el fichero del paso 4 en el mismo directorio privado
 
 Desde otro equipo de confianza, usa una sesión del titular y el identificador del portátil perdido. Incluye cualquier clave anterior aún en gracia.
 
-**Portal.** Pulsa **Revocar** en **Claves para agentes** y confirma. En **Mi cuenta**, pulsa **Cerrar las demás sesiones**. Si Lucía no puede entrar, el administrador general puede revocar la clave y pulsar **Cerrar sesiones** en **Usuarios**. Si el alcance de la pérdida es incierto, deshabilita temporalmente la cuenta.
+**Portal.** Pulsa **Revocar** en **Tokens y claves** y confirma. En **Mi cuenta**, pulsa **Cerrar las demás sesiones**. Si Lucía no puede entrar, el administrador general puede revocar la clave y pulsar **Cerrar sesiones** en **Usuarios**. Si el alcance de la pérdida es incierto, deshabilita temporalmente la cuenta.
 
 **API.** Con el titular conectado desde el equipo de confianza, sustituye `equipo_id` por el identificador registrado y ejecuta los tres pasos: el último emite la clave del equipo nuevo. No hace falta recuperar el fichero perdido.
 
 ```python
 _ = titular.delete(f"/v1/keys/{equipo_id}").raise_for_status()
 _ = titular.post("/v1/auth/sessions/revoke-others").raise_for_status()
-equipo_id, equipo_ruta = emitir(titular, "lucia-portatil-nuevo", ["read", "write"])
+equipo_id, equipo_ruta = emitir(titular, "lucia-portatil-nuevo", ["publish", "read", "validate", "write"])
 ```
 
 Si también se perdió el acceso a la cuenta de Google, recupérala con Google y revisa el inventario completo. Consulta los [procedimientos de operación](operations-access.es.md#claves-de-los-agentes) para comprobar las emisiones vinculadas a la clave.
 
 ## 8. Baja de máquina
 
-**Portal.** En **Claves para agentes**, selecciona la clave del equipo, pulsa **Revocar** y confirma. Repite con las anteriores que aún estén en gracia.
+**Portal.** En **Tokens y claves**, selecciona la clave del equipo, pulsa **Revocar** y confirma. Repite con las anteriores que aún estén en gracia.
 
 **API.** Como titular, retira la clave activa. Una petición posterior con esa clave recibe 401. Verifica que la integración sigue operativa y retira el fichero de la máquina.
 
@@ -223,7 +224,7 @@ Si la cuenta está deshabilitada, otro administrador general pulsa **Rehabilitar
 
 ## 10. Baja de persona
 
-**Portal.** Como administrador general, abre **Usuarios → Usuarios de la instancia**, localiza a Lucía, pulsa **Deshabilitar** y confirma. En **Claves para agentes**, revoca las claves restantes de su inventario si la baja es definitiva. Sus proyectos siguen siendo suyos: [transfiérelos](#transferir-la-propiedad-de-un-proyecto) si alguien debe continuar con ellos.
+**Portal.** Como administrador general, abre **Usuarios → Usuarios de la instancia**, localiza a Lucía, pulsa **Deshabilitar** y confirma. En **Tokens y claves**, revoca las claves restantes de su inventario si la baja es definitiva. Sus proyectos siguen siendo suyos: [transfiérelos](#transferir-la-propiedad-de-un-proyecto) si alguien debe continuar con ellos.
 
 Kairos responde 409 si deshabilitas al último administrador activo o al único con una cuenta de Google vinculada. Antes, otro administrador tiene que poder entrar (`link-identity` y un primer acceso).
 
@@ -279,8 +280,8 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Ver sesiones de un usuario | `GET /v1/users/{user_id}/sessions` | `users.manage` | — |
 | Cerrar sus sesiones | `POST /v1/users/{user_id}/sessions/revoke` | `users.manage` | — |
 | Listar claves y consultar su último uso | `GET /v1/keys` | Sesión propia o administración general | — |
-| Crear clave con o sin caducidad | `POST /v1/keys` | `delegate_keys` | — |
-| Rotar clave | `POST /v1/keys/{key_id}/rotate` | Titular o administración general, con capacidad para emitir los mismos permisos | — |
+| Crear un token de CI | `POST /v1/keys` | Sesión con `admin` en cada proyecto (`tokens.ci`) | — |
+| Rotar clave | `POST /v1/keys/{key_id}/rotate` | Sesión del titular o de la administración general, con `admin` en cada proyecto | — |
 | Revocar clave | `DELETE /v1/keys/{key_id}` | Titular o administración de sus proyectos | — |
 | Ver proyectos | `GET /v1/projects` | Proyectos visibles | — |
 | Crear proyecto | `POST /v1/projects` | `projects.create` | — |

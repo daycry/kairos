@@ -1,7 +1,8 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
-import type { ApiKey, Capabilities, IssuedKey, ListedUser, Project, ProjectGrant, Scope } from './memory-types.ts';
+import type { ApiKey, Capabilities, IssuedKey, ListedUser, Project, ProjectGrant, Scope, ShareLevel } from './memory-types.ts';
+import { levelNames, levelScopes, permissionNames, scopeNames, tokenDays } from './credentials.ts';
 import { mountInvitations } from './invitations-panel.ts';
-import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, panel, panelDialog, sessionRows, submitButton } from './portal-ui.ts';
+import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, isolated, panel, panelDialog, sessionRows, submitButton } from './portal-ui.ts';
 
 interface AccessPanel {
   target: HTMLElement;
@@ -16,10 +17,6 @@ interface AccessPanel {
   protectNavigation: (busy: boolean) => void;
 }
 type Section = 'projects' | 'keys' | 'users';
-type Delegation = Capabilities['delegate'];
-const labels: Record<Scope, string> = {
-  read: 'Consultar', write: 'Capturar memoria', publish: 'Publicar documentos', validate: 'Validar aprendizajes', admin: 'Administrar',
-};
 
 export function mountAccessPanel(options: AccessPanel): void {
   const { target, signal, capabilities, projectSettings } = options;
@@ -28,14 +25,14 @@ export function mountAccessPanel(options: AccessPanel): void {
   const canCreate = capabilities.actions.includes('projects.create');
   const policies = options.projects.filter(project => capabilities.delegate_keys[project.id]?.includes('admin'));
   if (canCreate || policies.length) sections.push(['projects', 'Proyectos y políticas']);
-  if (Object.keys(capabilities.delegate_keys).length) sections.push(['keys', 'Claves para agentes']);
+  if (Object.keys(capabilities.delegate_keys).length) sections.push(['keys', 'Tokens y claves']);
   if (capabilities.actions.includes('users.list')) sections.push(['users', 'Usuarios']);
   const initial = sections[0]?.[0];
   if (!initial) target.append(panel('Configuración administrada', 'Pide a un administrador los cambios de política o acceso.'));
   // Losing the last project does not remove a person's existing inventory.
-  // Keep the read opt-in and separate from the ability to issue new keys.
+  // Keep the read opt-in and separate from the ability to issue new tokens.
   if (!Object.keys(capabilities.delegate_keys).length && capabilities.actions.includes('account.sessions')) {
-    sections.push(['keys', 'Mis claves']);
+    sections.push(['keys', 'Mis tokens y claves']);
   }
   if (!sections.length) return;
   const area = el('div');
@@ -45,7 +42,7 @@ export function mountAccessPanel(options: AccessPanel): void {
     for (const tab of tabs.querySelectorAll('button')) tab.disabled = busy;
     area.inert = busy;
     area.setAttribute('aria-busy', String(busy));
-    progress.textContent = busy ? 'Emitiendo la clave. Espera a guardarla antes de cambiar de vista.' : '';
+    progress.textContent = busy ? 'Creando el token. Espera a guardarlo antes de cambiar de vista.' : '';
   }
   let visit: AbortController;
   signal.addEventListener('abort', () => visit?.abort(), { once: true });
@@ -65,7 +62,7 @@ export function mountAccessPanel(options: AccessPanel): void {
 
 function permissions(parent: HTMLElement, name: string, allowed: Scope[], selected: Scope[]) {
   const boxes = allowed.map(scope => {
-    const input = check(parent, labels[scope], selected.includes(scope));
+    const input = check(parent, scopeNames[scope], selected.includes(scope));
     input.name = name; input.value = scope;
     return { input, scope };
   });
@@ -77,34 +74,19 @@ function projectLabel(projects: Project[], id: string): string {
   return title && title !== id ? title + ' (' + id + ')' : id;
 }
 
-function grantSelection(form: HTMLFormElement, options: AccessPanel, delegate: Delegation) {
-  const projectSet = el('fieldset', 'selection'); projectSet.append(el('legend', '', 'Proyectos permitidos'));
-  const scopeSet = el('fieldset', 'selection');
-  projectSet.tabIndex = scopeSet.tabIndex = -1;
-  const projects = Object.keys(delegate).map(id => {
-    const input = check(projectSet, projectLabel(options.projects, id), id === options.projectId);
+function projectSelection(form: HTMLFormElement, options: AccessPanel) {
+  const group = el('fieldset', 'selection'); group.append(el('legend', '', 'Proyectos permitidos')); group.tabIndex = -1;
+  const boxes = Object.keys(options.capabilities.delegate_keys).map(id => {
+    const input = check(group, projectLabel(options.projects, id), id === options.projectId);
     input.name = 'project_ids'; input.value = id;
-    input.addEventListener('change', update);
     return input;
   });
-  const selected = () => projects.filter(p => p.checked).map(p => p.value);
-  let scopes = (): Scope[] => [];
-  let hadSelection = false;
-  function update() {
-    const ids = selected();
-    const allowed = ids.length ? delegate[ids[0]].filter(scope => ids.every(id => delegate[id].includes(scope))) : [];
-    const checked: Scope[] = hadSelection ? scopes() : ['read'];
-    hadSelection = ids.length > 0;
-    scopeSet.replaceChildren(el('legend', '', 'Permisos comunes'));
-    scopes = permissions(scopeSet, 'scopes', allowed, checked);
-    if (!allowed.length) scopeSet.append(el('p', 'hint', ids.length ? 'Estos proyectos no tienen permisos comunes.' : 'Selecciona un proyecto para ver los permisos.'));
-  }
-  update(); form.append(projectSet, scopeSet);
-  return { selected, scopes: () => scopes(), projectSet, scopeSet };
+  form.append(group);
+  return { group, selected: () => boxes.filter(box => box.checked).map(box => box.value) };
 }
 
 function gatewayPanel(): HTMLElement {
-  const onboarding = panel('Conectar un agente', 'Configura una sola dirección de la plataforma y una clave limitada a sus proyectos. La plataforma reúne las tres capas y se encarga de consultar los servicios internos.');
+  const onboarding = panel('Conectar un agente', 'Basta con la dirección de la plataforma: al conectarse, el programa abre el navegador y tú decides a qué proyectos llega. Solo una automatización sin navegador necesita un token.');
   const gateway = location.origin;
   const endpoint = field(onboarding, 'Dirección de la plataforma', { name: 'agent-endpoint', value: gateway, hint: 'Usa una dirección HTTPS accesible desde el equipo del agente.' }) as HTMLInputElement;
   endpoint.readOnly = true;
@@ -124,15 +106,14 @@ interface DirectoryOptions extends AccessPanel {
 function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
   const { api, target, signal, capabilities } = options;
   const keys = section === 'keys';
-  const delegate = capabilities.delegate_keys;
-  const creates = keys && Object.keys(delegate).length > 0;
+  const creates = keys && Object.keys(capabilities.delegate_keys).length > 0;
   if (creates) target.append(gatewayPanel());
   const grid = el('div', 'settings-grid access-grid'); target.append(grid);
   if (!keys && capabilities.actions.includes('invites.manage')) {
     const invitations = el('div', 'settings-grid access-grid'); target.prepend(invitations);
     mountInvitations({ ...options, target: invitations });
   }
-  const listing = panel(keys ? 'Claves emitidas' : 'Usuarios de la instancia');
+  const listing = panel(keys ? 'Tokens y claves emitidos' : 'Usuarios de la instancia');
   const list = el('div'); const status = formError(listing);
   const directoryView = { options, status, refresh };
   let generation = 0;
@@ -143,7 +124,7 @@ function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
       const items = keys ? await api.keys() : await api.users();
       if (signal.aborted || generation !== id) return;
       list.replaceChildren();
-      if (!items.length) list.append(el('p', 'hint', keys ? 'Sin claves emitidas.' : 'Sin usuarios en esta lista.'));
+      if (!items.length) list.append(el('p', 'hint', keys ? 'Sin tokens ni claves.' : 'Sin usuarios en esta lista.'));
       for (const item of items) list.append('username' in item ? userRow(directoryView, item) : keyRow(directoryView, item));
     } catch (error) {
       if (!signal.aborted && generation === id) list.replaceChildren(el('p', 'field-error', formatError(error)));
@@ -152,37 +133,35 @@ function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
   listing.append(button('Actualizar lista', () => void refresh(), 'button secondary'), list);
   void refresh();
   if (creates) {
-    const create = panel('Crear clave para un agente', 'La clave se muestra una sola vez. Limita los proyectos y permisos a lo que necesita el agente.');
+    const create = panel('Crear un token para una automatización', 'Para un proceso de CI o un servidor sin navegador. El token se muestra una sola vez y caduca. Dale solo los proyectos y permisos que necesita.');
     grid.append(create);
     const form = el('form'); form.id = 'create-key'; create.append(form);
-    const name = field(form, 'Nombre de la clave', { name: 'name', required: true, max: 128 });
-    const expiry = field(form, 'Caducidad (hora local)', { name: 'expires_at', type: 'datetime-local', hint: 'Opcional. En blanco, sin caducidad.' }) as HTMLInputElement;
-    const selection = grantSelection(form, options, delegate);
+    const name = field(form, 'Nombre del token', { name: 'name', required: true, max: 128, hint: 'Por ejemplo, el nombre del proceso que lo usará.' });
+    const projects = projectSelection(form, options);
+    const level = field(form, 'Permisos', { name: 'level', value: 'read', choices: levelNames, hint: 'La escritura incluye guardar memoria, publicar documentos y validar aprendizajes.' });
+    const days = field(form, 'Caducidad', { name: 'ttl_days', value: tokenDays[0][0], choices: tokenDays });
     const feedback = formError(form);
-    const reports = [name, expiry, selection.projectSet, selection.scopeSet].map(input => fieldError(input, feedback));
-    const send = submitButton(form, 'Crear clave');
+    const reports = [name, projects.group, days].map(input => fieldError(input, feedback));
+    const send = submitButton(form, 'Crear token');
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (send.disabled || target.inert) return;
       reports.forEach(clear => clear());
-      const project_ids = selection.selected(); const scopes = selection.scopes();
-      if (!project_ids.length || !scopes.length) {
-        reports[project_ids.length ? 3 : 2]('Selecciona al menos un proyecto y un permiso.');
-        return;
-      }
+      const project_ids = projects.selected();
+      if (!project_ids.length) { reports[1]('Selecciona al menos un proyecto.'); return; }
       send.disabled = true;
       try {
         options.setIssuing(true);
-        const issued = await api.createKey({ name: name.value, project_ids, scopes, ...(expiry.value ? { expires_at: new Date(expiry.value).toISOString() } : {}) });
+        const issued = await api.createKey({ name: name.value, project_ids, scopes: levelScopes[level.value as ShareLevel], ttl_days: Number(days.value) });
         if (signal.aborted) return;
         await showKey(signal, issued);
         if (signal.aborted) return;
-        feedback.textContent = 'Clave creada.';
-        name.value = ''; expiry.value = ''; await refresh();
+        feedback.textContent = 'Token creado.';
+        name.value = ''; await refresh();
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof MemoryApiError && error.code === 'invalid_key_expiry') reports[1]('Selecciona una fecha futura admitida.');
-        else feedback.textContent = formatError(error) + ' Si se perdió la respuesta, revisa la lista antes de crear otra clave.';
+        if (error instanceof MemoryApiError && error.code === 'invalid_key_expiry') reports[2]('Selecciona 90, 180 o 365 días.');
+        else feedback.textContent = formatError(error) + ' Si se perdió la respuesta, revisa la lista antes de crear otro token.';
       } finally {
         if (!signal.aborted) options.setIssuing(false);
         send.disabled = false;
@@ -200,24 +179,31 @@ interface Directory {
 
 function summary(name: string, item: ApiKey) {
   const row = el('article', 'access-row');
-  row.append(el('h3', '', name), el('p', 'hint', 'Proyectos: ' + item.project_ids.join(', ') + ' · Permisos: ' + item.scopes.join(', ')));
+  row.append(el('h3', '', name), el('p', 'hint', 'Proyectos: ' + item.project_ids.join(', ') + ' · Permisos: ' + permissionNames(item.scopes)));
   return row;
 }
 
 function showKey(signal: AbortSignal, issued: IssuedKey) {
   if (!issued.token) throw new MemoryApiError(502, 'missing_key');
-  const { dialog: d, body, status } = panelDialog(signal, 'Guarda la clave ahora',
-    'Se muestra una sola vez. Compártela únicamente con el cliente autorizado y guárdala en su almacén de secretos.');
-  if (issued.previous_expires_at) body.append(el('p', 'hint', 'Fin de la clave anterior: ' + date(issued.previous_expires_at)));
-  const input = field(body, 'Clave del agente', { name: 'new-key', value: issued.token, multiline: true }) as HTMLTextAreaElement;
+  const { dialog: d, body, status } = panelDialog(signal, 'Guarda el token ahora',
+    'Se muestra una sola vez. Guárdalo en el almacén de secretos del programa que lo va a usar y no lo compartas con nadie más.');
+  if (issued.previous_expires_at) body.append(el('p', 'hint', 'La credencial anterior deja de funcionar: ' + date(issued.previous_expires_at)));
+  const input = field(body, 'Token', { name: 'new-key', value: issued.token, multiline: true }) as HTMLTextAreaElement;
   input.readOnly = true; input.spellcheck = false; input.autocomplete = 'off';
-  body.append(button('Copiar clave', async () => {
-    try { await navigator.clipboard.writeText(input.value); status.textContent = 'Clave copiada.'; }
-    catch { input.select(); status.textContent = 'Seleccionada. Usa la opción Copiar de tu navegador.'; }
+  body.append(button('Copiar token', async () => {
+    try { await navigator.clipboard.writeText(input.value); status.textContent = 'Token copiado.'; }
+    catch { input.select(); status.textContent = 'Token seleccionado. Usa la opción Copiar de tu navegador.'; }
   }, 'button secondary'));
   return new Promise<void>(resolve => {
     d.addEventListener('close', () => { input.value = ''; resolve(); }, { once: true });
   });
+}
+
+/** Why the server does not change this one for a new token (409), or '' when it does. */
+function fixed(key: ApiKey): string {
+  if (key.kind === 'oauth') return 'Para renovarla, vuelve a conectar la aplicación.';
+  if (key.kind === 'service') return 'La crea y la renueva el administrador del servidor.';
+  return key.scopes.includes('admin') ? 'Puede administrar proyectos, y un token no: crea un token nuevo y revoca esta clave.' : '';
 }
 
 function keyRow({ options: { api, signal, setIssuing, target, capabilities }, refresh, status }: Directory, key: ApiKey) {
@@ -233,15 +219,19 @@ function keyRow({ options: { api, signal, setIssuing, target, capabilities }, re
   if (key.revoked_at) return row;
 
   const form = el('form', 'access-actions');
-  const grace = field(form, 'Gracia en segundos', { name: 'grace_seconds', value: '86400', type: 'number', required: true,
-    hint: 'Entre 0 y 604800. Con 0, la clave anterior deja de funcionar al instante.' }) as HTMLInputElement;
+  const grace = field(form, 'Segundos que sigue valiendo la actual', { name: 'grace_seconds', value: '86400', type: 'number', required: true,
+    hint: 'Entre 0 y 604800 (7 días). Con 0 deja de funcionar al instante.' }) as HTMLInputElement;
   grace.min = '0'; grace.max = '604800'; grace.step = '1';
-  const rotate = submitButton(form, 'Rotar');
-  const revoke = button('Revocar', () => confirmAction(signal, 'Revocar clave', 'El agente que use «' + key.name +
-    '» perderá el acceso. Esta acción no borra su memoria.', () => void run()), 'button danger quiet');
+  const days = field(form, 'Caducidad del token nuevo', { name: 'rotate_days', value: tokenDays[0][0], choices: tokenDays });
+  const rotate = submitButton(form, 'Cambiar por un token nuevo');
+  const revoke = button('Revocar', () => confirmAction(signal, 'Revocar el acceso', ['El programa que usa «', isolated(key.name),
+    '» perderá el acceso en su próxima petición. La memoria guardada no se borra.'], () => void run()), 'button danger quiet');
   form.append(revoke);
-  if (expired || !Object.keys(capabilities.delegate_keys).length) row.append(revoke);
-  else row.append(form);
+  const why = fixed(key);
+  if (expired || why || !Object.keys(capabilities.delegate_keys).length) {
+    if (why && !expired) row.append(el('p', 'hint', why));
+    row.append(revoke);
+  } else row.append(form);
   const feedback = formError(row); const report = fieldError(grace, feedback);
   async function run(seconds?: number) {
     if (rotate.disabled || target.inert) return;
@@ -249,14 +239,14 @@ function keyRow({ options: { api, signal, setIssuing, target, capabilities }, re
     try {
       if (seconds === undefined) {
         await api.revokeKey(key.id);
-        if (!signal.aborted) status.textContent = 'Clave revocada.';
+        if (!signal.aborted) status.textContent = 'Acceso revocado.';
       } else {
         setIssuing(true);
-        const issued = await api.rotateKey(key.id, seconds);
+        const issued = await api.rotateKey(key.id, seconds, Number(days.value));
         if (signal.aborted) return;
         await showKey(signal, issued);
         if (signal.aborted) return;
-        status.textContent = 'Clave rotada.';
+        status.textContent = 'Token nuevo creado.';
       }
       await refresh();
     } catch (error) {
@@ -271,7 +261,7 @@ function keyRow({ options: { api, signal, setIssuing, target, capabilities }, re
   form.addEventListener('submit', event => {
     event.preventDefault();
     const seconds = Number(grace.value);
-    if (seconds === 0) confirmAction(signal, 'Rotar sin gracia', 'La clave actual de «' + key.name + '» dejará de funcionar inmediatamente.', () => void run(0));
+    if (seconds === 0) confirmAction(signal, 'Cambiar sin margen', ['La credencial actual de «', isolated(key.name), '» dejará de funcionar inmediatamente.'], () => void run(0));
     else void run(seconds);
   });
   return row;
@@ -287,7 +277,7 @@ function userRow(view: Directory, user: ListedUser) {
   const badge = el('span', 'badge', user.disabled ? 'Deshabilitado' : 'Activo');
   badge.dataset.status = user.disabled ? 'revoked' : 'active'; row.append(badge);
   if (!user.grants.length) row.append(el('p', 'hint', 'Sin permisos por proyecto.'));
-  for (const grant of user.grants) row.append(el('p', 'hint', grant.project_id + ': ' + grant.permissions.map(scope => labels[scope]).join(', ')));
+  for (const grant of user.grants) row.append(el('p', 'hint', grant.project_id + ': ' + grant.permissions.map(scope => scopeNames[scope]).join(', ')));
   if (!capabilities.actions.includes('users.manage')) return row;
 
   const self = actorId === user.id;

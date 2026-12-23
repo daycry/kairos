@@ -5,6 +5,7 @@ import uuid
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import privacy
 from memory_platform.agent_store import AgentStore
 from memory_platform.auth import Auth

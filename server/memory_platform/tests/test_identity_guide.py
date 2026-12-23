@@ -40,8 +40,8 @@ def sections(text):
     return [(heading, blocks) for heading, blocks in found if blocks]
 
 
-def health(test, api, headers, project):
-    """The two MCP calls used by custom-agents, including the read-only capture decision."""
+def health(test, api, headers, project, capture=False):
+    """The two MCP calls used by custom-agents, including the capture decision."""
     def call(name, arguments):
         result = api.post('/mcp/', headers={**headers, 'Accept': 'application/json, text/event-stream'},
                           json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
@@ -54,7 +54,7 @@ def health(test, api, headers, project):
     test.assertEqual([row['id'] for row in call('projects', {})['projects']], [project])
     policy = call('capture_policy', {'project_id': project})
     test.assertEqual(policy['project_id'], project)
-    test.assertIs(policy['capture_allowed'], False)
+    test.assertIs(policy['capture_allowed'], capture)
 
 
 class IdentityGuide(accounts.Fixture):
@@ -182,15 +182,13 @@ class IdentityGuide(accounts.Fixture):
     def after_integration(self):
         self.integration = self.bearer('integracion_ruta')
         self.dead['the integration'] = self.integration
-        health(self, self.api, self.integration, self.project)
+        health(self, self.api, self.integration, self.project, capture=True)
         for headers in (self.machine, self.integration):
             self.assertEqual(self.api.get('/v1/projects/another/capture-policy', headers=headers).status_code, 404)
-        self.assertEqual(self.api.post('/v1/events', json=event(self.project), headers=self.integration).status_code, 403)
         document = {'document_id': str(uuid.uuid4()), 'version': 1, 'title': 'Guide', 'content': 'Fixture',
                     'source': {'uri': 'fixture://guide', 'sha256': hashlib.sha256(b'Fixture').hexdigest()},
                     'validation': {'status': 'validated', 'evidence': ['Synthetic source'], 'validated_by': 'test'}}
         endpoint = f'/v1/projects/{self.project}/documents'
-        self.assertEqual(self.api.post(endpoint, json=document, headers=self.machine).status_code, 403)
         self.assertEqual(self.api.post(endpoint, json=document, headers=self.integration).status_code, 202)
         self.assertEqual(self.api.get(endpoint + '/' + document['document_id'], headers=self.machine).status_code, 200)
         self.configured = self.console['equipo_ruta']

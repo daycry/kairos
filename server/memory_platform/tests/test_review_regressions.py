@@ -177,10 +177,10 @@ class CredentialLifecycleTests(unittest.TestCase):
                 self.assertIn(guard, sql, method)
 
     def test_s03_a_key_created_with_an_expiry_in_the_past_is_422_and_nothing_is_inserted(self):
-        store = ScriptedStore(lambda sql, params: Result([{'past': True, 'late': False}]) if '<=clock_timestamp() AS past' in sql else None)
+        store = ScriptedStore(lambda sql, params: None)
         store._delegate = lambda *args, **kwargs: None
         with self.assertRaises(MemoryError) as raised:
-            store.create_key({'id': 'u1'}, {'name': 'k', 'project_ids': ['p'], 'scopes': ['read'], 'expires_at': '2000-01-01T00:00:00+00:00'})
+            store.create_ci_token({'id': 'u1'}, {'name': 'k', 'project_ids': ['p'], 'scopes': ['read'], 'expires_at': '2000-01-01T00:00:00+00:00'})
         self.assertEqual((raised.exception.status_code, raised.exception.code), (422, 'invalid_key_expiry'))
         self.assertEqual(store.statements('INSERT INTO memory.api_keys'), [])
 

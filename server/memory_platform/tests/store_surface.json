@@ -56,7 +56,7 @@
     "_delegate": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, c, actor, projects, scopes, *, issue_key=False, family=None)"
+      "signature": "(self, c, actor, projects, scopes)"
     },
     "_describe": {
       "contextmanager": false,
@@ -77,11 +77,6 @@
       "contextmanager": false,
       "kind": "staticmethod",
       "signature": "(quota, owner, receiver)"
-    },
-    "_issue_users": {
-      "contextmanager": false,
-      "kind": "function",
-      "signature": "(self, c, actor)"
     },
     "_item": {
       "contextmanager": false,
@@ -258,15 +253,15 @@
       "kind": "function",
       "signature": "(self, state, binding, client_ip)"
     },
+    "create_ci_token": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, request)"
+    },
     "create_invitation": {
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, email=None, grants=(), ready=None)"
-    },
-    "create_key": {
-      "contextmanager": false,
-      "kind": "function",
-      "signature": "(self, actor, key)"
     },
     "create_oauth_request": {
       "contextmanager": false,
@@ -586,7 +581,7 @@
     "rotate_key": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor, key_id, grace_seconds=None)"
+      "signature": "(self, actor, key_id, grace_seconds=None, ttl_days=None)"
     },
     "save_client_document": {
       "contextmanager": false,

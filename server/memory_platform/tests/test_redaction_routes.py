@@ -14,6 +14,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from psycopg import sql
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import agent_store, auth, corpus_answers, store_auth, store_documents, store_ingest
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
@@ -536,8 +537,8 @@ class RedactionRouteTests(unittest.TestCase):
             self.assert_rejected('/v1/projects', {
                 'id': self.secret, 'title': 'Fixture',
             }, 'invalid_request', admin)
-        target = {'project_ids': [self.project], 'scopes': ['read']}
-        self.assert_rejected('/v1/keys', dict(target, name=self.secret), 'invalid_request')
+            target = {'project_ids': [self.project], 'scopes': ['read'], 'ttl_days': 90}
+            self.assert_rejected('/v1/keys', dict(target, name=self.secret), 'invalid_request', admin)
 
     def test_a_registration_rejects_secrets(self):
         good = {'client_name': 'Fixture', 'redirect_uris': ['http://127.0.0.1/callback'], 'token_endpoint_auth_method': 'none'}

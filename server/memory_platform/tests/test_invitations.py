@@ -6,6 +6,7 @@ import json
 import unittest
 from unittest.mock import patch
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import config
 from memory_platform.auth import Auth, token_hash
 from memory_platform.errors import Conflict, Forbidden, MemoryError

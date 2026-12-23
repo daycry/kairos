@@ -30,6 +30,7 @@ import psycopg
 from fastapi.testclient import TestClient
 from pglast import ast as pg, parse_sql  # the parser of PostgreSQL 17 (a dependency of the test image only: server/requirements-test.txt)
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import admin, auth_scope
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
@@ -417,7 +418,7 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
     def test_every_function_that_writes_a_permission_table_empties_the_cache_after_the_write(self):
         writers, problems = writers_that_do_not_empty()
         self.assertEqual(problems, [])
-        self.assertTrue({('store_auth.py', 'revoke_key'), ('store_auth.py', 'create_key'), ('store_auth.py', 'create_user'), ('store_auth.py', 'create_project'),
+        self.assertTrue({('store_auth.py', 'revoke_key'), ('store_access.py', 'issue_token'), ('store_access.py', 'issue_service_key'), ('store_auth.py', 'create_user'), ('store_auth.py', 'create_project'),
                          ('store_auth.py', 'bootstrap_user'), ('auth.py', 'logout'), ('auth.py', '_open_session'), ('auth.py', 'refresh_csrf'),
                          ('store_access.py', 'transfer_project'), ('store_access.py', 'set_member'), ('store_access.py', 'remove_member')} <= writers, sorted(writers))
 
@@ -619,7 +620,7 @@ class EveryTransactionTests(unittest.TestCase):
 # ---- who decides an access and who may write the permission tables (CA-38 a, DC-1, design.md O2) ----
 # The resolver: the only code that READS `project_grants`, the permissions of a key (`api_keys`) or `actors.is_admin` to decide whether a request goes on or which rows it sees.
 # Functions are named WITH THEIR CLASS (`Class.method`, `outer.inner`): a homonym in another class, or a second definition of the same name, does not inherit the entry (and is red).
-RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_issue_users', '_describe', '_visible_projects', '_admin_somewhere', '_received_offers', '_capabilities')} | {
+RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_describe', '_visible_projects', '_admin_somewhere', '_received_offers', '_capabilities')} | {
     ('auth.py', 'Auth.authenticate_bearer'), ('auth.py', 'Auth.authenticate_session')}
 # The closed list of reads that do NOT decide an access (DC-1). (file, function) -> (tables it may read, only `FOR SHARE` locks?, why it does not decide). Every function is named: no wildcard,
 # and every table named must be read (an entry that no longer reads what it declares is stale).
@@ -2011,7 +2012,7 @@ def store_calls(store, actor, pid, other, key_id):
     document = {'document_id': str(uuid.uuid4()), 'version': 1, 'title': 'T', 'content': 'C', 'source': {'uri': 'fixture://d', 'sha256': hashlib.sha256(b'C').hexdigest()},
                 'validation': {'status': 'validated', 'evidence': ['e'], 'validated_by': 't'}}
     return {
-        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_key': lambda: store.create_key(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read']}),
+        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_ci_token': lambda: store.create_ci_token(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read'], 'ttl_days': 90}),
         'create_project': lambda: store.create_project(actor, {'id': project_name(), 'title': 't'}),
         'create_user': lambda: store.create_user(actor, {'username': 'u-' + uuid.uuid4().hex[:10], 'project_ids': [pid], 'scopes': ['read']}),
         'delete_document': lambda: store.delete_document(actor, pid, 'nope', 1), 'document_manifest': lambda: store.document_manifest(actor, pid),
@@ -2067,7 +2068,7 @@ class RevocationTableTests(Fixture):
         self.pooled_store = self.pooled(1)
 
     def test_the_table_covers_every_store_method_that_takes_an_actor(self):
-        taking = {name for name in dir(Store) if not name.startswith('_') and callable(getattr(Store, name)) and list(inspect.signature(getattr(Store, name)).parameters)[1:2] == ['actor']}
+        taking = {name for name in dir(Store) if not name.startswith('_') and callable(getattr(Store, name)) and not getattr(Store, name).__module__.startswith('memory_platform.tests') and list(inspect.signature(getattr(Store, name)).parameters)[1:2] == ['actor']}
         self.assertEqual(sorted(taking - set(store_calls(self.store, {}, 'p', 'q', 'k'))), [], 'a new method that takes an actor needs its row in `store_calls`')
 
     def test_every_store_method_refuses_the_credential_right_after_it_is_revoked(self):

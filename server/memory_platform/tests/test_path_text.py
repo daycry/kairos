@@ -11,6 +11,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from psycopg.errors import DataError, InvalidTextRepresentation
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import UsersFixture
 

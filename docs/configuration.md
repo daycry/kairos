@@ -58,7 +58,7 @@ The script reads `.env` and then `.private/memory-platform.env`. If the secrets 
 
 ### Access from the portal
 
-The [identity guide](identity.md) explains how to manage people, projects and keys. The portal gets the available actions and the permissions you can delegate from `GET /v1/auth/me`. To configure a key in an external client, use the origin that **Claves para agentes** (Agent keys) copies. The web entry sends `/mcp/` to kairos-mcp and `/v1/` to the API.
+The [identity guide](identity.md) explains how to manage people, projects and keys. The portal gets the available actions and the permissions you can delegate from `GET /v1/auth/me`. To configure a key in an external client, use the origin that **Tokens y claves** (Tokens and keys) copies. The web entry sends `/mcp/` to kairos-mcp and `/v1/` to the API.
 
 <a id="configuración-de-google-en-memory-api"></a>
 
@@ -91,7 +91,7 @@ An OAuth client finds out where to sign in from three public documents, which ne
 
 Every 401 of `/v1` and `/mcp/` carries the header `WWW-Authenticate: Bearer resource_metadata="…"`, which sends the client to those documents, and adds `error="invalid_token"` when a token came. The body does not change. Without `MEMORY_PUBLIC_URL` the header names no document.
 
-A token issued by OAuth (`mpo_`) is only valid at the address it was issued for: `MEMORY_PUBLIC_URL` or that address plus `/mcp`. Anywhere else it is an unknown token. If you change the address, every application has to connect again. The `mp_` keys do not depend on it.
+A token issued by OAuth (`mpo_`) is only valid at the address it was issued for: `MEMORY_PUBLIC_URL` or that address plus `/mcp`. Anywhere else it is an unknown token. If you change the address, every application has to connect again. CI tokens and `mp_` keys do not depend on it.
 
 ### OAuth applications
 
@@ -216,7 +216,7 @@ API and worker have one pool each; `admin` connects without a pool. How each fai
 
 They protect the server from a client that insists too much. What the client must do is in [Retry after a 429](integration.md#retry-after-a-429); how to diagnose them, in [operations](operations-troubleshooting.md#429-answers).
 
-- **Who shares a limit.** Each portal session has its own. A key shares it with the keys it issues and with its successors after a rotation.
+- **Who shares a limit.** Each portal session has its own. A key shares it with its successors after a rotation.
 - **Tokens.** Each credential has a bucket of tokens in the memory of `memory-api`. Every request spends one, and tokens come back with time. Without tokens, 429 `rate_limited`.
 - **Exempt.** `/health/*`, `/metrics`, sign-in and sign-out. `GET /v1/auth/me` has a bucket of its own.
 - **Per key.** `admin set-key-limits` gives a key its own values.
@@ -487,7 +487,7 @@ You manage them from **Configuración** (Settings) in the portal, with the admin
 - **Capture policy.** `off` accepts no new captures, `summary` accepts summaries, and `full` requires explicit consent for the full content. Changing it does not delete records or pending queues.
 - **Permissions.** `read`, `write`, `publish`, `validate` and `admin`, limited to the projects of the key. Use one key per integration with the fewest permissions. An agent key does not open the portal.
 - **Revocation.** It counts from the next operation on the database of any request. See [architecture](architecture.md#permissions-per-transaction).
-- **Expiry of a key.** There is no environment variable: a key does not expire unless you ask for it when you create it (`expires_at`). When you rotate it, the old one is valid for 24 more hours, or for the grace you give (0 to 7 days). See [keys and access](operations-access.md#keys-of-the-agents).
+- **Expiry of a key.** There is no environment variable: a CI token is valid for 90, 180 or 365 days (`ttl_days`), and the earlier `mp_` keys keep theirs, or none. When you rotate one, the old one is valid for 24 more hours, or for the grace you give (0 to 7 days). See [keys and access](operations-access.md#keys-of-the-agents).
 - **Categories and tags.** They come from the metadata of the content; keep the names consistent. Rules are notes with the exact tag `kairos:rule`: they are not executable instructions, and they do not validate themselves.
 
 ## Client configuration

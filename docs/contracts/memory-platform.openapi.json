@@ -1815,6 +1815,7 @@
       },
       "KeyInput": {
         "additionalProperties": false,
+        "description": "`POST /v1/keys`: a token of a CI, for a session with `admin` on each project (a key gets 403). `scopes` are exactly the permissions of a level (`read`; `write`, `publish` and `validate`; or\nthe four), else 422 `invalid_level`; `ttl_days` is 90, 180 or 365, else 422 `invalid_key_expiry`.",
         "properties": {
           "expires_at": {
             "anyOf": [
@@ -1826,6 +1827,8 @@
                 "type": "null"
               }
             ],
+            "deprecated": true,
+            "description": "Refused since 0.7.0 with 422 `invalid_key_expiry`: send `ttl_days`.",
             "title": "Expires At"
           },
           "name": {
@@ -1856,6 +1859,23 @@
             "maxItems": 5,
             "title": "Scopes",
             "type": "array"
+          },
+          "ttl_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many days the token is valid: 90, 180 or 365. Required: without it, 422 `invalid_key_expiry`.",
+            "enum": [
+              90,
+              180,
+              365
+            ],
+            "title": "Ttl Days"
           }
         },
         "required": [
@@ -1885,6 +1905,19 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`ci`: the new key is a token of a CI, whatever the old one was.",
+            "title": "Kind",
+            "x-kairos-open-enum": true
           },
           "name": {
             "title": "Name",
@@ -1953,6 +1986,23 @@
               }
             ],
             "title": "Grace Seconds"
+          },
+          "ttl_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many days the new token is valid: 90 (by default), 180 or 365, else 422 `invalid_key_expiry`. It is a token of a CI with the owner, name, projects, permissions, limits and quota of the old key. Only a session rotates (a key gets 403). The token of an application is 409 `reconnect_required`; the key of a service, or one with `admin`, 409 `conflict`.",
+            "enum": [
+              90,
+              180,
+              365
+            ],
+            "title": "Ttl Days"
           }
         },
         "title": "KeyRotation",
@@ -6423,6 +6473,34 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "A key (only a session issues a token), a session without admin on each project, or one without an allowed origin and the CSRF token"
           },
           "422": {
             "content": {

@@ -268,10 +268,9 @@ const accessCalls = async () => {
   await api.userSessions('user/1');
   await api.revokeUserSessions('user/1');
   await api.keys();
-  await api.createKey({ name: 'agente', project_ids: ['alpha'], scopes: ['read'], expires_at: '2027-01-01T00:00:00Z' });
-  await api.createKey({ name: 'sin caducidad', project_ids: ['alpha'], scopes: ['read'] });
-  await api.rotateKey('key/1');
-  await api.rotateKey('key/1', 0);
+  await api.createKey({ name: 'agente', project_ids: ['alpha'], scopes: ['read'], ttl_days: 90 });
+  await api.rotateKey('key/1', 86400, 365);
+  await api.rotateKey('key/1', 0, 90);
   await api.revokeKey('key/1');
   await api.oauthRequest('request/1');
   await api.decideOAuthRequest('request/1', { approve: true, project_ids: ['alpha'], level: 'read', ttl_days: 90 });
@@ -306,10 +305,9 @@ test('each access method calls its /v1 route with its body and the CSRF token of
     ['GET', '/v1/users/user%2F1/sessions', undefined],
     ['POST', '/v1/users/user%2F1/sessions/revoke', undefined],
     ['GET', '/v1/keys', undefined],
-    ['POST', '/v1/keys', { name: 'agente', project_ids: ['alpha'], scopes: ['read'], expires_at: '2027-01-01T00:00:00Z' }],
-    ['POST', '/v1/keys', { name: 'sin caducidad', project_ids: ['alpha'], scopes: ['read'] }],
-    ['POST', '/v1/keys/key%2F1/rotate', undefined],
-    ['POST', '/v1/keys/key%2F1/rotate', { grace_seconds: 0 }],
+    ['POST', '/v1/keys', { name: 'agente', project_ids: ['alpha'], scopes: ['read'], ttl_days: 90 }],
+    ['POST', '/v1/keys/key%2F1/rotate', { grace_seconds: 86400, ttl_days: 365 }],
+    ['POST', '/v1/keys/key%2F1/rotate', { grace_seconds: 0, ttl_days: 90 }],
     ['DELETE', '/v1/keys/key%2F1', undefined],
     ['GET', '/v1/oauth/requests/request%2F1', undefined],
     ['POST', '/v1/oauth/requests/request%2F1/decision', { approve: true, project_ids: ['alpha'], level: 'read', ttl_days: 90 }],

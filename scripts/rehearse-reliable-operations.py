@@ -56,6 +56,7 @@ from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGES = ('a', 'rollback', 'probe', 'all')
+READ_WRITE = ['publish', 'read', 'validate', 'write']  # the level `read_write`: a token carries exactly the permissions of one
 PROJECT_ID = 'rehearsal'  # the project the deployment's own round trip creates (capture on)
 SEED_MODEL, SEED_DIMS = 'rehearsal-seed', 768  # a model no index covers; the dimension of the usual embedding models
 DEFAULT_SEED_ROWS, DEFAULT_QUEUE_JOBS = 30000, 300
@@ -248,7 +249,7 @@ class OperationsRehearsal(restore_module.Rehearsal):
         self.sign_in(portal)
         key_id = None
         try:
-            created = portal.request('/v1/keys', {'name': 'rehearsal-queue', 'project_ids': [PROJECT_ID], 'scopes': ['read', 'write']})
+            created = portal.request('/v1/keys', {'name': 'rehearsal-queue', 'project_ids': [PROJECT_ID], 'scopes': READ_WRITE, 'ttl_days': 90})
             key_id, token = created['id'], created['token']
             self.stop('memory-worker')
             for number in range(self.args.queue_jobs):

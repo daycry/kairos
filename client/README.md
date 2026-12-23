@@ -25,7 +25,7 @@ npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos --versi
 ## Preparation
 
 1. If you have just installed the server, complete the wizard and create the project.
-2. In the portal, open **Configuración → Claves para agentes** (Settings → Agent keys) and create a key limited to the projects you need. `read` allows looking up; `write`, saving memory; `publish` and `validate`, publishing approved sources. Do not grant `admin`.
+2. In the portal, open **Configuración → Tokens y claves** (Settings → Tokens and keys) and create a token limited to the projects you need, with the permissions **Lectura y escritura** (Read and write) if the agent also saves memory. With a 0.6.0 server or earlier, the page is called **Claves para agentes** and creates a key.
 3. Save only the value of the key in a private file **outside the project**, for example `C:\Private\kairos-agent.key`. Do not use the portal cookie.
 4. Write down the base URL and the project ID. On the same computer the URL is `http://127.0.0.1:5173`; from another one, the HTTPS address of the server.
 5. If you are going to capture memory, turn on the policy of the project in the server. The basic installation captures nothing, and the installer does not change an `off` policy.

@@ -41,23 +41,31 @@ They need no session, show no secrets and appear in the audit without an actor. 
 
 ## Keys of the agents
 
-A key is shown **only once**, when you create or rotate it. The portal manages them in **Configuración → Claves para agentes** (Settings → Keys for agents). The list shows its name, its first ten characters, projects, permissions, expiry and last use.
+What you create today is a **CI token** (`mpo_…`), for a process without a browser. The `mp_…` keys of earlier versions still work, but no new ones are created. Here, "key" means either of the two.
+
+A key is shown **only once**, when you create or rotate it. The portal manages them in **Configuración → Tokens y claves** (Settings → Tokens and keys). The list shows its name, its first ten characters, projects, permissions, expiry and last use.
 
 - **Permissions.** A key can never do more than its owner. If you take a permission away from the owner, their keys lose it on the next request.
-- **Expiry.** It does not expire unless you ask for it when you create it. An expired key gets a 401, like a revoked one.
+- **Who.** Only a portal session with `admin` on each project creates a token. A key can neither create nor rotate another one: it gets 403.
+- **Level.** Read, write, or read and write. Any other set of permissions answers 422 `invalid_level`.
+- **Expiry.** A token is valid for 90, 180 or 365 days. The `mp_…` keys keep theirs, or none. An expired key gets a 401, like a revoked one.
 - **Last use.** It is a guide: it is saved at most once a minute. It does not prove that a key has *not* been used.
 - **One key per machine or integration**, created from a portal session. That way you can cut one off without stopping the others.
 
 ### Rotate a key
 
-The new key keeps the owner, name, projects, permissions, limits and expiry. The old one stays valid during the grace period: 24 hours by default, from 0 to 604,800 seconds (7 days).
+The successor is a CI token: it keeps the owner, name, projects, permissions and limits, and it is valid for 90, 180 or 365 days from then. The old one stays valid during the grace period: 24 hours by default, from 0 to 604,800 seconds (7 days).
 
-1. In **Claves para agentes**, set **Gracia en segundos** (Grace in seconds) and press **Rotar** (Rotate).
+1. In **Tokens y claves**, set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and **Caducidad del token nuevo** (Expiry of the new token), and press **Cambiar por un token nuevo** (Change it for a new token).
 2. Write the new one in the private file of the client.
 3. Check the client with `kairos doctor --online`.
 4. Revoke the old one, or let the grace period end.
 
-Its owner or the global administrator can rotate it. A key that was already rotated, revoked or expired answers 409.
+Its owner or the global administrator can rotate it, from a session and with `admin` on its projects. A key that was already rotated, revoked or expired answers 409. So do the ones that are not rotated:
+
+- The token of an application (`reconnect_required`): connect it again.
+- The key of a service, such as the probe: its console command renews it.
+- A key with `admin`: create a new token and revoke it.
 
 ### A leaked key or a lost machine
 
@@ -122,7 +130,7 @@ docker compose --profile memory-admin run --rm --no-deps memory-admin set-key-li
 
 ### Keys that share a limit
 
-A rotated key and its successor share quota and rate. So does a key created *by another key*: rotating or creating keys that way gives no more room, and a single one can use up that of the whole family. For a separate integration, create the key from a portal session: it starts with its own counter.
+A rotated key and its successor share quota and rate. So do the ones that a key created in 0.6.0 or earlier: a single one can use up the room of the whole family. For a separate integration, create another token: it starts with its own counter.
 
 For the same reason, there is no maximum per person. Someone with a session can create several keys, each with its quota. Review the list from time to time.
 

@@ -24,6 +24,7 @@ SCRIPT = ROOT / 'scripts' / 'rehearse-access-control.py'
 PROJECT = 'kairos-acc-a'
 IP_A, IP_B = '198.51.100.31', '203.0.113.31'
 ROUTES = ('v1', 'internal_mcp', 'web_mcp')
+EXPIRY = '2030-01-01T00:00:00+00:00'
 
 
 class Fixture:
@@ -37,7 +38,7 @@ class Fixture:
         self.keys = {}
 
     def wait_for_expiry(self, expiry):
-        assert self.keys['expiry']['expires_at'] == expiry.isoformat()
+        assert 'expires_at' not in self.keys['expiry'] and expiry.isoformat() == EXPIRY
         self.events.append('expire_key')
         self.expired = True
 
@@ -117,6 +118,10 @@ class Fixture:
                     fixture.keys[self.session] = value
                     key_id = 'key-id' if self.session == 'user-id' else self.session
                     return {'id': key_id, 'token': self.session}
+                if path == '/v1/keys/expiry/rotate':
+                    assert self.session == 'expiry' and value == {'grace_seconds': 8}
+                    fixture.events.append('rotate_key')
+                    return {'id': 'successor', 'token': 'successor', 'previous_expires_at': EXPIRY}
                 if path == '/v1/keys/key-id' and method == 'DELETE':
                     assert self.session == 'admin'
                     fixture.events.append('revoke_key')
@@ -235,7 +240,7 @@ class AccessRehearsalTests(unittest.TestCase):
         order = ['deploy', 'bootstrap', 'create_user', 'login_owner', 'create_key',
                  *before, 'open_stream_user-id', 'revoke_key', 'close_stream_user-id', *after,
                  'session_before', 'close_session', 'session_after',
-                 'create_user', 'login_owner', 'create_key', *before, 'open_stream_expiry', 'expire_key', 'close_stream_expiry', *after,
+                 'create_user', 'login_owner', 'create_key', 'rotate_key', *before, 'open_stream_expiry', 'expire_key', 'close_stream_expiry', *after,
                  'create_user', 'login_owner', 'create_key', 'session_before', *before, 'open_stream_disabled', 'disable_owner',
                  'close_stream_disabled', *after, 'session_after', *['login_a'] * 11, 'login_b',
                  'read_failures', 'remove_ps', 'remove_volume', 'remove_network', 'remove_image']

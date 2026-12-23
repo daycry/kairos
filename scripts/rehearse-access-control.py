@@ -4,7 +4,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, suppress
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from http.client import HTTPConnection
 from ipaddress import ip_network
 import importlib.util
@@ -34,7 +34,9 @@ IP_A, IP_B = '198.51.100.31', '203.0.113.31'  # TEST-NET-2 and TEST-NET-3
 LOGIN = '/v1/auth/login'
 STREAM_CLOSE_SECONDS = 5.0  # one 2 s server poll plus a 3 s margin, well below its normal 25 s reconnect
 DEPLOYMENT_STOP_GRACE = 60
-EXPIRY_LEAD_SECONDS = 8.0
+EXPIRY_LEAD_SECONDS = 8
+CLOCK_MARGIN_SECONDS = 5  # between the clock of the server, which sets the expiry, and this one
+READ_WRITE = ['publish', 'read', 'validate', 'write']  # the level `read_write`: a token carries exactly the permissions of one
 MCP_PROJECTS = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                 'params': {'name': 'projects', 'arguments': {}}}
 A_MARKS = ('revoked_everywhere', 'retired_login_never_blocks', 'stream_closed_on_revoke',
@@ -357,8 +359,10 @@ class AccessRehearsal(ops.OperationsRehearsal):
 
         # A future expiry gives time to verify the credential and connect the stream while it is live.
         _, expiry_owner = self.key_owner(TEST_USER + '-expiry')
-        expiry = datetime.now(timezone.utc) + timedelta(seconds=EXPIRY_LEAD_SECONDS)
-        expiring = self.issue_key(expiry_owner, expires_at=expiry.isoformat())
+        # No token is issued for less than 90 days: what expires so soon is the old key of a rotation, at the end of its grace.
+        expiring = self.issue_key(expiry_owner)
+        rotated = expiry_owner.request(f'/v1/keys/{expiring["id"]}/rotate', {'grace_seconds': EXPIRY_LEAD_SECONDS})
+        expiry = datetime.fromisoformat(rotated['previous_expires_at'])
         self.check_key_retirement(routes, expiring, self.report.setdefault('expiry', {}),
                                   lambda: self.wait_for_expiry(expiry))
         self.report['expired_everywhere'] = True
@@ -378,13 +382,13 @@ class AccessRehearsal(ops.OperationsRehearsal):
         return owner_id, owner
 
     @staticmethod
-    def issue_key(owner, **expiry):
-        return owner.request('/v1/keys', {'name': 'access-rehearsal', 'project_ids': [DATA_PROJECT], 'scopes': ['read'], **expiry})
+    def issue_key(owner):
+        return owner.request('/v1/keys', {'name': 'access-rehearsal', 'project_ids': [DATA_PROJECT], 'scopes': ['read'], 'ttl_days': 90})
 
     @staticmethod
     def wait_for_expiry(expiry):
         remaining = (expiry - datetime.now(timezone.utc)).total_seconds()
-        if not 0 < remaining <= EXPIRY_LEAD_SECONDS:
+        if not 0 < remaining <= EXPIRY_LEAD_SECONDS + CLOCK_MARGIN_SECONDS:
             raise RehearsalError('The expiring credential did not start its stream before expiry')
         time.sleep(remaining)
 
@@ -481,8 +485,8 @@ class AccessRehearsal(ops.OperationsRehearsal):
             raise RehearsalError('T-35 profile scenarios failed: ' + ', '.join(sorted(failures)))
         require_clean_profile(self.report['scenarios'])
 
-    def b_key(self, name, *scopes):
-        return self.web.request('/v1/keys', {'name': name, 'project_ids': [DATA_PROJECT], 'scopes': list(scopes)})
+    def b_key(self, name, scopes):
+        return self.web.request('/v1/keys', {'name': name, 'project_ids': [DATA_PROJECT], 'scopes': scopes, 'ttl_days': 90})
 
     def key_limits(self, key, *arguments):
         output = self.compose_run('run', '--rm', '--no-deps', '-T', '--name', self.container('key-limits'),
@@ -493,7 +497,7 @@ class AccessRehearsal(ops.OperationsRehearsal):
             raise RehearsalError('The isolated operator did not confirm the requested key limit change')
 
     def verify_key_limits(self):
-        k1, k2 = (self.b_key(name, 'read') for name in ('K1', 'K2'))
+        k1, k2 = (self.b_key(name, ['read']) for name in ('K1', 'K2'))
         self.key_limits(k1, '--rate-per-minute', '1', '--rate-burst', '1')
         read = '/v1/projects'
         expect('K1 before its burst is spent', self.web.exchange_response(read, bearer=k1['token'])[0], 200)
@@ -535,7 +539,7 @@ class AccessRehearsal(ops.OperationsRehearsal):
         return self.json(child.stdout)
 
     def verify_quota(self):
-        key = self.b_key('quota', 'read', 'write')
+        key = self.b_key('quota', READ_WRITE)
         self.key_limits(key, '--write-quota-per-day', '1')
         expect('First quota write', self.web.exchange_response('/v1/events', self.raw_event('Quota seed'), bearer=key['token'])[0], 202)
         started = self.clock()
@@ -570,7 +574,7 @@ class AccessRehearsal(ops.OperationsRehearsal):
 
     def verify_redaction(self):
         cases = redaction_cases()
-        key = self.b_key('privacy', 'read', 'write')
+        key = self.b_key('privacy', READ_WRITE)
         markers = {name: f'public-{name}-{uuid4().hex}' for name in cases}
         captures = [f'{markers[name]} {value}' for name, (value, _) in cases.items()]
         needles = [needle for _, values in cases.values() for needle in values]

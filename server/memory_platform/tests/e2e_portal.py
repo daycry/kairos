@@ -481,14 +481,22 @@ def access_row(page, name):
     return page.locator('.access-row').filter(has=page.get_by_role('heading', name=name, exact=True))
 
 
-def select_access(form, projects, scopes):
-    for group, values in [('project_ids', projects), ('scopes', scopes)]:
-        for field in form.locator(f'input[name={group}]').all():
-            tab_to(field)
-            if field.is_checked() != (field.get_attribute('value') in values):
-                field.page.keyboard.press('Space')
-        for value in values:
-            expect(form.locator(f'input[name={group}][value="{value}"]')).to_be_checked()
+def select_projects(form, projects):
+    for field in form.locator('input[name=project_ids]').all():
+        tab_to(field)
+        if field.is_checked() != (field.get_attribute('value') in projects):
+            field.page.keyboard.press('Space')
+    for value in projects:
+        expect(form.locator(f'input[name=project_ids][value="{value}"]')).to_be_checked()
+
+
+def choose(field, label):
+    """An option of a native list, by its text and with the keyboard."""
+    tab_to(field)
+    field.page.keyboard.press('Home')
+    for _ in range(field.locator('option').all_inner_texts().index(label)):
+        field.page.keyboard.press('ArrowDown')
+    expect(field.locator('option:checked')).to_have_text(label)
 
 
 def open_settings(page, section):
@@ -532,7 +540,7 @@ def close_key_notice(page):
     token = notice.input_value()
     assert token
     tab_to(notice)
-    tab_to(button(page.get_by_role('dialog'), 'Copiar clave'))
+    tab_to(button(page.get_by_role('dialog'), 'Copiar token'))
     activate(button(page.get_by_role('dialog'), 'Cerrar'))
     expect(notice).to_have_count(0)
     assert token not in page.content()
@@ -553,26 +561,25 @@ def keys_flow(page, _other, client):
     expect(endpoint).to_have_value(BASE)
     tab_to(button(page, 'Copiar dirección'))
     form = page.locator('#create-key')
+    expect(form.locator('input[name=expires_at], input[name=scopes]')).to_have_count(0)
     type_field(form.locator('input[name=name]'), 'selection-check')
-    for projects, group in [([], 'Proyectos permitidos'), (['project-a'], 'Permisos comunes')]:
-        select_access(form, projects, [])
-        activate(button(form, 'Crear clave'))
-        invalid = form.get_by_role('group', name=group, exact=True)
-        expect(invalid).to_have_attribute('aria-invalid', 'true')
-        expect(invalid).to_be_focused()
+    select_projects(form, [])
+    activate(button(form, 'Crear token'))
+    invalid = form.get_by_role('group', name='Proyectos permitidos', exact=True)
+    expect(invalid).to_have_attribute('aria-invalid', 'true')
+    expect(invalid).to_be_focused()
     tokens = {}
-    for name, expiry in [('permanent', ''), ('temporary', '2099-05-04T10:00')]:
+    for name, level, days in [('permanent', 'Lectura y escritura', '90 días'), ('temporary', 'Lectura', '365 días')]:
         type_field(form.locator('input[name=name]'), name)
-        date = form.locator('input[name=expires_at]')
-        tab_to(date)
-        if expiry:
-            # Native segmented datetime-local accepts a canonical value independently of locale.
-            date.fill(expiry)
-        select_access(form, ['project-a'], ['read'])
-        activate(button(form, 'Crear clave'))
+        select_projects(form, ['project-a'])
+        choose(form.locator('select[name=level]'), level)
+        choose(form.locator('select[name=ttl_days]'), days)
+        activate(button(form, 'Crear token'))
         tokens[name] = close_key_notice(page)
+        assert tokens[name].startswith('mpo_')
         row = access_row(page, name)
-        expect(row).to_contain_text('2099' if expiry else 'Sin caducidad')
+        expect(row).to_contain_text('Permisos: ' + level)
+        expect(row).not_to_contain_text('Sin caducidad')
         expect(row).to_contain_text('Sin uso registrado')
     original = tokens['permanent']
     assert key_status(client, original) == 200
@@ -583,7 +590,7 @@ def keys_flow(page, _other, client):
     expect(permanent.locator('input[name=grace_seconds]')).to_have_value('86400')
     tab_to(permanent.locator('input[name=grace_seconds]'))
     snapshot(page, 'E2E-03-expiry-and-last-use')
-    activate(button(permanent, 'Rotar'))
+    activate(button(permanent, 'Cambiar por un token nuevo'))
     expect(page.locator('textarea[name=new-key]')).to_be_visible()
     snapshot(page, 'E2E-03-one-time-notice')
     replacement = close_key_notice(page)
@@ -592,7 +599,7 @@ def keys_flow(page, _other, client):
     expect(access_row(page, 'permanent')).to_have_count(2)
     temporary = access_row(page, 'temporary')
     type_field(temporary.locator('input[name=grace_seconds]'), '0')
-    activate(button(temporary, 'Rotar'))
+    activate(button(temporary, 'Cambiar por un token nuevo'))
     expect(page.get_by_role('dialog')).to_be_visible()
     assert key_status(client, tokens['temporary']) == 200
     activate(button(page.get_by_role('dialog'), 'Confirmar'))
@@ -617,7 +624,7 @@ def global_users_flow(page, other, client):
     login(other, 'managed-person', keyboard=True)
     csrf = other.request.get(API + '/auth/me').json()['csrf_token']
     issued = other.request.post(API + '/keys', headers={'Origin': BASE, 'X-CSRF-Token': csrf},
-                                data={'name': 'managed-read', 'project_ids': ['project-a'], 'scopes': ['read']})
+                                data={'name': 'managed-read', 'project_ids': ['project-a'], 'scopes': ['read'], 'ttl_days': 90})
     assert issued.status == 200
     token = issued.json()['token']
     assert key_status(client, token) == 200
@@ -701,10 +708,10 @@ def delegation_flow(page, other, _client):
     expect(other.locator('[data-section]')).to_have_count(2)
     expect(other.locator('select[name=policy-project]')).to_have_count(0)
     inventory = other.locator('[data-section=keys]')
-    expect(inventory).to_have_text('Mis claves')
+    expect(inventory).to_have_text('Mis tokens y claves')
     expect(other.locator('#create-user, #create-key')).to_have_count(0)
     activate(inventory)
-    expect(other.get_by_text('Sin claves emitidas.', exact=True)).to_be_visible()
+    expect(other.get_by_text('Sin tokens ni claves.', exact=True)).to_be_visible()
     expect(other.locator('#create-user, #create-key')).to_have_count(0)
     snapshot(other, 'E2E-04-non-admin')
 

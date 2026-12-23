@@ -10,7 +10,7 @@ The portal is in Spanish. This manual writes its labels as they appear, with a t
 
 1. If you have just imported the package, open the portal and complete [the wizard](server-install.md). If your team already uses Kairos, enter with your Google account.
 2. In **Configuración** (Settings) create a test project. Capture starts off. Review the policy before you turn it on.
-3. In **Claves para agentes** (Agent keys) create a key limited to that project. Follow the [guide to install it in the agents](install.md) to connect the first one.
+3. In **Tokens y claves** (Tokens and keys) create a token limited to that project. Follow the [guide to install it in the agents](install.md) to connect the first one.
 4. Save a sample decision with its reason. Open another session and ask the agent to recover the decision with its source. Compare the result in **Memoria y aprendizajes** (Memory and learnings).
 
 Search works without turning on generated answers. To compare fragments with an answer that has citations, see [the corpus flow](corpus-generated-answers.md).
@@ -274,15 +274,16 @@ In **Configuración → Proyectos y políticas** (Projects and policies), an adm
 
 Turning on the policy allows events to be received; it does not install anything in the clients. The option to keep facts and relations applies to new events, and it does not prove that all the earlier ones were rebuilt. Changing the policy does not approve notes or delete the earlier content.
 
-### Agent keys
+<a id="agent-keys"></a>
+### Tokens and keys
 
-People who can issue keys see **Configuración → Claves para agentes**. People who no longer can, but still have some, see **Configuración → Mis claves** (My keys), where they can look at them and revoke them. While you issue or rotate a key, save the value shown and close the notice before you change the view. Select only the projects and permissions that each integration needs. **Caducidad (hora local)** (Expiry, local time) is optional. If you leave it empty, the key is created without an expiry.
+People who administer some project see **Configuración → Tokens y claves** (Settings → Tokens and keys). People who no longer do, but still have some credential, see **Configuración → Mis tokens y claves** (My tokens and keys), where they can look at them and revoke them.
 
-In **Conectar un agente** (Connect an agent), **Copiar dirección** (Copy the address) copies the origin of the platform, for example `https://kairos.example.com`. Use `/mcp/` for the MCP client and `/v1` for the HTTP API, both at the root of that origin.
+In **Conectar un agente** (Connect an agent), **Copiar dirección** (Copy the address) copies the origin of the platform, for example `https://kairos.example.com`. Use `/mcp/` for the MCP client and `/v1` for the HTTP API, both at the root of that origin. A program with a browser needs nothing else: when it connects, you choose which projects it reaches.
 
-When you press **Crear clave** (Create the key) or **Rotar** (Rotate), the new key is shown only once. Use **Copiar clave** (Copy the key) and save it in a private file outside the repository that uses it, before you press **Cerrar**. Configure the agent with the path of the file. The list shows the prefix, the expiry and the last use of each key.
+**Crear un token para una automatización** (Create a token for an automation) is for a CI job or a server without a browser. Choose only the projects it needs, the permissions (**Lectura**, **Escritura** or **Lectura y escritura**: read, write, or both) and the expiry (90, 180 or 365 days). When you press **Crear token** (Create token), the token is shown only once: use **Copiar token** (Copy the token) and save it in the secret store of the program before you press **Cerrar** (Close). The list shows the prefix, the expiry and the last use of each credential.
 
-To replace a key, give the **Gracia en segundos** (Grace in seconds) and press **Rotar**. The initial value is 86400 (24 hours) and the maximum is 604800 (7 days). The old one keeps working during that time, at most until its own expiry. Update the agent within it. With zero seconds, **Confirmar** cuts the old access at once. **Revocar** (Revoke) also asks for confirmation, and keeps the memory already sent.
+The `mp_` keys of earlier versions still work, but no new ones are created. To replace one, or a token that is about to expire, give **Segundos que sigue valiendo la actual** (Seconds the current one still works) and **Caducidad del token nuevo** (Expiry of the new token), and press **Cambiar por un token nuevo** (Change it for a new token). The initial value is 86400 seconds (24 hours) and the maximum is 604800 (7 days). The old one keeps working during that time, at most until its own expiry: update the program within it. With zero seconds, **Confirmar** (Confirm) cuts the old access at once. **Revocar** (Revoke) also asks for confirmation, and keeps the memory already sent.
 
 ### Users
 

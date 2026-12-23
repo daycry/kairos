@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import config, limits
 from memory_platform.app import create_app
 from memory_platform.config import Settings
@@ -127,7 +128,7 @@ class CsrfTests(AccessAuthzFixture):
         bodies = {('PATCH', '/v1/users/{user_id}'): {'disabled': True}, ('PUT', '/v1/users/{user_id}/grants'): {'grants': []},
                   ('POST', '/v1/users'): {'username': 'csrf-made', 'password': 'x', 'project_ids': ['p1'], 'scopes': ['read']},
                   ('POST', '/v1/auth/password'): {'current_password': 'x', 'new_password': 'y'},
-                  ('POST', '/v1/keys'): {'name': 'csrf-made', 'project_ids': ['p1'], 'scopes': ['read']}, ('POST', '/v1/projects'): {'id': 'csrf-made', 'title': 'CSRF'},
+                  ('POST', '/v1/keys'): {'name': 'csrf-made', 'project_ids': ['p1'], 'scopes': ['read'], 'ttl_days': 90}, ('POST', '/v1/projects'): {'id': 'csrf-made', 'title': 'CSRF'},
                   ('PUT', '/v1/projects/{project_id}/owner'): {'actor_id': self.cai}}
         variants = {'no token': {'Origin': good['Origin']}, 'wrong token': {'Origin': good['Origin'], 'X-CSRF-Token': 'not-the-token'},
                     'other origin': {'Origin': 'https://attacker.example', 'X-CSRF-Token': good['X-CSRF-Token']}, 'no origin': {'X-CSRF-Token': good['X-CSRF-Token']}}
