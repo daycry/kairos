@@ -73,7 +73,7 @@ docker compose -p kairos -f kairos-compose.yaml up -d
 docker compose -p kairos -f kairos-compose.yaml exec memory-api cat /tmp/kairos-setup-code
 ```
 
-Si la API está arrancando, espera unos segundos y repite únicamente el segundo comando.
+Si la API está arrancando, espera unos segundos y repite únicamente el segundo comando. En Git Bash de Windows, pon `MSYS_NO_PATHCONV=1` delante de ese comando o usa PowerShell.
 
 Abre [http://127.0.0.1:5173/](http://127.0.0.1:5173/) y escribe el código temporal. A Kairos se entra con Google, así que el asistente pide un cliente de Google tuyo (gratuito): muestra la dirección exacta que debes registrar y tú copias el ID, el secreto y tu correo de Google. Al terminar, pulsa **Entrar con Google**, abre **Configuración** y crea tu primer proyecto. [Paso a paso](docs/server-install.es.md#primer-acceso).
 

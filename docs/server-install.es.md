@@ -28,7 +28,7 @@ docker compose -p kairos -f kairos-compose.yaml up -d
 docker compose -p kairos -f kairos-compose.yaml exec memory-api cat /tmp/kairos-setup-code
 ```
 
-Si la API está arrancando, espera unos segundos y repite únicamente el segundo comando.
+Si la API está arrancando, espera unos segundos y repite únicamente el segundo comando. En Git Bash de Windows, pon `MSYS_NO_PATHCONV=1` delante de ese comando o usa PowerShell.
 
 ### Portainer Standalone
 
