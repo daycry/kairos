@@ -1,18 +1,32 @@
 """Store mixin: what the identity of a user is asked for (design.md DC-04, DC-05). It decides and writes no access: the writers of access are `store_access.py`, and what decides an access is the resolver.
 
-T-16: the exact search of the user to share a project with. T-40: the state of a login with Google. Later phases add the rest of the identity here (the identities of a user, the invitations).
+T-16: the exact search of the user to share a project with. T-40: the state of a login with Google. T-46: the invitations of the global administrator (accepting one is `store_access.py`).
 """
+import re
+import secrets
+
 from . import limits
 from .auth import login_name_digest, token_hash
 from .auth_scope import invalidate_auth
-from .errors import Forbidden, MemoryError
-from .store_common import new_id
+from .config import DEFAULT_INVITE_TTL
+from .errors import Conflict, Forbidden, MemoryError, NotFound
+from .store_auth import SHARE_LEVELS, audit_issuance_credential
+from .store_common import as_dict, canonical, new_id
 
 NOT_FOUND = ('user_not_found', 'User not found', 404)  # the one answer of every lookup that finds no user: absent, disabled, ambiguous
 
 
 OIDC_STATE_TTL = 600  # seconds between `google/start` and its callback: the row and the cookie of the flow
 OIDC_STATE_SWEEP = 20  # expired rows that a new login takes away with it: more than it adds, and few enough to cost nothing
+
+EMAIL_MAX_LENGTH = 254
+EMAIL = re.compile('[!-?A-~]+@[!-?A-~]+')  # printable ASCII, one @ and no space: no letter that only looks like another one
+INVITATIONS_LISTED = 200
+
+
+def normal_email(value):
+    """The address in lower case, or None when it is not one. The form is checked BEFORE the case: a Kelvin sign in lower case is a plain `k`."""
+    return value.lower() if isinstance(value, str) and len(value) <= EMAIL_MAX_LENGTH and EMAIL.fullmatch(value) else None
 
 
 class IdentityMixin:
@@ -40,6 +54,61 @@ class IdentityMixin:
         """A login that this browser really started and was refused is a failure of its IP, under the fixed name `oidc`: nothing of the request or of the account is kept."""
         with self.transaction() as c:
             limits.record_failure(c, login_name_digest('oidc'), limits.ip_bucket(client_ip))
+
+    def create_invitation(self, actor, email=None, grants=(), ready=None):
+        """`POST /v1/invitations` (T-46, CA-22): the global administrator invites whoever holds the link, or only the Google account of `email`, with `grants` (`{project_id, level}`) on
+        projects it may delegate; accepting checks them again. `ready` raises when nobody could accept it (no Google client); only the administrator learns that. `(row, token)`: the token is shown by this answer and nowhere else, the database keeps its hash. No e-mail is sent."""
+        token, iid = 'kinv_' + secrets.token_urlsafe(32), new_id()
+        with self.transaction() as c:
+            self._global_admin(c, actor)
+            if ready:
+                ready()
+            c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))  # a disabling of the caller waits, or is seen by the check that follows
+            invalidate_auth(c)
+            self._global_admin(c, actor)
+            address = None if email is None else normal_email(email)
+            if email is not None and not address:
+                raise MemoryError('invalid_email', 'The e-mail of the invitation is not valid', 422)
+            offered = [as_dict(grant) for grant in grants]
+            if len({grant['project_id'] for grant in offered}) != len(offered):
+                raise MemoryError('invalid_grants', 'A project is named more than once', 422)
+            for grant in offered:
+                self._delegate(c, actor, [grant['project_id']], SHARE_LEVELS[grant['level']])
+            row = c.execute("INSERT INTO memory.invitations(id,token_hash,created_by,email,grants,expires_at) VALUES(%s,%s,%s,%s,%s::jsonb,clock_timestamp()+(%s * interval '1 second')) "
+                            'RETURNING id,email,grants,expires_at', (iid, token_hash(token), actor['id'], address, canonical(offered), getattr(self, 'invite_ttl', DEFAULT_INVITE_TTL))).fetchone()
+            self._access_changed(c, actor, 'invitation.created', resource_id=iid)
+            audit_issuance_credential(self._audit, c, actor, 'invitation.created', iid)
+        return dict(row), token
+
+    def list_invitations(self, actor):
+        """`GET /v1/invitations` (T-46): for the global administrator, the last `INVITATIONS_LISTED`, the ones that still open the door first; never a token or its hash.
+        `suspended`: whoever made it is no longer an active global administrator, so it opens nothing until it is one again."""
+        with self.transaction() as c:
+            self._global_admin(c, actor)
+            return c.execute("""SELECT id,email,grants,status,created_by,created_at,expires_at,used_at,used_by FROM (
+                SELECT i.id,i.email,i.grants,a.username AS created_by,i.created_at,i.expires_at,i.used_at,u.username AS used_by,
+                CASE WHEN i.used_at IS NOT NULL THEN 'used' WHEN i.revoked_at IS NOT NULL THEN 'revoked' WHEN i.expires_at<=clock_timestamp() THEN 'expired'
+                     WHEN a.disabled OR NOT a.is_admin THEN 'suspended' ELSE 'pending' END AS status
+                FROM memory.invitations i JOIN memory.actors a ON a.id=i.created_by LEFT JOIN memory.actors u ON u.id=i.used_by) listed
+                ORDER BY status='pending' DESC,created_at DESC,id LIMIT %s""", (INVITATIONS_LISTED,)).fetchall()
+
+    def revoke_invitation(self, actor, invitation_id):
+        """`DELETE /v1/invitations/{id}` (T-46): the link opens nothing from now on. One already used is 409 (the account exists: disable it); one already revoked stays as it is.
+        One UPDATE against the one of the acceptance: whichever commits first wins, and the other sees it."""
+        with self.transaction() as c:
+            self._global_admin(c, actor)
+            c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
+            invalidate_auth(c)
+            self._global_admin(c, actor)
+            if c.execute('UPDATE memory.invitations SET revoked_at=clock_timestamp() WHERE id=%s AND used_at IS NULL AND revoked_at IS NULL', (invitation_id,)).rowcount:
+                self._access_changed(c, actor, 'invitation.revoked', resource_id=invitation_id)
+            else:
+                row = c.execute('SELECT used_at FROM memory.invitations WHERE id=%s', (invitation_id,)).fetchone()
+                if not row:
+                    raise NotFound()
+                if row['used_at']:
+                    raise Conflict('The invitation was already accepted; disable the user instead')
+        return {'id': invitation_id, 'revoked': True}
 
     def list_own_identities(self, actor):
         """`GET /v1/auth/identities` (T-44, CA-20): the external accounts linked to the user who asks, the oldest first; never those of another user, and without the subject.

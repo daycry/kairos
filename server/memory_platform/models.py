@@ -286,6 +286,42 @@ class LinkedIdentity(Model):
 class LinkedIdentities(Model):
     items: list[LinkedIdentity]
 
+class InvitationGrant(Model):
+    project_id: Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]
+    level: Literal['read', 'write', 'read_write']
+
+class InvitationInput(Model):
+    """`POST /v1/invitations`. With `email`, only the Google account with that verified address may accept. `grants`: what the new user gets besides its own project; `admin` is not a level."""
+    email: Annotated[str, Field(max_length=320)] | None = None
+    grants: Annotated[list[InvitationGrant], Field(max_length=100)] = Field(default_factory=list)
+
+class InvitationCreated(Model):
+    """`url` carries the token in its fragment and is shown only here: Kairos keeps a hash and sends no e-mail."""
+    id: str
+    url: str
+    email: str | None = None
+    grants: list[InvitationGrant]
+    expires_at: AwareDatetime
+
+class Invitation(Model):
+    """`suspended`: whoever made it is no longer an active global administrator, so it cannot be accepted."""
+    id: str
+    email: str | None = None
+    grants: list[InvitationGrant]
+    status: Literal['pending', 'used', 'revoked', 'expired', 'suspended']
+    created_by: str
+    created_at: AwareDatetime
+    expires_at: AwareDatetime
+    used_at: AwareDatetime | None = None
+    used_by: str | None = Field(default=None, description='The username of the account that accepting it created')
+
+class Invitations(Model):
+    items: list[Invitation]
+
+class InvitationRevoked(Model):
+    id: str
+    revoked: bool
+
 class WebSessions(Model):
     items: list[WebSession]
 

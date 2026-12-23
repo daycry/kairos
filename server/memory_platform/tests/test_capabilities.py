@@ -27,9 +27,9 @@ from memory_platform.store import Store
 from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 
-ACTIONS = ('account.sessions', 'projects.create', 'users.list', 'users.manage')
+ACTIONS = ('account.sessions', 'invites.manage', 'projects.create', 'users.list', 'users.manage')
 RETIRED_ACTIONS = ('account.password',)  # T-43: still a value of the contract, which only grows; never published
-NOT_YET_PUBLISHED = {'invites.manage': 'T-46 (`/v1/invitations`)', 'tokens.ci': 'T-69 (`POST /v1/keys` as a token of CI)', 'apps.manage': 'T-70 (connected applications)'}
+NOT_YET_PUBLISHED = {'tokens.ci': 'T-69 (`POST /v1/keys` as a token of CI)', 'apps.manage': 'T-70 (connected applications)'}
 VOCABULARY = ('account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage', 'apps.manage', 'invites.manage', 'tokens.ci')
 PROJECT_PERMISSIONS = ['publish', 'read', 'validate', 'write']  # what `projects.<id>.permissions` may hold, sorted
 LEVELS = ['read', 'read_write', 'write']  # what `projects.<id>.share` may hold, sorted
@@ -40,6 +40,7 @@ ISSUER_EXPIRY, CHILD_EXPIRY = '2999-01-01T00:00:00+00:00', '2998-01-01T00:00:00+
 ACTION_ROUTES = {
     'users.list': [('GET', '/v1/users'), ('GET', '/v1/users/directory')],
     'users.manage': [('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/users/{user_id}/sessions'), ('POST', '/v1/users/{user_id}/sessions/revoke')],
+    'invites.manage': [('GET', '/v1/invitations'), ('POST', '/v1/invitations'), ('DELETE', '/v1/invitations/{invitation_id}')],
     'projects.create': [('POST', '/v1/projects')],
     'account.sessions': [('GET', '/v1/auth/identities'), ('GET', '/v1/auth/sessions'), ('POST', '/v1/auth/sessions/revoke-others')],
 }
@@ -88,9 +89,9 @@ NOT_ACCESS_IDS = {operation for operations in NOT_ACCESS.values() for operation 
 # Two guards of `NOT_ACCESS` that do not trust the two lists (fix2 of the review of phase 13, mutant N2: an access route moved to `NOT_ACCESS` and taken out of its table).
 # By path: no operation of `NOT_ACCESS` lives under the paths of users, keys or the identity. By code: no endpoint of `NOT_ACCESS` calls a writer of the access tables.
 # An exception of either goes here, one by one and with its reason (none today).
-ACCESS_PATHS = ('/v1/users', '/v1/keys', '/v1/auth')
+ACCESS_PATHS = ('/v1/users', '/v1/keys', '/v1/auth', '/v1/invitations')
 ACCESS_PATH_EXCEPTIONS = {}
-ACCESS_TABLES = re.compile(r'\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+memory\.(?:actors|api_keys|web_sessions|project_grants)\b', re.IGNORECASE)
+ACCESS_TABLES = re.compile(r'\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+memory\.(?:actors|api_keys|web_sessions|project_grants|invitations|pending_links|actor_identities)\b', re.IGNORECASE)
 ACCESS_WRITER_EXCEPTIONS = {}
 
 
@@ -124,7 +125,7 @@ def called_names(tree):
 
 
 def access_writers():
-    """The names of the functions of the package that write `actors`, `api_keys`, `web_sessions` or `project_grants`: those with such SQL (inline or in a constant of
+    """The names of the functions of the package that write `actors`, `api_keys`, `web_sessions`, `project_grants`, the invitations or the identities: those with such SQL (inline or in a constant of
     their module) and, transitively, those that call one of them. Only module functions and methods of classes, read from the source: no database needed."""
     direct, calls = set(), {}
     for path in sorted(Path(memory_platform.__file__).parent.glob('*.py')):
@@ -157,6 +158,7 @@ class CapabilitiesFixture(UsersFixture):
         super().setUp()
         self.store.create_project(self.admin, {'id': 'p2', 'title': 'Project 2'})
         self.cai = self.store.create_user(self.admin, {'username': 'cai', 'project_ids': ['p1'], 'scopes': ['read']})['id']
+        self.invitation = self.store.create_invitation({'id': self.admin['id'], 'credential_type': 'bootstrap'})[0]['id']
 
     def key(self, username, scopes, project_ids=('p1',), expires_at=None, field='token'):
         self.logins = getattr(self, 'logins', 0) + 1
@@ -189,9 +191,10 @@ class CapabilitiesFixture(UsersFixture):
 
     def call(self, client, headers, method, path, username=None, project='p1', scope='read', serial=[0]):
         serial[0] += 1
-        path = path.replace('{user_id}', self.cai)
+        path = path.replace('{user_id}', self.cai).replace('{invitation_id}', self.invitation)
         body = {('PATCH', '/v1/users/%s' % self.cai): {'disabled': True},
                 ('PUT', '/v1/users/%s/grants' % self.cai): {'grants': [{'project_id': 'p1', 'permissions': ['read']}]},
+                ('POST', '/v1/invitations'): {},
                 ('POST', '/v1/projects'): {'id': 'made%d' % serial[0], 'title': 'Made'},
                 # an expiry no later than the one of an expiring profile, so that the key it may delegate is not refused for its expiry (422) instead
                 ('POST', '/v1/keys'): {'name': 'made', 'project_ids': [project], 'scopes': [scope], 'expires_at': CHILD_EXPIRY}}.get((method, path))
@@ -247,13 +250,13 @@ class CapabilitiesTests(CapabilitiesFixture):
                 actions, delegate, delegate_keys = EXPECTED[name]
                 self.assertEqual(capabilities, {'features': {'observation_state': True}, 'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys, 'projects': PROJECTS[name],
                                                 **({'project_quota': QUOTA[name]} if name in QUOTA else {})})
-                self.assertFalse({'apps.manage', 'invites.manage', 'tokens.ci'} & set(capabilities['actions']), 'retired or not yet published')
+                self.assertFalse({'apps.manage', 'tokens.ci'} & set(capabilities['actions']), 'retired or not yet published')
                 if username is None:
-                    self.assertFalse({'users.list', 'users.manage', 'account.sessions'} & set(capabilities['actions']))
+                    self.assertFalse({'invites.manage', 'users.list', 'users.manage', 'account.sessions'} & set(capabilities['actions']))
                     self.assertFalse([p for p in capabilities['projects'].values() if 'share' in p or 'owner' in p], 'a key never shares nor transfers')
 
     def test_an_absent_action_is_403_on_each_of_its_routes_and_a_present_one_is_not(self):
-        order = ('users.list', 'users.manage', 'projects.create', 'account.sessions')
+        order = ('invites.manage', 'users.list', 'users.manage', 'projects.create', 'account.sessions')
         for name in PROFILES:
             client, headers, username = self.profile(name)
             published = set(self.me(client, headers, username)['capabilities']['actions'])

@@ -99,6 +99,8 @@ NO_TEXT_WRITES = {
     ('POST', CORPUS + '/rebuild'),
     ('POST', '/v1/keys/{key_id}/rotate'),
     ('POST', '/v1/users'),
+    ('POST', '/v1/invitations'),
+    ('DELETE', '/v1/invitations/{invitation_id}'),
     ('PATCH', '/v1/users/{user_id}'),
     ('PUT', '/v1/users/{user_id}/grants'),
     ('POST', '/v1/users/{user_id}/sessions/revoke'),
@@ -119,6 +121,7 @@ NO_TEXT_BODY_EXCEPTIONS = {
     ('POST', '/v1/auth/password'): (
         {'current_password', 'new_password'}, 'Answers 410 and reads nothing (T-43).'),
     ('POST', '/v1/auth/login'): ({'username', 'password'}, 'Answers 410 and reads nothing (T-43).'),
+    ('POST', '/v1/invitations'): ({'email', 'grants[].project_id'}, 'The id of a project that exists or 404, and an e-mail address or 422 (`normal_email`: one @, no space) that only the global administrator lists; no search reads it (T-46).'),
     ('POST', '/v1/users'): ({'username', 'password', 'project_ids[]'}, 'Answers 410 and reads nothing (T-43).'),
     ('POST', PROJECT + '/observations/get'): ({'ids[]'}, 'Existing observation references.'),
     ('PUT', '/v1/users/{user_id}/grants'): ({'grants[].project_id'}, 'Existing project references.'),

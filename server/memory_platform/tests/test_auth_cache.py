@@ -610,6 +610,7 @@ READ_EXCEPTIONS = {
     ('store_access.py', 'retire_it_service'): ({'api_keys', 'is_admin'}, False, 'verify the provisioned test key and refuse removal of an administrator; _global_admin authorizes the operator'),
     ('corpus_answers.py', 'CorpusAnswers._authorized'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
     ('extended_store.py', 'ExtendedStore._require'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
+    ('store_identity.py', 'IdentityMixin.list_invitations'): ({'is_admin'}, False, 'shows whether whoever made an invitation still administers (`suspended`) to someone `_global_admin` already admitted'),
     ('store_auth.py', 'AuthMixin.list_users'): ({'project_grants'}, False, 'shows the permissions of other users to someone `_global_admin` already admitted'),
     ('store_auth.py', 'AuthMixin.list_keys'): ({'api_keys'}, False, 'reads keys as the resource listed, not the credential of the caller; each row goes through `_require`'),
     ('store_auth.py', 'AuthMixin.revoke_key'): ({'api_keys'}, False, 'reads the key to revoke as the resource; each of its projects goes through `_require`'),
@@ -2005,6 +2006,7 @@ def store_calls(store, actor, pid, other, key_id):
         'list_own_sessions': lambda: store.list_own_sessions(actor), 'revoke_other_sessions': lambda: store.revoke_other_sessions(actor), 'revoke_user_sessions': lambda: store.revoke_user_sessions(actor, 'nobody'),
         'list_user_sessions': lambda: store.list_user_sessions(actor, 'nobody'), 'rotate_key': lambda: store.rotate_key(actor, key_id),
         'offer_project': lambda: store.offer_project(actor, pid, 'nobody'),
+        'create_invitation': lambda: store.create_invitation(actor), 'list_invitations': lambda: store.list_invitations(actor), 'revoke_invitation': lambda: store.revoke_invitation(actor, 'nothing'),
         'transfer_project': lambda: store.transfer_project(actor, pid),
         'decline_project': lambda: store.decline_project(actor, pid),
         'withdraw_project_offer': lambda: store.withdraw_project_offer(actor, pid),
@@ -2102,7 +2104,8 @@ class RouteTableTests(Fixture):
 # the eight that were there before is here (`GET /v1/users/{user_id}/sessions`: fix1 of the review of phase 3, gap 10, CA-42).
 ACCESS_ROUTES = (('GET', '/v1/users/directory'), ('POST', '/v1/auth/password'), ('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/auth/sessions'),
                  ('POST', '/v1/auth/sessions/revoke-others'), ('POST', '/v1/users/{user_id}/sessions/revoke'), ('GET', '/v1/users/{user_id}/sessions'),
-                 ('POST', '/v1/keys/{key_id}/rotate'), ('GET', '/v1/users/lookup'), ('GET', '/v1/auth/identities'))
+                 ('POST', '/v1/keys/{key_id}/rotate'), ('GET', '/v1/users/lookup'), ('GET', '/v1/auth/identities'),
+                 ('GET', '/v1/invitations'), ('POST', '/v1/invitations'), ('DELETE', '/v1/invitations/{invitation_id}'))
 EARLIER_ACCOUNT_ROUTES = {('POST', '/v1/auth/login'), ('POST', '/v1/auth/google/start'), ('GET', '/v1/auth/me'), ('POST', '/v1/auth/logout'), ('GET', '/v1/users'), ('POST', '/v1/users'),
                           ('GET', '/v1/keys'), ('POST', '/v1/keys'), ('DELETE', '/v1/keys/{key_id}')}
 ORIGIN = 'http://127.0.0.1:5173'
@@ -2147,7 +2150,7 @@ class AccessRoutesTableTests(Fixture):
 
     def test_the_table_is_every_new_route_of_account_and_users(self):
         found = {(method, route.path) for route in self.client.app.routes for method in getattr(route, 'methods', set()) - {'HEAD', 'OPTIONS'}
-                 if route.path.startswith(('/v1/auth', '/v1/users', '/v1/keys'))}
+                 if route.path.startswith(('/v1/auth', '/v1/users', '/v1/keys', '/v1/invitations'))}
         self.assertEqual(found - EARLIER_ACCOUNT_ROUTES, set(ACCESS_ROUTES), 'a new route of account or users needs its row here (the two logins take no credential)')
 
     def test_every_access_route_answers_401_to_a_dead_credential(self):

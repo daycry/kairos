@@ -302,6 +302,23 @@ def projects_per_user_setting(environ=None):
     return check_projects_per_user(int(raw))
 
 
+# How long an invitation and a pending link are good for (DC-03): `MEMORY_INVITE_TTL`, whole seconds, 72 hours by default, from five minutes to thirty days.
+DEFAULT_INVITE_TTL = 72 * 3600
+INVITE_TTL_RANGE = (300, 30 * 86400)
+
+
+def check_invite_ttl(value):
+    if type(value) is not int or not INVITE_TTL_RANGE[0] <= value <= INVITE_TTL_RANGE[1]:
+        raise ValueError('MEMORY_INVITE_TTL must be a whole number of seconds between %d and %d' % INVITE_TTL_RANGE)
+    return value
+
+
+def invite_ttl_setting(environ=None):
+    environ = os.environ if environ is None else environ
+    raw = environ.get('MEMORY_INVITE_TTL', str(DEFAULT_INVITE_TTL)).strip()
+    return check_invite_ttl(int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 10 else None)
+
+
 def check_limit(name, value):
     variable, _, low, high = LIMIT_SETTINGS[name]
     if type(value) is not int or not low <= value <= high:
@@ -737,6 +754,7 @@ class Settings:
     rate_limit_write_block_bytes: int = 0  # MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES: 0 = every request costs one token
     large_body_concurrency: int = 0  # MEMORY_LARGE_BODY_CONCURRENCY: 0 = no gate
     projects_per_user: int = DEFAULT_PROJECTS_PER_USER  # MEMORY_PROJECTS_PER_USER: projects a user who is not the global administrator may own; 0 = no quota (DC-04)
+    invite_ttl: int = DEFAULT_INVITE_TTL  # MEMORY_INVITE_TTL: seconds an invitation or a pending link is good for (DC-03)
 
     public_url: str = ''
     oidc_google_client_id: str = ''
@@ -770,6 +788,7 @@ class Settings:
         for name in LIMIT_SETTINGS:
             check_limit(name, getattr(self, name))
         check_projects_per_user(self.projects_per_user)
+        check_invite_ttl(self.invite_ttl)
 
     @classmethod
     def from_env(cls):
@@ -836,6 +855,6 @@ class Settings:
             metrics_mode=metrics_mode, mount_mcp=mount_mcp,
             login_max_failures=login_max_failures, login_window=login_window, trusted_proxies=proxies,
             login_ipv6_prefix=login_ipv6_prefix_setting(os.environ),
-            projects_per_user=projects_per_user_setting(),
+            projects_per_user=projects_per_user_setting(), invite_ttl=invite_ttl_setting(),
             **limit_settings(),
         )

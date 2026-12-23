@@ -56,7 +56,7 @@ ROUTE_CLASSES = {
     'memory_own_sessions': 'read', 'memory_own_identities': 'read', 'memory_projects': 'read', 'memory_get_policy': 'read', 'kairos_capture_policy': 'read', 'memory_keys': 'read',
     'kairos_work_state_read': 'read', 'kairos_team_work_read': 'read', 'kairos_team_search': 'read', 'kairos_team_brief': 'read', 'kairos_get_observations': 'read',
     'kairos_observation_search': 'read', 'kairos_observation_context': 'read', 'kairos_tool_uses': 'read', 'kairos_corpora': 'read', 'kairos_corpus': 'read',
-    'kairos_query_corpus': 'read', 'kairos_corpus_answer_status': 'read', 'memory_users': 'read', 'memory_user_directory': 'read', 'memory_user_sessions': 'read', 'memory_project_members': 'read', 'memory_user_lookup': 'read', 'memory_event_receipt': 'read',
+    'kairos_query_corpus': 'read', 'kairos_corpus_answer_status': 'read', 'memory_users': 'read', 'memory_user_directory': 'read', 'memory_invitations': 'read', 'memory_user_sessions': 'read', 'memory_project_members': 'read', 'memory_user_lookup': 'read', 'memory_event_receipt': 'read',
     'kairos_event_status': 'read', 'memory_job': 'read', 'memory_document_status': 'read', 'memory_document_manifest': 'read', 'memory_search': 'read', 'memory_details': 'read',
     'memory_context': 'read', 'memory_graph': 'read', 'memory_timeline': 'read', 'memory_sessions': 'read', 'memory_notes': 'read', 'memory_jobs': 'read', 'memory_history': 'read',
     'kairos_observations': 'read', 'kairos_rules': 'read', 'kairos_activity_log': 'read', 'memory_stats': 'read',
@@ -67,7 +67,7 @@ ROUTE_CLASSES = {
     'memory_rotate_key': 'write', 'memory_revoke_key': 'write', 'memory_create_user': 'write', 'memory_update_user': 'write', 'memory_replace_grants': 'write',
     'memory_revoke_user_sessions': 'write', 'memory_revoke_other_sessions': 'write', 'memory_change_password': 'write', 'memory_transfer_project': 'write',
     'memory_accept_owner': 'write', 'memory_decline_owner': 'write', 'memory_withdraw_owner': 'write',
-    'memory_set_member': 'write', 'memory_remove_member': 'write',
+    'memory_set_member': 'write', 'memory_remove_member': 'write', 'memory_create_invitation': 'write', 'memory_revoke_invitation': 'write',
 }
 # The tools of the internal MCP: the class of the route that does the same work (the MCP is not a cheaper door to it).
 MCP_TOOL_CLASSES = {

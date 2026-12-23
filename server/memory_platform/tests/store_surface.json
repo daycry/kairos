@@ -213,6 +213,11 @@
       "kind": "function",
       "signature": "(self, state, binding, client_ip)"
     },
+    "create_invitation": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, email=None, grants=(), ready=None)"
+    },
     "create_key": {
       "contextmanager": false,
       "kind": "function",
@@ -317,6 +322,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id, limit=20, cursor=None)"
+    },
+    "list_invitations": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor)"
     },
     "list_jobs": {
       "contextmanager": false,
@@ -432,6 +442,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, job_id)"
+    },
+    "revoke_invitation": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, invitation_id)"
     },
     "revoke_key": {
       "contextmanager": false,

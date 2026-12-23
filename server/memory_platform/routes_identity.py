@@ -1,4 +1,4 @@
-"""Login with Google (design.md DC-02): `POST /v1/auth/google/start` and `GET /oauth/google/callback`.
+"""Login with Google (design.md DC-02): `POST /v1/auth/google/start` and `GET /oauth/google/callback`. Invitations of the global administrator (DC-03): `/v1/invitations`.
 
 The browser that starts gets the cookie of the flow (`state_cookie`); the row of `oidc_states` keeps its hash and the hash of `state`, so the callback is good once, for ten minutes and in that browser
 only. No transaction is open while Google is asked. The callback answers a navigation: always a 303, to a path of the portal or to `/login?error=<code>`. The code, the ID token, the state,
@@ -10,7 +10,7 @@ import re
 import secrets
 from urllib.parse import urlencode
 
-from fastapi import Request
+from fastapi import Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -31,6 +31,21 @@ START_ERRORS = {
     429: {'model': m.Error, 'description': 'rate_limited: too many starts from the client, or too many failed logins',
           'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}}},
     503: {'model': m.Error, 'description': 'oidc_not_configured: the server has no Google client. google_unavailable: Google does not answer'},
+}
+INVITE_ERRORS = {
+    401: {'model': m.Error, 'description': 'Authentication required'},
+    403: {'model': m.Error, 'description': 'The global administrator with a session is needed (a key is never enough), or the request fails the origin or CSRF check'},
+}
+INVITE_CREATE_ERRORS = {
+    **INVITE_ERRORS,
+    404: {'model': m.Error, 'description': 'not_found: no such project'},
+    422: {'model': m.Error, 'description': 'invalid_email. invalid_grants: a project is named more than once. invalid_request'},
+    503: {'model': m.Error, 'description': 'oidc_not_configured: nobody could accept it'},
+}
+INVITE_REVOKE_ERRORS = {
+    **INVITE_ERRORS,
+    404: {'model': m.Error, 'description': 'No such invitation'},
+    409: {'model': m.Error, 'description': 'conflict: it was already accepted'},
 }
 
 
@@ -120,3 +135,18 @@ def add_google_routes(app, settings, store, auth, client_ip, set_session):
         if not code:
             set_session(response, token)
         return response
+
+
+def add_invitation_routes(app, settings, store, identity):
+    @app.get('/v1/invitations', operation_id='memory_invitations', response_model=m.Invitations, responses=INVITE_ERRORS)
+    def invitations(actor=Depends(identity)):
+        return {'items': store.list_invitations(actor)}
+
+    @app.post('/v1/invitations', status_code=201, operation_id='memory_create_invitation', response_model=m.InvitationCreated, responses=INVITE_CREATE_ERRORS)
+    def create_invitation(payload: m.InvitationInput, actor=Depends(identity)):
+        made, token = store.create_invitation(actor, payload.email, payload.grants, settings.require_google_oidc)
+        return {**made, 'url': settings.public_url + '/app/invite#' + token}  # the fragment reaches no server and no log
+
+    @app.delete('/v1/invitations/{invitation_id}', operation_id='memory_revoke_invitation', response_model=m.InvitationRevoked, responses=INVITE_REVOKE_ERRORS)
+    def revoke_invitation(invitation_id: str, actor=Depends(identity)):
+        return store.revoke_invitation(actor, invitation_id)

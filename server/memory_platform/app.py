@@ -307,6 +307,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     # The limits of this process (DC-2, DC-3; CA-17): `identity()` below and the internal MCP charge the same object, one bucket per credential for both doors.
     app.state.limits = limits.Limits(settings, save=lambda key_id, day, used: save_write_quota(store, key_id, day, used))
     store.projects_per_user = settings.projects_per_user  # the quota of `create_project` (DC-04)
+    store.invite_ttl = settings.invite_ttl  # the life of an invitation (DC-03)
     store.key_limit_defaults = limits.global_key_limits(settings)  # what a key lacks when another rotates it (`rotate_key`, fix2 of T-100): the global values of this process
     proxies = trusted_proxies(getattr(settings, 'trusted_proxies', ()) or ())
 
@@ -489,6 +490,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def identities(actor=Depends(identity)):
         # The Google accounts linked to the user signed in (a key gets 403): e-mail, when it was linked and its last login; not the subject.
         return {'items': store.list_own_identities(actor)}
+
+    routes_identity.add_invitation_routes(app, settings, store, identity)
 
     @app.post('/v1/auth/sessions/revoke-others', operation_id='memory_revoke_other_sessions', response_model=m.SessionsRevoked, responses=ACCESS_ERRORS)
     def revoke_other_sessions(actor=Depends(identity)):
