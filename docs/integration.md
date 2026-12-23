@@ -264,7 +264,7 @@ Keep the identifiers and the original body when you retry. After an uncertain de
 
 - It spends one more token of the bucket for every 32 KiB of body.
 - By default, `memory-api` serves a single write of 32 KiB or more at a time (`MEMORY_LARGE_BODY_CONCURRENCY`). Another one waits up to 1 s and then gets 429 `rate_limited` with `Retry-After: 2`, before it spends any quota. Reads do not take that slot, not even those that use `POST`.
-- A write that the [redaction](#what-the-redaction-refuses) refuses gives its write back to the daily quota, but not the token of the bucket. Other validation errors, such as an `invalid_agent_input` for size, range or format, give nothing back once it is charged.
+- A write that the [redaction](#what-the-redaction-refuses) refuses gives its write back to the daily quota, but not the token of the bucket. So does one refused with `invalid_request` because PostgreSQL cannot store a NUL character in it. Other validation errors, such as an `invalid_agent_input` for size, range or format, give nothing back once it is charged.
 
 **What the client in `client/` does:** it waits between one second and 24 hours plus one second of margin. With `rate_limited` it pauses reads and writes. With `quota_exceeded` it keeps calling `capture_policy`, `event_status` and `context`, and stores captures in its disk queue without spending attempts. The queue holds 200 pending captures and 8 MiB; the ones past that limit are dropped with `capture_queue_full`.
 
