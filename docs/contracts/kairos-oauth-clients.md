@@ -188,7 +188,7 @@ For a client without a browser on the same machine.
 - Validity: **90, 180 or 365 days**, chosen by the user in the consent (90 is preselected). `expires_in` is in seconds: 7 776 000, 15 552 000 or 31 536 000.
 - The server stores only a hash of the token, with `kind=oauth`, `client_id`, `resource`, projects, permissions and `expires_at` (CA-35). The token never appears in `/v1/auth/me`, in a list, in an event or in a log.
 - The token goes in `Authorization: Bearer <token>`. It goes through the same resolver, rate limits, quotas and audit as a key.
-- `POST <url>/oauth/revoke` (RFC 7009) with `token` and `client_id` revokes a token of that client. It answers 200 even for an unknown token. The next request with the revoked token gets 401 (CA-37).
+- `POST <url>/oauth/revoke` (RFC 7009) with `token` and `client_id` revokes a token of that client. It answers 200 with `{}` even for an unknown token, one of another client or a request without a token. Only a limit (429) or a failure (503) answers anything else. The next request with the revoked token gets 401 (CA-37).
 - A user can also revoke it from «Aplicaciones conectadas» in the portal (CA-43). An `oauth` token cannot be rotated: rotating it answers 409 `reconnect_required` (CA-45).
 
 ### Other kinds of credential
@@ -232,7 +232,7 @@ The clients of this contract only hold `oauth` tokens. They may still meet the o
 | `POST /oauth/device_authorization` | none | Starts the device flow | 30/min |
 | `GET /app/device` (`verification_uri`) | browser session (Google) | The user types and approves the code | 5 wrong codes in 15 min per session: 429 |
 | `POST /oauth/token` | none (public client) | Code and device code exchange | 60/min |
-| `POST /oauth/revoke` | none (public client) | Revocation (RFC 7009) | — |
+| `POST /oauth/revoke` | none (public client) | Revocation (RFC 7009) | 60/min |
 | `POST /oauth/register` (`registration_endpoint`, only if DCR is on) | none | DCR (RFC 7591), for third-party clients only | 30/h |
 | `GET /v1/auth/me` | Bearer | Identity, key and capabilities | identity bucket per credential |
 | `/mcp` | Bearer | The MCP server (`kairos-mcp`) | as any tool call |

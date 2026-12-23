@@ -105,6 +105,7 @@ NO_TEXT_WRITES = {
     ('DELETE', '/v1/invitations/{invitation_id}'),
     ('POST', '/v1/oauth/requests/{request_id}/decision'),
     ('POST', '/oauth/token'),
+    ('POST', '/oauth/revoke'),
     ('PATCH', '/v1/users/{user_id}'),
     ('PUT', '/v1/users/{user_id}/grants'),
     ('POST', '/v1/users/{user_id}/sessions/revoke'),
@@ -120,6 +121,7 @@ NO_TEXT_WRITES = {
 # Forms of the RFCs, not in the OpenAPI: they have no model to walk.
 FORMS = {
     ('POST', '/oauth/token'): 'It stores nothing that it receives: the name of the token is the one of the grant, checked when the client registered.',
+    ('POST', '/oauth/revoke'): 'It stores nothing that it receives.',
 }
 # Expected free strings in otherwise non-persisting request bodies.
 # Exact field lists force a decision when any of these models grows.

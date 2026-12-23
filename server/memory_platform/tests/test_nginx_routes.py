@@ -77,6 +77,13 @@ class McpRouteTests(unittest.TestCase):
         self.assertEqual(tuple(re.findall(r'location [^{]*well-known[^{]*\{', CONF)), WELL_KNOWN)
         self.assertIn('return 404;', block('location / {'))
 
+    def test_t64_the_policies_of_the_portal_and_of_the_error_page_both_reach_the_browser(self):
+        # A location without `add_header` inherits the ones of the server, and nothing takes away the policy that the API sends with its page: the browser obeys both.
+        oauth = '\n'.join(directives(block('location /oauth/ {')))
+        self.assertNotIn('add_header', oauth)
+        self.assertNotIn('proxy_hide_header', oauth)
+        self.assertRegex(CONF, r"\n        add_header Content-Security-Policy \"[^\"]*frame-ancestors 'none'[^\"]*\" always;")
+
     def test_t55_the_entry_pages_are_the_portal(self):
         for path in ('/app/invite', '/app/connect', '/app/device'):
             with self.subTest(path=path):

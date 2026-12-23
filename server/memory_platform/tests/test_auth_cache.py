@@ -570,6 +570,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('store_identity.py', 'open_invitation'): 'the token of an invitation is the credential: whether it is good, no actor yet (T-47)',
         ('store_oauth.py', 'register_client'): 'a client that registers itself: no actor (T-59)', ('store_oauth.py', 'oauth_client'): 'the public data of a client by its identifier: no actor (T-59)',
         ('store_oauth.py', 'save_client_document'): 'the copy of the public document of a client: no actor (T-60)', ('store_oauth.py', 'create_oauth_request'): 'a client that asks: no actor until a user decides (T-62)',
+        ('store_oauth.py', 'revoke_oauth_token'): 'the token is the credential, and it only ends (T-64)',
         ('store_oauth.py', 'exchange_code'): 'the code and its verifier are the credential; `issue_token` resolves what its user may do (T-63)',
         ('store_identity.py', 'record_google_failure'): 'a refused login: no actor (T-40)',
         ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
@@ -613,6 +614,7 @@ RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.'
 # and every table named must be read (an entry that no longer reads what it declares is stale).
 _PROBE = 'operator command (admin probe-provision) on a direct connection, with no request actor: '
 READ_EXCEPTIONS = {
+    ('store_oauth.py', 'OAuthMixin.revoke_oauth_token'): ({'api_keys'}, False, 'finds the token to revoke as the resource: having it is what lets a client end it (T-64)'),
     ('store_access.py', 'retire_it_service'): ({'api_keys', 'is_admin'}, False, 'verify the provisioned test key and refuse removal of an administrator; _global_admin authorizes the operator'),
     ('corpus_answers.py', 'CorpusAnswers._authorized'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
     ('extended_store.py', 'ExtendedStore._require'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
@@ -635,6 +637,7 @@ READ_EXCEPTIONS = {
     ('store_access.py', 'AccessMixin.set_member'): ({'project_grants'}, False, 'reads the grants of the member it changes (the resource) only to audit the ones before and to keep its `admin`; the caller is decided by `_share_authorize` before and again after the locks'),
     ('store_access.py', 'AccessMixin.remove_member'): ({'project_grants'}, False, 'reads the grants of the member it removes (the resource) to audit the ones before and to answer 404 when there are none; the caller is decided by `_share_authorize` before and again after the locks'),
     # T-20, listed in DC-1 with `list_keys` and `revoke_key` («la rotación nueva»): the key read is the resource rotated, not the credential of the caller
+    ('store_access.py', 'AccessMixin._revoke_token'): ({'api_keys'}, False, 'takes the user of the token it revokes, only to audit it; whoever calls proved the token or the code it came from (T-63, T-64)'),
     ('store_access.py', 'AccessMixin.rotate_key'): ({'api_keys'}, False, 'reads the key it rotates as the resource (its owner, to lock that row and to tell the owner from anyone else; its name, projects, permissions and state, to copy them and to refuse a revoked, expired or rotated one); the caller is decided by `_active`, by `_global_admin` when it is not the owner and by `_delegate` on the projects and permissions of that key, before the locks and again after them'),
     ('probe.py', 'probe_state'): ({'project_grants', 'is_admin'}, False, _PROBE + 'it reads whether the probe project already has grants of another actor and whether the service actor is an administrator, to refuse to adopt them'),
     ('probe.py', 'admin_actor'): ({'is_admin'}, False, _PROBE + 'it finds the administrator the command acts as (named by the operator, or the first one), no request is being decided'),

@@ -90,6 +90,7 @@ class CsrfTests(AccessAuthzFixture):
         ('POST', '/v1/auth/google/start'): 'there is no session yet; it checks the origin by itself',
         ('POST', '/oauth/register'): 'a program registers itself, without a browser; it gives no access',
         ('POST', '/oauth/token'): 'a program exchanges its code; the code and its verifier are the credential',
+        ('POST', '/oauth/revoke'): 'a program ends its own token; the token is the credential',
     }
 
     def state_changing_routes(self):
@@ -99,7 +100,8 @@ class CsrfTests(AccessAuthzFixture):
         app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False, public_url='https://kairos.example.com'), store=self.store, auth=self.auth)
         good = {'client_name': 'Fixture', 'redirect_uris': ['http://127.0.0.1/callback'], 'token_endpoint_auth_method': 'none'}
         requests = {('POST', '/oauth/register'): (({'json': good}, 201), ({'json': {}}, 400)),
-                    ('POST', '/oauth/token'): (({'data': {'grant_type': 'authorization_code', 'client_id': 'kairos-mem', 'code': 'x', 'redirect_uri': 'http://127.0.0.1/callback', 'code_verifier': 'v' * 43}}, 400), ({'data': {}}, 400))}  # one that is good: test_oauth_token
+                    ('POST', '/oauth/token'): (({'data': {'grant_type': 'authorization_code', 'client_id': 'kairos-mem', 'code': 'x', 'redirect_uri': 'http://127.0.0.1/callback', 'code_verifier': 'v' * 43}}, 400), ({'data': {}}, 400)),  # one that is good: test_oauth_token
+                    ('POST', '/oauth/revoke'): (({'data': {'token': 'x', 'client_id': 'kairos-mem'}}, 200), ({'data': {}}, 200))}
         self.assertEqual(set(requests), {route for route in self.NO_SESSION if route[1].startswith('/oauth/')}, 'the request of a new route goes here')
         bare = TestClient(app)
         signed, headers = TestClient(app), {'Origin': 'https://attacker.example'}

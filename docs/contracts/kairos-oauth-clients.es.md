@@ -190,7 +190,7 @@ Para un cliente sin navegador en la misma máquina.
 - Validez: **90, 180 o 365 días**, que el usuario elige en el consentimiento (90 viene preseleccionado). `expires_in` va en segundos: 7 776 000, 15 552 000 o 31 536 000.
 - El servidor guarda solo un hash del token, con `kind=oauth`, `client_id`, `resource`, proyectos, permisos y `expires_at` (CA-35). El token no aparece nunca en `/v1/auth/me`, en una lista, en un evento ni en un log.
 - El token va en `Authorization: Bearer <token>`. Pasa por el mismo resolvedor, límites de ritmo, cuotas y auditoría que una clave.
-- `POST <url>/oauth/revoke` (RFC 7009) con `token` y `client_id` revoca un token de ese cliente. Responde 200 incluso con un token desconocido. La siguiente petición con el token revocado recibe 401 (CA-37).
+- `POST <url>/oauth/revoke` (RFC 7009) con `token` y `client_id` revoca un token de ese cliente. Responde 200 con `{}` incluso con un token desconocido, uno de otro cliente o una petición sin token. Solo un límite (429) o un fallo (503) responden otra cosa. La siguiente petición con el token revocado recibe 401 (CA-37).
 - Un usuario también puede revocarlo desde «Aplicaciones conectadas» en el portal (CA-43). Un token `oauth` no se puede rotar: rotarlo responde 409 `reconnect_required` (CA-45).
 
 ### Otros tipos de credencial
@@ -234,7 +234,7 @@ Los clientes de este contrato solo tienen tokens `oauth`. Aun así pueden encont
 | `POST /oauth/device_authorization` | ninguna | Inicia el flujo de dispositivo | 30/min |
 | `GET /app/device` (`verification_uri`) | sesión del navegador (Google) | El usuario escribe y aprueba el código | 5 códigos erróneos en 15 min por sesión: 429 |
 | `POST /oauth/token` | ninguna (cliente público) | Canje del código y del código de dispositivo | 60/min |
-| `POST /oauth/revoke` | ninguna (cliente público) | Revocación (RFC 7009) | — |
+| `POST /oauth/revoke` | ninguna (cliente público) | Revocación (RFC 7009) | 60/min |
 | `POST /oauth/register` (`registration_endpoint`, solo si DCR está activado) | ninguna | DCR (RFC 7591), solo para clientes de terceros | 30/h |
 | `GET /v1/auth/me` | Bearer | Identidad, clave y capacidades | cubo de identidad por credencial |
 | `/mcp` | Bearer | El servidor MCP (`kairos-mcp`) | como cualquier llamada a una herramienta |

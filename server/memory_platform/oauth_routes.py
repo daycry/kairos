@@ -1,5 +1,5 @@
 """The authorization server (design.md DC-06): its metadata (RFC 9728 and RFC 8414), which clients read before they have a credential, their registration (RFC 7591), the authorization (RFC 6749
-and 7636), the consent of the user, which the portal shows and answers for it with its session (`/v1/oauth/requests/{id}`, in the OpenAPI), and the exchange of the code for a token.
+and 7636), the consent of the user, which the portal shows and answers for it with its session (`/v1/oauth/requests/{id}`, in the OpenAPI), the exchange of the code for a token, and its revocation (RFC 7009).
 
 Every address comes from MEMORY_PUBLIC_URL and none from the request (`Host` and the headers of a proxy are written by whoever asks). Without a public URL there is nothing true to say: 404.
 Every 401 of `/v1` sends a client to them (`challenge`, RFC 6750).
@@ -20,7 +20,7 @@ from .store_access import TOKEN_DAYS
 PROTECTED_RESOURCE = '/.well-known/oauth-protected-resource'
 AUTHORIZATION_SERVER = '/.well-known/oauth-authorization-server'
 PREFIX = '/oauth/'
-REGISTER, AUTHORIZE, TOKEN = PREFIX + 'register', PREFIX + 'authorize', PREFIX + 'token'
+REGISTER, AUTHORIZE, TOKEN, REVOKE = (PREFIX + name for name in ('register', 'authorize', 'token', 'revoke'))
 CONNECT = '/app/connect'  # the page of the portal that shows the consent
 MCP = '/mcp'  # the second name of the same resource: a client of the MCP names the address it calls
 SCOPES = ['read', 'write']
@@ -144,7 +144,7 @@ def add_metadata_routes(app, settings):
             'authorization_endpoint': url + AUTHORIZE,
             'token_endpoint': url + TOKEN,
             **({'registration_endpoint': url + REGISTER} if settings.oauth_dcr else {}),
-            'revocation_endpoint': url + '/oauth/revoke',
+            'revocation_endpoint': url + REVOKE,
             'device_authorization_endpoint': url + '/oauth/device_authorization',
             'response_types_supported': ['code'],
             'grant_types_supported': list(oauth_clients.GRANT_TYPES),
@@ -252,6 +252,17 @@ def add_client_routes(app, settings, store, client_ip):
             raise oauth_clients.OAuthError('invalid_grant', 'The code is unknown, used or expired, or it does not belong to this request', 400)
         return JSONResponse({'access_token': issued['token'], 'token_type': 'Bearer', 'expires_in': issued['ttl_days'] * 86400, 'scope': ' '.join(name for name in SCOPES if name in issued['scopes'])},
                             headers={'Pragma': 'no-cache'})
+
+    @app.post(REVOKE, operation_id='oauth_revoke', include_in_schema=False)
+    async def revoke(request: Request):
+        """200 whatever came: whoever asks learns nothing of a token that is not its own (RFC 7009 section 2.2)."""
+        if not settings.public_url:
+            raise NotFound()
+        app.state.ip_window.charge('revoke', client_ip(request))
+        sent = await form(request) or {}
+        if sent.get('token') and oauth_clients.well_formed(sent.get('client_id', '')):
+            await run_in_threadpool(store.revoke_oauth_token, sent['token'], sent['client_id'])
+        return {}
 
 
 def add_consent_routes(app, settings, store, identity):

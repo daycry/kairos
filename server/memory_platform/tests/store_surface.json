@@ -558,6 +558,11 @@
       "kind": "function",
       "signature": "(self, actor, key_id)"
     },
+    "revoke_oauth_token": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, token, client_id)"
+    },
     "revoke_other_sessions": {
       "contextmanager": false,
       "kind": "function",

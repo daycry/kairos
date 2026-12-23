@@ -1645,17 +1645,22 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-64 — `/oauth/revoke`, CSRF, origen, `frame-ancestors` y `state`
 
 - **Descripción**: RFC 7009 con 200 siempre; origen y CSRF en las rutas con sesión; sin incrustar la autorización; `state` de un solo uso. Reglas R2 y R14 de `design.md`.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
 - **Previsión IA**: 340 k in / 30 k out tok
 - **Dependencias**: T-63
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/app.py`, `web/nginx.conf`, `server/memory_platform/tests/test_oauth_revoke.py`
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/limits.py`, `server/memory_platform/app.py`, `web/nginx.conf`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.es.md`, `docs/configuration.md`, `docs/configuration.es.md`, `CHANGELOG.md`, `CHANGELOG.es.md`, `server/memory_platform/tests/test_oauth_revoke.py`, `server/memory_platform/tests/test_nginx_routes.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_oauth_metadata.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Tras revocar, la petición siguiente recibe 401
+- [x] Tras revocar, la petición siguiente recibe 401 — `test_the_next_request_with_the_token_is_401`
+- RED: `test_oauth_revoke`, 16 fallos y 2 errores en 6 pruebas (404 donde se espera 200; `Store` sin `revoke_oauth_token`) · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: los 19 módulos de OAuth, permisos, nginx y recorrido de rutas, 441 pruebas: 435 OK y seis fallos con una sola causa (el escritor `_revoke_token` de T-63 no estaba en la lista revisada de lecturas de `test_auth_cache`); anotado con su motivo, `test_auth_cache`, `test_oauth_revoke` y `test_redaction_routes`, 91 OK. Siete mutantes, todos detectados. Con un `nginx:1.28-alpine` real y el `web/nginx.conf` del repositorio (solo cambian las direcciones de los servicios), la página de error llega con las dos CSP, la suya y la del portal, ambas con `frame-ancestors 'none'`, y no repite el `client_id` recibido. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Una aplicación puede terminar su propio token en `/oauth/revoke`: la petición siguiente con él recibe 401.
+
+**Notas**: `web/nginx.conf` y `app.py` no cambian: `location /oauth/` hereda las cabeceras del servidor y no quita las de la API; una prueba lo fija. El origen y el CSRF de la decisión los comprueba `credential`, como en el resto de `/v1`; `/oauth/register`, `/oauth/token` y `/oauth/revoke` no usan sesión, y otra prueba comprueba que la cookie no cambia su respuesta. `state` sirve una vez: se entrega a la petición que decide y se borra en la misma transacción. Las dos CSP dejan pasar el estilo de la página de error, así que se ve igual detrás de nginx.
 
 ### T-65 — Consentimiento en el portal (`/app/connect`) en los dos niveles
 

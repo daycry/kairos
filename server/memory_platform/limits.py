@@ -49,7 +49,7 @@ LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams')
 CLASSES = ('exempt', 'identity', 'read', 'write', 'stream')
 ROUTE_CLASSES = {
     'memory_liveness': 'exempt', 'memory_readiness': 'exempt', 'memory_metrics': 'exempt', 'memory_login': 'exempt', 'memory_logout': 'exempt',
-    'oauth_register': 'exempt', 'oauth_authorize': 'exempt', 'oauth_token': 'exempt',  # no credential: `IpWindow`
+    'oauth_register': 'exempt', 'oauth_authorize': 'exempt', 'oauth_token': 'exempt', 'oauth_revoke': 'exempt',  # no credential: `IpWindow`
     'memory_google_start': 'exempt', 'memory_google_callback': 'exempt',  # no credential yet: `IpWindow` and the block by IP of the login
     'oauth_protected_resource': 'exempt', 'oauth_protected_resource_mcp': 'exempt', 'oauth_authorization_server': 'exempt',  # fixed text of the settings, read before there is a credential
     'memory_identity': 'identity',
@@ -811,7 +811,7 @@ def record_failure(c, name, client_ip):
 
 # ---- the routes without a credential (DC-15) ----
 # class -> requests of an IP in any window of so many seconds; `client_document` is of everybody together (`oauth_clients.Clients`): each one is a request that this server sends out.
-IP_WINDOWS = {'google_start': (30, 60), 'register': (30, 3600), 'authorize': (30, 60), 'token': (60, 60), 'client_document': (30, 60)}
+IP_WINDOWS = {'google_start': (30, 60), 'register': (30, 3600), 'authorize': (30, 60), 'token': (60, 60), 'revoke': (60, 60), 'client_document': (30, 60)}
 
 
 class IpWindow:

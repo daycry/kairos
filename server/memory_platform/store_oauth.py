@@ -141,6 +141,13 @@ class OAuthMixin:
         except (Unauthorized, Forbidden, NotFound):  # the user was disabled or lost a permission after it decided (R9)
             return None
 
+    def revoke_oauth_token(self, token, client_id):
+        """Revoke a token of this client (RFC 7009). Whoever has the token may: nothing says whether there was one."""
+        with self.transaction() as c:
+            key = c.execute("SELECT id FROM memory.api_keys WHERE token_hash=%s AND kind='oauth' AND client_id=%s", (token_hash(token), client_id)).fetchone()
+            if key:
+                self._revoke_token(c, key['id'], 'oauth.revoked')
+
     def save_client_document(self, client, seconds):
         """Keep the document of a client for so many seconds; whether it could: the identifier of a registered client is never replaced."""
         with self.transaction() as c:
