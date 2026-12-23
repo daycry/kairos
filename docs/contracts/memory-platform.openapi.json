@@ -4647,7 +4647,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -4851,7 +4859,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -4957,7 +4973,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -5014,7 +5038,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -5503,7 +5535,15 @@
                 }
               }
             },
-            "description": "Authentication required"
+            "description": "Authentication required",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -5568,7 +5608,15 @@
                 }
               }
             },
-            "description": "Authentication required"
+            "description": "Authentication required",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -5666,7 +5714,15 @@
                 }
               }
             },
-            "description": "Authentication required"
+            "description": "Authentication required",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -6218,7 +6274,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -6538,7 +6602,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -6885,7 +6957,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -7003,7 +7083,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8130,7 +8218,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8227,7 +8323,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8343,7 +8447,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8674,7 +8786,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8772,7 +8892,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8853,7 +8981,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8934,7 +9070,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -9582,7 +9726,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10013,7 +10165,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10498,7 +10658,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10596,7 +10764,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10704,7 +10880,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10802,7 +10986,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10890,7 +11082,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {

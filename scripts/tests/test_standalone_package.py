@@ -77,6 +77,19 @@ class StandaloneTest(unittest.TestCase):
         self.assertEqual(len(images), 5)
         self.assertEqual(online, local)
 
+    def test_kairos_mcp_takes_the_public_url_of_the_installation(self):
+        # T-56: from the settings the setup wrote. An installation that never configured Google has none, and its MCP starts all the same.
+        import json, os
+        mcp = self.stack.stack('multilingual-e5-small', 384)['services']['memory-mcp']
+        self.assertNotIn('KAIROS_PUBLIC_URL', mcp['environment'])
+        for settings, expected in (({'MEMORY_PUBLIC_URL':'https://kairos.example.com'},'https://kairos.example.com'), ({'MEMORY_COOKIE_SECURE':'0'},'')):
+            with self.subTest(settings=settings), tempfile.TemporaryDirectory() as state, patch.dict('os.environ'), patch('os.execvp') as run:
+                (Path(state)/'installed.json').write_text(json.dumps(settings))
+                (Path(state)/'origin').write_text('http://127.0.0.1:5173\n')
+                exec(mcp['entrypoint'][2].replace('/state/', Path(state).as_posix()+'/'), {})
+                self.assertEqual((os.environ['KAIROS_PUBLIC_URL'], os.environ['KAIROS_ALLOWED_ORIGINS']), (expected, 'http://127.0.0.1:5173'))
+                run.assert_called_once_with('python',['python','-m','kairos_mcp.app'])
+
     def test_nginx_routes(self):
         config = self.stack.nginx()
         self.assertIn('location = /setup/finish',config)

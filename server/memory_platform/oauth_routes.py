@@ -1,6 +1,7 @@
 """The authorization server (design.md DC-06): its metadata (RFC 9728 and RFC 8414), which clients read before they have a credential.
 
 Every address comes from MEMORY_PUBLIC_URL and none from the request (`Host` and the headers of a proxy are written by whoever asks). Without a public URL there is nothing true to say: 404.
+Every 401 of `/v1` sends a client to them (`challenge`, RFC 6750).
 Like the callback of Google, these routes are not in the OpenAPI: their form is the one of the RFCs and of `docs/contracts/kairos-oauth-clients.md`."""
 from .errors import NotFound
 
@@ -8,6 +9,16 @@ PROTECTED_RESOURCE = '/.well-known/oauth-protected-resource'
 AUTHORIZATION_SERVER = '/.well-known/oauth-authorization-server'
 MCP = '/mcp'  # the second name of the same resource: a client of the MCP names the address it calls
 SCOPES = ['read', 'write']
+CHALLENGE = {'WWW-Authenticate': {'description': 'Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error="invalid_token"`', 'schema': {'type': 'string'}}}
+
+
+def challenge(public_url, authorization):
+    """The `WWW-Authenticate` of a 401 of `/v1`. Without a public URL there are no metadata to name."""
+    scheme, _, token = (authorization or '').partition(' ')
+    said = ['resource_metadata="%s"' % (public_url + PROTECTED_RESOURCE)] if public_url else []
+    if scheme.lower() == 'bearer' and token.strip():
+        said.append('error="invalid_token"')
+    return ' '.join(['Bearer', ', '.join(said)]).strip()
 
 
 def add_metadata_routes(app, settings):

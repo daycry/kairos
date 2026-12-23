@@ -20,6 +20,7 @@ En esta página, «MCP interno» es el que lleva dentro `memory-api`. Está en d
 | Variable | Obligatoria | Valor por defecto | Significado |
 |---|---|---|---|
 | `KAIROS_API_URL` | Sí | — | URL base de la API, por ejemplo `http://memory-api:8790`. Sin ella, o sin esquema `http(s)`, el proceso no arranca y el error nombra la variable |
+| `KAIROS_PUBLIC_URL` | Sí | — | Dirección del servidor para sus clientes, el mismo valor que `MEMORY_PUBLIC_URL` (por ejemplo `https://kairos.example.com`). Va en el 401. Sin la variable, o con un valor que no sea un origen, el proceso no arranca y el error la nombra. Si el servidor no tiene URL pública, déjala vacía |
 | `KAIROS_API_TIMEOUT` | No | `30` | Plazo en segundos de cada petición a `/v1` (mayor que 0 y como máximo 600). Una llamada de herramienta, con sus lecturas previas, dura como máximo 4 veces este plazo |
 | `KAIROS_ALLOWED_ORIGINS` | No | vacío | Orígenes exactos separados por comas, los mismos que `MEMORY_ALLOWED_ORIGINS` del servidor. Sus nombres de host se aceptan en la cabecera `Host`, además de `localhost`, `127.0.0.1`, `[::1]` y `memory-mcp` (protección frente a DNS rebinding) |
 | `KAIROS_MAX_BODY_BYTES` | No | `262144` | Tamaño máximo del cuerpo de una petición MCP. Un exceso es un 413 `body_too_large` antes de leer nada más. Debe coincidir con `MEMORY_MAX_BODY_BYTES` |
@@ -31,7 +32,7 @@ Con una imagen suelta:
 
 ```bash
 docker build -f mcp/Dockerfile -t kairos-mcp mcp/
-docker run --rm -e KAIROS_API_URL=http://host.docker.internal:8790 -p 127.0.0.1:8791:8791 kairos-mcp
+docker run --rm -e KAIROS_API_URL=http://host.docker.internal:8790 -e KAIROS_PUBLIC_URL=http://127.0.0.1:5173 -p 127.0.0.1:8791:8791 kairos-mcp
 ```
 
 Endpoints: `POST /mcp/` (MCP por *streamable HTTP*, sin sesión, respuestas JSON) y `GET /health/live` (`{"status":"live"}`, sin credencial y sin llamar a la API).
@@ -42,6 +43,7 @@ Solo `Authorization: Bearer <clave>`; el esquema puede ir en cualquier combinaci
 
 - **Sin cabecera, o con otro esquema:** 401 con el cuerpo `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`, sin llamar a la API.
 - **Clave rechazada:** kairos-mcp no sabe si una clave es válida hasta que `/v1` la juzga. Si la API responde 401 (clave revocada, desactivada o inventada), la respuesta HTTP de esa petición MCP es el mismo 401.
+- **Dónde entrar:** cada 401 lleva `WWW-Authenticate: Bearer resource_metadata="<KAIROS_PUBLIC_URL>/.well-known/oauth-protected-resource/mcp"`, y `error="invalid_token"` cuando llegó un token. Con `KAIROS_PUBLIC_URL` vacía no nombra metadatos.
 - **Mensajes que no llaman a una herramienta:** `initialize`, `tools/list` y los demás comprueban la credencial con `GET /v1/auth/me` y responden 401 si la rechaza. `important_workflow`, que no hace petición propia, hace la misma comprobación. Si la API no responde, la petición no se rechaza: fallará la llamada de herramienta, con su mensaje.
 - **Llamadas que no llegan a `/v1`:** una herramienta desconocida, unos argumentos que no cumplen el esquema o un UUID inválido se rechazan antes de mirar la credencial, con el error de la herramienta. No filtra nada: los esquemas son públicos y no se accede a datos.
 - **Cliente HTTP:** no usa las variables de proxy del entorno (`HTTP_PROXY`, `ALL_PROXY`…) ni sigue redirecciones. La cabecera solo viaja a `KAIROS_API_URL`.

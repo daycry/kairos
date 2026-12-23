@@ -79,8 +79,11 @@ def stack(model, dimensions):
     worker = services['memory-worker']
     mcp = services['memory-mcp']
     mcp['volumes'] = ['settings:/state:ro']
-    mcp['environment'].pop('KAIROS_ALLOWED_ORIGINS')
-    mcp['entrypoint'] = ['python','-c', WAIT + 'os.environ["KAIROS_ALLOWED_ORIGINS"]=open("/state/origin").read().strip()\nos.execvp("python",["python","-m","kairos_mcp.app"])']
+    for name in ('KAIROS_ALLOWED_ORIGINS', 'KAIROS_PUBLIC_URL'):
+        mcp['environment'].pop(name)
+    # An installation from before Google sign-in has no public URL in its settings until `configure-google`: the MCP starts all the same.
+    mcp['entrypoint'] = ['python','-c', 'import json\n' + WAIT + 'os.environ["KAIROS_ALLOWED_ORIGINS"]=open("/state/origin").read().strip()\n'
+                         'os.environ["KAIROS_PUBLIC_URL"]=json.load(open("/state/installed.json")).get("MEMORY_PUBLIC_URL","")\nos.execvp("python",["python","-m","kairos_mcp.app"])']
     mcp['depends_on'] = {'memory-api': {'condition':'service_started'}}
     for service in (worker, mcp):
         test = service['healthcheck']['test']

@@ -67,6 +67,8 @@ flowchart LR
 
 Who talks to whom: the agent talks only to an MCP; kairos-mcp talks only to `/v1`; only the server talks to the database and to the embeddings server. In the advanced deployment, the API reaches Google through `memory-egress`, which accepts only `CONNECT` to port 443 of a closed list of names. A key without permission gets the same error from either MCP, and a 401 of `/v1` is the 401 of the MCP request.
 
+For an OAuth client, `/v1` and `/mcp/` are two names of the same resource, with one authorization server: `MEMORY_PUBLIC_URL`. The hop from kairos-mcp to `/v1` stays inside that resource: it forwards the Bearer of the request, only to `KAIROS_API_URL`, and never obtains or keeps a token of its own.
+
 ## Stack and configuration
 
 The backend uses Python, FastAPI, Pydantic and PostgreSQL through psycopg. MCP uses FastMCP. The web uses TypeScript and Vite; the map loads its renderer when you use it. The installer uses Node `>=20.12.0`, ECMAScript modules and no npm dependency at run time. The exact versions are the ones declared in the manifests of the code, not in this document.

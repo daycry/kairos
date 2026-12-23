@@ -9,6 +9,11 @@ The server and kairos-mcp are at version 0.6.0. The `@daycry/kairos` CLI stays a
 ### Added — OAuth for clients (identity-oauth, milestone H3)
 
 - **OAuth metadata.** The server publishes the documents that let a client find out where to sign in (`/.well-known/oauth-protected-resource`, the same for `/mcp`, and `/.well-known/oauth-authorization-server`). Their addresses come from `MEMORY_PUBLIC_URL`; without it they answer 404. [Configuration](docs/configuration.md#oauth-metadata).
+- **Every 401 says where to sign in.** The 401 of `/v1` and `/mcp/` carry `WWW-Authenticate` with the address of the metadata, and `error="invalid_token"` when a token came. The body does not change.
+
+### Changed
+
+- **kairos-mcp needs `KAIROS_PUBLIC_URL`.** The Compose files of Kairos set it from `MEMORY_PUBLIC_URL`. If you keep one of your own, add the variable before you update: without it kairos-mcp does not start. [Update](docs/operations-upgrade.md#from-060-kairos_public_url).
 
 ## [0.6.0] - 2026-12-23
 

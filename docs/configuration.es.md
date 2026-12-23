@@ -85,6 +85,8 @@ La entrada con Google termina siempre en `MEMORY_PUBLIC_URL`, así que ese orige
 
 Un cliente OAuth averigua dónde entrar con tres documentos públicos, que no piden credencial: `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` y `/.well-known/oauth-authorization-server`. Todas sus direcciones salen de `MEMORY_PUBLIC_URL`, nunca de la petición. Mientras esté vacía, los tres responden 404. Cualquier otra ruta de `/.well-known/` también es un 404.
 
+Cada 401 de `/v1` y de `/mcp/` lleva la cabecera `WWW-Authenticate: Bearer resource_metadata="…"`, que envía al cliente a esos documentos, y añade `error="invalid_token"` cuando llegó un token. El cuerpo no cambia. Sin `MEMORY_PUBLIC_URL`, la cabecera no nombra ningún documento.
+
 ## Opciones disponibles en `.env`
 
 Son las opciones que más se cambian. El Compose las lee de `.env`: después de cambiarlas vuelve a desplegar los servicios; no basta con recargar el navegador.
@@ -382,6 +384,7 @@ El servicio `memory-mcp` del Compose no tiene secretos, DSN ni variables `MEMORY
 | Variable | Por defecto | Uso |
 |---|---|---|
 | `KAIROS_API_URL` | `http://memory-api:8790`, fijo en el Compose | URL base de la API. Obligatoria |
+| `KAIROS_PUBLIC_URL` | El valor de `MEMORY_PUBLIC_URL` | Dirección del servidor para sus clientes. Con ella cada 401 nombra los [metadatos de OAuth](#metadatos-de-oauth). Obligatoria: sin la variable, kairos-mcp no arranca. Vacía es válida: el 401 no nombra entonces ningún metadato |
 | `KAIROS_API_TIMEOUT` | `30` segundos | Plazo de cada petición a la API (como máximo 600). Una llamada completa dura como mucho 4 veces este plazo |
 | `KAIROS_ALLOWED_ORIGINS` | El valor de `MEMORY_ALLOWED_ORIGINS` | Orígenes cuyos nombres de host se aceptan |
 | `KAIROS_MAX_BODY_BYTES` | `262144` bytes | Tamaño máximo de una petición. Iguálalo a `MEMORY_MAX_BODY_BYTES` |

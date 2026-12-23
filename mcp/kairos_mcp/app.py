@@ -35,7 +35,7 @@ def security(allowed_origins):
     return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=list(dict.fromkeys(hosts)), allowed_origins=list(allowed_origins))
 
 
-def create_app(api_url=None, timeout=None, allowed_origins=(), transport=None, contract=None, max_body_bytes=DEFAULT_MAX_BODY_BYTES, validation_threads=DEFAULT_VALIDATION_THREADS):
+def create_app(api_url=None, timeout=None, allowed_origins=(), transport=None, contract=None, max_body_bytes=DEFAULT_MAX_BODY_BYTES, validation_threads=DEFAULT_VALIDATION_THREADS, public_url=''):
     """`transport` replaces the network (an ASGI transport onto the server in the in-process chain tests); the credential is never configured here."""
     from .translate import Executor
     api_url = parse_api_url(api_url)
@@ -62,7 +62,7 @@ def create_app(api_url=None, timeout=None, allowed_origins=(), transport=None, c
             yield
         await client.aclose()
 
-    app = Starlette(routes=[Route('/health/live', live, methods=['GET']), Mount('/mcp', app=RequireBearer(mcp_endpoint, verify))], lifespan=lifespan)
+    app = Starlette(routes=[Route('/health/live', live, methods=['GET']), Mount('/mcp', app=RequireBearer(mcp_endpoint, verify, public_url))], lifespan=lifespan)
     app.add_middleware(BodyLimit, maximum=max_body_bytes)
     app.state.api_url, app.state.client = api_url, client
     return app
@@ -72,7 +72,7 @@ def main():
     import uvicorn
     configure_logging()
     config = from_env()
-    uvicorn.run(create_app(config.api_url, config.timeout, config.allowed_origins, max_body_bytes=config.max_body_bytes, validation_threads=config.validation_threads), host='0.0.0.0', port=PORT, log_config=None, access_log=False)
+    uvicorn.run(create_app(config.api_url, config.timeout, config.allowed_origins, max_body_bytes=config.max_body_bytes, validation_threads=config.validation_threads, public_url=config.public_url), host='0.0.0.0', port=PORT, log_config=None, access_log=False)
 
 
 if __name__ == '__main__':

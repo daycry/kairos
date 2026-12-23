@@ -91,7 +91,7 @@ class EventLoopStaysFreeTests(unittest.TestCase):
 
 class ConfigurationTests(unittest.TestCase):
     def test_the_limit_has_a_default_and_is_validated(self):
-        base = {'KAIROS_API_URL': 'http://x'}
+        base = {'KAIROS_API_URL': 'http://x', 'KAIROS_PUBLIC_URL': ''}
         self.assertEqual(from_env(base).validation_threads, DEFAULT_VALIDATION_THREADS)
         self.assertEqual(from_env({**base, 'KAIROS_VALIDATION_THREADS': '3'}).validation_threads, 3)
         for bad in ('0', '-1', 'x', '1.5', '65'):

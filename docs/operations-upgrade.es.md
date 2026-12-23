@@ -28,6 +28,10 @@ El Compose conserva el nombre `knowledge-graphs` para el proyecto y sus volúmen
 
 Actualiza primero el servidor y después los clientes. Las colas locales de los clientes se conservan, pero están ligadas a la dirección del servidor y al proyecto: no copies una cola a otra conexión.
 
+### Desde la 0.6.0: `KAIROS_PUBLIC_URL`
+
+kairos-mcp necesita ahora la variable `KAIROS_PUBLIC_URL`. El Compose del repositorio y el del paquete rápido ya la ponen a partir de `MEMORY_PUBLIC_URL`, así que con ellos no hay nada que hacer, aunque no tengas URL pública. **Si usas un Compose propio, o solo cambias la imagen, añádela a `memory-mcp` antes de actualizar**, con el valor de `MEMORY_PUBLIC_URL` o vacía. Sin ella el contenedor no arranca, su log nombra la variable y los agentes se quedan sin `/mcp/`.
+
 ### Desde la 0.5.0: entrar con Google
 
 Desde la 0.6.0 las personas entran solo con Google. Los datos y las claves se conservan y los agentes siguen funcionando, pero **nadie puede entrar en el portal hasta que termines estos pasos**:

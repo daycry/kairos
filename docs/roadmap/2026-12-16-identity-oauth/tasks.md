@@ -1452,7 +1452,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-56 — `WWW-Authenticate` en `memory-api` y `kairos-mcp`
 
 - **Descripción**: Todo 401 de `/v1` y los dos de `kairos-mcp` llevan `resource_metadata` y, con token, `error="invalid_token"`; `KAIROS_PUBLIC_URL` obligatoria. Cuerpo sin cambios (G4).
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
@@ -1465,9 +1465,11 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] Sin `KAIROS_PUBLIC_URL`, `kairos-mcp` no arranca
+- [x] Sin `KAIROS_PUBLIC_URL`, `kairos-mcp` no arranca — `test_without_the_variable_it_does_not_start`: `main()` termina con un error que nombra la variable y no llega a servir; vacía sí arranca, para una instalación sin `MEMORY_PUBLIC_URL`
+- RED: `test_every_401_of_v1_carries_the_header` falló en cada ruta con `None` donde se espera la cabecera (88 fallos y 3 errores en 70 pruebas), `test_unauthorized` con 12 fallos y 6 errores en 10 pruebas, y `test_standalone_package` con `KeyError: 'KAIROS_PUBLIC_URL'` · 2026-12-23
+- **Changelog**: Cada 401 de `/v1` y de `/mcp/` dice dónde están los metadatos de OAuth y, si llegó un token, que no es válido. `kairos-mcp` necesita `KAIROS_PUBLIC_URL`, que los Compose de Kairos ponen a partir de `MEMORY_PUBLIC_URL`.
 
-**Notas**: Patrón: `mcp/kairos_mcp/auth.py:60,93` y `server/memory_platform/errors.py:14-16`.
+**Notas**: Patrón: `mcp/kairos_mcp/auth.py:60,93` y `server/memory_platform/errors.py:14-16`. Son tres los 401 de `RequireBearer`, no dos (sin credencial, comprobación previa y rechazo durante la llamada), y los tres llevan la cabecera. Si llegó un token se mira en la petición, dentro de `error()`, y no en `Unauthorized`: así vale para todo 401 de `/v1`. **Actualizar desde la 0.6.0**: el Compose usa `${MEMORY_PUBLIC_URL:-}` y el paquete rápido lee el ajuste guardado, o vacío si no existe, de modo que ninguna instalación se queda sin MCP; quien tenga un Compose propio debe añadir la variable (`docs/operations-upgrade.es.md`). OpenAPI regenerado en `python:3.13`: 25 respuestas 401 ganan la cabecera (G4).
 
 ### T-57 — `kind`, `client_id` y `resource` en el resolvedor; token ligado al recurso
 

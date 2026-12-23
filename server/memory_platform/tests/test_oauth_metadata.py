@@ -1,13 +1,16 @@
 """T-55 (CA-29, DC-06): the OAuth metadata. Every address in it comes from MEMORY_PUBLIC_URL, whatever the request says, and any other path of `/.well-known/` is a 404."""
+import os
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from memory_platform.app import create_app
-from memory_platform.config import Settings
+from memory_platform.config import Settings, public_url_from_env
+from memory_platform.errors import Unauthorized
+from memory_platform.tests.chain_harness import MCP_ROOT, chain_app
 
 URL = 'https://kairos.example.com'
 RESOURCE = '/.well-known/oauth-protected-resource'
@@ -89,6 +92,84 @@ class AnnouncedRoutesTests(unittest.TestCase):
         version = (Path(__file__).parents[3] / 'server/VERSION').read_text(encoding='utf-8').strip()
         if version != VERSION_BEFORE_H3:
             self.assertEqual(self.missing(), set(), 'the version %s announces routes that it does not have' % version)
+
+
+class ChallengeTests(unittest.TestCase):
+    """T-56 (CA-28, DC-07): every 401 of `/v1` says where the metadata are and, if a token came, that it is not valid. The body is the one of always."""
+    PLAIN = 'Bearer resource_metadata="%s%s"' % (URL, RESOURCE)
+    REFUSED = PLAIN + ', error="invalid_token"'
+
+    def client(self, public_url=URL):
+        auth = Mock()
+        auth.authenticate_bearer.side_effect = auth.authenticate_session.side_effect = Unauthorized()
+        return TestClient(create_app(Settings('unused', public_url=public_url), Mock(), auth, Mock()), base_url='http://127.0.0.1:8790')
+
+    def test_every_401_of_v1_carries_the_header(self):
+        client = self.client()
+        seen = 0
+        for route in client.app.routes:
+            if not getattr(route, 'path', '').startswith('/v1/'):
+                continue
+            for method in route.methods - {'HEAD', 'OPTIONS'}:
+                url = route.path.replace('{', '').replace('}', '').replace(':path', '')
+                bare = client.request(method, url)
+                if bare.status_code != 401:
+                    self.assertIn(route.operation_id, ('memory_login', 'memory_google_start'), 'only these two take no credential')
+                    continue
+                seen += 1
+                with self.subTest(method=method, route=route.path):
+                    self.assertEqual(bare.headers.get('www-authenticate'), self.PLAIN)
+                    refused = client.request(method, url, headers={'Authorization': 'bearer mpo_unknown'})
+                    self.assertEqual((refused.status_code, refused.headers.get('www-authenticate')), (401, self.REFUSED))
+                    for answer in (bare, refused):
+                        self.assertEqual(answer.json(), {'error': {'code': 'unauthorized', 'message': 'Authentication required'}, 'request_id': answer.headers['x-request-id']})
+        self.assertGreaterEqual(seen, 60)
+
+    def test_only_a_bearer_token_is_an_invalid_token(self):
+        client = self.client()
+        for sent in ({'Authorization': 'Basic dXNlcjpwYXNz'}, {'Authorization': 'Bearer'}, {'Authorization': 'Bearer  '}, {'Cookie': 'memory_session=closed'}):
+            with self.subTest(sent=sent):
+                self.assertEqual(client.get('/v1/auth/me', headers=sent).headers.get('www-authenticate'), self.PLAIN)
+
+    def test_nothing_of_the_request_is_in_the_header(self):
+        answer = self.client().get('/v1/auth/me', headers={'Host': 'evil.example', 'X-Forwarded-Host': 'evil.example', 'Authorization': 'Bearer evil-token'})
+        self.assertEqual(answer.headers.get('www-authenticate'), self.REFUSED)
+
+    def test_without_a_public_url_it_names_no_metadata(self):
+        client = self.client('')
+        self.assertEqual(client.get('/v1/auth/me').headers.get('www-authenticate'), 'Bearer')
+        self.assertEqual(client.get('/v1/auth/me', headers={'Authorization': 'Bearer x'}).headers.get('www-authenticate'), 'Bearer error="invalid_token"')
+
+    def test_the_internal_mcp_announces_no_oauth(self):
+        with self.client() as client:
+            answer = client.post('/mcp/', headers={'Authorization': 'Bearer x'}, json={})
+        self.assertEqual(answer.status_code, 401)
+        self.assertNotIn('www-authenticate', answer.headers)
+
+    def test_the_openapi_declares_it_in_every_401(self):
+        schema = application().openapi()
+        declared = [answers['401'] for item in schema['paths'].values() for method in item.values() if '401' in (answers := method['responses'])]
+        self.assertGreaterEqual(len(declared), 20)
+        for answer in declared:
+            self.assertEqual(answer['headers']['WWW-Authenticate']['schema'], {'type': 'string'})
+
+
+class KairosMcpTests(unittest.TestCase):
+    """kairos-mcp shares no code with the server: what both build from the same address has to be the same."""
+
+    def test_the_401_of_kairos_mcp_names_metadata_that_the_server_serves(self):
+        server = application()
+        with TestClient(chain_app(server, public_url=URL), base_url='http://127.0.0.1:8790') as client:
+            sent = client.post('/mcp/', json={}).headers.get('www-authenticate', '')
+        self.assertEqual(sent, 'Bearer resource_metadata="%s%s/mcp"' % (URL, RESOURCE))
+        self.assertEqual(TestClient(server).get(sent.split('"')[1].removeprefix(URL)).json()['resource'], URL + '/mcp')
+
+    def test_both_read_the_public_url_in_the_same_way(self):
+        self.assertTrue(MCP_ROOT.is_dir())
+        from kairos_mcp.config import parse_public_url
+        for value in ('', '  ', URL, URL + '/', ' HTTPS://Kairos.Example.com:443/ ', URL + ':8443', 'http://127.0.0.1:5173', 'http://localhost:5173/', 'http://localhost:443', 'https://127.example.com'):
+            with self.subTest(value=value), patch.dict(os.environ, {'MEMORY_PUBLIC_URL': value}):
+                self.assertEqual(parse_public_url(value), public_url_from_env())
 
 
 if __name__ == '__main__':

@@ -2,7 +2,7 @@
 
 kairos-mcp has no credential of its own and decides no permission. It refuses a request without a Bearer header (401, the body of the
 internal MCP, no call to `/v1`) and hands the header to the tool call through a context variable that is reset when the request ends.
-kairos-mcp learns whether the credential is valid from `/v1`: a 401 there becomes the 401 of the MCP request. The sessions with a cookie and a CSRF token stay in the internal MCP (P-08).
+kairos-mcp learns whether the credential is valid from `/v1`: a 401 there becomes the 401 of the MCP request. Every 401 names the OAuth metadata of `/mcp` (RFC 9728). The sessions with a cookie and a CSRF token stay in the internal MCP (P-08).
 """
 import json
 from contextvars import ContextVar
@@ -45,11 +45,19 @@ def needs_check(raw):
     return any(not isinstance(item, dict) or item.get('method') != 'tools/call' for item in messages)
 
 
+def unauthorized(public_url, refused):
+    """The 401 of the endpoint. Without a public URL (the server has none either) there are no metadata to name."""
+    said = ['resource_metadata="%s/.well-known/oauth-protected-resource/mcp"' % public_url] if public_url else []
+    if refused:
+        said.append('error="invalid_token"')
+    return JSONResponse(unauthorized_body(), status_code=401, headers={'WWW-Authenticate': ' '.join(['Bearer', ', '.join(said)]).strip()})
+
+
 class RequireBearer:
     """`verify(authorization)` is an async check against the API (a cheap `/v1` read) that is false only when the API refuses the credential."""
 
-    def __init__(self, app, verify=None):
-        self.app, self.verify = app, verify
+    def __init__(self, app, verify=None, public_url=''):
+        self.app, self.verify, self.public_url = app, verify, public_url
 
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http':
@@ -57,7 +65,7 @@ class RequireBearer:
         headers = {key.decode('latin-1').lower(): value.decode('latin-1') for key, value in scope['headers']}
         value = bearer(headers)
         if value is None:
-            return await JSONResponse(unauthorized_body(), status_code=401)(scope, receive, send)
+            return await unauthorized(self.public_url, refused=False)(scope, receive, send)
         token, verdict = _authorization.set(value), {'refused': False}
         marker = _verdict.set(verdict)
         try:
@@ -73,7 +81,7 @@ class RequireBearer:
                     if not event.get('more_body'):
                         break
                 if needs_check(bytes(body)) and not await self.verify(value):
-                    return await JSONResponse(unauthorized_body(), status_code=401)(scope, receive, send)
+                    return await unauthorized(self.public_url, refused=True)(scope, receive, send)
                 given = False
 
                 async def receive(replayed=receive):  # the application reads the same body, then whatever the server sends next
@@ -90,7 +98,7 @@ class RequireBearer:
                 held.append(message)
             await self.app(scope, receive, hold)
             if verdict['refused']:
-                return await JSONResponse(unauthorized_body(), status_code=401)(scope, receive, send)
+                return await unauthorized(self.public_url, refused=True)(scope, receive, send)
             for message in held:
                 await send(message)
         finally:

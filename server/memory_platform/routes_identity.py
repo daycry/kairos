@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import limits, models as m, observability, oidc
 from .errors import Forbidden, MemoryError
+from .oauth_routes import CHALLENGE
 from .store_identity import OIDC_STATE_TTL
 
 CALLBACK = '/oauth/google/callback'
@@ -34,7 +35,7 @@ START_ERRORS = {
     503: {'model': m.Error, 'description': 'oidc_not_configured: the server has no Google client. google_unavailable: Google does not answer'},
 }
 INVITE_ERRORS = {
-    401: {'model': m.Error, 'description': 'Authentication required'},
+    401: {'model': m.Error, 'headers': CHALLENGE, 'description': 'Authentication required'},
     403: {'model': m.Error, 'description': 'The global administrator with a session is needed (a key is never enough), or the request fails the origin or CSRF check'},
 }
 INVITE_CREATE_ERRORS = {

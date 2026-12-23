@@ -30,7 +30,7 @@ COOKIE = 'memory_session'
 # Headers a reverse proxy adds: a request that carries any of them did not come from inside the internal network.
 PROXY_HEADERS = ('x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-real-ip', 'forwarded')
 # The 401 and 403 of the session routes, published in the OpenAPI (fix1 of the review of phase 3, gap 9): the body is the error envelope of every refusal.
-ACCESS_ERRORS = {401: {'model': m.Error, 'description': 'No credential, or one that is revoked, expired or of a disabled user'},
+ACCESS_ERRORS = {401: {'model': m.Error, 'headers': oauth_routes.CHALLENGE, 'description': 'No credential, or one that is revoked, expired or of a disabled user'},
                  403: {'model': m.Error, 'description': 'A key, a session that may not do it, or a state change without an allowed origin and the CSRF token'}}
 # The rotation of a key (T-20; fix1 of the review of phase 4, gaps 1 and 3): its owner or the global administrator may rotate it, with a credential that may issue it (a key with `admin`
 # and the scopes of the key, too), so its 403 is not the one of the session routes; to anyone else a key of another user is the 404 of an unknown key.
@@ -353,6 +353,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
             # DC-2: the plazo in whole seconds, in the header and in the body (a 429 of `limits.too_many` also carries it in its fixed message)
             body['retry_after'] = int(retry_after)
             headers['Retry-After'] = str(body['retry_after'])
+        if status == 401 and request.url.path.startswith('/v1/'):
+            headers['WWW-Authenticate'] = oauth_routes.challenge(settings.public_url, request.headers.get('authorization'))
         return JSONResponse({'error': body, 'request_id': request_id}, status_code=status, headers=headers)
 
     @app.exception_handler(MemoryError)
