@@ -6,17 +6,47 @@ El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sig
 
 ## [Sin publicar]
 
-### Añadido
+**Cambio incompatible: las personas entran solo con Google.** Lee antes [los pasos para actualizar](docs/server-install.es.md#actualizar-desde-la-050). Necesitas un cliente de Google propio (gratuito) y un dominio con HTTPS, o HTTP en `localhost` o `127.0.0.1`. Las claves de API no cambian: los agentes y kairos-mem siguen funcionando incluso antes de configurar Google.
 
-- **Lista corta de herramientas para agentes.** Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo las ocho herramientas que usa un agente, con cerca de un 78 % menos de caracteres. Sin ella no cambia nada, y las demás herramientas se pueden seguir llamando por su nombre. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. [Configuración en Claude Code, Codex y OpenCode](docs/integration.md#lista-corta-de-herramientas-para-agentes).
+### Añadido — Entrar con Google (identity-oauth, hito H2)
+
+- **Inicio de sesión con Google en el portal.** El servidor comprueba con Google la identidad de la cuenta y nunca guarda los tokens de Google. `MEMORY_OIDC_ALLOWED_DOMAINS` permite limitar los dominios. Solo el contenedor nuevo `memory-egress` sale a Internet para ello, y solo a los servidores de Google necesarios. [Configuración](docs/configuration.es.md).
+- **Invitaciones.** El administrador general crea un enlace de un solo uso, ligado a un correo o abierto, que caduca a las 72 horas si no cambias `MEMORY_INVITE_TTL`. Sin enlace nadie puede darse de alta. [Guía de identidad](docs/identity.es.md).
+- **Mi cuenta** enseña las cuentas de Google vinculadas y las sesiones abiertas, y permite cerrar las demás.
+- **Cuentas desde la consola del servidor.** `memory-admin` gana `link-identity`, `unlink-identity`, `list-identities`, `set-admin` y `revoke-keys`, también para recuperar al administrador sin contraseña. [Guía de identidad](docs/identity.es.md).
+- **Instalación rápida con Google.** El asistente muestra la dirección exacta que hay que registrar y pide el cliente de Google. `configure-google` da un cliente a una instalación existente, o lo cambia más adelante. [Guía del paquete](packaging/standalone/README.es.md).
+
+### Añadido — Agentes y portal
+
+- **Lista corta de herramientas para agentes.** Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo las ocho herramientas que usa un agente, con cerca de un 78 % menos de caracteres. Sin ella no cambia nada, y las demás herramientas se pueden seguir llamando por su nombre. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. Hace falta un cliente que envíe la cabecera: actualizar el servidor no la activa. [Configuración en Claude Code, Codex y OpenCode](docs/integration.es.md#lista-corta-de-herramientas-para-agentes).
+- **El Mapa enseña cómo se relacionan las memorias**: misma sesión, iniciativa o artefacto, documento citado, memoria sustituida y entidades mencionadas, con un filtro por tipo de relación. Avisa cuando deja relaciones fuera.
+- **Consultas nuevas en la API**, que el portal usará en una versión posterior: qué necesita atención (`/v1/overview`), qué dejó una sesión, las versiones de una memoria, la salud de la cola, y listados de más reciente a más antiguo filtrados por fecha y estado.
+- **Documentación en inglés y español.** Todas las páginas tienen las dos ediciones, contrastadas con el código. La guía de operación está ahora dividida por tareas. [Índice](docs/index.es.md).
+
+### Cambiado
+
+- **Actualización de la base de datos.** El esquema v18 añade un índice para el resumen de sesión. La migración espera como mucho 5 segundos por un bloqueo; si no lo consigue, no cambia nada y basta con repetirla. [Actualizar](docs/operations-upgrade.es.md#actualizar).
+- **Las copias de la instalación rápida** deben incluir el volumen nuevo `identity`, que guarda el secreto del cliente de Google. [Copias](docs/operations-backup.es.md#copiar-el-paquete-rápido).
+- **`GET /v1/graph`** devuelve más nodos y enlaces, cada uno con su `kind`.
+- **Una captura desactivada** tiene su propio código de error, `capture_disabled`.
+- **El MCP interno** de `memory-api` sigue en desuso y se retira en la 1.0.0, no en la 0.5.0 como anunciaba el código.
+
+### Retirado
+
+- **Contraseñas.** `POST /v1/auth/login` y `POST /v1/auth/password` responden 410 `password_auth_removed`, el alta directa de usuarios responde 410 `use_invitation` y `memory-admin set-password` termina con error. Los hashes guardados no se borran, así que con `--rollback` a la 0.5.0 las cuentas antiguas vuelven a entrar. [Volver a una versión con contraseñas](docs/operations-upgrade.es.md#volver-a-una-versión-con-contraseñas).
+
+### Corregido
+
+- **`/mcp` ya no se queda en 502** cuando Docker da otra dirección a `memory-mcp`, por ejemplo al reiniciar el equipo.
+- **Un carácter NUL** en una petición es un 422 y no un error del servidor.
 
 ## [0.5.0] - 2026-12-21
 
-- **Instalación desde el registro (PR #13, fusionado después de la etiqueta `v0.4.2`).** `kairos-compose.yaml` instala el stack en un host Docker o Portainer con las imágenes de `ghcr.io/daycry/kairos`, que publica el workflow `publish-images.yml`. Las cinco imágenes `0.4.2-*` ya están publicadas con él, pero la release v0.4.2 no incluye este código. [Instalación del servidor](docs/server-install.md).
+- **Instalación desde el registro (PR #13, fusionado después de la etiqueta `v0.4.2`).** `kairos-compose.yaml` instala el stack en un host Docker o Portainer con las imágenes de `ghcr.io/daycry/kairos`, que publica el workflow `publish-images.yml`. Las cinco imágenes `0.4.2-*` ya están publicadas con él, pero la release v0.4.2 no incluye este código. [Instalación del servidor](docs/server-install.es.md).
 - **Paquete de instalación rápida.** `KAIROS_TRUSTED_PROXIES` define los proxies cuya `X-Forwarded-For` acepta la API; por defecto siguen siendo el proxy web y la pasarela de entrada. Al terminar el alta, el trabajo `seal` deja en solo lectura para los servicios el volumen con la clave del proveedor de IA, y la API no empieza a servir hasta entonces: ya no hace falta volver a arrancar el stack.
 - **Integridad de la release.** Desde la 0.5.0, `kairos-compose.yaml` fija cada imagen por su digest y viaja con `kairos-compose.yaml.sha256`. La imagen de inferencia solo instala paquetes con un hash conocido.
 - **Guía de identidad.** La recuperación del administrador ya no pide un fichero de contraseña legible por todos y funciona también en el paquete de instalación rápida.
-- **Familias de claves (revisión de seguridad de cierre).** Una clave con límites propios, o cuya familia los tenga, no puede dar de alta usuarios. Una clave solo rota claves de su familia y la sucesora toma, campo a campo, el límite más estricto entre la clave rotada y la emisora; el lado sin límite propio sigue al valor global en vez de congelarlo. [Operación](docs/operations.md).
+- **Familias de claves (revisión de seguridad de cierre).** Una clave con límites propios, o cuya familia los tenga, no puede dar de alta usuarios. Una clave solo rota claves de su familia y la sucesora toma, campo a campo, el límite más estricto entre la clave rotada y la emisora; el lado sin límite propio sigue al valor global en vez de congelarlo. [Operación](docs/operations.es.md).
 - **Volúmenes sellados del paquete de instalación rápida.** El trabajo `seal` comprueba los dos volúmenes antes de cambiar nada (solo ficheros normales, únicamente `generation.json` en el del proveedor, como mucho 64 KiB cada uno), reescribe cada fichero en un inodo nuevo de root, de modo que un descriptor abierto antes ya no llega a él, y deja una marca `sealed`; la API solo arranca con el sellado completo.
 - **Permisos del fichero de clave en Windows.** `kairos doctor` avisa `key_file_acl_open` cuando el fichero de la clave es legible por grupos amplios (Todos, Usuarios autenticados, Usuarios, Invitados, Usuarios del dominio y otros) o tiene un propietario amplio sin restricción de Derechos de propietario, y `key_file_acl_unknown` cuando no se pueden leer los permisos.
 
@@ -28,11 +58,11 @@ El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sig
 ### Cambiado — Cambios de comportamiento de H1 para operadores y clientes
 
 - **Actualización de la base de datos.** Reserva una ventana de mantenimiento y migra con `--stop-services-before-migrate`. El esquema v16 añade tablas de identidad, invitaciones y OAuth, propietario del proyecto, tipos de credencial e índices. El esquema v17 añade las ofertas de transferencia. Ambas migraciones son aditivas.
-- **Transferencia de propiedad.** `PUT /v1/projects/{id}/owner` devuelve 202 con una oferta. La propiedad solo cambia cuando el receptor acepta con su sesión y supera la comprobación de cuota. Si la ha agotado, recibe 409 `project_quota_exceeded`. Intentar quitar al propietario el permiso de administración mediante `replace_grants` devuelve 409 `project_owner`. [Flujo de transferencia](docs/integration.md).
+- **Transferencia de propiedad.** `PUT /v1/projects/{id}/owner` devuelve 202 con una oferta. La propiedad solo cambia cuando el receptor acepta con su sesión y supera la comprobación de cuota. Si la ha agotado, recibe 409 `project_quota_exceeded`. Intentar quitar al propietario el permiso de administración mediante `replace_grants` devuelve 409 `project_owner`. [Flujo de transferencia](docs/integration.es.md).
 - **Capacidades de la credencial.** Consulta los permisos efectivos, los niveles para compartir y las ofertas de transferencia en `capabilities.projects` de `GET /v1/auth/me`. Comprueba `capabilities.features.observation_state` antes de pedir estados de observaciones. `account.password` sigue publicado hasta H2.
 - **Argumentos y resultados del MCP.** Ambos servidores aceptan `project_id`, `q` e `include_closed`. Los alias obsoletos `project`/`projectId`, `query` e `includeClosed` siguen funcionando. Las 22 herramientas que solo devolvían texto también devuelven `structuredContent`. Si duplicar los campos JSON excede el presupuesto de respuesta, `structured_omitted: true` indica que el cliente debe leer el texto de `structuredContent.result`.
-- **Estado de las observaciones.** En REST y en la herramienta MCP `get_observations`, usa `include_state: true` para recibir un estado por identificador y `include_content: false` para pedir solo los estados. Por defecto se incluye el contenido. Si la respuesta combinada excede el presupuesto del MCP, ambos servidores retiran primero los elementos de `items` y marcan `structured_omitted: true`. Lee `structuredContent.states` directamente. [Límites de respuesta](docs/integration.md).
-- **Texto privado y secretos.** Un `<private>` sin cerrar oculta el texto restante. Con `capture`, el servidor rechaza la petición antes de escribir con 422 `invalid_private_block`. La redacción reconoce más formatos, aunque puede dejar secretos sin detectar. Si se agota su presupuesto de trabajo, la petición falla con 422 `redaction_budget_exceeded`. [Límites conocidos de la redacción](docs/configuration.md#límites-conocidos-de-la-redacción).
+- **Estado de las observaciones.** En REST y en la herramienta MCP `get_observations`, usa `include_state: true` para recibir un estado por identificador y `include_content: false` para pedir solo los estados. Por defecto se incluye el contenido. Si la respuesta combinada excede el presupuesto del MCP, ambos servidores retiran primero los elementos de `items` y marcan `structured_omitted: true`. Lee `structuredContent.states` directamente. [Límites de respuesta](docs/integration.es.md).
+- **Texto privado y secretos.** Un `<private>` sin cerrar oculta el texto restante. Con `capture`, el servidor rechaza la petición antes de escribir con 422 `invalid_private_block`. La redacción reconoce más formatos, aunque puede dejar secretos sin detectar. Si se agota su presupuesto de trabajo, la petición falla con 422 `redaction_budget_exceeded`. [Límites conocidos de la redacción](docs/configuration.es.md#límites-conocidos-de-la-redacción).
 
 ### Añadido — Integración con repositorios externos (identity-oauth, fase 7, K8-a)
 
@@ -44,14 +74,14 @@ El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sig
 
 ### Añadido — Instalación rápida y visibilidad operativa (PR #11 y #12)
 
-- Kairos se instala en un único host Docker o Portainer con un ZIP sin conexión y un asistente para la contraseña de `admin` y el proveedor de IA opcional. [Instalación del servidor](docs/server-install.md).
+- Kairos se instala en un único host Docker o Portainer con un ZIP sin conexión y un asistente para la contraseña de `admin` y el proveedor de IA opcional. [Instalación del servidor](docs/server-install.es.md).
 - **Portal.** Mi trabajo busca también en los campos de cada tarea y conserva las confirmaciones al filtrar. Operaciones permite filtrar por estado y buscar sin distinguir tildes.
 - **Cliente.** `kairos status` añade `attention` con hasta 20 fallos pendientes, aunque ya no figuren entre los últimos cambios.
 
 ### Añadido — Gestión de acceso en el portal (`access-control`, hito C)
 
 - «Mi cuenta» permite cambiar la contraseña y cerrar las demás sesiones. «Claves para agentes» muestra caducidad y último uso, y permite rotar con un plazo de gracia.
-- «Usuarios» permite administrar cuentas, sesiones y permisos por proyecto. El alta delegada se limita a los proyectos y permisos ofrecidos por el servidor. [Guía de identidad](docs/identity.md).
+- «Usuarios» permite administrar cuentas, sesiones y permisos por proyecto. El alta delegada se limita a los proyectos y permisos ofrecidos por el servidor. [Guía de identidad](docs/identity.es.md).
 - **Iniciativa 7 (custom-agents).** El listado de usuarios de administración con `GET /v1/users/directory` incorpora `disabled` y `grants`. Para editar permisos utiliza el desglose por proyecto. La unión `scopes` solo sirve como resumen. Las 34 herramientas MCP mantienen su contrato.
 
 ### Añadido — Capacidades de cada credencial (`access-control`, hito C, fase 13)
@@ -62,7 +92,7 @@ El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sig
 ### Cambiado — Configuración de clientes y despliegue (`access-control`, hito B)
 
 - **Iniciativa 7 (custom-agents).** En POSIX, `key_file_too_open` indica que el archivo de la clave tiene permisos para grupo u otros. El despliegue rechaza un directorio de secretos inadecuado con `secrets_dir_unsafe`. Configura `MEMORY_SECRETS_DIR` fuera del repositorio y de directorios sincronizados. Compose ya no toma `./secrets` como valor por defecto.
-- Los límites predeterminados son 160 peticiones por minuto con una ráfaga de 60, 9.000 escrituras diarias por clave y 4 flujos por credencial. Consulta los [mensajes y plazos de reintento](docs/integration.md#reintentar-tras-un-429).
+- Los límites predeterminados son 160 peticiones por minuto con una ráfaga de 60, 9.000 escrituras diarias por clave y 4 flujos por credencial. Consulta los [mensajes y plazos de reintento](docs/integration.es.md#reintentar-tras-un-429).
 
 ### Corregido — Cliente en Windows (`access-control`, hito B, fase 12)
 
@@ -71,7 +101,7 @@ El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sig
 ### Cambiado — Esperas en el cliente y el portal (`access-control`, hito B, fase 11)
 
 - El cliente Kairos conserva la cola de capturas y sus contadores de intentos tras un 429. La cuota de escritura aplaza el envío y permite admitir nuevas capturas en disco y seguir leyendo. El límite de tasa pausa lecturas y escrituras. Al cerrar, el dispatcher conserva la captura ya redactada que espera estado remoto para volver a comprobar la política y registra los demás descartes de admisión por límite como `limit_shutdown`. El portal conserva las lecturas durante una espera de cuota y vuelve a abrir los flujos limitados tras `Retry-After`.
-- **Nota para la Iniciativa 7 (custom-agents).** Respeta `Retry-After` con `rate_limited`, `quota_exceeded` y `too_many_streams`. A través de `kairos-mcp`, reconoce el texto fijo completo del error de herramienta y lee su `retry_after`. Mantén en cola la operación con sus identificadores hasta el plazo. Ambos contratos MCP conservan su forma. [Guía de integración](docs/integration.md#reintentar-tras-un-429).
+- **Nota para la Iniciativa 7 (custom-agents).** Respeta `Retry-After` con `rate_limited`, `quota_exceeded` y `too_many_streams`. A través de `kairos-mcp`, reconoce el texto fijo completo del error de herramienta y lee su `retry_after`. Mantén en cola la operación con sus identificadores hasta el plazo. Ambos contratos MCP conservan su forma. [Guía de integración](docs/integration.es.md#reintentar-tras-un-429).
 
 ### Añadido — Límites por credencial (`access-control`, hito B, fase 10)
 
@@ -105,7 +135,7 @@ Kairos incorpora formas de recuperar cuentas, retirar accesos y gestionar sesion
 - **Claves de API.** La caducidad es opcional. La lista muestra la caducidad y el último uso, y `/v1/auth/me` muestra `expires_at`. Una clave con caducidad no puede emitir otra que la sobreviva (422 `invalid_key_expiry`) ni dar de alta a un usuario (403). El dueño o un administrador global puede usar `POST /v1/keys/{id}/rotate` para emitir una clave nueva con un periodo de gracia para la antigua (24 horas por defecto). La rotación nunca amplía una caducidad. El dueño puede listar y revocar desde su sesión sus propias claves tras perder acceso a un proyecto. `kairos doctor` avisa cuando faltan menos de 14 días para el vencimiento y distingue una clave caducada de una inválida.
 - **Proxy y despliegue.** El proxy web reenvía `X-Forwarded-For` para que la API pueda registrar la IP real del cliente según `MEMORY_TRUSTED_PROXIES`. Las redes `portal-api` y `portal-edge` se ajustan con `MEMORY_PORTAL_*`. La actualización desde 0.4.1 añade columnas e índices en el esquema 13 y conserva usuarios, sesiones y claves. Antes de cambiar imágenes, `--rollback` repone la contraseña de admin desde el fichero de bootstrap con el coste heredado e informa de `incompatible_users`. Si los servicios ya usan las imágenes de destino y no hay una imagen de operador más nueva, el retroceso omite la reposición con aviso e informa de `incompatible_users: null`.
 
-**Acción para instalaciones existentes.** Revisa cualquier valor explícito de `MEMORY_TRUSTED_PROXIES` en `.env` y recrea `memory-api` y `memory-web`. Tras `--rollback`, las cuentas con hash nuevo distintas de admin necesitan `admin set-password`. [Comando de recuperación](docs/operations.md#retroceso-de-un-despliegue---rollback)
+**Acción para instalaciones existentes.** Revisa cualquier valor explícito de `MEMORY_TRUSTED_PROXIES` en `.env` y recrea `memory-api` y `memory-web`. Tras `--rollback`, las cuentas con hash nuevo distintas de admin necesitan `admin set-password`. [Comando de recuperación](docs/operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)
 
 ## [0.4.1] - 2026-11-19
 
@@ -130,7 +160,7 @@ Kairos ya no pierde datos ni se para cuando se cae la base de datos: las copias 
 - **Retención de copias.** `admin backup --prune --keep N` verifica las N copias más recientes, borra las anteriores con su propio nombre y nunca toca otro fichero.
 - **Despliegue más seguro.** `scripts/deploy-memory.py` da a la copia, al manifiesto de contenido y a su verificación un plazo (`--backup-timeout`, 3.600 s por defecto, hasta 24 h) y puede restaurar la copia previa en un PostgreSQL efímero y aislado y comparar sus tablas con el manifiesto antes de migrar (`--verify-backup`; con una copia cifrada solo comprueba la integridad).
 - **Copia externa programada.** `admin backup-cycle` (y el servicio opcional `memory-backup`, perfil `backup`, cada 24 h) hace una copia cifrada, la verifica, la envía a un directorio (`dir:<ruta>`) o a un remoto de `rclone` (`rclone:<remoto>:<ruta>`), la lee de vuelta allí y aplica la retención de los dos sitios. Solo salen de la máquina copias cifradas y se niega a arrancar sin destinatarios. Cualquier fallo del ciclo (también una variable inválida al arrancar y un fallo de la retención local) pone `kairos_backup_offsite_success` a 0 en `kairos-offsite.prom`, registra `backup_offsite_failed` o `backup_cycle_failed`, conserva todas las copias locales y reintenta en el ciclo siguiente. Sus conexiones a la base y las de `pg_dump` llevan plazo de conexión y TCP keepalives (una conexión half-open hace fallar el ciclo en lugar de colgar el servicio) y `rclone` reintenta la subida. El destino debe pertenecer a una sola instalación.
-- **Runbook de restauración.** [Operaciones](docs/operations.md) trae la restauración paso a paso, con la clave privada fuera del servidor, y `scripts/rehearse-restore.py` la ensaya de punta a punta en un proyecto aislado hasta que las tablas restauradas igualan el manifiesto.
+- **Runbook de restauración.** [Operaciones](docs/operations.es.md) trae la restauración paso a paso, con la clave privada fuera del servidor, y `scripts/rehearse-restore.py` la ensaya de punta a punta en un proyecto aislado hasta que las tablas restauradas igualan el manifiesto.
 - **Cierre del hito.** Un arranque rechazado de `backup-cycle` también pone la métrica a 0; un fallo solo de la retención local registra `backup_cycle_failed`; una copia cambiada después de verificarla nunca se envía (se comprueba y se sube desde el mismo fichero abierto, sin seguir enlaces; `rclone` la recibe con `rcat`). `scripts/rehearse-reliable-operations.py` ensaya en un proyecto aislado la restauración, la medida de las huellas y la parada y arranque de la base con el worker en marcha.
 
 **Un servidor que aguanta la caída de la base**
@@ -157,8 +187,8 @@ Kairos se separa en tres componentes: el servidor, kairos-mcp y el CLI, más el 
 - **`corpus_answer` viene apagada.** `MEMORY_CORPUS_ANSWER=off` mantiene la herramienta en la lista de 34 y rechaza una petición nueva con `corpus_answer_disabled` sin llamar a ningún proveedor (repetir un `request_id` guardado devuelve la respuesta guardada mientras `MEMORY_LLM_MODEL` no cambie, o un conflicto si cambian la petición o el modelo); `corpus_answer_status` sigue leyendo las respuestas guardadas.
 - **Sin modelo por defecto.** `MEMORY_LLM_MODEL` ya no tiene valor; activar la extracción o las respuestas generadas sin él detiene el arranque con un mensaje que nombra la variable. Una instalación que dependía del valor anterior debe fijarlo.
 - **Proxy de Ollama cerrado.** El proxy interno solo reenvía `/api/embed` y `/api/version`; lo demás recibe 403 del propio proxy. `OLLAMA_ALLOW_CHAT=1` permite además `/api/chat`. El proxy ya no corre como root.
-- **`/mcp` pasa a kairos-mcp.** El proxy web (`127.0.0.1:5173/mcp/`, la dirección que usa `kairos mcp`) sirve kairos-mcp en lugar del MCP del servidor, y `memory-web` entra en la red interna `mcp` y espera a `memory-mcp`. El puente del CLI no cambia; las diferencias que ve un cliente (solo credencial Bearer, `structuredContent` en 12 herramientas, un 401 sin `X-Request-ID`) están en [integración](docs/integration.md#conectar-con-kairos-mcp).
-- **El MCP interno queda en desuso y se retira en la 0.5.0.** Sigue en `memory-api:8790/mcp/` durante la 0.4.x con `Deprecation: true` y `Sunset: 0.5.0` en cada respuesta y un evento de log `mcp_legacy_used` por llamada (método, estado e identificador de petición, nada más). `MEMORY_MOUNT_MCP=0` lo desmonta y `/mcp` responde 404; por defecto es `1`. Notas de migración: [integración](docs/integration.md#migración-el-mcp-interno-queda-en-desuso-y-se-retira-en-la-050) y [operaciones](docs/operations.md#retirada-del-mcp-interno).
+- **`/mcp` pasa a kairos-mcp.** El proxy web (`127.0.0.1:5173/mcp/`, la dirección que usa `kairos mcp`) sirve kairos-mcp en lugar del MCP del servidor, y `memory-web` entra en la red interna `mcp` y espera a `memory-mcp`. El puente del CLI no cambia; las diferencias que ve un cliente (solo credencial Bearer, `structuredContent` en 12 herramientas, un 401 sin `X-Request-ID`) están en [integración](docs/integration.es.md#conectar-con-kairos-mcp).
+- **El MCP interno queda en desuso y se retira en la 0.5.0.** Sigue en `memory-api:8790/mcp/` durante la 0.4.x con `Deprecation: true` y `Sunset: 0.5.0` en cada respuesta y un evento de log `mcp_legacy_used` por llamada (método, estado e identificador de petición, nada más). `MEMORY_MOUNT_MCP=0` lo desmonta y `/mcp` responde 404; por defecto es `1`. Notas de migración: [integración](docs/integration.es.md#el-mcp-interno-en-desuso-se-retira-en-la-100) y [operaciones](docs/integration.es.md#el-mcp-interno-en-desuso-se-retira-en-la-100).
 - **kairos-mcp, en su propio contenedor.** Las 34 herramientas MCP las sirve `memory-mcp` (`mcp/`), sin acceso a la base: llama a `/v1` con el Bearer de quien llama, envuelve las lecturas como dato no fiable y publica las mismas herramientas y el mismo contrato que antes (`docs/contracts/kairos-mcp.json` solo gana claves `x-kairos-*` y `structured`).
 - **Un endpoint REST `/v1` por cada herramienta MCP.** Cada herramienta tiene su equivalente en `/v1` con los mismos permisos, así que cualquier cliente HTTP puede hacer lo mismo que las herramientas MCP.
 - **Esquemas versionados de observación y resumen de sesión.** `docs/contracts/observation.v1.schema.json` y `session-summary.v1.schema.json`, con ejemplos válidos e inválidos que comprueban los tests.

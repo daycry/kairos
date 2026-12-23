@@ -6,9 +6,39 @@ The server and kairos-mcp are at version 0.5.0 in this tree. The `@daycry/kairos
 
 ## [Unreleased]
 
-### Added
+**Breaking: people sign in only with Google.** Read [the update steps](docs/server-install.md#update-from-050) first. You need a Google client of your own (free), and an HTTPS domain name or HTTP on `localhost` or `127.0.0.1`. API keys do not change, so agents and kairos-mem keep working even before you configure Google.
 
-- **Short tool list for agents.** With the header `X-Kairos-Tool-Profile: agent`, `tools/list` returns only the eight tools an agent uses, about 78% fewer characters. Without it nothing changes, and every other tool can still be called by name. Servers announce the profiles in `capabilities.features.tool_profiles` of `GET /v1/auth/me`. [Setup for Claude Code, Codex and OpenCode](docs/integration.md#lista-corta-de-herramientas-para-agentes).
+### Added — Sign in with Google (identity-oauth, milestone H2)
+
+- **Google sign-in in the portal.** The server checks the identity of the account with Google and never keeps Google's tokens. `MEMORY_OIDC_ALLOWED_DOMAINS` can limit the domains. Only the new `memory-egress` container reaches the Internet for it, and only the Google hosts it needs. [Configuration](docs/configuration.md).
+- **Invitations.** The global administrator creates a single-use link, tied to an e-mail or open, that expires in 72 hours by default (`MEMORY_INVITE_TTL`). Nobody can sign up without one. [Identity guide](docs/identity.md).
+- **My account** shows the linked Google accounts and the open sessions, and can close the others.
+- **Accounts from the server console.** `memory-admin` gains `link-identity`, `unlink-identity`, `list-identities`, `set-admin` and `revoke-keys`, also to recover the administrator without a password. [Identity guide](docs/identity.md).
+- **Quick install with Google.** The assistant shows the exact redirect address to register and asks for the Google client. `configure-google` gives a client to an existing installation, or changes it later. [Package guide](packaging/standalone/README.md).
+
+### Added — Agents and portal
+
+- **Short tool list for agents.** With the header `X-Kairos-Tool-Profile: agent`, `tools/list` returns only the eight tools an agent uses, about 78% fewer characters. Without it nothing changes, and every other tool can still be called by name. Servers announce the profiles in `capabilities.features.tool_profiles` of `GET /v1/auth/me`. It needs a client that sends the header; updating the server does not turn it on. [Setup for Claude Code, Codex and OpenCode](docs/integration.md#short-list-of-tools-for-agents).
+- **The Map shows how memories relate**: same session, initiative or artifact, cited document, replaced memory and mentioned entities, with a filter by kind of relation. It says when it leaves relations out.
+- **New reads in the API**, which the portal will use in a later version: what needs attention (`/v1/overview`), what a session left, the versions of a memory, the health of the queue, and listings from newest to oldest filtered by date and status.
+- **Documentation in English and Spanish.** Every page has both editions, checked against the code. The operations guide is now split by task. [Index](docs/index.md).
+
+### Changed
+
+- **Database upgrade.** Schema v18 adds one index for the session summary. The migration waits at most 5 seconds for a lock; if it cannot get it, it changes nothing and you repeat it. [Update](docs/operations-upgrade.md#update).
+- **Backups of the quick install** must include the new `identity` volume, which holds the secret of the Google client. [Backups](docs/operations-backup.md#copy-the-quick-package).
+- **`GET /v1/graph`** returns more nodes and links, each with its `kind`.
+- **A disabled capture** has its own error code, `capture_disabled`.
+- **The internal MCP** of `memory-api` stays deprecated and is removed in 1.0.0, not in 0.5.0 as the code announced.
+
+### Removed
+
+- **Passwords.** `POST /v1/auth/login` and `POST /v1/auth/password` answer 410 `password_auth_removed`, direct user creation answers 410 `use_invitation`, and `memory-admin set-password` exits with an error. The stored hashes are not deleted, so `--rollback` to 0.5.0 still lets the old accounts in. [Go back to a version with passwords](docs/operations-upgrade.md#go-back-to-a-version-with-passwords).
+
+### Fixed
+
+- **`/mcp` no longer stays at 502** after Docker gives `memory-mcp` another address, for example when the host restarts.
+- **A NUL character** in a request is a 422 and not a server error.
 
 ## [0.5.0] - 2026-12-21
 
@@ -32,7 +62,7 @@ The server and kairos-mcp are at version 0.5.0 in this tree. The `@daycry/kairos
 - **Credential capabilities.** Read effective permissions, sharing levels and transfer offers from `capabilities.projects` in `GET /v1/auth/me`. Check `capabilities.features.observation_state` before requesting observation states. `account.password` remains advertised until H2.
 - **MCP arguments and results.** Both servers accept `project_id`, `q` and `include_closed`. The deprecated aliases `project`/`projectId`, `query` and `includeClosed` still work. The 22 previously text-only tools now also return `structuredContent`. If duplicating JSON fields would exceed the response budget, `structured_omitted: true` signals that clients should read the text in `structuredContent.result`.
 - **Observation states.** In REST and MCP `get_observations`, use `include_state: true` for one state per requested ID and `include_content: false` for states alone. Content is included by default. When the combined response exceeds the MCP budget, both servers drop the items first and flag `structured_omitted: true`. Read `structuredContent.states` directly. [Response limits](docs/integration.md).
-- **Private text and secrets.** An unclosed `<private>` hides the remaining text. With `capture`, the server rejects the request before writing with 422 `invalid_private_block`. Secret redaction covers more formats but can miss secrets. Requests exceeding its work budget fail with 422 `redaction_budget_exceeded`. [Known redaction limits](docs/configuration.md#límites-conocidos-de-la-redacción).
+- **Private text and secrets.** An unclosed `<private>` hides the remaining text. With `capture`, the server rejects the request before writing with 422 `invalid_private_block`. Secret redaction covers more formats but can miss secrets. Requests exceeding its work budget fail with 422 `redaction_budget_exceeded`. [Known redaction limits](docs/configuration.md#known-limits-of-the-redaction).
 
 ### Added — Integration with external repositories (identity-oauth, phase 7, K8-a)
 
@@ -62,7 +92,7 @@ The server and kairos-mcp are at version 0.5.0 in this tree. The `@daycry/kairos
 ### Changed — Client and deployment configuration (`access-control`, milestone B)
 
 - **Initiative 7 (custom-agents).** On POSIX, `key_file_too_open` indicates group or other permissions on the key file. Deployment rejects an unsuitable secrets directory with `secrets_dir_unsafe`. Set `MEMORY_SECRETS_DIR` outside the repository and synced folders. Compose no longer defaults to `./secrets`.
-- The defaults are 160 requests per minute with a burst of 60, 9,000 daily writes per key and 4 streams per credential. See [messages and retry intervals](docs/integration.md#reintentar-tras-un-429).
+- The defaults are 160 requests per minute with a burst of 60, 9,000 daily writes per key and 4 streams per credential. See [messages and retry intervals](docs/integration.md#retry-after-a-429).
 
 ### Fixed — Client on Windows (`access-control`, milestone B, phase 12)
 
@@ -71,7 +101,7 @@ The server and kairos-mcp are at version 0.5.0 in this tree. The `@daycry/kairos
 ### Changed — Client and portal cooldowns (`access-control`, milestone B, phase 11)
 
 - The Kairos client keeps queued captures and their attempt counts across a 429. A write quota pauses delivery while new captures are admitted to disk and reads continue. A rate limit pauses reads and writes. On shutdown the dispatcher keeps redacted captures awaiting remote status for a fresh policy check and records other rate-limited admission drops as `limit_shutdown`. The portal keeps reads available during a write-quota wait and reopens limited activity streams after `Retry-After`.
-- **Note for Initiative 7 (custom-agents).** For `rate_limited`, `quota_exceeded` and `too_many_streams`, respect `Retry-After`. Through `kairos-mcp`, match the full fixed tool error text and read its `retry_after`. Keep the operation and its IDs queued until then. Both MCP contracts retain the same shape. [Integration guide](docs/integration.md#reintentar-tras-un-429).
+- **Note for Initiative 7 (custom-agents).** For `rate_limited`, `quota_exceeded` and `too_many_streams`, respect `Retry-After`. Through `kairos-mcp`, match the full fixed tool error text and read its `retry_after`. Keep the operation and its IDs queued until then. Both MCP contracts retain the same shape. [Integration guide](docs/integration.md#retry-after-a-429).
 
 ### Added — Limits per credential (`access-control`, milestone B, phase 10)
 
@@ -105,7 +135,7 @@ Kairos adds ways to recover accounts, withdraw access and manage sessions and AP
 - **API keys.** Keys support optional expiry. The key list shows expiry and last use, and `/v1/auth/me` shows `expires_at`. An expiring key cannot create a key that outlives it (422 `invalid_key_expiry`) or create a user (403). The owner or a global administrator can use `POST /v1/keys/{id}/rotate` to issue a replacement with a grace period for the old key (24 hours by default). Rotation never extends an expiry. Owners can list and revoke their own keys from a session after losing access to a project. `kairos doctor` warns when expiry is less than 14 days away and distinguishes expired keys from invalid keys.
 - **Proxy and deployment.** The web proxy forwards `X-Forwarded-For` so the API can record the real client IP using `MEMORY_TRUSTED_PROXIES`. The `portal-api` and `portal-edge` networks are configurable via `MEMORY_PORTAL_*`. The upgrade from 0.4.1 adds columns and indexes in schema 13 and preserves users, sessions and keys. Before switching images, `--rollback` resets the admin password from the bootstrap file at the legacy cost and reports `incompatible_users`. If the services already use the target images and no newer operator image is available, rollback skips the reset with a warning and reports `incompatible_users: null`.
 
-**Action for existing installations.** Review any explicit `MEMORY_TRUSTED_PROXIES` setting in `.env` and recreate `memory-api` and `memory-web`. After `--rollback`, accounts other than admin that use the new hash need `admin set-password`. [Recovery command](docs/operations.md#retroceso-de-un-despliegue---rollback)
+**Action for existing installations.** Review any explicit `MEMORY_TRUSTED_PROXIES` setting in `.env` and recreate `memory-api` and `memory-web`. After `--rollback`, accounts other than admin that use the new hash need `admin set-password`. [Recovery command](docs/operations-upgrade.md#go-back-to-the-previous-version---rollback)
 
 ## [0.4.1] - 2026-11-19
 
@@ -157,8 +187,8 @@ Kairos is split into three components: the server, kairos-mcp and the CLI, plus 
 - **`corpus_answer` is off by default.** `MEMORY_CORPUS_ANSWER=off` keeps the tool in the list of 34 and rejects a new request with `corpus_answer_disabled` without calling any provider (repeating a saved `request_id` returns the saved answer while `MEMORY_LLM_MODEL` is unchanged, or a conflict if the request or the model differs); `corpus_answer_status` still reads saved answers.
 - **No default model.** `MEMORY_LLM_MODEL` has no value any more; turning on extraction or generated answers without it stops the startup with a message that names the variable. An installation that relied on the previous default must set it.
 - **A closed Ollama proxy.** The internal proxy only forwards `/api/embed` and `/api/version`; everything else gets 403 from the proxy. `OLLAMA_ALLOW_CHAT=1` also allows `/api/chat`. The proxy no longer runs as root.
-- **`/mcp` now goes to kairos-mcp.** The web proxy (`127.0.0.1:5173/mcp/`, the address `kairos mcp` uses) serves kairos-mcp instead of the server's own MCP, and `memory-web` joins the internal `mcp` network and waits for `memory-mcp`. The CLI bridge needs no change; the differences a client sees (Bearer credential only, `structuredContent` in 12 tools, a 401 without `X-Request-ID`) are in [integration](docs/integration.md#conectar-con-kairos-mcp).
-- **The internal MCP is deprecated and goes in 0.5.0.** It stays at `memory-api:8790/mcp/` through 0.4.x with `Deprecation: true` and `Sunset: 0.5.0` on every response and one `mcp_legacy_used` log event per call (method, status and request id, nothing else). `MEMORY_MOUNT_MCP=0` unmounts it and `/mcp` answers 404; the default is `1`. Migration notes: [integration](docs/integration.md#migración-el-mcp-interno-queda-en-desuso-y-se-retira-en-la-050) and [operations](docs/operations.md#retirada-del-mcp-interno).
+- **`/mcp` now goes to kairos-mcp.** The web proxy (`127.0.0.1:5173/mcp/`, the address `kairos mcp` uses) serves kairos-mcp instead of the server's own MCP, and `memory-web` joins the internal `mcp` network and waits for `memory-mcp`. The CLI bridge needs no change; the differences a client sees (Bearer credential only, `structuredContent` in 12 tools, a 401 without `X-Request-ID`) are in [integration](docs/integration.md#connect-with-kairos-mcp).
+- **The internal MCP is deprecated and goes in 0.5.0.** It stays at `memory-api:8790/mcp/` through 0.4.x with `Deprecation: true` and `Sunset: 0.5.0` on every response and one `mcp_legacy_used` log event per call (method, status and request id, nothing else). `MEMORY_MOUNT_MCP=0` unmounts it and `/mcp` answers 404; the default is `1`. Migration notes: [integration](docs/integration.md#the-internal-mcp-deprecated-removed-in-100) and [operations](docs/integration.md#the-internal-mcp-deprecated-removed-in-100).
 - **kairos-mcp, a container of its own.** The 34 MCP tools are served by `memory-mcp` (`mcp/`), which has no database access: it calls `/v1` with the caller's Bearer, wraps read results as untrusted data and publishes the same tools and contract as before (`docs/contracts/kairos-mcp.json` only gains `x-kairos-*` keys and `structured`).
 - **A REST `/v1` endpoint for every MCP tool.** Each tool has a `/v1` counterpart with the same permissions, so any HTTP client can do what the MCP tools do.
 - **Versioned observation and session-summary schemas.** `docs/contracts/observation.v1.schema.json` and `session-summary.v1.schema.json`, with valid and invalid examples checked by the tests.

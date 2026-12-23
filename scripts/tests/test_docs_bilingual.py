@@ -132,7 +132,7 @@ class BilingualDocsTests(unittest.TestCase):
                     file = (folder / unquote(path)).resolve() if path else ROOT / name
                     self.assertTrue(file.exists(), f'{name} links {target}, which does not exist')
                     self.assertTrue(file.is_relative_to(ROOT), f'{name} links {target}, outside the repository')
-                    if name not in finished or name.startswith('CHANGELOG'):
+                    if name not in finished:
                         continue
                     if anchor and file.suffix == '.md':
                         self.assertIn(unquote(anchor), anchors(file.read_text(encoding='utf-8')), f'{name} links {target}: no heading has that anchor')
