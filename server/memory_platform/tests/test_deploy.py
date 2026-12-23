@@ -245,13 +245,16 @@ class PortalVerificationTests(unittest.TestCase):
 
     def test_a_password_that_an_older_release_refuses_is_a_failure(self):
         with self.assertRaises(deploy.DeploymentError):
-            self.runtime_without_password({'/v1/auth/login': (401, b'{}')}, file=True)
+            self.runtime_without_password({'/v1/auth/login': (401, b'{}'), '/health/ready': (200, b'{}')}, file=True)
 
     def test_a_rollback_is_not_a_failure_for_a_password_changed_since_the_file_was_written(self):
         """T-45 fix1: the service answers; only the old file is wrong. A service that is down, or that fails, is still a failure."""
         refused = {'/v1/auth/login': (401, b'{}'), '/health/ready': (200, b'{}')}
         report, paths = self.runtime_without_password(refused, file=True, check_client_ip=False, rollback=True)
         self.assertEqual((paths, report['mcp_checked'], report['reason']), (['/v1/auth/login', '/health/ready'], False, deploy.STALE_PASSWORD))
+        self.assertNotIn('was changed', deploy.STALE_PASSWORD, 'the 401 does not say which it is')
+        for reason in ('may be old', 'does not exist or is disabled', '--verify-key-file'):
+            self.assertIn(reason, deploy.STALE_PASSWORD)
         for name, answers in (('not ready', {**refused, '/health/ready': (503, b'')}), ('login fails', {**refused, '/v1/auth/login': (500, b'')}), ('login blocked', {**refused, '/v1/auth/login': (403, b'')})):
             with self.subTest(name), self.assertRaises(deploy.DeploymentError):
                 self.runtime_without_password(answers, file=True, check_client_ip=False, rollback=True)
