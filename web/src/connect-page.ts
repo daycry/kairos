@@ -145,7 +145,8 @@ export function connectEntry(api: MemoryApi, requestId: string): HTMLElement {
     function finish(decided: OAuthDecided): void {
       const title = decided.status === 'approved' ? 'Acceso permitido' : 'Acceso rechazado';
       const nothing = decided.status === 'approved' ? '' : 'La aplicación no ha recibido ningún acceso. ';
-      if (request.redirect_uri === null) {
+      // A device has nowhere to go back to, nor has an application that was refused and is no longer known or allowed.
+      if (request.redirect_uri === null || (nothing && decided.redirect_to === null)) {
         show(title, el('p', 'muted', nothing + (nothing ? 'Ya puedes cerrar esta página.' : 'Vuelve al programa: seguirá solo. Ya puedes cerrar esta página.')));
         return;
       }

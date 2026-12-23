@@ -75,6 +75,13 @@ test('it sends exactly what was chosen, once, and goes back to the application',
   assert.equal(app.has('Permitir acceso') || app.has('Rechazar'), false);
 });
 
+test('a refusal without an address to go back to is only a refusal', async () => {
+  const app = await connect({ answers: [{ status: 'denied', redirect_to: null }] });
+  await app.click('Rechazar');
+  assert.match(app.text(), /Acceso rechazado.*La aplicación no ha recibido ningún acceso. Ya puedes cerrar esta página/s);
+  assert.deepEqual(app.visited, []);
+});
+
 test('without a project nothing is approved, and it can always be refused', async () => {
   const app = await connect({ answers: [denied] });
   await app.click('Permitir acceso');
