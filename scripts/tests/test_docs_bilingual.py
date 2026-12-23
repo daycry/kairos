@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Second batch: when a page gets its `X.es.md`, remove it from here. The goal is an empty set.
 PENDING = {
-    'client/README.md',
     'docs/cli-parser-research.md',
     'docs/code-analysis.md',
     'docs/operations.md',
