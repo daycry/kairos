@@ -272,16 +272,19 @@ def add_consent_routes(app, settings, store, identity):
 
     @app.post('/v1/oauth/requests/{request_id}/decision', operation_id='memory_oauth_decision', response_model=m.OAuthDecided, responses=DECISION_ERRORS)
     async def oauth_decision(request_id: str, body: m.OAuthDecision, actor=Depends(identity)):
-        """Refusing also goes back to the application, with `access_denied`."""
+        """Refusing also goes back to the application, with `access_denied`. It always works and downloads nothing: if the application is not known any more, the browser is sent nowhere."""
         found = await run_in_threadpool(store.oauth_request, actor, request_id)
+        back = False
         if found['flow'] == 'code':  # it may have changed since it asked
+            clients = app.state.oauth_clients
             try:
-                client = await app.state.oauth_clients.resolve(found['client_id'])
+                client = await (clients.resolve if body.approve else clients.known)(found['client_id'])
             except oauth_clients.OAuthError:
                 raise NotFound() from None  # its 401 would close the session of the portal
-            if not client.accepts(found['redirect_uri'], settings.oauth_redirect_hosts):
+            back = bool(client) and client.accepts(found['redirect_uri'], settings.oauth_redirect_hosts)
+            if body.approve and not back:
                 raise NotFound()
         decided = await run_in_threadpool(store.decide_oauth_request, actor, request_id, body.approve, body.project_ids, body.level, body.ttl_days)
         answer = {'code': decided['code']} if body.approve else {'error': 'access_denied', 'error_description': 'The user refused'}
         return {'status': 'approved' if body.approve else 'denied',
-                'redirect_to': client_redirect(decided['redirect_uri'], settings.public_url, decided['state'], **answer) if decided['flow'] == 'code' else None}
+                'redirect_to': client_redirect(decided['redirect_uri'], settings.public_url, decided['state'], **answer) if back else None}

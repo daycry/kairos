@@ -131,16 +131,16 @@ The portal shows the request and answers for the user. Both routes need a sessio
 {"approve": true, "project_ids": ["demo"], "level": "read", "ttl_days": 90}
 ```
 
-To refuse, `{"approve": false}` is enough. It answers 200 with `{"status": "approved", "redirect_to": "http://127.0.0.1:53682/callback?code=…&state=…&iss=…"}`, or with `"status": "denied"` and the address with `error=access_denied`. The browser goes there at once. `redirect_to` is `null` in the device flow.
+To refuse, `{"approve": false}` is enough. It answers 200 with `{"status": "approved", "redirect_to": "http://127.0.0.1:53682/callback?code=…&state=…&iss=…"}`, or with `"status": "denied"` and the address with `error=access_denied`. The browser goes there at once. `redirect_to` is `null` in the device flow. It is also `null` when the user refuses an application that the server no longer knows or allows: the request is closed and the browser goes nowhere. Refusing downloads nothing, so it works also while the document of the application cannot be read.
 
 | Status | `error.code` | When |
 |---|---|---|
 | 401 | `unauthorized` | There is no session |
 | 403 | `forbidden` | The credential is not a session, the origin or the CSRF token is wrong, or the user cannot give that level in one of the projects. The request is still pending |
-| 404 | `not_found` | The request does not exist, expired (10 min) or was already decided, or its application is no longer allowed. The application has to start again |
+| 404 | `not_found` | The request does not exist, expired (10 min) or was already decided, or the user approves an application that is no longer allowed. The application has to start again |
 | 422 | `invalid_request` | The body is wrong: something is missing to approve, a project is repeated, or `ttl_days` is not 90, 180 or 365 |
 | 429 | `rate_limited`, `quota_exceeded` | As in the rest of `/v1`, with `Retry-After` |
-| 503 | `temporarily_unavailable` | The document of the application cannot be downloaded now, with `Retry-After` |
+| 503 | `temporarily_unavailable` | Only when approving: the document of the application cannot be downloaded now, with `Retry-After`. The request is still pending |
 
 ## 5. Device flow (`--device`, RFC 8628)
 

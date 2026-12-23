@@ -31,6 +31,7 @@ ANSWER_PARAMETERS = frozenset({'code', 'state', 'iss', 'error', 'error_descripti
 _INVISIBLE = re.compile('[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8'
                         '\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]')
 CIMD_BYTES, CIMD_SECONDS, CIMD_DOWNLOADS = 5120, 5, 4  # of a document: its size, the time for all of it, and how many at once (Google shares the tunnels of the proxy)
+CIMD_RETRY = 60  # seconds, for whoever finds that a document cannot be downloaded now
 _REST = r"(?:[A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*"  # no fragment, backslash, space or control character
 _LOOPBACK = re.compile(r'http://(?P<host>127\.0\.0\.1|\[::1\]|localhost)(?::(?P<port>[1-9][0-9]{0,4}))?(?P<rest>(?:/%s)?)' % _REST)
 _HTTPS = re.compile(r'https://(?P<host>[a-z0-9.-]+)/' + _REST)
@@ -167,26 +168,37 @@ class Clients:
         self.store, self.hosts = store, settings.oauth_cimd_hosts
         self.downloads, self.window = asyncio.Semaphore(CIMD_DOWNLOADS), limits.IpWindow()
 
+    def _kind(self, client_id):
+        """Where to look for it, or None: nowhere. A document of a host that is not on the list is neither downloaded nor read from the copies."""
+        if not isinstance(client_id, str) or len(client_id) > MAX_REDIRECT_URI:
+            return None
+        address = _DOCUMENT.fullmatch(client_id)
+        return 'first_party' if client_id in FIRST_PARTY else 'cimd' if address and address['host'] in self.hosts else 'dcr' if _REGISTERED.fullmatch(client_id) else None
+
+    async def known(self, client_id):
+        """The client as this server has it, or None: nothing is downloaded."""
+        kind = self._kind(client_id)
+        if kind == 'first_party':
+            return FIRST_PARTY[client_id]
+        row = kind and await run_in_threadpool(self.store.oauth_client, client_id, kind)
+        return Client(client_id, row['client_name'], tuple(row['redirect_uris']), tuple(row['grant_types']), kind) if row else None
+
     async def resolve(self, client_id):
-        """The client, or 401 `invalid_client`: unknown, or its document cannot be used. A document of a host that is not on the list is neither downloaded nor read from the copies.
-        503 `temporarily_unavailable` when a document would have to be downloaded and there were too many in the last minute."""
-        if isinstance(client_id, str) and len(client_id) <= MAX_REDIRECT_URI:
-            if client_id in FIRST_PARTY:
-                return FIRST_PARTY[client_id]
-            address = _DOCUMENT.fullmatch(client_id)
-            kind = 'cimd' if address and address['host'] in self.hosts else 'dcr' if _REGISTERED.fullmatch(client_id) else None
-            row = kind and await run_in_threadpool(self.store.oauth_client, client_id, kind)
-            if row:
-                return Client(client_id, row['client_name'], tuple(row['redirect_uris']), tuple(row['grant_types']), kind)
-            if kind == 'cimd' and (client := await self._download(client_id)):
-                return client
-        raise OAuthError('invalid_client', 'Unknown client, or its metadata document cannot be used', 401)
+        """The client, or 401 `invalid_client`: unknown, or its document is not good. 503 `temporarily_unavailable`: its document cannot be downloaded now, or too many were in the last minute."""
+        client = await self.known(client_id)
+        if not client and self._kind(client_id) == 'cimd':
+            client = await self._download(client_id)
+        if not client:
+            raise OAuthError('invalid_client', 'Unknown client, or its metadata document cannot be used', 401)
+        return client
 
     async def _download(self, url):
+        """The client, or None: its host answered and the document is not good."""
         try:
             self.window.charge('client_document', '')  # of everybody: the addresses are chosen by whoever asks
         except MemoryError as exc:
             raise MemoryError('temporarily_unavailable', 'Too many client documents were asked for; try again later', 503, retry_after=exc.retry_after) from None
+        answer = None
         try:
             async with asyncio.timeout(CIMD_SECONDS), self.downloads, egress.client(CIMD_BYTES) as http:
                 answer = await http.get(url, headers={'Accept': 'application/json'})
@@ -195,5 +207,8 @@ class Clients:
             client, seconds = _from_document(url, answer.json()), _life(answer.headers.get('cache-control', ''))
         except Exception as exc:  # only its type is told: the address and the document are text of the client
             observability.log_failure('oauth_client_document_failed', exc, 'warning')
+            status = answer.status_code if answer is not None else getattr(exc, 'status', 0)
+            if not status or status in (408, 429) or status >= 500:  # nobody answered, or the host has a bad moment: this says nothing of the client
+                raise MemoryError('temporarily_unavailable', 'The document of the client cannot be downloaded now; try again later', 503, retry_after=CIMD_RETRY) from None
             return None
         return client if await run_in_threadpool(self.store.save_client_document, client, seconds) else None

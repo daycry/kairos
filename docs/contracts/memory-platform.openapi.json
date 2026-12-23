@@ -2290,7 +2290,7 @@
       },
       "OAuthDecided": {
         "additionalProperties": false,
-        "description": "Go to `redirect_to` at once: it carries the answer for the application, which is good for 60 seconds. Null with the `device` flow: the application finds out by itself.",
+        "description": "Go to `redirect_to` at once: it carries the answer for the application, which is good for 60 seconds. Null with the `device` flow, where the application finds out by itself, and when an application that is no longer allowed is refused.",
         "properties": {
           "redirect_to": {
             "anyOf": [
@@ -7052,7 +7052,7 @@
     },
     "/v1/oauth/requests/{request_id}/decision": {
       "post": {
-        "description": "Refusing also goes back to the application, with `access_denied`.",
+        "description": "Refusing also goes back to the application, with `access_denied`. It always works and downloads nothing: if the application is not known any more, the browser is sent nowhere.",
         "operationId": "memory_oauth_decision",
         "parameters": [
           {

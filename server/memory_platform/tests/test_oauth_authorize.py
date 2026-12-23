@@ -8,6 +8,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
 
 from fastapi.testclient import TestClient
+import httpx
 
 from memory_platform import egress, limits, oauth_clients, oauth_routes
 from memory_platform.admin import prune_tables
@@ -24,6 +25,12 @@ VERIFIER = 'v' * 43
 CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b'=').decode()
 ASKED = {'response_type': 'code', 'client_id': 'kairos-mem', 'redirect_uri': BACK, 'code_challenge': CHALLENGE, 'code_challenge_method': 'S256', 'state': 'st-1', 'scope': 'read write', 'resource': URL}
 NOT_FOUND = {'code': 'not_found', 'message': 'Resource not found'}
+DOCUMENT = 'https://app.example.com/agent/client.json'
+
+
+def answers(status, content=b'', **headers):
+    """Instead of `egress.client()`: the host of a document that answers this."""
+    return httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(status, content=content, headers=headers)))
 
 
 class OAuthFixture(UsersFixture):
@@ -194,7 +201,7 @@ class DownloadTests(OAuthFixture):
     def test_thirty_downloads_a_minute_for_everybody(self):
         self.assertEqual(limits.IP_WINDOWS['client_document'], (30, 60))
         app = self.server(oauth_cimd_hosts=('app.example.com',))
-        with patch.object(egress, 'client', side_effect=RuntimeError('no network')) as download:
+        with patch.object(egress, 'client', side_effect=lambda size: answers(404)) as download:
             for n in range(30):
                 self.now -= 60  # `ask` moves the clock on
                 self.assert_page(self.ask(app, client_id=self.CLIENT + str(n)))
@@ -207,6 +214,15 @@ class DownloadTests(OAuthFixture):
             self.assertEqual(self.ask(app).status_code, 302, 'the clients that need no download go on')
             self.assert_page(self.ask(app, client_id=self.CLIENT))
             self.assertEqual(download.call_count, 31)
+
+    def test_a_document_that_cannot_be_downloaded_now_is_not_an_unknown_client(self):
+        app = self.server(oauth_cimd_hosts=('app.example.com',))
+        for failure in ({'side_effect': RuntimeError('canary')}, *({'return_value': answers(status)} for status in (408, 429, 500, 502, 503, 504))):
+            with self.subTest(failure=failure), patch.object(egress, 'client', **failure):
+                answer = self.ask(app, client_id=self.CLIENT)
+                self.assert_page(answer, 503)
+                self.assertRegex(answer.headers['retry-after'], '^[1-9][0-9]*$')
+                self.assertNotIn('canary', answer.text)
 
 
 class ConsentTests(OAuthFixture):
@@ -346,12 +362,52 @@ class DecisionTests(OAuthFixture):
         registered = self.register(back)
         gone, moved = self.request(client_id=registered, redirect_uri=back), self.request(client_id=registered, redirect_uri=back)
         self.app = self.server(oauth_redirect_hosts=())  # taken off the list
-        for approve in (True, False):
-            self.assertEqual(self.decide(moved, approve=approve).status_code, 404)
+        self.assertEqual(self.decide(moved).status_code, 404)
+        self.assertEqual(self.decide(moved, approve=False).json(), {'status': 'denied', 'redirect_to': None}, 'refused, and the browser is sent nowhere')
         self.app = self.server()
         self.observer.execute('DELETE FROM memory.oauth_clients')
         answer = self.decide(gone)
         self.assertEqual((answer.status_code, answer.json()['error']), (404, NOT_FOUND), 'never a 401: the portal would close the session')
+        self.assertEqual(self.decide(gone, approve=False).json(), {'status': 'denied', 'redirect_to': None})
+
+    def cimd(self, *hosts):
+        self.app = self.server(oauth_cimd_hosts=hosts)
+
+    def documented(self):
+        """A pending grant of a client that is known by its document, whose copy has expired since."""
+        self.cimd('app.example.com')
+        self.store.save_client_document(oauth_clients.Client(DOCUMENT, 'Agent', (BACK,), ('authorization_code',), 'cimd'), 600)
+        request_id = self.request(client_id=DOCUMENT)
+        self.observer.execute("UPDATE memory.oauth_clients SET fetched_at=clock_timestamp()-interval '2 days',fresh_until=clock_timestamp()-interval '1 day'")
+        return request_id
+
+    def test_a_document_that_cannot_be_downloaded_now_does_not_end_the_request(self):
+        request_id = self.documented()
+        answer = self.decide(request_id)
+        self.assertEqual((answer.status_code, answer.json()['error']['code']), (503, 'temporarily_unavailable'), answer.text)
+        self.assertRegex(answer.headers['retry-after'], '^[1-9][0-9]*$')
+        self.assertEqual(self.count('SELECT status FROM memory.oauth_grants'), 'pending')
+        with patch.object(egress, 'client', return_value=answers(404)):
+            answer = self.decide(request_id)
+        self.assertEqual((answer.status_code, answer.json()['error']), (404, NOT_FOUND), 'the client is no longer good')
+        self.assertEqual(self.count('SELECT status FROM memory.oauth_grants'), 'pending')
+
+    def test_refusing_needs_no_download(self):
+        for hosts in (('app.example.com',), ()):  # the copy has expired, or the host left the list
+            request_id = self.documented()
+            self.cimd(*hosts)
+            with self.subTest(hosts=hosts), patch.object(egress, 'client', side_effect=AssertionError('a download')) as download:
+                answer = self.decide(request_id, approve=False)
+                self.assertEqual((answer.status_code, answer.json()), (200, {'status': 'denied', 'redirect_to': None}), answer.text)
+                self.assertEqual(self.count('SELECT status FROM memory.oauth_grants WHERE id=%s', request_id), 'denied')
+                download.assert_not_called()
+
+    def test_refusing_goes_back_to_an_application_that_is_known(self):
+        self.cimd('app.example.com')
+        self.store.save_client_document(oauth_clients.Client(DOCUMENT, 'Agent', (BACK,), ('authorization_code',), 'cimd'), 600)
+        request_id = self.request(client_id=DOCUMENT)
+        with patch.object(egress, 'client', side_effect=AssertionError('a download')):
+            self.assertEqual(self.answered(self.decide(request_id, approve=False).json()['redirect_to'])['error'], 'access_denied')
 
     def test_origin_and_csrf(self):
         request_id = self.request()

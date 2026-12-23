@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 from memory_platform import egress, egress_proxy, oauth_clients
 from memory_platform.app import create_app
 from memory_platform.config import Settings, hosts_from_env
-from memory_platform.oauth_clients import Clients, OAuthError
+from memory_platform.errors import MemoryError
+from memory_platform.oauth_clients import Clients
 from memory_platform.tests.cimd_stub import HOST, PUBLIC, CimdHost
 from memory_platform.tests.test_access_users import UsersFixture
 
@@ -48,8 +49,8 @@ class CimdFixture(UsersFixture):
                     started = time.monotonic()
                     try:
                         found.append(await clients.resolve(client_id))
-                    except OAuthError as error:
-                        self.assertEqual(error.status_code, 401)
+                    except MemoryError as error:
+                        self.assertEqual(error.status_code, {'invalid_client': 401, 'temporarily_unavailable': 503}[error.code])
                         found.append(error.code)
                     self.elapsed = time.monotonic() - started
             return found
@@ -104,7 +105,7 @@ class ResolveTests(CimdFixture):
 
     def test_only_a_200_and_no_redirect(self):
         self.publish(DOCUMENT, path='/other.json')
-        for status, headers in ((301, {'Location': 'https://app.example.com/other.json'}), (302, {'Location': '/other.json'}), (307, {'Location': 'http://127.0.0.1/x'}), (404, {}), (500, {}), (201, {}), (203, {})):
+        for status, headers in ((301, {'Location': 'https://app.example.com/other.json'}), (302, {'Location': '/other.json'}), (307, {'Location': 'http://127.0.0.1/x'}), (400, {}), (403, {}), (404, {}), (410, {}), (201, {}), (203, {})):
             with self.subTest(status=status):
                 self.publish(DOCUMENT, status, **headers)
                 self.assertEqual(self.resolve(), 'invalid_client')
@@ -129,7 +130,7 @@ class ResolveTests(CimdFixture):
         self.assertEqual(oauth_clients.CIMD_SECONDS, 5)
         self.host.wait = 3
         with patch.object(oauth_clients, 'CIMD_SECONDS', .3):
-            self.assertEqual(self.resolve(), 'invalid_client')
+            self.assertEqual(self.resolve(), 'temporarily_unavailable')
         self.assertLess(self.elapsed, 2.5)
 
 
@@ -161,17 +162,17 @@ class SsrfTests(CimdFixture):
             for addresses in ([address], [PUBLIC, address]):
                 with self.subTest(addresses=addresses):
                     self.host.addresses = addresses
-                    self.assertEqual(self.resolve(), 'invalid_client')
+                    self.assertEqual(self.resolve(), 'temporarily_unavailable')
         self.assertTrue(self.host.looked_up)
         self.assertEqual((self.host.dialled, self.stored()), ([], 0))
 
     def test_the_proxy_has_its_own_list(self):
-        self.assertEqual(self.resolve(allowed=('accounts.google.com',)), 'invalid_client')
+        self.assertEqual(self.resolve(allowed=('accounts.google.com',)), 'temporarily_unavailable')
         self.assertEqual((self.host.looked_up, self.host.dialled), ([], []))
 
     def test_a_certificate_of_nobody_we_trust(self):
         with patch.object(self.host, 'ca', __import__('certifi').where()):
-            self.assertEqual(self.resolve(), 'invalid_client')
+            self.assertEqual(self.resolve(), 'temporarily_unavailable')
         self.assertEqual(self.host.asked, [])
 
     def test_no_more_than_four_downloads_at_once(self):
@@ -211,8 +212,10 @@ class CacheTests(CimdFixture):
     def test_an_expired_copy_is_not_used_when_there_is_no_new_one(self):
         self.resolve()
         self.expire()
-        self.publish(b'', 500)
-        self.assertEqual(self.resolve(), 'invalid_client')
+        for body, headers in ((b'', {}), (b'x' * 6000, {}), (gzip.compress(b'x'), {'Content-Encoding': 'gzip'})):  # the page of an error may be long or compressed
+            with self.subTest(size=len(body)):
+                self.publish(body, 500, **headers)
+                self.assertEqual(self.resolve(), 'temporarily_unavailable')
 
     def test_a_copy_of_a_host_taken_off_the_list_is_not_used(self):
         self.resolve()
