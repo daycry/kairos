@@ -17,7 +17,6 @@ PENDING = {
     'docs/cli-parser-research.md',
     'docs/code-analysis.md',
     'docs/configuration.md',
-    'docs/integration.md',
     'docs/manual.md',
     'docs/operations.md',
     'docs/release-cli.md',
