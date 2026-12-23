@@ -1,4 +1,4 @@
-"""ASGI application of kairos-mcp: `/health/live` and the MCP endpoint `/mcp/` (streamable HTTP, stateless, JSON responses)."""
+"""ASGI application of kairos-mcp: `/health/live` and the MCP endpoint `/mcp`, with or without a final slash (streamable HTTP, stateless, JSON responses)."""
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
@@ -62,7 +62,10 @@ def create_app(api_url=None, timeout=None, allowed_origins=(), transport=None, c
             yield
         await client.aclose()
 
-    app = Starlette(routes=[Route('/health/live', live, methods=['GET']), Mount('/mcp', app=RequireBearer(mcp_endpoint, verify, public_url))], lifespan=lifespan)
+    endpoint = RequireBearer(mcp_endpoint, verify, public_url)
+    # `Mount` alone answers `/mcp` with a redirect to `http://<Host>/mcp/`: behind HTTPS the client drops its credential on the way and never gets in.
+    app = Starlette(routes=[Route('/health/live', live, methods=['GET']), Route('/mcp', endpoint), Mount('/mcp', app=endpoint)], lifespan=lifespan)
+    app.router.redirect_slashes = False
     app.add_middleware(BodyLimit, maximum=max_body_bytes)
     app.state.api_url, app.state.client = api_url, client
     return app

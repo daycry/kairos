@@ -267,7 +267,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     if retrieval is None:
         from .retrieval import Retrieval
         retrieval = Retrieval(store, settings)
-    app = FastAPI(title='Kairos', docs_url=None, redoc_url=None)
+    app = FastAPI(title='Kairos', docs_url=None, redoc_url=None, redirect_slashes=False)  # that redirect is made from `Host`, which whoever asks writes
     counted_lifespan = app.router.lifespan_context
 
     @asynccontextmanager

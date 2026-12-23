@@ -35,7 +35,7 @@ docker build -f mcp/Dockerfile -t kairos-mcp mcp/
 docker run --rm -e KAIROS_API_URL=http://host.docker.internal:8790 -e KAIROS_PUBLIC_URL=http://127.0.0.1:5173 -p 127.0.0.1:8791:8791 kairos-mcp
 ```
 
-Endpoints: `POST /mcp/` (MCP over *streamable HTTP*, no session, JSON answers) and `GET /health/live` (`{"status":"live"}`, no credential and no call to the API).
+Endpoints: `POST /mcp/`, with or without the final slash (MCP over *streamable HTTP*, no session, JSON answers) and `GET /health/live` (`{"status":"live"}`, no credential and no call to the API).
 
 ## Credential
 

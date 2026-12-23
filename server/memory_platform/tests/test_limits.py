@@ -74,7 +74,7 @@ class RouteClassTableTests(unittest.TestCase):
             self.assertEqual(classes[operation], 'exempt', operation)
         self.assertEqual([op for op, kind in classes.items() if kind == 'exempt'], ['memory_liveness', 'memory_readiness', 'memory_metrics', 'memory_login', 'memory_logout',
                                                                                          'memory_google_start', 'memory_google_callback',
-                                                                                         'oauth_protected_resource', 'oauth_protected_resource_mcp', 'oauth_authorization_server', 'well_known_unknown'])
+                                                                                         'oauth_protected_resource', 'oauth_protected_resource_mcp', 'oauth_authorization_server'])
         self.assertEqual([op for op, kind in classes.items() if kind == 'identity'], ['memory_identity'])
         self.assertEqual([op for op, kind in classes.items() if kind == 'stream'], ['memory_activity'])
         # Not by method: two POST that read, and a DELETE and a POST that write.

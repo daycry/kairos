@@ -5,7 +5,7 @@ becomes the 401 the internal MCP gives (same body), so a client re-authenticates
 """
 import unittest
 
-from support import BEARER, HEADERS, PROJECT, UUID1, Harness
+from support import BEARER, HEADERS, PROJECT, TOOLS, UUID1, Harness
 
 UNAUTHORIZED = (401, {'error': {'code': 'unauthorized', 'message': 'Authentication required'}, 'request_id': 'r1'})
 BODY = {'error': {'code': 'unauthorized', 'message': 'Authentication required'}, 'request_id': ''}
@@ -76,6 +76,40 @@ class ChallengeTests(unittest.TestCase):
     def test_a_refusal_that_is_not_a_401_has_no_challenge(self):
         with Harness({('GET', '/v1/projects'): (403, {'error': {'code': 'forbidden', 'message': 'Operation not permitted'}})}, public_url='https://kairos.example.com') as harness:
             self.assertNotIn('www-authenticate', rpc(harness, 'projects').headers)
+
+
+class WithoutTheSlashTests(unittest.TestCase):
+    """`/mcp` is the address the metadata name and the one a client is given. A redirect to `/mcp/` would be built from `Host` with `http`: behind HTTPS the client drops its credential on the way."""
+    LIST = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}
+    CHALLENGE = 'Bearer resource_metadata="https://kairos.example.com/.well-known/oauth-protected-resource/mcp"'
+
+    def ask(self, client, method, path, headers):
+        return client.request(method, path, headers=headers, json=self.LIST if method == 'POST' else None, follow_redirects=False)
+
+    def test_without_a_credential_it_is_the_401_and_not_a_redirect(self):
+        with Harness(public_url='https://kairos.example.com') as harness:
+            for method in ('GET', 'POST', 'DELETE'):
+                with self.subTest(method=method):
+                    answer = self.ask(harness.client, method, '/mcp', {})
+                    self.assertEqual((answer.status_code, answer.headers.get('www-authenticate'), answer.headers.get('location')), (401, self.CHALLENGE, None))
+                    self.assertEqual(answer.json(), BODY)
+
+    def test_with_a_credential_it_answers_as_with_the_slash(self):
+        with Harness({('GET', '/v1/auth/me'): (200, {}), ('GET', '/v1/projects'): (200, {'projects': []})}) as harness:
+            # not GET: with a credential it opens a stream that this client would wait for
+            for method in ('POST', 'DELETE'):
+                with self.subTest(method=method):
+                    plain, slash = (self.ask(harness.client, method, path, HEADERS) for path in ('/mcp', '/mcp/'))
+                    self.assertEqual((plain.status_code, plain.text), (slash.status_code, slash.text))
+            self.assertEqual(len(self.ask(harness.client, 'POST', '/mcp', HEADERS).json()['result']['tools']), len(TOOLS))
+            called = harness.client.post('/mcp', headers=HEADERS, follow_redirects=False, json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'projects', 'arguments': {}}})
+            self.assertFalse(called.json()['result'].get('isError'))
+
+    def test_no_other_path_is_a_redirect(self):
+        with Harness() as harness:
+            for path, status in (('/health/live/', 404), ('/mcpx', 404), ('/', 404)):
+                with self.subTest(path=path):
+                    self.assertEqual(self.ask(harness.client, 'GET', path, HEADERS).status_code, status)
 
 
 class PublicUrlTests(unittest.TestCase):

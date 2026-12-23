@@ -59,7 +59,6 @@ NO_CAPABILITY = {
     ('GET', '/.well-known/oauth-protected-resource'): 'public metadata, the same for everybody (T-55)',
     ('GET', '/.well-known/oauth-protected-resource/mcp'): 'public metadata, the same for everybody (T-55)',
     ('GET', '/.well-known/oauth-authorization-server'): 'public metadata, the same for everybody (T-55)',
-    ('GET', '/.well-known{other:path}'): 'a 404, always (T-55)',
     ('GET', '/v1/auth/me'): 'any live credential reads itself (and its capabilities)',
     ('POST', '/v1/auth/logout'): 'any session closes itself',
     ('GET', '/v1/keys'): 'the caller lists its own keys (the global administrator every key); decided per key, not per capability',

@@ -62,8 +62,3 @@ def add_metadata_routes(app, settings):
             'authorization_response_iss_parameter_supported': True,
             'client_id_metadata_document_supported': False,
         }
-
-    @app.get('/.well-known{other:path}', operation_id='well_known_unknown', include_in_schema=False)
-    async def unknown(other):
-        """Without it, one of the paths above with a final slash would be a redirect to an address made from `Host`."""
-        raise NotFound()

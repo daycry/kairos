@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from starlette.routing import Route
 from .errors import MemoryError, Unauthorized, public_store_failure
 from .observability import LIMIT_REJECTIONS, enforce_logging, log_event, log_failure
 from . import limits
@@ -434,5 +435,12 @@ def mount_mcp(app, auth, retrieval, store=None, limits=None):
             async with server.session_manager.run():
                 yield
     app.router.lifespan_context = lifespan
-    app.mount('/mcp', LegacyNotice(AuthenticatedMCP(transport, auth, limits)))
+    legacy = LegacyNotice(AuthenticatedMCP(transport, auth, limits))
+
+    class WithoutSlash:
+        """`/mcp` as `/mcp/`: the application makes no redirect for a final slash."""
+        async def __call__(self, scope, receive, send):
+            await legacy({**scope, 'path': scope['path'] + '/', 'root_path': scope.get('root_path', '') + '/mcp'}, receive, send)
+    app.router.routes.append(Route('/mcp', WithoutSlash(), include_in_schema=False))
+    app.mount('/mcp', legacy)
     app.state.mcp = server

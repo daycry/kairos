@@ -66,7 +66,7 @@ class MetadataTests(unittest.TestCase):
 
     def test_any_other_path_is_a_404(self):
         for path in ('/.well-known', '/.well-known/', '/.well-known/openid-configuration', '/.well-known/jwks.json', RESOURCE + '/', RESOURCE + '/v1', RESOURCE + '/mcp/', RESOURCE + '/mcp/x',
-                     SERVER + '/', SERVER + '/mcp', '/mcp' + RESOURCE):
+                     SERVER + '/', SERVER + '/mcp', '/mcp' + RESOURCE, '/.well-known/a%00b', RESOURCE + '%00'):
             with self.subTest(path=path):
                 self.assertEqual(TestClient(create_app(Settings('unused', public_url=URL, mount_mcp=False), Mock(), Mock(), Mock())).get(path, follow_redirects=False).status_code, 404)
 
@@ -75,6 +75,27 @@ class MetadataTests(unittest.TestCase):
         for path in (RESOURCE, RESOURCE + '/mcp', SERVER):
             with self.subTest(path=path):
                 self.assertEqual(client.get(path).status_code, 404)
+
+
+class NoRedirectTests(unittest.TestCase):
+    """The redirect of Starlette for a final slash is an address made from `Host`, which whoever asks writes, and with `http` behind a proxy."""
+
+    def test_a_final_slash_more_or_less_is_not_a_redirect(self):
+        client = TestClient(application(), base_url='http://127.0.0.1:8790')
+        for path in ('/oauth/google/callback/', RESOURCE + '/', SERVER + '/', '/v1/projects/', '/health/live/'):
+            with self.subTest(path=path):
+                answer = client.get(path, headers={'Host': 'evil.example'}, follow_redirects=False)
+                self.assertEqual((answer.status_code, answer.headers.get('location')), (404, None))
+
+    def test_the_internal_mcp_answers_without_the_slash_too(self):
+        auth = Mock()
+        auth.authenticate_bearer.side_effect = auth.authenticate_session.side_effect = Unauthorized()
+        with TestClient(create_app(Settings('unused', public_url=URL), Mock(), auth, Mock()), base_url='http://127.0.0.1:8790') as client:
+            for method in ('GET', 'POST', 'DELETE'):
+                with self.subTest(method=method):
+                    plain, slash = (client.request(method, path, headers={'Authorization': 'Bearer x'}, follow_redirects=False) for path in ('/mcp', '/mcp/'))
+                    self.assertEqual((plain.status_code, plain.headers.get('location'), plain.headers.get('deprecation')), (401, None, 'true'))
+                    self.assertEqual({**plain.json(), 'request_id': ''}, {**slash.json(), 'request_id': ''})
 
 
 class AnnouncedRoutesTests(unittest.TestCase):

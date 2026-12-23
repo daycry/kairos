@@ -12,6 +12,10 @@ The server and kairos-mcp are at version 0.6.0. The `@daycry/kairos` CLI stays a
 - **Every 401 says where to sign in.** The 401 of `/v1` and `/mcp/` carry `WWW-Authenticate` with the address of the metadata, and `error="invalid_token"` when a token came. The body does not change.
 - **Tokens bound to the server.** The server accepts OAuth tokens (`mpo_`) only if they were issued for its own address, with the same limits, audit and revocation as a key. `mp_` keys work as before. There is no way to obtain one yet. `GET /v1/auth/me` says the `kind` of the key and its `client_name`.
 
+### Fixed
+
+- **`/mcp` without a final slash.** The MCP answers at `/mcp` as it does at `/mcp/`. It used to redirect to an `http://` address: behind HTTPS, the client lost its credential on the way and never connected. The API does not redirect for a final slash either: an address with one slash too many answers 404.
+
 ### Changed
 
 - **kairos-mcp needs `KAIROS_PUBLIC_URL`.** The Compose files of Kairos set it from `MEMORY_PUBLIC_URL`. If you keep one of your own, add the variable before you update: without it kairos-mcp does not start. [Update](docs/operations-upgrade.md#from-060-kairos_public_url).
