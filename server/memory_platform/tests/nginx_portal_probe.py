@@ -118,20 +118,37 @@ root = tempfile.mkdtemp()
 subprocess.run(['initdb', '-D', root + '/data', '-A', 'trust', '--encoding=UTF8', '--no-locale'], check=True, stdout=subprocess.DEVNULL)
 subprocess.run(['pg_ctl', '-D', root + '/data', '-o', '-h 127.0.0.1 -p 5432 -k ' + root, '-w', 'start', '-l', root + '/log'], check=True, stdout=subprocess.DEVNULL)
 subprocess.run(['createdb', '-h', '127.0.0.1', '-U', 'postgres', 'probe'], check=True)
+import time
 import uvicorn
+from memory_platform import egress
 from memory_platform.app import SERVER_OPTIONS, create_app
 from memory_platform.config import Settings
 from memory_platform.store import Store
 dsn = 'postgresql://postgres@127.0.0.1:5432/probe'
 store = Store(dsn)
 store.migrate()
-admin = store.bootstrap_user('probe-admin', 'probe-admin-password-1')
+from memory_platform.tests.accounts import link
+from memory_platform.tests.oidc_stub import GoogleStub
+google = GoogleStub(time.time)
+sign = google.token
+def token(**options):  # whoever arrives is `ana`, with the nonce of the login in course; the code `refused` gets a token of another login
+    with store.transaction() as c:
+        nonce = c.execute('SELECT nonce FROM memory.oidc_states ORDER BY created_at DESC LIMIT 1').fetchone()['nonce']
+    google.claims.update(sub='subject-of-ana', nonce='other' if google.form.get('code') == 'refused' else nonce)
+    return sign(**options)
+google.token = token
+egress.client = google.client
+admin = store.bootstrap_user('probe-admin')
 store.create_project(admin, {'id': 'p1', 'title': 'Probe'})
-store.create_user(admin, {'username': 'ana', 'password': 'probe-password-123', 'project_ids': ['p1'], 'scopes': ['read']})
-settings = Settings(dsn, allowed_origins=('http://probe.invalid',), mount_mcp=False, trusted_proxies=(os.environ['TRUSTED'],))
+store.create_user(admin, {'username': 'ana', 'project_ids': ['p1'], 'scopes': ['read']})
+link(store, 'ana')
+with open(root + '/secret', 'w') as secret:
+    secret.write('synthetic-client-secret')
+settings = Settings(dsn, allowed_origins=('http://127.0.0.1:8080',), mount_mcp=False, trusted_proxies=(os.environ['TRUSTED'],),
+                    public_url='http://127.0.0.1:8080', oidc_google_client_id='test-client', oidc_google_client_secret_file=root + '/secret')
 uvicorn.run(create_app(settings), **SERVER_OPTIONS)
 '''
-ORIGIN = 'http://probe.invalid'
+ORIGIN = 'http://127.0.0.1:8080'
 
 
 def login():
@@ -151,12 +168,19 @@ def login():
         body, _, code = run.stdout.rpartition('\n')
         return code, body, run.stderr
 
-    def attempt(client, password, forwarded=None):
-        args = ['-X', 'POST', f'http://{web}:8080/v1/auth/login', '-H', 'Origin: ' + ORIGIN, '-H', 'Content-Type: application/json',
-                '--data', json.dumps({'username': 'ana', 'password': password})]
-        if forwarded:
-            args += ['-H', 'X-Forwarded-For: ' + forwarded]
-        return curl(client, *args)
+    def start(client, forwarded=None):
+        args = ['-X', 'POST', f'http://{web}:8080/v1/auth/google/start', '-H', 'Origin: ' + ORIGIN, '-H', 'Content-Type: application/json', '--data', '{"purpose": "login"}']
+        return curl(client, *args, *(['-H', 'X-Forwarded-For: ' + forwarded] if forwarded else []))
+
+    def callback(client, started, code='synthetic-code'):
+        """The callback of the login that `start` began (its answer)."""
+        state = re.search(r'[?&]state=([^&"]+)', started[1])
+        return curl(client, '-H', 'Cookie: ' + (cookie_of('kairos_oidc', started[2]) or 'kairos_oidc=unknown'),
+                    f'http://{web}:8080/oauth/google/callback?code={code}&state={state.group(1) if state else "unknown"}')
+
+    def cookie_of(name, headers):
+        found = re.search(rf'(?im)^set-cookie: *({name}=[^;]+)', headers)
+        return found.group(1) if found else ''
     with tempfile.TemporaryDirectory() as directory:
         stub, script = Path(directory) / 'stub.py', Path(directory) / 'api.py'
         stub.write_text(STUB, encoding='utf-8')
@@ -190,21 +214,25 @@ def login():
                 if curl(client_b, f'http://{web}:8080/health/live')[0] == '200':
                     break
                 docker('exec', client_b, 'sleep', '0.3', check=False)
-            codes = [attempt(client_a, 'not-the-password-999')[0] for _ in range(10)]
-            check('ten failures of A through nginx are 401', codes == ['401'] * 10, codes)
-            code, body, headers = attempt(client_b, 'probe-password-123')
-            check('B, from another IP, enters (200)', code == '200', code + ' ' + body[:120])
-            cookie = re.search(r'(?im)^set-cookie: *(memory_session=[^;]+)', headers)
-            code, body, _ = curl(client_b, '-H', 'Cookie: ' + (cookie.group(1) if cookie else ''), f'http://{web}:8080/v1/auth/sessions')
+            refused = [re.search(r'(?im)^location: *(\S+)', callback(client_a, start(client_a), 'refused')[2]) for _ in range(10)]
+            refused = [found and found.group(1) for found in refused]
+            check('ten failures of A through nginx are refused', refused == ['/login?error=access_denied'] * 10, refused)
+            started = start(client_b)
+            code, body = started[:2]
+            check('B, from another IP, starts the login (200)', code == '200', code + ' ' + body[:120])
+            code, _, headers = callback(client_b, started)
+            cookie = cookie_of('memory_session', headers)
+            check('B, from another IP, enters (303 and a session)', code == '303' and bool(cookie), code)
+            code, body, _ = curl(client_b, '-H', 'Cookie: ' + cookie, f'http://{web}:8080/v1/auth/sessions')
             seen = [item['client_ip'] for item in json.loads(body)['items']] if code == '200' else body[:120]
             check('the session of B keeps the address of B, not the one of nginx', seen == [address[client_b]], f'{seen} (B {address[client_b]})')
             stored = {table: docker('exec', api, 'psql', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'probe', '-Atc', f'SELECT DISTINCT client_ip FROM memory.{table}', check=False).stdout.split()
                       for table in ('login_attempts', 'web_sessions')}
             check('the API keeps the address of each client, never the one of nginx', stored == {'login_attempts': [address[client_a]], 'web_sessions': [address[client_b]]}, f'{stored} (A {address[client_a]})')
-            code, body, headers = attempt(client_a, 'probe-password-123')
+            code, body, headers = start(client_a)
             retry = re.search(r'(?im)^retry-after: *(\d+)', headers)
             check('the eleventh of A is 429 with Retry-After', code == '429' and retry is not None and int(retry.group(1)) >= 1, code + ' ' + body[:120])
-            code, body, _ = attempt(client_a, 'probe-password-123', forwarded='203.0.113.7')
+            code, body, _ = start(client_a, forwarded='203.0.113.7')
             check('a header written by A does not dodge the block', code == '429', code)
             code, _, _ = curl(client_b, f'http://{web}:8080/memory-api/metrics')
             check('/metrics is 404 through nginx', code == '404', code)

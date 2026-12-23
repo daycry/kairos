@@ -5,18 +5,31 @@
 <body><main>
 <header><img width="40" height="40" src="/kairos.svg" alt=""><strong>Kairos</strong><span>Configuración inicial</span></header>
 <div class="surface">
-<nav aria-label="Pasos"><ol><li aria-current="step">Acceso</li><li>Memoria</li><li>Confirmación</li></ol></nav>
+<nav aria-label="Pasos"><ol><li aria-current="step">Código</li><li>Google</li><li>Memoria</li><li>Confirmación</li></ol></nav>
 <form id="wizard">
 <section>
-<h1 tabindex="-1">Crea tu cuenta de administración</h1>
-<p>Usarás el nombre <b>admin</b> para acceder al portal.</p>
+<h1 tabindex="-1">Instala Kairos</h1>
+<p>Escribe el código que Kairos ha creado en tu servidor. Demuestra que lo administras.</p>
+<p id="address" class="warning" role="alert" hidden>Has abierto Kairos en una dirección que Google no admite para entrar. Usa HTTPS con un nombre de dominio, o HTTP en <b>localhost</b> o <b>127.0.0.1</b> si es este mismo equipo.</p>
 <label>Código de instalación<input name="code" autocomplete="off" required maxlength="64" spellcheck="false"></label>
 <details><summary>¿Dónde encuentro el código?</summary>
 <p>En Portainer, abre la consola de <b>memory-api</b> y ejecuta <code>cat /tmp/kairos-setup-code</code>. Desde la carpeta de instalación con Docker Compose, ejecuta</p>
 <pre>docker compose -p kairos exec memory-api cat /tmp/kairos-setup-code</pre>
 <p>Si reinicias el contenedor antes de terminar, consulta el nuevo código.</p></details>
-<label>Contraseña de admin<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required placeholder="Al menos 12 caracteres"></label>
-<label>Repite la contraseña<input name="repeat" type="password" autocomplete="new-password" required></label>
+</section>
+<section hidden>
+<h1 tabindex="-1">Entra con Google</h1>
+<p>Cada persona entra en Kairos con su cuenta de Google. Para eso necesita un cliente de Google tuyo, que es gratuito.</p>
+<ol class="guide">
+<li>En <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Google Cloud, Clientes</a>, elige o crea un proyecto y crea un cliente de tipo <b>Aplicación web</b>.</li>
+<li>En <b>URIs de redireccionamiento autorizados</b> añade esta dirección, tal cual:
+<div class="copy"><code id="redirect"></code><button id="copy" type="button">Copiar</button></div></li>
+<li>Copia aquí el ID y el secreto que te da Google.</li>
+</ol>
+<label>ID de cliente<input name="client_id" autocomplete="off" required maxlength="140" spellcheck="false" placeholder="123456789012-abc.apps.googleusercontent.com"></label>
+<label>Secreto del cliente<input name="client_secret" type="password" autocomplete="off" required maxlength="256" spellcheck="false"></label>
+<label>Tu correo de Google<input name="email" type="email" autocomplete="email" required maxlength="254" spellcheck="false" placeholder="admin@example.com"></label>
+<p>Quien entre con ese correo será el usuario <b>admin</b>. Tienes 72 horas para entrar por primera vez. Si la aplicación de Google está en pruebas, añade también el correo a sus usuarios de prueba.</p>
 </section>
 <section hidden>
 <h1 tabindex="-1">Configura la memoria</h1>
@@ -36,11 +49,11 @@
 </section>
 <section hidden>
 <h1 tabindex="-1">Revisa la instalación</h1>
-<dl><dt>Portal</dt><dd id="origin"></dd><dt>Cuenta</dt><dd>admin</dd><dt>Generación de texto</dt><dd id="chosen"></dd></dl>
-<p>Utiliza esta dirección para entrar en Kairos. La configuración se guarda en los volúmenes del stack. Tras iniciar sesión podrás crear tu primer proyecto.</p>
+<dl><dt>Portal</dt><dd id="origin"></dd><dt>Cuenta de administración</dt><dd id="account"></dd><dt>Generación de texto</dt><dd id="chosen"></dd></dl>
+<p>Utiliza siempre esta dirección para entrar en Kairos: es la que has dado a Google. La configuración se guarda en los volúmenes del stack. Tras iniciar sesión podrás crear tu primer proyecto.</p>
 </section>
 <p id="error" role="alert"></p>
 <footer><button id="back" type="button" hidden>Volver</button><button type="submit" id="next">Continuar</button></footer>
 </form>
-<div id="done" hidden role="status"><h1>Preparando tu portal…</h1><p>El alta ha terminado. Cuando la API esté lista podrás iniciar sesión con tu cuenta admin.</p><a href="/app/" hidden>Abrir Kairos</a></div>
+<div id="done" hidden role="status"><h1>Preparando tu portal…</h1><p>El alta ha terminado. Cuando la API esté lista podrás entrar con tu cuenta de Google.</p><a href="/app/" hidden>Abrir Kairos</a></div>
 </div></main></body></html>

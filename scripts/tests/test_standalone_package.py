@@ -26,6 +26,23 @@ class StandaloneTest(unittest.TestCase):
         cls.stack = module('stack')
         cls.inference = module('inference')
 
+    def test_egress_uses_the_api_image_and_a_private_oidc_network(self):
+        stack = self.stack.stack('multilingual-e5-small', 384)
+        services = stack['services']
+        self.assertIn('memory-egress', services['memory-api']['depends_on'])
+        self.assertEqual(services['memory-egress']['image'], services['memory-api']['image'])
+        self.assertTrue(stack['networks']['oidc-egress']['internal'])
+        self.assertEqual({name for name, service in services.items() if 'oidc-egress' in service.get('networks', {})},
+                         {'memory-api', 'memory-egress'})
+
+    def test_docker_stop_ends_the_proxy_at_once(self):
+        # As PID 1, python ignores the SIGTERM of `docker stop`, so every stop used up its grace period and ended with a SIGKILL.
+        source = self.stack.yaml.safe_load((ROOT/'docker-compose.yml').read_text(encoding='utf-8'))
+        for name, services in (('repository', source['services']), ('package', self.stack.stack('multilingual-e5-small', 384)['services']),
+                               ('registry', self.stack.registry_stack('multilingual-e5-small', 384)['services'])):
+            with self.subTest(stack=name):
+                self.assertIs(services['memory-egress'].get('init'), True)
+
     def test_isolated_volume_names_and_one_port(self):
         stack = self.stack.stack('multilingual-e5-small',384)
         self.assertNotIn('knowledge-graphs', str(stack))
@@ -35,8 +52,9 @@ class StandaloneTest(unittest.TestCase):
         self.assertIn('127.0.0.1',services['memory-web']['ports'][0])
         self.assertEqual(services['prepare']['network_mode'], 'none')
         self.assertNotIn('ollama', services)
-        for service in services.values():
-            self.assertFalse({'build','profiles','secrets'} & set(service))
+        for name, service in services.items():
+            self.assertFalse({'build','secrets'} & set(service))
+            self.assertEqual('profiles' in service, name == 'configure-google')
             self.assertEqual(service['pull_policy'], 'never')
             self.assertTrue(all(v.split(':')[0] in stack['volumes'] for v in service.get('volumes', [])))
         for role in ('worker','api','migrate'):

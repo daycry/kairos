@@ -47,7 +47,16 @@ class PortalNginxTests(unittest.TestCase):
         self.assertIn('proxy_pass http://memory-api:8790;', block('location /v1/ {'))  # `/mcp` goes to kairos-mcp since T-52: see test_nginx_routes
         self.assertIn('location = /health/ready { proxy_pass http://memory-api:8790/health/ready; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; }', CONF)  # T-27: the address of the client
         self.assertIn('location /api/ { return 404; }', CONF)
-        self.assertEqual(len(re.findall(r'proxy_pass http', CONF)), 4)
+        # Every location that forwards, by name: `= ` is an exact match, so the callback of Google (DC-02) opens that path only.
+        forwarded = {header: re.findall(r'proxy_pass ([^;]+);', block(header)) for header in re.findall(r'^ *(location [^{]+\{)', CONF, re.M)}
+        self.assertEqual({header: targets for header, targets in forwarded.items() if targets}, {
+            'location /memory-api/ {': ['http://memory_api$uri'],
+            'location /v1/ {': ['http://memory-api:8790'],
+            'location = /oauth/google/callback {': ['http://memory-api:8790'],
+            'location /mcp {': ['http://memory_mcp'],
+            'location = /health/ready {': ['http://memory-api:8790/health/ready'],
+        })
+        self.assertEqual(len(re.findall(r'proxy_pass\s', re.sub(r'#.*', '', CONF))), 5, 'no proxy_pass outside those locations')
 
     def test_t28_the_probe_checks_the_header_and_the_login_through_the_real_nginx_in_isolation(self):
         # `nginx_portal_probe.py` (T-28, CA-13, CA-14) needs Docker, so the suite does not run it: its rules are kept from being edited away here
@@ -57,7 +66,7 @@ class PortalNginxTests(unittest.TestCase):
         self.assertTrue("'TRUSTED=' + nginx_ip" in probe and "'TRUSTED=' + subnet" not in probe,
                         'the login probe must trust the nginx host rather than the bridge subnet')
         self.assertIn('uvicorn.run(create_app(settings), **SERVER_OPTIONS)', probe)
-        for check in ('B, from another IP, enters (200)', 'the session of B keeps the address of B, not the one of nginx', 'the eleventh of A is 429 with Retry-After',
+        for check in ('B, from another IP, enters (303 and a session)', 'the session of B keeps the address of B, not the one of nginx', 'the eleventh of A is 429 with Retry-After',
                       'a header written by A does not dodge the block'):
             self.assertIn(check, probe)
         self.assertRegex(probe, r"PREFIX = os\.environ\.get\('KAIROS_PORTAL_PROBE_PREFIX', 'kairos-portal-probe-'\)")

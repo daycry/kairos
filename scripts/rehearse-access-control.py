@@ -5,7 +5,6 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, suppress
 from datetime import datetime, timedelta, timezone
-import hashlib
 from http.client import HTTPConnection
 from ipaddress import ip_network
 import importlib.util
@@ -38,7 +37,7 @@ DEPLOYMENT_STOP_GRACE = 60
 EXPIRY_LEAD_SECONDS = 8.0
 MCP_PROJECTS = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                 'params': {'name': 'projects', 'arguments': {}}}
-A_MARKS = ('revoked_everywhere', 'login_not_blocked_across_clients', 'stream_closed_on_revoke',
+A_MARKS = ('revoked_everywhere', 'retired_login_never_blocks', 'stream_closed_on_revoke',
            'expired_everywhere', 'disabled_everywhere')
 B_MARKS = ('limits_isolated', 'capture_kept_under_429', 'secrets_not_stored', 'secrets_dir_rejected')
 B_LIMITS = dict(rate_limit_per_minute=160, rate_limit_burst=60, rate_limit_identity_per_minute=12,
@@ -51,7 +50,6 @@ ops = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ops)
 deployment = ops.load('kairos_access_deploy', 'deploy-memory.py')
 RehearsalError = ops.RehearsalError
-bootstrap_password = ops.bootstrap_password
 
 
 class Portal(deployment.Portal):
@@ -333,19 +331,11 @@ class AccessRehearsal(ops.OperationsRehearsal):
                 process.kill()
             process.wait(timeout=15)
 
-    def user_login(self, client, password, ip=None, *, username=TEST_USER):
-        if ip is not None:
-            client.headers['X-Forwarded-For'] = ip
-        status, body, headers = client.exchange_response(LOGIN, {'username': username, 'password': password})
-        if status == 200:
-            client.headers['X-CSRF-Token'] = json.loads(body)['csrf_token']
-        return status, headers
-
-    def revoke_access(self, password):
+    def revoke_access(self):
         admin = self.portal_factory(self.web_origin)
-        admin.login(bootstrap_password(self.work / 'secrets' / 'bootstrap_password'))
+        self.sign_in(admin)
         admin.request('/v1/projects', {'id': DATA_PROJECT, 'title': 'Access rehearsal'})
-        owner_id, owner = self.key_owner(admin, TEST_USER, password)
+        owner_id, owner = self.key_owner(TEST_USER)
         key = self.issue_key(owner)
         api, web = self.portal_factory(self.api_origin), self.portal_factory(self.web_origin)
         # MCP's transport allows the deployed web Origin, even when called on the API port.
@@ -366,14 +356,14 @@ class AccessRehearsal(ops.OperationsRehearsal):
         self.report['revoked_everywhere'] = True
 
         # A future expiry gives time to verify the credential and connect the stream while it is live.
-        _, expiry_owner = self.key_owner(admin, TEST_USER + '-expiry', password)
+        _, expiry_owner = self.key_owner(TEST_USER + '-expiry')
         expiry = datetime.now(timezone.utc) + timedelta(seconds=EXPIRY_LEAD_SECONDS)
         expiring = self.issue_key(expiry_owner, expires_at=expiry.isoformat())
         self.check_key_retirement(routes, expiring, self.report.setdefault('expiry', {}),
                                   lambda: self.wait_for_expiry(expiry))
         self.report['expired_everywhere'] = True
 
-        disabled_id, disabled_owner = self.key_owner(admin, TEST_USER + '-disabled', password)
+        disabled_id, disabled_owner = self.key_owner(TEST_USER + '-disabled')
         disabled_key = self.issue_key(disabled_owner)
         disabled = self.report['disablement'] = {}
         self.check_portal_before(disabled_owner, disabled)
@@ -382,12 +372,9 @@ class AccessRehearsal(ops.OperationsRehearsal):
         self.check_portal_after(disabled_owner, disabled)
         self.report['disabled_everywhere'] = True
 
-    def key_owner(self, admin, username, password):
-        owner_id = admin.request('/v1/users', {'username': username, 'password': password,
-                                             'project_ids': [DATA_PROJECT], 'scopes': ['read', 'admin']})['id']
+    def key_owner(self, username):
         owner = self.portal_factory(self.web_origin)
-        status, _ = self.user_login(owner, password, username=username)
-        expect('Key owner login', status, 200)
+        owner_id = self.sign_in(owner, username, user={'project_ids': [DATA_PROJECT], 'scopes': ['read', 'admin']})
         return owner_id, owner
 
     @staticmethod
@@ -444,39 +431,23 @@ class AccessRehearsal(ops.OperationsRehearsal):
         measurements['portal_session']['after'] = status
         expect('Closed session in the portal', status, 401)
 
-    def verify_login(self, password):
-        client_a = self.portal_factory(self.web_origin)
-        client_b = self.portal_factory(self.web_origin)
-        login = self.report['login'] = {'client_a_failures': []}
-        wrong_password = 'wrong-' + password
-        for attempt in range(1, 11):
-            status, _ = self.user_login(client_a, wrong_password, IP_A)
-            login['client_a_failures'].append(status)
-            expect(f'Login attempt {attempt} from client A', status, 401)
-        status, headers = self.user_login(client_a, wrong_password, IP_A)
-        login['client_a_attempt_11'] = status
-        expect('Login attempt 11 from client A', status, 429)
-        retry = headers.get('Retry-After', '')
-        if not re.fullmatch(r'[0-9]{1,10}', retry) or int(retry) < 1:
-            raise RehearsalError('The 429 for client A lacked a positive Retry-After in seconds')
-        login['retry_after_seconds'] = int(retry)
-
-        status, _ = self.user_login(client_b, password, IP_B)
-        login['client_b'] = status
-        expect('Login from client B', status, 200)
-        # Failed logins are retained by IP; successful logins leave a session instead.
-        # Match auth.login_name_digest for the short, fixed fixture name.
-        account = 'h1:' + hashlib.sha256(TEST_USER.encode()).hexdigest()
-        failed = self.psql("SELECT client_ip, count(*) FROM memory.login_attempts "
-                           f"WHERE username='{account}' GROUP BY client_ip").splitlines()
-        if failed != [f'{IP_A}|10']:
-            raise RehearsalError('client IP for A: expected ten failures on the forwarded address')
-        login['client_a_recorded_ip'] = IP_A
-        current = [row['client_ip'] for row in client_b.request('/v1/auth/sessions')['items'] if row['current']]
-        if current != [IP_B]:
-            raise RehearsalError('client IP for B: the current session did not record the forwarded address')
-        login['client_b_recorded_ip'] = current[0]
-        self.report['login_not_blocked_across_clients'] = True
+    def verify_login(self):
+        """The password route is retired (T-43): it answers 410 to everybody, and no number of attempts from one address leaves a failed login that could block the login of anybody.
+        The limit of the Google login by client address is in the server tests; its rehearsal, with a simulated provider, is T-51."""
+        login = self.report['login'] = {'client_a': []}
+        for label, address, attempts in (('A', IP_A, 11), ('B', IP_B, 1)):
+            client = self.portal_factory(self.web_origin)
+            client.headers['X-Forwarded-For'] = address
+            for attempt in range(1, attempts + 1):
+                status, body, _ = client.exchange_response(LOGIN, {'username': TEST_USER, 'password': 'synthetic-' + secrets.token_urlsafe(12)})
+                expect(f'Retired login {attempt} from client {label}', status, 410)
+                if json.loads(body).get('error', {}).get('code') != 'password_auth_removed':
+                    raise RehearsalError('The retired login did not answer password_auth_removed')
+                login.setdefault('client_' + label.lower(), []).append(status)
+        login['recorded_failures'] = int(self.psql('SELECT count(*) FROM memory.login_attempts').strip())
+        if login['recorded_failures']:
+            raise RehearsalError('The retired login recorded failed logins')
+        self.report['retired_login_never_blocks'] = True
 
     def check_secrets_directory(self):
         command = self.deploy_command('--dry-run', self.private / 'unsafe-secrets')
@@ -487,9 +458,8 @@ class AccessRehearsal(ops.OperationsRehearsal):
     def setup_b(self):
         if not shutil.which('node'):
             raise RehearsalError('Node.js is required for the tree client')
-        self.admin_password = bootstrap_password(self.work / 'secrets' / 'bootstrap_password')
         self.web = self.portal_factory(self.web_origin)
-        self.web.login(self.admin_password)
+        self.sign_in(self.web)
         if self.stage == 'b':  # In the combined run revoke_access already created this project.
             self.web.request('/v1/projects', {'id': DATA_PROJECT, 'title': 'Milestone B rehearsal'})
         self.web.request(f'/v1/projects/{DATA_PROJECT}/policy', {'capture_mode': 'summary', 'temporal_projection': False}, method='PUT')
@@ -535,8 +505,7 @@ class AccessRehearsal(ops.OperationsRehearsal):
         api = self.portal_factory(self.api_origin)
         for path in ('/health/live', '/health/ready'):
             expect(path, api.exchange_response(path)[0], 200)
-        login = self.portal_factory(self.web_origin)
-        expect('Portal login while K1 is limited', login.exchange_response(LOGIN, {'username': 'admin', 'password': self.admin_password})[0], 200)
+        expect('Portal session while K1 is limited', self.web.exchange_response('/v1/auth/me')[0], 200)
         self.report['key_limits'] = {'k1': 429, 'k2': 200, 'retry_after': retry}
 
     @staticmethod
@@ -720,7 +689,6 @@ class AccessRehearsal(ops.OperationsRehearsal):
         self.report['ports'] = {'api': self.api_port, 'web': self.web_port}
         self.check_subnet()
         self.api_origin, self.web_origin = (f'http://127.0.0.1:{port}' for port in (self.api_port, self.web_port))
-        password = secrets.token_urlsafe(24)
         timings = self.report['seconds'] = {}
         reserved = False
         try:
@@ -734,8 +702,8 @@ class AccessRehearsal(ops.OperationsRehearsal):
                 steps.append(('secret_directory', self.check_secrets_directory, (), 'secrets_dir_rejected'))
             steps.append(('deploy', self.deploy, (), None))
             if self.stage in ('a', 'all'):
-                steps.extend([('revocation', self.revoke_access, (password,), None),
-                              ('login', self.verify_login, (password,), None)])
+                steps.extend([('revocation', self.revoke_access, (), None),
+                              ('login', self.verify_login, (), None)])
             if self.stage in ('b', 'all'):
                 steps.extend([('fixtures', self.setup_b, (), None),
                               ('request_profile', self.verify_request_profile, (), None),

@@ -17,10 +17,11 @@ import time
 import traceback
 import uuid
 from playwright.sync_api import sync_playwright, expect
-from memory_platform.tests.e2e_fixture import start, BASE, PASSWORD
+from memory_platform.tests.e2e_fixture import start, BASE
 
 OUT=Path('/qa')
 results=[]
+GOOGLE = None  # the simulated provider of the fixture (`oidc_stub.GoogleStub`), set by `main`
 
 def snapshot(page, name):
     path = OUT / (name + '.jpg')
@@ -43,15 +44,16 @@ def check(name, function, page):
     results.append(result)
     print('QA_CASE '+json.dumps({k:v for k,v in result.items() if k!='error'},ensure_ascii=False),flush=True)
 
-def login(page,user='alice',password=PASSWORD, *, keyboard=False):
-    page.goto(BASE+'/portal.html?project=project-a')
-    for label, value in (('Usuario', user), ('Contraseña', password)):
-        field = page.get_by_label(label, exact=True)
-        if keyboard:
-            type_field(field, value)
-        else:
-            field.fill(value)
-    submit = button(page, 'Entrar')
+def at_google(page, user):
+    """The page of Google never loads: the browser that goes there is sent back as `user`."""
+    page.unroute('https://accounts.google.com/**')
+    page.route('https://accounts.google.com/**', lambda route: route.fulfill(status=302, headers={'Location': GOOGLE.sign_in_as(user, route.request.url)}))
+
+
+def login(page,user='alice', *, keyboard=False):
+    at_google(page, user)
+    page.goto(BASE+'/app/?project=project-a')
+    submit = button(page, 'Entrar con Google')
     if keyboard:
         activate(submit)
     else:
@@ -111,11 +113,9 @@ def run_browser(store,admin):
             page.goto(BASE+'/')
             page.get_by_role('link',name='Iniciar sesión',exact=False).first.click()
             expect(page).to_have_url(BASE+'/app/')
-            expect(page.get_by_label('Usuario',exact=True)).to_be_visible()
-            expect(page.get_by_label('Contraseña',exact=True)).to_be_visible()
-            page.get_by_label('Usuario',exact=True).fill('alice')
-            page.get_by_label('Contraseña',exact=True).fill(PASSWORD)
-            page.get_by_role('button',name='Entrar',exact=True).click()
+            expect(page.locator('input[type=password]')).to_have_count(0)
+            at_google(page, 'alice')
+            page.get_by_role('button',name='Entrar con Google',exact=True).click()
             expect(page.get_by_role('heading',name='Memoria y aprendizajes',exact=True)).to_be_visible()
             page.get_by_role('button',name='Salir',exact=True).click()
         check('E2E-10-home-login-memory-default',public_login,page)
@@ -339,9 +339,9 @@ def run_browser(store,admin):
         check('E2E-07-real-sse-memory-refresh',activity_live,page)
         def logout():
             page.get_by_role('button',name='Salir',exact=True).click()
-            expect(page.get_by_label('Usuario',exact=True)).to_be_visible()
+            expect(page.get_by_role('button',name='Entrar con Google',exact=True)).to_be_visible()
             page.reload()
-            expect(page.get_by_label('Usuario',exact=True)).to_be_visible()
+            expect(page.get_by_role('button',name='Entrar con Google',exact=True)).to_be_visible()
             assert context.request.get(BASE+'/memory-api/v1/auth/me').status==401
             login(page,'reader')
             expect(page.get_by_role('button',name='Nueva memoria',exact=False)).to_have_count(0)
@@ -494,18 +494,6 @@ def open_settings(page, section):
     activate(page.locator(f'[data-section={section}]'))
 
 
-def submit_user(page, username, projects, scopes):
-    form = page.locator('#create-user')
-    type_field(form.locator('input[name=username]'), username)
-    type_field(form.locator('input[name=password]'), PASSWORD)
-    select_access(form, projects, scopes)
-    with page.expect_response(lambda r: r.url == API + '/users' and r.request.method == 'POST') as created:
-        activate(button(form, 'Crear usuario'))
-    assert created.value.status == 200
-    expect(page.get_by_text('Usuario creado.', exact=True)).to_be_visible()
-    return created.value.json()['id']
-
-
 def confirm(page):
     dialog = page.get_by_role('dialog')
     expect(dialog).to_be_visible()
@@ -520,37 +508,11 @@ def account_flow(page, other, _client):
     sessions = page.locator('.session-row')
     expect(sessions).to_have_count(2)
     expect(sessions.filter(has_text='Sesión actual')).to_have_count(1)
-    current = page.locator('input[name=current_password]')
-    replacement = page.locator('input[name=new_password]')
-    changed = PASSWORD + '-changed'
-    for old, new, selector, message in (
-            (PASSWORD + '-typo', changed, '#current_password-error', 'La contraseña actual es incorrecta'),
-            (PASSWORD, 'corta', '#new_password-error', 'La contraseña nueva debe tener')):
-        type_field(current, old)
-        type_field(replacement, new)
-        activate(button(page, 'Cambiar contraseña'))
-        expect(page.locator(selector)).to_contain_text(message)
-        invalid = current if selector == '#current_password-error' else replacement
-        expect(invalid).to_be_focused()
-        expect(invalid).to_have_attribute('aria-invalid', 'true')
-        assert selector[1:] in invalid.get_attribute('aria-describedby').split()
-        expect(current).to_have_value('')
-        expect(replacement).to_have_value('')
-        snapshot(page, 'E2E-02-' + selector[1:])
-    type_field(current, PASSWORD)
-    type_field(replacement, changed)
-    activate(button(page, 'Cambiar contraseña'))
-    expect(page.get_by_text('Contraseña cambiada.', exact=True)).to_be_visible()
-    expect(current).to_have_value('')
-    expect(replacement).to_have_value('')
-    expect(sessions).to_have_count(1)
-    snapshot(page, 'E2E-02-password-changed')
-    assert other.request.get(API + '/auth/me').status == 401
-    assert other.request.post(API + '/auth/login', headers={'Origin': BASE},
-                              data={'username': 'account-user', 'password': PASSWORD}).status == 401
-    login(other, 'account-user', changed, keyboard=True)
-    activate(button(page, 'Actualizar lista'))
-    expect(sessions).to_have_count(2)
+    identities = page.locator('.identity-row')
+    expect(identities).to_have_count(1)
+    expect(identities).to_contain_text('account-user@example.invalid')
+    expect(page.locator('input[type=password]')).to_have_count(0)
+    snapshot(page, 'E2E-02-identities')
     activate(button(page, 'Cerrar las demás sesiones'))
     expect(page.get_by_role('dialog')).to_be_visible()
     assert other.request.get(API + '/auth/me').status == 200
@@ -644,12 +606,12 @@ def keys_flow(page, _other, client):
 def global_users_flow(page, other, client):
     login(page, 'fixture-admin', keyboard=True)
     open_settings(page, 'users')
-    submit_user(page, 'managed-person', ['project-a', 'project-b'], ['read', 'admin'])
+    expect(page.locator('#create-user')).to_have_count(0)
     row = access_row(page, 'managed-person')
     expect(row).to_contain_text('Activo')
     expect(row).to_contain_text('project-b')
     tab_to(button(row, 'Editar permisos'))
-    snapshot(page, 'E2E-01-user-created')
+    snapshot(page, 'E2E-01-users')
     login(other, 'managed-person', keyboard=True)
     csrf = other.request.get(API + '/auth/me').json()['csrf_token']
     issued = other.request.post(API + '/keys', headers={'Origin': BASE, 'X-CSRF-Token': csrf},
@@ -704,15 +666,13 @@ def delegation_flow(page, other, _client):
     # The portal reads the directory at /users/directory (T-85); the legacy list stays watched too.
     page.on('request', lambda r: directory_reads.append(r.url) if r.url.partition('?')[0] in (API + '/users', API + '/users/directory') and r.method == 'GET' else None)
     login(page, 'project-manager', keyboard=True)
-    open_settings(page, 'users')
-    expect(page.locator('#create-user input[name=project_ids]')).to_have_count(1)
+    activate(page.locator('[data-view=settings]'))
+    expect(page.locator('[data-section=keys]')).to_be_visible()
+    expect(page.locator('[data-section=users]')).to_have_count(0)
     snapshot(page, 'E2E-04-project-manager')
-    user_id = submit_user(page, 'delegated-person', ['project-a'], ['read'])
-    expect(access_row(page, 'delegated-person')).to_contain_text('project-a')
-    for action in ('Deshabilitar', 'Rehabilitar', 'Editar permisos', 'Ver sesiones', 'Cerrar sesiones'):
-        expect(button(page, action)).to_have_count(0)
     assert not directory_reads
     # Exercise the documented role contract with this project's own fixture member.
+    user_id = page.request.get(API + '/users/lookup?q=delegated-person').json()['actor_id']
     member = API + '/users/' + user_id
     csrf = page.request.get(API + '/auth/me').json()['csrf_token']
     headers = {'Origin': BASE, 'X-CSRF-Token': csrf}
@@ -729,13 +689,15 @@ def delegation_flow(page, other, _client):
     assert refusal(page.request.post(member + '/sessions/revoke', headers=headers)) == 'Operation not permitted'
     for forged in ({'Origin': BASE}, {'Origin': BASE, 'X-CSRF-Token': 'synthetic-wrong-csrf'}):
         assert refusal(page.request.post(member + '/sessions/revoke', headers=forged)) == 'Invalid origin or CSRF token'
-        blocked = {'username': 'csrf-blocked', 'password': PASSWORD, 'project_ids': ['project-a'], 'scopes': ['read']}
+        blocked = {'username': 'csrf-blocked', 'password': 'x', 'project_ids': ['project-a'], 'scopes': ['read']}
         assert refusal(page.request.post(API + '/users', data=blocked, headers=forged)) == 'Invalid origin or CSRF token'
     login(other, 'delegated-person', keyboard=True)
     activate(other.locator('[data-view=settings]'))
     expect(button(other, 'Salir')).to_be_visible()
-    expect(other.get_by_text('Configuración administrada', exact=True)).to_be_visible()
-    expect(other.locator('[data-section]')).to_have_count(1)
+    # Any session creates its own projects (T-14); a reader manages no policy and issues no key.
+    expect(other.locator('[data-section=projects]')).to_be_visible()
+    expect(other.locator('[data-section]')).to_have_count(2)
+    expect(other.locator('select[name=policy-project]')).to_have_count(0)
     inventory = other.locator('[data-section=keys]')
     expect(inventory).to_have_text('Mis claves')
     expect(other.locator('#create-user, #create-key')).to_have_count(0)
@@ -745,12 +707,50 @@ def delegation_flow(page, other, _client):
     snapshot(other, 'E2E-04-non-admin')
 
 
+def invitation_flow(page, other, _client):
+    login(page, 'fixture-admin', keyboard=True)
+    open_settings(page, 'users')
+    type_field(page.get_by_label('Correo de Google', exact=True), 'invited-person@example.invalid')
+    page.locator('#create-invitation').get_by_label('Proyecto Alfa (project-a)', exact=True).select_option('read')
+    activate(button(page, 'Crear invitación'))
+    dialog = page.get_by_role('dialog')
+    link = dialog.get_by_label('Enlace de la invitación', exact=True).input_value()
+    token = link.partition('#')[2]
+    assert link.startswith(BASE + '/app/invite#kinv_'), 'the link of the fixture'
+    activate(button(dialog, 'Cerrar'))
+    expect(page.locator('body')).not_to_contain_text('kinv_')
+    row = access_row(page, 'invited-person@example.invalid')
+    expect(row).to_contain_text('Pendiente')
+    snapshot(page, 'E2E-05-invitations')
+    # The invited browser: the token travels once, in the body of the start, and no address keeps it.
+    asked, visited = [], []
+    other.on('request', lambda r: asked.append((r.url, r.post_data or '')))
+    other.on('framenavigated', lambda frame: visited.append(frame.url))
+    other.goto(link)
+    accept = button(other, 'Aceptar con Google')
+    expect(accept).to_be_visible()
+    assert other.evaluate('location.href') == BASE + '/app/invite'
+    snapshot(other, 'E2E-05-invite')
+    at_google(other, 'invited-person')
+    activate(accept)
+    expect(button(other, 'Salir')).to_be_visible()
+    assert not [url for url, _ in asked if token in url], 'no request has the token in its address'
+    assert [url for url, body in asked if token in body] == [API + '/auth/google/start']
+    assert token not in visited[-1]
+    expect(other.locator('body')).to_contain_text('Personal de invited-person')
+    other.go_back()
+    expect(other.get_by_role('heading', name='Abre otra vez el enlace', exact=True)).to_be_visible()
+    assert token not in other.url
+    activate(button(page, 'Actualizar invitaciones'))
+    expect(access_row(page, 'invited-person@example.invalid').first).to_contain_text('Aceptada')
+
+
 def run_access_views():
     # Keep one-time key displays out of traces, and never share cookies between actors.
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
         for name, flow in (('E2E-01-global-users', global_users_flow), ('E2E-02-my-account', account_flow),
-                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow)):
+                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow)):
             page = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
             other = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
             client = pw.request.new_context()
@@ -772,7 +772,9 @@ def main():
     subprocess.run(['pg_ctl','-D',str(root/'data'),'-l',str(root/'pg.log'),'-o',f'-h 127.0.0.1 -p 55432 -k {root}','-w','start'],check=True,stdout=subprocess.DEVNULL)
     try:
         subprocess.run(['createdb','-h','127.0.0.1','-p','55432','-U','postgres','memory_test'],check=True)
+        global GOOGLE
         store,admin,server=start('postgresql://postgres@127.0.0.1:55432/memory_test')
+        GOOGLE=server.fixture_google
         if os.environ.get('KAIROS_FOCUSED_BROWSER') != '1':
             run_browser(store,admin)
         run_feature_views(store,admin)
@@ -797,7 +799,8 @@ def main():
     finally:
         if 'server' in locals():
             server.should_exit = True
-            server.fixture_corpus_patch.stop()
+            for replaced in server.fixture_patches:
+                replaced.stop()
         subprocess.run(['pg_ctl','-D',str(root/'data'),'-m','fast','-w','stop'],check=True,stdout=subprocess.DEVNULL)
         assert root.parent==Path(tempfile.gettempdir()) and root.name.startswith('memory-e2e-pg-')
         shutil.rmtree(root)

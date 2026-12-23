@@ -11,6 +11,7 @@ What grows is allowed by G1-G7 and what changes is forbidden by F1-F6 (docs/road
 
 This file is security code: a rule that lets a break through is worse than no rule. Keep it small and keep a test for every branch.
 """
+import copy
 import json
 from pathlib import Path
 
@@ -24,6 +25,10 @@ OPEN_ENUM = 'x-kairos-open-enum'
 HTTP_METHODS = ('get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace')  # the keys of a route that are operations: a new one is G1, any other new key is compared
 ALIAS_REQUIRED = 'x-kairos-alias-required'
 SCHEMA_REF = '#/components/schemas/'
+# CA-19 (T-43) retires the passwords: these routes answer 410 and what these answers said is no longer true. The ONLY texts of a baseline that may change, one by one; no answer, header, schema
+# or body of theirs is dropped, and everything else of these routes is compared like the rest.
+RETIRED_BY_CA19 = {('/v1/auth/login', '429'), ('/v1/auth/login', '503'), ('/v1/auth/password', '403'), ('/v1/auth/password', '409'), ('/v1/auth/password', '422'),
+                   ('/v1/auth/password', '429'), ('/v1/auth/password', '503'), ('/v1/users', '403'), ('/v1/users', '503')}
 
 
 def layout(value):
@@ -380,6 +385,16 @@ def _operation(walker, base, new, keys):
                 walker.fail('F3', keys + (key,), 'a new request body cannot be required')
         elif key != 'responses':
             walker.added(key, value, new, keys, 'schema', 'both')
+
+
+def retire(baseline, exported):
+    """The baseline with the texts of `RETIRED_BY_CA19` as they are now, only on a route that says it is gone (`deprecated` and a 410)."""
+    baseline = copy.deepcopy(baseline)
+    for path, status in RETIRED_BY_CA19:
+        old, new = (contract['paths'].get(path, {}).get('post', {'responses': {}}) for contract in (baseline, exported))
+        if status in old['responses'] and status in new['responses'] and new.get('deprecated') is True and '410' in new['responses']:
+            old['responses'][status]['description'] = new['responses'][status]['description']
+    return baseline
 
 
 def compatible(base, new, direction, registry=None):

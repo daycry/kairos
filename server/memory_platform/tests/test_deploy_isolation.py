@@ -103,6 +103,7 @@ class IsolatedDeploymentTests(unittest.TestCase):
         (root / 'docker-compose.yml').write_text(COMPOSE.read_text(encoding='utf-8'), encoding='utf-8')
         folder = root.parent / 'rehearsal-secrets'
         folder.mkdir()
+        folder.chmod(0o700)
         for name in ('postgres_password', 'dsn', 'bootstrap_password'):
             (folder / name).write_text('synthetic-only', encoding='utf-8')
         return folder
@@ -595,10 +596,13 @@ class VerifyBackupPhaseTests(unittest.TestCase):
                 phases = plan['phases']
                 self.assertEqual(phases[phases.index('backup') + 1:phases.index('backup') + 3], ['verify_backup', 'migrate'])
 
-    def test_a_fresh_installation_has_no_previous_copy_and_nothing_to_verify(self):
+    def test_the_first_installation_names_the_google_account_of_the_administrator(self):
+        self.test_a_fresh_installation_has_no_previous_copy_and_nothing_to_verify('admin@example.com')
+
+    def test_a_fresh_installation_has_no_previous_copy_and_nothing_to_verify(self, email=None):
         with workspace() as root:
             instance, secrets = IsolatedDeploymentTests('migrate_run').isolated(root, with_env=False)
-            instance.args.fresh = True
+            instance.args.fresh, instance.args.google_email = True, email
             commands = []
             own_env = instance.private / 'memory-platform.env'
             preflight_env_files = []
@@ -618,13 +622,18 @@ class VerifyBackupPhaseTests(unittest.TestCase):
                     return '{"tables":{}}'
                 if command[-1] == 'content-manifest':
                     return '{"sha256":"s","documents":[],"projects":[]}'
-                if command[-1] in ('migrate', 'bootstrap'):
+                if command[-1] == 'migrate' or 'bootstrap' in command:
                     return '{"status":"ok"}'
                 if command[-1] == 'backfill-chunks':
                     return '{"status":"backfilled","enqueued":0,"remaining":0,"batches":0,"embedding_filled":0}'
                 return ''
-            with patch.object(instance, 'run', side_effect=run), patch.object(deploy, 'verify_runtime', return_value={}), contextlib.redirect_stdout(io.StringIO()):
+            with patch.object(instance, 'run', side_effect=run), patch.object(deploy, 'verify_runtime', return_value={}), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 instance.apply()
+            [bootstrap] = [command for command in commands if 'bootstrap' in command]
+            self.assertEqual(bootstrap[bootstrap.index('bootstrap') + 1:], ['--google-email', email] if email else [])
+            warned = [text for text in instance.report.get('warnings', []) if 'link-identity' in str(text)]
+            self.assertEqual(len(warned), 0 if email else 1, 'without an address nobody can enter yet, and the deployment says what to do')
+            self.assertNotIn(str(email), json.dumps(instance.report))
             self.assertNotIn('verify_backup', instance.report)
             self.assertEqual(len(preflight_env_files), 1)
             self.assertFalse(preflight_env_files[0].exists())

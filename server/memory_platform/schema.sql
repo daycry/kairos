@@ -1,3 +1,6 @@
+-- The whole migration is ONE transaction, and from its first statements on it takes locks a writer (or, with `ADD COLUMN IF NOT EXISTS`, a reader) can hold: without this limit a repeated `migrate`
+-- waited for ever behind an open transaction, with everybody else behind it. It gives up whole after 5 s and can be repeated.
+SET LOCAL lock_timeout = '5s';
 CREATE SCHEMA IF NOT EXISTS memory;
 CREATE TABLE IF NOT EXISTS memory.schema_versions(version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT clock_timestamp());
 CREATE TABLE IF NOT EXISTS memory.actors(id text PRIMARY KEY, username text UNIQUE NOT NULL, password_hash text NOT NULL, is_admin boolean NOT NULL DEFAULT false, disabled boolean NOT NULL DEFAULT false);
@@ -327,6 +330,22 @@ BEGIN
     INSERT INTO memory.schema_versions(version) VALUES (15) ON CONFLICT (version) DO NOTHING;
 END
 $quota_family$;
+
+-- session-index (schema version 18)
+-- One partial index for the summary of a session (`GET /v1/sessions/{id}/summary`), which otherwise reads every live memory of the project. It is placed BEFORE version 16 on purpose: from there on
+-- the migration holds ACCESS EXCLUSIVE on `api_keys` and `projects`, and an upgrade over several versions must not hold it while an index of `memory_items` is built. Additive: no row, column or
+-- existing index is touched and a previous release ignores it. Not built with CONCURRENTLY, as in versions 11, 12 and 16 (ONE transaction): the first run takes SHARE on `memory.memory_items` (its
+-- writes wait, reads do not) until the COMMIT of the whole migration. The block is skipped once version 18 is registered and the index exists. Window and cost on writes: docs/operations.md.
+SET LOCAL lock_timeout = '5s';
+DO $sessionindex$
+BEGIN
+    IF EXISTS (SELECT 1 FROM memory.schema_versions WHERE version = 18) AND to_regclass('memory.memory_items_session') IS NOT NULL THEN
+        RETURN;
+    END IF;
+    CREATE INDEX IF NOT EXISTS memory_items_session ON memory.memory_items(project_id, session_id, occurred_at, id) WHERE NOT deleted AND superseded_by IS NULL;
+    INSERT INTO memory.schema_versions(version) VALUES (18) ON CONFLICT (version) DO NOTHING;
+END
+$sessionindex$;
 
 -- identity-schema (schema version 16)
 -- Everything the identity-oauth initiative needs from the database (DC-05), in ONE block that no milestone reopens: the identities of an actor, the pending links and invitations,

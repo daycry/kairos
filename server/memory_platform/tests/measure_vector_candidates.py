@@ -15,7 +15,7 @@ import uuid
 import psycopg
 from psycopg.conninfo import make_conninfo
 
-from memory_platform.auth import hash_password
+from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
 from memory_platform.store import Store
 from memory_platform.store_common import canonical
 from memory_platform.tests.retrieval_eval.run import check_dsn, connect_dsn
@@ -80,7 +80,7 @@ class Measure(unittest.TestCase):
             store.migrate()
             actor_id = str(uuid.uuid4())
             with store.transaction() as c:
-                c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (actor_id, 'm-' + actor_id[:8], hash_password('fixture-password-123')))
+                c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (actor_id, 'm-' + actor_id[:8], EXTERNAL_PASSWORD_HASH))
             actor = {'id': actor_id, 'credential_type': 'bootstrap'}
             store.create_project(actor, {'id': 'p1', 'title': 'Project 1'})
             started = time.monotonic()

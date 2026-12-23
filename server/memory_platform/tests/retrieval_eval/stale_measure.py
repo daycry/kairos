@@ -51,11 +51,11 @@ class Measure(unittest.TestCase):
         try:
             store = Store(dsn, embedding_enabled=True)
             store.migrate()
-            from memory_platform.auth import hash_password
+            from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
             actor_id = str(uuid.uuid4())
             with psycopg.connect(dsn) as c:
                 c.execute("INSERT INTO memory.projects(id,title) VALUES('p1','Project 1')")
-                c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (actor_id, 'stale', hash_password('fixture-password-123')))
+                c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (actor_id, 'stale', EXTERNAL_PASSWORD_HASH))
                 c.execute(f"""INSERT INTO memory.documents(project_id,id,version,canonical_hash,body)
                               SELECT 'p1','d'||n,2,repeat('b',64),jsonb_build_object('title','Documento '||n,'content','contenido '||n) FROM generate_series(1,{STALE}) n""")
                 vector = f'ARRAY(SELECT random()+0.01 FROM generate_series(1,{DIMS}))'

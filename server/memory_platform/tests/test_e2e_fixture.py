@@ -26,8 +26,18 @@ class E2EFixtureSeedTests(unittest.TestCase):
         cls.addClassCleanup(web.cleanup)
         with patch.dict(os.environ, {'KAIROS_E2E_WEB_ROOT': web.name}):
             cls.store, _, server = e2e_fixture.start(make_conninfo(shared.dsn, dbname=name))
-        cls.addClassCleanup(server.fixture_corpus_patch.stop)
+        cls.server = server
+        cls.addClassCleanup(server.fixture_secret.close)
+        for replaced in server.fixture_patches:
+            cls.addClassCleanup(replaced.stop)
         cls.addClassCleanup(setattr, server, 'should_exit', True)
+
+    def enter(self, client, username):
+        """The login the browser does: start, the simulated Google, and the callback at the root of the site."""
+        started = client.post('/v1/auth/google/start', json={'purpose': 'login'})
+        self.assertEqual(started.status_code, 200, started.text)
+        answer = client.get(self.server.fixture_google.sign_in_as(username, started.json()['authorize_url']))
+        self.assertEqual((answer.status_code, answer.headers['location']), (303, '/app'))
 
     def test_start_seeds_the_synthetic_failed_job_with_extraction_off_by_default(self):
         with self.store.transaction() as c:
@@ -39,8 +49,7 @@ class E2EFixtureSeedTests(unittest.TestCase):
         for username, scopes in (('account-user', ['read']), ('project-manager', ['admin', 'read'])):
             with self.subTest(username=username), httpx.Client(base_url=e2e_fixture.BASE + '/memory-api',
                     headers={'Origin': e2e_fixture.BASE}, timeout=10) as client:
-                login = client.post('/v1/auth/login', json={'username': username, 'password': e2e_fixture.PASSWORD})
-                self.assertEqual(login.status_code, 200)
+                self.enter(client, username)
                 identity = client.get('/v1/auth/me').json()
                 actor = identity['actor']
                 self.assertNotIn('users.manage', identity['capabilities']['actions'])
@@ -55,9 +64,8 @@ class E2EFixtureSeedTests(unittest.TestCase):
         # `e2e_portal.py` (A06-corpus-grounded-followup-refresh) sends a corpus question from the browser. Generated answers are off by
         # default (MEMORY_CORPUS_ANSWER=off, D-4), so the fixture opts in; the provider is the synthetic patch, never a model.
         with httpx.Client(base_url=e2e_fixture.BASE + '/memory-api', headers={'Origin': e2e_fixture.BASE}, timeout=10) as client:
-            login = client.post('/v1/auth/login', json={'username': 'alice', 'password': e2e_fixture.PASSWORD})
-            self.assertEqual(login.status_code, 200, login.text)
-            client.headers['X-CSRF-Token'] = login.json()['csrf_token']
+            self.enter(client, 'alice')
+            client.headers['X-CSRF-Token'] = client.get('/v1/auth/me').json()['csrf_token']
             built = client.post('/v1/projects/project-a/corpora', json={'name': 'fixture-answer', 'query': 'fencing'})
             self.assertEqual(built.status_code, 200, built.text)
             primed = client.post('/v1/projects/project-a/corpora/fixture-answer/prime', json={})

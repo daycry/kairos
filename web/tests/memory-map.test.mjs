@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { graphSnapshot, mapColors, graphNodeLabel, mountMemoryMap } from '../src/memory-map.ts';
+import { graphSnapshot, linkGroup, mapColors, graphNodeLabel, mountMemoryMap } from '../src/memory-map.ts';
+import { linkStyles } from '../src/map-colors.ts';
 import { readFile } from 'node:fs/promises';
 
 const fixture = () => ({ nodes: [
@@ -99,4 +100,72 @@ test('initial portal entry only imports map and renderer dynamically', async () 
   const portal = await readFile(new URL('../src/memory-portal.ts', import.meta.url), 'utf8'); const map = await readFile(new URL('../src/memory-map.ts', import.meta.url), 'utf8');
   assert.match(portal, /await import\('\.\/memory-map\.ts'\)/); assert.doesNotMatch(portal, /import\s+[^\n]+from\s+['"]3d-force-graph/);
   assert.match(map, /import\('3d-force-graph'\)/); assert.doesNotMatch(map, /from\s+['"]3d-force-graph/);
+});
+
+const related = () => ({ nodes: [
+  { id: 'm1', name: 'Decisión vigente', type: 'memory', project_id: 'alpha', category: 'API', ref: 'm1-ref' },
+  { id: 'm0', name: 'Decisión anterior', type: 'memory', project_id: 'alpha', category: 'API', ref: 'm0-ref', superseded: true },
+  { id: 'd', name: 'Diseño', type: 'document', project_id: 'alpha', category: 'API', ref: 'd-ref' },
+  { id: 'e1', name: 'T-30', type: 'entity', project_id: 'alpha' }, { id: 'e2', name: 'lib/cli.mjs', type: 'entity', project_id: 'alpha' },
+  { id: 's', name: 'ses-1', type: 'session', agent_id: 'claude', project_id: 'alpha' },
+  { id: 'i', name: 'identity-oauth', type: 'initiative', project_id: 'alpha' }, { id: 'a', name: 'plan.md', type: 'artifact', project_id: 'alpha' },
+], links: [
+  { source: 'e1', target: 'e2', label: 'toca', kind: 'fact', structural: true, project_id: 'alpha', evidence_refs: ['fact-ref'] },
+  { source: 'e1', target: 'e2', label: 'depende de', kind: 'fact', project_id: 'alpha' },
+  { source: 'm1', target: 'm0', label: 'sustituye a', kind: 'supersedes', project_id: 'alpha', evidence_refs: ['m1-ref'] },
+  { source: 'm1', target: 'd', label: 'se apoya en', kind: 'evidence', project_id: 'alpha' }, { source: 'm1', target: 'e1', label: 'menciona', kind: 'mentions', project_id: 'alpha' },
+  { source: 'm1', target: 's', label: 'de la sesión', kind: 'session', project_id: 'alpha' }, { source: 'm0', target: 's', label: 'de la sesión', kind: 'session', project_id: 'alpha' },
+  { source: 'm1', target: 'i', label: 'de la iniciativa', kind: 'initiative', project_id: 'alpha' }, { source: 'm1', target: 'a', label: 'produce', kind: 'artifact', project_id: 'alpha' },
+], stats: { nodes: 8, links: 9, links_by_kind: {}, truncated: { links: false, anchors: false } }, partial: false });
+const KINDS = ['Sustituye a', 'Se apoya en un documento', 'Menciona', 'Trabajo: tareas, artefactos y ficheros', 'Hechos', 'Sesión', 'Iniciativa', 'Artefacto'];
+const mounted = async (t, response) => {
+  let map; t.after(() => map?.dispose()); // before the hook of dom(), which takes the document away
+  const { target } = dom(t); const runtime = renderer(); const calls = [];
+  map = mountMemoryMap({ target, signal: new AbortController().signal, input: scope, api: { async request(...args) { calls.push(args); return typeof response === 'function' ? response() : response; } }, openSource() {}, announce() {}, loadRenderer: async () => runtime.module });
+  await tick();
+  const box = name => all(target).find(n => n.tagName === 'label' && n.textContent.trim().startsWith(name))?.children.find(n => n.tagName === 'input');
+  const toggle = (name, value) => { const input = box(name); input.checked = value; input.dispatchEvent(new Event('change')); };
+  const drawn = () => runtime.states.at(-1).calls.graphData[0];
+  return { target, map, runtime, calls, box, toggle, drawn };
+};
+
+test('every kind of relation keeps its nodes, its own style and its count; an old server without kinds still draws facts', async t => {
+  const snapshot = graphSnapshot(related()); assert.equal(snapshot.links.length, 9); assert.equal(snapshot.partial, false); assert.equal(snapshot.nodes.length, 8);
+  assert.equal(snapshot.stats.memories, 2); assert.deepEqual(snapshot.links.map(linkGroup), ['structural', 'fact', 'supersedes', 'evidence', 'mentions', 'session', 'session', 'initiative', 'artifact']);
+  assert.deepEqual(graphSnapshot(fixture()).links.map(linkGroup), ['fact', 'fact']); assert.equal(linkGroup({ kind: 'from the future' }), 'other'); assert.equal(linkGroup({ kind: 'constructor' }), 'other');
+  const colors = Object.values(linkStyles).map(style => style.color); assert.equal(new Set(colors).size, colors.length, 'each kind has a colour of its own');
+  const { runtime, box } = await mounted(t, related()); const call = name => runtime.states[0].calls[name][0];
+  assert.equal(call('linkColor')({ kind: 'supersedes' }), linkStyles.supersedes.color); assert.equal(call('linkColor')({ kind: 'fact', structural: true }), linkStyles.structural.color);
+  assert.ok(call('linkWidth')({ kind: 'supersedes' }) > call('linkWidth')({ kind: 'session' })); assert.notEqual(call('nodeColor')({ id: 's' }), call('nodeColor')({ id: 'm1' }));
+  for (const name of KINDS) assert.equal(box(name).checked, true, name);
+});
+
+test('a kind is hidden and shown again without asking the server, in the map and in the list, and its lonely anchors go with it', async t => {
+  const { target, calls, toggle, drawn, runtime, map, box } = await mounted(t, related);
+  const count = () => Number(/(\d+) relaciones visibles/.exec(target.textContent)[1]);
+  assert.equal(count(), 9); const before = drawn().nodes.find(n => n.id === 'm1'); before.x = 42;
+  toggle('Sesión', false); assert.equal(count(), 7); assert.equal(drawn().links.some(link => link.kind === 'session'), false);
+  assert.equal(drawn().nodes.some(n => n.type === 'session'), false, 'a session without any visible line is not a loose ball'); assert.equal(drawn().nodes.find(n => n.id === 'm1').x, 42, 'the rest stays where it was');
+  toggle('Trabajo', false); toggle('Hechos', false); assert.equal(count(), 5); assert.ok(drawn().nodes.some(n => n.id === 'e2'), 'an element of the map stays');
+  assert.equal(calls.length, 1); assert.equal(runtime.states.length, 1);
+  await map.refresh(); await tick(); assert.equal(calls.length, 2); assert.equal(box('Sesión').checked, false, 'the choice survives a refresh'); assert.equal(count(), 5);
+  toggle('Sesión', true); toggle('Hechos', true); toggle('Trabajo', true); assert.equal(count(), 9); assert.equal(drawn().links.length, 9); assert.equal(calls.length, 2);
+});
+
+test('turning a kind of relation off or on is announced with the relations that are left', async t => {
+  const { target, toggle } = await mounted(t, related);
+  const status = all(target).find(n => n.attributes?.role === 'status');
+  toggle('Sesión', false); assert.equal(status.textContent, 'Se muestran 7 de 9 relaciones.');
+  for (const name of KINDS.filter(name => name !== 'Sesión' && name !== 'Menciona')) toggle(name, false);
+  assert.equal(status.textContent, 'Se muestra 1 de 9 relaciones.');
+  toggle('Menciona', false); assert.equal(status.textContent, 'No se muestra ninguna de las 9 relaciones.');
+  toggle('Sesión', true); assert.equal(status.textContent, 'Se muestran 2 de 9 relaciones.');
+});
+
+test('sessions and labels read as what they are and a cut map says it', async t => {
+  const response = related(); response.stats.truncated = { links: false, anchors: true };
+  const { target, map } = await mounted(t, response); const button = name => all(target).find(n => n.tagName === 'button' && n.textContent === name);
+  assert.ok(button('Sesión de claude · ses-1')); assert.match(target.textContent, /Hay más relaciones de las que caben/); assert.match(target.textContent, /Memoria sustituida/);
+  button('identity-oauth').dispatchEvent(new Event('click')); assert.match(target.textContent, /Este elemento agrupa memorias/);
+  delete response.stats.truncated; await map.refresh(); await tick(); assert.doesNotMatch(target.textContent, /Hay más relaciones de las que caben/);
 });

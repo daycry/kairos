@@ -7,14 +7,20 @@ import json
 from pathlib import Path
 import re
 import unicodedata
+from urllib.parse import unquote
 import zipfile
 
 PAGES = {'index.md': 'index.html', 'README.md': 'documentacion.html', 'RAG-INDEX.md': 'mantenimiento.html', 'manual.md': 'manual-kairos.html',
          'install.md': 'instalar-kairos.html', 'integration.md': 'custom-agents.html', 'identity.md': 'identidad.html',
-         'operations.md': 'operaciones.html', 'architecture.md': 'arquitectura.html',
+         'operations.md': 'operaciones.html', 'operations-upgrade.md': 'operaciones-actualizar.html',
+         'operations-backup.md': 'operaciones-copias.html', 'operations-monitoring.md': 'operaciones-supervision.html',
+         'operations-access.md': 'operaciones-acceso.html', 'operations-tuning.md': 'operaciones-ajuste.html',
+         'operations-troubleshooting.md': 'operaciones-problemas.html', 'architecture.md': 'arquitectura.html',
          'extended-workflows.md': 'observaciones-equipo.html', 'corpus-generated-answers.md': 'consultas-corpus.html',
          'code-analysis.md': 'analisis-codigo.html', 'release-cli.md': 'entrega-cli.html',
          'server-install.md': 'servidor-desde-cero.html', 'configuration.md': 'configuracion.html'}
+LANGUAGE_LINE = re.compile(r'\A\[English\]\([^)]*\) · \*\*Español\*\*\n+')  # first line of every Spanish page: the handbook has one language
+COMMENT_LINE = re.compile(r'(?m)^<!--.*-->\n')  # marks for the editors: the parser runs without HTML and would print them
 IMAGE_TYPES = {'.jpg', '.jpeg', '.png', '.webp'}
 STYLE = '''
 :root{color-scheme:light dark;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--bg:#faf9f6;--ink:#242b2b;--line:#deded7;--accent:#11694f}
@@ -26,15 +32,28 @@ header{padding:20px max(24px,calc((100% - 1200px)/2));border-bottom:1px solid va
 '''
 
 
-def render(source, navigation):
+def edition(docs, name):
+    """The Spanish edition of a page of docs/ (`X.es.md`), or `X.md` while the page has no pair. The portal and its handbook are in Spanish."""
+    spanish = name.removesuffix('.md') + '.es.md'
+    return spanish if (docs/spanish).is_file() else name
+
+
+def slugify(text):
+    """As GitHub does (punctuation is dropped: `0.5.0` is `050`), but without accents and without repeated hyphens."""
+    plain = unicodedata.normalize('NFKD', text).encode('ascii', 'ignore').decode().lower()
+    return re.sub(r'[\s_-]+', '-', re.sub(r'[^a-z0-9\s_-]', '', plain)).strip('-')
+
+
+def render(source, navigation, contracts=frozenset(('kairos-mcp.json', 'memory-platform.openapi.json'))):
     from markdown_it import MarkdownIt
+    source = COMMENT_LINE.sub('', LANGUAGE_LINE.sub('', source))
     parser = MarkdownIt('commonmark', {'html': False}).enable('table')
     tokens = parser.parse(source)
     headings, used = [], set()
     for i, token in enumerate(tokens):
         if token.type == 'heading_open':
             label = tokens[i+1].content
-            slug = re.sub(r'[^a-z0-9]+', '-', unicodedata.normalize('NFKD', label).encode('ascii', 'ignore').decode().lower()).strip('-') or 'seccion'
+            slug = slugify(label) or 'seccion'
             unique, n = slug, 1
             while unique in used:
                 n += 1
@@ -48,17 +67,21 @@ def render(source, navigation):
                 href = child.attrGet('href') or ''
                 if href.endswith('.md') or '.md#' in href:
                     path, _, anchor = href.partition('#')
-                    name = PAGES.get(path.removeprefix('./'))
+                    anchor = slugify(unquote(anchor))
+                    page = path.removeprefix('./')
+                    name = PAGES.get(page.removesuffix('.es.md') + '.md' if page.endswith('.es.md') else page)
                     if name:
                         child.attrSet('href', name + ('#'+anchor if anchor else ''))
                     else:
                         child.attrs.pop('href', None)
                         child.attrSet('class', 'repo-ref')
                         child.attrSet('title', 'Archivo de la distribución de código')
-                elif href in ('contracts/kairos-mcp.json', 'contracts/memory-platform.openapi.json'):
+                elif href.startswith('#'):
+                    child.attrSet('href', '#'+slugify(unquote(href)))
+                elif href.startswith('contracts/') and href.removeprefix('contracts/') in contracts:
                     child.attrSet('href', Path(href).name)
-                elif href.startswith('../'):
-                    # Source files are in the distribution repository, not on
+                elif href.startswith(('../', 'roadmap/', 'contracts/', 'examples/')):
+                    # Source files and evidence are in the distribution repository, not on
                     # the public web server. Keep their labels without a 404.
                     child.attrs.pop('href', None)
                     child.attrSet('class', 'repo-ref')
@@ -89,10 +112,14 @@ def build(root, output):
                    ('configuracion.html', 'Configuración'), ('identidad.html', 'Identidad y claves'), ('instalar-kairos.html', 'Clientes'),
                    ('custom-agents.html', 'Integración'), ('observaciones-equipo.html', 'Observaciones y equipo'),
                    ('consultas-corpus.html', 'Consultas de corpus'), ('analisis-codigo.html', 'Análisis local'),
-                   ('entrega-cli.html', 'Entrega CLI'), ('operaciones.html', 'Operación'), ('arquitectura.html', 'Arquitectura')])
+                   ('entrega-cli.html', 'Entrega CLI'), ('operaciones.html', 'Operación'),
+                   ('operaciones-actualizar.html', 'Actualizar y volver atrás'), ('operaciones-copias.html', 'Copias y restauración'),
+                   ('operaciones-supervision.html', 'Supervisión y alertas'), ('operaciones-acceso.html', 'Claves y límites de acceso'),
+                   ('operaciones-ajuste.html', 'Rendimiento y ajuste'), ('operaciones-problemas.html', 'Resolver problemas'), ('arquitectura.html', 'Arquitectura')])
+    contracts = frozenset(path.name for path in (docs/'contracts').glob('*.json'))
     records = {}
     for source, destination in PAGES.items():
-        data = render((docs/source).read_text(encoding='utf-8'), nav).encode('utf-8')
+        data = render((docs/edition(docs, source)).read_text(encoding='utf-8'), nav, contracts).encode('utf-8')
         (output/destination).write_bytes(data)
         records[destination] = hashlib.sha256(data).hexdigest()
     for source in sorted((docs/'contracts').glob('*.json')):
@@ -117,7 +144,9 @@ def build(root, output):
     with zipfile.ZipFile(output/'kairos-custom-agents.zip', 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         # Public handoff is an allowlist of manuals and contracts. Project
         # roadmaps, private notes and knowledge candidates are never exported.
-        sources = [docs/name for name in PAGES] + sorted((docs/'contracts').glob('*.json')) + images
+        # Both languages of each manual.
+        pages = [docs/name for source in PAGES for name in dict.fromkeys((source, edition(docs, source)))]
+        sources = pages + sorted((docs/'contracts').glob('*.json')) + images
         for source in sources:
             info = zipfile.ZipInfo('docs/'+source.relative_to(docs).as_posix(), (2026, 11, 4, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED

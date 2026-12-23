@@ -50,7 +50,7 @@ class VectorIndexTests(unittest.TestCase):
             raise unittest.SkipTest('MEMORY_TEST_DSN must point to an isolated PostgreSQL test database')
         import psycopg
         from psycopg.conninfo import make_conninfo
-        from memory_platform.auth import hash_password
+        from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
         cls.admin_dsn, cls.name = dsn, 'idx_' + uuid.uuid4().hex[:12]
         with psycopg.connect(dsn, autocommit=True) as admin:
             admin.execute(f'CREATE DATABASE {cls.name}')
@@ -60,7 +60,7 @@ class VectorIndexTests(unittest.TestCase):
         with cls.store.transaction() as c:
             aid, bid = str(uuid.uuid4()), str(uuid.uuid4())
             c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true),(%s,%s,%s,false)',
-                      (aid, 'a-' + aid[:8], hash_password('fixture-password-123'), bid, 'b-' + bid[:8], hash_password('fixture-password-123')))
+                      (aid, 'a-' + aid[:8], EXTERNAL_PASSWORD_HASH, bid, 'b-' + bid[:8], EXTERNAL_PASSWORD_HASH))
         cls.admin = {'id': aid, 'credential_type': 'bootstrap'}
         cls.outsider = {'id': bid, 'credential_type': 'bootstrap'}
         cls.store.create_project(cls.admin, {'id': cls.pid, 'title': 'Indexed corpus'})

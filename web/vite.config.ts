@@ -11,7 +11,7 @@ function apiTarget(value: string | undefined): string {
 function publicPage(value: string | undefined): string | undefined {
   if (!value) return value;
   const url = new URL(value, 'http://vite.local');
-  if (['/app', '/app/', '/login'].includes(url.pathname)) return '/portal.html' + url.search;
+  if (['/app', '/app/', '/app/invite', '/login'].includes(url.pathname)) return '/portal.html' + url.search;
   if (['/docs', '/docs/'].includes(url.pathname)) return '/docs.html' + url.search;
   return value;
 }
@@ -36,6 +36,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/memory-api': { target, changeOrigin: false, rewrite: (path: string) => path.replace(/^\/memory-api(?=\/|$)/, '') },
         '/v1': { target, changeOrigin: false },
+        '/oauth/google/callback': { target, changeOrigin: false },
         '/mcp': { target, changeOrigin: false },
         '/health/ready': { target, changeOrigin: false },
       },

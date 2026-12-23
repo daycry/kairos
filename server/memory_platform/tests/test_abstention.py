@@ -336,9 +336,10 @@ class AbstentionDeploymentTests(unittest.TestCase):
             self.assertIn(name, api['environment'], 'memory-api runs the search')
 
     def test_the_manual_lists_them_with_the_latest_rule_and_the_uncalibrated_answer(self):
-        manual = (ROOT / 'docs/configuration.md').read_text(encoding='utf-8')
-        for name in ('MEMORY_ABSTAIN_THRESHOLDS', 'MEMORY_ABSTAIN_DEFAULT', ':latest', 'uncalibrated'):
-            self.assertIn(name, manual)
+        for page in ('docs/configuration.md', 'docs/configuration.es.md'):
+            manual = (ROOT / page).read_text(encoding='utf-8')
+            for name in ('MEMORY_ABSTAIN_THRESHOLDS', 'MEMORY_ABSTAIN_DEFAULT', ':latest', 'uncalibrated'):
+                self.assertIn(name, manual, page)
 
 
 if __name__ == '__main__':

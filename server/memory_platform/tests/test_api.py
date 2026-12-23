@@ -9,6 +9,7 @@ from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import Unauthorized, Forbidden
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_store import create_core, event
 
 
@@ -225,14 +226,11 @@ class PostgresAPITests(unittest.TestCase):
         value['payload'].update(validation_status='validated', evidence=['fixture'])
         self.assertEqual(self.client.post('/v1/events', json=value, headers=self.headers).status_code, 403)
 
-    def test_login_session_csrf_logout(self):
+    def test_session_csrf_logout(self):
         with self.store.transaction() as c:
             username = c.execute('SELECT username FROM memory.actors WHERE id=%s', (self.actor['id'],)).fetchone()['username']
         origin = 'http://localhost:5173'
-        response = self.client.post('/v1/auth/login', json={'username': username, 'password': 'fixture-password-123'}, headers={'Origin': origin})
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(set(response.json()['actor']), {'id', 'username', 'scopes', 'project_ids'})
-        self.assertIn('HttpOnly', response.headers['set-cookie'])
+        self.client.cookies.set('memory_session', sign_in(Auth(self.store), username)['session_token'])
         restored = self.client.get('/v1/auth/me')
         self.assertEqual(restored.status_code, 200, restored.text)
         self.assertIsInstance(restored.json()['csrf_token'], str)

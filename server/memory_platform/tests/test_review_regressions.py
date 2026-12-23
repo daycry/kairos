@@ -1,13 +1,11 @@
 """Independent review scenarios, with production embedding scheduling enabled."""
 import asyncio
-import hashlib
 import json
 import threading
 import unittest
 from contextlib import contextmanager
-from datetime import datetime, timezone
-from unittest.mock import AsyncMock, Mock, patch
-from memory_platform import models as m, passwords
+from unittest.mock import AsyncMock, Mock
+from memory_platform import models as m
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import Forbidden, MemoryError, Unauthorized
@@ -165,45 +163,6 @@ class ScriptedStore(AuthMixin, AccessMixin):
 
     def statements(self, needle):
         return [sql for sql, _ in self.executed if needle in sql]
-
-
-class LoginBlockTests(unittest.TestCase):
-    """S-02: only the IP of the client blocks a login, never the name; a blocked IP is refused before anything is derived or written."""
-    USER = {'id': 'u1', 'username': 'ana', 'disabled': False}
-
-    def store(self, ip_blocked):
-        self.user = {**self.USER, 'password_hash': passwords.hash_password('synthetic-password-123')}
-
-        def answer(sql, params):
-            if 'count(*) AS n FROM memory.login_attempts' in sql:
-                return Result([{'n': 99}])  # the name has many failures in the window
-            if 'FROM memory.login_attempts WHERE client_ip=' in sql:
-                return Result([{'wait': 30}] if ip_blocked else [])
-            if 'FROM memory.login_attempts WHERE username=' in sql:
-                return Result([{'wait': 900}])  # anything that blocks by name gets this
-            if 'INSERT INTO memory.login_attempts' in sql:
-                return Result([{'id': 7}])
-            if 'FROM memory.actors WHERE username=' in sql or 'FROM memory.actors WHERE id=' in sql:
-                return Result([self.user])
-            if 'INSERT INTO memory.web_sessions' in sql:
-                return Result([{'expires_at': datetime(2030, 1, 1, tzinfo=timezone.utc)}])
-        return ScriptedStore(answer)
-
-    def test_s02_many_failures_of_the_name_do_not_block_a_correct_login_from_a_clean_ip(self):
-        store = self.store(ip_blocked=False)
-        opened = Auth(store).login('ana', 'synthetic-password-123', '192.0.2.20')
-        self.assertTrue(opened['session_token'])
-        self.assertEqual([p for sql, p in store.executed if 'FROM memory.login_attempts WHERE' in sql and 'OFFSET' in sql and 'client_ip=' not in sql], [],
-                         'no statement may ask for the wait of a name')
-
-    def test_s02_a_blocked_ip_is_refused_with_429_before_any_attempt_is_written_or_derived(self):
-        store = self.store(ip_blocked=True)
-        with patch('memory_platform.passwords._derive') as derive:
-            with self.assertRaises(MemoryError) as raised:
-                Auth(store).login('ana', 'synthetic-password-123', '192.0.2.20')
-        self.assertEqual((raised.exception.status_code, raised.exception.code), (429, 'rate_limited'))
-        self.assertEqual(store.statements('INSERT INTO memory.login_attempts'), [])
-        derive.assert_not_called()
 
 
 class CredentialLifecycleTests(unittest.TestCase):

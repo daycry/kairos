@@ -65,23 +65,23 @@ test('auth me, login and work have independent waits, and logout can always reac
   const api = new MemoryApi(async url => {
     const route = url.split('/').at(-1);
     calls.push(route);
-    return route === 'logout' ? json({}) : limited('rate_limited', { me: '7', login: '11', projects: '13' }[route]);
+    return route === 'logout' ? json({}) : limited('rate_limited', { me: '7', start: '11', projects: '13' }[route]);
   });
   const me = () => api.authenticate();
-  const login = () => api.authenticate('Ana', 'fixture');
+  const login = () => api.googleStart('/app');
   const work = () => api.request('/v1/projects');
   for (const [request, retryAt] of [[me, 17_000], [login, 21_000], [work, 23_000]]) {
     await assert.rejects(request(), { code: 'rate_limited', retryAt });
     await assert.rejects(request(), { code: 'rate_limited', retryAt });
   }
   await api.logout();
-  assert.deepEqual(calls, ['me', 'login', 'projects', 'logout']);
+  assert.deepEqual(calls, ['me', 'start', 'projects', 'logout']);
 });
 
-test('only the limit codes wait: the password change waits on its own route and other 429s never block work', async t => {
+test('only the limit codes wait: a refused start of the login waits on its own route and other 429s never block work', async t => {
   t.mock.method(Date, 'now', () => 10_000);
   const calls = [];
-  const replies = { password: limited('too_many_attempts', '30'), jobs: limited('unexpected_code', '40'), keys: limited('too_many_attempts', '50') };
+  const replies = { start: limited('rate_limited', '30'), jobs: limited('unexpected_code', '40') };
   const api = new MemoryApi(async url => {
     const route = url.split('/').at(-1);
     calls.push(route);
@@ -89,26 +89,18 @@ test('only the limit codes wait: the password change waits on its own route and 
     delete replies[route];
     return reply ?? json({ items: [] });
   });
-  // A refused password change (successful changes, or failures of the user or IP) waits on that route only.
-  await assert.rejects(api.changePassword('old', 'new'), { status: 429, code: 'too_many_attempts', retryAt: 40_000 });
-  await assert.rejects(api.changePassword('old', 'new'), { code: 'too_many_attempts', retryAt: 40_000 });
+  await assert.rejects(api.googleStart('/app'), { status: 429, code: 'rate_limited', retryAt: 40_000 });
+  await assert.rejects(api.googleStart('/app'), { code: 'rate_limited', retryAt: 40_000 });
   await api.request('/v1/projects');
   await api.authenticate().catch(() => {});
-  // Unknown codes, and too_many_attempts outside identity, are errors without a wait.
-  // An unknown limit code keeps the generic message of a 429, not the one of any failure.
+  // Unknown codes are errors without a wait. An unknown limit code keeps the generic message of a 429, not the one of any failure.
   await assert.rejects(api.request('/v1/jobs'), {
     status: 429, code: 'unexpected_code', retryAt: 50_000,
     message: 'El servidor ha rechazado la petición por un límite. Puedes volver a intentarlo más tarde.',
   });
   await api.request('/v1/jobs');
-  await assert.rejects(api.request('/v1/keys', 'POST', {}), { status: 429, code: 'too_many_attempts', retryAt: 60_000 });
-  await api.request('/v1/keys', 'POST', {});
   await api.request('/v1/events', 'POST', {});
-  assert.deepEqual(calls, ['password', 'projects', 'me', 'jobs', 'jobs', 'keys', 'keys', 'events']);
-
-  const limitedPassword = new MemoryApi(async url => url.endsWith('/password') ? limited('rate_limited', '30') : json({ items: [] }));
-  await assert.rejects(limitedPassword.changePassword('old', 'new'), { code: 'rate_limited', retryAt: 40_000 });
-  await limitedPassword.request('/v1/projects');
+  assert.deepEqual(calls, ['start', 'projects', 'me', 'jobs', 'jobs', 'events']);
 });
 
 test('a later short response preserves the current wait until clearSession', async t => {
@@ -141,7 +133,7 @@ const receipt = event => ({ event_id: event.event_id, item_id: event.item_id, ve
 
 test('cookie session rehydration adds RAM CSRF to POST reads and mutations; logout clears it', async () => {
   const calls = [];
-  const api = new MemoryApi(async (url, options) => { calls.push({ url, options }); return json(url.endsWith('/me') || url.endsWith('/login') ? auth : {}); });
+  const api = new MemoryApi(async (url, options) => { calls.push({ url, options }); return json(url.endsWith('/me') ? auth : {}); });
   await api.authenticate();
   await api.request('/v1/search', 'POST', { project_ids: ['alpha'], q: 'test' });
   assert.equal(calls[0].url, '/memory-api/v1/auth/me');
@@ -151,14 +143,6 @@ test('cookie session rehydration adds RAM CSRF to POST reads and mutations; logo
   assert.equal(calls[1].options.cache, 'no-store');
   await api.logout(); await api.request('/v1/search', 'POST', {});
   assert.equal(calls.at(-1).options.headers['X-CSRF-Token'], undefined);
-});
-
-test('password login uses JSON and never converts a password to a bearer credential', async () => {
-  const calls = []; const api = new MemoryApi(async (...args) => { calls.push(args); return json(auth); });
-  await api.authenticate('Ana', 'secret-password');
-  assert.equal(calls[0][0], '/memory-api/v1/auth/login');
-  assert.deepEqual(JSON.parse(calls[0][1].body), { username: 'Ana', password: 'secret-password' });
-  assert.equal(calls[0][1].headers.Authorization, undefined);
 });
 
 test('lost acceptance response retries exact body, IDs, timestamp and original payload', async () => {
@@ -275,11 +259,10 @@ const accessCalls = async () => {
   });
   await api.authenticate();
   calls.length = 0;
-  await api.changePassword('synthetic-old-123', 'synthetic-new-456');
+  await api.ownIdentities();
   await api.ownSessions();
   await api.revokeOtherSessions();
   await api.users();
-  await api.createUser({ username: 'bea', password: 'synthetic-password-123', project_ids: ['alpha'], scopes: ['read'] });
   await api.setUserDisabled('user/1', true);
   await api.replaceGrants('user/1', [{ project_id: 'alpha', permissions: ['read', 'write'] }]);
   await api.userSessions('user/1');
@@ -296,11 +279,10 @@ const accessCalls = async () => {
 test('each access method calls its /v1 route with its body and the CSRF token of the session', async () => {
   const calls = await accessCalls();
   assert.deepEqual(calls.map(c => [c.method, c.url, c.body]), [
-    ['POST', '/v1/auth/password', { current_password: 'synthetic-old-123', new_password: 'synthetic-new-456' }],
+    ['GET', '/v1/auth/identities', undefined],
     ['GET', '/v1/auth/sessions', undefined],
     ['POST', '/v1/auth/sessions/revoke-others', undefined],
     ['GET', '/v1/users/directory', undefined],
-    ['POST', '/v1/users', { username: 'bea', password: 'synthetic-password-123', project_ids: ['alpha'], scopes: ['read'] }],
     ['PATCH', '/v1/users/user%2F1', { disabled: true }],
     ['PUT', '/v1/users/user%2F1/grants', { grants: [{ project_id: 'alpha', permissions: ['read', 'write'] }] }],
     ['GET', '/v1/users/user%2F1/sessions', undefined],
@@ -375,8 +357,10 @@ test('the identity types of the portal follow the exported contract', async () =
   const action = /export type Action = ([^;]*);/.exec(types);
   assert.ok(action, 'type Action in memory-types.ts');
   assert.equal(action[1].includes('(string & {})'), schemas.Capabilities.properties.actions.items['x-kairos-open-enum']);
-  assert.deepEqual([...action[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort(), [...schemas.Capabilities.properties.actions.items.enum].sort());
-  for (const [type, schema] of [['Capabilities', 'Capabilities'], ['Auth', identity], ['Actor', 'Actor'], ['KeyIdentity', 'KeyIdentity']]) {
+  assert.deepEqual([...action[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort(),
+    // The contract only grows, so it keeps the action of the passwords; the server does not publish it and no control of the portal knows it (T-44).
+    schemas.Capabilities.properties.actions.items.enum.filter(value => value !== 'account.password').sort());
+  for (const [type, schema] of [['Capabilities', 'Capabilities'], ['Auth', identity], ['Actor', 'Actor'], ['KeyIdentity', 'KeyIdentity'], ['Identity', 'LinkedIdentity']]) {
     assert.deepEqual(typeFields(types, type), fieldsOf(schemas[schema]), `${type} against ${schema}`);
   }
   const rotated = fieldsOf(schemas.KeyRotated);

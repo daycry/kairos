@@ -3,14 +3,12 @@ import hashlib
 import hmac
 import secrets
 import time
-from datetime import datetime, timezone
 
 from .config import LOGIN_USERNAME_MAX_LENGTH
-from .errors import Forbidden, MemoryError, NotFound, Unauthorized
-from .auth_scope import invalidate_auth, savepoint
-from . import limits, observability, passwords
+from .errors import Forbidden, MemoryError, Unauthorized
+from .auth_scope import invalidate_auth
+from . import observability, oidc
 from .store_pool import connection_wait
-from .passwords import check_login, hash_password, verify_password  # noqa: F401  (re-exported: the callers and tests that import them from here)
 
 SCOPES = frozenset({'read', 'write', 'publish', 'validate', 'admin'})
 # `last_used_at` of a key (CA-06, DC-7): written by the authentication of the key at most once per LAST_USED_EVERY seconds and key, in a short transaction of its own whose
@@ -46,29 +44,12 @@ def save_write_quota(store, key_id, day, used):
         invalidate_auth(c)  # nothing was resolved in this transaction; every writer of `api_keys` ends like this
 
 
-def lock_attempts(c, username, client_ip):
-    """The advisory locks that serialise the recount and the record of the failures of a user and of an IP: the login and the change of password take them the same way, in a fixed order
-    (so two requests never wait for each other in a circle) and for the length of the transaction."""
-    for lock in sorted(('login-user:'+username, 'login-ip:'+client_ip)):
-        c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (lock,))
-
-
-def cleanup_attempt(store, attempt):
-    """Undo an attempt after an internal error when a connection is available."""
-    if attempt is not None:
-        try:
-            with connection_wait(0.05), store.transaction() as c:
-                c.execute('DELETE FROM memory.login_attempts WHERE id=%s', (attempt,))
-        except Exception as exc:
-            observability.log_failure('login_attempt_cleanup_failed', exc, 'warning')
-
-
 def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
 def login_name_digest(username):
-    """Use one account key for persisted attempts and all password gate callers."""
+    """The name a failed login is stored under (`login_attempts.username`), never the name itself."""
     return 'h1:' + token_hash(username[:LOGIN_USERNAME_MAX_LENGTH])
 
 
@@ -121,77 +102,38 @@ class Auth:
                 raise Unauthorized()
             return self._actor(c, row, 'session', row['credential_id'])
 
-    def login(self, username, password, client_ip=''):
-        """Open a session (CA-09, CA-12, CA-13, DC-5). Only failures stay in `login_attempts`, and only the IP of the client blocks (`limits.py`; P-05: never the name).
+    def _open_session(self, c, actor_id, client_ip):
+        """A new web session of the actor, whose row the caller holds and has checked: (token, CSRF token, id, expiry)."""
+        session, csrf, sid = secrets.token_urlsafe(48), secrets.token_urlsafe(32), secrets.token_hex(16)
+        saved = c.execute("INSERT INTO memory.web_sessions(id,actor_id,token_hash,csrf_hash,expires_at,client_ip) VALUES(%s,%s,%s,%s,clock_timestamp()+(%s * interval '1 second'),%s) RETURNING expires_at", (sid, actor_id, token_hash(session), token_hash(csrf), self.session_ttl, client_ip)).fetchone()
+        invalidate_auth(c)
+        return session, csrf, sid, saved['expires_at']
 
-        Order (DC-5): 1) an IP with `limits.LOGIN.max_failures` failures in the window is answered 429 `rate_limited` with `Retry-After`, before anything else (no slot of the gate, no derivation,
-        nothing written); 2) a slot for both the IP and the account (full: 503 `login_busy`, not a failure); 3) under the advisory locks of the IP and the name, the IP is counted again and the attempt
-        is written BEFORE the derivation, so attempts in flight count (with several processes, twenty attempts of one IP at once never get more than `max_failures` derivations); 4) one derivation;
-        5) a right password removes ITS row in the transaction that opens the session (a success neither counts nor clears the failures of its IP); an authentication refusal after 3 keeps it as a failure
-        and publishes `login_user_failures` (the count of the name in the window and, for a user that exists, its id; never the name typed nor the password: it blocks nothing). For internal errors, undo the reservation in a separate transaction when the database is reachable."""
-        bucket = limits.ip_bucket(client_ip)
-        # HTTP already enforces this length. Keep direct callers out of the reserved password-change namespace too.
-        login_name = login_name_digest(username)
+    def google_login(self, claims, client_ip='', invitation_id=None):
+        """The token of a new session for the user whose Google identity is the `sub` of these VALIDATED claims (`oidc.validate_id_token`), or None: unknown subject and disabled user alike.
+        The identity is (issuer, subject); the e-mail is kept for information only and never finds a user (DC-03), except once and by order of the operator: a pending link.
+
+        With `invitation_id` (the callback of a login that began at an invitation) a subject without an identity gets an account (`_accept_invitation`), and one that has it is refused with
+        `already_registered`, whatever the state of its user: no session, and the invitation stays as it was. The invitation never falls back to a pending link, nor the other way round."""
+        identity, email = (oidc.ISSUER, claims['sub']), claims.get('email')
+        linked_to = 'SELECT actor_id FROM memory.actor_identities WHERE issuer=%s AND subject=%s'
         with self.store.transaction() as c:
-            limits.check_ip(c, bucket)
-        # Match the exact username used by the database comparison, even when the account does not exist.
-        with passwords.GATE.hold(bucket, ('username', login_name)):
-            attempt = None
-            try:
-                # A separate committed transaction keeps the attempt even when authentication raises.
-                with self.store.transaction() as c:
-                    lock_attempts(c, login_name, bucket)
-                    limits.check_ip(c, bucket)
-                    attempt = c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s) RETURNING id', (login_name, bucket)).fetchone()['id']
-                    failures = limits.user_failures(c, login_name)  # read on every attempt, a user that exists or not: the same statements whatever the name
-                    row = c.execute('SELECT * FROM memory.actors WHERE username=%s AND NOT disabled', (username,)).fetchone()
-                user_id = row['id'] if row else None
-                # One derivation at the target cost for every attempt: unknown or disabled user (the dummy hash), wrong password and right password alike (passwords.py).
-                right, rehash = check_login(password, row['password_hash'] if row else None)
-                if not right or not row:
-                    raise Unauthorized()
-                session, csrf, sid = secrets.token_urlsafe(48), secrets.token_urlsafe(32), secrets.token_hex(16)
-                for retried in (False, True):
-                    with self.store.transaction() as c:
-                        # Between the verification above and this insert another transaction may have changed the password (`admin set-password`, `POST /v1/auth/password`, another login that replaced an
-                        # old hash) or disabled the user. The row is read again under a lock that waits for it, and the session is opened only if the hash is still the verified one and the user is enabled
-                        # (no session otherwise: a session born of the old password would outlive the closing of the sessions that change made).
-                        # `FOR SHARE` waits for a transaction that changed the row and has not committed; a login that is going to replace an old hash takes `FOR NO KEY UPDATE` instead, because it writes the
-                        # row next and two of them must not wait for each other (a share lock that is then upgraded).
-                        current = c.execute('SELECT * FROM memory.actors WHERE id=%s FOR NO KEY UPDATE' if rehash else 'SELECT * FROM memory.actors WHERE id=%s FOR SHARE', (row['id'],)).fetchone()
-                        if not current or current['disabled']:
-                            raise Unauthorized()
-                        if current['password_hash'] == row['password_hash']:
-                            row = current
-                            if rehash:
-                                # The hash of an earlier release becomes one at the target cost. `WHERE password_hash=<the one read>`: a password changed meanwhile is not overwritten, and a failed write
-                                # (a savepoint, so the transaction goes on) does not stop the login.
-                                try:
-                                    with savepoint(c):
-                                        c.execute('UPDATE memory.actors SET password_hash=%s WHERE id=%s AND password_hash=%s', (rehash, row['id'], row['password_hash']))
-                                except Exception as exc:
-                                    observability.log_failure('password_rehash_failed', exc, 'warning')  # the type only, never the message; the login goes on
-                            saved = c.execute("INSERT INTO memory.web_sessions(id,actor_id,token_hash,csrf_hash,expires_at,client_ip) VALUES(%s,%s,%s,%s,clock_timestamp()+(%s * interval '1 second'),%s) RETURNING expires_at", (sid, row['id'], token_hash(session), token_hash(csrf), self.session_ttl, client_ip)).fetchone()
-                            c.execute('DELETE FROM memory.login_attempts WHERE id=%s', (attempt,))  # a success is not a failure: only its own row goes
-                            invalidate_auth(c)
-                            actor = self._actor(c, row, 'session', sid)
-                            return {'actor': actor, 'session_token': session, 'csrf_token': csrf, 'expires_at': saved['expires_at'].isoformat()}
-                    # The hash is not the verified one. Most often a second login of the same user replaced an old hash a moment ago, and the password is still right: the transaction above is closed,
-                    # the password is verified ONCE against the hash that is there now (one more derivation, inside the same slot of the gate) and the session is tried one more time. If the hash changes
-                    # again, or the password does not verify (`set-password`, a change of password), 401 and no session: the old password never opens a session with a new hash.
-                    if retried:
-                        raise Unauthorized()
-                    row = current
-                    right, rehash = check_login(password, row['password_hash'])
-                    if not right:
-                        raise Unauthorized()
-            except Unauthorized:
-                observability.LOGIN_USER_FAILURES.inc()
-                observability.log_event('login_user_failures', 'warning', user_id=user_id, count=failures)
-                raise
-            except Exception:
-                cleanup_attempt(self.store, attempt)
-                raise
+            found = c.execute(linked_to, identity).fetchone()
+            if not found:  # two callbacks of one new subject at once: the second waits here and finds what the first one linked
+                c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('identity:' + claims['sub'],))
+                found = c.execute(linked_to, identity).fetchone()
+            if invitation_id is not None and found:
+                raise MemoryError('already_registered', 'The account is already registered', 403)
+            if not found:
+                actor_id = self.store._accept_invitation(c, claims, invitation_id) if invitation_id is not None else self.store._use_pending_link(c, claims)
+                return self._open_session(c, actor_id, client_ip)[0] if actor_id else None
+            # The row of the user first: it waits for whoever is disabling the user, and the identity is read again after the wait.
+            if not c.execute('SELECT 1 FROM memory.actors WHERE id=%s AND NOT disabled FOR SHARE', (found['actor_id'],)).fetchone():
+                return None
+            invalidate_auth(c)
+            linked = c.execute('UPDATE memory.actor_identities SET last_login_at=clock_timestamp(), email=COALESCE(%s,email) WHERE issuer=%s AND subject=%s AND actor_id=%s RETURNING actor_id',
+                               (email if isinstance(email, str) else None, *identity, found['actor_id'])).fetchone()
+            return self._open_session(c, linked['actor_id'], client_ip)[0] if linked else None
 
     def logout(self, token):
         with self.store.transaction() as c:

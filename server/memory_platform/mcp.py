@@ -13,6 +13,7 @@ from .observability import LIMIT_REJECTIONS, enforce_logging, log_event, log_fai
 from . import limits
 from . import mcp_aliases
 from . import models as m
+from . import tool_profiles
 from .agent_tools import DETAIL_BYTES, NORMAL_BYTES, TRUNCATION, render, untrusted
 
 _actor = ContextVar('memory_mcp_actor', default=None)
@@ -66,7 +67,8 @@ def create_mcp(retrieval, allowed_origins=(), store=None, settings=None):
         except MemoryError as exc:
             if refund := _refund.get():
                 refund(exc)
-            raise ValueError(exc.message) from None
+            message = f'{exc.message} [code={exc.code}]' if exc.code == 'capture_disabled' else exc.message
+            raise ValueError(message) from None
         except Exception as exc:
             failure = public_store_failure(exc)  # a plazo of the database (`store_busy`, `store_timeout`) says so, with its fixed message; anything else stays generic
             log_failure('mcp_tool_failed', exc, 'warning' if failure else 'error')
@@ -201,6 +203,7 @@ def create_mcp(retrieval, allowed_origins=(), store=None, settings=None):
     install_aliases(server)
     structured_objects(server, normal_tools if store is not None else ())
     publish_output_fields(server)
+    tool_profiles.install(server._mcp_server)
     return server
 
 
@@ -398,7 +401,7 @@ class AuthenticatedMCP:
             _actor.reset(token)
 
 
-LEGACY_REMOVAL = '0.5.0'  # the version that removes the internal MCP (P-07)
+LEGACY_REMOVAL = '1.0.0'  # the version that removes the internal MCP (P-07)
 
 
 class LegacyNotice:

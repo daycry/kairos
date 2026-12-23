@@ -30,8 +30,14 @@ def directives(location):
 class McpRouteTests(unittest.TestCase):
     def test_mcp_goes_to_kairos_mcp_not_to_the_api(self):
         mcp = directives(block('location /mcp {'))
-        self.assertIn('proxy_pass http://memory-mcp:8791;', mcp)
+        self.assertIn('proxy_pass http://memory_mcp;', mcp)
         self.assertFalse([line for line in mcp if '8790' in line or 'memory-api' in line])
+
+    def test_nginx_asks_again_for_the_address_of_kairos_mcp_and_never_for_the_one_of_the_api(self):
+        # Docker may give memory-mcp another address when it restarts: with the one of the start, `/mcp` answered 502 until nginx restarted (T-109). The API has a fixed one.
+        self.assertIn('upstream memory_mcp { zone memory_mcp 64k; server memory-mcp:8791 resolve; }', CONF)
+        self.assertRegex(CONF, r'\n    resolver 127\.0\.0\.11 valid=\d+s ipv6=off;')
+        self.assertNotRegex(CONF, r'memory-api:8790 resolve')
 
     def test_mcp_keeps_its_timeouts_buffers_and_host(self):
         mcp = directives(block('location /mcp {'))
@@ -46,14 +52,20 @@ class McpRouteTests(unittest.TestCase):
         self.assertIn('upstream memory_api { server memory-api:8790; }', CONF)
 
     def test_t27_every_route_to_the_api_sends_the_address_of_the_client(self):
-        # CA-14: `$proxy_add_x_forwarded_for` (the peer of nginx appended to what came), in the three blocks that reach memory-api; `/mcp` goes to kairos-mcp, which does not use it
+        # CA-14: `$proxy_add_x_forwarded_for` (the peer of nginx appended to what came), in the four blocks that reach memory-api; `/mcp` goes to kairos-mcp, which does not use it
         header = 'proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;'
-        for location in ('location /memory-api/ {', 'location /v1/ {', 'location = /health/ready {'):
+        for location in ('location /memory-api/ {', 'location /v1/ {', 'location = /oauth/google/callback {', 'location = /health/ready {'):
             with self.subTest(location=location):
                 self.assertIn(header, directives(block(location)) if location != 'location = /health/ready {' else block(location))
         to_api = [line for line in CONF.splitlines() if 'proxy_pass http://memory-api' in line or 'proxy_pass http://memory_api' in line]
-        self.assertEqual(len(to_api), 3)
-        self.assertEqual(CONF.count('X-Forwarded-For'), 3, 'no other route sets it, and none sets it to a fixed value')
+        self.assertEqual(len(to_api), 4)
+        self.assertEqual(CONF.count('X-Forwarded-For'), 4, 'no other route sets it, and none sets it to a fixed value')
+
+    def test_the_callback_of_google_leaves_its_code_in_no_log_and_no_referrer(self):
+        callback = directives(block('location = /oauth/google/callback {'))
+        for line in ('proxy_pass http://memory-api:8790;', 'error_log /dev/null;', 'add_header Referrer-Policy no-referrer always;'):
+            self.assertIn(line, callback)
+        self.assertFalse([line for line in callback if line.startswith('access_log')], 'the access log of the server has no query')
 
     def test_the_test_target_replaces_both_upstreams_for_nginx_t(self):
         self.assertIn('memory-api:8790/127.0.0.1:8790', WEB)

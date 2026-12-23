@@ -7,7 +7,7 @@ Every 429 of a limit comes out of `too_many`: status 429, a whole number of seco
 
 The login is blocked by the IP of the client only, never by the name (P-05: a block by name lets anyone lock `admin` out from outside): `LOGIN.max_failures` failures of
 an IP within `LOGIN.window` seconds (MEMORY_LOGIN_MAX_FAILURES, MEMORY_LOGIN_WINDOW; 10 in 15 minutes) answer 429 `rate_limited` until the oldest of the failures that make
-the block leaves the window. IPv6 uses a prefix bucket. Only failures are kept in `login_attempts` (`auth.Auth.login`); the failures of a name are published (`login_user_failures`), they block nothing.
+the block leaves the window. IPv6 uses a prefix bucket. Only failures are kept in `login_attempts`: the refused callbacks of Google (`store_identity.record_google_failure`).
 """
 import asyncio
 from collections import OrderedDict
@@ -32,10 +32,10 @@ from .errors import MemoryError
 from .observability import log_event, log_failure
 
 # The fixed message of each code. The number of seconds goes at the end, in the brackets, and is the one of the header.
-MESSAGES = {'rate_limited': 'Rate limit exceeded', 'too_many_attempts': 'Too many password changes', 'quota_exceeded': 'Daily write quota exceeded',
+MESSAGES = {'rate_limited': 'Rate limit exceeded', 'quota_exceeded': 'Daily write quota exceeded',
             'too_many_streams': 'Too many activity streams'}
 # The refusals counted in `/metrics` (`kairos_limit_rejections`, by class of operation and reason; CA-21) and logged as `limit_rejected`.
-LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams', 'login_busy')
+LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams')
 
 # ---- the classes of the operations (DC-3, T-54) ----
 # Every operation of the application (its `operation_id`) and every tool of the internal MCP has ONE class, written here by hand: never derived from the HTTP method (`POST /v1/search`
@@ -49,16 +49,18 @@ LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams', 'login_bu
 CLASSES = ('exempt', 'identity', 'read', 'write', 'stream')
 ROUTE_CLASSES = {
     'memory_liveness': 'exempt', 'memory_readiness': 'exempt', 'memory_metrics': 'exempt', 'memory_login': 'exempt', 'memory_logout': 'exempt',
+    'memory_google_start': 'exempt', 'memory_google_callback': 'exempt',  # no credential yet: `IpWindow` and the block by IP of the login
     'memory_identity': 'identity',
     'memory_activity': 'stream',
     # reads (some of them POST: a query in a body)
-    'memory_own_sessions': 'read', 'memory_projects': 'read', 'memory_get_policy': 'read', 'kairos_capture_policy': 'read', 'memory_keys': 'read',
+    'memory_own_sessions': 'read', 'memory_own_identities': 'read', 'memory_projects': 'read', 'memory_get_policy': 'read', 'kairos_capture_policy': 'read', 'memory_keys': 'read',
     'kairos_work_state_read': 'read', 'kairos_team_work_read': 'read', 'kairos_team_search': 'read', 'kairos_team_brief': 'read', 'kairos_get_observations': 'read',
     'kairos_observation_search': 'read', 'kairos_observation_context': 'read', 'kairos_tool_uses': 'read', 'kairos_corpora': 'read', 'kairos_corpus': 'read',
-    'kairos_query_corpus': 'read', 'kairos_corpus_answer_status': 'read', 'memory_users': 'read', 'memory_user_directory': 'read', 'memory_user_sessions': 'read', 'memory_project_members': 'read', 'memory_user_lookup': 'read', 'memory_event_receipt': 'read',
+    'kairos_query_corpus': 'read', 'kairos_corpus_answer_status': 'read', 'memory_users': 'read', 'memory_user_directory': 'read', 'memory_invitations': 'read', 'memory_user_sessions': 'read', 'memory_project_members': 'read', 'memory_user_lookup': 'read', 'memory_event_receipt': 'read',
     'kairos_event_status': 'read', 'memory_job': 'read', 'memory_document_status': 'read', 'memory_document_manifest': 'read', 'memory_search': 'read', 'memory_details': 'read',
     'memory_context': 'read', 'memory_graph': 'read', 'memory_timeline': 'read', 'memory_sessions': 'read', 'memory_notes': 'read', 'memory_jobs': 'read', 'memory_history': 'read',
     'kairos_observations': 'read', 'kairos_rules': 'read', 'kairos_activity_log': 'read', 'memory_stats': 'read',
+    'kairos_overview': 'read', 'kairos_session_summary': 'read', 'kairos_note_versions': 'read', 'kairos_queue': 'read',
     # writes: they store something (memory, documents, work, corpora, jobs) or change who may do what
     'memory_ingest_event': 'write', 'kairos_observation_add': 'write', 'kairos_observation_event': 'write', 'memory_publish_document': 'write', 'memory_delete_document': 'write',
     'kairos_work_state_write': 'write', 'kairos_team_work_write': 'write', 'kairos_build_corpus': 'write', 'kairos_prime_corpus': 'write', 'kairos_rebuild_corpus': 'write',
@@ -66,7 +68,7 @@ ROUTE_CLASSES = {
     'memory_rotate_key': 'write', 'memory_revoke_key': 'write', 'memory_create_user': 'write', 'memory_update_user': 'write', 'memory_replace_grants': 'write',
     'memory_revoke_user_sessions': 'write', 'memory_revoke_other_sessions': 'write', 'memory_change_password': 'write', 'memory_transfer_project': 'write',
     'memory_accept_owner': 'write', 'memory_decline_owner': 'write', 'memory_withdraw_owner': 'write',
-    'memory_set_member': 'write', 'memory_remove_member': 'write',
+    'memory_set_member': 'write', 'memory_remove_member': 'write', 'memory_create_invitation': 'write', 'memory_revoke_invitation': 'write',
 }
 # The tools of the internal MCP: the class of the route that does the same work (the MCP is not a cheaper door to it).
 MCP_TOOL_CLASSES = {
@@ -748,7 +750,7 @@ class LoginLimit:
     ipv6_prefix: int = DEFAULT_LOGIN_IPV6_PREFIX
 
 
-LOGIN = LoginLimit()  # the one of the process; `create_app` sets it from the settings, as it sets the gate of `passwords`
+LOGIN = LoginLimit()  # the one of the process; `create_app` sets it from the settings
 
 
 def configure_login(max_failures, window, ipv6_prefix=DEFAULT_LOGIN_IPV6_PREFIX):
@@ -780,11 +782,10 @@ _WAIT = f"ceil(extract(epoch FROM happened_at + {_WINDOW} - statement_timestamp(
 # The composite index can seek to the IP and time range. A time-only index scan still stays within the window.
 IP_WAIT = (f"SELECT {_WAIT} AS wait FROM memory.login_attempts WHERE client_ip=%(ip)s "
            f"AND happened_at > {_CUTOFF} ORDER BY happened_at DESC OFFSET %(skip)s LIMIT 1")
-# Password changes and anonymous logins share the IP index, but have different user keys.
+# The questions of `check_lookups`, kept under a key of the user.
 USER_WAIT = (f"SELECT {_WAIT} AS wait FROM memory.login_attempts WHERE username=%(user)s "
              f"AND happened_at > {_CUTOFF} ORDER BY happened_at DESC OFFSET %(skip)s LIMIT 1")
-# The time index bounds the scan; the username filter is applied only within the window. Used for telemetry.
-USER_FAILURES = f"SELECT count(*) AS n FROM memory.login_attempts WHERE username=%(user)s AND happened_at > {_CUTOFF}"
+
 
 def _wait(c, sql, **params):
     limit = LOGIN
@@ -799,21 +800,41 @@ def check_ip(c, client_ip):
         raise too_many('rate_limited', wait)
 
 
-def password_change_key(user_id):
-    """The key is longer than any login username, including failures saved by older releases."""
-    return 'password-change:'.ljust(LOGIN_USERNAME_MAX_LENGTH, ':') + ':' + user_id
+def record_failure(c, name, client_ip):
+    """One more failure of the IP (`ip_bucket`), under the `h1:` digest of a name."""
+    c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (name, client_ip))
 
 
-def check_user_or_ip(c, user_id, client_ip):
-    """429 `rate_limited` when the user has too many failed password changes or the IP has too many failures. Use the longer wait."""
-    waits = [w for w in (_wait(c, USER_WAIT, user=password_change_key(user_id)), _wait(c, IP_WAIT, ip=client_ip)) if w is not None]
-    if waits:
-        raise too_many('rate_limited', max(waits))
+# ---- the routes without a credential (DC-15) ----
+IP_WINDOWS = {'google_start': (30, 60)}  # class -> requests of an IP in any window of so many seconds
+
+
+class IpWindow:
+    """At most IP_WINDOWS[kind] requests of an IP (`ip_bucket`) per class, in memory of the process like the buckets: 429 `rate_limited`. A refused request does not count.
+    Above `max_entries` the IP that asked longest ago is forgotten."""
+
+    def __init__(self, *, clock=time.monotonic, max_entries=MAX_BUCKETS):
+        self.clock, self.max_entries = clock, max_entries
+        self._lock, self._entries = threading.Lock(), OrderedDict()
+
+    def charge(self, kind, client_ip):
+        maximum, window = IP_WINDOWS[kind]
+        key, now = (kind, ip_bucket(client_ip)), self.clock()
+        with self._lock:
+            times = [moment for moment in self._entries.pop(key, ()) if moment > now - window]
+            wait = times[0] + window - now if len(times) >= maximum else None
+            if wait is None:
+                times.append(now)
+            self._entries[key] = times
+            if len(self._entries) > self.max_entries:
+                self._entries.popitem(last=False)
+        if wait is not None:
+            raise too_many('rate_limited', wait)
 
 
 # `GET /v1/users/lookup` (T-16, CA-13): a session may ask this many times per window (the one of the login, `LOGIN.window`) whether an e-mail or a username exists. A miss counts like a hit:
 # what the route gives is an oracle of existence, and what bounds it is the number of questions, not the number of answers. The count lives in `login_attempts` (it survives a restart and
-# `admin prune` clears it with the rest) under a key of its own that no login name can have (`lookup_key`: longer than any username, as `password_change_key`).
+# `admin prune` clears it with the rest) under a key of its own that no login name can have (`lookup_key`: longer than any username).
 USER_LOOKUPS_PER_WINDOW = 30
 LOOKUP_IP = 'lookup'  # the `client_ip` of those rows: not an address, so the limit by IP of the login never counts them
 
@@ -829,7 +850,3 @@ def check_lookups(c, user_id):
     if row:
         raise too_many('rate_limited', int(row['wait']))
     c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (lookup_key(user_id), LOOKUP_IP))
-
-
-def user_failures(c, username):
-    return c.execute(USER_FAILURES, {'user': username, 'window': LOGIN.window}).fetchone()['n']

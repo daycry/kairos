@@ -20,7 +20,7 @@ from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.store_pool import close_pool
-from memory_platform.tests import test_passwords as pw
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.chain_harness import ChainClient
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 from memory_platform.tests.test_store_pool import pool_store
@@ -45,13 +45,13 @@ class MatrixFixture(UsersFixture):
         self.chain = ChainClient(self.app, base_url=BASE)
         self.chain.__enter__()
         self.addCleanup(self.chain.__exit__, None, None, None)
-        self.root_actor = self.auth.login('root-user', 'root-password-123', '198.51.100.200')['actor']
+        self.root_actor = sign_in(self.auth, 'root-user', '198.51.100.200')['actor']
 
     def owner(self):
         """A fresh user, administrator of p1, and a key of it (each cause kills a credential of its own)."""
         name = 'm-' + uuid.uuid4().hex[:10]
-        user = self.store.create_user(self.admin, {'username': name, 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
-        actor = self.auth.login(name, pw.PASSWORD, '198.51.100.%d' % (uuid.uuid4().int % 200 + 1))['actor']
+        user = self.store.create_user(self.admin, {'username': name, 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
+        actor = sign_in(self.auth, name, '198.51.100.%d' % (uuid.uuid4().int % 200 + 1))['actor']
         return user['id'], self.store.create_key(actor, {'name': 'matrix', 'project_ids': ['p1'], 'scopes': ['read']})
 
     def kill(self, cause, user_id, key):
@@ -138,7 +138,7 @@ class RevocationMatrixTests(MatrixFixture):
         for cause in ('closed', 'disabled'):
             user_id, _ = self.owner()
             name = self.count('SELECT username FROM memory.actors WHERE id=%s', user_id)
-            cookies = {'memory_session': self.auth.login(name, pw.PASSWORD, '198.51.100.%d' % (uuid.uuid4().int % 200 + 1))['session_token']}
+            cookies = {'memory_session': sign_in(self.auth, name, '198.51.100.%d' % (uuid.uuid4().int % 200 + 1))['session_token']}
 
             def csrf():  # `me` gives a session a new token each time
                 return {'Origin': ORIGIN, 'X-CSRF-Token': api.get('/v1/auth/me', cookies=cookies).json()['csrf_token']}
@@ -171,8 +171,8 @@ class K1MatrixTests(MatrixFixture):
     def setUp(self):
         super().setUp()
         self.api = self.chain.api
-        self.ids = {name: self.store.create_user(self.admin, {'username': name, 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read']})['id'] for name in ('owner', 'member')}
-        self.cookies = {name: {'memory_session': self.auth.login(name, pw.PASSWORD, '198.51.100.%d' % (110 + n))['session_token']} for n, name in enumerate(('owner', 'member'))}
+        self.ids = {name: self.store.create_user(self.admin, {'username': name, 'project_ids': ['p1'], 'scopes': ['read']})['id'] for name in ('owner', 'member')}
+        self.cookies = {name: {'memory_session': sign_in(self.auth, name, '198.51.100.%d' % (110 + n))['session_token']} for n, name in enumerate(('owner', 'member'))}
 
     def as_user(self, name, method, path, **kwargs):
         """A request of the session of `name`, with the CSRF token a state change needs (`me` gives a new one each time)."""
@@ -186,7 +186,7 @@ class K1MatrixTests(MatrixFixture):
         self.assertEqual(self.as_user('owner', 'PUT', '/v1/projects/k1/policy', json={'capture_mode': 'summary', 'temporal_projection': False}).status_code, 200)
         self.share('read_write')
         self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'k1','admin')", (self.ids['member'],))
-        actor = self.auth.login('member', pw.PASSWORD, '198.51.100.120')['actor']
+        actor = sign_in(self.auth, 'member', '198.51.100.120')['actor']
         key = self.pooled.create_key(actor, {'name': 'k1', 'project_ids': ['k1'], 'scopes': ['read', 'write']})
         self.observer.execute("DELETE FROM memory.project_grants WHERE actor_id=%s AND project_id='k1' AND permission='admin'", (self.ids['member'],))
         return key
@@ -258,7 +258,7 @@ class K1MatrixTests(MatrixFixture):
 
     def test_an_open_stream_of_the_member_closes_when_the_project_is_taken_away(self):
         key = self.start()
-        status, seconds, text = self.stream(key['token'], lambda: self.pooled.remove_member(self.auth.login('owner', pw.PASSWORD, '198.51.100.121')['actor'], 'k1', self.ids['member']), project='k1')
+        status, seconds, text = self.stream(key['token'], lambda: self.pooled.remove_member(sign_in(self.auth, 'owner', '198.51.100.121')['actor'], 'k1', self.ids['member']), project='k1')
         self.assertEqual(status, 200)
         self.assertIsNotNone(seconds, 'the stream ended without the closing frame: ' + text[-300:])
         self.assertLessEqual(seconds, POLL + MARGIN, 'the stream outlived the access for %.2f s' % seconds)

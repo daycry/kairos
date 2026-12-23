@@ -72,7 +72,8 @@ class RouteClassTableTests(unittest.TestCase):
         self.assertEqual(classes['memory_identity'], 'identity')
         for operation in ('memory_liveness', 'memory_readiness', 'memory_metrics', 'memory_login', 'memory_logout'):
             self.assertEqual(classes[operation], 'exempt', operation)
-        self.assertEqual([op for op, kind in classes.items() if kind == 'exempt'], ['memory_liveness', 'memory_readiness', 'memory_metrics', 'memory_login', 'memory_logout'])
+        self.assertEqual([op for op, kind in classes.items() if kind == 'exempt'], ['memory_liveness', 'memory_readiness', 'memory_metrics', 'memory_login', 'memory_logout',
+                                                                                         'memory_google_start', 'memory_google_callback'])
         self.assertEqual([op for op, kind in classes.items() if kind == 'identity'], ['memory_identity'])
         self.assertEqual([op for op, kind in classes.items() if kind == 'stream'], ['memory_activity'])
         # Not by method: two POST that read, and a DELETE and a POST that write.
@@ -112,14 +113,14 @@ class OpenAPILimitTests(unittest.TestCase):
                 responses = operation['responses']
                 with self.subTest(path=path, method=method):
                     if kind == 'exempt':
-                        self.assertEqual('429' in responses, operation['operationId'] == 'memory_login')  # the login keeps its own 429 (the block by IP)
+                        self.assertEqual('429' in responses, operation['operationId'] in ('memory_login', 'memory_google_start'))  # the login with Google has its own 429 (the block by IP); the one with a password only keeps it documented (DC-09)
                         continue
                     seen += 1
                     refused = responses['429']
                     self.assertEqual(refused['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
                     self.assertEqual(refused['content']['application/json']['schema']['$ref'], '#/components/schemas/Error')
                     if operation['operationId'] == 'memory_change_password':
-                        self.assertIn('rate_limited', refused['description'])  # its own 429 (failed attempts, too many changes); a session has no quota
+                        self.assertIn('rate_limited', refused['description'])  # the one it had, still documented (DC-09)
                         continue
                     for code in limits.CLASS_CODES[kind]:
                         self.assertIn(code, refused['description'])
@@ -416,7 +417,7 @@ class RateLimitRouteTests(unittest.TestCase):
                 self.assertEqual(client.get('/health/live').status_code, 200)
                 self.assertEqual(client.get('/health/live', headers=headers('k1')).status_code, 200)
                 login = client.post('/v1/auth/login', json={'username': 'u', 'password': 'p'}, headers={'Origin': 'http://127.0.0.1:5173', **headers('k1')})
-                self.assertEqual(login.status_code, 200, login.text)
+                self.assertEqual(login.status_code, 410, login.text)
                 self.assertEqual(client.get('/metrics').status_code, 200)
                 self.assertEqual(client.post('/v1/auth/logout', headers=headers('k1')).status_code, 200)  # authenticated, and exempt
 
@@ -470,13 +471,14 @@ class RateLimitRouteTests(unittest.TestCase):
         from memory_platform.config import LIMIT_SETTINGS, limit_settings
         root = Path(__file__).resolve().parents[3]
         environment = yaml.safe_load((root / 'docker-compose.yml').read_text(encoding='utf-8'))['services']['memory-api']['environment']
-        manual = (root / 'docs/configuration.md').read_text(encoding='utf-8').splitlines()
+        manuals = {page: (root / page).read_text(encoding='utf-8').splitlines() for page in ('docs/configuration.md', 'docs/configuration.es.md')}
         for name, (variable, default, low, high) in LIMIT_SETTINGS.items():
             with self.subTest(variable=variable):
                 self.assertEqual(environment.get(variable), '${%s:-%d}' % (variable, default))
-                row = next((line for line in manual if line.startswith('| `%s`' % variable)), None)
-                self.assertIsNotNone(row, 'docs/configuration.md has no row for ' + variable)
-                self.assertIn('`%d`' % default, row)
+                for page, manual in manuals.items():
+                    row = next((line for line in manual if line.startswith('| `%s`' % variable)), None)
+                    self.assertIsNotNone(row, page + ' has no row for ' + variable)
+                    self.assertIn('`%d`' % default, row, page)
                 # a Settings built in code has the limits off (the batch of the quota is not a limit); the service reads the environment
                 self.assertEqual(getattr(Settings('unused'), name), 0 if low == 0 else default)
                 self.assertEqual(limit_settings({})[name], default)

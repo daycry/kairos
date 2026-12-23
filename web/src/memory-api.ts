@@ -1,4 +1,4 @@
-import type { ApiKey, Auth, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, ProjectGrant, Receipt, User, UserGrants, UserInput, UserState, WebSession } from './memory-types.ts';
+import type { ApiKey, Auth, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, ProjectGrant, Receipt, UserGrants, UserState, WebSession } from './memory-types.ts';
 
 const messages: Record<string, string> = {
   unauthorized: 'La sesión ha caducado. Vuelve a entrar.',
@@ -10,10 +10,14 @@ const messages: Record<string, string> = {
   corpus_answer_input_budget: 'La selección y el historial superan el tamaño admitido. Acota las fuentes o empieza una conversación nueva.',
   validation_error: 'Revisa los campos y sus límites antes de volver a enviar.',
   sensitive_source_requires_review: 'Esta corrección o fuente validada contiene datos sensibles. Revisa y retira esos datos antes de crear un nuevo envío.',
+  invalid_email: 'Revisa el correo: no es una dirección válida.',
+  invitation_invalid: 'La invitación ya no sirve: puede estar usada, revocada o caducada. Pide otra al administrador.',
+  google_unavailable: 'Google no responde. Espera un momento y vuelve a intentarlo.',
+  use_public_url: 'El acceso con Google se hace desde la dirección pública de Kairos y el servidor no ha indicado una válida. Pide esa dirección al administrador.',
+  oidc_not_configured: 'El acceso con Google no está configurado en este servidor.',
   rate_limited: 'Se alcanzó el límite de peticiones.',
   quota_exceeded: 'Se agotó la cuota diaria de escrituras.',
   too_many_streams: 'Se alcanzó el límite de flujos de actividad abiertos.',
-  too_many_attempts: 'Demasiados intentos seguidos. Espera antes de volver a intentarlo.',
 };
 
 export class MemoryApiError extends Error {
@@ -21,6 +25,8 @@ export class MemoryApiError extends Error {
   readonly code: string;
   readonly requestId?: string;
   readonly retryAt?: number;
+  /** Only of `use_public_url`: the origin where Google login works, as the server says it. */
+  publicUrl?: string;
   constructor(status: number, code: string, requestId?: string, retryAt?: number) {
     const fallback = status === 401 ? messages.unauthorized : status === 403 ? messages.forbidden
       : status === 409 ? messages.conflict : status === 422 || status === 400 ? messages.validation_error
@@ -35,10 +41,17 @@ export class MemoryApiError extends Error {
   }
 }
 
-const QUOTA_EXEMPT_POSTS = new Set(['/v1/auth/login', '/v1/search', '/v1/context', '/v1/details', '/v1/graph', '/v1/timeline']);
+/** `value` when it is only an origin: HTTPS, or HTTP on this computer (the rule of MEMORY_PUBLIC_URL). */
+function publicOrigin(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !URL.canParse(value)) return undefined;
+  const url = new URL(value);
+  return url.origin === value && (url.protocol === 'https:' || url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)) ? value : undefined;
+}
+
+const QUOTA_EXEMPT_POSTS = new Set(['/v1/auth/google/start', '/v1/search', '/v1/context', '/v1/details', '/v1/graph', '/v1/timeline']);
 const PROJECT_READ_POST = /^\/v1\/projects\/[^/]+\/(?:observations\/get|corpora\/.+\/query)$/;
-/** Identity routes wait on their own: a refused login or password change never blocks the work of the portal. */
-const IDENTITY_ROUTES = new Set(['/v1/auth/me', '/v1/auth/login', '/v1/auth/password']);
+/** Identity routes wait on their own: a refused login never blocks the work of the portal. */
+const IDENTITY_ROUTES = new Set(['/v1/auth/me', '/v1/auth/google/start']);
 
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
@@ -68,9 +81,9 @@ export class MemoryApi {
         body: body === undefined ? undefined : JSON.stringify(body), signal });
       if (response.status !== 429) return response;
       const detail = this.responseError(response, await response.json().catch(() => undefined));
-      // Only the three limit codes wait, plus too_many_attempts on an identity route. Any other 429 is an error without a wait.
+      // Only the three limit codes wait. Any other 429 is an error without a wait.
       const key = detail.code === 'too_many_streams' ? 'streams' : detail.code === 'quota_exceeded' ? 'quota'
-        : detail.code === 'rate_limited' || (detail.code === 'too_many_attempts' && bucket !== 'work') ? bucket : undefined;
+        : detail.code === 'rate_limited' ? bucket : undefined;
       if (key && detail.retryAt! >= (this.waits.get(key)?.retryAt ?? 0)) this.waits.set(key, detail);
       throw detail;
     } catch (error) {
@@ -89,7 +102,9 @@ export class MemoryApi {
       const seconds = /^\d+$/.test(header) ? Number(header) : 1;
       retryAt = Date.now() + Math.min(86401, Math.max(1, seconds)) * 1000;
     }
-    return new MemoryApiError(response.status, code, typeof requestId === 'string' ? requestId : undefined, retryAt);
+    const error = new MemoryApiError(response.status, code, typeof requestId === 'string' ? requestId : undefined, retryAt);
+    if (code === 'use_public_url') error.publicUrl = publicOrigin(detail.public_url);
+    return error;
   }
   async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
     const response = await this.send(path, method, 'application/json', body, signal);
@@ -113,28 +128,35 @@ export class MemoryApi {
     }
     return response.body;
   }
-  async authenticate(username?: string, password?: string, signal?: AbortSignal): Promise<Auth> {
-    const result = await this.request<Auth>(username === undefined ? '/v1/auth/me' : '/v1/auth/login', username === undefined ? 'GET' : 'POST',
-      username === undefined ? undefined : { username, password }, signal);
+  /** Who the session cookie belongs to. The only way to open a session is Google (`googleStart`). */
+  async authenticate(): Promise<Auth> {
+    const result = await this.request<Auth>('/v1/auth/me');
     if (!result.actor || !Array.isArray(result.actor.scopes) || typeof result.csrf_token !== 'string') throw new MemoryApiError(502, 'invalid_response');
     this.csrf = result.csrf_token;
     return result;
+  }
+  /** The address of Google where a login starts; the cookie that ties it to this browser stays with the browser. */
+  async googleStart(returnTo: string, invitation = ''): Promise<string> {
+    const { authorize_url } = await this.request<{ authorize_url: string }>('/v1/auth/google/start', 'POST',
+      invitation ? { purpose: 'invitation', invitation_token: invitation, return_to: returnTo } : { purpose: 'login', return_to: returnTo });
+    return authorize_url;
   }
   async logout(): Promise<void> { await this.request('/v1/auth/logout', 'POST'); this.clearSession(); }
 
   // Access (T-75, CA-43): one method per operation of memory-platform.openapi.json. Ids go encoded; the server decides each call
   // (a control shown from `capabilities` can still get 403), and the CSRF token of the session travels with every change.
-  changePassword(current: string, next: string): Promise<{ changed: boolean }> {
-    return this.request('/v1/auth/password', 'POST', { current_password: current, new_password: next });
-  }
+  async ownIdentities(): Promise<Identity[]> { return (await this.request<{ items: Identity[] }>('/v1/auth/identities')).items; }
   async ownSessions(): Promise<WebSession[]> { return (await this.request<{ items: WebSession[] }>('/v1/auth/sessions')).items; }
   revokeOtherSessions(): Promise<{ revoked: number }> { return this.request('/v1/auth/sessions/revoke-others', 'POST'); }
   async users(): Promise<ListedUser[]> { return (await this.request<{ items: ListedUser[] }>('/v1/users/directory')).items; }
-  createUser(user: UserInput): Promise<User> { return this.request('/v1/users', 'POST', user); }
   setUserDisabled(userId: string, disabled: boolean): Promise<UserState> { return this.request(`/v1/users/${encodeURIComponent(userId)}`, 'PATCH', { disabled }); }
   replaceGrants(userId: string, grants: ProjectGrant[]): Promise<UserGrants> { return this.request(`/v1/users/${encodeURIComponent(userId)}/grants`, 'PUT', { grants }); }
   async userSessions(userId: string): Promise<WebSession[]> { return (await this.request<{ items: WebSession[] }>(`/v1/users/${encodeURIComponent(userId)}/sessions`)).items; }
   revokeUserSessions(userId: string): Promise<{ id: string; revoked: number }> { return this.request(`/v1/users/${encodeURIComponent(userId)}/sessions/revoke`, 'POST'); }
+  async invitations(): Promise<Invitation[]> { return (await this.request<{ items: Invitation[] }>('/v1/invitations')).items; }
+  /** The answer carries the link, once. Kairos sends no e-mail. */
+  createInvitation(invitation: InvitationInput): Promise<IssuedInvitation> { return this.request('/v1/invitations', 'POST', invitation); }
+  revokeInvitation(id: string): Promise<{ id: string; revoked: boolean }> { return this.request(`/v1/invitations/${encodeURIComponent(id)}`, 'DELETE'); }
   async keys(): Promise<ApiKey[]> { return (await this.request<{ items: ApiKey[] }>('/v1/keys')).items; }
   createKey(key: KeyInput): Promise<IssuedKey> { return this.request('/v1/keys', 'POST', key); }
   /** Without `graceSeconds` the old key keeps working for the server's grace (24 h); 0 stops it at once. */

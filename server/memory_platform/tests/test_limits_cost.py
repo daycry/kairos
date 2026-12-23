@@ -455,7 +455,7 @@ class QuotaRefundTests(unittest.TestCase):
         self.assertIsNone(quota.used('k1'))
 
     def test_the_codes_the_redaction_refuses_with(self):
-        # F6, F7, F13 of the review: each code, by name (integration.md and operations.md list them).
+        # F6, F7, F13 of the review: each code, by name (integration.md and operations-troubleshooting.md list them).
         self.assertEqual(limits.REDACTION_REFUSALS, {'sensitive_source_requires_review', 'capture_tree_too_large', 'invalid_private_block', 'invalid_private_key_block',
                                                      'invalid_secret_assignment', 'invalid_capture_text', 'redaction_budget_exceeded'})
         for code in sorted(limits.REDACTION_REFUSALS):

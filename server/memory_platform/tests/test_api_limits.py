@@ -116,8 +116,7 @@ class UsersEndpointTests(unittest.TestCase):
         self.stranger = self.make_user('stranger', [self.other])
 
     def make_user(self, label, projects):
-        created = self.store.create_user(self.admin, {'username': f'{label}-{uuid.uuid4().hex[:10]}', 'password': 'fixture-password-123',
-                                                      'project_ids': projects, 'scopes': ['read', 'write', 'admin']})
+        created = self.store.create_user(self.admin, {'username': f'{label}-{uuid.uuid4().hex[:10]}', 'project_ids': projects, 'scopes': ['read', 'write', 'admin']})
         return {'created': created, 'headers': {'Authorization': 'Bearer actor:' + created['id']}}
 
     def body(self, projects, label='new'):
@@ -130,13 +129,6 @@ class UsersEndpointTests(unittest.TestCase):
         self.assertEqual((mine['project_ids'], mine['scopes']), ([self.pid], ['admin', 'read', 'write']))
         self.assertNotIn('password_hash', mine)
 
-    def test_the_global_administrator_creates_a_user(self):
-        body = self.body([self.pid])
-        response = self.client.post('/v1/users', json=body, headers=self.as_admin)
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual((response.json()['username'], response.json()['project_ids']), (body['username'], [self.pid]))
-        self.assertNotIn('password', response.json())
-
     def test_a_project_administrator_cannot_list_users(self):
         self.assertEqual(self.client.get('/v1/users', headers=self.owner['headers']).status_code, 403)
 
@@ -144,20 +136,11 @@ class UsersEndpointTests(unittest.TestCase):
         key = self.store.create_key(self.admin, {'name': 'admin key', 'project_ids': [self.pid], 'scopes': ['read', 'write', 'admin']})
         self.assertEqual(self.client.get('/v1/users', headers={'Authorization': 'Bearer ' + key['token']}).status_code, 403)
 
-    def test_a_project_administrator_creates_users_for_their_own_project(self):
-        response = self.client.post('/v1/users', json=self.body([self.pid], 'delegated'), headers=self.owner['headers'])
-        self.assertEqual(response.status_code, 200, response.text)
-
-    def test_a_user_of_another_project_cannot_create_users_here(self):
-        body = self.body([self.pid], 'intruder')
-        response = self.client.post('/v1/users', json=body, headers=self.stranger['headers'])
-        self.assertIn(response.status_code, (403, 404), response.text)
-        self.assertNotIn(body['username'], {item['username'] for item in self.client.get('/v1/users', headers=self.as_admin).json()['items']})
-
-    def test_a_user_cannot_delegate_a_project_they_do_not_hold(self):
-        body = self.body([self.pid, self.other], 'wider')
-        response = self.client.post('/v1/users', json=body, headers=self.owner['headers'])
-        self.assertIn(response.status_code, (403, 404), response.text)
+    def test_nobody_creates_a_user_with_a_password(self):
+        body = self.body([self.pid])
+        for headers in (self.as_admin, self.owner['headers'], self.stranger['headers']):
+            response = self.client.post('/v1/users', json=body, headers=headers)
+            self.assertEqual((response.status_code, response.json()['error']['code']), (410, 'use_invitation'), response.text)
         self.assertNotIn(body['username'], {item['username'] for item in self.client.get('/v1/users', headers=self.as_admin).json()['items']})
 
     def test_anonymous_and_unknown_callers_are_refused(self):

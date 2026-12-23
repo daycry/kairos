@@ -10,6 +10,49 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .errors import DomainError
+
+
+class OidcNotConfigured(DomainError):
+    def __init__(self):
+        super().__init__('oidc_not_configured', 'Google login is not configured', 503)
+
+
+def public_url_from_env() -> str:
+    value = os.environ.get('MEMORY_PUBLIC_URL', '').strip()
+    if not value:
+        return ''
+    message = 'MEMORY_PUBLIC_URL must be an HTTPS origin (HTTP required for localhost and 127.0.0.1)'
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        raise ValueError(message) from None
+    host = parsed.hostname
+    local = host in ('localhost', '127.0.0.1')
+    if (not host or parsed.scheme != ('http' if local else 'https')
+            or parsed.path not in ('', '/') or parsed.username is not None
+            or port == 0 or parsed.netloc.endswith(':') or re.search(r'[\x00-\x20\x7f\\?#%]', value)):
+        raise ValueError(message)
+    # Browsers can interpret a numeric final label as legacy IPv4 (hex, octal or short form).
+    if not local and re.fullmatch(r'[0-9]+|0x[0-9a-f]*', host.split('.')[-1]):
+        raise ValueError(message)
+    if not all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in host.split('.')):
+        raise ValueError(message)
+    authority = host if port is None else f'{host}:{port}'
+    if parsed.netloc.lower() != authority:
+        raise ValueError(message)
+    if parsed.scheme == 'https' and port == 443:
+        authority = host
+    return f'{parsed.scheme}://{authority}'
+
+
+def allowed_domains_from_env() -> tuple:
+    domains = tuple(v.strip().lower() for v in os.environ.get('MEMORY_OIDC_ALLOWED_DOMAINS', '').split(',') if v.strip())
+    if not all(re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}', domain) for domain in domains):
+        raise ValueError('MEMORY_OIDC_ALLOWED_DOMAINS must be a comma-separated list of domains, for example example.com')
+    return domains
+
 
 def secret(name: str, *, required: bool = False) -> str:
     filename = os.environ.get(name + '_FILE')
@@ -153,22 +196,6 @@ def worker_write_retry_seconds(environ=None, lease_seconds=240):
 
 
 DEFAULT_POOL_MIN, DEFAULT_POOL_MAX, DEFAULT_POOL_TIMEOUT = 1, 10, 5.0
-DEFAULT_LOGIN_CONCURRENCY, LOGIN_CONCURRENCY_LIMIT = 2, 32  # scrypt derivations of the API at once (~128 MB each); 2 fits a 1 GB `memory-api`, see improvement-plan.md, «Valores medidos»
-
-
-def check_login_concurrency(slots):
-    if isinstance(slots, bool) or not isinstance(slots, int) or not 1 <= slots <= LOGIN_CONCURRENCY_LIMIT:
-        raise ValueError(f'MEMORY_LOGIN_CONCURRENCY must be a whole number between 1 and {LOGIN_CONCURRENCY_LIMIT}')
-    return slots
-
-
-def login_concurrency(environ=None) -> int:
-    """The slots of the gate of password derivations (MEMORY_LOGIN_CONCURRENCY): a whole number, 1 to 32, default 2."""
-    environ = os.environ if environ is None else environ
-    raw = environ.get('MEMORY_LOGIN_CONCURRENCY', str(DEFAULT_LOGIN_CONCURRENCY))
-    if not raw.isascii() or not raw.isdigit():
-        raise ValueError(f'MEMORY_LOGIN_CONCURRENCY must be a whole number between 1 and {LOGIN_CONCURRENCY_LIMIT}')
-    return check_login_concurrency(int(raw))
 
 
 # The block of the login by the IP of the client (CA-13, P-05; `limits.py`): MEMORY_LOGIN_MAX_FAILURES failures of one IP within MEMORY_LOGIN_WINDOW seconds answer 429 `rate_limited`.
@@ -273,6 +300,23 @@ def projects_per_user_setting(environ=None):
     if not raw.isascii() or not raw.isdigit() or len(raw) > 10:
         raise ValueError(f'MEMORY_PROJECTS_PER_USER must be a whole number between 0 and {PROJECTS_PER_USER_MAX}')
     return check_projects_per_user(int(raw))
+
+
+# How long an invitation and a pending link are good for (DC-03): `MEMORY_INVITE_TTL`, whole seconds, 72 hours by default, from five minutes to thirty days.
+DEFAULT_INVITE_TTL = 72 * 3600
+INVITE_TTL_RANGE = (300, 30 * 86400)
+
+
+def check_invite_ttl(value):
+    if type(value) is not int or not INVITE_TTL_RANGE[0] <= value <= INVITE_TTL_RANGE[1]:
+        raise ValueError('MEMORY_INVITE_TTL must be a whole number of seconds between %d and %d' % INVITE_TTL_RANGE)
+    return value
+
+
+def invite_ttl_setting(environ=None):
+    environ = os.environ if environ is None else environ
+    raw = environ.get('MEMORY_INVITE_TTL', str(DEFAULT_INVITE_TTL)).strip()
+    return check_invite_ttl(int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 10 else None)
 
 
 def check_limit(name, value):
@@ -691,8 +735,7 @@ class Settings:
     keepalives_count: int = DEFAULT_TCP['count']  # MEMORY_TCP_KEEPALIVES_COUNT
     tcp_user_timeout_ms: int = DEFAULT_TCP['user_timeout_ms']  # MEMORY_TCP_USER_TIMEOUT_MS: how long sent data may stay unacknowledged before the connection is dropped
     metrics_mode: str = 'internal'
-    mount_mcp: bool = True  # MEMORY_MOUNT_MCP: the internal MCP at `/mcp`, deprecated since 0.4.0 and removed in 0.5.0 (P-07)
-    login_concurrency: int = DEFAULT_LOGIN_CONCURRENCY  # MEMORY_LOGIN_CONCURRENCY: password derivations of the API at once (passwords.LoginGate)
+    mount_mcp: bool = True  # MEMORY_MOUNT_MCP: the internal MCP at `/mcp`, deprecated since 0.4.0 and removed in 1.0.0 (P-07)
     login_max_failures: int = DEFAULT_LOGIN_MAX_FAILURES  # MEMORY_LOGIN_MAX_FAILURES: failures of one client IP that block its logins (limits.py)
     login_window: int = DEFAULT_LOGIN_WINDOW  # MEMORY_LOGIN_WINDOW: seconds those failures count
     trusted_proxies: tuple[str, ...] = ()  # MEMORY_TRUSTED_PROXIES: networks whose X-Forwarded-For the API believes (app.client_address); empty = the peer is the client
@@ -711,6 +754,24 @@ class Settings:
     rate_limit_write_block_bytes: int = 0  # MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES: 0 = every request costs one token
     large_body_concurrency: int = 0  # MEMORY_LARGE_BODY_CONCURRENCY: 0 = no gate
     projects_per_user: int = DEFAULT_PROJECTS_PER_USER  # MEMORY_PROJECTS_PER_USER: projects a user who is not the global administrator may own; 0 = no quota (DC-04)
+    invite_ttl: int = DEFAULT_INVITE_TTL  # MEMORY_INVITE_TTL: seconds an invitation or a pending link is good for (DC-03)
+
+    public_url: str = ''
+    oidc_google_client_id: str = ''
+    oidc_google_client_secret_file: str = ''
+    oidc_allowed_domains: tuple[str, ...] = ()  # MEMORY_OIDC_ALLOWED_DOMAINS: Google Workspace domains (`hd`) that may enter; empty = any
+
+    def require_google_oidc(self) -> str:
+        """Gate Google routes and read the secret only when needed, never from a plain variable."""
+        if not (self.public_url and self.oidc_google_client_id and self.oidc_google_client_secret_file):
+            raise OidcNotConfigured()
+        try:
+            value = Path(self.oidc_google_client_secret_file).read_text(encoding='utf-8').strip()
+        except (OSError, ValueError):
+            raise OidcNotConfigured() from None
+        if not value or not value.isascii() or not value.isprintable() or ' ' in value:
+            raise OidcNotConfigured()
+        return value
 
     def __post_init__(self):
         if self.metrics_mode not in METRICS_MODES:
@@ -721,13 +782,13 @@ class Settings:
         check_timeouts(self.connect_timeout, self.statement_timeout_ms)
         check_timeout_pair(self.connect_timeout, self.pool_timeout)
         check_tcp(self.keepalives_idle, self.keepalives_interval, self.keepalives_count, self.tcp_user_timeout_ms)
-        check_login_concurrency(self.login_concurrency)
         check_login_failures(self.login_max_failures, self.login_window)
         check_login_ipv6_prefix(self.login_ipv6_prefix)
         trusted_proxies(self.trusted_proxies)
         for name in LIMIT_SETTINGS:
             check_limit(name, getattr(self, name))
         check_projects_per_user(self.projects_per_user)
+        check_invite_ttl(self.invite_ttl)
 
     @classmethod
     def from_env(cls):
@@ -765,6 +826,10 @@ class Settings:
         if (extract_enabled or corpus_answer_enabled) and not llm_model:
             raise ValueError('MEMORY_LLM_MODEL must name a model when MEMORY_EXTRACT_ENABLED=1 or MEMORY_CORPUS_ANSWER=on')
         return cls(
+            public_url=public_url_from_env(),
+            oidc_google_client_id=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_ID', '').strip(),
+            oidc_allowed_domains=allowed_domains_from_env(),
+            oidc_google_client_secret_file=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE', '').strip(),
             dsn=secret('MEMORY_DSN', required=True), allowed_origins=origins,
             cookie_secure=secure, session_ttl=int(os.environ.get('MEMORY_SESSION_TTL', '43200')),
             project_maps=maps,
@@ -787,9 +852,9 @@ class Settings:
             abstain_default=abstain_default, abstain_thresholds=abstain_thresholds,
             pool_min=pool_min, pool_max=pool_max, pool_timeout=pool_timeout, connect_timeout=connect_timeout, statement_timeout_ms=statement_timeout,
             keepalives_idle=keepalives_idle, keepalives_interval=keepalives_interval, keepalives_count=keepalives_count, tcp_user_timeout_ms=tcp_user_timeout_ms,
-            metrics_mode=metrics_mode, mount_mcp=mount_mcp, login_concurrency=login_concurrency(),
+            metrics_mode=metrics_mode, mount_mcp=mount_mcp,
             login_max_failures=login_max_failures, login_window=login_window, trusted_proxies=proxies,
             login_ipv6_prefix=login_ipv6_prefix_setting(os.environ),
-            projects_per_user=projects_per_user_setting(),
+            projects_per_user=projects_per_user_setting(), invite_ttl=invite_ttl_setting(),
             **limit_settings(),
         )

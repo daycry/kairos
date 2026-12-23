@@ -54,7 +54,7 @@ test('a 429 at startup keeps the identity retry visible until its deadline', asy
     ? new Response(JSON.stringify({ error: { code: 'rate_limited' } }), { status: 429, headers: { 'Retry-After': '4' } })
     : undefined });
   assert.match(app.mount.textContent, /Vuelve a intentarlo en 4 s\./);
-  assert.equal(app.named('password'), undefined);
+  assert.equal(app.find(n => n.tagName === 'button' && n.textContent === 'Entrar con Google'), undefined);
   const retry = app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar');
   assert.equal(retry?.disabled, true);
   await time.advance(3999);
@@ -119,13 +119,14 @@ test('authenticated portal rehydrates cookie without loading graph, querying sou
   assert.equal(app.named('q').type, 'search');
 });
 
-test('expired cookie leads to password login and successful login populates the portal', async () => {
+test('expired cookie leads to the entry with Google, and a failure at startup says why there', async () => {
   const app = await portal({ loggedIn: false });
   assert.match(app.mount.textContent, /Entra a tu memoria/);
-  app.named('username').value = 'Ana'; app.named('password').value = 'secret-password'; await app.submit('username');
-  assert.match(app.mount.textContent, /Buscar y preparar contexto/);
-  assert.deepEqual(app.calls.find(c => c.path === '/v1/auth/login').body, { username: 'Ana', password: 'secret-password' });
-  assert.doesNotMatch(app.body.textContent, /secret-password/);
+  assert.ok(app.find(n => n.tagName === 'button' && n.textContent === 'Entrar con Google'));
+  assert.equal(app.find(n => n.tagName === 'input'), undefined);
+  assert.equal(app.calls.some(c => c.path === '/v1/auth/login'), false);
+  const broken = await portal({ handler: path => path === '/v1/auth/me' ? Response.json({ error: { code: 'service_unavailable' } }, { status: 503 }) : undefined });
+  assert.match(broken.mount.textContent, /Entra a tu memoria/); assert.match(broken.mount.textContent, /no está disponible/);
 });
 
 test('private app without a view opens memory rather than a graph or search', async () => {

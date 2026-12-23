@@ -19,9 +19,9 @@ from fastapi.testclient import TestClient
 
 from memory_platform import admin, probe
 from memory_platform.app import create_app
-from memory_platform.auth import Auth, hash_password, verify_password
-from memory_platform.errors import Unauthorized
+from memory_platform.auth import Auth
 from memory_platform.config import Settings
+from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
 from memory_platform.retrieval import Retrieval
 from memory_platform.store import Store
 from memory_platform.tests.retrieval_eval.fake_embeddings import FakeEmbeddings
@@ -58,7 +58,7 @@ class IsolatedDatabase:
         if admin:
             with store.transaction() as c:
                 aid = str(uuid.uuid4())
-                c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (aid, 'op-' + aid[:8], hash_password('fixture-password-123')))
+                c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (aid, 'op-' + aid[:8], EXTERNAL_PASSWORD_HASH))
             self.actor = {'id': aid, 'credential_type': 'bootstrap'}
         return store
 
@@ -248,11 +248,8 @@ class ProvisioningTests(IsolatedDatabase, unittest.TestCase):
         self.assertEqual(self.rows('SELECT actor_id FROM memory.api_keys WHERE id=%s', report['key_id'])[0]['actor_id'], service['id'])
         grants = self.rows('SELECT project_id,permission FROM memory.project_grants WHERE actor_id=%s ORDER BY permission', service['id'])
         self.assertEqual([(g['project_id'], g['permission']) for g in grants], [(probe.PROBE_PROJECT, 'admin'), (probe.PROBE_PROJECT, 'read'), (probe.PROBE_PROJECT, 'write')])
-        auth = Auth(self.store, [ORIGIN])
-        for password in ('', '!service-account', 'fixture-password-123', 'a-password-of-twelve+'):
-            with self.subTest(password=password), self.assertRaises(Unauthorized):
-                auth.login(probe.SERVICE_USERNAME, password)
-        self.assertFalse(verify_password('anything-at-all-12', service['password_hash']))
+        self.assertEqual(self.rows('SELECT 1 FROM memory.actor_identities WHERE actor_id=%s', service['id']), [], 'no identity: nobody signs in as it')
+        self.assertEqual(service['password_hash'], '!service-account')
 
     def test_what_a_run_writes_is_audited_as_the_service_actor_and_provisioning_as_the_operator(self):
         report = self.provision()
@@ -268,8 +265,8 @@ class ProvisioningTests(IsolatedDatabase, unittest.TestCase):
 
     def test_as_names_the_administrator_that_makes_the_project_and_an_unknown_one_is_refused_before_any_write(self):
         with self.store.transaction() as c:
-            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (str(uuid.uuid4()), 'zz-operator', hash_password('fixture-password-123')))
-            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,false)', (str(uuid.uuid4()), 'plain-user', hash_password('fixture-password-123')))
+            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (str(uuid.uuid4()), 'zz-operator', EXTERNAL_PASSWORD_HASH))
+            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,false)', (str(uuid.uuid4()), 'plain-user', EXTERNAL_PASSWORD_HASH))
         for name in ('plain-user', 'nobody'):
             with self.subTest(name), self.assertRaises(probe.ProbeError) as raised:
                 probe.provision(self.store, self.key_file, operator=name)
@@ -360,7 +357,7 @@ class ProvisioningTests(IsolatedDatabase, unittest.TestCase):
 
     def test_a_user_named_kairos_probe_that_is_not_the_service_account_is_an_error_and_is_left_alone(self):
         with self.store.transaction() as c:
-            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (str(uuid.uuid4()), probe.SERVICE_USERNAME, hash_password('fixture-password-123')))
+            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (str(uuid.uuid4()), probe.SERVICE_USERNAME, EXTERNAL_PASSWORD_HASH))
         with self.assertRaises(probe.ProbeError) as raised:
             self.provision()
         self.assertEqual(raised.exception.code, 'actor_foreign')
@@ -462,8 +459,8 @@ class ProvisioningTests(IsolatedDatabase, unittest.TestCase):
     def test_as_is_always_validated_and_a_rotation_is_attributed_to_the_operator(self):
         """fix2 item 3: `--as` was ignored when the project already existed; now an unknown one is refused, and a given one signs the rotation."""
         with self.store.transaction() as c:
-            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (str(uuid.uuid4()), 'zz-operator', hash_password('fixture-password-123')))
-            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,false)', (str(uuid.uuid4()), 'plain-user', hash_password('fixture-password-123')))
+            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (str(uuid.uuid4()), 'zz-operator', EXTERNAL_PASSWORD_HASH))
+            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,false)', (str(uuid.uuid4()), 'plain-user', EXTERNAL_PASSWORD_HASH))
         self.provision()  # the project exists from now on
         self.key_file.write_text('mp_' + 'x' * 64 + '\n', encoding='utf-8')
         before = self.audit()

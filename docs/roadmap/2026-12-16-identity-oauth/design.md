@@ -165,7 +165,7 @@ Se descarta la cookie firmada: obligaría a gestionar una clave de firma nueva, 
 1. **`POST /v1/auth/google/start`.** No pide credencial y está limitado por IP. Cuerpo: `{purpose: "login" | "invitation", invitation_token?, return_to?}`.
    - Si hay invitación, la comprueba por su hash.
    - Crea una fila en `oidc_states` con el hash del `state`, el `nonce`, el verificador PKCE, el propósito, la invitación, `return_to` y 10 min de vida.
-   - Pone la cookie `kairos_oidc`: aleatoria, `HttpOnly`, `Secure` según `MEMORY_COOKIE_SECURE`, `SameSite=Lax`, `Path=/oauth/google/` y 600 s. Guarda su hash.
+   - Pone la cookie del flujo: aleatoria, `HttpOnly`, `SameSite=Lax` y 600 s. Guarda su hash. Con HTTPS (`MEMORY_COOKIE_SECURE`) es `__Host-kairos_oidc`, `Secure` y con `Path=/`, para que otro subdominio no pueda plantarla; sin HTTPS es `kairos_oidc` con `Path=/oauth/google/`.
    - Responde `{authorize_url}`. Google recibe `response_type=code`, `scope=openid email profile`, `state`, `nonce`, `code_challenge` S256, `redirect_uri=<MEMORY_PUBLIC_URL>/oauth/google/callback` y `prompt=select_account`.
 2. **El portal navega a `authorize_url`.** No se usa un enlace `GET`, porque el token de la invitación iría en la URL y en los registros. Tampoco un formulario: la CSP del portal tiene `form-action 'self'` y el navegador puede bloquear la redirección de un formulario a Google.
 3. **`GET /oauth/google/callback`:**
@@ -180,7 +180,7 @@ Se descarta la cookie firmada: obligaría a gestionar una clave de firma nueva, 
      - cualquier otro caso → negación genérica.
 4. **Respuesta: un 303 a `return_to`.** Si no es una ruta relativa válida del propio portal, se usa `/app`. Lleva la cookie de sesión de hoy (`SameSite=Strict`), `Cache-Control: no-store` y `Referrer-Policy: no-referrer`. La cookie `Strict` no viaja en esa navegación, que viene de Google, y no hace falta: `/app` es estático y su primer `fetch` a `/v1/auth/me` ya es del mismo sitio.
 5. **Errores:** van a `/login?error=<código>`, con estos códigos: `access_denied` (el mensaje genérico de la spec), `email_unverified`, `invitation_invalid`, `invitation_other_account`, `already_registered` y `google_unavailable`.
-6. **Límite de fallos.** Cada fallo de validación cuenta como fallo de login de la IP en `login_attempts`, con el nombre `h1:` del marcador `oidc`, y pasa por el mismo limitador `LOGIN` de `limits.py`.
+6. **Límite de fallos.** Un fallo de validación cuenta como fallo de login de la IP en `login_attempts`, con el nombre `h1:` del marcador `oidc`, y pasa por el mismo limitador `LOGIN` de `limits.py`, solo si el callback gastó un `state` iniciado en ese navegador. Un `state` desconocido, repetido, caducado o de otro navegador se rechaza sin contar: cualquier página puede provocarlo y dejaría a sus visitantes sin login. Una precarga del navegador se rechaza sin gastar nada.
 7. **Lo que no se guarda.** Ni el código, ni el `id_token`, ni ningún token de Google. `prune-tables` purga las filas de `oidc_states` consumidas o caducadas.
 
 **DC-03 · Identidades, invitaciones, vínculos pendientes y recuperación.**
@@ -535,8 +535,10 @@ Topes:
 
 Reparto de las aristas en dos pasadas:
 
-1. Cada memoria recibe una arista: la de más prioridad que tenga. El orden es `supersedes`, `evidence`, `mentions`, `session`, `initiative`, `artifact`.
+1. Cada memoria recibe una arista: la que lleva a lo que más memorias comparten. A igualdad, la de más prioridad: `supersedes`, `evidence`, `mentions`, `session`, `initiative`, `artifact`. Una entidad que solo menciona esa memoria queda la última: se usa si la memoria no tiene otra relación.
 2. Después se rellena por prioridad hasta llegar al tope.
+
+Un documento citado o una entidad que ya no caben en los nodos pedidos ocupan un sitio entre las anclas si unen algo. `truncated.links` se marca también cuando hay más de 100 hechos, más memorias sustituidas que enlaces, o un hecho cuya entidad no cupo.
 
 Así ninguna memoria con alguna relación queda aislada mientras haya sitio para sus anclas. Con 100 memorias, la primera pasada usa como mucho 100 enlaces y 100 anclas.
 

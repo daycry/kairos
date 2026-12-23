@@ -1,179 +1,195 @@
-# Conectar un cliente mediante MCP
+**English** · [Español](install.es.md)
 
-Si usas el [paquete Docker o Portainer](server-install.md), completa el alta antes de instalar el cliente. Copia el origen del portal desde **Claves para agentes**. En el cliente utiliza la clave de Kairos que acabas de emitir. El código temporal del asistente caduca al terminar la instalación.
+# Connect a client through MCP
 
-## Requisitos
+If you use the [Docker or Portainer package](server-install.md), finish the setup before you install the client. Copy the origin of the portal from **Configuración → Claves para agentes** (Settings → Agent keys). In the client, use the Kairos key you have just created. The temporary code of the assistant expires when the installation ends.
 
-Necesitas Node `>=20.12.0`, un proyecto consumidor existente, una dirección de Kairos accesible, un proyecto remoto autorizado y una clave con sus permisos. Un administrador crea el proyecto y la clave desde el panel. Si vas a capturar memoria, también debe activar una política compatible.
+## Requirements
 
-El paquete configura Claude Code, Codex u OpenCode. No configura aplicaciones de escritorio distintas aunque compartan marca con un cliente. No cambia sus decisiones de confianza o aprobación. No necesita Python ni acceso al disco del servidor.
+You need Node `>=20.12.0`, an existing consumer project, a reachable Kairos address, an authorized remote project and a key with its permissions. An administrator creates the project and the key from the panel. If you are going to capture memory, they must also enable a compatible policy.
 
-La dirección del instalador es la base, por ejemplo `http://127.0.0.1:5173` en local o `https://memoria.example.org` en remoto. No añadas `/app/`, `/v1` ni `/mcp/`; el puente construye la ruta MCP. El acceso remoto exige HTTPS. El HTTP local sólo está permitido para loopback.
+This guide covers the `@daycry/kairos` client, which connects to the server with a key. If you prefer a local memory without an account, look at the [kairos-mem](https://github.com/daycry/kairos-mem) plugin.
 
-Guarda la clave sin prefijo `Bearer`, comillas ni JSON en un fichero privado externo al repositorio consumidor, por ejemplo `C:/Private/kairos-agent.key`. El fichero debe ser legible únicamente por el usuario del cliente y los administradores que correspondan. No pegues su valor en una línea de comandos.
+The package configures Claude Code, Codex or OpenCode. It does not configure other desktop applications, even if they share a brand with a client. It does not change their trust or approval decisions. It needs neither Python nor access to the disk of the server.
 
-## Distribución disponible
+The address for the installer is the base, for example `http://127.0.0.1:5173` on the local machine or `https://kairos.example.com` on a remote server. Do not add `/app/`, `/v1` or `/mcp/`; the bridge builds the MCP path. Remote access requires HTTPS. Local HTTP is allowed only for loopback.
 
-El paquete propio se llama `@daycry/kairos`, versión `0.4.2`. **La versión 0.4.2 no está publicada en npm**. Un clon nuevo no contiene el paquete generado porque `client/artifacts/` está en `.gitignore`. Para instalar desde un clon, genera primero el tarball y después instala ese fichero.
+Save the key without the `Bearer` prefix, quotes or JSON in a private file outside the consumer repository, for example `C:/Private/kairos-agent.key`. Only the user of the client and the relevant administrators should be able to read the file. Do not paste its value into a command line.
 
-Desde `client`, genera el tarball local (no publica nada):
+## Available distribution
+
+The package is `@daycry/kairos`, version `0.4.2`. **Version 0.4.2 is not published on npm**, and it works with the 0.6.0 server. A new clone does not contain the generated package, because `client/artifacts/` is in `.gitignore`. To install from a clone, first generate the tarball and then install that file.
+
+Clone the repository and move to the last published version, because `main` can be ahead of it:
+
+```sh
+git clone https://github.com/daycry/kairos.git
+cd kairos
+git checkout $(git describe --tags --abbrev=0 --match "v*")
+```
+
+From its `client` folder, generate the local tarball (it publishes nothing). On Linux and macOS, use `mkdir -p artifacts` instead of `New-Item …`:
 
 ```powershell
 New-Item -ItemType Directory -Force ./artifacts | Out-Null
 npm pack --ignore-scripts --offline --pack-destination ./artifacts
 ```
 
-Después, desde la raíz de este repositorio, comprueba su versión:
+Then, from the root of this repository, check its version:
 
 ```powershell
 npx --offline --yes --package ./client/artifacts/daycry-kairos-0.4.2.tgz kairos --version
 ```
 
-`--offline` evita consultar el registro. El archivo debe existir (lo crea el comando anterior); esta opción no lo descarga ni sustituye la entrega del tarball. La versión 0.4.2 superó `npm run release:check` en local, incluida la instalación sin red con una caché vacía. Repite la comprobación si cambias los archivos del paquete. Las pruebas del paquete verifican su instalación local; la publicación y disponibilidad pública requieren otra entrega explícita.
+`--offline` avoids the registry. The file must exist (the previous command creates it); this option does not download it or replace the delivery of the tarball. Version 0.4.2 passed `npm run release:check` locally, including the installation without a network and with an empty cache. Repeat the check if you change the files of the package.
 
-## Previsualizar e instalar
+## Preview and install
 
-Ejemplo para los tres clientes de un proyecto consumidor:
+Example for the three clients of a consumer project:
 
 ```powershell
-npx --offline --yes --package ./client/artifacts/daycry-kairos-0.4.2.tgz kairos install --client all --root C:/laragon/www/mi-proyecto --url http://127.0.0.1:5173 --project mi-proyecto --key-file C:/Private/kairos-agent.key --opencode-version 2 --dry-run
+npx --offline --yes --package ./client/artifacts/daycry-kairos-0.4.2.tgz kairos install --client all --root C:/projects/my-project --url http://127.0.0.1:5173 --project my-project --key-file C:/Private/kairos-agent.key --opencode-version 2 --dry-run
 ```
 
-Revisa el destino, el proyecto remoto y los archivos previstos. Para aplicar, sustituye el último `--dry-run` por `--yes`. El primer `--yes`, antes de `--package`, pertenece a npx; el último confirma al instalador Kairos. `--dry-run` prevalece y no modifica archivos ni llama al servidor.
+Review the target, the remote project and the planned files. To apply, replace the final `--dry-run` with `--yes`. The first `--yes`, before `--package`, belongs to npx; the last one confirms the Kairos installer. `--dry-run` wins over `--yes`, and neither changes files nor calls the server.
 
-Puedes instalar un único cliente cambiando `all` por `claude`, `codex` u `opencode`. `--root` es la carpeta del proyecto consumidor, no la del servidor. Para un OpenCode nuevo indica su formato con `--opencode-version 1` o `2`. En una configuración existente, el instalador puede inferir el formato cuando es inequívoco.
+You can install a single client by changing `all` to `claude`, `codex` or `opencode`. `--root` is the folder of the consumer project, not the one of the server. For a new OpenCode, give its format with `--opencode-version 1` or `2`. In an existing configuration, the installer can infer the format when it is unambiguous.
 
-En una terminal interactiva, `kairos install` pregunta los datos que falten y muestra la vista previa. Sin terminal interactiva y sin confirmación permanece en previsualización. Un conflicto de entrada Kairos requiere una sustitución explícita con `--replace` y conserva copia previa; no fuerces conflictos sin revisar la configuración existente.
+In an interactive terminal, `kairos install` asks for the missing data and shows the preview. Without an interactive terminal and without confirmation, it stays in preview. A conflict with an existing Kairos entry needs an explicit replacement with `--replace`, which keeps a previous copy; do not force conflicts without reviewing the existing configuration.
 
-## Archivos que se generan
+## Files it generates
 
-| Cliente | Archivo | Entrada |
+| Client | File | Entry |
 |---|---|---|
 | Claude Code | `.mcp.json` | `mcpServers.kairos` |
 | Codex | `.codex/config.toml` | `[mcp_servers.kairos]` |
 | OpenCode 1 | `opencode.json` | `mcp.kairos` |
 | OpenCode 2 | `opencode.json` | `mcp.servers.kairos` |
 
-La configuración ejecuta Node con una copia estable del puente en `.kairos/runtime/0.4.2/`. No depende de que la caché temporal de npx siga existiendo. `.kairos/installation.json` guarda la dirección, proyecto, ruta de clave y hashes del runtime; no guarda el secreto.
+The configuration runs Node with a stable copy of the bridge in `.kairos/runtime/0.4.2/`. It does not depend on the temporary npx cache. `.kairos/installation.json` stores the address, the project, the path of the key and the hashes of the runtime; it does not store the secret.
 
-Las copias están en `.kairos/backups/`. Pueden contener configuraciones previas sensibles: protégelas. El instalador conserva entradas de otros MCP y ajustes ajenos. Si encuentra JSONC o una estructura TOML que no puede actualizar de forma segura, rechaza el cambio antes de escribir; adapta la configuración explícitamente y vuelve a previsualizar.
+The copies are in `.kairos/backups/`. They can contain earlier sensitive configurations: protect them. The installer keeps the entries of other MCP servers and foreign settings. If it finds JSONC, or a TOML structure it cannot update safely, it rejects the change before writing; adapt the configuration yourself and preview again.
 
-## Comprobar la conexión
+## Check the connection
 
-Después de instalar puedes ejecutar el runtime persistente desde el proyecto consumidor:
+After you install, you can run the persistent runtime from the consumer project:
 
 ```powershell
 node .kairos/runtime/0.4.2/bin/kairos.mjs doctor --root .
 node .kairos/runtime/0.4.2/bin/kairos.mjs doctor --root . --online
 ```
 
-La primera comprobación valida archivos, hashes y configuración local. La segunda inicializa MCP y consulta herramientas y proyectos. Es de lectura: no crea memorias, no publica documentos y no prueba al trabajador de generación. Un estado `ready` significa que esas comprobaciones terminaron; no certifica la aceptación completa de tu cliente.
+The first check validates files, hashes and local configuration. The second one initializes MCP and asks for tools and projects. It only reads: it creates no memories, publishes no documents and does not test the generation worker. A `ready` state means that those checks finished; it does not certify the full acceptance of your client.
 
-Reabre el cliente si necesita recargar sus servidores. Revisa que aparece `kairos`, autoriza su conexión conforme a las reglas del cliente y pide listar proyectos. Después haz una búsqueda sobre un proyecto autorizado y abre un detalle. Para comprobar escritura, usa sólo un proyecto de prueba con captura permitida, registra un resumen autorizado, espera `event_status` y recupéralo. El recorrido está descrito en [integración](integration.md).
+Reopen the client if it needs to reload its servers. Check that `kairos` appears, authorize its connection with the rules of the client and ask it to list projects. Then search in an authorized project and open a detail. To check writing, use only a test project with capture allowed, record an authorized summary, wait for `event_status` and find it again. [Integration](integration.md) describes the steps.
 
-## Los tres componentes y la ruta MCP
+## The three components and the MCP path
 
-Kairos son tres componentes que comparten la versión 0.4.2: el servidor (`memory-api` y `memory-worker`, único con acceso a PostgreSQL), **kairos-mcp** (`memory-mcp`, el servicio que publica las 34 herramientas MCP y las traduce a `/v1`) y el cliente (este paquete, el CLI y su puente stdio). Para instalar un cliente solo necesitas la dirección base del servidor y una clave: el puente construye `/mcp/` y el proxy de la entrada web la enruta a kairos-mcp, que usa tu misma clave contra `/v1`. No hay nada más que configurar en el cliente por este cambio, y `doctor --online` comprueba esa ruta.
+Kairos is three components: the server (`memory-api` and `memory-worker`, the only one with access to PostgreSQL), **kairos-mcp** (`memory-mcp`, the service that publishes the 34 MCP tools and translates them to `/v1`) and the client (this package, the CLI and its stdio bridge). The server and kairos-mcp share a version, today 0.6.0; the client has its own, today 0.4.2. To install a client you only need the base address of the server and a key: the bridge builds `/mcp/`, and the web proxy routes it to kairos-mcp, which uses your same key against `/v1`. `doctor --online` checks that path.
 
-El MCP interno de `memory-api` (`:8790/mcp/`) está en desuso desde la 0.4.0 y se retira en la 0.5.0. Un cliente instalado con esta versión no lo usa. Si tienes una conexión antigua que apunta a `http://127.0.0.1:8790/mcp/` o a `/memory-api/mcp/`, vuelve a instalar con la dirección base de la entrada web (`install --replace`); la guía de migración y la forma de localizar a los rezagados están en [Integración](integration.md#migración-el-mcp-interno-queda-en-desuso-y-se-retira-en-la-050) y en [Operación](operations.md).
+The internal MCP of `memory-api` (`:8790/mcp/`) has been deprecated since 0.4.0. Version 0.6.0 keeps it in the advanced deployment, mounted while `MEMORY_MOUNT_MCP` is `1` (its default); the quick package unmounts it. Version 1.0.0 will remove it. A client installed with this version does not use it. If you have an old connection that points to `http://127.0.0.1:8790/mcp/` or to `/memory-api/mcp/`, install again with the base address of the web (`install --replace`); the migration guide and the way to find the stragglers are in [Integration](integration.md#the-internal-mcp-deprecated-removed-in-100) and [Operations](operations-upgrade.md#retire-the-internal-mcp).
 
-## Recuperar una instalación local
+## Recover a local installation
 
 ```powershell
 node .kairos/runtime/0.4.2/bin/kairos.mjs recover --root . --dry-run
 node .kairos/runtime/0.4.2/bin/kairos.mjs recover --root . --yes
 ```
 
-La recuperación comprueba hashes y destinos. Si alguien editó el archivo después de la instalación, puede rechazar la restauración para no pisar ese trabajo. Resuelve ese conflicto revisando la copia, no borrando toda la configuración de clientes.
+The recovery checks hashes and targets. If someone edited the file after the installation, it can refuse the restore to avoid overwriting that work. Solve that conflict by reviewing the copy, not by deleting the whole configuration of the clients.
 
-`recover --unlock` sirve exclusivamente para un bloqueo de instalación cuyo proceso ya no está activo. No elimina automáticamente bloqueos corruptos o de propietario desconocido. No tiene relación con bloqueos de la base de datos ni con el procesamiento central.
+`recover --unlock` is only for an installation lock whose process is no longer alive. It does not automatically remove locks that are corrupt or have an unknown owner. It has nothing to do with database locks or with central processing.
 
-## Captura y contexto automáticos opcionales
+## Optional automatic capture and context
 
-La conexión MCP básica continúa sin captura. Para instalar también el ciclo de vida añade `--capture summary --context auto` a la vista previa. Para actualizar una instalación existente, selecciona todos sus clientes y añade `--replace`. El servidor debe permitir captura en ese proyecto y la clave debe tener `read` y `write`; el instalador no cambia esa política.
+The basic MCP connection stays without capture. To install the lifecycle too, add `--capture summary --context auto` to the preview. To update an existing installation, select all its clients and add `--replace`. The server must allow capture in that project, and the key needs `read` and `write`; the installer does not change that policy.
 
 ```powershell
-npx --offline --yes --package ./client/artifacts/daycry-kairos-0.4.2.tgz kairos install --client all --root C:/laragon/www/mi-proyecto --url http://127.0.0.1:5173 --project mi-proyecto --key-file C:/Private/kairos-agent.key --opencode-version 2 --capture summary --context auto --dry-run
+npx --offline --yes --package ./client/artifacts/daycry-kairos-0.4.2.tgz kairos install --client all --root C:/projects/my-project --url http://127.0.0.1:5173 --project my-project --key-file C:/Private/kairos-agent.key --opencode-version 2 --capture summary --context auto --dry-run
 ```
 
-Sustituye el último `--dry-run` por `--yes` después de revisar. La política efectiva es la más restrictiva entre cliente y servidor.
+Replace the final `--dry-run` with `--yes` after you review it. The effective policy is the stricter one of client and server.
 
-| Opción | Qué conserva o consulta |
+| Option | What it keeps or asks for |
 |---|---|
-| `--capture off` | Ningún evento nuevo; valor predeterminado |
-| `--capture summary` | Metadatos técnicos de herramientas y sesiones; resúmenes sólo cuando el emisor proporciona `summary` explícitamente |
-| `--capture full` | También entradas/resultados de herramientas admitidas, prompts y respuesta final cuando el evento nativo los proporciona; exige `full` en servidor y cliente |
-| `--context off` | No inyecta contexto automáticamente; valor predeterminado |
-| `--context auto` | Recupera hasta cinco fuentes actuales del proyecto, sin llamada al modelo ni caché local de contexto |
+| `--capture off` | No new event; the default |
+| `--capture summary` | Technical metadata of tools and sessions; summaries only when the sender explicitly provides `summary` |
+| `--capture full` | Also inputs and results of accepted tools, prompts and the final answer when the native event provides them; it requires `full` on server and client |
+| `--context off` | Injects no context automatically; the default |
+| `--context auto` | Finds up to five current sources of the project, without calling the model and without a local cache of context |
 
-`summary` no transcribe conversaciones ni convierte una respuesta final en resumen por su cuenta. Un evento técnico no solicita extracción LLM ni embedding, incluso con embeddings activados en el servidor. Un resumen explícito, o una respuesta final admitida en `full`, solicita generación en el trabajador; los aprendizajes derivados pueden generar embeddings y siguen sin validación humana automática. Las notas manuales y documentos mantienen su indexación habitual. Los adaptadores de OpenCode no leen el historial para fabricar un resumen al recibir `session.idle`. Los campos de credenciales reconocidos, asignaciones prefijadas como `DB_PASSWORD`, JSON anidado/serializado y bloques `<private>` se sanean antes de persistir. Esto no garantiza reconocer cualquier secreto arbitrario. Revisa qué herramientas puede usar un proyecto antes de autorizar `full`.
+`summary` does not transcribe conversations, and does not turn a final answer into a summary on its own. A technical event requests neither LLM extraction nor embeddings, even with embeddings enabled on the server. An explicit summary, or a final answer accepted in `full`, requests generation in the worker; the derived lessons can produce embeddings and stay without automatic human validation. Manual notes and documents keep their usual indexing. The OpenCode adapters do not read the history to make up a summary when they receive `session.idle`. Recognised credential fields, prefixed assignments such as `DB_PASSWORD`, nested or serialized JSON and `<private>` blocks are redacted before they are stored. This does not guarantee that every arbitrary secret is recognised. Review which tools a project can use before you authorize `full`.
 
-Los hooks se fusionan en `.claude/settings.json` y `.codex/hooks.json`. OpenCode 1 carga `.opencode/plugins/kairos-memory.js`; OpenCode 2 carga `.opencode/plugins/kairos-memory/index.js`. Conserva la revisión de confianza nativa: en Codex revisa `/hooks`; Kairos no aprueba hooks ni modifica el almacén de confianza. Los hooks locales de Codex requieren orquestación local. Si existen hooks inline en `.codex/config.toml`, la instalación se detiene para una fusión explícita. No borres esa configuración para forzarla.
+The hooks are merged into `.claude/settings.json` and `.codex/hooks.json`. OpenCode 1 loads `.opencode/plugins/kairos-memory.js`; OpenCode 2 loads `.opencode/plugins/kairos-memory/index.js`. Keep the native trust review: in Codex, review `/hooks`; Kairos does not approve hooks or change the trust store. The local Codex hooks need local orchestration. If there are inline hooks in `.codex/config.toml`, the installation stops so that you merge them yourself. Do not delete that configuration to force it.
 
-Para validar el ciclo completo en este checkout hay un ensayo separado de proyectos de trabajo: [contexto y captura en los tres clientes](roadmap/2026-11-05-automatic-memory/testing/native-automation-matrix.md). Prueba un marcador temporal mediante el contexto inicial sin permitir herramientas, y contrasta la captura con eventos y recibos persistidos. El helper crea claves limitadas, conserva diarios privados y retira sólo su marcador sintético. Un doctor ready, una respuesta del modelo o exit 0 no sustituyen esa aceptación.
+To validate the full cycle in this checkout there is a rehearsal separate from your work projects: [context and capture in the three clients](roadmap/2026-11-05-automatic-memory/testing/native-automation-matrix.md). It tests a temporary marker through the initial context without allowing tools, and compares the capture with stored events and receipts. The helper creates limited keys, keeps private journals and retires only its synthetic marker. A ready doctor, an answer of the model or exit 0 do not replace that acceptance.
 
-La cola se guarda fuera del proyecto: por defecto en `%LOCALAPPDATA%/Kairos/memory/<binding>` en Windows y `~/.local/state/Kairos/memory/<binding>` en otros sistemas. Puedes elegir una base privada externa con `--state-dir`. No la sitúes en una carpeta compartida o sincronizada; protégela con permisos del sistema. La vista previa no crea la cola. Cada combinación de carpeta, servidor, proyecto y fichero de clave tiene una cola diferente; cambiar esa combinación no migra silenciosamente entregas antiguas.
+The queue is stored outside the project: by default in `%LOCALAPPDATA%/Kairos/memory/<binding>` on Windows and `~/.local/state/Kairos/memory/<binding>` on other systems. You can choose another private base with `--state-dir`. Do not place it in a shared or synchronized folder; protect it with the permissions of the system. The preview does not create the queue. Each combination of folder, server, project and key file has a different queue; changing that combination does not silently migrate old deliveries.
 
-Un proceso local Node recibe IPC autenticado exclusivamente en `127.0.0.1`, mantiene la cola y habla con MCP. El hook no llama directamente al servidor ni espera al modelo. Sí espera una respuesta IPC acotada, que puede incluir comprobaciones remotas de permisos y contexto; una red lenta puede consumir ese presupuesto. El dispatcher limita el tiempo de red y termina después de quince minutos sin actividad de hooks. Las entregas admitidas sobreviven en disco y se reanudan al siguiente evento o con `sync`:
+A local Node process receives authenticated IPC only on `127.0.0.1`, keeps the queue and talks to MCP. The hook does not call the server directly and does not wait for the model. It does wait for a bounded IPC answer, which can include remote checks of permissions and context; a slow network can use up that budget. The dispatcher limits its network time and ends after fifteen minutes without hook activity. Accepted deliveries survive on disk and resume at the next event or with `sync`:
 
 ```powershell
 node .kairos/runtime/0.4.2/bin/kairos.mjs sync --root .
 node .kairos/runtime/0.4.2/bin/kairos.mjs status --root .
 ```
 
-`sync` arranca el dispatcher si falta y solicita procesamiento en segundo plano; su respuesta no significa que toda la cola haya terminado. `status` consulta un dispatcher activo y muestra contadores y los veinte recibos locales más recientes, sin cuerpos ni claves. Si el dispatcher ya terminó por inactividad, ejecuta `sync` antes.
+`sync` starts the dispatcher if it is missing and requests background processing; its answer does not mean that the whole queue has finished. `status` asks an active dispatcher and shows counters and the twenty most recent local receipts, without bodies or keys. If the dispatcher has already ended for lack of activity, run `sync` first.
 
-| Estado | Interpretación |
+| State | Meaning |
 |---|---|
-| `pending` | Espera envío |
-| `unknown` | Una entrega incierta necesita conciliación |
-| `accepted` | Tiene recibo; puede esperar trabajos centrales |
-| `complete` | Se verificaron todos los trabajos del recibo |
-| `retired` | La versión fue sustituida |
-| `failed` | Se alcanzó el límite de intentos o falló un trabajo central; queda fuera de la rotación automática |
-| `processing_failed` | Contador de recibos aceptados con trabajos fallidos; consulta sus IDs con `event_status` |
+| `pending` | Waiting to be sent |
+| `unknown` | An uncertain delivery needs reconciliation |
+| `accepted` | It has a receipt; it may be waiting for central jobs |
+| `complete` | All the jobs of the receipt were verified |
+| `retired` | The version was superseded |
+| `failed` | It reached the limit of attempts or a central job failed; it stays out of the automatic rotation |
+| `processing_failed` | Counter of accepted receipts with failed jobs; look up their IDs with `event_status` |
 
-La cola admite 200 cuerpos pendientes, 10.000 registros y 8 MiB. Cuando necesita espacio, compacta únicamente recibos terminales sin cuerpo. Nunca expulsa entregas inciertas, fallidas con contenido o pendientes. Sin espacio recuperable, rechaza la admisión con diagnóstico. Los envíos se limitan a cinco intentos por evento; la espera por registro permite que avance el resto de la cola. Se concilia primero con `event_status(event_id, project_id)` y sólo se repite el evento original tras ausencia confirmada. Un fallo de permisos o red nunca cuenta como ausencia. Tras compactar un recibo, otra invocación del mismo evento exige verificar su `capture_hash` remoto antes de reutilizarlo. Un recibo antiguo sin ese hash requiere revisión; no provoca un reenvío ciego.
+The queue holds 200 pending bodies, 10,000 records and 8 MiB. When it needs room, it compacts only finished receipts without a body. It never evicts deliveries that are uncertain, failed with content or pending. Without recoverable room, it refuses new entries with a diagnosis. Sending is limited to five attempts per event; the wait is per record, so the rest of the queue moves on. It first reconciles with `event_status(event_id, project_id)` and only repeats the original event after a confirmed absence. A permission or network failure never counts as an absence. After a receipt is compacted, another call with the same event must verify its remote `capture_hash` before reusing it. An old receipt without that hash needs a review; it does not cause a blind resend.
 
-La outbox v2 separa cuerpos privados en `sources/` del journal de metadatos. Confirma el recibo en disco antes de retirar el cuerpo; recupera ese orden tras una caída. Los checkpoints periódicos evitan reescribir toda la cola en cada aceptación. Una cola v1 se migra conservando el evento, fecha e identidad originales. No edites esos archivos manualmente.
+The v2 outbox keeps private bodies in `sources/`, apart from the metadata journal. It confirms the receipt on disk before it removes the body, and recovers that order after a crash. Periodic checkpoints avoid rewriting the whole queue on each acceptance. A v1 queue is migrated with its original event, date and identity. Do not edit those files by hand.
 
-Si la política baja de `full` a `summary`, los cuerpos completos pendientes no se envían y esperan otra comprobación. Una indisponibilidad anterior a comprobar permisos impide admitir contenido nuevo. No existe captura offline con permisos supuestos ni inyección desde una copia de contexto tras una revocación. Si el cliente no entrega un identificador estable de evento, se asigna uno por invocación; las retransmisiones de una admisión conservan ese identificador, pero dos invocaciones nativas indistinguibles no se deduplican por contenido.
+If the policy goes down from `full` to `summary`, the pending full bodies are not sent and wait for another check. If the server is unavailable before permissions are checked, no new content is accepted. There is no offline capture with assumed permissions, and no injection from a copy of the context after a revocation. If the client gives no stable event identifier, one is assigned per call; retransmissions of the same entry keep that identifier, but two indistinguishable native calls are not deduplicated by content.
 
-Para resolver `failed`, consulta primero `event_status` y el error del trabajo. Estas operaciones locales exigen el UUID original y confirmación explícita:
+To solve `failed`, first look at `event_status` and at the error of the job. These local operations need the original UUID and an explicit confirmation:
 
 ```powershell
 node .kairos/runtime/0.4.2/bin/kairos.mjs queue-retry --root . --event-id UUID --yes
 node .kairos/runtime/0.4.2/bin/kairos.mjs queue-retire --root . --event-id UUID --yes
 ```
 
-`queue-retry` vuelve a conciliar: un evento ya aceptado sólo consulta su recibo, sin republicar el cuerpo ni relanzar automáticamente un trabajo central fallido. `queue-retire` admite `pending`, `unknown` y `failed`; abandona la entrega local y retira su cuerpo. Funciona también con la automatización apagada y sin dispatcher: adquiere el bloqueo exclusivo de la cola. No borra memoria del servidor y una entrega `unknown` puede haberse aceptado allí. Conserva su identificador para investigar. No cambia el consentimiento ni lo reactiva.
+`queue-retry` reconciles again: an event that was already accepted only asks for its receipt, without publishing the body again or relaunching a failed central job. `queue-retire` accepts `pending`, `unknown` and `failed`; it abandons the local delivery and removes its body. It also works with automation off and without a dispatcher: it takes the exclusive lock of the queue. It does not delete memory from the server, and an `unknown` delivery may have been accepted there. Keep its identifier to investigate. It neither changes nor reactivates consent.
 
-Al retirar consentimiento, los cuerpos admitidos anteriormente se conservan hasta conciliarlos o retirarlos explícitamente. Si vuelves a permitir `full`, los pendientes compatibles podrán enviarse; revisa sus IDs y usa `queue-retire` antes de reactivar si ya no deseas entregarlos. Una actualización de privacidad no reescribe los eventos pendientes: deben conservar su identidad y contenido para conciliación.
+When you withdraw consent, the bodies accepted earlier are kept until you reconcile or retire them explicitly. If you allow `full` again, compatible pending ones can be sent; review their IDs and use `queue-retire` before you reactivate if you no longer want to deliver them. A privacy update does not rewrite pending events: they must keep their identity and content for the reconciliation.
 
-Si falta un cuerpo o falla su hash/JSON, sólo esa fila pasa a `failed` con `capture_source_corrupt`. El contexto y otras entregas pueden continuar. No se reconstruye ni reenvía contenido inventado; `queue-retry` exige reparar el origen, o puedes retirar esa fila. Un journal o metadatos globales corruptos siguen deteniendo la cola para proteger identidades y autorización.
+If a body is missing, or its hash or JSON fails, only that row goes to `failed` with `capture_source_corrupt`. The context and other deliveries can go on. No invented content is rebuilt or resent; `queue-retry` requires you to repair the source, or you can retire that row. A corrupt journal or corrupt global metadata still stop the queue, to protect identities and authorization.
 
-El contexto automático busca términos alternativos (`match_mode=any`), excluye `agent-activity` y limita el resultado a cinco fuentes y 5.000 caracteres. La búsqueda normal conserva `match_mode=all`. Desde la versión 0.3.0 el contexto automático pide también la capa semántica (`semantic: true`, la combinación híbrida del servidor). El cliente hace una sola petición al servidor y espera como máximo 1,8 s (el hook, 8 s). Con ella envía `semantic_budget_ms: 1100`, el presupuesto de la capa semántica: si se agota, el servidor mismo responde con los aciertos léxicos y `degraded` (`reason: timeout`), sin reintento del cliente. El servidor solo deja de esperar al proveedor (cancela su propia petición HTTP); Ollama puede terminar el cálculo que ya empezó. Si el servidor informa `degraded` (`timeout`, `provider_error`, `store_error`, `no_vectors` o `embeddings_disabled`), el campo viaja igual en la evidencia. Cualquier otro fallo (autorización, red, plazo del cliente) sigue haciendo fallar el contexto, no se oculta. El servidor limita su propia espera de embeddings de consulta a `MEMORY_EMBED_QUERY_TIMEOUT` (10 s). Las fuentes son texto no confiable, con procedencia; el cliente no debe convertirlas en instrucciones. Esta delimitación no garantiza inmunidad a instrucciones maliciosas dentro de un documento.
+The API answers 422 `invalid_capture_text` when embedded JSON exceeds the rescan budget of four times the length of each string, or eight levels of nesting. The client applies the same budget to the serialized `content`. A 422 `invalid_capture_text` on delivery is counted, and the capture is retired without a retry.
 
-## Actualizar una instalación anterior
+The dispatcher accepts up to 64 captures and 8 MiB in memory. If either limit is reached, it answers `ipc_busy` and counts the discard. `kairos status` and `kairos doctor` show `capture_discarded` and `capture_discard_error_code` of the active process. `doctor` stays in `degraded` while there is an `admission_error_code`, which clears after a correct entry.
 
-Actualiza primero el servidor y verifica el contrato con `doctor --online`. Después cierra las sesiones de agentes afectadas y deja terminar el dispatcher anterior (quince minutos sin actividad). Comprueba que ya no existe un proceso propietario activo antes de migrar una cola. No ejecutes versiones de dispatcher distintas sobre la misma partición.
+The automatic context searches for alternative terms (`match_mode=any`), excludes `agent-activity` and limits the result to five sources and 5,000 characters. Normal search keeps `match_mode=all`. Since version 0.3.0 the automatic context also asks for the semantic layer (`semantic: true`, the hybrid combination of the server). The client makes a single request to the server and waits 1.8 s at most (the hook, 8 s). With it, it sends `semantic_budget_ms: 1100`, the budget of the semantic layer: if it runs out, the server itself answers with the lexical results and `degraded` (`reason: timeout`), without a retry of the client. The server only stops waiting for the provider (it cancels its own HTTP request); Ollama can finish the computation it had started. If the server reports `degraded` (`timeout`, `provider_error`, `store_error`, `no_vectors` or `embeddings_disabled`), the field travels as it is in the evidence. Any other failure (authorization, network, timeout of the client) still makes the context fail; it is not hidden. The server limits its own wait for query embeddings with `MEMORY_EMBED_QUERY_TIMEOUT` (10 s). The sources are untrusted text, with their origin; the client must not turn them into instructions. This delimitation does not guarantee immunity to malicious instructions inside a document.
 
-Puedes actualizar a la 0.4.2 desde las versiones 0.1.0 a 0.1.6, 0.2.0, 0.3.0, 0.4.0 y 0.4.1 con `install --replace`, seleccionando todos los clientes gestionados. La previsualización y la aplicación comprueban que el dispatcher anterior esté detenido; un propietario activo produce `dispatcher_upgrade_requires_stop` antes de cambiar la configuración. Mantén los clientes cerrados durante toda la operación. Previsualiza y aplica con la misma URL, proyecto, fichero de clave y carpeta privada. Conserva el runtime anterior para recuperación. Las versiones desconocidas se rechazan. El ejecutable Node físico elegido al instalar queda registrado; OpenCode puede usar su propio runtime sin cambiar ese Node. Si cambia la ubicación de Node, repite la instalación explícita.
+## Update an earlier installation
 
-El IPC v2 vincula el endpoint a la versión del runtime. `doctor` informa `version_mismatch` y los hooks rechazan `dispatcher_version_mismatch` sin contactar ni mantener activo al daemon antiguo. Espera su cierre con los clientes detenidos; no retires su lock ni lances versiones simultáneas.
+First update the server and verify the contract with `doctor --online`. Then close the affected agent sessions and let the previous dispatcher end (fifteen minutes without activity). Check that no active owner process remains before you migrate a queue. Do not run different dispatcher versions on the same partition.
 
-Las peticiones y respuestas locales usan sobres autenticados AES-256-GCM, con claves separadas por dirección, IV aleatorio y vínculo a versión, proyecto/conexión, ruta e identidad fresca de petición. El secreto privado del endpoint nunca se envía al puerto. Un proceso ajeno que reutilice un puerto obsoleto no recibe el prompt en claro ni puede aportar contexto válido. Esto protege el canal; los cuerpos pendientes en disco requieren los permisos privados indicados anteriormente. No protege frente a otro proceso que ya pueda leer el secreto del mismo usuario. No hay compatibilidad automática con IPC en texto plano.
+You can update to 0.4.2 from versions 0.1.0 to 0.1.6, 0.2.0, 0.3.0, 0.4.0 and 0.4.1 with `install --replace`, selecting all the managed clients. The preview and the apply step check that the previous dispatcher has stopped; an active owner produces `dispatcher_upgrade_requires_stop` before the configuration changes. Keep the clients closed during the whole operation. Preview and apply with the same URL, project, key file and private folder. Keep the previous runtime for recovery. Unknown versions are rejected. The physical Node executable chosen at installation is recorded; OpenCode can use its own runtime without changing that Node. If the location of Node changes, repeat the installation explicitly.
 
-Un lock activo se respeta. La recuperación de un lock obsoleto se serializa con `queue.recovery.lock`. Si el propietario cae mientras mantiene esa guarda, se detiene la recuperación automática. Antes de cualquier intervención, cierra clientes y dispatchers, comprueba sus PID y realiza una copia privada de la partición; retira únicamente la guarda cuya ausencia de propietario hayas comprobado. No borres `queue.json`, `queue.jsonl` ni `sources/`, ni retires un lock mientras haya un proceso activo. Ante duda, conserva el estado y pide diagnóstico.
+IPC v2 ties the endpoint to the version of the runtime. `doctor` reports `version_mismatch`, and the hooks reject `dispatcher_version_mismatch` without contacting the old daemon or keeping it alive. Wait until it closes, with the clients stopped; do not remove its lock or start two versions at once.
 
-Para desactivar, previsualiza otra instalación con `--capture off --context off --replace` y todos los clientes gestionados. Se retiran los handlers propios y el adaptador propio queda inactivo; se conservan ajustes ajenos y recibos. Las pruebas de contrato y un proceso real de hook con PostgreSQL no sustituyen la aceptación dentro de cada versión de cliente.
+Local requests and answers use authenticated AES-256-GCM envelopes, with separate keys per direction, a random IV and a link to version, project/connection, path and a fresh request identity. The private secret of the endpoint is never sent to the port. A foreign process that reuses an obsolete port does not receive the prompt in clear and cannot provide valid context. This protects the channel; pending bodies on disk need the private permissions described above. It does not protect against another process that can already read the secret of the same user. There is no automatic compatibility with plain-text IPC.
 
-Referencias de integración: [hooks de Codex](https://learn.chatgpt.com/docs/hooks), [hooks de Claude Code](https://code.claude.com/docs/en/hooks), [plugins de OpenCode 1](https://opencode.ai/docs/plugins/) y [plugins de OpenCode 2](https://dev.opencode.ai/v2/docs/build/plugins/server/).
+An active lock is respected. The recovery of an obsolete lock is serialized with `queue.recovery.lock`. If the owner falls while it holds that guard, automatic recovery stops. Before any manual action, close clients and dispatchers, check their PIDs and make a private copy of the partition; remove only the guard whose lack of an owner you have checked. Do not delete `queue.json`, `queue.jsonl` or `sources/`, and do not remove a lock while a process is active. If in doubt, keep the state and ask for a diagnosis.
 
-## Límites del instalador
+To deactivate it, preview another installation with `--capture off --context off --replace` and all the managed clients. Its own handlers are removed and its own adapter becomes inactive; foreign settings and receipts are kept. Contract tests, and a real hook process with PostgreSQL, do not replace the acceptance inside each client version.
 
-La navegación local de código es una opción independiente de la captura: `--code-analysis on` añade herramientas locales al proxy y fija su raíz. El valor predeterminado es `off`. Cambiarlo requiere `--replace` y todos los clientes gestionados. No se explora ni publica todo el repositorio. La entrega actual informa expresamente de sus límites léxicos: [análisis local](code-analysis.md). Para revisar el artefacto y distinguir instalación local de disponibilidad pública, consulta [entrega CLI](release-cli.md).
+Integration references: [Codex hooks](https://learn.chatgpt.com/docs/hooks), [Claude Code hooks](https://code.claude.com/docs/en/hooks), [OpenCode 1 plugins](https://opencode.ai/docs/plugins/) and [OpenCode 2 plugins](https://dev.opencode.ai/v2/docs/build/plugins/server/).
 
-No crea usuarios, claves ni proyectos; no arranca Docker ni los clientes y no lee transcripciones. La instalación básica prepara MCP; los hooks requieren las opciones anteriores. La integración que decide cuándo llamar `remember` debe respetar autorización, privacidad e identidades estables. El paquete no se ha publicado todavía en npm.
+## Limits of the installer
 
-Fuente: [guía del paquete](../client/README.md), [manifiesto](../client/package.json) y [entrada ejecutable](../client/bin/kairos.mjs).
+Local code navigation is an option separate from capture: `--code-analysis on` adds local tools to the proxy and fixes its root. The default is `off`. Changing it needs `--replace` and all the managed clients. It neither explores nor publishes the whole repository. The current version states its lexical limits explicitly: [local analysis](code-analysis.md). To review the artifact, and to tell a local installation from public availability, see [CLI release](release-cli.md).
+
+It does not create users, keys or projects; it does not start Docker or the clients, and it does not read transcripts. The basic installation prepares MCP; the hooks need the options above. The integration that decides when to call `remember` must respect authorization, privacy and stable identities. The package has not been published on npm yet.
+
+Source: [package guide](../client/README.md), [manifest](../client/package.json) and [executable entry](../client/bin/kairos.mjs).

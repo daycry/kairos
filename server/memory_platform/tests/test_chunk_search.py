@@ -45,7 +45,7 @@ class ChunkSearchTests(unittest.TestCase):
             raise unittest.SkipTest('MEMORY_TEST_DSN must point to an isolated PostgreSQL test database')
         import psycopg
         from psycopg.conninfo import make_conninfo
-        from memory_platform.auth import hash_password
+        from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
         self.psycopg, self.base_dsn = psycopg, dsn
         self.name = 'cs_' + uuid.uuid4().hex[:12]
         with psycopg.connect(dsn, autocommit=True) as admin:
@@ -56,7 +56,7 @@ class ChunkSearchTests(unittest.TestCase):
         self.pid = 'p-' + uuid.uuid4().hex[:10]
         with self.store.transaction() as c:
             aid = str(uuid.uuid4())
-            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (aid, 'u-' + aid[:8], hash_password('fixture-password-123')))
+            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (aid, 'u-' + aid[:8], EXTERNAL_PASSWORD_HASH))
         self.actor = {'id': aid, 'credential_type': 'bootstrap'}
         self.store.create_project(self.actor, {'id': self.pid, 'title': 'Chunk search'})
         self.store.set_policy(self.actor, self.pid, {'capture_mode': 'summary', 'temporal_projection': True})
@@ -229,9 +229,9 @@ class ChunkSearchTests(unittest.TestCase):
         found = self.store.search_vectors(self.actor, [self.pid], [1.0, 0.0] + [0.0] * 766, MODEL, limit=10)
         self.assertEqual([hit['item_id'] for hit in found], ['mine'])
         with self.store.transaction() as c:
-            from memory_platform.auth import hash_password
+            from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
             reader = str(uuid.uuid4())
-            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,false)', (reader, 'r-' + reader[:8], hash_password('fixture-password-123')))
+            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,false)', (reader, 'r-' + reader[:8], EXTERNAL_PASSWORD_HASH))
         outsider = {'id': reader, 'credential_type': 'bootstrap'}
         with self.assertRaises((Forbidden, NotFound)):
             self.store.search_vectors(outsider, [self.pid], [1.0, 0.0] + [0.0] * 766, MODEL)

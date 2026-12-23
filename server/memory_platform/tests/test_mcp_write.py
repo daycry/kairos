@@ -39,6 +39,36 @@ class MCPBoundaryTests(ChainMode, unittest.TestCase):
                               retrieval=Mock(search=AsyncMock()))
         self.headers = {'Authorization': 'Bearer fixture', 'Accept': 'application/json, text/event-stream'}
 
+    def disabled_capture(self):
+        from contextlib import nullcontext
+        from memory_platform.store_ingest import IngestMixin
+
+        connection = Mock()
+        # A new request (no previous receipt), followed by the locked project policy.
+        connection.execute.return_value.fetchone.side_effect = [None, {'policy': {'capture_mode': 'off'}}]
+        self.store.transaction.return_value = nullcontext(connection)
+        self.store.ingest_event.side_effect = IngestMixin.ingest_event.__get__(self.store)
+
+    def test_capture_disabled_rest(self):
+        change = {'list': 'release', 'fields': {'task': 'ship'}, 'request_id': 'r1'}
+        with self.open(self.app) as client:
+            for path, body in (('/v1/events', event('p1', generate=False)),
+                               ('/v1/projects/p1/work-state', change), ('/v1/projects/p1/team-work', change)):
+                with self.subTest(path=path):
+                    self.disabled_capture()
+                    response = client.post(path, headers=self.headers, json=body)
+                    self.assertEqual(response.status_code, 403, response.text)
+                    self.assertEqual(response.json()['error'], {'code': 'capture_disabled',
+                                                                'message': 'Capture is disabled for this project'})
+
+    def test_capture_disabled_tool_error(self):
+        self.disabled_capture()
+        with self.open(self.app) as client:
+            _, result = call(client, self.headers, 'remember', {'event': event('p1', generate=False)})
+            self.assertTrue(result.get('isError'), result)
+            self.assertEqual(result['content'][0]['text'],
+                             'Error executing tool remember: Capture is disabled for this project [code=capture_disabled]')
+
     def test_tool_annotations_identify_writes_and_destructive_actions(self):
         with self.open(self.app) as client:
             response = client.post('/mcp/', headers=self.headers,

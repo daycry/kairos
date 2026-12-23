@@ -1,10 +1,5 @@
-"""The host scripts that log in to the portal with `secrets/bootstrap_password` read it with the rule of the server (fix3 of the phase 2 review of access-control, gaps 1 and 2).
-
-`admin bootstrap` creates the administrator from that file with `password_from_file` (`server/memory_platform/admin.py`): exactly the text minus ONE final line break, a file
-that is not UTF-8 or that starts with a UTF-8 byte order mark is `password_file_invalid` with no byte of it. The scripts cannot import `memory_platform` (they run on the host), so
-each one repeats the rule in a small `bootstrap_password` function; these tests run every case against the three copies AND against `password_from_file` itself, taken from the
-source of admin.py, so that a copy that drifts from the server is red. A script that went back to `.read_text().strip()` would log in with a different password than the one
-bootstrap created (401 in the round trip, the native acceptance or the rehearsal) whenever the file has spaces at the ends, two line breaks or a carriage return.
+"""The host scripts that may still log in to a release with passwords (up to 0.5.0) read `secrets/bootstrap_password` with the rule that created the account: the text minus ONE final line
+break. A file that is not UTF-8 or that starts with a UTF-8 byte order mark is `password_file_invalid` with no byte of it. The server has no reader of its own since T-43.
 """
 import ast
 import importlib.util
@@ -16,7 +11,7 @@ import unittest
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = ('deploy-memory.py', 'accept-native-clients.py', 'rehearse-reliable-operations.py')
+SCRIPTS = ('deploy-memory.py', 'accept-native-clients.py')
 
 
 def load(filename):
@@ -26,15 +21,6 @@ def load(filename):
     sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def server_rule():
-    """`password_from_file` of admin.py, compiled alone from its source (admin.py imports the server's dependencies, which the host does not have)."""
-    tree = ast.parse((ROOT / 'server' / 'memory_platform' / 'admin.py').read_text(encoding='utf-8'))
-    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'password_from_file')
-    namespace = {}
-    exec(compile(ast.Module(body=[node], type_ignores=[]), 'admin.py', 'exec'), namespace)
-    return namespace['password_from_file']
 
 
 CASES = ((b'  padded password 1  \r\n', '  padded password 1  '), (b'plain-password-123\n', 'plain-password-123'), (b'no-final-break-1234', 'no-final-break-1234'),
@@ -50,7 +36,6 @@ class BootstrapPasswordFileTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.readers = {filename: load(filename).bootstrap_password for filename in SCRIPTS}
-        cls.readers['admin.py password_from_file'] = server_rule()
 
     def setUp(self):
         # Synthetic, non-secret fixtures under the repository's ignored cache (as test_accept_native_clients.py does: the Windows owner-only DACL of tempfile is not readable here).
@@ -85,7 +70,7 @@ class BootstrapPasswordFileTests(unittest.TestCase):
 
     def test_the_scripts_raise_their_own_error_type(self):
         """The callers catch the error class of their script (DeploymentError, AcceptanceError, RehearsalError), not SystemExit."""
-        for filename, error in (('deploy-memory.py', 'DeploymentError'), ('accept-native-clients.py', 'AcceptanceError'), ('rehearse-reliable-operations.py', 'RehearsalError')):
+        for filename, error in (('deploy-memory.py', 'DeploymentError'), ('accept-native-clients.py', 'AcceptanceError')):
             with self.subTest(script=filename):
                 module = load(filename)
                 with self.assertRaises(getattr(module, error)):

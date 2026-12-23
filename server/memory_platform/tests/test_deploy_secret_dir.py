@@ -1,5 +1,6 @@
 """The deployment rejects unsafe secret locations before locks and subprocesses."""
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -9,7 +10,7 @@ import stat
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 
 spec = importlib.util.spec_from_file_location('kairos_secret_directory', Path(__file__).parents[3] / 'scripts/deploy-memory.py')
@@ -71,7 +72,7 @@ class SecretDirectoryTests(unittest.TestCase):
         unsafe = self.root / 'roundtrip-secret'
         with patch.object(deploy, 'Portal', side_effect=deploy.DeploymentError('fixture reached portal')) as portal:
             with self.assertRaisesRegex(deploy.DeploymentError, 'secrets_dir_unsafe'):
-                deploy.roundtrip('http://127.0.0.1:25175', 'fixture-password', unsafe, self.root)
+                deploy.roundtrip('http://127.0.0.1:25175', lambda portal: None, unsafe, self.root)
         portal.assert_not_called()
         self.assertFalse(unsafe.exists())
 
@@ -255,6 +256,7 @@ class PrivateSurfaceTests(unittest.TestCase):
         self.root.mkdir()
         self.secrets.mkdir()
         self.sentinels = {'dsn': 'synthetic-only-dsn-sentinel',
+                          'google_client_secret': 'synthetic-only-google-sentinel',
                           'postgres_password': 'synthetic-only-postgres-sentinel',
                           'bootstrap_password': 'synthetic-only-bootstrap-sentinel'}
         for name, value in self.sentinels.items():
@@ -271,6 +273,84 @@ class PrivateSurfaceTests(unittest.TestCase):
                 for secret in (*self.sentinels.values(), *extra):
                     self.assertNotIn(secret.encode(), path.read_bytes(), path.name)
 
+    def test_only_a_google_secret_that_is_there_requires_a_private_directory(self):
+        path = self.secrets / 'google_client_secret'
+        # Exercise the POSIX branch even on Windows, without changing pathlib's platform.
+        directory = MagicMock()
+        directory.__truediv__.return_value = path
+        directory.stat.return_value.st_mode = 0o755
+        with patch.object(deploy, 'os', SimpleNamespace(name='posix')), patch.object(Path, 'chmod') as chmod:
+            with self.assertRaisesRegex(deploy.DeploymentError, '0700'):
+                deploy.prepare_google_secret(directory)
+            chmod.assert_not_called()
+            path.write_bytes(b'')
+            warn = Mock()
+            self.assertEqual(deploy.prepare_google_secret(directory, warn), '')
+        self.assertIn('chmod 700', warn.call_args.args[0])
+
+    if os.name != 'nt':
+        def test_posix_deployment_with_an_open_secrets_directory(self):
+            self.instance.args.fresh = False
+            self.instance.private.mkdir(parents=True)
+            (self.instance.private / 'memory-platform.env').touch()
+            secret = self.secrets / 'google_client_secret'
+            secret.chmod(0o600)
+            self.secrets.chmod(0o755)
+            with patch.object(self.instance, 'run') as run, self.assertRaisesRegex(deploy.DeploymentError, '0700'):
+                self.instance.prepare()
+            run.assert_not_called()
+            self.assertEqual(stat.S_IMODE(secret.stat().st_mode), 0o600, 'refused before any permission changes')
+
+            effective = {'secrets': {'memory_postgres': {'file': str(self.secrets / 'postgres_password')}},
+                         'volumes': {name: {'name': name} for name in self.instance.volumes}}
+            for state in ('empty', 'missing'):
+                secret.unlink()
+                if state == 'empty':
+                    secret.touch()
+                for mode, warned in ((0o755, True), (0o700, False)):
+                    self.secrets.chmod(mode)
+                    self.instance.report.pop('warnings', None)
+                    output = io.StringIO()
+                    with self.subTest(state=state, mode=oct(mode)), patch.object(self.instance, 'run', return_value=json.dumps(effective)), \
+                            patch.object(self.instance, 'probe', return_value=None), contextlib.redirect_stderr(output):
+                        self.instance.prepare()
+                        self.assertEqual('chmod 700' in output.getvalue(), warned)
+                        self.assertEqual(bool(self.instance.report.get('warnings')), warned)
+                        for private in (*self.sentinels.values(), str(self.secrets)):
+                            self.assertNotIn(private, output.getvalue())
+                        self.assertEqual(stat.S_IMODE(self.secrets.stat().st_mode), mode, 'the directory of the operator is left alone')
+
+    def test_unusable_probe_output_is_not_evidence_of_rotation(self):
+        with patch.object(self.instance, 'probe', return_value='unexpected output'), patch.object(self.instance, 'warn') as warn:
+            self.instance.warn_stale_google_mount('')
+        warn.assert_not_called()
+
+    def test_google_secret_rotation_warns_only_for_a_stale_mount(self):
+        self.secrets.chmod(0o700)
+        self.instance.args.fresh = False
+        self.instance.private.mkdir(parents=True)
+        (self.instance.private / 'memory-platform.env').touch()
+        current = self.sentinels['google_client_secret']
+        effective = {'secrets': {'memory_postgres': {'file': str(self.secrets / 'postgres_password')}},
+                     'volumes': {name: {'name': name} for name in self.instance.volumes}}
+        for mounted in (current, 'previous-secret', '', None):
+            digest = hashlib.sha256(mounted.encode()).hexdigest() if mounted is not None else None
+            output = io.StringIO()
+            self.instance.report.pop('warnings', None)
+            with self.subTest(mounted=mounted), patch.object(self.instance, 'run', return_value=json.dumps(effective)), \
+                    patch.object(self.instance, 'probe', return_value=digest) as probe, contextlib.redirect_stderr(output):
+                self.instance.prepare()
+                command = probe.call_args.args[0]
+                self.assertEqual(command[-6:-1], ['exec', '-T', 'memory-api', 'python', '-c'])
+                self.assertNotIn(current, repr(command))
+                warning = output.getvalue()
+                if mounted is not None and mounted != current:
+                    self.assertRegex(warning, 'recreate.*memory-api')
+                else:
+                    self.assertEqual(warning, '')
+                for private in (current, 'previous-secret', digest or 'no-digest'):
+                    self.assertNotIn(private, warning + repr(self.instance.report))
+
     def test_configuration_lock_and_failure_report_contain_no_secrets(self):
         admin_spec = importlib.util.spec_from_file_location('kairos_test_prepare', deploy.ROOT / 'scripts/memory-admin.py')
         admin = importlib.util.module_from_spec(admin_spec)
@@ -280,6 +360,7 @@ class PrivateSurfaceTests(unittest.TestCase):
             if 'prepare' in command:
                 admin.prepare(command[command.index('prepare') + 1:])
             if command[-3:] == ['config', '--format', 'json']:
+                self.assertNotIn(self.sentinels['google_client_secret'], repr((command, _['env'])))
                 self.assertEqual(_['env']['MEMORY_SECRETS_DIR'], self.secrets.as_posix())
                 payload = {'secrets': {'memory_postgres': {'file': str(self.secrets / 'postgres_password')}},
                            'volumes': {str(i): {'name': name} for i, name in enumerate(self.instance.volumes)}}
@@ -291,12 +372,20 @@ class PrivateSurfaceTests(unittest.TestCase):
         lock = deploy.DeployLock(self.instance.private, self.instance.project)
         lock.acquire()
         try:
-            with patch.object(deploy.subprocess, 'run', side_effect=fake_process), contextlib.redirect_stdout(io.StringIO()):
+            output = io.StringIO()
+            with patch.object(deploy.subprocess, 'run', side_effect=fake_process), contextlib.redirect_stdout(output), \
+                    contextlib.redirect_stderr(output), self.assertNoLogs():
                 self.instance.prepare()
+                secret = self.secrets / 'google_client_secret'
+                self.assertEqual(secret.read_text(), self.sentinels[secret.name])
+                if os.name != 'nt':
+                    self.assertEqual(stat.S_IMODE(self.secrets.stat().st_mode), 0o700)
+                    self.assertEqual(stat.S_IMODE(secret.stat().st_mode), 0o444)
                 with self.assertRaises(deploy.DeploymentError):
                     self.instance.run(['docker', 'failed-fixture'])
                 self.instance.save_report()
                 self.check_private()
+                self.assertNotIn(self.sentinels[secret.name], output.getvalue())
         finally:
             lock.release()
 

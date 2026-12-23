@@ -327,10 +327,10 @@ class RehearsalTests(unittest.TestCase):
 
 
 class RunbookTests(unittest.TestCase):
-    """Every step of the runbook in docs/operations.md is a command the rehearsal runs."""
+    """Every step of the runbook in docs/operations-backup.es.md is a command the rehearsal runs."""
 
     def test_the_runbook_names_the_commands_the_rehearsal_runs(self):
-        text = (ROOT / 'docs' / 'operations.md').read_text(encoding='utf-8')
+        text = (ROOT / 'docs' / 'operations-backup.es.md').read_text(encoding='utf-8')
         section = text.split('## Restaurar desde la copia externa', 1)[1].split('\n## ', 1)[0]
         for fragment in ('verify-backup', 'age --decrypt', '--manifest', 'restore-check', '--from-manifest', 'memory_restore_', 'restored_and_content_verified', 'rehearse-restore.py'):
             self.assertIn(fragment, section)

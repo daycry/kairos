@@ -1,0 +1,107 @@
+# Revisiones de identity-oauth
+
+Cada fase cierra con una revisión adversarial de contexto fresco. El detalle de cada intento está en `tasks.md` y, al archivarse, en `execution-history.md`. Las fases 1 a 9 (H1 y K8-a) guardan sus veredictos en esos dos ficheros; este registro empieza en la fase 10.
+
+## Fase 10 — Salida controlada y configuración de Google (T-35 a T-37)
+
+- **Fecha**: 2026-12-22
+- **Veredicto**: cerrada tras `T-37 fix3`, sin hallazgos Critical ni Important abiertos.
+- **Evidencia**: CI verde en los seis trabajos en `e8dcb28`.
+
+| Corrección | Commit | Qué cerró |
+|---|---|---|
+| fix1 | `7209ad0` | La prueba estática de salida no veía `subprocess`, importaciones dinámicas ni clientes indirectos; nombres raros en la URL pública; un secreto de Google cambiado se anuncia |
+| fix2 | `600e746` | Los ensayos aislados renombran `memory-egress` y su red como el resto |
+| fix3 | `ad91666` | Un despliegue de Linux sin secreto de Google ya no exige `secrets/` en 0700 |
+
+## Fase 11 — Login con Google (T-38 a T-42)
+
+- **Fecha**: 2026-12-22 y 2026-12-23
+- **Veredicto**: cerrada. Intento 1: 0 Critical, 1 Important, 8 Minor, corregidos en `T-42 fix1` (`a852ae1`, `08d5758`) salvo M-6, límite declarado. La revisión de esa corrección, junto con la fase 12, los da por cerrados.
+- **Hallazgo principal**: una página ajena podía dejar sin acceso la IP de sus visitantes con diez callbacks falsos. Ahora solo cuenta un `state` gastado en el navegador que lo inició.
+- **Límite declarado**: con el login abierto en dos pestañas a la vez, vale la última.
+
+## Fase 12 — Sin contraseñas y «Mi cuenta» (T-43 a T-45)
+
+- **Fecha**: 2026-12-23. Diff `e65b47f..e8dcb28`.
+- **Veredicto**: cerrada. 0 Critical, 0 Important, 5 Minor. 45 mutaciones, 0 vivas.
+- **Evidencia**: CI verde en los seis trabajos en `e8dcb28`.
+
+| Hallazgo | Estado |
+|---|---|
+| m-1 · La purga de `oidc_states` no usaba su índice | `11e1f9b` |
+| m-2 · Un retroceso fallaba con un `bootstrap_password` antiguo | `11e1f9b` |
+| m-3 y m-4 · Guías que aún hablaban de contraseñas | Segunda tanda de documentación |
+| m-5 · CA-17 y DC-02 sin el matiz de cuándo cuenta un rechazo | `336d2a9` |
+
+- **Límite declarado**: varios fallos simultáneos desde una dirección pueden pasar de 10 hasta los 30 inicios por minuto.
+
+## Fase 13 — Invitaciones, vínculos y recuperación por CLI (T-46 a T-50)
+
+- **Fecha**: 2026-12-23. Diff `336d2a9..38690e8`, revisión de seguridad.
+- **Veredicto**: 0 Critical, 0 Important, 5 Minor. No se logró tomar una cuenta ajena, escalar permisos, gastar dos veces una invitación ni sacar el token `kinv_` por el servidor.
+- **Evidencia**: 37 mutaciones, 9 vivas, todas con el código correcto y a falta de prueba; 120 secuencias de tres órdenes de `memory-admin` sobre dos administradores; carreras con conexiones reales.
+
+| Hallazgo | Estado |
+|---|---|
+| M-1 · El enlace de invitación no se redactaba al capturar memoria | `T-50 fix1` |
+| M-2 · La prueba del 401 fuera de un retroceso no comprobaba nada | `T-50 fix1` |
+| M-3 · `unlink-identity` y `disable-user` juntos dejaban la instancia sin nadie que pudiera entrar | `T-50 fix1` |
+| M-4 · El aviso del 401 en un retroceso afirmaba una causa que no conocía | `T-50 fix1` |
+| M-5 · Un correo verificado que no es de Gmail ni de Workspace no prueba quién lo tiene hoy | Aviso en `docs/identity.md` |
+
+- **Límite declarado**: el historial del navegador puede guardar la primera visita a un enlace de invitación.
+
+### T-109 — Google en el paquete rápido
+
+- **Fecha**: 2026-12-23. Diff `ab77a82..b8b9b95`, revisión de seguridad de contexto fresco.
+- **Veredicto**: cerrada. 0 Critical, 0 Important, 6 Minor. No se logró tomar la instalación, sacar el secreto ni perder datos.
+- **Evidencia**: 39 mutaciones, 4 vivas; actualización de una 0.5.0 real con proyecto, clave y memoria; cortes, disco lleno y vuelta a la 0.5.0.
+
+| Hallazgo | Estado |
+|---|---|
+| M1 · Dos `configure-google` a la vez podían dejar la configuración sin su secreto | `T-109 fix1`: solo uno a la vez |
+| M2 · Un corte al cambiar de dirección dejaba a MCP con la anterior | Aviso en la guía del paquete: repetir antes de reiniciar |
+| M3 · Entre el cambio de cliente y el reinicio nadie entra con Google | Aviso en la guía |
+| M4 · Sin orden para PowerShell; un JSON con BOM se rechazaba | `T-109 fix1` |
+| M5 · Volver a la 0.5.0 funcionaba, pero no estaba escrito | Guía del paquete |
+| M6 · Cuatro mutaciones vivas | `T-109 fix1`: una prueba por cada una |
+
+- **Sin comprobar hasta el ensayo de H2**: Google real, las imágenes finales y el workflow en GitHub.
+
+## Fase 21 — API aditiva del portal (T-83 a T-85)
+
+- **Fecha**: 2026-12-22 y 2026-12-23
+- **Veredicto**: cerrada. La revisión conjunta con la fase 22 dio 0 Critical, 2 Important y 8 Minor, corregidos en `T-85 fix1` (`e3dcf00`) y `T-87 fix1`. La segunda revisión (`6dd2fb5..e1125bb`) da por cerrados los diez y añade 4 Minor y 5 huecos de prueba, corregidos en `b379ff7`.
+- **Hallazgo principal**: el resumen de una sesión muy grande cargaba 455 MB en la API. Se calcula en la base de datos y baja a 87 MB, también con seis peticiones a la vez.
+- **Límite declarado**: una sesión con 400.000 memorias tarda unos 17 s en resumirse.
+
+## Fase 22 — Mapa con relaciones y estado de proyección (T-86 y T-87)
+
+- **Fecha**: 2026-12-22 y 2026-12-23
+- **Veredicto**: cerrada con la fase 21 (`fff8ee4`, `e1125bb`, `b379ff7`), sin hallazgos Critical ni Important abiertos.
+- **Sin comprobar hasta el ensayo de H2**: el Mapa en un navegador real con datos reales.
+
+## Unión de las ramas de H2
+
+- `f3ff722` une el portal, el perfil corto de herramientas y la documentación con el login. La primera CI falló en dos módulos de pruebas que usaban un ayudante de contraseñas ya retirado; `ab77a82` lo corrige y la CI queda en verde con 2.654 pruebas del servidor.
+
+## Fase 14 — Cierre del hito H2 (T-51 y T-52)
+
+Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 Critical, 0 Important, 9 Minor**. Los nueve quedan corregidos antes de publicar:
+
+| # | Hallazgo | Arreglo |
+|---|---|---|
+| M1, M6 | Faltaban los pasos de Google del despliegue avanzado y una frase negaba la actualización del paquete rápido | `0e9da44` |
+| M2 | Sin claves de Google en memoria, el reintento tardaba 5 min | `f5dee85`: 60 s |
+| M3 | Un `up -d` durante `configure-google` borraba el secreto nuevo | `2281f1f`: el arranque espera el cerrojo |
+| M4 | `memory-egress` sobraba tras volver a la 0.5.0 | `b41ffa9`: procedimiento en la guía |
+| M5 | No se decía que `invitations` y `pending_links` conservan el correo | `b5e2208` |
+| M7 | `memory-egress` ignoraba SIGTERM | `6cf14e0`: `init: true` |
+| M8 | Un 422 por NUL gastaba cuota | `54ebc11`: se devuelve; dos pruebas nuevas para las mutaciones N2 y N3 |
+| M9 | Restos del campo de contraseña | `2dd31f4` |
+
+- **Mutaciones:** 38 válidas, 34 detectadas; dos de las que sobrevivían (N2 y N3) ya se detectan y las otras dos son equivalentes o irrelevantes.
+- **Contratos:** MCP sin diferencias incompatibles con la 0.5.0; OpenAPI, solo los textos de las rutas de contraseña retiradas.
+- **Ensayo (T-51):** etapas `h2` y `h1` con todas sus marcas en `true`; actualización real desde la 0.5.0 y vuelta, copia y recuperación, Mapa y lista corta de herramientas. Encontró un defecto (`localhost` frente a `127.0.0.1`, 403), arreglado en `269c7f1`.
+- **Límites declarados:** la fase `verify` de `deploy-memory.py` no llegó a ejecutarse en el ensayo de actualización por la carga del equipo; los correos de `invitations` y `pending_links` no tienen borrado automático; un NUL que entre por el MCP interno en desuso no devuelve cuota.

@@ -18,7 +18,7 @@ from memory_platform.config import Settings
 from memory_platform.errors import Unauthorized
 from memory_platform.retrieval import hit
 from memory_platform.tests.chain_harness import ChainClient
-from memory_platform.tests.contract_rule import compatible, load_registry, tool_differences
+from memory_platform.tests.contract_rule import RETIRED_BY_CA19, compatible, load_registry, retire, tool_differences
 
 HERE = Path(__file__).parent
 BASE = HERE / 'contracts_base'
@@ -68,7 +68,7 @@ class ContractAdditiveTests(unittest.TestCase):
                 self.assertIn('429', responses)
                 limited = responses['429']
                 self.assertIn('rate_limited', limited['description'])
-                self.assertEqual('too_many_attempts' in limited['description'], route == '/v1/auth/password')
+                self.assertNotIn('too_many_attempts', limited['description'])
                 self.assertEqual(limited['headers']['Retry-After']['schema'], {'type': 'integer', 'minimum': 1})
                 self.assertEqual(limited['content']['application/json']['schema']['$ref'], '#/components/schemas/Error')
 
@@ -98,7 +98,34 @@ class ContractAdditiveTests(unittest.TestCase):
                 'description': 'Validation Error',
                 'content': {'application/json': {'schema': {'$ref': '#/components/schemas/HTTPValidationError'}}},
             })
-        self.assertEqual(compatible(baseline, json.loads(json.dumps(exported)), KINDS[name], REGISTRY), [], context)
+        exported = json.loads(json.dumps(exported))
+        if name == 'memory-platform.openapi.json':
+            baseline = retire(baseline, exported)
+        self.assertEqual(compatible(baseline, exported, KINDS[name], REGISTRY), [], context)
+
+    def test_ca19_only_the_declared_texts_of_the_retired_routes_change(self):
+        name = 'memory-platform.openapi.json'
+        base, exported = json.loads((BASE_6D8590B / name).read_text(encoding='utf-8')), self.exported[name]
+        found = compatible(base, exported, 'openapi', REGISTRY)
+        self.assertEqual({violation.split(': ', 1)[0] for violation in found}, {f'F2 $.paths.{path}.post.responses.{status}.description' for path, status in RETIRED_BY_CA19},
+                         'an entry that is not needed leaves the list')
+
+        def losses(change):
+            contract = copy.deepcopy(exported)
+            change(contract['paths'])
+            return compatible(retire(base, contract), contract, 'openapi', REGISTRY)
+        self.assertEqual(losses(lambda paths: None), [])
+        for label, change in {
+            'an answer of a retired route': lambda paths: paths['/v1/auth/login']['post']['responses'].pop('429'),
+            'a header of it': lambda paths: paths['/v1/auth/password']['post']['responses']['429'].pop('headers'),
+            'its body': lambda paths: paths['/v1/users']['post'].pop('requestBody'),
+            'another text of it': lambda paths: paths['/v1/auth/password']['post']['responses']['401'].update(description='other'),
+            'its 410': lambda paths: paths['/v1/auth/login']['post']['responses'].pop('410'),
+            'the route': lambda paths: paths['/v1/users'].pop('post'),
+            'the text of another route': lambda paths: paths['/v1/keys']['post']['responses']['422'].update(description='other'),
+        }.items():
+            with self.subTest(label):
+                self.assertTrue(losses(change))
 
     def test_ca33_the_exported_contracts_only_gain_and_still_have_thirty_four_tools(self):
         for name, value in self.exported.items():
@@ -210,7 +237,9 @@ class ContractAdditiveTests(unittest.TestCase):
         paths = self.exported['memory-platform.openapi.json']['paths']
         for path, operations in base_paths.items():
             for method, operation in operations.items():
-                self.assertEqual(paths[path][method].get('parameters'), operation.get('parameters'), (path, method))
+                known, found = operation.get('parameters') or [], paths[path][method].get('parameters') or []
+                self.assertEqual(found[:len(known)], known, (path, method))
+                self.assertFalse([parameter['name'] for parameter in found[len(known):] if parameter['required']], (path, method, 'a new parameter is optional (CA-67)'))
                 self.assertEqual(paths[path][method].get('requestBody'), operation.get('requestBody'), (path, method))
         self.assertGreater(len(paths), len(base_paths))  # C-02 added the new ones
 
@@ -220,7 +249,7 @@ class ContractAdditiveTests(unittest.TestCase):
         schemas = self.exported['memory-platform.openapi.json']['components']['schemas']
         routes = {('/v1/auth/password', 'post'): 'PasswordChange', ('/v1/users/{user_id}', 'patch'): 'UserUpdate', ('/v1/users/{user_id}/grants', 'put'): 'GrantsInput',
                   ('/v1/auth/sessions', 'get'): None, ('/v1/auth/sessions/revoke-others', 'post'): None, ('/v1/users/{user_id}/sessions/revoke', 'post'): None,
-                  ('/v1/users/{user_id}/sessions', 'get'): None}
+                  ('/v1/users/{user_id}/sessions', 'get'): None, ('/v1/auth/identities', 'get'): None}
         for (path, method), body in routes.items():
             with self.subTest(route=(method, path)):
                 self.assertIn(method, paths.get(path, {}))
@@ -231,7 +260,7 @@ class ContractAdditiveTests(unittest.TestCase):
                 else:
                     self.assertNotIn('requestBody', operation)
         # fix1 of the review of phase 3 (gap 9): the session routes publish their 401 and 403, with the error envelope (they had no 4xx at all)
-        for path, method in (('/v1/auth/sessions', 'get'), ('/v1/auth/sessions/revoke-others', 'post'), ('/v1/users/{user_id}/sessions', 'get')):
+        for path, method in (('/v1/auth/identities', 'get'), ('/v1/auth/sessions', 'get'), ('/v1/auth/sessions/revoke-others', 'post'), ('/v1/users/{user_id}/sessions', 'get')):
             for status in ('401', '403'):
                 with self.subTest(route=(method, path), status=status):
                     self.assertEqual(paths[path][method]['responses'][status]['content']['application/json']['schema'], {'$ref': '#/components/schemas/Error'})

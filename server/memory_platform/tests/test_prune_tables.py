@@ -133,7 +133,7 @@ class PruneTests(PruneDatabase):
         self.assertEqual(self.rows('events'), {'e-old', 'e-recent'}, 'events has no window by default')
         self.assertEqual(self.rows('projection_receipts', 'job_id'), {'f-old-receipt', 's-old'})
         again = prune_tables(self.store, self.windows(), now=NOW)
-        self.assertEqual({table: info['deleted'] for table, info in again['tables'].items()}, {'login_attempts': 0, 'web_sessions': 0, 'audit_events': 0, 'jobs': 0, 'events': 0})
+        self.assertEqual({table: info['deleted'] for table, info in again['tables'].items()}, {'login_attempts': 0, 'web_sessions': 0, 'audit_events': 0, 'oidc_states': 0, 'jobs': 0, 'events': 0})
 
     def test_a_job_with_a_receipt_is_never_deleted_however_old(self):
         with self.psycopg.connect(self.dsn) as c:
@@ -252,8 +252,8 @@ class PruneTests(PruneDatabase):
         self.store.transaction = recorded
         prune_tables(self.store, self.windows(), dry_run=True, now=NOW)
         counts = [s for s in statements if s.startswith('SELECT count(*)')]
-        self.assertEqual(len(counts), 4)  # the four tables with a window
-        self.assertEqual(statements.count('SET TRANSACTION READ ONLY'), 4, 'every count runs in a READ ONLY transaction')
+        self.assertEqual(len(counts), 5)  # the four tables with a window and `oidc_states`
+        self.assertEqual(statements.count('SET TRANSACTION READ ONLY'), 5, 'every count runs in a READ ONLY transaction')
         self.assertFalse([s for s in statements if any(word in s for word in ('DELETE', 'UPDATE', 'INSERT'))], statements)
 
     def test_the_batch_size_is_validated(self):
@@ -368,7 +368,7 @@ class CursorAndTraceTests(RecorderMixin, PruneDatabase):
         self.assertEqual(len(rows), 1)
         actor_id, project_id, resource_id, happened_at = rows[0]
         self.assertEqual((actor_id, project_id), (None, None))
-        self.assertEqual(json.loads(resource_id), {'audit_events': {'days': 365, 'deleted': 2}, 'jobs': {'days': 90, 'deleted': 2}, 'login_attempts': {'days': 30, 'deleted': 2},
+        self.assertEqual(json.loads(resource_id), {'audit_events': {'days': 365, 'deleted': 2}, 'jobs': {'days': 90, 'deleted': 2}, 'login_attempts': {'days': 30, 'deleted': 2}, 'oidc_states': {'days': 0, 'deleted': 0},
                                                    'web_sessions': {'days': 30, 'deleted': 3}})
         self.assertEqual(resource_id, json.dumps(json.loads(resource_id), sort_keys=True, separators=(',', ':')))
         self.assertEqual(len(self.rows('audit_events')), len(before) - 2 + 1)
@@ -395,10 +395,10 @@ class ClientContractTests(PruneDatabase):
 
     def setUp(self):
         super().setUp()
-        from memory_platform.auth import hash_password
+        from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
         self.store.extraction_enabled = True
         with self.store.transaction() as c:
-            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', ('admin1', 'admin1', hash_password('fixture-password-123')))
+            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', ('admin1', 'admin1', EXTERNAL_PASSWORD_HASH))
         self.actor = {'id': 'admin1', 'credential_type': 'bootstrap'}
         self.store.create_project(self.actor, {'id': 'pc', 'title': 'Contract'})
         self.store.set_policy(self.actor, 'pc', {'capture_mode': 'summary', 'temporal_projection': True})

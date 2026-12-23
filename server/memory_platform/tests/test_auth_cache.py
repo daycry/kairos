@@ -38,6 +38,7 @@ from memory_platform.config import Settings
 from memory_platform.errors import Forbidden, NotFound, Unauthorized
 from memory_platform.store import Store
 from memory_platform.store_pool import close_pool
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_store import create_core, event
 from memory_platform.tests.test_store_pool import pool_store
 
@@ -68,7 +69,7 @@ class Fixture(unittest.TestCase):
     def user(self, projects, scopes=('read',)):
         """A non-admin user with grants on `projects` and a bearer actor for him (no key restriction beyond his own grants is possible, so the key lists the same)."""
         name = 'u-' + uuid.uuid4().hex[:12]
-        created = self.store.create_user(self.admin, {'username': name, 'password': 'synthetic-password-123', 'project_ids': projects, 'scopes': list(scopes)})
+        created = self.store.create_user(self.admin, {'username': name, 'project_ids': projects, 'scopes': list(scopes)})
         return {'id': created['id'], 'credential_type': 'bootstrap'}
 
     def pooled(self, size=1):
@@ -417,7 +418,7 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
         writers, problems = writers_that_do_not_empty()
         self.assertEqual(problems, [])
         self.assertTrue({('store_auth.py', 'revoke_key'), ('store_auth.py', 'create_key'), ('store_auth.py', 'create_user'), ('store_auth.py', 'create_project'),
-                         ('store_auth.py', 'bootstrap_user'), ('auth.py', 'logout'), ('auth.py', 'login'), ('auth.py', 'refresh_csrf'), ('store_access.py', 'change_password'),
+                         ('store_auth.py', 'bootstrap_user'), ('auth.py', 'logout'), ('auth.py', '_open_session'), ('auth.py', 'refresh_csrf'),
                          ('store_access.py', 'transfer_project'), ('store_access.py', 'set_member'), ('store_access.py', 'remove_member')} <= writers, sorted(writers))
 
     def test_every_writer_of_store_access_ends_in_the_door_and_the_door_audits_and_empties(self):
@@ -425,8 +426,8 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
         # records the audit event and empties the cache (a mutant that drops either leaves a writer that audits nothing or keeps a revoked permission alive in its transaction)
         writers, problems = door_problems()
         self.assertEqual(problems, [])
-        self.assertTrue({'change_password', 'set_password', '_set_disabled', 'replace_grants', 'revoke_other_sessions', 'revoke_user_sessions', 'rotate_key', 'transfer_project', 'set_member', 'remove_member'} <= set(writers),
-                        'the walk sees the writers of T-09, T-10, T-13, T-14, T-15, T-16 and T-20: a scan that finds none would pass for the wrong reason')
+        self.assertTrue({'_set_disabled', 'replace_grants', 'revoke_other_sessions', 'revoke_user_sessions', 'rotate_key', 'transfer_project', 'set_member', 'remove_member'} <= set(writers),
+                        'the walk sees the writers of T-13, T-14, T-15, T-16 and T-20: a scan that finds none would pass for the wrong reason')
 
     def test_a_write_to_a_table_that_is_not_spelled_out_fails_unless_it_is_reviewed(self):
         # `sql.SQL('UPDATE memory.{}')`, an f-string or a concatenation can write the permission tables without the literal name: any write whose target is not a plain table fails
@@ -562,13 +563,18 @@ class EveryTransactionTests(unittest.TestCase):
         ('admin.py', 'store_fingerprints'): 'operator command on a direct connection', ('admin.py', 'inspect_store'): 'operator command', ('admin.py', 'content_manifest'): 'operator command',
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',
         ('auth.py', 'authenticate_bearer'): 'it IS the credential check (reads the key itself, every request, no cache)', ('auth.py', 'authenticate_session'): 'it IS the credential check',
-        ('auth.py', 'cleanup_attempt'): 'compensates a failed request by deleting only its reservation id, even if the request has no live credential',
         ('auth.py', 'save_write_quota'): 'writes the count of the daily quota of a key that `authenticate_bearer` already proved; it resolves no permission (T-56)',
         ('store_access.py', 'set_key_limits'): 'operator command (admin set-key-limits): the limits of a key, no request actor (T-57)',
-        ('auth.py', 'login'): 'proves a password; opens the session', ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
+        ('auth.py', 'google_login'): 'the ID token of Google was proved before; it locks the row of the user, reads that it is enabled and opens the session (T-40)',
+        ('store_identity.py', 'save_oidc_state'): 'a login that starts: no actor yet (T-40)', ('store_identity.py', 'consume_oidc_state'): 'a login in course: no actor yet (T-40)',
+        ('store_identity.py', 'open_invitation'): 'the token of an invitation is the credential: whether it is good, no actor yet (T-47)',
+        ('store_identity.py', 'record_google_failure'): 'a refused login: no actor (T-40)',
+        ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
         ('observability.py', '_read'): 'metrics read, no actor', ('store.py', 'transaction'): 'the provider of the transaction', ('auth_scope.py', 'savepoint'): 'a savepoint, not a transaction',
-        ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor', ('store_access.py', 'set_password'): 'operator command (admin set-password): recovers an account, no request actor',
+        ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor',
         ('store_access.py', 'operator_set_disabled'): 'operator command (admin disable-user/enable-user): no request actor; the writer it shares with the route (`_set_disabled`) checks the actor when there is one', ('store_jobs.py', 'stored_item_vector'): 'worker, no actor',
+        **{('store_access.py', name): 'operator command (memory-admin): no request actor (T-48)' for name in
+           ('operator_link_identity', 'operator_unlink_identities', 'operator_set_admin', 'operator_revoke_keys', 'operator_list_identities')},
         ('store_jobs.py', 'job_outcome'): 'worker, keyed by fence', ('store_jobs.py', 'claim_job'): 'worker', ('store_jobs.py', 'renew_lease'): 'worker', ('store_jobs.py', 'complete_job'): 'worker, keyed by fence',
         ('store_jobs.py', 'fail_job'): 'worker, keyed by fence', ('store_pool.py', 'ready_probe'): 'health probe, no actor',
         ('probe.py', 'admin_actor'): 'operator command (admin probe-provision): the administrator the command acts as', ('probe.py', 'provision'): 'operator command: the advisory lock that serialises two provisionings',
@@ -607,13 +613,19 @@ READ_EXCEPTIONS = {
     ('store_access.py', 'retire_it_service'): ({'api_keys', 'is_admin'}, False, 'verify the provisioned test key and refuse removal of an administrator; _global_admin authorizes the operator'),
     ('corpus_answers.py', 'CorpusAnswers._authorized'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
     ('extended_store.py', 'ExtendedStore._require'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
+    ('store_identity.py', 'IdentityMixin.list_invitations'): ({'is_admin'}, False, 'shows whether whoever made an invitation still administers (`suspended`) to someone `_global_admin` already admitted'),
     ('store_auth.py', 'AuthMixin.list_users'): ({'project_grants'}, False, 'shows the permissions of other users to someone `_global_admin` already admitted'),
+    ('store_auth.py', 'key_alerts'): ({'api_keys'}, False, 'reads the keys `list_keys` already showed to the caller as resources (T-84): which have a successor, and which `_delegate` lets it rotate; it only words an alert'),
     ('store_auth.py', 'AuthMixin.list_keys'): ({'api_keys'}, False, 'reads keys as the resource listed, not the credential of the caller; each row goes through `_require`'),
     ('store_auth.py', 'AuthMixin.revoke_key'): ({'api_keys'}, False, 'reads the key to revoke as the resource; each of its projects goes through `_require`'),
     # `is_admin:row` is a read of the WHOLE row (`SELECT *`, `a.*` on `actors`), not of the column by name: login may do the first and not the second
-    ('auth.py', 'Auth.login'): ({'is_admin:row'}, False, 'proves a password: `SELECT *` of the actor row, handed whole to `_actor` -> `_describe` of the resolver, which is the only code that looks at `is_admin` in it'),
     ('store_auth.py', 'AuthMixin.bootstrap_user'): ({'is_admin'}, False, 'first start only: writes `is_admin=true` of the first actor and returns the row it stored; it decides no access (the advisory lock and the `Conflict` when an actor exists limit it to the first run)'),
-    ('store_access.py', 'AccessMixin._set_disabled'): ({'is_admin'}, False, 'reads `is_admin` of the TARGET user and counts the active administrators, to keep at least one (409); the caller is decided by `_global_admin` before and again after the locks, not by this read'),
+    ('store_access.py', 'AccessMixin._set_disabled'): ({'is_admin'}, False, 'reads `is_admin` of the TARGET user, to keep at least one administrator (409, `_keep_an_administrator`); the caller is decided by `_global_admin` before and again after the locks, not by this read'),
+    # T-48: the commands of the operator. No request is being decided: whoever runs `memory-admin` holds the database.
+    ('store_access.py', 'AccessMixin._operator_target'): ({'is_admin'}, False, 'operator commands: reads the TARGET user, its role and its state, to answer what the command did'),
+    ('store_access.py', 'AccessMixin._keep_an_administrator'): ({'is_admin'}, False, 'operator commands and the disabling: counts the administrators that can enter, to keep at least one (409)'),
+    ('store_access.py', 'AccessMixin.operator_set_admin'): ({'is_admin'}, False, 'operator command: WRITES the role of the target user'),
+    ('store_access.py', 'AccessMixin.operator_list_identities'): ({'is_admin'}, False, 'operator command: shows the role of each user'),
     ('store_access.py', 'AccessMixin.replace_grants'): ({'project_grants'}, False, 'reads the grants of the TARGET user (the resource it replaces) only to audit the ones before; the caller is decided by `_global_admin`, before and again after the locks'),
     # T-16 (CA-12, DC-04): the members of a project. The grants read are those of the project the caller administers (`list_members`) or of the member the caller changes (the resource, to audit what it had).
     ('store_access.py', 'AccessMixin.list_members'): ({'project_grants'}, False, 'lists the grants of the project as the resource shown, to someone `_share_authorize` (the resolver: `_delegate` for `admin`) admitted; it decides no access'),
@@ -1444,22 +1456,22 @@ class ResolverBoundaryTests(unittest.TestCase):
         # the statements of the package that compose a table are what the list holds
         self.assertEqual({function for (file, function) in DYNAMIC_SQL if file == 'admin.py'}, {'prune_tables', 'inspect_store', 'derive_single_fragment'})
 
-    def test_login_may_read_the_whole_row_and_nothing_else_of_is_admin(self):
-        # fix2 gap 1: the exception of `login` is the `SELECT *` of the actor row, not any read of `is_admin`
+    def test_the_login_reads_nothing_of_is_admin_not_even_the_whole_row(self):
+        # T-43: the login with a password had one exception, the `SELECT *` of the actor row. `google_login` only locks the row of an enabled user, so it has none.
         base = package_sources()
         for body in ("return row['is_admin']", "return row.get('is_admin')", "return row.is_admin", "return c.execute('SELECT 1 FROM memory.actors WHERE is_admin')",
                      "return c.execute('SELECT id FROM memory.actors WHERE username=%s AND NOT is_admin')"):
-            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-            self.assertIn('auth.py:Auth.login', outside, body)
+            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+            self.assertIn('auth.py:Auth.google_login', outside, body)
         for body in ("return c.execute('SELECT * FROM memory.actors WHERE username=%s AND NOT disabled')", "return c.execute('SELECT a.* FROM memory.actors a WHERE a.username=%s')"):
-            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-            self.assertNotIn('auth.py:Auth.login', outside, body)
+            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+            self.assertEqual(outside.get('auth.py:Auth.google_login'), ['is_admin:row'], body)
         # and the same star anywhere else is a read of the whole row
         outside, _ = reads_outside_the_resolver({**base, 'newmod.py': "def leak(c):\n    return c.execute('SELECT * FROM memory.actors')\n"})
         self.assertEqual(outside['newmod.py:leak'], ['is_admin:row'])
 
-    def test_a_literal_is_admin_is_a_read_wherever_it_is_and_inside_login_only_the_whole_row_is(self):
-        # fix3 gap 1: no SQL word is needed in the literal: each of these reads `is_admin` and is a violation in a new module and inside `login`
+    def test_a_literal_is_admin_is_a_read_wherever_it_is_and_inside_the_login_too(self):
+        # fix3 gap 1: no SQL word is needed in the literal: each of these reads `is_admin` and is a violation in a new module and inside `google_login`
         bodies = [
             "return itemgetter('is_admin')(row)", "return attrgetter('is_admin')(row)", "return row.__getitem__('is_admin')", "return row.pop('is_admin')", "return row.setdefault('is_admin', 0)",
             "return 'is_admin' in row", "k = 'is_admin'\n    return row[k]", "match row:\n        case {'is_admin': True}:\n            return 1", "return row['is_' + 'admin']",
@@ -1473,8 +1485,8 @@ class ResolverBoundaryTests(unittest.TestCase):
             with self.subTest(body=body):
                 outside, _ = reads_outside_the_resolver({**base, 'newmod.py': 'def leak(row, c):\n    ' + body + '\n'})
                 self.assertIn('newmod.py:leak', outside, body)
-                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-                self.assertIn('auth.py:Auth.login', outside, body)
+                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+                self.assertIn('auth.py:Auth.google_login', outside, body)
     def test_every_is_admin_literal_is_a_read_outside_the_closed_list_even_when_it_is_written(self):
         # fix4 and fix5: there is NO silence by the shape of the SQL; a legitimate writer is declared by function on READ_EXCEPTIONS (and inside it anything passes, as in probe.py)
         bodies = [
@@ -1508,8 +1520,8 @@ class ResolverBoundaryTests(unittest.TestCase):
             with self.subTest(body=body):
                 outside, _ = reads_outside_the_resolver({**base, 'newmod.py': 'def leak(row, c, actor):\n    ' + body + '\n'})
                 self.assertIn('newmod.py:leak', outside, body)
-                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-                self.assertIn('auth.py:Auth.login', outside, body)
+                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+                self.assertIn('auth.py:Auth.google_login', outside, body)
         # a value that is stored in the dict of a response is a read too, and the real INSERT of `bootstrap_user` is not
         self.assertTrue(any(kind == 'is_admin' for _, kind, _ in scan("def w(row):\n    return {'x': row['is_admin']}").reads))
         # the one legitimate writer of the package is declared BY FUNCTION: bootstrap_user stays green, a function that does the same without being declared is red, and a ghost entry is stale
@@ -1693,7 +1705,7 @@ class ResolverBoundaryTests(unittest.TestCase):
         self.assertEqual(sql_reads("SELECT 1 FROM memory.projects WHERE id=%s"), set())  # a parameter parses as a hole
 
     def test_a_statement_that_does_not_parse_and_writes_memory_dot_a_hole_or_a_table_of_the_guard_is_red(self):
-        # fix11 gap 1: `memory.` followed by a hole is always `unknown table`; `memory.<table of the guard>` is always that table; in a new module and inside `Auth.login`
+        # fix11 gap 1: `memory.` followed by a hole is always `unknown table`; `memory.<table of the guard>` is always that table; in a new module and inside `Auth.google_login`
         base = package_sources()
         bodies = [
             ("return c.execute(f'SELECT 1 FROM memory.{t} WHERE {cond} {order}')", 'unknown table'), ("return c.execute(f'SELECT 1 FROM memory.{t} ORDER BY {col} {direction}')", 'unknown table'),
@@ -1712,13 +1724,13 @@ class ResolverBoundaryTests(unittest.TestCase):
             with self.subTest(body=body[:90]):
                 outside, _ = reads_outside_the_resolver({**base, 'newmod.py': 'def leak(c, t, table, cond, order, col, direction, sets, join, verb, op, extra):\n    ' + body + '\n'})
                 self.assertIn(kind, outside.get('newmod.py:leak', []), body[:90])
-                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-                self.assertIn(kind, outside.get('auth.py:Auth.login', []), body[:90])
-        # the mutants of fix10 inside Auth.login: a template in a constant, a string of SQL given to a function
+                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+                self.assertIn(kind, outside.get('auth.py:Auth.google_login', []), body[:90])
+        # the mutants of fix10 inside Auth.google_login: a template in a constant, a string of SQL given to a function
         for body, kind in (("q = 'SELECT * FROM memory.{}'", 'unknown table'), ("q = 'DELETE FROM MEMORY.%s'", 'unknown table'), ("q = 'TRUNCATE {t}'", 'unknown table'), ("q = 'COPY {t} TO STDOUT'", 'unknown table'),
                            ("q = 'SELECT 1 FROM ONLY {t}'", 'unknown table'), ("return c.execute(\"SELECT query_to_xml('select * from memory.api_keys', true, true, '')\")", 'api_keys')):
-            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-            self.assertIn(kind, outside.get('auth.py:Auth.login', []), body)
+            outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+            self.assertIn(kind, outside.get('auth.py:Auth.google_login', []), body)
         self.assertEqual(sql_reads('UPDATE memory.api_keys SET {sets} WHERE x {y}'), {('unparseable SQL', False), ('api_keys', False)})
 
     def test_the_report_of_a_text_that_does_not_parse_has_no_false_positive_in_templates_prose_and_plpgsql(self):
@@ -1757,8 +1769,8 @@ class ResolverBoundaryTests(unittest.TestCase):
             with self.subTest(body=body[:80]):
                 outside, _ = reads_outside_the_resolver({**base, 'newmod.py': 'def leak(c, cond, order, sets):\n    ' + body + '\n'})
                 self.assertIn(kind, outside.get('newmod.py:leak', []), body)
-                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-                self.assertIn(kind, outside.get('auth.py:Auth.login', []), body)
+                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+                self.assertIn(kind, outside.get('auth.py:Auth.google_login', []), body)
         self.assertEqual(sql_writes('-- raise the limit\nUPDATE memory.api_keys SET {sets} WHERE id = %s'), {'api_keys'})
         self.assertEqual(sql_writes('-- note\rUPDATE memory.api_keys SET {sets} WHERE id = %s'), {'api_keys'})
         self.assertEqual(sql_writes('CREATE TABLE memory.api_keys (id int)'), {'api_keys'})
@@ -1840,8 +1852,8 @@ class ResolverBoundaryTests(unittest.TestCase):
             with self.subTest(body=body):
                 outside, _ = reads_outside_the_resolver({**base, 'newmod.py': 'def leak(row, c):\n    ' + body + '\n'})
                 self.assertIn('newmod.py:leak', outside, body)
-                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.login', body)})
-                self.assertIn('auth.py:Auth.login', outside, body)
+                outside, _ = reads_outside_the_resolver({**base, 'auth.py': inject(base['auth.py'], 'Auth.google_login', body)})
+                self.assertIn('auth.py:Auth.google_login', outside, body)
         outside, _ = reads_outside_the_resolver({**base, 'newmod.py': "def leak(c):\n    return c.execute('SELECT FROM WHERE memory.api_keys ((')\n"})
         self.assertEqual(outside['newmod.py:leak'], ['api_keys', 'unparseable SQL'])
         # a hole in a table list after a `JOIN ... ON` comma is a hole whatever builds it; a hole that is not a table is not
@@ -1982,9 +1994,9 @@ def store_calls(store, actor, pid, other, key_id):
     document = {'document_id': str(uuid.uuid4()), 'version': 1, 'title': 'T', 'content': 'C', 'source': {'uri': 'fixture://d', 'sha256': hashlib.sha256(b'C').hexdigest()},
                 'validation': {'status': 'validated', 'evidence': ['e'], 'validated_by': 't'}}
     return {
-        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'change_password': lambda: store.change_password(actor, 'synthetic-password-123', 'another-password-456'), 'create_key': lambda: store.create_key(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read']}),
+        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_key': lambda: store.create_key(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read']}),
         'create_project': lambda: store.create_project(actor, {'id': project_name(), 'title': 't'}),
-        'create_user': lambda: store.create_user(actor, {'username': 'u-' + uuid.uuid4().hex[:10], 'password': 'synthetic-password-123', 'project_ids': [pid], 'scopes': ['read']}),
+        'create_user': lambda: store.create_user(actor, {'username': 'u-' + uuid.uuid4().hex[:10], 'project_ids': [pid], 'scopes': ['read']}),
         'delete_document': lambda: store.delete_document(actor, pid, 'nope', 1), 'document_manifest': lambda: store.document_manifest(actor, pid),
         'document_status': lambda: store.document_status(actor, pid, 'nope'), 'get_current_items': lambda: store.get_current_items(actor, pid),
         'get_document': lambda: store.get_document(actor, pid, 'nope'), 'get_event_receipt': lambda: store.get_event_receipt(actor, 'nope'), 'get_item': lambda: store.get_item(actor, pid, 'nope'),
@@ -2003,11 +2015,12 @@ def store_calls(store, actor, pid, other, key_id):
         'list_own_sessions': lambda: store.list_own_sessions(actor), 'revoke_other_sessions': lambda: store.revoke_other_sessions(actor), 'revoke_user_sessions': lambda: store.revoke_user_sessions(actor, 'nobody'),
         'list_user_sessions': lambda: store.list_user_sessions(actor, 'nobody'), 'rotate_key': lambda: store.rotate_key(actor, key_id),
         'offer_project': lambda: store.offer_project(actor, pid, 'nobody'),
+        'create_invitation': lambda: store.create_invitation(actor), 'list_invitations': lambda: store.list_invitations(actor), 'revoke_invitation': lambda: store.revoke_invitation(actor, 'nothing'),
         'transfer_project': lambda: store.transfer_project(actor, pid),
         'decline_project': lambda: store.decline_project(actor, pid),
         'withdraw_project_offer': lambda: store.withdraw_project_offer(actor, pid),
         'list_members': lambda: store.list_members(actor, pid), 'set_member': lambda: store.set_member(actor, pid, 'nobody', 'read'), 'remove_member': lambda: store.remove_member(actor, pid, 'nobody'),
-        'lookup_user': lambda: store.lookup_user(actor, 'nobody'),
+        'lookup_user': lambda: store.lookup_user(actor, 'nobody'), 'list_own_identities': lambda: store.list_own_identities(actor),
         'timeline': lambda: store.timeline(actor, {'project_ids': [pid]}),
     }
 
@@ -2018,10 +2031,10 @@ class MetricsAdminModeRealStoreTests(Fixture):
 
     def test_admin_session_200_admin_key_403_non_admin_session_403(self):
         app = create_app(Settings(self.store.dsn, metrics_mode='admin'), store=self.store)
-        admin_session = self.auth.login(self.pid, 'fixture-password-123', 'fixture-' + uuid.uuid4().hex)['session_token']  # `create_core` names the administrator like the project
+        admin_session = sign_in(self.auth, self.pid, 'fixture-' + uuid.uuid4().hex)['session_token']  # `create_core` names the administrator like the project
         name = 'u-' + uuid.uuid4().hex[:12]
-        self.store.create_user(self.admin, {'username': name, 'password': 'synthetic-password-123', 'project_ids': [self.pid], 'scopes': ['read']})
-        user_session = self.auth.login(name, 'synthetic-password-123', 'fixture-' + uuid.uuid4().hex)['session_token']
+        self.store.create_user(self.admin, {'username': name, 'project_ids': [self.pid], 'scopes': ['read']})
+        user_session = sign_in(self.auth, name, 'fixture-' + uuid.uuid4().hex)['session_token']
         key = self.store.create_key(self.admin, {'name': 'metrics', 'project_ids': self.projects, 'scopes': ['read', 'admin']})['token']
         with TestClient(app) as client:
             self.assertEqual(client.get('/metrics', cookies={'memory_session': admin_session}).status_code, 200)
@@ -2070,8 +2083,8 @@ class RouteTableTests(Fixture):
         found = []
         for route in self.client.app.routes:
             path = getattr(route, 'path', '')
-            if not path.startswith('/v1') or path == '/v1/auth/login':
-                continue  # login proves a password and takes no credential; `/v1/auth/me` and `/v1/auth/logout` accept a bearer and are in the table
+            if not path.startswith('/v1') or path in ('/v1/auth/login', '/v1/auth/google/start'):
+                continue  # neither takes a credential; `/v1/auth/me` and `/v1/auth/logout` accept a bearer and are in the table
             for method in sorted(getattr(route, 'methods', set()) - {'HEAD', 'OPTIONS'}):
                 found.append((method, path))
         return found
@@ -2100,8 +2113,9 @@ class RouteTableTests(Fixture):
 # the eight that were there before is here (`GET /v1/users/{user_id}/sessions`: fix1 of the review of phase 3, gap 10, CA-42).
 ACCESS_ROUTES = (('GET', '/v1/users/directory'), ('POST', '/v1/auth/password'), ('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/auth/sessions'),
                  ('POST', '/v1/auth/sessions/revoke-others'), ('POST', '/v1/users/{user_id}/sessions/revoke'), ('GET', '/v1/users/{user_id}/sessions'),
-                 ('POST', '/v1/keys/{key_id}/rotate'), ('GET', '/v1/users/lookup'))
-EARLIER_ACCOUNT_ROUTES = {('POST', '/v1/auth/login'), ('GET', '/v1/auth/me'), ('POST', '/v1/auth/logout'), ('GET', '/v1/users'), ('POST', '/v1/users'),
+                 ('POST', '/v1/keys/{key_id}/rotate'), ('GET', '/v1/users/lookup'), ('GET', '/v1/auth/identities'),
+                 ('GET', '/v1/invitations'), ('POST', '/v1/invitations'), ('DELETE', '/v1/invitations/{invitation_id}'))
+EARLIER_ACCOUNT_ROUTES = {('POST', '/v1/auth/login'), ('POST', '/v1/auth/google/start'), ('GET', '/v1/auth/me'), ('POST', '/v1/auth/logout'), ('GET', '/v1/users'), ('POST', '/v1/users'),
                           ('GET', '/v1/keys'), ('POST', '/v1/keys'), ('DELETE', '/v1/keys/{key_id}')}
 ORIGIN = 'http://127.0.0.1:5173'
 
@@ -2127,8 +2141,8 @@ class AccessRoutesTableTests(Fixture):
     def dead(self, kind):
         """A fresh credential of a fresh user (administrator of the project), alive, and the function that kills it the way `kind` says."""
         name = 'd-' + uuid.uuid4().hex[:12]
-        self.store.create_user(self.admin, {'username': name, 'password': 'synthetic-password-123', 'project_ids': [self.pid], 'scopes': ['read', 'admin']})
-        login = self.auth.login(name, 'synthetic-password-123', 'fixture-' + uuid.uuid4().hex)
+        self.store.create_user(self.admin, {'username': name, 'project_ids': [self.pid], 'scopes': ['read', 'admin']})
+        login = sign_in(self.auth, name, 'fixture-' + uuid.uuid4().hex)
         key = self.store.create_key(login['actor'], {'name': 'dead', 'project_ids': [self.pid], 'scopes': ['read', 'admin']})
 
         def sql(statement, *args):
@@ -2145,8 +2159,8 @@ class AccessRoutesTableTests(Fixture):
 
     def test_the_table_is_every_new_route_of_account_and_users(self):
         found = {(method, route.path) for route in self.client.app.routes for method in getattr(route, 'methods', set()) - {'HEAD', 'OPTIONS'}
-                 if route.path.startswith(('/v1/auth', '/v1/users', '/v1/keys'))}
-        self.assertEqual(found - EARLIER_ACCOUNT_ROUTES, set(ACCESS_ROUTES), 'a new route of account or users needs its row here')
+                 if route.path.startswith(('/v1/auth', '/v1/users', '/v1/keys', '/v1/invitations'))}
+        self.assertEqual(found - EARLIER_ACCOUNT_ROUTES, set(ACCESS_ROUTES), 'a new route of account or users needs its row here (the two logins take no credential)')
 
     def test_every_access_route_answers_401_to_a_dead_credential(self):
         for method, path in ACCESS_ROUTES:
@@ -2163,7 +2177,7 @@ class AccessRoutesTableTests(Fixture):
 
 
     def test_every_access_route_that_changes_state_demands_the_origin_and_the_csrf_token(self):
-        login = self.auth.login(self.pid, 'fixture-password-123', 'fixture-' + uuid.uuid4().hex)  # `create_core` names the global administrator like the project
+        login = sign_in(self.auth, self.pid, 'fixture-' + uuid.uuid4().hex)  # `create_core` names the global administrator like the project
         cookies, token = {'memory_session': login['session_token']}, login['csrf_token']
         for method, path in ACCESS_ROUTES:
             if method == 'GET':

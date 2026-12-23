@@ -207,7 +207,7 @@ class ChunkJobWorkerTests(unittest.TestCase):
             raise unittest.SkipTest('MEMORY_TEST_DSN must point to an isolated PostgreSQL test database')
         import psycopg
         from psycopg.conninfo import make_conninfo
-        from memory_platform.auth import hash_password
+        from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
         self.psycopg, self.base_dsn = psycopg, dsn
         self.name = 'cjw_' + uuid.uuid4().hex[:12]
         with psycopg.connect(dsn, autocommit=True) as admin:
@@ -218,7 +218,7 @@ class ChunkJobWorkerTests(unittest.TestCase):
         self.pid = 'p-' + uuid.uuid4().hex[:10]
         with self.store.transaction() as c:
             aid = str(uuid.uuid4())
-            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (aid, 'u-' + aid[:8], hash_password('fixture-password-123')))
+            c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (aid, 'u-' + aid[:8], EXTERNAL_PASSWORD_HASH))
         self.actor = {'id': aid, 'credential_type': 'bootstrap'}
         self.store.create_project(self.actor, {'id': self.pid, 'title': 'Chunk worker test'})
         self.store.set_policy(self.actor, self.pid, {'capture_mode': 'summary', 'temporal_projection': True})

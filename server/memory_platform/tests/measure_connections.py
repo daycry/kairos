@@ -34,7 +34,7 @@ from psycopg_pool import ConnectionPool
 
 from memory_platform import models as m
 from memory_platform import store_pool
-from memory_platform.auth import hash_password
+from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
 from memory_platform.config import Settings
 from memory_platform.retrieval import Retrieval
 from memory_platform.store import Store
@@ -120,7 +120,7 @@ class Measure(unittest.TestCase):
             store.migrate()
             actor_id = str(uuid.uuid4())
             with store.transaction() as c:
-                c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (actor_id, 'm-' + actor_id[:8], hash_password('fixture-password-123')))
+                c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true)', (actor_id, 'm-' + actor_id[:8], EXTERNAL_PASSWORD_HASH))
             actor = {'id': actor_id, 'credential_type': 'bootstrap'}
             projects = ['p%d' % number for number in range(PROJECTS)]
             for project in projects:

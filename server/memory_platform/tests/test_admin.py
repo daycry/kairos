@@ -1,7 +1,6 @@
 """Native operator safety and full PostgreSQL backup/restore checks."""
 import contextlib
 import hashlib
-import hmac
 import io
 import json
 import os
@@ -15,10 +14,11 @@ import uuid
 from memory_platform import passwords
 from memory_platform.admin import backfill_chunks, main, store_fingerprints, content_manifest
 from memory_platform.auth import Auth, token_hash
-from memory_platform.errors import MemoryError, Unauthorized
-from memory_platform.store_access import AccessMixin
+from memory_platform.errors import Conflict, MemoryError, Unauthorized
 from memory_platform.store_jobs import stored_item_vector
-from memory_platform.tests import test_passwords as pw
+from memory_platform.tests import accounts
+from memory_platform.tests.accounts import sign_in
+from memory_platform.tests.test_access_users import UsersFixture
 from memory_platform.tests.test_store import create_core, event
 
 
@@ -87,85 +87,6 @@ class OperatorSafetyTests(unittest.TestCase):
         store.migrate.assert_not_called()
         store.bootstrap_user.assert_not_called()
 
-    def test_bootstrap_reads_private_file_without_printing_password(self):
-        store = Mock()
-        store.bootstrap_user.return_value = {'id': 'actor', 'username': 'fixture'}
-        with workspace() as root:
-            password = root/'password'
-            password.write_text('fixture-password-123', encoding='utf-8')
-            with patch('memory_platform.admin.Settings.from_env', return_value=self.settings), patch('memory_platform.admin.Store', return_value=store), contextlib.redirect_stdout(io.StringIO()) as output:
-                main(['bootstrap', '--username', 'fixture', '--password-file', str(password)])
-            self.assertNotIn('fixture-password-123', output.getvalue())
-            store.bootstrap_user.assert_called_once_with('fixture', 'fixture-password-123')
-
-    def run_with_secret_file(self, command, raw, store):
-        """Runs `bootstrap` or `set-password` with a secret file of exactly `raw` bytes; returns (exit, stdout, stderr)."""
-        out, err, status = io.StringIO(), io.StringIO(), 0
-        with workspace() as root:
-            secret = root / 'password'
-            secret.write_bytes(raw)
-            args = ['--username', 'fixture', '--password-file', str(secret)]
-            with patch('memory_platform.admin.Settings.from_env', return_value=self.settings), patch('memory_platform.admin.Store', return_value=store), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                try:
-                    main([command, *args])
-                except SystemExit as exit:
-                    status = exit.code
-        return status, out.getvalue(), err.getvalue()
-
-    def test_bootstrap_and_set_password_read_the_secret_file_the_same_way(self):
-        """Fix2, gap 5: the same file is the same password for both commands: ONE final line break (LF or CR LF) is removed and nothing else (no `.strip()`)."""
-        for raw, expected in ((b'  padded password 1  \r\n', '  padded password 1  '), (b'plain-password-123\n', 'plain-password-123'), (b'no-final-break-1234', 'no-final-break-1234'),
-                              (b'two-breaks-12345\n\n', 'two-breaks-12345\n'), (b'tab-at-the-end-123\t\n', 'tab-at-the-end-123\t'), (b'\n lead-and-trail \n', '\n lead-and-trail ')):
-            with self.subTest(raw=raw):
-                seen = {}
-                for command, writer in (('bootstrap', 'bootstrap_user'), ('set-password', 'set_password')):
-                    store = Mock()
-                    getattr(store, writer).return_value = {'id': 'actor', 'username': 'fixture', 'sessions_revoked': 0, 'keys_revoked': 0}
-                    status, out, err = self.run_with_secret_file(command, raw, store)
-                    self.assertEqual(status, 0, err)
-                    seen[command] = getattr(store, writer).call_args.args[1]
-                self.assertEqual(seen, {'bootstrap': expected, 'set-password': expected})
-
-    def test_a_secret_file_that_is_not_utf8_fails_without_a_byte_of_it_on_stderr(self):
-        """Fix2, gap 5: the decoding error of Python names the offending byte and its position (`can't decode byte 0xff in position 7`): a typed error without content instead."""
-        for command in ('bootstrap', 'set-password'):
-            with self.subTest(command=command):
-                store = Mock()
-                status, out, err = self.run_with_secret_file(command, b'secret-\xff\xfe-password-123\n', store)
-                self.assertEqual(str(status), 'password_file_invalid: the file is not UTF-8 text')
-                for text in (out, err, str(status)):
-                    for leaked in ('secret', 'password-123', '0xff', '0xfe', 'position', 'codec'):
-                        self.assertNotIn(leaked, text)
-                store.bootstrap_user.assert_not_called()
-                store.set_password.assert_not_called()
-
-    def test_a_secret_file_with_a_utf8_byte_order_mark_fails_without_a_byte_of_it(self):
-        """Fix3, gap 2 (review of phase 2, attempt 3): PowerShell 5.1 (`Set-Content`/`Out-File -Encoding UTF8`) writes EF BB BF first; decoded as UTF-8 it is U+FEFF, which would
-        silently become the first character of the password. A typed error that tells how to save the file instead: guessing that the mark is not part of the secret is not this function's call."""
-        for command in ('bootstrap', 'set-password'):
-            with self.subTest(command=command):
-                store = Mock()
-                status, out, err = self.run_with_secret_file(command, b'\xef\xbb\xbfsecret-bom-password-123\n', store)
-                self.assertEqual(str(status), 'password_file_invalid: the file starts with a byte order mark; save it as UTF-8 without BOM')
-                for text in (out, err, str(status)):
-                    for leaked in ('secret-bom', 'password-123', '﻿'):
-                        self.assertNotIn(leaked, text)
-                store.bootstrap_user.assert_not_called()
-                store.set_password.assert_not_called()
-        # A U+FEFF that is not the first character is not a byte order mark: it stays in the password, like any other character.
-        store = Mock()
-        store.set_password.return_value = {'id': 'actor', 'username': 'fixture', 'sessions_revoked': 0, 'keys_revoked': 0}
-        status, out, err = self.run_with_secret_file('set-password', 'inner﻿mark-12345\n'.encode('utf-8'), store)
-        self.assertEqual(status, 0, err)
-        self.assertEqual(store.set_password.call_args.args[1], 'inner﻿mark-12345')
-
-    def test_admin_py_reads_the_password_file_in_one_place_for_both_commands(self):
-        import ast
-        source = (Path(__file__).parents[1] / 'admin.py').read_text(encoding='utf-8')
-        self.assertNotIn('password_file).read_text', source, 'the password file is read by password_from_file only')
-        calls = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Call) and getattr(n.func, 'id', '') == 'password_from_file']
-        self.assertEqual(len(calls), 2, 'bootstrap and set-password')
-
     def test_backup_rejects_existing_destination_before_subprocess(self):
         with workspace() as root:
             target = root/'existing.dump'; target.write_bytes(b'original')
@@ -180,84 +101,6 @@ class OperatorSafetyTests(unittest.TestCase):
             with patch('memory_platform.admin.Settings.from_env', return_value=self.settings), patch('memory_platform.admin.Store'), patch('memory_platform.admin.subprocess.run') as run, contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 main(['restore-check', '--backup', str(root/'unused.dump'), '--target-dsn-file', str(target)])
             run.assert_not_called()
-
-
-def main_verify_password(password, encoded):
-    # Reference implementation from main (0.4.1), server/memory_platform/auth.py.
-    try:
-        data = json.loads(encoded)
-        if data['v'] != 1:
-            return False
-        digest = hashlib.scrypt(password.encode(), salt=bytes.fromhex(data['salt']), n=data['n'], r=data['r'], p=data['p'])
-        return hmac.compare_digest(digest.hex(), data['hash'])
-    except (ValueError, KeyError, TypeError):
-        return False
-
-
-class LegacyPasswordTests(unittest.TestCase):
-    PASSWORD = 'synthetic-password-for-rollback'
-
-    def reset(self, other_actors=()):
-        connection = Mock()
-        select_user = Mock()
-        select_user.fetchone.return_value = {'id': 'admin-id'}
-        update = Mock(rowcount=1)
-        select_others = Mock()
-        select_others.fetchall.return_value = other_actors
-        connection.execute.side_effect = [select_user, update, update, select_others]
-        store = AccessMixin()
-        store.transaction = lambda: contextlib.nullcontext(connection)
-        store._access_changed = Mock()
-        settings = Mock(dsn='postgresql://fixture@127.0.0.1/fixture')
-        with workspace() as root:
-            secret = root / 'bootstrap_password'
-            secret.write_bytes((self.PASSWORD + '\n').encode())
-            with patch('memory_platform.admin.Settings.from_env', return_value=settings), patch('memory_platform.admin.Store', return_value=store), contextlib.redirect_stdout(io.StringIO()) as output:
-                main(['set-password', '--username', 'admin', '--password-file', str(secret), '--legacy-cost'])
-        _, params = connection.execute.call_args_list[1].args
-        return params[0], output.getvalue(), connection.execute.call_args_list
-
-    def test_legacy_cost_writes_a_v1_hash_accepted_by_main_and_rehashed_by_the_current_login(self):
-        with patch.object(passwords, 'TARGET', (2 ** 17, 8, 1)):
-            encoded, output, queries = self.reset()
-            data = json.loads(encoded)
-            self.assertEqual(set(data), {'v', 'n', 'r', 'p', 'salt', 'hash'})
-            self.assertEqual((data['v'], data['n'], data['r'], data['p']), (1, 16384, 8, 1))
-            self.assertTrue(main_verify_password(self.PASSWORD, encoded))
-            self.assertTrue(passwords.verify_password(self.PASSWORD, encoded))
-            ok, rehashed = passwords.check_login(self.PASSWORD, encoded)
-        self.assertTrue(ok)
-        self.assertEqual(json.loads(rehashed)['n'], 2 ** 17)
-        self.assertFalse(main_verify_password(self.PASSWORD, rehashed))
-        with self.assertRaises(ValueError):
-            hashlib.scrypt(self.PASSWORD.encode(), salt=bytes.fromhex(data['salt']), n=2 ** 17, r=8, p=1)
-        self.assertEqual(json.loads(output)['sessions_revoked'], 1)
-        self.assertEqual(json.loads(output)['keys_revoked'], 0)
-        self.assertFalse(any('memory.api_keys' in query.args[0] for query in queries))
-
-    def test_legacy_compatibility_requires_the_verifiers_digest_size(self):
-        encoded = passwords.hash_password(self.PASSWORD, legacy_cost=True)
-        truncated = json.dumps(dict(json.loads(encoded), hash='ab' * 63))
-        self.assertTrue(passwords.legacy_hash_compatible(encoded))
-        self.assertFalse(main_verify_password(self.PASSWORD, truncated))
-        self.assertFalse(passwords.legacy_hash_compatible(truncated))
-
-    def test_legacy_compatibility_checks_scrypts_n_limit_for_small_r(self):
-        encoded = json.dumps({'v': 1, 'n': 2 ** 16, 'r': 1, 'p': 1, 'salt': '00' * 16, 'hash': 'ab' * 64})
-        self.assertFalse(main_verify_password(self.PASSWORD, encoded))
-        self.assertFalse(passwords.legacy_hash_compatible(encoded))
-
-    def test_legacy_reset_reports_only_names_of_accounts_with_incompatible_hashes(self):
-        legacy = {'v': 1, 'n': 16384, 'r': 8, 'p': 1, 'salt': '00' * 16, 'hash': 'ab' * 64}
-        stronger = dict(legacy, n=2 ** 17)
-        malformed = dict(legacy, salt='invalid')
-        others = [{'username': name, 'password_hash': value} for name, value in (
-            ('anna', json.dumps(malformed)), ('ben', json.dumps(legacy)), ('zoe', json.dumps(stronger)))]
-        _, output, queries = self.reset(others)
-        self.assertEqual(json.loads(output)['incompatible_users'], ['anna', 'zoe'])
-        self.assertNotIn(legacy['hash'], output)
-        self.assertNotIn(legacy['salt'], output)
-        self.assertEqual(queries[-1].args[1], ('admin-id', '!service-account'))
 
 
 class AdminPostgresTests(unittest.TestCase):
@@ -363,7 +206,7 @@ class AdminPostgresTests(unittest.TestCase):
         from psycopg import sql
         from psycopg.conninfo import conninfo_to_dict, make_conninfo
         self.store.ingest_event(self.actor, event(self.project))
-        self.store.create_user(self.actor, {'username': 'grant-' + uuid.uuid4().hex[:14], 'password': 'synthetic-password-only', 'project_ids': [self.project], 'scopes': ['read']})
+        self.store.create_user(self.actor, {'username': 'grant-' + uuid.uuid4().hex[:14], 'project_ids': [self.project], 'scopes': ['read']})
         content = 'An approved synthetic source.'
         document = {'document_id': str(uuid.uuid4()), 'version': 1, 'title': 'Source', 'content': content, 'tags': ['note:one,two'],
                     'source': {'uri': 'fixture://approved', 'sha256': hashlib.sha256(content.encode()).hexdigest()},
@@ -607,144 +450,7 @@ class BackfillChunksTests(unittest.TestCase):
         self.assertEqual(json.loads(output.getvalue()), {'status': 'skipped', 'reason': 'embeddings_disabled', 'enqueued': 0})
 
 
-class SetPasswordTests(pw.Fixture):
-    """CA-02 (T-10): `admin set-password --username --password-file` on the writer of the store (DC-10): new password, every session of the user closed, audited, nothing printed."""
-    NEW = 'replacement-password-789'
-
-    def run_command(self, username='ana', password=None, extra=(), ending='\n'):
-        settings = Mock(dsn=self.dsn, project_maps={})
-        with workspace() as root:
-            secret = root / 'password'
-            secret.write_bytes(((self.NEW if password is None else password) + ending).encode('utf-8'))
-            out, err = io.StringIO(), io.StringIO()
-            with patch('memory_platform.admin.Settings.from_env', return_value=settings), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                try:
-                    main(['set-password', '--username', username, '--password-file', str(secret), *extra])
-                    status = 0
-                except SystemExit as exit:
-                    status = exit.code
-        return status, out.getvalue(), err.getvalue()
-
-    def sessions(self):
-        from memory_platform.auth import Auth
-        auth = Auth(self.store, ['https://memory.example'])
-        return [auth.login('ana', pw.PASSWORD, '192.0.2.%d' % n) for n in (10, 11)]
-
-    def test_it_sets_the_password_closes_every_session_and_audits(self):
-        first, second = self.sessions()
-        status, out, err = self.run_command()
-        self.assertEqual(status, 0, err)
-        self.assertEqual(json.loads(out)['status'], 'password_set')
-        self.assertEqual(json.loads(out)['sessions_revoked'], 2)
-        for session in (first, second):
-            with self.assertRaises(MemoryError) as raised:
-                self.auth.authenticate_session(session['session_token'])
-            self.assertEqual(raised.exception.status_code, 401)
-        with self.assertRaises(MemoryError):
-            self.auth.login('ana', pw.PASSWORD, '192.0.2.12')
-        self.assertEqual(self.auth.login('ana', self.NEW, '192.0.2.12')['actor']['username'], 'ana')
-        with self.psycopg.connect(self.dsn) as c:
-            events = c.execute("SELECT action,resource_id FROM memory.audit_events WHERE action LIKE 'password.%' ORDER BY id").fetchall()
-            ana = c.execute("SELECT id FROM memory.actors WHERE username='ana'").fetchone()[0]
-        self.assertEqual(events, [('password.reset', ana)])
-
-    def test_neither_the_output_nor_the_logs_nor_the_events_hold_the_password_or_its_hash(self):
-        self.sessions()
-        with self.assertNoLogs(level='DEBUG'):
-            status, out, err = self.run_command()
-        self.assertEqual(status, 0, err)
-        with self.psycopg.connect(self.dsn) as c:
-            stored = c.execute("SELECT password_hash FROM memory.actors WHERE username='ana'").fetchone()[0]
-            events = json.dumps(c.execute('SELECT * FROM memory.audit_events').fetchall(), default=str)
-        salt, digest = json.loads(stored)['salt'], json.loads(stored)['hash']
-        for text in (out, err, events):
-            for secret in (self.NEW, stored, salt, digest):
-                self.assertNotIn(secret, text)
-
-    def key_of(self, username, name):
-        """A key of `username` (an administrator of p1 made for the test); returns the token."""
-        actor = self.auth.login(username, pw.PASSWORD, '192.0.2.30')['actor']
-        return self.store.create_key(actor, {'name': name, 'project_ids': ['p1'], 'scopes': ['read']})['token']
-
-    def test_the_keys_of_the_user_stay_unless_revoke_keys_is_given_and_then_only_that_users(self):
-        """Gap 7: by default the keys stay (they are credentials of their own); `--revoke-keys` revokes them in the same transaction and the output says how many."""
-        self.store.create_user(self.admin, {'username': 'owner', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
-        mine, also_mine = self.key_of('owner', 'one'), self.key_of('owner', 'two')
-        other = self.store.create_key(self.admin, {'name': 'root key', 'project_ids': ['p1'], 'scopes': ['read']})['token']
-        status, out, err = self.run_command('owner')
-        self.assertEqual(status, 0, err)
-        self.assertEqual(json.loads(out)['keys_revoked'], 0)
-        for token in (mine, also_mine):
-            self.assertEqual(self.auth.authenticate_bearer(token)['username'], 'owner', 'by default the key keeps working')
-        status, out, err = self.run_command('owner', extra=['--revoke-keys'])
-        self.assertEqual(status, 0, err)
-        self.assertEqual((json.loads(out)['status'], json.loads(out)['keys_revoked']), ('password_set', 2))
-        for token in (mine, also_mine):
-            with self.assertRaises(MemoryError) as raised:
-                self.auth.authenticate_bearer(token)
-            self.assertEqual(raised.exception.status_code, 401)
-        self.assertEqual(self.auth.authenticate_bearer(other)['username'], 'root-user', 'the keys of another user are not touched')
-        status, out, err = self.run_command('owner', extra=['--revoke-keys'])  # a second time: nothing left to revoke
-        self.assertEqual(json.loads(out)['keys_revoked'], 0)
-        with self.psycopg.connect(self.dsn) as c:
-            events = c.execute("SELECT action FROM memory.audit_events WHERE action IN ('password.reset','keys.revoked') ORDER BY id").fetchall()
-        self.assertEqual(events, [('password.reset',), ('keys.revoked',), ('password.reset',), ('password.reset',)], 'the revocation is audited once, with its own event, only when it revoked something')
-
-    def test_revoke_keys_prints_and_logs_no_secret(self):
-        self.store.create_user(self.admin, {'username': 'owner', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
-        token = self.key_of('owner', 'one')
-        with self.assertNoLogs(level='DEBUG'):
-            status, out, err = self.run_command('owner', extra=['--revoke-keys'])
-        self.assertEqual(status, 0, err)
-        with self.psycopg.connect(self.dsn) as c:
-            events = json.dumps(c.execute('SELECT * FROM memory.audit_events').fetchall(), default=str)
-        for text in (out, err, events):
-            for secret in (self.NEW, token, token[:10], token_hash(token)):
-                self.assertNotIn(secret, text)
-
-    def test_the_cli_documents_revoke_keys_and_the_writer_has_it_off_by_default(self):
-        import inspect
-        self.assertFalse(inspect.signature(self.store.set_password).parameters['revoke_keys'].default)
-        with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit):
-            main(['set-password', '--help'])
-        self.assertIn('--revoke-keys', out.getvalue())
-
-    def test_the_password_file_loses_one_final_line_break_and_nothing_else(self):
-        """Gap 8: no `.strip()`. A password may start or end with a space; only the line break that an editor or `echo` adds is removed (LF or CR LF), once."""
-        for text, ending, expected in (('  padded password 1  ', '\r\n', '  padded password 1  '), ('no-final-line-break-12', '', 'no-final-line-break-12'),
-                                       ('two-line-breaks-123', '\n\n', 'two-line-breaks-123\n'), ('tab-at-the-end-1234\t', '\n', 'tab-at-the-end-1234\t')):
-            with self.subTest(text=text, ending=ending):
-                status, out, err = self.run_command(password=text, ending=ending)
-                self.assertEqual(status, 0, err)
-                self.assertTrue(passwords.verify_password(expected, self.stored_hash()))
-                if text != expected or text.strip() != text:
-                    self.assertFalse(passwords.verify_password(text.strip(), self.stored_hash()), 'what the old command stored')
-
-    def test_a_short_password_or_an_unknown_user_changes_nothing(self):
-        before = self.stored_hash()
-        for username, password in (('ana', 'short'), ('nobody', self.NEW)):
-            status, out, err = self.run_command(username, password)
-            self.assertNotEqual(status, 0)
-        self.assertEqual(self.stored_hash(), before)
-        self.assertEqual(self.auth.login('ana', pw.PASSWORD, '192.0.2.20')['actor']['username'], 'ana')
-
-    def test_the_command_derives_once_at_the_target_cost_and_uses_no_gate(self):
-        with pw.Derivations() as spy, patch.object(passwords, 'GATE', None):  # the API's gate is not the operator's: a None gate would break any use of it
-            self.assertEqual(self.run_command()[0], 0)
-        self.assertEqual(spy.calls, [passwords.TARGET])
-
-    def test_admin_py_has_no_sql_of_its_own_for_it(self):
-        import ast
-        source = (Path(__file__).parents[1] / 'admin.py').read_text(encoding='utf-8')
-        branch = next(node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.If) and 'set-password' in ast.dump(node.test))
-        body = [node for statement in branch.body for node in ast.walk(statement)]  # the `elif` chain hangs the next commands from `orelse`: only this one's own statements
-        for node in body:
-            self.assertFalse(isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'execute', 'the branch of set-password runs SQL itself')
-            self.assertFalse(isinstance(node, ast.Constant) and isinstance(node.value, str) and 'memory.' in node.value, 'the branch of set-password names a table')
-        self.assertTrue(any(isinstance(n, ast.Attribute) and n.attr == 'set_password' for n in body), 'it calls the writer of the store')
-
-
-class DisableUserCommandTests(pw.Fixture):
+class DisableUserCommandTests(accounts.Fixture):
     """CA-03 (T-13): `admin disable-user` and `admin enable-user` on the writer of the store (DC-10): the same effect and audit as `PATCH /v1/users/{id}`, no SQL of their own."""
 
     def run_command(self, command, username='ana'):
@@ -765,14 +471,14 @@ class DisableUserCommandTests(pw.Fixture):
     def test_disable_closes_the_sessions_and_the_keys_and_enable_brings_back_only_the_keys(self):
         from memory_platform.auth import Auth
         auth = Auth(self.store, ['https://memory.example'])
-        self.store.create_user(self.admin, {'username': 'kim', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
-        session = auth.login('kim', pw.PASSWORD, '192.0.2.30')
+        self.store.create_user(self.admin, {'username': 'kim', 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
+        session = sign_in(auth, 'kim', '192.0.2.30')
         token = self.store.create_key(session['actor'], {'name': 'k', 'project_ids': ['p1'], 'scopes': ['read']})['token']
         status, out, err = self.run_command('disable-user', 'kim')
         self.assertEqual(status, 0, err)
         result = json.loads(out)
         self.assertEqual((result['status'], result['username'], result['disabled'], result['sessions_revoked']), ('user_disabled', 'kim', True, 1))
-        for check in (lambda: auth.authenticate_session(session['session_token']), lambda: auth.authenticate_bearer(token), lambda: auth.login('kim', pw.PASSWORD, '192.0.2.31')):
+        for check in (lambda: auth.authenticate_session(session['session_token']), lambda: auth.authenticate_bearer(token), lambda: sign_in(auth, 'kim', '192.0.2.31')):
             with self.assertRaises(MemoryError) as refused:
                 check()
             self.assertEqual(refused.exception.status_code, 401)
@@ -782,7 +488,7 @@ class DisableUserCommandTests(pw.Fixture):
         self.assertEqual(auth.authenticate_bearer(token)['username'], 'kim', 'the key comes back')
         with self.assertRaises(MemoryError):
             auth.authenticate_session(session['session_token'])
-        kim = auth.login('kim', pw.PASSWORD, '192.0.2.32')['actor']['id']
+        kim = sign_in(auth, 'kim', '192.0.2.32')['actor']['id']
         self.assertEqual(self.events(), [('user.disabled', None, kim), ('user.enabled', None, kim)], 'the same events as the route, with no actor (the operator is not an actor of the service)')
 
     def test_the_last_active_administrator_and_an_unknown_user_exit_non_zero_and_change_nothing(self):
@@ -810,7 +516,163 @@ class DisableUserCommandTests(pw.Fixture):
         self.assertTrue(any(isinstance(n, ast.Attribute) and n.attr == 'operator_set_disabled' for n in body), 'it calls the writer of the store')
 
 
-class SetKeyLimitsCommandTests(pw.Fixture):
+class IdentityCommandTests(accounts.Fixture):
+    """CA-26 (T-48): the commands of the operator on the Google accounts, the role and the keys of a user. `root-user` is the only administrator."""
+
+    def run_command(self, *argv, invite_ttl=259200):
+        settings = Mock(dsn=self.dsn, project_maps={}, invite_ttl=invite_ttl)
+        out = io.StringIO()
+        with patch('memory_platform.admin.Settings.from_env', return_value=settings), contextlib.redirect_stdout(out):
+            try:
+                main(list(argv))
+            except SystemExit as exit:
+                self.assertEqual(out.getvalue(), '')
+                return exit.code
+        return json.loads(out.getvalue())
+
+    def sql(self, query, *args):
+        with self.psycopg.connect(self.dsn) as c:
+            cursor = c.execute(query, args)
+            return cursor.fetchall() if cursor.description else None
+
+    def google(self, sub, email):
+        return self.auth.google_login({'sub': sub, 'email': email}, '192.0.2.9')
+
+    def content(self):
+        return [self.sql(f'SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM memory.{table} t') for table in ('actors', 'actor_identities', 'pending_links', 'web_sessions', 'api_keys', 'audit_events')]
+
+    def events(self):
+        self.assertEqual(self.sql("SELECT count(*) FROM memory.audit_events WHERE actor_id IS NOT NULL AND (action LIKE 'user.admin%%' OR action LIKE 'identity.un%%')"), [(0,)], 'the operator is no actor')
+        return [row[0] for row in self.sql("SELECT action FROM memory.audit_events WHERE action LIKE 'identit%%' OR action LIKE 'user.admin%%' OR action='keys.revoked' ORDER BY id")]
+
+    def test_link_lets_the_account_enter_once_and_says_no_secret(self):
+        made = self.run_command('link-identity', '--username', 'ana', '--email', 'Ana@Example.com', invite_ttl=3600)
+        self.assertEqual({k: made[k] for k in ('status', 'username', 'email')}, {'status': 'identity_link_pending', 'username': 'ana', 'email': 'ana@example.com'})
+        self.assertEqual(set(made), {'status', 'username', 'email', 'expires_at'})
+        self.assertAlmostEqual(float(self.sql('SELECT extract(epoch FROM expires_at-created_at) FROM memory.pending_links')[0][0]), 3600, delta=2)
+        self.assertTrue(self.google('ana-google', 'ana@example.com'))
+        self.assertIsNone(self.google('second', 'ana@example.com'), 'it is spent')
+        self.assertEqual(self.events(), ['identity.link_promised', 'identity.linked'])
+
+    def test_a_new_link_replaces_the_one_of_the_address_and_the_ones_of_the_user(self):
+        self.run_command('link-identity', '--username', 'ana', '--email', 'mistyped@example.com')
+        self.run_command('link-identity', '--username', 'ana', '--email', 'shared@example.com')
+        self.assertIsNone(self.google('stranger', 'mistyped@example.com'))
+        self.run_command('link-identity', '--username', 'root-user', '--email', 'shared@example.com')
+        token = self.google('someone', 'shared@example.com')
+        self.assertEqual(self.auth.authenticate_session(token)['username'], 'root-user', 'the last order of the operator')
+        self.assertEqual(self.sql('SELECT count(*) FROM memory.pending_links WHERE consumed_at IS NULL AND revoked_at IS NULL'), [(0,)])
+
+    def test_two_orders_for_one_address_at_once_leave_one_link(self):
+        order = lambda username: lambda: self.store.operator_link_identity(username, 'shared@example.com')['username']
+        with self.psycopg.connect(self.dsn, autocommit=True) as self.observer:
+            self.someone_waits_for_a_lock = lambda: UsersFixture.someone_waits_for_a_lock(self)
+            out = UsersFixture.run_held(self, order('ana'), order('root-user'), self.store, '_access_changed')
+        self.assertEqual(out, (True, 'ana', 'root-user'))
+        self.assertEqual(self.sql('SELECT a.username FROM memory.pending_links l JOIN memory.actors a ON a.id=l.actor_id WHERE l.consumed_at IS NULL AND l.revoked_at IS NULL'), [('root-user',)], 'the last order')
+
+    def test_what_is_refused_changes_nothing(self):
+        self.sql("INSERT INTO memory.actors(id,username,password_hash,disabled) VALUES('off','off','!external',true)")
+        sign_in(self.auth, 'root-user')
+        before = self.content()
+        for argv, message in ((['link-identity', '--username', 'nobody', '--email', 'a@example.com'], 'link_identity_failed: not_found'),
+                              (['link-identity', '--username', 'off', '--email', 'a@example.com'], 'link_identity_failed: conflict'),
+                              (['link-identity', '--username', 'ana', '--email', 'ana'], 'link_identity_failed: invalid_email'),
+                              (['link-identity', '--username', 'ana', '--email', '\u212aim@example.com'], 'link_identity_failed: invalid_email'),
+                              (['set-admin', '--username', 'nobody'], 'set_admin_failed: not_found'), (['set-admin', '--username', 'root-user', '--off'], 'set_admin_failed: conflict'),
+                              (['unlink-identity', '--username', 'root-user', '--all'], 'unlink_identity_failed: conflict'),
+                              (['unlink-identity', '--username', 'ana', '--all'], 'unlink_identity_failed: not_found'),
+                              (['revoke-keys', '--username', 'nobody'], 'revoke_keys_failed: not_found'), (['list-identities', '--username', 'nobody'], 'list_identities_failed: not_found')):
+            with self.subTest(argv):
+                self.assertEqual(self.run_command(*argv), message)
+        self.assertEqual(self.content(), before)
+
+    def test_the_last_administrator_that_can_enter_keeps_the_role_and_an_identity(self):
+        sign_in(self.auth, 'root-user')
+        self.run_command('set-admin', '--username', 'ana')
+        for argv in (['set-admin', '--username', 'root-user', '--off'], ['unlink-identity', '--username', 'root-user', '--all']):
+            self.assertRegex(self.run_command(*argv), 'conflict$', 'ana administers but has no account of Google to enter with')
+        sign_in(self.auth, 'ana')
+        self.sql("UPDATE memory.actors SET disabled=true WHERE username='ana'")
+        self.assertRegex(self.run_command('set-admin', '--username', 'root-user', '--off'), 'conflict$', 'nor a disabled one')
+        self.sql("UPDATE memory.actors SET disabled=false WHERE username='ana'")
+        self.assertEqual(self.run_command('set-admin', '--username', 'root-user', '--off'), {'status': 'admin_set', 'username': 'root-user', 'administrator': False})
+        self.assertEqual(self.run_command('set-admin', '--username', 'root-user', '--off')['administrator'], False, 'again: nothing to do')
+        self.assertEqual(self.events(), ['user.admin_granted', 'user.admin_withdrawn'])
+
+    def test_disabling_keeps_an_administrator_that_can_enter(self):
+        """T-50 (M-3)."""
+        sign_in(self.auth, 'root-user')
+        self.run_command('set-admin', '--username', 'ana')
+        self.assertEqual(self.run_command('disable-user', '--username', 'root-user'), 'disable_user_failed: conflict', 'ana has no account of Google to enter with')
+        sign_in(self.auth, 'ana')
+        self.assertEqual(self.run_command('disable-user', '--username', 'root-user')['disabled'], True)
+
+    def test_the_role_takes_effect_on_the_next_request(self):
+        actor = sign_in(self.auth, 'ana')['actor']
+        self.run_command('set-admin', '--username', 'ana')
+        self.assertTrue(self.store.list_users(actor))
+        sign_in(self.auth, 'root-user')
+        self.run_command('set-admin', '--username', 'ana', '--off')
+        with self.assertRaises(MemoryError) as refused:
+            self.store.list_users(actor)
+        self.assertEqual(refused.exception.status_code, 403)
+
+    def test_unlink_closes_the_sessions_and_the_pending_links(self):
+        self.run_command('link-identity', '--username', 'root-user', '--email', 'new@example.com')
+        old, new = sign_in(self.auth, 'root-user')['session_token'], self.google('new', 'new@example.com')
+        self.run_command('link-identity', '--username', 'root-user', '--email', 'third@example.com')
+        self.sql("UPDATE memory.actor_identities SET email='old@example.com' WHERE subject='subject-of-root-user'")
+        self.assertEqual(self.run_command('unlink-identity', '--username', 'root-user', '--email', 'OLD@example.com'),
+                         {'status': 'identity_unlinked', 'username': 'root-user', 'identities_removed': 1, 'links_revoked': 0, 'sessions_revoked': 2}, 'the administrator keeps the new one')
+        for token in (old, new):
+            with self.assertRaises(MemoryError):
+                self.auth.authenticate_session(token)
+        self.assertIsNone(self.google('subject-of-root-user', 'old@example.com'))
+        self.assertTrue(self.google('new', 'new@example.com'))
+        self.assertRegex(self.run_command('unlink-identity', '--username', 'root-user', '--email', 'new@example.com'), 'conflict$')
+        self.assertEqual(self.run_command('unlink-identity', '--username', 'root-user', '--email', 'third@example.com')['links_revoked'], 1)
+        self.assertIsNone(self.google('third', 'third@example.com'))
+
+    def test_two_administrators_do_not_lose_the_way_in_at_once(self):
+        for name in ('root-user', 'ana'):
+            sign_in(self.auth, name)
+        self.run_command('set-admin', '--username', 'ana')
+        with self.psycopg.connect(self.dsn, autocommit=True) as self.observer:
+            self.someone_waits_for_a_lock = lambda: UsersFixture.someone_waits_for_a_lock(self)
+            waited, first, second = UsersFixture.run_held(self, lambda: self.store.operator_set_admin('ana', False), lambda: self.store.operator_unlink_identities('root-user'), self.store, '_access_changed')
+        self.assertEqual((waited, first['administrator'], type(second)), (True, False, Conflict))
+
+    def test_list_shows_who_can_enter_without_the_subject(self):
+        sign_in(self.auth, 'root-user')
+        self.run_command('link-identity', '--username', 'ana', '--email', 'ana@example.com')
+        listed = self.run_command('list-identities')
+        self.assertNotIn('subject-of', json.dumps(listed))
+        ana, root = listed['users']
+        self.assertEqual((ana['username'], ana['identities'], [p['email'] for p in ana['pending']]), ('ana', [], ['ana@example.com']))
+        self.assertEqual((root['username'], root['administrator'], root['disabled'], len(root['identities']), root['pending']), ('root-user', True, False, 1, []))
+        self.assertEqual([u['username'] for u in self.run_command('list-identities', '--username', 'ana')['users']], ['ana'])
+        self.assertEqual(self.events().count('identities.listed'), 2)
+        self.sql("UPDATE memory.pending_links SET created_at=created_at-interval '1 day',expires_at=clock_timestamp()")
+        self.assertEqual(self.run_command('list-identities', '--username', 'ana')['users'][0]['pending'], [], 'an expired link opens nothing')
+
+    def test_revoke_keys_revokes_every_key_of_the_user_and_of_nobody_else(self):
+        self.store.create_user(self.admin, {'username': 'kim', 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
+        actor = sign_in(self.auth, 'kim')['actor']
+
+        def make(who):
+            return self.store.create_key(who, {'name': 'k', 'project_ids': ['p1'], 'scopes': ['read']})
+        first, other = make(actor), make(self.admin)
+        rotated = self.store.rotate_key(actor, first['id'], 3600)
+        self.assertEqual(self.run_command('revoke-keys', '--username', 'kim'), {'status': 'keys_revoked', 'username': 'kim', 'keys_revoked': 2})
+        for token in (first['token'], rotated['token']):
+            with self.assertRaises(MemoryError):
+                self.auth.authenticate_bearer(token)
+        self.assertTrue(self.auth.authenticate_bearer(other['token']))
+        self.assertEqual(self.events(), ['keys.revoked'])
+
+
+class SetKeyLimitsCommandTests(accounts.Fixture):
     """CA-18 (T-57): `admin set-key-limits` is the only way to give a key limits of its own (no route of `/v1`, no control in the portal): it writes `api_keys.limits` through the
     writer of the store, audited, and `--clear` takes the key back to the global values. The shape is closed: whole numbers of 0 or more, known names only."""
 
@@ -900,100 +762,3 @@ class SetKeyLimitsCommandTests(pw.Fixture):
         from memory_platform.config import Settings
         document = create_app(Settings('unused'), Mock(), Mock(), Mock()).openapi()
         self.assertFalse([path for path in document['paths'] if 'limit' in path], 'no route of /v1 sets the limits of a key (a declared exception, CA-18)')
-
-
-class RevokeKeysRaceTests(pw.Fixture):
-    """Fix2 of the review of phase 2 (attempt 2, gap 1): `create_key` and `set-password --revoke-keys` for the same user at once.
-
-    `create_key` takes `FOR SHARE` on the row of the owner of the key, then checks the credential again: if `set_password` (which holds the row, uncommitted, with the sessions and the keys already
-    revoked) wins, the creation waits and then fails with 401; if the creation wins, the `UPDATE api_keys` of `set_password` waits for it and revokes the new key too. Both orders are made with a
-    writer whose transaction is open (a hook after its last statement) and the wait seen in `pg_stat_activity`: no `sleep`, no clock."""
-    BODY = {'name': 'race', 'project_ids': ['p1'], 'scopes': ['read']}
-
-    def setUp(self):
-        super().setUp()
-        self.store.create_user(self.admin, {'username': 'owner', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
-        self.observer = self.psycopg.connect(self.dsn, autocommit=True)
-        self.addCleanup(self.observer.close)
-
-    def creator(self, kind):
-        """The credential that makes the key: a session of `owner`, or a key of `owner`."""
-        self.set_hash(passwords.hash_password(pw.PASSWORD), 'owner')  # what a previous round of set-password replaced
-        session = self.auth.login('owner', pw.PASSWORD, '192.0.2.40')['actor']
-        if kind == 'session':
-            return session
-        token = self.store.create_key(session, {'name': 'first', 'project_ids': ['p1'], 'scopes': ['read', 'admin']})['token']
-        return self.auth.authenticate_bearer(token)
-
-    def someone_waits_for_a_lock(self):
-        return self.observer.execute("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND pid<>pg_backend_pid()").fetchone()[0] > 0
-
-    def live_keys(self):
-        return self.observer.execute("SELECT count(*) FROM memory.api_keys WHERE actor_id=(SELECT id FROM memory.actors WHERE username='owner') AND revoked_at IS NULL").fetchone()[0]
-
-    def run_pair(self, first, hold_in, second):
-        """`first` runs on a thread and stops, with its transaction open, inside `hold_in` (a method name of the store); `second` starts then and the wait for a lock is seen; `first` is released.
-        Returns (waited, outcome of first, outcome of second)."""
-        import threading
-        entered, release = threading.Event(), threading.Event()
-        out = {}
-        real = getattr(self.store, hold_in)
-
-        def hold(c, actor, action, *args, **kwargs):
-            result = real(c, actor, action, *args, **kwargs)
-            if action in ('key.created', 'password.reset'):
-                entered.set()
-                release.wait(60)
-            return result
-
-        def run(name, call):
-            try:
-                out[name] = call()
-            except BaseException as exc:  # reported by the assertions
-                out[name] = exc
-        with patch.object(self.store, hold_in, hold):
-            one = threading.Thread(target=run, args=('first', first))
-            one.start()
-            try:
-                self.assertTrue(entered.wait(60), 'the first transaction never reached its last statement')
-                two = threading.Thread(target=run, args=('second', second))
-                two.start()
-                import time
-                deadline = time.monotonic() + 60
-                while two.is_alive() and not self.someone_waits_for_a_lock() and time.monotonic() < deadline:
-                    pass  # no sleep: each pass is a round trip to the database
-                waited = self.someone_waits_for_a_lock()
-            finally:
-                release.set()
-            one.join(60)
-            two.join(60)
-        self.assertFalse(one.is_alive() or two.is_alive())
-        return waited, out.get('first'), out.get('second')
-
-    def test_set_password_that_commits_first_makes_the_creation_wait_and_then_fail(self):
-        for kind in ('session', 'key'):
-            with self.subTest(credential=kind):
-                actor = self.creator(kind)
-                before = self.live_keys()
-                waited, revoked, created = self.run_pair(lambda: self.store.set_password('owner', 'replacement-password-789', revoke_keys=True), '_audit',
-                                                         lambda: self.store.create_key(actor, self.BODY))
-                self.assertTrue(waited, 'the creation did not wait for the transaction of set-password (no lock on the row of the owner)')
-                self.assertIsInstance(created, MemoryError, created)
-                self.assertEqual(created.status_code, 401)
-                self.assertEqual(self.live_keys(), 0, 'no key of the user is alive: the one of the race was not created')
-                self.assertEqual(revoked['keys_revoked'], before)
-
-    def test_a_creation_that_commits_first_is_revoked_by_set_password(self):
-        for kind in ('session', 'key'):
-            with self.subTest(credential=kind):
-                actor = self.creator(kind)
-                before = self.live_keys()
-                waited, created, revoked = self.run_pair(lambda: self.store.create_key(actor, self.BODY), '_audit',
-                                                         lambda: self.store.set_password('owner', 'replacement-password-789', revoke_keys=True))
-                self.assertTrue(waited, 'set-password did not wait for the creation in progress')
-                self.assertIsInstance(created, dict, created)
-                self.assertEqual(revoked['keys_revoked'], before + 1, 'the new key is counted by the revocation')
-                self.assertEqual(self.live_keys(), 0)
-                with self.assertRaises(MemoryError) as raised:
-                    self.auth.authenticate_bearer(created['token'])
-                self.assertEqual(raised.exception.status_code, 401)

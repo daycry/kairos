@@ -1,14 +1,17 @@
+**English** · [Español](release-cli.es.md)
+
 # CLI release preparation and public verification
 
-The CLI tarball installs the client bridge. The Linux x86-64 ZIP described in the [server guide](server-install.md) installs the server. Building one artifact does not publish or install the other.
+For maintainers. This page explains how to build and check the npm package of the [client](../client/README.md), and how to verify a publication. The [server](server-install.md) has its own package: building or publishing one does nothing to the other.
 
-Version 0.4.2 passed the offline `release:check` on 2026-12-15 with Node 22 on Windows. The check built a temporary tarball, compared its files with the source and verified installation using an empty cache. It did not publish anything. The client can upgrade installations of 0.4.1 in place with `install --replace`. The 0.3.0 changes, which 0.4.0 through 0.4.2 keep: the automatic context asks for the semantic layer (`semantic: true`) and carries the server's optional `degraded` field, sending one request with `semantic_budget_ms: 1100` (no client retry) so the server itself answers lexical-only with `degraded.reason = timeout` when the semantic layer is slower than that budget; installations of 0.2.0 upgrade in place (`COMPATIBLE_VERSIONS`). Publication is blocked: the publisher's npm account is blocked (F-06 of `docs/roadmap/2026-11-06-functional-parity/tasks.md` is still open) and no `npm publish` was run for this version. Status of the previous version on 2026-11-09: `release:check` passed again on the reviewed tarball (sha256 `c7316e0d813edd584edbca7b0c6d19950e2a7eb2d5809cdc0e088e144da84451`); publication was attempted but not completed and `registry-check` returns exit 2 (version not found). A local package, a successful native-client test, and a public npm distribution are separate deliverables. This procedure never treats one as proof of another.
+**Status.** The current version is 0.4.2. **It is not published on npm**, and no publication is planned for now. It passed `release:check` on 2026-12-15 with Node 22 on Windows. The READMEs changed after that date, so run the check again before you deliver a package.
 
 ## Prepare without publishing
 
 From `client`:
 
 ```powershell
+New-Item -ItemType Directory -Force ./artifacts | Out-Null
 npm test
 node tests/npx-smoke.mjs
 npm pack --ignore-scripts --offline --pack-destination ./artifacts
@@ -16,28 +19,42 @@ node tests/artifact-report.mjs ./artifacts/daycry-kairos-0.4.2.tgz
 npm run release:check
 ```
 
-`release:check` is also the `prepublishOnly` gate. It executes the complete imported test suite, performs real fresh-cache offline npx installation in an owned synthetic project, packages source without lifecycle scripts and verifies exact tarball contents against source bytes. It does **not** call `npm publish`, alter working project/client configurations, create a real key or contact a provider. A sandbox process-spawn denial is a failed/unavailable gate, not a passed test; run the gate in an environment that permits Node child processes. `Dockerfile.test` provides pinned Linux Node checks.
+- **`npm run release:check`** does it all in one go: it runs every test, installs the package with npx, without a network and with an empty cache, in a made-up project, and compares the content of the package with the source. npm also runs it before any publication (`prepublishOnly`). It does not publish, change your clients, create keys or call a provider.
+- **`artifact-report.mjs`** only checks a package: the exact list of files, their bytes and that there are no links, duplicates or unsafe paths. It prints the SHA-256 and the SHA-512 integrity. It does not run tests or ask the registry, and its report says so.
+- If your environment does not let Node start child processes, the check has failed, not passed. Run it somewhere else.
+- `client/Dockerfile.test` runs the tests on Linux with a fixed version of Node.
 
-The artifact verifier derives the version and managed runtime file allowlist from current source. It validates tar headers, rejects links, duplicates, traversal and unexpected files, checks source equality and emits SHA-256 and SHA-512 integrity. It reports tests and registry availability as unverified because that command does not run them. Keep historical tarballs and their evidence immutable.
+Do not change a package that was already delivered. If one byte changes, use a new version.
 
 ## Confirm account and scope separately
 
-npm requires two-factor confirmation to publish. With a passkey or security key there is no numeric code for `--otp`: run `npm publish` from an interactive terminal so npm can open the browser confirmation. A non-interactive shell receives `EOTP` instead.
+Before you publish, an authorised person must check who they are and whether they can publish under `@daycry`:
 
-An authorized publisher must check `npm whoami --registry=https://registry.npmjs.org/` and their right to publish under `@daycry`. For an existing package, inspect `npm owner ls @daycry/kairos --registry=https://registry.npmjs.org/`; for a new scope/package, confirm organization membership and publication rights in npm. A package-name search or a logged-in account does not establish scope ownership.
+```powershell
+npm whoami --registry=https://registry.npmjs.org/
+npm owner ls @daycry/kairos --registry=https://registry.npmjs.org/
+```
 
-Do not paste tokens, `.npmrc` contents, OTPs or account session data into reports. Prefer an interactive account flow or trusted publishing. Registry/authentication checks have not been established by this repository's local package tests.
+The second command only works when the package exists. For a new one, check in npm that you belong to the organisation and have the right to publish. A free name or an open session does not prove that the scope is yours.
 
-After the reviewer has approved the exact artifact, license/provenance and ownership evidence, an authorized operator can publish that reviewed tarball with public scoped access. This document is not evidence that publication occurred. Do not overwrite an existing version; use a new version if any bytes change.
+npm asks for a second factor to publish. With a passkey or a security key there is no code for `--otp`: run `npm publish` in an interactive terminal, so that npm can open the browser. Without one you get `EOTP`.
+
+Do not paste tokens, the content of `.npmrc` or one-time codes into a report. Publish exactly the package that was reviewed, with public access, and never over an existing version.
 
 ## Verify public distribution
 
-After an authorized publication, verify the exact version anonymously and compare registry tarball bytes with the reviewed local artifact:
+After a publication, compare the package in the registry with the reviewed one:
 
 ```powershell
 node tests/registry-check.mjs 0.4.2 ./artifacts/daycry-kairos-0.4.2.tgz
 ```
 
-This check reads no npm configuration or tokens. It uses only the official public HTTPS registry, rejects redirects, bounds responses and deadlines, checks package identity and SHA-512 integrity and optionally verifies byte-for-byte equality. Exit 2 means the exact version was not found; exit 1 means verification failed/unavailable. Neither result means the name is owned or available to this account.
+It reads no npm configuration or tokens, and only asks the official registry over HTTPS. It checks the name, the version, the SHA-512 integrity and, if you give a local package, that both are identical.
 
-Finally install the published **exact** version using a new npm cache and a synthetic project/key, with capture/context/code analysis off initially. Check version, installer preview, stable runtime, all three client configurations, idempotence and local doctor as in `tests/npx-smoke.mjs`. Record the exact registry integrity and test result before replacing local-tarball instructions with a public npx command. Do not use a moving `latest` tag as acceptance evidence.
+| Exit code | Meaning |
+|---|---|
+| 0 | Published, and it matches |
+| 1 | The check failed or was not possible |
+| 2 | That version is not in the registry. It does not mean that the name is free or yours |
+
+Then install the **exact** version, never `latest`, with a new npm cache, a made-up project and a made-up key, and with capture, context and code analysis off. Check the version, the preview, the stable runtime, the configuration of the three clients, that a second installation changes nothing, and `doctor`. Only then replace the local instructions with the public `npx` command.

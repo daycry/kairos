@@ -1,315 +1,336 @@
-# Manual de uso de Kairos
+**English** · [Español](manual.es.md)
 
-## Tu primera sesión
+# Kairos user manual
 
-1. Si acabas de importar el paquete, abre el portal y completa [el asistente](server-install.md). Si tu equipo ya usa Kairos, entra con tu cuenta.
-2. En **Configuración** crea un proyecto de prueba. La captura empieza desactivada. Revisa la política antes de habilitarla.
-3. En **Claves para agentes** crea una clave limitada a ese proyecto. Sigue la [guía del cliente](install.md) para conectar el primer agente.
-4. Guarda una decisión de ejemplo con su motivo. Abre otra sesión y pide al agente que recupere la decisión con su fuente. Contrasta el resultado en **Memoria y aprendizajes**.
+For people who work with the portal: to look up, save and review memory, and to manage projects and keys. You do not need to know the server. To install it, read [Install the server](server-install.md); for questions about accounts and permissions, the [identity guide](identity.md).
 
-La búsqueda funciona sin activar respuestas generadas. Para comparar fragmentos y una respuesta con citas consulta [el flujo de corpus](corpus-generated-answers.md).
+The portal is in Spanish. This manual writes its labels as they appear, with a translation the first time.
 
-Las capturas de este manual proceden de las pruebas de interfaz con datos sintéticos aislados; tu panel mostrará tus propios proyectos.
+## Your first session
 
-## Para qué sirve
+1. If you have just imported the package, open the portal and complete [the wizard](server-install.md). If your team already uses Kairos, enter with your Google account.
+2. In **Configuración** (Settings) create a test project. Capture starts off. Review the policy before you turn it on.
+3. In **Claves para agentes** (Agent keys) create a key limited to that project. Follow the [guide to install it in the agents](install.md) to connect the first one.
+4. Save a sample decision with its reason. Open another session and ask the agent to recover the decision with its source. Compare the result in **Memoria y aprendizajes** (Memory and learnings).
 
-Kairos conserva contexto útil entre tareas y agentes. Permite encontrar decisiones de un proyecto, aprender de errores concretos, publicar fuentes aprobadas y comprobar de dónde sale cada resultado. El servicio central evita depender de una carpeta compartida entre todos los clientes.
+Search works without turning on generated answers. To compare fragments with an answer that has citations, see [the corpus flow](corpus-generated-answers.md).
 
-Aprender significa conservar una experiencia que pueda recuperarse más adelante. No significa que se hayan cambiado los pesos del modelo. Una nota puede ser incorrecta, estar pendiente de revisión o haber sido sustituida. Comprueba su versión, evidencia y validación antes de aplicarla.
+The images in this manual come from the interface tests, with made-up data. Your panel shows your own projects, and some control may have moved.
 
-El flujo habitual es consultar antes de actuar, trabajar sobre el proyecto, guardar un resumen pequeño de lo aprendido y comprobar su procesamiento. Las conversaciones completas y los repositorios enteros no son la unidad recomendada de captura.
+## What it is for
 
-## Primer acceso
+Kairos keeps useful context between tasks and agents. You can find the decisions of a project, learn from specific mistakes, publish approved sources and check where each result comes from. The central server avoids a folder shared by every client.
 
-![Pantalla de acceso al panel privado](assets/screenshots/acceso.jpg)
+To learn means to keep an experience that can be recovered later. It does not mean that the weights of the model changed. A note can be wrong, wait for a review or have been replaced. Check its version, evidence and validation before you apply it.
 
-Abre `http://127.0.0.1:5173/` para la web pública. El panel privado está en `/app/` y la documentación publicada en `/docs/`. En una instalación remota usa la dirección HTTPS que facilite su administrador; `127.0.0.1` siempre se refiere a tu propio equipo.
+The usual flow is: look up before you act, work on the project, save a small summary of what you learnt and check that it was processed. Whole conversations and whole repositories are not the recommended unit of capture.
 
-Introduce el usuario y contraseña que haya preparado el administrador. Este manual no incluye credenciales universales. Si no recuerdas la contraseña, solicita al operador el procedimiento de acceso de esa instalación; no compartas la contraseña de bootstrap en incidencias o conversaciones.
+## First access
 
-Después del acceso, Kairos carga los proyectos autorizados. No ver un proyecto puede significar que tu cuenta no tiene permiso o que todavía no se ha creado. Una clave de agente y una contraseña de usuario tienen usos diferentes: la clave sirve para integrar un cliente, no para rellenar el formulario de acceso.
+Open `http://127.0.0.1:5173/` for the public site. The private panel is at `/app/` and the published documentation at `/docs/`. In a remote installation use the HTTPS address that its administrator gives you; `127.0.0.1` always means your own computer.
 
-## Orientarse en el panel
+Press **Entrar con Google** (Sign in with Google) and choose the account that the administrator linked to your user. Kairos has no passwords. If the account is not linked, the portal answers "No se pudo entrar con esa cuenta de Google" (Could not sign in with that Google account): ask the administrator for access.
 
-| Sección | Para qué usarla |
+If you received an invitation, open the link and press **Aceptar con Google** (Accept with Google). The first time it creates your user and a personal project. The link works only once and it expires; if the portal says that it is no longer valid, ask for another one.
+
+After you enter, Kairos loads the projects you are allowed to see. If a project is missing, your account may lack the permission, or nobody has created it yet. An agent key connects a client; it does not open the portal.
+
+## Find your way in the panel
+
+| Section | What to use it for |
 |---|---|
-| Mi trabajo | Revisar listas y tareas persistidas por los agentes; completar una tarea autorizada |
-| Memoria | Revisar notas y aprendizajes recibidos; crear y versionar memoria |
-| Observaciones | Recuperar registros vigentes con su sesión, autor, versión y evidencia |
-| Reglas del proyecto | Revisar guías explícitas, crear versiones y distinguir lo validado de lo pendiente |
-| Actividad | Comprobar entregas registradas sin mostrar entradas ni salidas privadas de herramientas |
-| Consultar corpus | Crear una selección de memorias y obtener respuestas generadas con citas |
-| Buscar | Recuperar resultados por contenido y preparar contexto acotado |
-| Mapa | Explorar documentos, memorias y relaciones visualmente |
-| Sesiones | Localizar sesiones y consultar memoria vinculada |
-| Historia | Revisar el recorrido cronológico de los eventos |
-| Operaciones | Comprobar el procesamiento y los fallos pendientes |
-| Configuración | Administrar proyectos, políticas, usuarios y claves si tienes permiso |
+| Mi trabajo (My work) | Review the lists and tasks that the agents saved; complete a task you are allowed to |
+| Memoria y aprendizajes (Memory and learnings) | Review the notes and learnings received; create memory and new versions |
+| Observaciones (Observations) | Recover current records with their session, author, version and evidence |
+| Reglas del proyecto (Project rules) | Review explicit guides, create versions and tell validated from pending |
+| Actividad (Activity) | Check the deliveries recorded, without the private inputs or outputs of tools |
+| Consultar corpus (Ask a corpus) | Create a selection of memories and get generated answers with citations |
+| Buscar y contexto (Search and context) | Recover results by content and prepare a bounded context |
+| Sesiones y agentes (Sessions and agents) | Find sessions and look at their memory |
+| Historia (History) | Review the events in order of time |
+| Mapa (Map) | Explore documents, memories and relations visually |
+| Operaciones (Operations) | Check the processing and the failures that are pending |
+| Configuración (Settings) | Manage projects, policies, users and keys, if you have the permission |
 
-Algunas acciones no aparecen si tu cuenta carece de su permiso. No intentes solventarlo usando una clave de administrador en todos los agentes; pide el permiso mínimo necesario para tu tarea.
+Some actions do not appear if your account lacks the permission. Do not work around it with an administrator key in every agent; ask for the smallest permission your task needs.
 
-## Mi cuenta
+## My account
 
-Cualquier persona que entre al portal con usuario y contraseña puede abrir **Mi cuenta** junto a **Salir**, incluso sin proyectos asignados. Escribe la contraseña actual y la nueva, de 12 a 1024 caracteres, y pulsa **Cambiar contraseña**. Ambos campos se vacían tras enviar. Si hay un error, revisa el aviso bajo el campo correspondiente y vuelve a rellenar los dos.
+Anyone who enters the portal can open **Mi cuenta** (My account) next to **Salir** (Sign out), even without projects. **Identidades vinculadas** (Linked identities) shows the Google accounts you sign in with: email, date of the link and last access. You only see your own.
 
-En **Sesiones del portal** aparecen la IP, la fecha de inicio y la caducidad de cada sesión activa. **Sesión actual** identifica este navegador. Al cambiar la contraseña se cierran las demás sesiones. Para hacerlo sin cambiarla, pulsa **Cerrar las demás sesiones** y **Confirmar**. **Actualizar lista** permite comprobar los cambios.
+**Sesiones del portal** (Portal sessions) lists the IP, the start and the expiry of each active session. **Sesión actual** (Current session) marks this browser. To close the others, press **Cerrar las demás sesiones** (Close the other sessions) and **Confirmar** (Confirm). **Actualizar lista** (Refresh the list) lets you check the change.
 
-Puedes recorrer los controles con el tabulador y volver con Mayús + Tab. Usa la barra espaciadora para marcar casillas, Intro para activar un botón y Esc o **Cerrar** para salir de un diálogo sin confirmar.
+You can move through the controls with Tab and go back with Shift + Tab. Use the space bar for check boxes, Enter for a button, and Esc or **Cerrar** (Close) to leave a dialog without confirming.
 
-## Revisar Mi trabajo
+## Review My work
 
-Abre **Mi trabajo** desde el menú. Las tarjetas muestran las listas que tu identidad ha guardado en los proyectos seleccionados. No son una simulación de agentes conectados. La fecha corresponde a la última actualización persistida y la versión permite detectar cambios concurrentes.
+Open **Mi trabajo** from the menu. The cards show the task lists saved in the selected projects. They do not show connected agents. The date is that of the last saved update, and the version allows concurrent changes to be detected.
 
-Busca por nombre de proyecto, lista, descripción o datos de las tareas, como el responsable. Puedes escribir «reunion» para encontrar «reunión». La búsqueda distingue la ñ de la n y abre los detalles de las listas que coinciden. Combínala con el selector de estado. Ambos filtros actúan sobre las listas cargadas, sin llamar al modelo. **Actualizar trabajo** vuelve a consultar el servidor. Un fallo de un proyecto se muestra por separado; las listas recibidas de otros proyectos siguen disponibles.
+Search by the name of the project or the list, the description, or data of the tasks such as the person responsible. You can write "reunion" to find "reunión". The search tells ñ from n, and it opens the details of the lists that match. Combine it with the state selector. Both filters work on the lists already loaded, without a call to the model. **Actualizar trabajo** (Refresh work) asks the server again. If one project fails, the failure is shown apart, and the lists of the other projects stay available.
 
-Despliega **Ver tareas y detalles** para revisar los elementos. La barra representa tareas finalizadas respecto al total de esa lista. Una tarea `done` o `dropped` cuenta como finalizada; no implica aprobación del conocimiento ni calidad del resultado. **Necesita tu atención** procede del campo explícito `needs_input`, no de una deducción sobre tu actividad.
+Open **Ver tareas y detalles** (See tasks and details) to review the items. The bar shows the finished tasks out of the total of that list. A `done` or `dropped` task counts as finished; that says nothing about approved knowledge or the quality of the result. **Necesita tu atención** (Needs your attention) comes from the explicit field `needs_input`, not from a guess about your activity.
 
-Con permiso de escritura y captura habilitada puedes pulsar **Completar**. Si se pierde la respuesta, **Reintentar confirmación** conserva exactamente la operación original y su identificador. No cierres la vista mientras una confirmación sea incierta: consulta el estado antes de crear otra modificación. Un cambio concurrente puede exigir actualizar la lista y revisar su nueva versión.
+With the write permission and capture on, you can create a task in **Guardar una tarea** (Save a task) and finish it with **Completar** (Complete). A new list starts at version 1; to add to an existing one, give its current version.
 
-El selector **Mi trabajo privado / Trabajo del equipo** cambia el ámbito de las listas. Las privadas sólo son visibles para tu identidad. Las del equipo son visibles para lectores del proyecto y sus cambios requieren permiso de escritura y captura habilitada. Cada edición compartida conserva el autor, la versión y el hash; dos ediciones sobre la misma versión no se sobrescriben silenciosamente. Los agentes utilizan `work_state_write` para listas privadas y `team_work_write` para las compartidas. Los detalles de una tarea pueden incluir descripción, responsable, evidencia y categoría como campos de texto. Consulta [observaciones y equipo](extended-workflows.md).
+If the answer is lost, **Reintentar confirmación** (Retry the confirmation) keeps exactly the original operation and its identifier. Do not close the view while a confirmation is uncertain: check the state before you make another change. A concurrent change can force you to refresh the list and review its new version.
 
-El contador muestra listas visibles frente a listas cargadas y tareas guardadas en las listas visibles. No representa agentes conectados, horas trabajadas ni aprendizaje validado. Si seleccionas una categoría, una lista debe declarar esa categoría en sus campos o en alguna tarea para aparecer.
+The selector **Mi trabajo privado / Trabajo del equipo** (My private work / Team work) changes the scope of the lists. Only you see the private ones. Readers of the project see the team ones, and changing them needs the write permission and capture on. Each shared edit keeps the author, the version and the hash; two edits over the same version do not overwrite each other silently. Agents use `work_state_write` for private lists and `team_work_write` for shared ones. The details of a task can include a description, a person responsible, evidence and a category, as text fields. See [observations and team](extended-workflows.md).
 
-## Observaciones y reglas
+The counter shows the visible lists out of the loaded ones, and the tasks of the visible ones. It does not show connected agents, hours worked or validated learning. If you select a category, a list appears only if it declares that category in its fields or in one of its tasks.
 
-![Vista Actividad con las entregas registradas por proyecto](assets/screenshots/actividad.jpg)
+## Observations and rules
 
-**Observaciones** muestra la memoria vigente del proyecto. Al retirarla o sustituirla deja de aparecer como vigente. **Historia** conserva el recorrido de entregas y no debe confundirse con la última versión. Los títulos, etiquetas y fuentes se muestran como texto; una etiqueta que contiene comas sigue siendo una sola etiqueta.
+![Activity view with the deliveries recorded in each project](assets/screenshots/actividad.jpg)
 
-**Reglas del proyecto** utiliza la etiqueta exacta `kairos:rule`. Pulsa **Nueva regla**, indica título, contenido, sesión y autor y añade la procedencia. La categoría permanece disponible para organizar reglas, por ejemplo `backend` o `despliegue`. Guardar una regla no la aprueba: el estado validado exige permiso de validación y referencias de evidencia. El servidor no ejecuta su contenido. Los agentes deben tratarla como información recuperada y contrastarla con las instrucciones autorizadas de su tarea. Para dejar de usarla, retírala; para corregirla, crea su siguiente versión.
+**Observaciones** shows the current memory of the project. When you retire or replace an item, it no longer appears as current. **Historia** keeps the path of the deliveries; do not confuse it with the latest version. Titles, tags and sources are shown as text; a tag that contains commas is still one tag.
 
-**Actividad** enumera eventos realmente recibidos, su fecha y referencia. Un evento recibido no demuestra que la extracción o los embeddings hayan terminado; compruébalo en **Operaciones**. Con un proyecto seleccionado, la barra de actividad puede anunciar nuevas entregas y actualizar memoria, observaciones, reglas o actividad. Si se corta la conexión aparece una acción de reconexión; no se simula actividad.
+**Reglas del proyecto** uses the exact tag `kairos:rule`. Press **Nueva regla** (New rule), give the title, the content, the session and the author, and add where it comes from. The category stays available to organise the rules, for example `backend` or `deployment`. Saving a rule does not approve it: the validated state needs the validation permission and references to evidence. The server does not run its content. Agents must treat it as recovered information and compare it with the authorised instructions of their task. To stop using a rule, retire it; to correct it, create its next version.
 
-## Consultar un corpus
+**Actividad** lists the events actually received, with their date and reference. A received event does not prove that the extraction or the embeddings have finished; check that in **Operaciones**. With a project selected, the activity bar can announce new deliveries and refresh memory, observations, rules or activity. If the connection drops, **Reconectar actividad** (Reconnect the activity) appears.
 
-![Respuesta generada sobre un corpus, con cita y referencia a la fuente](assets/screenshots/corpus.jpg)
+## Ask a corpus
 
-1. Selecciona un único proyecto y abre **Consultar corpus**. Cada usuario conserva sus propias selecciones.
-2. Escribe un nombre y, opcionalmente, palabras de búsqueda y etiquetas exactas, una por línea. La categoría de la barra lateral acota la selección. **Crear selección** incorpora hasta 500 memorias vigentes; no sube archivos ni añade documentos externos automáticamente.
-3. Pulsa **Preparar corpus** para fijar IDs, versiones y hashes. Preparar no llama al modelo.
-4. Escribe una pregunta y pulsa **Enviar al modelo**. Esta acción sí utiliza el modelo configurado y consume presupuesto de admisión. Las preguntas siguientes conservan un contexto acotado de esa conversación.
-5. Revisa la respuesta, sus citas literales, referencias, generación y modelo. Se muestra **Sin validar**: comprobar que una cita existe no garantiza que la interpretación sea correcta.
-6. Si la respuesta se pierde, conserva el identificador mostrado y pulsa **Comprobar consulta pendiente**. No envíes la misma pregunta con otro identificador: el servidor podría haberla procesado. Un estado `unknown` conserva su reserva y no se reenvía automáticamente.
-7. **Nueva conversación** limpia la continuidad para esa selección; no restablece el presupuesto acumulado ni borra fuentes. Si una fuente cambia o se retira, pulsa **Actualizar selección de fuentes** y vuelve a preparar el corpus antes de preguntar. Si la selección pierde más de la mitad de sus memorias, el servidor exige revisión explícita; el agente puede utilizar `rebuild_corpus` con `force` después de esa revisión.
+![Generated answer over a corpus, with a citation and a reference to the source](assets/screenshots/corpus.jpg)
 
-La vista no llama al modelo al abrirse. Si no hay evidencia suficiente, no se genera una respuesta inventada. Las reservas se expresan en unidades de admisión de tokens, no en euros ni en coste facturado. Los límites y estados exactos se describen en [respuestas sobre corpus](corpus-generated-answers.md).
+1. Select one single project and open **Consultar corpus**. Each user keeps their own selections.
+2. Open **Crear una selección de memorias** (Create a selection of memories). Write a name and, if you want, search words and exact tags, one per line. The category of the side bar narrows the selection. **Crear selección** (Create the selection) takes up to 500 current memories; it does not upload files or add external documents by itself.
+3. Press **Preparar corpus** (Prepare the corpus) to fix IDs, versions and hashes. Preparing does not call the model.
+4. Write a question and press **Enviar al modelo** (Send to the model). This action does use the configured model and spends admission budget. The next questions keep a bounded context of that conversation.
+5. Review the answer, its literal citations, references, generation and model. It shows **Sin validar** (Not validated): checking that a citation exists does not guarantee that the interpretation is right.
+6. If the answer is lost, keep the identifier shown and press **Comprobar consulta pendiente** (Check the pending question). Do not send the same question with another identifier: the server may have processed it. A state of `unknown` keeps its reservation and is not sent again by itself.
+7. **Nueva conversación** (New conversation) clears the continuity of that selection; it neither resets the budget already spent nor deletes sources. If a source changes or is retired, press **Actualizar selección de fuentes** (Refresh the selection of sources) and prepare the corpus again before you ask. If the selection loses more than half of its memories, the server requires an explicit review; the agent can use `rebuild_corpus` with `force` after that review.
 
-## Proyectos y categorías
+The view does not call the model when you open it. If there is not enough evidence, no answer is made up. Reservations are counted in token admission units, not in euros or in billed cost. The exact limits and states are in [answers over a corpus](corpus-generated-answers.md).
 
-Cada proyecto es un espacio de memoria con identidad y permisos propios. Por ejemplo, `portal-clientes` y `facturacion` pueden tener agentes, fuentes y políticas diferentes. Una categoría organiza contenido dentro del proyecto: `despliegue`, `backend` o `decisiones`.
+## Projects and categories
 
-La barra lateral permite buscar proyectos por su nombre. Esa búsqueda reduce el catálogo visible; no busca dentro de los documentos. Abre el acordeón del proyecto para ver sus categorías indentadas. Usa **Todo el proyecto** para quitar la categoría conservando el proyecto. **Todos los proyectos autorizados** amplía el ámbito a tus proyectos accesibles.
+Each project is a memory space with its own identity and permissions. For example, `customer-portal` and `billing` can have different agents, sources and policies. A category organises content inside the project: `deployment`, `backend` or `decisions`.
 
-Las categorías proceden de los metadatos del contenido; no se crean editando el HTML de la barra. Al enviar una memoria o publicar una fuente, informa `category`. Utiliza una convención consistente: `Backend` y `backend` pueden acabar como categorías diferentes. Las etiquetas son otra dimensión, con varios valores por elemento; conserva sus valores completos, incluidas comas y acentos.
+In the side bar you can search projects by name. That search reduces the list you see; it does not look inside the documents. Open the project to see its categories. **Todo el proyecto** (The whole project) removes the category and keeps the project. **Todos los proyectos autorizados** (All the authorised projects) widens the scope to every project you can access.
 
-| Control | Alcance real |
+Categories come from the metadata of the content: they appear when you save a memory or publish a source with its category (`category` in the API). Use a consistent convention: `Backend` and `backend` can end up as different categories. Tags are another dimension, with several values per item; keep their values complete, commas and accents included.
+
+| Control | What it really covers |
 |---|---|
-| Proyecto de la barra | Determina qué proyectos consulta la vista |
-| Categoría de la barra | Filtra Buscar y Mapa |
-| Texto de Buscar | Se envía al motor de recuperación con las capas y filtros seleccionados |
-| Texto de Mapa | Se aplica al solicitar la instantánea del mapa |
-| Filtrar esta lista | Busca entre los elementos ya cargados en Memoria, Historia u Operaciones |
-| Filtrar por sesión o agente | Busca en las sesiones ya cargadas |
+| Project of the side bar | Decides which projects the view asks for |
+| Category of the side bar | Filters the searches, the map, the lists (memory, sessions, history, operations…), the work and the new corpus selections |
+| ¿Qué necesitas resolver? (What do you need to solve?, in Buscar y contexto) | Sent to the search engine with the selected layers and filters |
+| Buscar en el mapa (Search in the map) | Applied when you request the snapshot of the map |
+| Filtrar elementos cargados (Filter the loaded items) | Searches the items of the list already loaded |
+| Filtrar sesiones cargadas por sesión o agente (Filter the loaded sessions by session or agent) | Searches the sessions already loaded |
 
-Cambiar la categoría no transforma una lista de operaciones en una lista por categoría. Para encontrar un elemento que no se ha cargado, usa **Cargar más**, cambia el proyecto o utiliza Buscar. Con más de veinte proyectos autorizados, selecciona uno para las consultas que alcanzan ese límite.
+To find an item that is not loaded, use **Cargar más** (Load more), change the project or look for it in **Buscar y contexto**. The lists and the map accept up to 20 projects at once: if you have more, select one.
 
-## Qué significan los contadores
+## What the counters mean
 
-Los números responden a preguntas distintas. No tienen por qué coincidir entre pantallas.
+The numbers answer different questions. They do not have to match between screens.
 
-| Dónde aparece | Qué cuenta | Qué no significa |
+| Where it appears | What it counts | What it does not mean |
 |---|---|---|
-| Tarjetas de Buscar | Totales de memorias, documentos gestionados, sesiones y operaciones de los proyectos seleccionados | Coincidencias del texto ni total después de la categoría |
-| Encabezado de resultados | Resultados recibidos en esa consulta | Todo el contenido existente o todas las páginas |
-| Lista: visibles / cargados | Coincidencias del filtro local y filas descargadas | Total global de la base de datos |
-| Mapa: memorias, documentos, entidades, relaciones | Elementos de la instantánea actual y sus conexiones válidas | Inventario completo de todos los proyectos |
+| Cards of Buscar y contexto | Totals of memories, managed documents, sessions and operations of the selected projects | Matches of the text, or the total after the category |
+| Heading of the results | Results received in that search | All the existing content, or every page |
+| List: visible / loaded | Matches of the local filter, and rows downloaded | The global total of the database |
+| Map: memories, documents, entities, relations | Items of the current snapshot and their valid connections. The sessions, initiatives and artifacts that link memories are drawn, but have no counter | A complete inventory of every project |
 
-Por ejemplo, «8 visibles · 50 cargados · hay más páginas» quiere decir que el navegador descargó 50 filas, el filtro local muestra ocho y aún puede pedir más. «20 resultados recibidos» puede deberse al límite de la consulta. Que el mapa tenga más bolitas que documentos es normal: también representa memorias y entidades.
+For example, "8 elementos visibles · 50 cargados · hay más páginas" (8 visible items, 50 loaded, there are more pages) means that the browser downloaded 50 rows, the local filter shows eight, and it can still ask for more. "20 resultados recibidos" (20 results received) is the most a portal search returns. It is normal for the map to have more balls than documents: it also draws memories and entities.
 
-## Buscar información y preparar contexto
+## Search for information and prepare context
 
-![Búsqueda y preparación de contexto con selección de capas](assets/screenshots/buscar-contexto.jpg)
+![Search and preparation of context, with a choice of layers](assets/screenshots/buscar-contexto.jpg)
 
-Selecciona el proyecto y escribe una pregunta concreta, por ejemplo: «¿Qué comprobaciones debemos hacer antes de desplegar el backend?». Elige las capas que necesitas: memoria episódica, documentos o relaciones temporales. Añade categoría y etiquetas si quieres restringir el resultado. Ejecuta la búsqueda.
+Select the project and write a specific question, for example: "What must we check before we deploy the backend?". Choose the layers: **Memoria** (Memory), **Documentos** (Documents) or **Hechos y relaciones** (Facts and relations). In **Categoría y etiquetas** (Category and tags) you can narrow the result. Press **Buscar** (Search).
 
-Una tarjeta muestra título, proyecto, capa, estado de validación, versión, extracto y, cuando existe, fuente con hash. Abre el título para ampliar la ficha. No copies un extracto sin abrir su evidencia si la decisión tiene consecuencias.
+A card shows the title, project, layer, validation state, version, extract and, when there is one, the source with its hash. Open the title to see the whole record. If the decision matters, do not copy an extract without opening its evidence.
 
-La búsqueda combina la recuperación del servidor y, cuando se solicita y está disponible, la recuperación semántica. Un resultado vacío no demuestra ausencia de conocimiento: revisa el proyecto, las capas, los filtros y las operaciones pendientes. Busca también palabras que aparezcan en la fuente.
+The search combines the matches of words with the search by meaning, if the server has it on. An empty result does not prove that the knowledge does not exist: review the project, the layers, the filters and the pending operations. Try words that appear in the source too.
 
-Qué puedes esperar de la búsqueda tras las últimas mejoras del servidor (cuando la instalación las tiene desplegadas):
+What you can expect from the search:
 
-- **Español e inglés, con o sin tildes.** `configuración` y `configuracion`, o una forma conjugada o en plural, encuentran lo mismo. No hace falta escribir la consulta en el idioma del documento.
-- **Errores tipográficos e identificadores.** Si la búsqueda exacta devuelve pocos resultados, el servidor completa con títulos parecidos (por ejemplo `ERR4471` encuentra `ERR-4471`). Esos aciertos aparecen **después** de los exactos y el cliente puede distinguirlos (`lexical_match: "trigram"`); compruébalos antes de fiarte de ellos.
-- **Documentos y notas largos.** Un dato que está al final de un documento largo ya se puede encontrar por significado: el servidor indexa el texto completo por fragmentos y el extracto muestra el fragmento que coincide. Un documento recién publicado o un contenido antiguo todavía sin trocear se responde con su resumen inicial hasta que el trabajador termina de indexarlo; mira **Operaciones** si tarda.
-- **Si falla solo la parte semántica,** la respuesta léxica sigue siendo válida: el servidor lo indica (`degraded`) y no es un error de tu consulta. Repite más tarde si necesitas la recuperación por significado.
-- **Recuperación más fiable no significa verdad.** Lo validado se prefiere ligeramente a lo no validado, pero un resultado mucho mejor posicionado y sin validar puede ir antes: revisa siempre el estado de validación y la evidencia.
+- **Spanish and English, with or without accents.** `configuración` and `configuracion`, or a conjugated or plural form, find the same. You do not have to write the search in the language of the document.
+- **Typing errors and identifiers.** If the exact search returns few results, the server adds similar titles (for example, `ERR4471` finds `ERR-4471`). Those hits come **after** the exact ones, and the client can tell them apart (`lexical_match: "trigram"`); check them before you trust them.
+- **Long documents and notes.** A detail at the end of a long document can be found by meaning: the server indexes the whole text in fragments, and the extract shows the fragment that matches. A document just published, or old content that is not split yet, is found by its first part until the worker finishes; look at **Operaciones** if it takes long.
+- **If only the semantic part fails,** the answer by words is still valid: the portal warns with "Resultados parciales" (Partial results) or shows the state of that layer, and it is not a mistake in your search. Try later if you need the search by meaning.
+- **A more reliable search does not mean truth.** Validated content is slightly preferred, but a much better placed result that is not validated can come first: always review the validation state and the evidence.
 
-La acción de preparar contexto devuelve una selección acotada con procedencia y avisos. Su objetivo es facilitar el siguiente trabajo del agente. Sigue siendo una selección, no una garantía de que todo el conocimiento relevante esté incluido. Si aparece un aviso de resultados parciales, comprueba qué capa no respondió antes de tomarlo como una respuesta completa.
+**Preparar contexto para la tarea** (Prepare context for the task) returns a bounded selection with its origin and warnings. Its aim is to help the next piece of work of the agent. It is still a selection, not a guarantee that all the relevant knowledge is there. If a warning of partial results appears, check which layer did not answer before you take it as complete.
 
-## Leer una ficha y evaluar su fiabilidad
+## Read a record and judge how reliable it is
 
-![Lista de memoria con estado, etiquetas, agente, sesión, versión y fuente](assets/screenshots/memoria.jpg)
+![List of memory with state, tags, agent, session, version and source](assets/screenshots/memoria.jpg)
 
-La ficha amplía el contenido, el problema, la corrección y la evidencia disponibles. Muestra la versión y avisa si fue sustituida. La fuente puede ser una URL o un identificador; las rutas e identificadores sin URL se muestran como texto y no se ejecutan.
+The record shows the content, the problem, the correction and the evidence available. It shows the version and warns you if it was replaced. The source can be a URL or an identifier; paths and identifiers that are not a URL are shown as text and are never run.
 
-| Estado | Cómo interpretarlo |
+| State | How to read it |
 |---|---|
-| Sin validar (`unverified`) | Registro pendiente de comprobación |
-| Observado (`observed`) | Experiencia observada; no equivale a regla aprobada |
-| Validado (`validated`) | Existe una validación registrada con su responsabilidad y evidencia |
-| Sustituido (`superseded`) | Consulta la corrección o versión vigente |
-| Desconocido (`unknown`) | La información disponible no permite afirmar el estado |
+| Sin validar (`unverified`) | Record not checked yet |
+| Observado (Observed, `observed`) | Experience observed; it is not an approved rule |
+| Validado (Validated, `validated`) | There is a recorded validation, with who did it and the evidence |
+| Sustituido (Replaced, `superseded`) | Look at the correction or the current version |
+| Desconocido (Unknown, `unknown`) | The information available does not allow a state |
 
-Si el detalle está truncado, no interpretes el final visible como el final del documento. Si la fuente ya no está disponible, vuelve a buscar: pudo cambiar de versión o retirarse. La puntuación o el orden de búsqueda no sustituyen la validación.
+If the detail is cut, do not take the end you see as the end of the document. If the source is no longer available, search again: its version may have changed, or it was retired. The score or the order of the search does not replace the validation.
 
-## Guardar una memoria útil
+## Save a useful memory
 
-Necesitas permiso de escritura y una política que admita ese tipo de captura. En **Nueva memoria** completa:
+You need the write permission and a policy that admits that kind of capture. In **Nueva memoria** (New memory) fill in:
 
-1. Proyecto, tipo y título descriptivo.
-2. Contenido con el contexto en el que sirve el aprendizaje.
-3. Sesión de origen y agente o autor.
-4. Problema observado y corrección cuando correspondan.
-5. Evidencia: una referencia por línea.
-6. Categoría, etiquetas y referencia de origen si las conoces.
-7. Estado de validación acorde con lo que realmente se ha comprobado.
+1. The project, the type and a descriptive title.
+2. The content, with the context in which the learning is useful.
+3. The session it comes from, and the agent or author.
+4. The problem observed and the correction, when they apply.
+5. The evidence: one reference per line.
+6. The category, the tags and the reference of origin, if you know them.
+7. A validation state that matches what was really checked.
 
-Ejemplo de aprendizaje: título «Comprobar el resultado de una entrega antes de reintentar»; problema «La conexión expiró después de enviar»; corrección «Consultar el recibo por su identidad estable antes de repetir»; evidencia «Incidencia interna y prueba de conciliación». Es más reutilizable que copiar toda una conversación.
+An example of a learning. Title: "Check the result of a delivery before you retry". Problem: "The connection expired after sending". Correction: "Look up the receipt by its stable identity before you repeat". Evidence: "Internal incident and reconciliation test". It is easier to reuse than a copy of a whole conversation.
 
-Introduce una etiqueta por línea. `nota:uno,dos` es una etiqueta, no dos. Puedes usar comillas, acentos y emoji como texto. No incluyas contraseñas, claves ni datos personales innecesarios. Los fragmentos `<private>…</private>` y la detección del servidor ayudan a ocultar contenido, pero no reconocen todos los datos sensibles: revisa el texto antes de enviarlo.
+Write one tag per line. `note:one,two` is one tag, not two. You can use quotes, accents and emoji as text. Do not include passwords, keys or personal data you do not need. `<private>…</private>` fragments and the detection of the server help to hide content, but they do not recognise every sensitive value: review the text before you send it.
 
-Guardar devuelve un recibo. La aceptación significa que se registró la solicitud; no que todas las representaciones derivadas estén listas. Comprueba **Operaciones**. El formulario conserva la identidad del envío para permitir reintentar la misma solicitud si la respuesta se pierde. No cierres y crees otra memoria idéntica sólo porque tarde.
+Saving returns a receipt. It means that the request was recorded, not that every derived representation is ready. Check **Operaciones**. The form keeps the identity of the submission, so you can retry the same request if the answer is lost. Do not close it and create an identical memory just because it is slow.
 
-Si solicitas generación de aprendizajes a partir de un contenido autorizado, comprueba además el trabajo de extracción. La generación produce candidatos sin validar; un modelo no debe aprobar su propio resultado como conocimiento definitivo.
+If you ask for learnings to be generated from authorised content, check the extraction job too. Generation produces candidates that are not validated; a model must not approve its own result as final knowledge.
 
-## Corregir y retirar memoria
+## Correct and retire memory
 
-Usa **Crear siguiente versión** para corregir un elemento existente. Se conserva su identidad y aumenta la versión. Indica qué cambió y aporta evidencia nueva cuando proceda. Para una corrección relacionada con otro aprendizaje, informa el identificador que sustituye.
+Use **Crear siguiente versión** (Create the next version) to correct an existing item. It keeps its identity and the version goes up. Say what changed, and add new evidence when it applies. For a correction related to another learning, give the identifier it replaces.
 
-**Retirar memoria** registra una nueva versión de retirada. No borra el historial como si el elemento nunca hubiera existido. Antes de confirmar, comprueba proyecto, título e identidad. Después revisa las operaciones asociadas y vuelve a consultar para confirmar que no aparece como memoria vigente.
+**Retirar memoria** (Retire memory) records a new version that retires the item. It does not delete the history as if the item had never existed. Before you confirm, check the project, the title and the identity. Then review the operations and look again, to confirm that it no longer appears as current memory.
 
-Evita publicar una copia con un UUID nuevo para arreglar la anterior: genera duplicados y dificulta saber qué versión está vigente. Si el agente perdió su estado local, consulta recibos y manifiestos antes de reenviar.
+Do not publish a copy with a new UUID to fix the previous one: it creates duplicates and hides which version is current. If the agent lost its local state, look at the receipts and manifests before you send again.
 
-## Publicar documentos aprobados
+## Publish approved documents
 
-La publicación documental está separada de las notas de sesión. Necesita permisos de publicación y validación. El documento debe tener título, contenido, referencia de origen y evidencia de su aprobación. Añade categoría y etiquetas para facilitar su recuperación.
+Publishing documents is separate from session notes. It needs the publish and validate permissions. The document must have a title, content, a reference of origin and evidence of its approval. Add a category and tags to make it easier to find.
 
-El formulario calcula SHA-256 sobre el contenido que envía. La identidad documental y su versión permiten reintentos seguros. No publiques candidatos pendientes como si fueran aprobados. Conservar una referencia al original permite explicar por qué una fuente está en la plataforma y dónde revisarla.
+Press **Publicar documento** (Publish a document). The form calculates the SHA-256 of the content it sends. The identity and the version of the document allow safe retries. Do not publish pending candidates as if they were approved. A reference to the original explains why a source is in the platform and where to review it.
 
-Tras enviar, comprueba sus trabajos en **Operaciones** y búscalo por una frase característica. Abre la ficha para revisar título, categoría, etiquetas, fuente y versión. En una integración automatizada, comprueba además `document_status` y el manifiesto; el procedimiento detallado está en [integración](integration.md).
+After you send it, check its jobs in **Operaciones** and search for it by a typical phrase. Open the record to review the title, category, tags, source and version. In an automated integration, check `document_status` and the manifest too; the detailed procedure is in [integration](integration.md).
 
-La acción **Retirar este documento** crea la siguiente versión de retirada. La retirada debe verificarse igual que la publicación. El mismo ID retirado no debe reutilizarse para resucitar la fuente; una nueva publicación requiere una decisión de identidad explícita.
+**Retirar este documento** (Retire this document) creates the next version, which retires it. Check it in the same way as the publication. Do not reuse the retired ID to bring the source back; a new publication needs an explicit decision about its identity.
 
-## Sesiones, historia y actualizaciones
+## Sessions, history and updates
 
-Una sesión agrupa actividad por su identificador y los agentes que la emitieron. No supone que se haya guardado una transcripción. Los clientes deben enviar los eventos que estén autorizados por la política.
+A session groups activity by its identifier and by the agents that sent it. It does not mean that a transcript was saved. Clients send the events that the policy allows.
 
-**Ver memoria de esta sesión** consulta una página limitada de memorias y selecciona las que pertenecen a esa sesión. Si aparece «Sin notas en esta página», no es una demostración de que no existan en otra página. Para una investigación exhaustiva usa las consultas y ventanas temporales de la API/MCP.
+**Ver memoria de esta sesión** (See the memory of this session) shows the current notes of that session, found among all those of the project. If the list is long, ask for more with **Cargar más de esta sesión** (Load more of this session).
 
-Las listas ofrecen actualización y paginación. Un fallo al cargar más no elimina los elementos ya recibidos: reintenta esa carga. La actividad en vivo informa de conexión, reconexión o detención. Cuando vuelva la conexión, utiliza Actualizar si necesitas comprobar el estado definitivo de una operación.
+The lists can be refreshed and have pages. If loading more fails, the items already received stay: retry that load. The live activity tells you whether it is connected, reconnecting or stopped. When the connection comes back, use **Actualizar** (Refresh) if you need the final state of an operation.
 
-## Explorar el mapa
+## Explore the map
 
-![Mapa con la lista de elementos y relaciones navegable por teclado](assets/screenshots/mapa.jpg)
+![Map with the list of items and relations, which you can use with the keyboard](assets/screenshots/mapa.jpg)
 
-El mapa representa memorias, documentos y entidades, con relaciones conservadas por el servidor. Selecciona proyectos y categorías; usa el campo de búsqueda y **Aplicar al mapa** para solicitar otra instantánea. **Actualizar mapa** repite la carga y **Centrar mapa** ajusta el encuadre.
+The map draws memories, documents and entities, with the relations that the server keeps. Select projects and categories; use the search field and **Aplicar al mapa** (Apply to the map) to ask for another snapshot. **Actualizar mapa** (Refresh the map) repeats the load, and **Centrar mapa** (Centre the map) adjusts the frame.
 
-Las categorías de cada proyecto reciben colores calculados para distinguir grupos. El color es una ayuda de orientación, no indica calidad, riesgo ni validación. Consulta el nombre del proyecto y categoría en la etiqueta o ficha: no dependas sólo del color. Con muchas categorías una paleta puede tener colores cercanos.
+The lines come from the data saved with each memory, without a language model:
 
-Al pasar por una bolita se muestra su nombre y tipo. Al pulsar una memoria o documento con referencia se abre la ficha de fuente. Algunas entidades no tienen ficha propia: en ese caso abre la evidencia de una relación. La ausencia de una relación puede deberse al filtro, al límite de la instantánea, a procesamiento pendiente o a que no existe una extracción con evidencia para ella.
+| Relation | What it joins | Where it comes from |
+|---|---|---|
+| Sustituye a (Replaces) | A memory and the earlier one it corrects | The correction |
+| Se apoya en un documento (Rests on a document) | A memory and a published document | The `documental:` references of its evidence |
+| Menciona (Mentions) | A memory and the entities of its facts | The facts of the memory |
+| Trabajo (Work) | Two entities, with a predicate of the [closed list](integration.md#structural-predicates-version-1) (`toca`, `tiene_tarea`…) | The facts of the memory |
+| Hechos (Facts) | Two entities, with any other predicate | The facts of the memory |
+| Sesión (Session) | A memory and the session it was saved in | The session |
+| Iniciativa (Initiative) and Artefacto (Artifact) | A memory and what its tags name | The tags `iniciativa:` and `artefacto:` |
 
-El botón **Usar vista de lista** permite explorar los mismos datos sin manipular el mapa 3D. Es útil con teclado, pantallas pequeñas o equipos sin aceleración gráfica suficiente. El mapa pausa su animación cuando la página queda oculta y libera el renderizador al salir de la vista.
+In **Relaciones que se muestran** (Relations shown) you can hide each kind and bring it back without loading the map again. **Menciona**, **Trabajo** and **Hechos** only appear in projects that have the projection of facts on; without it the facts are saved but not drawn. If the map says that there are more relations than fit, narrow it by project, category or text.
 
-No confundas proximidad visual con relación demostrada. Las posiciones responden a la disposición del grafo. Comprueba la arista, su etiqueta y la fuente antes de deducir una dependencia entre elementos.
+The categories of each project get calculated colours that tell the groups apart. The colour helps you find your way; it does not show quality, risk or validation. Look at the name of the project and category in the label or the record: do not depend on the colour alone. With many categories, some colours can be close.
 
-## Operaciones: recibido no significa terminado
+When you move over a ball you see its name and type. When you press a memory or a document that has a reference, its source record opens. Some entities have no record of their own: open the evidence of a relation instead. A relation can be missing because of the filter, the limit of the snapshot, pending processing, or because no memory carries evidence for it.
 
-![Operación fallida con su error y la acción de reintento](assets/screenshots/operaciones.jpg)
+**Usar vista de lista** (Use the list view) shows the same data without the 3D map. It is useful with the keyboard, on small screens or on computers without enough graphics acceleration. The map pauses its animation when the page is hidden, and frees the renderer when you leave the view.
 
-En **Estado de las operaciones** elige **Fallidas o por conciliar** para revisar qué requiere atención. También puedes mostrar solo las pendientes o en curso, o las verificadas. El filtro de texto busca por destino, tipo, estado, referencia de proyecto, identificador del trabajo o del elemento, versión, intentos o código de error. Los filtros se aplican a las páginas cargadas y se conservan al pulsar **Cargar más**.
+Do not confuse things that look close with things that are related. The positions come from the layout of the graph. Check the line, its label and the source before you deduce a dependency.
 
-Las tarjetas muestran destino, tipo, versión, intentos e identificador. Su estado permite distinguir trabajo pendiente de un fallo real.
+## Operations: received does not mean finished
 
-| Estado habitual | Qué hacer |
+![Failed operation with its error and the action to retry](assets/screenshots/operaciones.jpg)
+
+In **Estado de las operaciones** (State of the operations) choose **Fallidas o por conciliar** (Failed or to reconcile) to see what needs attention. You can also show only the pending or running ones, or the verified ones. The text filter searches by destination, type, state, project reference, identifier of the job or of the item, version, attempts or error code. The filters apply to the pages loaded, and they stay when you press **Cargar más**.
+
+The cards show the destination, type, version, attempts and identifier. The state tells pending work from a real failure.
+
+| Usual state | What to do |
 |---|---|
-| `pending` | Esperar al trabajador y actualizar; revisar la cola si no progresa |
-| `running` | Dejar terminar y comprobar de nuevo |
-| `succeeded` | Confirmar también el contenido recuperado para una aceptación completa |
-| `failed` | Leer el código de error y corregir su causa antes de reintentar |
-| `unknown` | Conciliar: el destino podría haber recibido la solicitud |
+| `pending` | Wait for the worker and refresh; check the queue if it does not move |
+| `running` | Let it finish and check again |
+| `succeeded` | Confirm the recovered content too, for a complete acceptance |
+| `failed` | Read the error code and fix its cause before you retry |
+| `unknown` | Reconcile: the destination may have received the request |
 
-Los usuarios con escritura pueden solicitar reintentos de estados permitidos. **Conciliar resultado** comprueba un resultado incierto antes de volver a enviarlo. No uses repetidamente el botón como forma de acelerar una cola. Si el error persiste, conserva la identidad de operación y comunica el problema al operador.
+Users with the write permission can ask to retry the states that allow it. **Conciliar resultado** (Reconcile the result) checks an uncertain result before it is sent again. Do not press the button many times to speed up a queue. If the error goes on, keep the identity of the operation and tell the operator.
 
-## Configurar captura y acceso
+## Set up capture and access
 
-En **Configuración → Proyectos y políticas**, un administrador crea el identificador y nombre del proyecto. El identificador acepta minúsculas, números, guiones y guiones bajos; debe ser estable. La captura empieza desactivada.
+In **Configuración → Proyectos y políticas** (Projects and policies), an administrator creates the identifier and the name of the project. The identifier accepts lower-case letters, digits, hyphens and underscores; it must be stable. Capture starts off.
 
-| Política | Uso |
+| Policy | Use |
 |---|---|
-| Desactivada (`off`) | No admitir nueva captura episódica |
-| Resúmenes y aprendizajes (`summary`) | Captura acotada conforme a la política del servidor |
-| Contenido completo (`full`) | Requiere consentimiento explícito adicional del cliente |
+| Desactivada (Off, `off`) | Admits no new episodic capture |
+| Resúmenes y aprendizajes (Summaries and learnings, `summary`) | Bounded capture, under the policy of the server |
+| Contenido completo (Full content, `full`) | Needs an additional explicit consent of the client |
 
-Activar la política permite recibir eventos; no instala capturadores en los clientes. La opción de conservar hechos y relaciones se aplica a nuevos eventos y no demuestra que se hayan reconstruido todos los anteriores. Cambiar la política no aprueba notas ni borra el contenido previo.
+Turning on the policy allows events to be received; it does not install anything in the clients. The option to keep facts and relations applies to new events, and it does not prove that all the earlier ones were rebuilt. Changing the policy does not approve notes or delete the earlier content.
 
-### Claves para agentes
+### Agent keys
 
-Si ya no puedes emitir claves, abre **Configuración → Mis claves** para consultar y revocar las que aún conservas. Quien puede emitir claves ve **Configuración → Claves para agentes**. Durante la emisión o la rotación, guarda el valor mostrado y cierra el aviso antes de cambiar de vista. Selecciona solo los proyectos y permisos necesarios para cada integración. **Caducidad (hora local)** es opcional. Si la dejas vacía, la clave se crea sin caducidad.
+People who can issue keys see **Configuración → Claves para agentes**. People who no longer can, but still have some, see **Configuración → Mis claves** (My keys), where they can look at them and revoke them. While you issue or rotate a key, save the value shown and close the notice before you change the view. Select only the projects and permissions that each integration needs. **Caducidad (hora local)** (Expiry, local time) is optional. If you leave it empty, the key is created without an expiry.
 
-En **Conectar un agente**, **Copiar dirección** copia el origen de la plataforma, por ejemplo `https://kairos.example`. Usa `/mcp/` para el cliente MCP y `/v1` para la API HTTP, ambos en la raíz de ese origen. El prefijo `/memory-api` corresponde a la ruta de compatibilidad.
+In **Conectar un agente** (Connect an agent), **Copiar dirección** (Copy the address) copies the origin of the platform, for example `https://kairos.example.com`. Use `/mcp/` for the MCP client and `/v1` for the HTTP API, both at the root of that origin.
 
-Al pulsar **Crear clave** o **Rotar** se muestra la nueva clave una sola vez. Usa **Copiar clave** y guárdala en un fichero privado fuera del repositorio consumidor antes de pulsar **Cerrar**. Configura el instalador con la ruta del fichero. La lista muestra el prefijo, la caducidad y el último uso de cada clave.
+When you press **Crear clave** (Create the key) or **Rotar** (Rotate), the new key is shown only once. Use **Copiar clave** (Copy the key) and save it in a private file outside the repository that uses it, before you press **Cerrar**. Configure the agent with the path of the file. The list shows the prefix, the expiry and the last use of each key.
 
-Para sustituir una clave, indica la **Gracia en segundos** y pulsa **Rotar**. El valor inicial es 86400 (24 horas) y el máximo, 604800 (7 días). La anterior sigue funcionando durante ese plazo, como mucho hasta su propia caducidad. Actualiza el agente dentro de ese intervalo. Con cero segundos, **Confirmar** corta el acceso anterior al instante. **Revocar** también exige confirmación y conserva la memoria enviada.
+To replace a key, give the **Gracia en segundos** (Grace in seconds) and press **Rotar**. The initial value is 86400 (24 hours) and the maximum is 604800 (7 days). The old one keeps working during that time, at most until its own expiry. Update the agent within it. With zero seconds, **Confirmar** cuts the old access at once. **Revocar** (Revoke) also asks for confirmation, and keeps the memory already sent.
 
-### Usuarios
+### Users
 
-En **Configuración → Usuarios**, un administrador de proyecto puede **Crear usuario** con nombre, contraseña inicial y los permisos comunes a los proyectos seleccionados. Solo puede delegar los que le ofrece el formulario. **Altas de esta visita** conserva los nombres al cambiar de pestaña dentro de **Configuración**. La lista se vacía al salir de esa vista o recargar la página. Las cuentas creadas se conservan.
+People only enter by invitation and with Google. **Configuración → Usuarios** (Users) appears only for the general administrator. **Invitar a una persona** (Invite a person) creates a single-use link, which is shown once and which you send yourself. **Invitaciones** (Invitations) shows the state of each one and lets you revoke (**Revocar**) the pending ones. Below is the list **Usuarios de la instancia** (Users of the instance) with the state of each account:
 
-El administrador general también ve **Usuarios de la instancia** y el estado de cada cuenta.
+- **Editar permisos** (Edit permissions) shows the check boxes of each project. **Guardar permisos** (Save permissions) replaces the whole assignment of the user. Clearing every box of a project removes the access. **Cerrar** discards the pending changes.
+- **Ver sesiones** (See sessions) shows the active sessions. **Cerrar sesiones** (Close sessions) and **Confirmar** force a new sign-in in every browser, the current one too if you select your own account.
+- **Deshabilitar** (Disable) and **Confirmar** close the sessions and block the access. You cannot disable your own account or the last active administrator that can enter. **Rehabilitar** (Enable again) lets the person enter again.
 
-- **Editar permisos** muestra las casillas de cada proyecto. **Guardar permisos** sustituye toda la asignación del usuario. Desmarcar todas las casillas de un proyecto retira su acceso. **Cerrar** descarta los cambios pendientes.
-- **Ver sesiones** muestra las sesiones activas. **Cerrar sesiones** y **Confirmar** obligan a iniciar sesión de nuevo en todos los navegadores, incluido el actual si seleccionas tu propia cuenta.
-- **Deshabilitar** y **Confirmar** cierran las sesiones y bloquean el acceso. No puedes deshabilitar tu propia cuenta ni al último administrador activo. **Rehabilitar** permite volver a entrar.
-
-| Permiso | Capacidad |
+| Permission | What it allows |
 |---|---|
-| `read` | Consultar los proyectos concedidos y sus fuentes |
-| `write` | Capturar memoria admitida y gestionar sus operaciones autorizadas |
-| `publish` | Publicar o retirar fuentes documentales |
-| `validate` | Registrar validación; necesario para publicar fuentes validadas |
-| `admin` | Administrar proyectos, políticas y accesos |
+| `read` | Look up the granted projects and their sources |
+| `write` | Capture admitted memory and manage its authorised operations |
+| `publish` | Publish or retire document sources |
+| `validate` | Record a validation; needed to publish validated sources |
+| `admin` | Manage projects, policies and access |
 
-## Rutina recomendada para agentes y personas
+## Recommended routine for agents and people
 
-Antes de empezar, selecciona el proyecto, busca decisiones previas y abre su evidencia. Prepara contexto sólo con lo que resulte útil para la tarea. Durante el trabajo, conserva referencias a las pruebas o incidencias relevantes. Al cerrar, guarda un resumen breve del resultado, un aprendizaje aplicable o una corrección concreta.
+Before you start, select the project, look for earlier decisions and open their evidence. Prepare context only with what helps the task. While you work, keep references to the tests or incidents that matter. When you close, save a short summary of the result, a learning that can be applied or a specific correction.
 
-No envíes cada mensaje como una nota. Deduplica experiencias repetidas y versiona las correcciones. Revisa periódicamente elementos sin validar, errores de procesamiento y fuentes sustituidas. Publica en la capa documental únicamente el conocimiento que haya pasado la aprobación del proyecto.
+Do not send every message as a note. Merge repeated experiences, and version the corrections. From time to time, review the items that are not validated, the processing errors and the replaced sources. Publish in the documents layer only the knowledge that passed the approval of the project.
 
-## Preguntas y problemas frecuentes
+## Frequent questions and problems
 
-| Síntoma | Comprobación |
+| Symptom | What to check |
 |---|---|
-| No aparece un proyecto | Cuenta y permisos, catálogo cargado, filtro de proyectos; pedir acceso al administrador |
-| No aparece una categoría | Metadatos de los elementos del proyecto y actualización del catálogo |
-| La búsqueda no encuentra un documento recibido | Trabajos, proyecto, capas, texto, categoría, retirada o versión vigente. Un texto muy largo tarda en indexarse por fragmentos: mira su trabajo en **Operaciones** |
-| Un contador no coincide con el mapa | Son totales diferentes; leer la sección de contadores |
-| Una bolita no abre contenido | Comprobar si es una entidad sin referencia; usar evidencia o vista de lista |
-| La captura está rechazada | Política del proyecto, tipo de evento y permiso de escritura |
-| Publicación rechazada | Validación, evidencia, hash, versión y permisos `publish`/`validate` |
-| Hay un timeout después del envío | Consultar recibo por ID antes de repetir |
-| El mapa tarda o no renderiza | Reintentar carga, reducir ámbito, usar lista y revisar la operación/API |
-| La sesión ha caducado | Volver a entrar; no pegar cookies o tokens en una incidencia |
-| Una clave ya no funciona | Revocación, ruta del fichero, permisos y dirección configurada |
+| A project does not appear | Account and permissions, list loaded, project filter; ask the administrator for access |
+| A category does not appear | Metadata of the items of the project, and refresh the list |
+| The search does not find a document that was received | Jobs, project, layers, text, category, retirement or current version. A very long text takes time to be indexed in fragments: look at its job in **Operaciones** |
+| A counter does not match the map | They are different totals; read the section about counters |
+| A ball opens no content | Check whether it is an entity without a reference; use the evidence or the list view |
+| The capture is refused | Policy of the project, type of event and write permission |
+| Publication refused | Validation, evidence, hash, version and the `publish`/`validate` permissions |
+| There is a timeout after sending | Look up the receipt by ID before you repeat |
+| The map is slow or does not draw | Retry the load, reduce the scope, use the list and check the operation or the API |
+| The session has expired | Sign in with Google again; do not paste cookies or tokens in an incident |
+| You cannot sign in with Google | Use the linked account and one single tab; see the [identity guide](identity.md) |
+| A key no longer works | Revocation or expiry, path of the file, permissions and configured address |
 
-Para soporte comunica fecha, proyecto, acción, código de error e identificadores del elemento, recibo o trabajo. No incluyas el contenido completo si es sensible, claves, cookies ni contraseñas. Los procedimientos técnicos están en [operación](operations.md).
+For support, give the date, the project, the action, the error code and the identifiers of the item, receipt or job. Do not include keys, cookies or sensitive content. The technical procedures are in [operations](operations.md).
 
-## Límites que debes conocer
+## Limits you should know
 
-El paquete instalador todavía no está publicado en npm. MCP aporta herramientas de memoria; la conexión básica no activa captura. Puedes añadir hooks y contexto mediante las opciones explícitas de [instalación](install.md). `summary` conserva metadatos técnicos y resúmenes explícitos, sin leer conversaciones para fabricarlos. La política `full` necesita consentimiento independiente en cliente y servidor. Las pruebas del proceso de hook y del protocolo no certifican la aceptación dentro de cada cliente real. La documentación describe el funcionamiento disponible, no garantiza igualdad completa con otros productos.
+Connecting an agent through MCP gives it memory tools, but does not turn on automatic capture: you choose that option apart, in [the installation of the client](install.md). `summary` keeps technical metadata and explicit summaries, and does not read conversations to make them up. The `full` policy needs separate consent in the client and in the server.
 
-El contexto y los listados están acotados. Un mapa es una instantánea, no una exportación completa. La generación puede fallar o producir errores y conserva incertidumbre. Una comprobación de salud no prueba generación, persistencia ni recuperación. Para aceptar una instalación realiza el recorrido completo con datos de prueba autorizados.
+The context and the lists are bounded. A map is a snapshot, not a complete export. Generation can fail or make mistakes, and its uncertainty stays. A health check does not prove generation, persistence or recovery. To accept an installation, do the whole round with authorised test data.
 
-## Fuentes de este manual
+## Sources of this manual
 
-La interfaz descrita procede de [memory-portal.ts](../web/src/memory-portal.ts), las secciones de [cuenta](../web/src/account-panel.ts) y [accesos](../web/src/access-panel.ts), sus peticiones de [memory-api.ts](../web/src/memory-api.ts), el mapa de [memory-map.ts](../web/src/memory-map.ts), los estados y límites de [models.py](../server/memory_platform/models.py) y las herramientas de [mcp.py](../server/memory_platform/mcp.py).
+The interface described comes from [memory-portal.ts](../web/src/memory-portal.ts), the sections of [work](../web/src/work-board.ts), [corpus](../web/src/corpus-panel.ts), [account](../web/src/account-panel.ts), [access](../web/src/access-panel.ts) and [invitations](../web/src/invitations-panel.ts), its requests in [memory-api.ts](../web/src/memory-api.ts), the map in [memory-map.ts](../web/src/memory-map.ts), the states and limits in [models.py](../server/memory_platform/models.py) and the tools in [mcp.py](../server/memory_platform/mcp.py).

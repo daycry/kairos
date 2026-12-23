@@ -17,7 +17,7 @@ def redactor():
     values = []
     if config.get('MEMORY_SECRETS_DIR'):
         directory = deploy.safe_path(Path(config['MEMORY_SECRETS_DIR']))
-        for name in ('postgres_password', 'dsn', 'bootstrap_password'):
+        for name in ('postgres_password', 'dsn', 'bootstrap_password', 'google_client_secret'):
             source = deploy.safe_path(directory/name)
             if source.is_file():
                 value = source.read_text(encoding='utf-8').strip()
@@ -42,7 +42,7 @@ def main():
             return {'exit_code': result.returncode, 'stdout': redact(result.stdout)[-20000:], 'stderr': redact(result.stderr)[-8000:]}
         except (OSError, subprocess.TimeoutExpired) as exc:
             return {'error': type(exc).__name__}
-    services = ['memory-postgres', 'memory-api', 'memory-worker', 'memory-mcp', 'memory-web', 'ollama']
+    services = ['memory-postgres', 'memory-api', 'memory-worker', 'memory-mcp', 'memory-web', 'memory-egress', 'ollama']
     report = {'read_only': True, 'state': run(compose+['ps', '-a', '--format', 'json', *services]),
               'logs': run(compose+['logs', '--no-color', '--tail=40', *services[1:]])}
     states = {}
@@ -56,7 +56,7 @@ def main():
     network_format = '{"name":{{json .Name}},"driver":{{json .Driver}},"internal":{{json .Internal}},"labels":{{json .Labels}},"containers":{{json .Containers}}}'
     for name in ('knowledge-graphs_memory-data', 'knowledge-graphs_webui', 'knowledge-graphs_inference',
                  'knowledge-graphs_mcp', 'knowledge-graphs_egress', 'knowledge-graphs_portal-api',
-                 'knowledge-graphs_portal-edge'):
+                 'knowledge-graphs_portal-edge', 'knowledge-graphs_oidc-egress'):
         report['networks'].append(run(['docker', 'network', 'inspect', '--format', network_format, name]))
     print(json.dumps(report, indent=2, ensure_ascii=True))
 

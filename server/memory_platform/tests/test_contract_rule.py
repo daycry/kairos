@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from memory_platform.tests import contract_rule
-from memory_platform.tests.contract_rule import compatible, load_registry
+from memory_platform.tests.contract_rule import compatible, load_registry, retire
 
 HERE = Path(__file__).parent
 DOCS = Path(__file__).parents[3] / 'docs' / 'contracts'
@@ -582,6 +582,8 @@ class RealContractsTests(unittest.TestCase):
                     # both snapshots advertised FastAPI's default 422 for POST /v1/keys, but the route already used the public Error envelope
                     removed = document['paths']['/v1/keys']['post']['responses'].pop('422')
                     self.assertEqual(removed, {'description': 'Validation Error', 'content': {'application/json': {'schema': {'$ref': '#/components/schemas/HTTPValidationError'}}}})  # B6: it is FastAPI's default, nothing else
+                if kind == 'openapi':
+                    document = retire(document, published[name])
                 with self.subTest(commit=commit, contract=name):
                     self.assertEqual(compatible(document, published[name], kind, registry), [])
 

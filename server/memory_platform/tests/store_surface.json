@@ -13,6 +13,11 @@
       "kind": "function",
       "signature": "(self, dsn, project_maps=None, embedding_enabled=False)"
     },
+    "_accept_invitation": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, claims, invitation_id)"
+    },
     "_access_changed": {
       "contextmanager": false,
       "kind": "function",
@@ -83,6 +88,11 @@
       "kind": "function",
       "signature": "(self, c, project_id, item_id, version, content_hash, resource_type, destinations, operation, *, embed=True)"
     },
+    "_keep_an_administrator": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, user_id)"
+    },
     "_lock_member": {
       "contextmanager": false,
       "kind": "function",
@@ -118,10 +128,20 @@
       "kind": "staticmethod",
       "signature": "(project)"
     },
+    "_operator_target": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, username)"
+    },
     "_project_quota": {
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, actor)"
+    },
+    "_promise_identity": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, user_id, email)"
     },
     "_protect_validated": {
       "contextmanager": false,
@@ -163,6 +183,11 @@
       "kind": "function",
       "signature": "(self, vector)"
     },
+    "_use_pending_link": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, claims)"
+    },
     "_validate_facts": {
       "contextmanager": false,
       "kind": "function",
@@ -186,7 +211,7 @@
     "bootstrap_user": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, username, password)"
+      "signature": "(self, username, google_email=None)"
     },
     "capabilities": {
       "contextmanager": false,
@@ -198,11 +223,6 @@
       "kind": "function",
       "signature": "(self, actor, project_id)"
     },
-    "change_password": {
-      "contextmanager": false,
-      "kind": "function",
-      "signature": "(self, actor, current, new, client_ip='', slot=None)"
-    },
     "claim_job": {
       "contextmanager": false,
       "kind": "function",
@@ -212,6 +232,16 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, job_id, fence, receipt)"
+    },
+    "consume_oidc_state": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, state, binding, client_ip)"
+    },
+    "create_invitation": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, email=None, grants=(), ready=None)"
     },
     "create_key": {
       "contextmanager": false,
@@ -226,7 +256,7 @@
     "create_user": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor, user, slot=None)"
+      "signature": "(self, actor, user)"
     },
     "decline_project": {
       "contextmanager": false,
@@ -318,6 +348,11 @@
       "kind": "function",
       "signature": "(self, actor, project_id, limit=20, cursor=None)"
     },
+    "list_invitations": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor)"
+    },
     "list_jobs": {
       "contextmanager": false,
       "kind": "function",
@@ -337,6 +372,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id, limit=20, cursor=None)"
+    },
+    "list_own_identities": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor)"
     },
     "list_own_sessions": {
       "contextmanager": false,
@@ -383,10 +423,40 @@
       "kind": "function",
       "signature": "(self, actor, project_id, new_owner)"
     },
+    "open_invitation": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, token)"
+    },
+    "operator_link_identity": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, username, email)"
+    },
+    "operator_list_identities": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, username=None)"
+    },
+    "operator_revoke_keys": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, username)"
+    },
+    "operator_set_admin": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, username, administrator)"
+    },
     "operator_set_disabled": {
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, username, disabled)"
+    },
+    "operator_unlink_identities": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, username, email=None)"
     },
     "publish_document": {
       "contextmanager": false,
@@ -397,6 +467,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id, event_id)"
+    },
+    "record_google_failure": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client_ip)"
     },
     "remove_member": {
       "contextmanager": false,
@@ -423,6 +498,11 @@
       "kind": "function",
       "signature": "(self, actor, job_id)"
     },
+    "revoke_invitation": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, invitation_id)"
+    },
     "revoke_key": {
       "contextmanager": false,
       "kind": "function",
@@ -442,6 +522,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, key_id, grace_seconds=None)"
+    },
+    "save_oidc_state": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, state, binding, nonce, verifier, return_to, client_ip, invitation_id=None)"
     },
     "search_documents": {
       "contextmanager": false,
@@ -472,11 +557,6 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id, member_id, level)"
-    },
-    "set_password": {
-      "contextmanager": false,
-      "kind": "function",
-      "signature": "(self, username, new, revoke_keys=False, *, legacy_cost=False)"
     },
     "set_policy": {
       "contextmanager": false,

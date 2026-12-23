@@ -478,8 +478,7 @@ class RefusalMetricsTests(unittest.TestCase):
                                write_quota_per_day=1)
         app.state.limits.clock = app.state.limits.rate.clock = app.state.limits.streams.clock = Clock()
         before = {(reason, kind): metric(reason, kind) for reason, kind in (('rate_limited', 'read'), ('rate_limited', 'identity'), ('too_many_streams', 'stream'),
-                                                                            ('login_busy', 'exempt'), ('rate_limited', 'exempt'))}
-        auth.login.side_effect = MemoryError('login_busy', 'Too many password checks at once; retry shortly', 503, retry_after=1)
+                                                                            ('rate_limited', 'exempt'))}
         with TestClient(app, base_url=BASE) as client:
             client.get('/v1/projects', headers=headers('k1'))
             self.assertEqual(client.get('/v1/projects', headers=headers('k1')).status_code, 429)
@@ -487,13 +486,11 @@ class RefusalMetricsTests(unittest.TestCase):
             self.assertEqual(client.get('/v1/auth/me', headers=headers('k1')).status_code, 429)
             app.state.limits.streams.open('key:k2')
             self.assertEqual(client.get('/v1/activity?project_id=a', headers=headers('k2')).status_code, 429)
-            self.assertEqual(client.post('/v1/auth/login', json={'username': 'u', 'password': 'p'}, headers={'Origin': ORIGIN}).status_code, 503)
             self.assertEqual(client.post('/mcp/', headers=headers('k1'), json=CALL).status_code, 429)
             text = client.get('/metrics').text
         self.assertEqual(metric('rate_limited', 'read') - before[('rate_limited', 'read')], 2)  # /v1/projects and the `projects` tool of the internal MCP
         self.assertEqual(metric('rate_limited', 'identity') - before[('rate_limited', 'identity')], 1)
         self.assertEqual(metric('too_many_streams', 'stream') - before[('too_many_streams', 'stream')], 1)
-        self.assertEqual(metric('login_busy', 'exempt') - before[('login_busy', 'exempt')], 1)
         lines = [line for line in text.splitlines() if line.startswith('kairos_limit_rejections')]
         self.assertTrue(lines)
         for line in lines:
@@ -501,7 +498,7 @@ class RefusalMetricsTests(unittest.TestCase):
             self.assertLessEqual(labels, {'class', 'reason'}, line)
             self.assertNotIn('k1', line)
             self.assertNotIn(TOKENS['k1'], line)
-        self.assertEqual(set(limits.LIMIT_REASONS), {'rate_limited', 'quota_exceeded', 'too_many_streams', 'login_busy'})
+        self.assertEqual(set(limits.LIMIT_REASONS), {'rate_limited', 'quota_exceeded', 'too_many_streams'})
 
     def test_the_log_line_of_a_refusal_has_the_id_of_the_key_and_never_its_token_once_a_minute(self):
         app, _ = stream_app(rate_limit_per_minute=60, rate_limit_burst=1)

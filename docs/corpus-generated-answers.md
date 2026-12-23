@@ -1,3 +1,5 @@
+**English** · [Español](corpus-generated-answers.es.md)
+
 # Generated answers over a private corpus
 
 In the Docker or Portainer package, select **Responder preguntas con citas** during setup and choose a provider. The provider receives the question and selected excerpts. Embeddings stay local. The environment settings below apply to the advanced Compose deployment.
@@ -24,7 +26,7 @@ and `corpus_answer_status` is the way to read the stored answer.
 `corpus_answer_status` keeps working and still reads answers stored while the
 switch was on. With the switch on, the proxy that fronts Ollama also needs
 `OLLAMA_ALLOW_CHAT=1`, otherwise `/api/chat` answers 403. See
-[configuration](configuration.md#servidor-sin-modelo-de-lenguaje).
+[configuration](configuration.md#server-without-a-language-model).
 
 ## Agent workflow
 
@@ -166,5 +168,17 @@ Evidence: [normal product acceptance](roadmap/2026-11-06-functional-parity/testi
 ## Failure codes
 
 A receipt includes a bounded `error_code` when available, never the raw provider error or response body. `corpus_answer_truncated` means the output limit was reached; narrow the task before explicitly starting a different request. `corpus_answer_citation_invalid` means a reference/quote failed validation. `corpus_answer_invalid` means the response did not match the answer schema. `corpus_answer_timeout` retains uncertain delivery and its reservation; read status with the original request ID. `corpus_answer_invalidated` means authorization or pinned source state changed. None of these states automatically resends the provider request.
+
+The remaining codes:
+
+| Code | Meaning |
+| --- | --- |
+| `corpus_answer_disabled` | HTTP 403: generated answers are off on this server |
+| `corpus_answer_input_budget` | HTTP 422: the question and its sources do not fit the input bounds; prime again or narrow the selection |
+| `corpus_answer_budget_exceeded` | HTTP 409: the admission budget of the session or the corpus is used up |
+| `corpus_answer_incomplete` | The provider did not finish a complete response |
+| `corpus_answer_usage_invalid` | The reported usage is outside the admitted bounds |
+| `corpus_answer_cancelled` | The call was cancelled; delivery is uncertain and the reservation remains |
+| `corpus_answer_failed` | The provider failed with a code that is not safe to show |
 
 Await completion before asking a conversational follow-up. Distinct questions admitted concurrently use the completed history available at admission, rather than inventing an ordering between unfinished responses. Token admission is bounded per corpus; it is not a tenant-wide financial quota.

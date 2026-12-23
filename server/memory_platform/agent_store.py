@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import json
 import math
 
-from .errors import Conflict, Forbidden, MemoryError, NotFound
+from .errors import CaptureDisabled, Conflict, MemoryError, NotFound
 from .privacy import REDACTED, _entropy_member, _secret_member, has_sensitive
 from .store import canonical, clean, digest, new_id
 from .store_common import fts_match, fts_rank
@@ -200,7 +200,7 @@ class AgentStore:
                 return old['receipt']
             policy = c.execute('SELECT policy FROM memory.projects WHERE id=%s FOR SHARE', (project,)).fetchone()['policy']
             if policy['capture_mode'] == 'off':
-                raise Forbidden('Capture is disabled for this project')
+                raise CaptureDisabled()
             current = c.execute('SELECT * FROM memory.agent_work_lists WHERE project_id=%s AND actor_id=%s AND name=%s FOR UPDATE', (project, actor['id'], name)).fetchone()
             version = current['version'] if current else 0
             if expected_version is not None and expected_version != version:

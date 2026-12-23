@@ -4,6 +4,7 @@ import uuid
 
 from memory_platform.auth import Auth
 from memory_platform.errors import Forbidden, MemoryError, NotFound
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_store import create_core,event,extraction_receipt
 
 
@@ -30,7 +31,7 @@ class NativeMemoryTests(unittest.TestCase):
         self.assertEqual(facts[0]['validity'],'unknown')
         self.assertEqual(store.get_native_fact(actor,pid,derived['item_id'],1,1),facts[0])
         graph=store.graph_data(actor,{'project_ids':[pid],'q':'fencing','limit':100})
-        self.assertEqual(len(graph['links']),1)
+        self.assertEqual(sum(link['kind']=='fact' for link in graph['links']),1)
         self.assertTrue(all(n['project_id']==pid for n in graph['nodes']))
         self.assertTrue(store.timeline(actor,{'project_ids':[pid],'anchor':{'project_id':pid,'item_id':original['item_id'],'version':1}})['items'])
         update=dict(original,event_id=str(uuid.uuid4()),version=2,generate=False)
@@ -100,9 +101,9 @@ class NativeMemoryTests(unittest.TestCase):
             store.ingest_event(writer,dict(original,event_id=str(uuid.uuid4()),version=2,generate=False))
         self.assertEqual(store.get_item(admin,pid,original['item_id'])['version'],1)
         username='csrf-'+uuid.uuid4().hex
-        store.create_user(admin,{'username':username,'password':'synthetic-password-123','project_ids':[pid],'scopes':['read']})
+        store.create_user(admin,{'username':username,'project_ids':[pid],'scopes':['read']})
         auth=Auth(store,['https://memory.example'])
-        login=auth.login(username,'synthetic-password-123','fixture-'+uuid.uuid4().hex)
+        login=sign_in(auth, username, 'fixture-'+uuid.uuid4().hex)
         refreshed=auth.refresh_csrf(login['actor'])
         auth.require_csrf(login['actor'],refreshed,'https://memory.example')
         with self.assertRaises(Forbidden):

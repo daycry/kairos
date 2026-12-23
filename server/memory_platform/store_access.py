@@ -9,30 +9,17 @@ What decides an access is NOT here: the resolver (`store_auth.py`) reads `is_adm
 those to change an access is declared on `READ_EXCEPTIONS` of that walk, with its reason.
 """
 import secrets
-from contextlib import nullcontext
 
-from .config import DEFAULT_PROJECTS_PER_USER
-from . import limits, passwords
-from .auth import cleanup_attempt, lock_attempts, token_hash
+from psycopg import errors as pg_errors
+
+from .config import DEFAULT_INVITE_TTL, DEFAULT_PROJECTS_PER_USER
+from . import limits, oidc, passwords
+from .auth import token_hash
 from .auth_scope import invalidate_auth
-from .errors import Conflict, Forbidden, MemoryError, NotFound
-from .store_auth import OWNED_PROJECTS, SHARE_LEVELS, audit_issuance_credential
+from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
+from .store_auth import OWNED_PROJECTS, PROJECT_PERMISSIONS, SHARE_LEVELS, _require_public_metadata, audit_issuance_credential
 from .store_common import as_dict, canonical, new_id
-
-# `POST /v1/auth/password`: at most this many CORRECT changes per user in the last 15 minutes (fix1 of the review of phase 2, gap 1). The failures have their own limit (10 per user or per IP,
-# the one of the login). A person changes a password once; five leave room for a typing mistake that was accepted, a password manager and a second device, and bound what a stolen session
-# can make the service derive (two derivations of 128 MB per change) to a handful per quarter of an hour.
-PASSWORD_CHANGES_PER_WINDOW = 5
-# The count does not read `audit_events` whole (fix2 of the review of phase 2, gap 2: 1 M old rows cost 190 ms per request). There is no index on `happened_at` and the schema is closed (version 13), so it
-# is bounded by the primary key: `id` is an identity that the same INSERT assigns together with `happened_at`, so both grow together. LAST_OLD_EVENT is a backward walk of the key that stops at the first row
-# older than the window (a few buffers however large the table is) and CHANGES_WAIT reads only the `id` above it, still filtering by `happened_at`. Limit declared in design.md DC-5: the order by `id` is the
-# order of the clock only to the microsecond, so a row whose `id` and `happened_at` disagree at the very edge of the window (two sessions inserting in the same microsecond, or a clock stepped back by minutes)
-# may be counted or missed by that margin.
-LAST_OLD_EVENT = "SELECT id FROM memory.audit_events WHERE happened_at<=clock_timestamp()-interval '15 minutes' ORDER BY id DESC LIMIT 1"
-# The seconds until the oldest of the last PASSWORD_CHANGES_PER_WINDOW changes leaves the window (the `Retry-After` of the 429), or no row when there are fewer.
-CHANGES_WAIT = ("SELECT ceil(extract(epoch FROM happened_at + interval '15 minutes' - clock_timestamp()))::bigint AS wait FROM memory.audit_events WHERE id>%s AND actor_id=%s "
-                "AND action='password.changed' AND happened_at>clock_timestamp()-interval '15 minutes' ORDER BY happened_at DESC OFFSET %s LIMIT 1")
-
+from .store_identity import normal_email
 
 # The advisory lock that serialises every disabling and enabling (T-13): «the last active administrator» is a count over several rows, and two disablings of two different administrators at once
 # would each see the other one still active. Under it the count is exact: each statement of READ COMMITTED sees what the previous holder committed.
@@ -44,19 +31,27 @@ ROTATION_GRACE = 86400
 ROTATION_GRACE_MAX = 7 * 86400
 
 
-def password_changes_left(c, actor):
-    """429 `too_many_attempts` (`limits.too_many`, with `Retry-After`) when the user already made `PASSWORD_CHANGES_PER_WINDOW` correct changes in the last 15 minutes (counted in the audit
-    events of `password.changed`, bounded by the key: see above)."""
-    old = c.execute(LAST_OLD_EVENT).fetchone()
-    row = c.execute(CHANGES_WAIT, (old['id'] if old else 0, actor['id'], PASSWORD_CHANGES_PER_WINDOW - 1)).fetchone()
-    if row:
-        raise limits.too_many('too_many_attempts', row['wait'])
-
-
 def member_level(permissions):
     """The level (`read`, `write`, `read_write`) whose permissions are exactly the non-`admin` ones given, or None (an administrator with nothing else, or a mix an older route left)."""
     rest = set(permissions) - {'admin'}
     return next((name for name, granted in SHARE_LEVELS.items() if rest == set(granted)), None)
+
+
+def personal_title(claims, email):
+    """«Personal de <name>»: the name Google gives, else the local part of the address. It is text of a third party: one line, printable, short, and plain «Personal» when it looks like a secret."""
+    name = claims.get('name')
+    name = ' '.join(''.join(char if char.isprintable() else ' ' for char in name[:400]).split())[:120] if isinstance(name, str) else ''
+    title = 'Personal de ' + (name or email.split('@')[0])
+    try:
+        _require_public_metadata(title)
+    except MemoryError:
+        return 'Personal'
+    return title
+
+
+def invalid_invitation():
+    """One answer for every reason: whoever holds the link does not learn whether it was used or revoked, or whether a user has that name."""
+    return MemoryError('invitation_invalid', 'The invitation is not valid', 403)
 
 
 def live_sessions(c, actor, user_id):
@@ -131,87 +126,6 @@ class AccessMixin:
         self._audit(c, actor, action, project_id, resource_id)
         invalidate_auth(c)
 
-    def change_password(self, actor, current, new, client_ip='', slot=None):
-        """`POST /v1/auth/password`: with the right current password, replace the hash, close every OTHER session of the user and keep this one and the keys.
-
-        Check the live session, new password and limits before taking a gate slot. Under the user and IP advisory locks, check the failure limits again and reserve
-        one attempt before deriving, outside any transaction. A wrong password keeps the reservation and is audited. An internal error removes the reservation when
-        the database is reachable. A success removes it in the transaction that replaces the hash and closes the other sessions.
-        """
-        bucket = limits.ip_bucket(client_ip)
-        with self.transaction() as c:
-            self._active(c, actor)  # the credential is alive: a revoked one is 401 before anything else is said about the request
-            if actor.get('credential_type') != 'session':
-                raise Forbidden('Only a signed-in session may change the password')
-            passwords.check_length(new)  # before anything is derived
-            limits.check_user_or_ip(c, actor['id'], bucket)
-            password_changes_left(c, actor)
-            stored = c.execute('SELECT password_hash FROM memory.actors WHERE id=%s', (actor['id'],)).fetchone()['password_hash']
-        key = limits.password_change_key(actor['id'])
-        attempt = None
-        verified_wrong = False
-        try:
-            with (slot or nullcontext)():
-                with self.transaction() as c:
-                    lock_attempts(c, key, bucket)
-                    limits.check_user_or_ip(c, actor['id'], bucket)
-                    attempt = c.execute(
-                        'INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s) RETURNING id', (key, bucket),
-                    ).fetchone()['id']
-                right = passwords.verify_password(current, stored)
-                verified_wrong = not right
-                fresh = passwords.hash_password(new) if right else None
-            if not right:
-                with self.transaction() as c:
-                    self._audit(c, actor, 'password.change_failed', resource_id=actor['id'])
-            else:
-                with self.transaction() as c:
-                    # The row of the user is locked first (`admin set-password`, the login that replaces an old hash and another change take it too): the count of changes is exact for two requests at once, and
-                    # `WHERE password_hash=<the one verified>` keeps a password changed meanwhile from being overwritten. The session is checked AFTER the lock, with the cache emptied (fix1 of the review of
-                    # phase 3, gap 2): a disabling, `users/{id}/sessions/revoke` or `revoke-others` that closed it while this derived holds that row until it commits, and then this request is 401, with
-                    # nothing changed and no event. Only the other LIVE sessions are closed (gap 5): an expired one is already dead.
-                    c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR NO KEY UPDATE', (actor['id'],))
-                    invalidate_auth(c)
-                    self._active(c, actor)
-                    password_changes_left(c, actor)
-                    if not c.execute('UPDATE memory.actors SET password_hash=%s WHERE id=%s AND password_hash=%s', (fresh, actor['id'], stored)).rowcount:
-                        raise Conflict('The password changed while this request was running')
-                    c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND id<>%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (actor['id'], actor['session_id']))
-                    c.execute('DELETE FROM memory.login_attempts WHERE id=%s', (attempt,))
-                    self._access_changed(c, actor, 'password.changed', resource_id=actor['id'])
-                return {'changed': True}
-        except Exception:
-            # Once verified wrong, this attempt must count even if auditing fails.
-            if not verified_wrong:
-                cleanup_attempt(self, attempt)
-            raise
-        raise MemoryError('invalid_current_password', 'The current password is not correct', 403)
-
-    def set_password(self, username, new, revoke_keys=False, *, legacy_cost=False):
-        """`admin set-password`: the recovery of an account by the operator (no actor, no current password). The user's hash is replaced and EVERY session of the user is closed, the
-        current one too: whoever knew the old password may be the one holding a session. The API keys of the user stay (they are credentials of their own) unless `revoke_keys`: then
-        they are revoked in the same transaction, which is what recovering an account that someone else had access to needs (a key that person made would otherwise keep working).
-        The audit event is `password.reset`, with no actor (the operator is not an actor of the service) and the user as the resource, plus `keys.revoked` when keys were revoked.
-        Returns what the command may print: the user and how many sessions and keys it closed (the live ones: an expired session is already dead and is not rewritten), never the password or its hash.
-        Derive once outside the transaction. Legacy mode also reports other accounts whose hashes cannot be read by 0.4.1."""
-        fresh = passwords.hash_password(new, legacy_cost=legacy_cost)
-        with self.transaction() as c:
-            row = c.execute('SELECT id FROM memory.actors WHERE username=%s', (username,)).fetchone()
-            if not row:
-                raise NotFound()
-            c.execute('UPDATE memory.actors SET password_hash=%s WHERE id=%s', (fresh, row['id']))
-            closed = c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (row['id'],)).rowcount
-            keys = c.execute('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL', (row['id'],)).rowcount if revoke_keys else 0
-            if keys:
-                self._audit(c, {'id': None}, 'keys.revoked', resource_id=row['id'])
-            self._access_changed(c, {'id': None}, 'password.reset', resource_id=row['id'])
-            result = {'username': username, 'sessions_revoked': closed, 'keys_revoked': keys}
-            if legacy_cost:
-                others = c.execute('SELECT username,password_hash FROM memory.actors WHERE id<>%s AND password_hash<>%s ORDER BY username',
-                                   (row['id'], passwords.SERVICE_PASSWORD_HASH)).fetchall()
-                result['incompatible_users'] = [other['username'] for other in others if not passwords.legacy_hash_compatible(other['password_hash'])]
-        return result
-
     def set_key_limits(self, key_id, value):
         """`admin set-key-limits` (CA-18, T-57): the limits of one key (`limits.check_key_limits`; None = the global values again), replacing what it had. The only writer of
         `api_keys.limits`: there is no route of `/v1` for it. An operator command, so the audit event (`key.limits_set` or `key.limits_cleared`, the key as the resource) has no actor.
@@ -226,9 +140,74 @@ class AccessMixin:
             self._access_changed(c, {'id': None}, 'key.limits_set' if checked is not None else 'key.limits_cleared', resource_id=key_id)
         return {'key_id': key_id, 'limits': checked}
 
+    def _accept_invitation(self, c, claims, invitation_id):
+        """The account of a new Google subject (T-47, CA-23, CA-24, DC-03), in the transaction of its login: the user, its identity, its personal project and the accesses offered, or nothing.
+        Returns the id of the user. `claims` are validated and `google_login` holds the lock of the subject, which has no identity.
+
+        Order: the projects offered (one being deleted is waited for), whoever invited, then the invitation. Whoever invited must STILL be an active global administrator: an invitation is its
+        word, and disabling it takes back the ones nobody accepted. The invitation is spent by one UPDATE, so of two acceptances at once, or of an acceptance and a revocation, the one that
+        commits first wins and the other changes nothing. The e-mail only names the account: a user that already has that name is never touched, the acceptance fails."""
+        row = c.execute('SELECT email,grants,created_by FROM memory.invitations WHERE id=%s', (invitation_id,)).fetchone()
+        email = normal_email(claims.get('email'))
+        if not row or not email:
+            raise invalid_invitation()
+        if row['email'] is not None and row['email'] != email:
+            raise MemoryError('invitation_other_account', 'The invitation is for another account', 403)
+        c.execute('SELECT 1 FROM memory.projects WHERE id=ANY(%s) ORDER BY id FOR KEY SHARE', ([grant['project_id'] for grant in row['grants']],))
+        c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (row['created_by'],))
+        invalidate_auth(c)
+        inviter = {'id': row['created_by'], 'credential_type': 'bootstrap'}
+        try:
+            self._global_admin(c, inviter)
+        except (Forbidden, Unauthorized):
+            raise invalid_invitation() from None
+        if not c.execute('UPDATE memory.invitations SET used_at=clock_timestamp() WHERE id=%s AND used_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp()', (invitation_id,)).rowcount:
+            raise invalid_invitation()
+        if c.execute('SELECT 1 FROM memory.actors WHERE lower(username)=%s', (email,)).fetchone():
+            raise invalid_invitation()
+        user_id = new_id()
+        try:
+            c.execute('INSERT INTO memory.actors(id,username,password_hash) VALUES(%s,%s,%s)', (user_id, email, passwords.EXTERNAL_PASSWORD_HASH))
+        except pg_errors.UniqueViolation:  # another acceptance of the same address, at once
+            raise invalid_invitation() from None
+        c.execute('UPDATE memory.invitations SET used_by=%s WHERE id=%s', (user_id, invitation_id))
+        c.execute('INSERT INTO memory.actor_identities(issuer,subject,actor_id,email,last_login_at) VALUES(%s,%s,%s,%s,clock_timestamp())', (oidc.ISSUER, claims['sub'], user_id, email))
+        personal = None
+        while not personal:  # eight hex digits: a taken one is tried again
+            personal = c.execute('INSERT INTO memory.projects(id,title,policy,owner_actor_id,personal,mapping) VALUES(%s,%s,%s::jsonb,%s,true,%s::jsonb) ON CONFLICT (id) DO NOTHING RETURNING id',
+                                 ('personal-' + secrets.token_hex(4), personal_title(claims, email), canonical({'capture_mode': 'off', 'temporal_projection': False}), user_id, '{}')).fetchone()
+        granted = [(personal['id'], PROJECT_PERMISSIONS)]
+        for grant in row['grants']:
+            try:
+                self._delegate(c, inviter, [grant['project_id']], SHARE_LEVELS[grant['level']])
+            except (Forbidden, NotFound):  # what whoever invited may no longer give is left out, and the audit says so
+                self._audit(c, {'id': user_id}, 'invitation.grant_omitted', grant['project_id'], invitation_id)
+            else:
+                granted.append((grant['project_id'], SHARE_LEVELS[grant['level']]))
+        for project_id, permissions in granted:
+            for permission in permissions:
+                c.execute('INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,%s)', (user_id, project_id, permission))
+        self._access_changed(c, {'id': user_id}, 'invitation.accepted', resource_id=invitation_id)
+        return user_id
+
+    def _use_pending_link(self, c, claims):
+        """The user to whom the operator promised this Google account (T-47, CA-25, DC-03; made by `memory-admin`), now linked to it, or None. Only for a subject without an identity
+        (`google_login` looked, under the lock of the subject) whose VERIFIED e-mail is the one of a live link: the only time an e-mail finds a user. A disabled user is not linked and its
+        link is not spent. One UPDATE spends it, so of two accounts with one address the first gets the user."""
+        email = normal_email(claims.get('email'))
+        link = email and c.execute('SELECT id,actor_id FROM memory.pending_links WHERE lower(email)=%s AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp()', (email,)).fetchone()
+        if not link or not c.execute('SELECT 1 FROM memory.actors WHERE id=%s AND NOT disabled FOR SHARE', (link['actor_id'],)).fetchone():
+            return None
+        if not c.execute('UPDATE memory.pending_links SET consumed_at=clock_timestamp(),consumed_subject=%s WHERE id=%s AND consumed_at IS NULL AND revoked_at IS NULL '
+                         'AND expires_at>clock_timestamp()', (claims['sub'], link['id'])).rowcount:
+            return None
+        c.execute('INSERT INTO memory.actor_identities(issuer,subject,actor_id,email,last_login_at) VALUES(%s,%s,%s,%s,clock_timestamp())', (oidc.ISSUER, claims['sub'], link['actor_id'], email))
+        self._access_changed(c, {'id': link['actor_id']}, 'identity.linked', resource_id=link['actor_id'])
+        return link['actor_id']
+
     def set_user_disabled(self, actor, user_id, disabled):
         """`PATCH /v1/users/{id}` (CA-03): the global administrator disables or enables a user. Disabling closes every session of the user and leaves the keys without value while it lasts
-        (`actors.disabled` is checked by every credential); enabling brings back the keys that were not revoked, not the sessions. Never oneself, never the last active administrator (409).
+        (`actors.disabled` is checked by every credential); enabling brings back the keys that were not revoked, not the sessions. Never oneself, never the last active administrator that can enter (409, `_keep_an_administrator`).
         `disabled` None (a body without a change) is 422 `invalid_user_update`, decided AFTER the caller is authorized: someone who may not do it gets 403 whatever it sends."""
         with self.transaction() as c:
             self._global_admin(c, actor)  # 401/403 before anything is locked
@@ -238,7 +217,7 @@ class AccessMixin:
 
     def operator_set_disabled(self, username, disabled):
         """`admin disable-user`/`enable-user` (DC-10): the same writer, with no request actor (the operator is not an actor of the service, so «never oneself» does not apply; «never the last
-        active administrator» does)."""
+        active administrator that can enter» does)."""
         with self.transaction() as c:
             row = c.execute('SELECT id FROM memory.actors WHERE username=%s', (username,)).fetchone()
             if not row:
@@ -246,7 +225,7 @@ class AccessMixin:
             return self._set_disabled(c, None, row['id'], disabled)
 
     def _set_disabled(self, c, actor, user_id, disabled):
-        """The writer of `disabled`. Order: the advisory lock of every disabling (the count of active administrators is exact under it: nothing else writes `disabled` or `is_admin` at run
+        """The writer of `disabled`. Order: the advisory lock of every disabling (the count of active administrators is exact under it: only this and `operator_set_admin` write `disabled` or `is_admin` at run
         time), then the projects offered to the target, then the rows of the target and of the caller under `FOR NO KEY UPDATE` in the order of their ids, then the
         cache emptied and the credential of the caller checked AGAIN (it may have been disabled, or its session closed, while this waited), then the checks and the writes. The row of the
         user is locked BEFORE the closing of its sessions: a login of the user in progress holds `FOR SHARE` on that row, so the lock waits for it and the closing that follows (a new
@@ -266,8 +245,8 @@ class AccessMixin:
             raise NotFound()
         if disabled and actor and user_id == actor['id']:
             raise Conflict('An administrator cannot disable itself')
-        if disabled and target['is_admin'] and not target['disabled'] and c.execute('SELECT count(*) AS n FROM memory.actors WHERE is_admin AND NOT disabled').fetchone()['n'] <= 1:
-            raise Conflict('The last active administrator cannot be disabled')
+        if disabled and target['is_admin']:
+            self._keep_an_administrator(c, user_id)
         c.execute('UPDATE memory.actors SET disabled=%s WHERE id=%s', (disabled, user_id))
         closed = c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (user_id,)).rowcount if disabled else 0
         if disabled:
@@ -277,6 +256,100 @@ class AccessMixin:
                 self._access_changed(c, actor or {'id': None}, 'project.offer_withdrawn', project['id'], user_id)
         self._access_changed(c, actor or {'id': None}, 'user.disabled' if disabled else 'user.enabled', resource_id=user_id)
         return {'id': user_id, 'username': target['username'], 'disabled': disabled, 'sessions_revoked': closed}
+
+    # The commands of the operator on the identities and the role of a user (T-48, CA-26, DC-03): who runs `memory-admin` is not an actor of the service, so their events have none.
+    def _operator_target(self, c, username):
+        """The user of a command, its row locked (`FOR NO KEY UPDATE`: a login or an issue of keys in progress is waited for, and one that comes after sees what the command left)."""
+        row = c.execute('SELECT id,username,is_admin,disabled FROM memory.actors WHERE username=%s FOR NO KEY UPDATE', (username,)).fetchone()
+        if not row:
+            raise NotFound()
+        invalidate_auth(c)
+        return row
+
+    def _keep_an_administrator(self, c, user_id):
+        """409 when the instance would be left without an active global administrator besides this user or, if this user can enter today, without another one that can (a linked identity).
+        While no administrator can enter (an instance just updated, before anybody links an account), only the first half decides. A pending link is not an identity: nobody proved that address.
+        Under the lock of ADMINS_LOCK, which every writer of `is_admin` and `disabled` and the unlinking take."""
+        row = c.execute("""SELECT count(*) FILTER (WHERE a.id<>%(user)s) AS others,count(*) FILTER (WHERE a.id<>%(user)s AND i.actor_id IS NOT NULL) AS others_enter,
+                                  bool_or(a.id=%(user)s) AS administers,bool_or(a.id=%(user)s AND i.actor_id IS NOT NULL) AS enters
+                           FROM memory.actors a LEFT JOIN (SELECT DISTINCT actor_id FROM memory.actor_identities) i ON i.actor_id=a.id
+                           WHERE a.is_admin AND NOT a.disabled""", {'user': user_id}).fetchone()
+        if row['administers'] and (not row['others'] or row['enters'] and not row['others_enter']):
+            raise Conflict('The last active administrator that can enter cannot be disabled or lose the role or its last identity')
+
+    def _promise_identity(self, c, user_id, email):
+        """Leave a pending link: the first login of a new Google account with this verified address enters as the user (`_use_pending_link`). It replaces the open link of the address, whoever it
+        was for, and the ones of the user: a mistyped address stops being an open door as soon as the operator corrects it."""
+        address = normal_email(email)
+        if not address:
+            raise MemoryError('invalid_email', 'The e-mail is not valid', 422)
+        c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('pending-link:' + address,))  # two commands for one address at once
+        c.execute('UPDATE memory.pending_links SET revoked_at=clock_timestamp() WHERE (lower(email)=%s OR actor_id=%s) AND consumed_at IS NULL AND revoked_at IS NULL', (address, user_id))
+        link = c.execute("INSERT INTO memory.pending_links(id,actor_id,email,created_by,expires_at) VALUES(%s,%s,%s,%s,clock_timestamp()+(%s * interval '1 second')) RETURNING email,expires_at",
+                         (new_id(), user_id, address, user_id, getattr(self, 'invite_ttl', DEFAULT_INVITE_TTL))).fetchone()
+        self._access_changed(c, {'id': None}, 'identity.link_promised', resource_id=user_id)
+        return {'email': link['email'], 'expires_at': link['expires_at'].isoformat()}
+
+    def operator_link_identity(self, username, email):
+        """`admin link-identity`: the Google account with this address will enter as the user, who may be the administrator that lost its own. A disabled user is 409: enable it first."""
+        with self.transaction() as c:
+            user = self._operator_target(c, username)
+            if user['disabled']:
+                raise Conflict('The user is disabled')
+            return {'username': username, **self._promise_identity(c, user['id'], email)}
+
+    def operator_unlink_identities(self, username, email=None):
+        """`admin unlink-identity`: the user loses the Google accounts with this address, or all of them, the pending links with it, and every session (a session does not say which account opened
+        it). Its keys go on: `operator_revoke_keys`. 404 when there is nothing to take away; 409 for the last identity of the last administrator that can enter."""
+        address = email if email is None else email.lower()
+        with self.transaction() as c:
+            c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (ADMINS_LOCK,))
+            user = self._operator_target(c, username)
+            left = c.execute('SELECT count(*) FILTER (WHERE lower(email) IS DISTINCT FROM %s) AS n,count(*) AS had FROM memory.actor_identities WHERE actor_id=%s', (address, user['id'])).fetchone()
+            if left['had'] and not (address and left['n']):
+                self._keep_an_administrator(c, user['id'])
+            removed = c.execute('DELETE FROM memory.actor_identities WHERE actor_id=%s AND (%s::text IS NULL OR lower(email)=%s)', (user['id'], address, address)).rowcount
+            links = c.execute('UPDATE memory.pending_links SET revoked_at=clock_timestamp() WHERE actor_id=%s AND (%s::text IS NULL OR lower(email)=%s) AND consumed_at IS NULL AND revoked_at IS NULL',
+                              (user['id'], address, address)).rowcount
+            if not removed and not links:
+                raise NotFound()
+            closed = c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (user['id'],)).rowcount if removed else 0
+            self._access_changed(c, {'id': None}, 'identity.unlinked', resource_id=user['id'])
+        return {'username': username, 'identities_removed': removed, 'links_revoked': links, 'sessions_revoked': closed}
+
+    def operator_set_admin(self, username, administrator):
+        """`admin set-admin`: give or (`--off`) take away the role of global administrator. Never the last one (409). Again changes nothing and leaves no event."""
+        with self.transaction() as c:
+            c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (ADMINS_LOCK,))
+            user = self._operator_target(c, username)
+            if user['is_admin'] != administrator:
+                if not administrator:
+                    self._keep_an_administrator(c, user['id'])
+                c.execute('UPDATE memory.actors SET is_admin=%s WHERE id=%s', (administrator, user['id']))
+                self._access_changed(c, {'id': None}, 'user.admin_granted' if administrator else 'user.admin_withdrawn', resource_id=user['id'])
+        return {'username': username, 'administrator': administrator}
+
+    def operator_revoke_keys(self, username):
+        """`admin revoke-keys`: every key of the user that is not revoked, also the ones in the grace of a rotation."""
+        with self.transaction() as c:
+            user = self._operator_target(c, username)
+            revoked = c.execute('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL', (user['id'],)).rowcount
+            self._access_changed(c, {'id': None}, 'keys.revoked', resource_id=user['id'])
+        return {'username': username, 'keys_revoked': revoked}
+
+    def operator_list_identities(self, username=None):
+        """`admin list-identities`: who can enter and with which Google account; never the subject. Listing leaves an event as well (CA-26)."""
+        with self.transaction() as c:
+            rows = c.execute("""SELECT a.id,a.username,a.is_admin AS administrator,a.disabled,
+                    COALESCE((SELECT jsonb_agg(jsonb_build_object('email',i.email,'linked_at',i.created_at,'last_login_at',i.last_login_at) ORDER BY i.created_at,i.subject)
+                              FROM memory.actor_identities i WHERE i.actor_id=a.id),'[]'::jsonb) AS identities,
+                    COALESCE((SELECT jsonb_agg(jsonb_build_object('email',l.email,'expires_at',l.expires_at) ORDER BY l.created_at)
+                              FROM memory.pending_links l WHERE l.actor_id=a.id AND l.consumed_at IS NULL AND l.revoked_at IS NULL AND l.expires_at>clock_timestamp()),'[]'::jsonb) AS pending
+                FROM memory.actors a WHERE %s::text IS NULL OR a.username=%s ORDER BY a.username""", (username, username)).fetchall()
+            if username is not None and not rows:
+                raise NotFound()
+            self._access_changed(c, {'id': None}, 'identities.listed', resource_id=rows[0]['id'] if username is not None else None)
+        return [{key: value for key, value in row.items() if key != 'id'} for row in rows]
 
     def replace_grants(self, actor, user_id, grants):
         """`PUT /v1/users/{id}/grants` (CA-04): the global administrator replaces the permissions per project of a user, all of them at once. The keys of the user are bounded by them
@@ -574,8 +647,8 @@ class AccessMixin:
         (gap 3: no answer tells a key of another user from an invented id); a project administrator who could issue a key like it would otherwise get a token that acts as its owner.
 
         Order: the credential is alive (401), the key exists (404) and the caller may rotate it (404/403), all WITHOUT a lock (gap 4: a caller that may not rotate the key never waits
-        for, nor makes wait, the rows of its owner); then the rows of the caller and of the owner of the key (`FOR SHARE`, in the order of their ids: a disabling, `set-password
-        --revoke-keys`, a logout or a revocation that changes them waits for this rotation or makes it wait, never both) and the row of the key (`FOR NO KEY UPDATE`: two rotations of
+        for, nor makes wait, the rows of its owner); then the rows of the caller and of the owner of the key (`FOR SHARE`, in the order of their ids: a disabling,
+        a logout or a revocation that changes them waits for this rotation or makes it wait, never both) and the row of the key (`FOR NO KEY UPDATE`: two rotations of
         one key wait for each other and the second sees `replaced_by`), the cache emptied and the caller authorized AGAIN (401/403/404), and only then the state of the key: revoked,
         expired or already rotated is 409 and nothing is issued. The event `key.rotated` carries `{"key": <old id>, "replaced_by": <new id>}` (canonical JSON in `resource_id`, as
         `grants.replaced`), never the token."""

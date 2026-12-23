@@ -8,6 +8,7 @@ import re
 import shlex
 from pathlib import Path
 from types import SimpleNamespace
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -27,6 +28,30 @@ def arguments(**changes):
 
 
 class DeploymentTests(unittest.TestCase):
+    def test_google_secret_optional_on_upgrade(self):
+        with workspace() as work:
+            root, directory = work / 'checkout', work / 'secrets'
+            root.mkdir()
+            directory.mkdir()
+            for name in ('postgres_password', 'dsn', 'bootstrap_password'):
+                (directory / name).write_bytes(b'synthetic')
+            args = arguments()
+            args.secret_dir = str(directory)
+            instance = deploy.Deployment(args, root)
+            effective = {'secrets': {'memory_postgres': {'file': str(directory / 'postgres_password')}},
+                         'volumes': {name: {'name': name} for name in instance.volumes}}
+            with patch.object(instance, 'run', return_value=json.dumps(effective)):
+                instance.prepare()
+            secret = directory / 'google_client_secret'
+            self.assertTrue(secret.is_file())
+            self.assertEqual(secret.read_bytes(), b'')
+            secret.unlink()
+            secret.write_bytes(b'synthetic-secret\xff')
+            with patch.object(instance, 'run') as run, self.assertRaises(deploy.DeploymentError) as caught:
+                instance.prepare()
+            run.assert_not_called()
+            self.assertNotIn('synthetic-secret', str(caught.exception))
+
     def test_compose_matches_recorded_network_hashes_without_recreating_shared_networks(self):
         import yaml
         networks = yaml.safe_load((Path(__file__).parents[3]/'docker-compose.yml').read_text())['networks']
@@ -64,6 +89,7 @@ class DeploymentTests(unittest.TestCase):
             root.mkdir()
             secrets = work / 'private-secrets'
             secrets.mkdir()
+            secrets.chmod(0o700)
             for name in ('postgres_password', 'dsn', 'bootstrap_password'):
                 (secrets/name).write_text('synthetic-only', encoding='utf-8')
             instance = deploy.Deployment(SimpleNamespace(fresh=False, secret_dir=str(secrets), verify_key_file=None), root)
@@ -190,6 +216,65 @@ class PortalVerificationTests(unittest.TestCase):
 
             with patch.object(deploy.Portal, 'exchange', exchange):
                 return deploy.verify_runtime({'projects': []}, root, key if key_file else None)
+
+    def runtime_without_password(self, answers, *, file, **options):
+        with workspace() as directory:
+            if file:
+                (Path(directory) / 'bootstrap_password').write_text('only-a-test-password', encoding='utf-8')
+            paths = []
+
+            def exchange(portal, path, *args, **kwargs):
+                paths.append(path)
+                return answers[path]
+
+            with patch.object(deploy.Portal, 'exchange', exchange):
+                return deploy.verify_runtime({'projects': [{'id': 'p1'}], 'documents': []}, Path(directory), **options), paths
+
+    def test_an_update_neither_needs_nor_asks_for_a_bootstrap_password(self):
+        """T-43: with the file of 0.5.0 (the new release answers 410) and without it, the check ends well and says that `/mcp` was not checked and what to pass."""
+        gone = {'/v1/auth/login': (410, b'{"error":{"code":"password_auth_removed"}}'), '/health/ready': (200, b'{}')}
+        for file, expected in ((True, ['/v1/auth/login', '/health/ready']), (False, ['/health/ready'])):
+            with self.subTest(file=file):
+                report, paths = self.runtime_without_password(gone, file=file)
+                self.assertEqual(paths, expected)
+                self.assertIs(report['mcp_checked'], False)
+                self.assertIn('--verify-key-file', deploy.verified_message(report))
+
+    def test_a_portal_that_does_not_answer_still_fails_without_a_password(self):
+        with self.assertRaises(deploy.DeploymentError):
+            self.runtime_without_password({'/health/ready': (503, b'')}, file=False)
+
+    def test_a_password_that_an_older_release_refuses_is_a_failure(self):
+        with self.assertRaises(deploy.DeploymentError):
+            self.runtime_without_password({'/v1/auth/login': (401, b'{}'), '/health/ready': (200, b'{}')}, file=True)
+
+    def test_a_rollback_is_not_a_failure_for_a_password_changed_since_the_file_was_written(self):
+        """T-45 fix1: the service answers; only the old file is wrong. A service that is down, or that fails, is still a failure."""
+        refused = {'/v1/auth/login': (401, b'{}'), '/health/ready': (200, b'{}')}
+        report, paths = self.runtime_without_password(refused, file=True, check_client_ip=False, rollback=True)
+        self.assertEqual((paths, report['mcp_checked'], report['reason']), (['/v1/auth/login', '/health/ready'], False, deploy.STALE_PASSWORD))
+        self.assertNotIn('was changed', deploy.STALE_PASSWORD, 'the 401 does not say which it is')
+        for reason in ('may be old', 'does not exist or is disabled', '--verify-key-file'):
+            self.assertIn(reason, deploy.STALE_PASSWORD)
+        for name, answers in (('not ready', {**refused, '/health/ready': (503, b'')}), ('login fails', {**refused, '/v1/auth/login': (500, b'')}), ('login blocked', {**refused, '/v1/auth/login': (403, b'')})):
+            with self.subTest(name), self.assertRaises(deploy.DeploymentError):
+                self.runtime_without_password(answers, file=True, check_client_ip=False, rollback=True)
+
+    def test_a_rollback_with_a_key_file_still_checks_mcp(self):
+        with workspace() as root:
+            (root / 'bootstrap_password').write_text('only-a-test-password', encoding='utf-8')
+            (root / 'verify-key').write_text('only-a-test-key', encoding='utf-8')
+            paths = []
+            with patch.object(deploy.Portal, 'exchange', lambda portal, path, *args, **kwargs: paths.append(path) or (401, b'{}')), self.assertRaises(deploy.DeploymentError):
+                deploy.verify_runtime({'projects': []}, root, root / 'verify-key', check_client_ip=False, rollback=True)
+        self.assertEqual(paths, ['/mcp/'])
+
+    def test_a_rehearsal_session_is_refused_for_the_installed_project(self):
+        for compose in (['docker', 'compose', '-p', deploy.DEFAULT_PROJECT], ['docker', 'compose']):
+            run = Mock()
+            with self.subTest(compose=compose), self.assertRaisesRegex(deploy.DeploymentError, 'isolated'):
+                deploy.rehearsal_session(run, compose)
+            run.assert_not_called()
 
     def test_runtime_checks_the_current_session_through_the_published_port_even_without_projects(self):
         self.assertFalse(self.verify('198.51.100.40')['mcp_checked'])
@@ -416,6 +501,81 @@ class BackfillPhaseTests(unittest.TestCase):
         self.assertEqual(type(raised.exception).__name__, 'DeploymentError')
 
 
+class PortalAccessWarningTests(unittest.TestCase):
+    """A deployment that ends well but leaves nobody able to sign in with Google says so at the end: a warning, never an error, because a server only for agents is valid."""
+    CLIENT, SECRET = 'synthetic-client.apps.googleusercontent.com', 'synthetic-google-secret'
+    LOCAL, REMOTE = 'http://127.0.0.1:5173', 'https://kairos.example.com'
+
+    def deploy(self, public_url=REMOTE, client_id=CLIENT, secret=SECRET, origins=REMOTE):
+        """`--apply` over an installed project, with a fake Docker: (exit code, stdout, stderr, report)."""
+        with workspace() as work:
+            root, directory = work / 'checkout', work / 'secrets'
+            root.mkdir()
+            directory.mkdir(mode=0o700)
+            for name in ('postgres_password', 'dsn'):
+                (directory / name).write_text('synthetic-only', encoding='utf-8')
+            (directory / 'google_client_secret').write_text(secret, encoding='utf-8')
+            environment = {'MEMORY_PUBLIC_URL': public_url, 'MEMORY_OIDC_GOOGLE_CLIENT_ID': client_id, 'MEMORY_ALLOWED_ORIGINS': origins}
+            effective = {'secrets': {'memory_postgres': {'file': str(directory / 'postgres_password')}}, 'services': {'memory-api': {'environment': environment}},
+                         'volumes': {name: {'name': name} for name in deploy.VOLUMES}}
+            answers = {'inspect': '{"tables":{"actors":1}}', 'content-manifest': '{"sha256":"s","documents":[],"projects":[]}', 'migrate': '{"status":"migrated"}',
+                       'backup': '{"status":"backed_up","path":"/backups/x.dump","bytes":1}', 'backfill-chunks': '{"status":"backfilled","enqueued":0}'}
+
+            def run(instance, command, **options):
+                if command[-3:] == ['config', '--format', 'json']:
+                    return json.dumps(effective)
+                verb = next((part for part in command if part in answers), None) if 'memory-admin' in command else None
+                return answers[verb] if verb else ''
+            verification = {'mcp_checked': False, 'reason': deploy.NO_PASSWORD}
+            with patch.object(deploy.Deployment, 'run', run), patch.object(deploy, 'verify_runtime', return_value=verification), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                code = deploy.main(['--apply', '--secret-dir', str(directory)], root)
+            return code, out.getvalue(), err.getvalue(), json.loads((root / '.private/deployment-status.json').read_text(encoding='utf-8'))
+
+    def warning(self, **changes):
+        code, out, err, report = self.deploy(**changes)
+        self.assertEqual((code, report['status']), (0, 'complete'), err)
+        self.assertIn('Kairos deployment verified', out.splitlines()[-1])
+        for value in (self.SECRET, self.CLIENT, self.LOCAL, self.REMOTE, 'example.com'):
+            self.assertNotIn(value, err + json.dumps(report.get('warnings', [])), 'it names the settings, never their values')
+        found = [text for text in report.get('warnings', []) if 'sign in' in text]
+        self.assertEqual([line for line in err.splitlines() if 'sign in' in line], ['WARNING: ' + text for text in found], 'the report and the console say the same')
+        return found
+
+    def test_a_complete_configuration_has_no_warning(self):
+        self.assertEqual(self.warning(), [])
+        self.assertEqual(self.warning(public_url=self.REMOTE + '/', origins=self.LOCAL + ', ' + self.REMOTE), [])
+        self.assertEqual(self.warning(public_url='https://KAIROS.example.com:443'), [], 'the server reads it as the same origin')
+
+    def test_each_missing_setting_is_named_with_the_page_that_explains_it(self):
+        names = {'public_url': 'MEMORY_PUBLIC_URL', 'client_id': 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'secret': 'google_client_secret'}
+        for setting, name in names.items():
+            for empty in ('', '  '):
+                with self.subTest(setting=setting, empty=empty):
+                    [text] = self.warning(**{setting: empty})
+                    self.assertEqual([other for other in names.values() if other in text], [name])
+                    self.assertIn('docs/configuration.md', text)
+        [text] = self.warning(public_url='', client_id='', secret='')
+        for name in names.values():
+            self.assertIn(name, text)
+        self.assertIn('API keys', text, 'a server only for agents is valid')
+
+    def test_a_public_address_outside_the_allowed_origins_is_named(self):
+        for public_url, origins in ((self.LOCAL, self.REMOTE), (self.REMOTE, self.LOCAL), (self.REMOTE, self.REMOTE + '.evil.test')):
+            with self.subTest(public_url=public_url, origins=origins):
+                [text] = self.warning(public_url=public_url, origins=origins)
+                self.assertIn('MEMORY_PUBLIC_URL is not one of MEMORY_ALLOWED_ORIGINS', text)
+                self.assertNotIn('google_client_secret', text)
+                self.assertIn('docs/configuration.md', text)
+
+    def test_it_is_the_last_thing_the_deployment_says(self):
+        said = []
+        with patch.object(deploy, 'print', lambda *values, **options: said.append(values[0]), create=True):
+            self.deploy(client_id='')
+        self.assertIn('Kairos deployment verified', said[-2])
+        self.assertTrue(said[-1].startswith('WARNING: '), said[-1])
+
+
 class BackupTimeoutTests(unittest.TestCase):
     """O-03 / CA-04: `content-manifest`, `backup` (and `verify-backup`) get `--backup-timeout` (3,600 s by default) instead of the 120 s of `operator()`; the other phases keep theirs."""
     LONG = ('content-manifest', 'backup', 'verify-backup')
@@ -458,6 +618,13 @@ class BackupTimeoutTests(unittest.TestCase):
             else:  # fix4 (gap 3): every `compose run` has a name its `reap` can stop, so an interruption never leaves a migration running next to a retry
                 name = command[command.index('--name') + 1]
                 self.assertRegex(name, r'^kairos-deploy-' + verb + r'-[0-9a-f]{10}$')
+
+    def test_the_google_account_of_the_administrator_is_only_for_a_first_installation(self):
+        for argv in (['--google-email', 'admin@example.com'], ['--apply', '--google-email', 'admin@example.com'], ['--apply', '--rollback', '--google-email', 'admin@example.com']):
+            with self.subTest(argv=argv), patch.object(deploy.subprocess, 'run') as run, contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+                deploy.main(argv)
+            run.assert_not_called()
+            self.assertIn('link-identity', said.getvalue())
 
     def test_an_invalid_timeout_is_refused_by_the_deployment_and_by_the_command_line(self):
         for bad in (0, -5, True, 86401, '10', 1.5):
@@ -550,6 +717,13 @@ class McpServiceTests(unittest.TestCase):
             deploy.main([])
         self.assertIn('memory-mcp', json.loads(output.getvalue())['services'])
 
+    def test_egress_starts_explicitly_and_shares_the_isolated_api_image(self):
+        import yaml
+        self.assertIn('memory-egress', deploy.SERVICES)
+        override = yaml.safe_load(deploy.isolation_override('kairos-rehearsal', 18790, 15173).replace('!override', ''))
+        self.assertEqual(override['services']['memory-egress']['image'], override['services']['memory-api']['image'])
+        self.assertEqual(override['networks']['oidc-egress']['name'], 'kairos-rehearsal_oidc-egress')
+
     def test_a_rehearsal_gets_its_own_image_and_network_for_the_service(self):
         import yaml
         override = yaml.load(deploy.isolation_override('kairos-rehearsal', 18790, 15173).replace('!override', ''), Loader=yaml.SafeLoader)
@@ -558,12 +732,28 @@ class McpServiceTests(unittest.TestCase):
 
     def test_the_new_network_of_an_upgrade_is_created_by_the_start_not_a_missing_infrastructure_error(self):
         # The start creates these networks on upgrade; a missing pre-existing network still stops deployment.
-        self.assertEqual(deploy.NEW_NETWORKS, ('mcp', 'portal-api', 'portal-edge'))
+        self.assertEqual(deploy.NEW_NETWORKS, ('mcp', 'portal-api', 'portal-edge', 'oidc-egress'))
 
     def test_the_diagnosis_knows_the_service_and_its_network(self):
         source = (self.root / 'scripts' / 'diagnose-deployment.py').read_text(encoding='utf-8')
         self.assertIn("'memory-mcp'", source)
         self.assertIn('knowledge-graphs_mcp', source)
+        self.assertIn("'memory-egress'", source)
+        self.assertIn('knowledge-graphs_oidc-egress', source)
+
+    def test_the_diagnosis_hides_every_secret_of_the_directory(self):
+        spec = importlib.util.spec_from_file_location('diagnose', self.root / 'scripts' / 'diagnose-deployment.py')
+        diagnose = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(diagnose)
+        with tempfile.TemporaryDirectory() as folder:
+            values = {name: f'synthetic value of {name}' for name in ('postgres_password', 'dsn', 'bootstrap_password', 'google_client_secret')}
+            for name, value in values.items():
+                (Path(folder) / name).write_text(value + '\n', encoding='utf-8')
+            with patch.object(diagnose.deploy, 'read_env', return_value={'MEMORY_SECRETS_DIR': folder}):
+                redact = diagnose.redactor()
+            for name, value in values.items():
+                with self.subTest(secret=name):
+                    self.assertNotIn(value, redact(f'log line with {value} in it'))
 
     def test_the_diagnosis_inspects_both_portal_networks(self):
         spec = importlib.util.spec_from_file_location('diagnose', self.root / 'scripts' / 'diagnose-deployment.py')

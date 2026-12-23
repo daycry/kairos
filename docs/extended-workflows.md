@@ -1,6 +1,8 @@
+**English** · [Español](extended-workflows.es.md)
+
 # Observations, tool summaries and team work
 
-The standalone installer lets an administrator enable automated extraction independently of generated answers. Check the project capture policy before sending any observations. An external extraction provider receives the capture text that it processes.
+The quick install assistant lets an administrator enable automated extraction independently of generated answers. Check the project capture policy before sending any observations. An external extraction provider receives the capture text that it processes.
 
 These workflows use the same project permissions, capture consent and durable
 PostgreSQL storage as the rest of Kairos. They do not change existing private
@@ -44,7 +46,7 @@ schema; unknown fields are refused and every text has a length limit. A document
 does not match is a 422 `invalid_observation` whose message names the JSON path of the
 first error and never echoes content. An event without `payload.structured` is not
 validated and is accepted as before. Limits and local validation are in
-`docs/integration.md` and `docs/contracts/README.md`.
+[integration](integration.md) and the [contracts](contracts/README.md).
 
 ## Recover tool summaries
 
@@ -125,7 +127,7 @@ Run it through the standard Store migration transaction and advisory lock. A
 rollback to an older application can retain these extra tables; dropping them
 would destroy shared work and is not a recovery procedure.
 
-From the product directory, the isolated PostgreSQL test target is:
+From the root of the repository, the isolated PostgreSQL test target is:
 
 ```sh
 docker build --no-cache --target test -f server/memory_platform/Dockerfile -t kairos-memory-tests .

@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from .auth_scope import invalidate_auth
-from .errors import Conflict, Forbidden, MemoryError, NotFound
+from .errors import CaptureDisabled, Conflict, Forbidden, MemoryError, NotFound
 from . import schemas
 from .privacy import has_sensitive, sanitize_payload
 from .store_common import as_dict, canonical, digest, new_id, clean
@@ -220,7 +220,7 @@ class IngestMixin:
             invalidate_auth(c)  # the two advisory locks and this one may have waited for a revocation: every check below reads the database again, not the answer of the first one (CWE-367)
             self._require(c, actor, pid, 'write')  # the permission of the start may have been revoked during the waits above
             if project['policy']['capture_mode'] == 'off' and event['event_type'] != 'delete':
-                raise Forbidden('Capture is disabled for this project')
+                raise CaptureDisabled()
             if auto_mode == 'full' and project['policy']['capture_mode'] != 'full' and event['event_type'] != 'delete':
                 raise Forbidden('Full automatic capture is disabled for this project')
             if payload.get('validation_status') == 'validated':

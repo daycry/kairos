@@ -39,7 +39,13 @@ def domain_error(body):
 def fail(status, body):
     """The failure of a refused request: the server's own message, or the generic text when the answer carries none."""
     known = domain_error(body)
-    raise ToolError(known['error']['message'] if known else UNAVAILABLE)
+    if not known:
+        raise ToolError(UNAVAILABLE)
+    error = known['error']
+    message = error['message']
+    if error['code'] == 'capture_disabled':
+        message += ' [code=capture_disabled]'
+    raise ToolError(message)
 
 
 class ApiClient:

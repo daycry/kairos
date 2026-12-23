@@ -1,4 +1,4 @@
-"""Operator commands. Passwords are read from files, never command arguments."""
+"""Operator commands. Secrets are read from files, never command arguments."""
 from __future__ import annotations
 
 import argparse
@@ -256,6 +256,7 @@ def backfill_chunks(store, model, *, batch=200, max_jobs=None, project=None, ret
 #   login_attempts  attempts older than the window.
 #   web_sessions    sessions that EXPIRED or were REVOKED longer ago than the window; a live session (not expired, not revoked) is never touched.
 #   audit_events    audit rows older than the window.
+#   oidc_states     logins with Google that are spent or expired: they are good for nothing, so they have no window (ENDED_AT_ONCE).
 #   jobs            only `failed` jobs, last scheduled (created_at and available_at) before the window, that NO client can still reach (the MCP/REST contract stays as it is):
 #                   no receipt in `projection_receipts` (the receipt references it and says the work was done), not cited by the receipt of any kept `events` row
 #                   (`event_status` and the idempotent `ingest_event` read it), and not a job of the CURRENT version of its document or item (`document_status` lists those and
@@ -270,9 +271,11 @@ RETENTION_TABLES = {
     'login_attempts': ('t.happened_at < %(cutoff)s', 0),
     'web_sessions': ('(t.expires_at < %(cutoff)s OR (t.revoked_at IS NOT NULL AND t.revoked_at < %(cutoff)s))', ''),
     'audit_events': ('t.happened_at < %(cutoff)s', 0),
+    'oidc_states': ('(t.expires_at < %(cutoff)s OR t.consumed_at IS NOT NULL)', ''),
     'events': ('t.created_at < %(cutoff)s', ''),  # before `jobs`: a job cited only by an event this run removes can go in the same run
     'jobs': (JOBS_PREDICATE, ''),
 }
+ENDED_AT_ONCE = {'oidc_states': 0}  # no window to configure: the cutoff is the instant of the run
 PRUNE_BATCH_MAX = 5000
 PRUNE_AUDIT_ACTION = 'retention_prune'
 
@@ -289,6 +292,7 @@ def prune_tables(store, windows, *, batch=1000, dry_run=False, tables=None, now=
     from datetime import timedelta
     if isinstance(batch, bool) or not isinstance(batch, int) or not 1 <= batch <= PRUNE_BATCH_MAX:
         raise ValueError(f'batch must be an integer between 1 and {PRUNE_BATCH_MAX}')
+    windows = {**windows, **ENDED_AT_ONCE}
     selected = list(RETENTION_TABLES) if tables is None else list(tables)
     if any(table not in RETENTION_TABLES for table in selected) or any(table not in windows for table in RETENTION_TABLES):
         raise ValueError('prune-tables knows the tables ' + ', '.join(RETENTION_TABLES) + ' and needs a window (or None) for each')
@@ -336,24 +340,17 @@ def prune_tables(store, windows, *, batch=1000, dry_run=False, tables=None, now=
     return {'status': 'dry_run' if dry_run else 'pruned', 'dry_run': dry_run, 'batch': batch, 'now': now.isoformat(), 'tables': report}
 
 
-def password_from_file(path):
-    """The password in a file: exactly the text of the file minus ONE final line break (a LF or a CR LF, what an editor or `echo` adds). Nothing else is removed: a password may start or end with spaces,
-    and a second line break is part of it. Read as bytes so that the platform does not translate the line endings. `bootstrap` and `set-password` read their secret with this one function.
-    A file that is not UTF-8 is a typed error with no content: the message of the decoding error names the offending byte and its position, which are part of the secret.
-    A file that starts with a UTF-8 byte order mark (EF BB BF, what `Set-Content`/`Out-File -Encoding UTF8` of PowerShell 5.1 writes) is a typed error too: decoded, the mark is U+FEFF,
-    which would silently become the first character of the password; the error says how to save the file instead of guessing whether the mark belongs to the secret.
-    The host scripts that log in with `secrets/bootstrap_password` (deploy-memory.py, accept-native-clients.py, rehearse-reliable-operations.py) repeat this rule: keep them in step."""
-    raw = path.read_bytes()
-    if raw.startswith(b'\xef\xbb\xbf'):
-        raise SystemExit('password_file_invalid: the file starts with a byte order mark; save it as UTF-8 without BOM')
-    try:
-        text = raw.decode('utf-8')
-    except UnicodeDecodeError:
-        raise SystemExit('password_file_invalid: the file is not UTF-8 text') from None
-    for ending in ('\r\n', '\n'):
-        if text.endswith(ending):
-            return text[:-len(ending)]
-    return text
+PASSWORD_AUTH_REMOVED = 'password_auth_removed: Kairos has no passwords; people sign in with a linked Google identity. Nothing was changed'
+
+
+# The commands on the identities, the role and the keys of a user (T-48): the status they print and the writer of the store that they call.
+IDENTITY_COMMANDS = {
+    'link-identity': ('identity_link_pending', lambda store, args: store.operator_link_identity(args.username, args.email)),
+    'unlink-identity': ('identity_unlinked', lambda store, args: store.operator_unlink_identities(args.username, args.email)),
+    'set-admin': ('admin_set', lambda store, args: store.operator_set_admin(args.username, not args.off)),
+    'list-identities': ('identities', lambda store, args: {'users': store.operator_list_identities(args.username)}),
+    'revoke-keys': ('keys_revoked', lambda store, args: store.operator_revoke_keys(args.username)),
+}
 
 
 def whole_number(highest):
@@ -369,18 +366,32 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Manage only the isolated memory platform database')
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('migrate')
-    bootstrap = commands.add_parser('bootstrap')
+    bootstrap = commands.add_parser('bootstrap', help='Create the first administrator on an empty database. The account has no password: it enters with the Google identity linked to it')
     bootstrap.add_argument('--username', default='admin')
-    bootstrap.add_argument('--password-file', default=os.environ.get('MEMORY_BOOTSTRAP_PASSWORD_FILE'))
+    bootstrap.add_argument('--google-email', metavar='E', help='The first login with the Google account of this verified address enters as this administrator, within MEMORY_INVITE_TTL (72 hours). Without it nobody can enter until link-identity')
+    bootstrap.add_argument('--password-file', help=argparse.SUPPRESS)  # refused: the account has no password (T-43)
     bootstrap.add_argument('--with-projects', action='store_true', help='Create allowlisted project shells; capture stays off')
-    set_password = commands.add_parser('set-password', help='Recover an account: set the password of --username from --password-file (one final newline is removed, nothing else) and close every session of the user; the API keys stay unless --revoke-keys; nothing secret is printed')
-    set_password.add_argument('--username', required=True)
-    set_password.add_argument('--password-file', required=True)
-    set_password.add_argument('--legacy-cost', action='store_true', help='use the fixed scrypt cost of Kairos 0.4.1 for rollback and list other usernames with incompatible password hashes')
-    set_password.add_argument('--revoke-keys', action='store_true', help='also revoke every API key of the user, in the same transaction (the account may have been used by someone else, who may have made keys)')
-    for name, verb in (('disable-user', 'Disable --username: every session of the user is closed and its API keys stop working while it is disabled; never the last active administrator'),
+    set_password = commands.add_parser('set-password', help='Removed: exits with password_auth_removed and changes nothing')
+    for option in ('--username', '--password-file'):
+        set_password.add_argument(option, help=argparse.SUPPRESS)
+    for option in ('--legacy-cost', '--revoke-keys'):
+        set_password.add_argument(option, action='store_true', help=argparse.SUPPRESS)
+    for name, verb in (('disable-user', 'Disable --username: every session of the user is closed and its API keys stop working while it is disabled; never the last active administrator that can enter (link-identity gives another one an account)'),
                        ('enable-user', 'Enable --username again: the API keys that were not revoked work again, the sessions closed by disable-user do not')):
         commands.add_parser(name, help=verb).add_argument('--username', required=True)
+    link = commands.add_parser('link-identity', help='Let the Google account of --email enter as --username: its first login within MEMORY_INVITE_TTL (72 hours) links it. Replaces the pending link of the address and the ones of the user')
+    link.add_argument('--username', required=True)
+    link.add_argument('--email', required=True)
+    unlink = commands.add_parser('unlink-identity', help='Take the Google accounts of --username away and close its sessions; its API keys go on (revoke-keys). Never the last identity of the last administrator that can enter')
+    unlink.add_argument('--username', required=True)
+    which = unlink.add_mutually_exclusive_group(required=True)
+    which.add_argument('--email', help='Only the accounts with this address')
+    which.add_argument('--all', action='store_true', help='Every account of the user')
+    set_admin = commands.add_parser('set-admin', help='Make --username a global administrator, or take the role away with --off; never the last administrator that can enter')
+    set_admin.add_argument('--username', required=True)
+    set_admin.add_argument('--off', action='store_true')
+    commands.add_parser('list-identities', help='Users, their linked Google accounts and the links still pending').add_argument('--username')
+    commands.add_parser('revoke-keys', help='Revoke every API key of --username').add_argument('--username', required=True)
     key_limits = commands.add_parser('set-key-limits', help='Give one API key limits of its own (CA-18), replacing the ones it had: the names given; the others take the global values. '
                                      '0 switches a limit off for the key. --clear takes the key back to the global values. There is no route of /v1 for it')
     key_limits.add_argument('--key-id', required=True)
@@ -429,6 +440,8 @@ def main(argv=None):
     restore.add_argument('--from-manifest', nargs='?', const='auto', default=None, metavar='MANIFEST',
                          help='Verify the copy against <backup>.json (or against MANIFEST, the manifest of the ciphertext, when --backup is its decrypted dump) and compare the restored tables with the counts recorded there (one snapshot with the dump) instead of with the live database, which is then never read')
     args = parser.parse_args(argv)
+    if args.command == 'set-password' or (args.command == 'bootstrap' and args.password_file):
+        raise SystemExit(PASSWORD_AUTH_REMOVED)  # before any file or database is opened
     if args.command == 'prune-tables':
         if not 1 <= args.batch <= PRUNE_BATCH_MAX:
             parser.error(f'--batch must be an integer between 1 and {PRUNE_BATCH_MAX}')
@@ -561,23 +574,25 @@ def main(argv=None):
     elif args.command == 'prune-tables':
         print(json.dumps(prune_tables(store, windows, batch=args.batch, dry_run=args.dry_run, tables=args.table), sort_keys=True))
     elif args.command == 'bootstrap':
-        if not args.password_file:
-            parser.error('--password-file or MEMORY_BOOTSTRAP_PASSWORD_FILE is required')
-        password = password_from_file(Path(args.password_file))
-        actor = store.bootstrap_user(args.username, password)
+        store.invite_ttl = settings.invite_ttl
+        try:
+            actor = store.bootstrap_user(args.username, args.google_email)
+        except MemoryError as error:
+            raise SystemExit(f'bootstrap_failed: {error.code}') from None
         projects = []
         if args.with_projects:
             for project_id in settings.project_maps:
                 store.create_project(actor, {'id': project_id, 'title': project_id})
                 projects.append(project_id)
-        print(json.dumps({'status': 'bootstrapped', 'username': args.username, 'projects': projects, 'capture': 'off'}))
-    elif args.command == 'set-password':
-        password = password_from_file(Path(args.password_file))
+        print(json.dumps({'status': 'bootstrapped', 'username': args.username, 'projects': projects, 'capture': 'off', 'login': 'google_link_pending' if args.google_email else 'google_identity_required'}))
+    elif args.command in IDENTITY_COMMANDS:
+        store.invite_ttl = settings.invite_ttl
+        status, change = IDENTITY_COMMANDS[args.command]
         try:
-            result = store.set_password(args.username, password, revoke_keys=args.revoke_keys, legacy_cost=args.legacy_cost)
+            result = change(store, args)
         except MemoryError as error:
-            raise SystemExit(f'set_password_failed: {error.code}') from None  # the code only: neither the password nor a hash is in it
-        print(json.dumps({'status': 'password_set', **result}, sort_keys=True))
+            raise SystemExit(f"{args.command.replace('-', '_')}_failed: {error.code}") from None
+        print(json.dumps({'status': status, **result}, sort_keys=True))
     elif args.command in ('disable-user', 'enable-user'):
         try:
             result = store.operator_set_disabled(args.username, args.command == 'disable-user')

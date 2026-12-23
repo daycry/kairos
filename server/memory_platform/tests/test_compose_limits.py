@@ -10,8 +10,11 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = ROOT / 'docker-compose.yml'
 RCLONE_OVERRIDE = ROOT / 'docker-compose.backup-rclone.yml'
-CONFIGURATION = ROOT / 'docs/configuration.md'
-OPERATIONS = ROOT / 'docs/operations.md'
+ENGLISH, SPANISH = CONFIGURATIONS = ROOT / 'docs/configuration.md', ROOT / 'docs/configuration.es.md'
+ACCESS = ROOT / 'docs/operations-access.es.md'
+BACKUP = ROOT / 'docs/operations-backup.es.md'
+MONITORING = ROOT / 'docs/operations-monitoring.es.md'
+TUNING = ROOT / 'docs/operations-tuning.es.md'
 LIMIT = re.compile(r'^\$\{(?P<name>MEMORY_[A-Z]+_(?:MEM_LIMIT|CPUS)):-(?P<default>[0-9][0-9.]*[mg]?)\}$')
 
 
@@ -20,9 +23,13 @@ def compose():
 
 
 class SecretFileTests(unittest.TestCase):
-    def test_all_three_bindings_require_the_external_secret_directory(self):
-        for secret, filename in {'memory_postgres': 'postgres_password', 'memory_dsn': 'dsn',
-                                 'memory_bootstrap': 'bootstrap_password'}.items():
+    def test_no_service_needs_a_bootstrap_password(self):
+        """A bind of a missing file stops the start: an installation without that file has to update like any other (T-43)."""
+        self.assertNotIn('bootstrap_password', COMPOSE.read_text(encoding='utf-8').lower())
+        self.assertNotIn('memory_bootstrap}', COMPOSE.read_text(encoding='utf-8'))
+
+    def test_every_binding_requires_the_external_secret_directory(self):
+        for secret, filename in {'memory_postgres': 'postgres_password', 'memory_dsn': 'dsn'}.items():
             path = compose()['secrets'][secret]['file']
             self.assertRegex(path, r'^\$\{MEMORY_SECRETS_DIR:\?[^}]*MEMORY_SECRETS_DIR[^}]*\}/' + filename + '$')
 
@@ -95,42 +102,46 @@ class LimitTests(unittest.TestCase):
     def test_memory_api_has_room_for_its_largest_answers(self):
         """One answer of 200 observations of ~300 KB (`context` repeats the content) is a ~120 MB JSON and a ~360 MB peak while it is rendered (tracemalloc); the base is
         ~100 MB. The pool does not bound the answers held in memory (the connection is released before the answer is built), so the floor is a count of answers, not the pool."""
-        text = CONFIGURATION.read_text(encoding='utf-8')
-        row = next(l for l in text.splitlines() if l.startswith('| `MEMORY_API_MEM_LIMIT`'))
-        default, vps = [c.strip().strip('`') for c in row.split('|')[2:4]]
-        self.assertEqual(default, '2g')
-        base, peak, held = 100, 360, 120
-        self.assertGreaterEqual(mebibytes(LIMIT.match(self.services['memory-api']['mem_limit'])['default']), base+peak+13*held, 'one answer rendering and 13 held at once (~14)')
-        self.assertGreaterEqual(mebibytes(vps), base+peak+4*held, 'one answer rendering and 4 held at once (~5)')
-        section = text.split('**Memoria de `memory-api`.**', 1)[1].split(chr(10)+chr(10), 1)[0]
-        self.assertIn('no acota', section, 'the pool does not bound the answers in memory')
-        self.assertNotIn('puede bajar con él', section, 'the false advice: a smaller pool does not allow a smaller limit')
+        for page, title, unbounded, advice in ((ENGLISH, '**Memory of `memory-api`.**', 'does not bound', 'can go down with it'), (SPANISH, '**Memoria de `memory-api`.**', 'no acota', 'puede bajar con él')):
+            with self.subTest(page=page.name):
+                text = page.read_text(encoding='utf-8')
+                row = next(l for l in text.splitlines() if l.startswith('| `MEMORY_API_MEM_LIMIT`'))
+                default, vps = [c.strip().strip('`') for c in row.split('|')[2:4]]
+                self.assertEqual(default, '2g')
+                base, peak, held = 100, 360, 120
+                self.assertGreaterEqual(mebibytes(LIMIT.match(self.services['memory-api']['mem_limit'])['default']), base+peak+13*held, 'one answer rendering and 13 held at once (~14)')
+                self.assertGreaterEqual(mebibytes(vps), base+peak+4*held, 'one answer rendering and 4 held at once (~5)')
+                section = text.split(title, 1)[1].split(chr(10)+chr(10), 1)[0]
+                self.assertIn(unbounded, section, 'the pool does not bound the answers in memory')
+                self.assertNotIn(advice, section, 'the false advice: a smaller pool does not allow a smaller limit')
 
     def test_the_documentation_says_that_the_limits_are_caps_and_not_reservations_and_what_to_do_in_four_gigabytes(self):
-        text = CONFIGURATION.read_text(encoding='utf-8')
-        section = text.split('**Los límites son topes, no reservas.**', 1)[1].split(chr(10)+chr(10), 1)[0]
-        self.assertIn('swap', section)
-        self.assertIn('4,25 GB', section)
+        for page, title, total in ((ENGLISH, '**Limits are caps, not reservations.**', '4.375 GB'), (SPANISH, '**Los límites son topes, no reservas.**', '4,375 GB')):
+            section = page.read_text(encoding='utf-8').split(title, 1)[1].split(chr(10)+chr(10), 1)[0]
+            self.assertIn('swap', section, page.name)
+            self.assertIn(total, section, page.name)
 
     def test_the_vps_column_asks_for_no_more_cpus_than_the_vps_has_and_memory_mcp_gets_a_whole_one(self):
-        rows = {m['name']: m['vps'].strip().strip('`') for m in (re.match(r'\| `(?P<name>MEMORY_[A-Z]+_CPUS)` \| `[^`]*` \| (?P<vps>[^|]*)\|', l) for l in CONFIGURATION.read_text(encoding='utf-8').splitlines()) if m}
-        self.assertEqual(len(rows), 12, 'one per service')
-        for name, value in rows.items():
-            self.assertLessEqual(float(value), 2, f'{name}: the VPS column assumes 2 vCPU')
-        self.assertGreaterEqual(float(rows['MEMORY_MCP_CPUS']), 1, 'memory-mcp reserializes up to 64 MiB in its event loop: half a CPU doubles the stall')
+        for page in CONFIGURATIONS:
+            rows = {m['name']: m['vps'].strip().strip('`') for m in (re.match(r'\| `(?P<name>MEMORY_[A-Z]+_CPUS)` \| `[^`]*` \| (?P<vps>[^|]*)\|', l) for l in page.read_text(encoding='utf-8').splitlines()) if m}
+            self.assertEqual(set(rows), {prefix(name) + '_CPUS' for name in self.services}, page.name)
+            for name, value in rows.items():
+                self.assertLessEqual(float(value), 2, f'{page.name}, {name}: the VPS column assumes 2 vCPU')
+            self.assertGreaterEqual(float(rows['MEMORY_MCP_CPUS']), 1, 'memory-mcp reserializes up to 64 MiB in its event loop: half a CPU doubles the stall')
 
     def test_the_documentation_warns_that_cpus_above_the_host_make_docker_refuse_the_container(self):
-        text = CONFIGURATION.read_text(encoding='utf-8')
-        self.assertRegex(text, r'(?s)`cpus`[^.]*(mayor|superior|por encima)[^.]*(CPU|núcleos)[^.]*(rechaza|no arranca)')
+        self.assertRegex(ENGLISH.read_text(encoding='utf-8'), r'(?s)`cpus`[^.]*above[^.]*CPUs[^.]*(refuses|does not start)')
+        self.assertRegex(SPANISH.read_text(encoding='utf-8'), r'(?s)`cpus`[^.]*(mayor|superior|por encima)[^.]*(CPU|núcleos)[^.]*(rechaza|no arranca)')
 
     def test_the_documentation_lists_every_variable_with_the_default_of_the_compose_file(self):
-        text = CONFIGURATION.read_text(encoding='utf-8')
-        for name, service in self.services.items():
-            for key in ('mem_limit', 'cpus'):
-                found = LIMIT.match(str(service[key]))
-                row = next((line for line in text.splitlines() if f'`{found["name"]}`' in line and line.lstrip().startswith('|')), None)
-                self.assertIsNotNone(row, f'docs/configuration.md has no row for {found["name"]}')
-                self.assertIn(f'`{found["default"]}`', row, f'{found["name"]}: the documented default is not {found["default"]}')
+        for page in CONFIGURATIONS:
+            text = page.read_text(encoding='utf-8')
+            for name, service in self.services.items():
+                for key in ('mem_limit', 'cpus'):
+                    found = LIMIT.match(str(service[key]))
+                    row = next((line for line in text.splitlines() if f'`{found["name"]}`' in line and line.lstrip().startswith('|')), None)
+                    self.assertIsNotNone(row, f'docs/{page.name} has no row for {found["name"]}')
+                    self.assertIn(f'`{found["default"]}`', row, f'{page.name}, {found["name"]}: the documented default is not {found["default"]}')
 
 
 class BackupEgressTests(unittest.TestCase):
@@ -148,7 +159,7 @@ class BackupEgressTests(unittest.TestCase):
         self.assertIn('egress', compose()['networks'])
 
     def test_the_documentation_explains_the_choice(self):
-        for path in (CONFIGURATION, OPERATIONS):
+        for path in (*CONFIGURATIONS, BACKUP):
             self.assertIn('docker-compose.backup-rclone.yml', path.read_text(encoding='utf-8'), path.name)
 
 
@@ -174,7 +185,7 @@ class LoggingAndHostsTests(unittest.TestCase):
         self.assertEqual(names, ['ollama'])
 
     def test_the_documentation_explains_the_linux_case(self):
-        text = OPERATIONS.read_text(encoding='utf-8')
+        text = TUNING.read_text(encoding='utf-8')
         self.assertIn('host-gateway', text)
         self.assertIn('extra_hosts', text)
 
@@ -182,8 +193,8 @@ class LoggingAndHostsTests(unittest.TestCase):
         """An Ollama without authentication is reachable from every bridge network through the INPUT chain of the host, whatever host IP it listens on (`host-gateway` is the
         gateway of docker0, not of `egress`, and DOCKER-USER only filters FORWARD): `/api/pull` and `/api/delete` would skip the allow list of the proxy. The manual must give
         the INPUT rule (iptables and ufw) that admits only loopback and the subnet of `egress`, how to read that subnet and that it must be persisted and re-applied."""
-        text = OPERATIONS.read_text(encoding='utf-8')
-        section = text.split('**Linux (el VPS).**', 1)[1].split(chr(10)+chr(10), 1)[0]
+        text = TUNING.read_text(encoding='utf-8')
+        section = text.split('### Ollama en un equipo Linux', 1)[1].split(chr(10)+'## ', 1)[0]
         self.assertNotIn('OLLAMA_HOST=0.0.0.0', section)
         self.assertNotIn('Haz que escuche solo en la IP de la pasarela', section)
         self.assertNotIn('pasarela de `egress` (la que usa `host-gateway`)', section)
@@ -221,7 +232,7 @@ class WebHealthcheckTests(unittest.TestCase):
 
 
 def healthcheck_section():
-    text = OPERATIONS.read_text(encoding='utf-8')
+    text = MONITORING.read_text(encoding='utf-8')
     return text.split('## Healthchecks de los servicios', 1)[1].split(chr(10) + '## ', 1)[0]
 
 
@@ -234,7 +245,7 @@ class DocumentedHealthchecksTests(unittest.TestCase):
             if not check:
                 continue
             checked += 1
-            self.assertIn(name, rows, f'docs/operations.md has no row for {name}')
+            self.assertIn(name, rows, f'docs/operations-monitoring.es.md has no row for {name}')
             cells = [c.strip() for c in rows[name].split('|')]
             self.assertIn(str(check['interval']).replace('s', ' s'), cells[1:], (name, 'interval'))
             self.assertIn(str(check['timeout']).replace('s', ' s'), cells[1:], (name, 'timeout'))
@@ -266,7 +277,7 @@ class ProbeServiceTests(unittest.TestCase):
         self.assertEqual([name for name, service in self.services.items() if 'probe' in service.get('profiles', [])], ['memory-probe'])
         for key in ('read_only', 'cap_drop', 'security_opt', 'tmpfs', 'logging', 'restart', 'init', 'stop_grace_period', 'healthcheck'):
             self.assertIn(key, self.probe, key)
-        self.assertEqual(self.probe['stop_grace_period'], '15s')  # the retirement after a signal has 8 s (docs/operations.md)
+        self.assertEqual(self.probe['stop_grace_period'], '15s')  # the retirement after a signal has 8 s (docs/operations-monitoring.md)
         self.assertEqual(self.probe['command'], ['probe', '--loop'])
         self.assertEqual(self.probe['environment']['MEMORY_PROBE_INTERVAL'], '${MEMORY_PROBE_INTERVAL:-300}')
         self.assertEqual(self.probe['environment']['MEMORY_QUEUE_STUCK_SECONDS'], '${MEMORY_QUEUE_STUCK_SECONDS:-900}')
@@ -278,7 +289,7 @@ class ProbeServiceTests(unittest.TestCase):
         self.assertEqual(self.probe['networks'], ['memory-data'])  # internal: it reaches memory-api there, and nothing reaches it
 
     def test_no_service_mounts_a_credential_outside_the_documented_variables(self):
-        documented = CONFIGURATION.read_text(encoding='utf-8')
+        documented = [page.read_text(encoding='utf-8') for page in CONFIGURATIONS]
         declared = set(self.document['secrets'])
         for name, service in self.services.items():
             self.assertLessEqual(set(service.get('secrets', [])), declared, name)
@@ -290,7 +301,7 @@ class ProbeServiceTests(unittest.TestCase):
                 self.assertFalse(re.search(r'secret|\.key|\.pem|credential|id_rsa|\.ssh', source, re.I), f'{name}: {volume}')
         for variable in self.probe['environment']:
             if variable.startswith('MEMORY_PROBE_') and self.CREDENTIAL.search(variable):
-                self.assertIn(f'`{variable}`', documented, variable)  # the probe's own variables are documented
+                self.assertTrue(all(f'`{variable}`' in page for page in documented), variable)  # the probe's own variables are documented
         self.assertEqual(self.probe['secrets'], ['memory_dsn'])
         self.assertNotIn('MEMORY_PROBE_KEY_FILE', self.probe['environment'])  # the command reads /backups/probe/kairos-probe.key by default: no key path in the compose file
         self.assertNotIn('--key-file', self.probe['command'])
@@ -316,11 +327,12 @@ class ProbeServiceTests(unittest.TestCase):
         self.assertEqual(self.services['ollama']['volumes'], ['./ollama-proxy/default.conf.template:/etc/nginx/templates/default.conf.template:ro'])
 
     def test_the_variables_of_the_service_are_documented_with_the_defaults_of_the_compose_file(self):
-        text = CONFIGURATION.read_text(encoding='utf-8')
-        for name, default in (('MEMORY_PROBE_INTERVAL', '300'), ('MEMORY_QUEUE_STUCK_SECONDS', '900'), ('MEMORY_PROBE_TIMEOUT', '120')):
-            row = next((line for line in text.splitlines() if line.startswith(f'| `{name}`')), None)
-            self.assertIsNotNone(row, name)
-            self.assertIn(f'`{default}`', row, name)
+        for page in CONFIGURATIONS:
+            text = page.read_text(encoding='utf-8')
+            for name, default in (('MEMORY_PROBE_INTERVAL', '300'), ('MEMORY_QUEUE_STUCK_SECONDS', '900'), ('MEMORY_PROBE_TIMEOUT', '120')):
+                row = next((line for line in text.splitlines() if line.startswith(f'| `{name}`')), None)
+                self.assertIsNotNone(row, f'{page.name}: {name}')
+                self.assertIn(f'`{default}`', row, f'{page.name}: {name}')
 
     def test_only_nginx_and_the_published_port_gateway_are_trusted(self):
         from ipaddress import ip_address, ip_network
@@ -367,13 +379,14 @@ class ProbeServiceTests(unittest.TestCase):
         self.assertEqual(client_address(nginx_ip, [caller + ',172.26.0.1'], trusted), '172.26.0.1')
         for peer in (gateway, api_ip, '172.26.0.1', '172.26.0.4', '192.168.1.40', '127.0.0.1'):
             self.assertEqual(client_address(peer, [caller], trusted), peer)
-        text = CONFIGURATION.read_text(encoding='utf-8')
-        for name, default in (('MEMORY_TRUSTED_PROXIES', resolve(setting)), ('MEMORY_LOGIN_MAX_FAILURES', '10'), ('MEMORY_LOGIN_WINDOW', '900')):
-            row = next((line for line in text.splitlines() if line.startswith(f'| `{name}`')), None)
-            self.assertIsNotNone(row, name)
-            self.assertIn(f'`{default}`', row, name)
+        for page in CONFIGURATIONS:
+            text = page.read_text(encoding='utf-8')
+            for name, default in (('MEMORY_TRUSTED_PROXIES', resolve(setting)), ('MEMORY_LOGIN_MAX_FAILURES', '10'), ('MEMORY_LOGIN_WINDOW', '900')):
+                row = next((line for line in text.splitlines() if line.startswith(f'| `{name}`')), None)
+                self.assertIsNotNone(row, f'{page.name}: {name}')
+                self.assertIn(f'`{default}`', row, f'{page.name}: {name}')
 
     def test_the_manual_explains_shared_login_buckets(self):
-        text = OPERATIONS.read_text(encoding='utf-8')
+        text = ACCESS.read_text(encoding='utf-8')
         self.assertTrue(all(term in text for term in ('NAT, CGNAT', '/64 IPv6', 'se bloquea entera')),
                         'document the full shared bucket block')

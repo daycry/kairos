@@ -52,6 +52,123 @@
         "title": "Actor",
         "type": "object"
       },
+      "Attention": {
+        "additionalProperties": false,
+        "description": "Something the caller can act on. `jobs_failed`: `count` failed jobs (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of\n`count` memories without drawing them (only for who can `enable` it); `token_expiring` (less than 7 days: `rotate`, or `review` for who may not) and `token_unused` (45 days: `revoke`): a credential of `GET /v1/keys`.",
+        "properties": {
+          "action": {
+            "enum": [
+              "retry",
+              "review",
+              "rotate",
+              "revoke",
+              "enable"
+            ],
+            "title": "Action",
+            "type": "string",
+            "x-kairos-open-enum": true
+          },
+          "capped": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when true: there are `count` or more, the count stopped there.",
+            "title": "Capped"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "credential_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Id"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "kind": {
+            "enum": [
+              "jobs_failed",
+              "token_expiring",
+              "capture_off",
+              "facts_off",
+              "token_unused"
+            ],
+            "title": "Kind",
+            "type": "string",
+            "x-kairos-open-enum": true
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          }
+        },
+        "required": [
+          "kind",
+          "action"
+        ],
+        "title": "Attention",
+        "type": "object"
+      },
       "AutomaticCapture": {
         "additionalProperties": false,
         "properties": {
@@ -219,6 +336,72 @@
           "extraction"
         ],
         "title": "CapturePolicy",
+        "type": "object"
+      },
+      "ChainedNote": {
+        "additionalProperties": false,
+        "description": "A memory this one replaced (`older`) or that replaced it (`newer`), `distance` steps away.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "distance": {
+            "minimum": 1.0,
+            "title": "Distance",
+            "type": "integer"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "relation": {
+            "enum": [
+              "newer",
+              "older"
+            ],
+            "title": "Relation",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "validation_status": {
+            "title": "Validation Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "version",
+          "title",
+          "event_type",
+          "agent_id",
+          "occurred_at",
+          "validation_status",
+          "relation",
+          "distance",
+          "ref"
+        ],
+        "title": "ChainedNote",
         "type": "object"
       },
       "Confidence": {
@@ -975,16 +1158,129 @@
       },
       "Features": {
         "additionalProperties": false,
+        "description": "What this server does with what a client sends (CA-71). `server_extraction`: it extracts facts itself; `fact_predicates`: version of the closed list of structural predicates;\n`projects`: per project of the credential, whether its facts are drawn on the Map (`temporal_projection`) or only stored.",
         "properties": {
+          "fact_predicates": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Predicates"
+          },
           "observation_state": {
             "title": "Observation State",
             "type": "boolean"
+          },
+          "projects": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ProjectFeatures"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projects"
+          },
+          "server_extraction": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Extraction"
+          },
+          "tool_profiles": {
+            "description": "Values of the `X-Kairos-Tool-Profile` header that shorten the `tools/list` of the MCP; absent in older servers. Ignore the values you do not know.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tool Profiles",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
           "observation_state"
         ],
         "title": "Features",
+        "type": "object"
+      },
+      "GoogleAuthorize": {
+        "additionalProperties": false,
+        "properties": {
+          "authorize_url": {
+            "description": "Where the browser goes to sign in with Google",
+            "title": "Authorize Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorize_url"
+        ],
+        "title": "GoogleAuthorize",
+        "type": "object"
+      },
+      "GoogleStart": {
+        "additionalProperties": false,
+        "description": "`POST /v1/auth/google/start`. A `return_to` that is not a path of the portal is replaced by `/app`.",
+        "properties": {
+          "invitation_token": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invitation Token"
+          },
+          "purpose": {
+            "enum": [
+              "login",
+              "invitation"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "return_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return To"
+          }
+        },
+        "required": [
+          "purpose"
+        ],
+        "title": "GoogleStart",
         "type": "object"
       },
       "GrantsInput": {
@@ -1212,6 +1508,227 @@
         "title": "Identity",
         "type": "object"
       },
+      "Invitation": {
+        "additionalProperties": false,
+        "description": "`suspended`: whoever made it is no longer an active global administrator, so it cannot be accepted.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/InvitationGrant"
+            },
+            "title": "Grants",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "used",
+              "revoked",
+              "expired",
+              "suspended"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used At"
+          },
+          "used_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The username of the account that accepting it created",
+            "title": "Used By"
+          }
+        },
+        "required": [
+          "id",
+          "grants",
+          "status",
+          "created_by",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "Invitation",
+        "type": "object"
+      },
+      "InvitationCreated": {
+        "additionalProperties": false,
+        "description": "`url` carries the token in its fragment and is shown only here: Kairos keeps a hash and sends no e-mail.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/InvitationGrant"
+            },
+            "title": "Grants",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "grants",
+          "expires_at"
+        ],
+        "title": "InvitationCreated",
+        "type": "object"
+      },
+      "InvitationGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "enum": [
+              "read",
+              "write",
+              "read_write"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "project_id": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "level"
+        ],
+        "title": "InvitationGrant",
+        "type": "object"
+      },
+      "InvitationInput": {
+        "additionalProperties": false,
+        "description": "`POST /v1/invitations`. With `email`, only the Google account with that verified address may accept. `grants`: what the new user gets besides its own project; `admin` is not a level.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/InvitationGrant"
+            },
+            "maxItems": 100,
+            "title": "Grants",
+            "type": "array"
+          }
+        },
+        "title": "InvitationInput",
+        "type": "object"
+      },
+      "InvitationRevoked": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "revoked"
+        ],
+        "title": "InvitationRevoked",
+        "type": "object"
+      },
+      "Invitations": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Invitation"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Invitations",
+        "type": "object"
+      },
       "KeyIdentity": {
         "additionalProperties": false,
         "description": "The key a request was made with (DC-7): never the token.",
@@ -1416,6 +1933,62 @@
         "title": "KeyRotation",
         "type": "object"
       },
+      "LinkedIdentities": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedIdentity"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "LinkedIdentities",
+        "type": "object"
+      },
+      "LinkedIdentity": {
+        "additionalProperties": false,
+        "description": "One Google account linked to the user, as `GET /v1/auth/identities` shows it. `email` is the one of the last login; it identifies nobody.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          }
+        },
+        "required": [
+          "created_at"
+        ],
+        "title": "LinkedIdentity",
+        "type": "object"
+      },
       "Login": {
         "additionalProperties": false,
         "properties": {
@@ -1512,6 +2085,137 @@
         "title": "MemberRemoved",
         "type": "object"
       },
+      "NoteVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "canonical_hash": {
+            "title": "Canonical Hash",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "validation_status": {
+            "title": "Validation Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "current",
+          "event_type",
+          "agent_id",
+          "session_id",
+          "occurred_at",
+          "title",
+          "content",
+          "tags",
+          "validation_status",
+          "canonical_hash"
+        ],
+        "title": "NoteVersion",
+        "type": "object"
+      },
+      "NoteVersions": {
+        "additionalProperties": false,
+        "description": "`GET /v1/notes/{id}/versions` (A6). With `has_more`, ask again with `before` = the last `version` received.",
+        "properties": {
+          "chain": {
+            "items": {
+              "$ref": "#/components/schemas/ChainedNote"
+            },
+            "title": "Chain",
+            "type": "array"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/NoteVersion"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project_id",
+          "item_id",
+          "versions",
+          "has_more",
+          "chain"
+        ],
+        "title": "NoteVersions",
+        "type": "object"
+      },
       "ObservationIds": {
         "additionalProperties": false,
         "properties": {
@@ -1541,6 +2245,325 @@
           "ids"
         ],
         "title": "ObservationIds",
+        "type": "object"
+      },
+      "Overview": {
+        "additionalProperties": false,
+        "description": "`GET /v1/overview` (A1 and A4). `attention` holds up to 20 of each kind; `attention_more` says how many more there are.",
+        "properties": {
+          "attention": {
+            "items": {
+              "$ref": "#/components/schemas/Attention"
+            },
+            "title": "Attention",
+            "type": "array"
+          },
+          "attention_more": {
+            "additionalProperties": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": "Attention More",
+            "type": "object"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewProject"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "projects_truncated": {
+            "title": "Projects Truncated",
+            "type": "boolean"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "generated_at",
+          "projects",
+          "projects_truncated",
+          "attention",
+          "attention_more"
+        ],
+        "title": "Overview",
+        "type": "object"
+      },
+      "OverviewActivity": {
+        "additionalProperties": false,
+        "description": "The events received since `since`, by agent, as `GET /v1/activity-log?order=recent&since=` lists them. `truncated`: there are more, and only the newest were counted.",
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewAgent"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agents",
+          "truncated"
+        ],
+        "title": "OverviewActivity",
+        "type": "object"
+      },
+      "OverviewAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "by_type": {
+            "additionalProperties": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": "By Type",
+            "type": "object"
+          },
+          "events": {
+            "minimum": 0,
+            "title": "Events",
+            "type": "integer"
+          },
+          "last_at": {
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "sessions": {
+            "minimum": 0,
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "events",
+          "sessions",
+          "last_at",
+          "by_type"
+        ],
+        "title": "OverviewAgent",
+        "type": "object"
+      },
+      "OverviewJobs": {
+        "additionalProperties": false,
+        "description": "`counts`: jobs per state, as `GET /v1/jobs?state=` lists them. A state in `capped` has that many jobs or more: the count stops there.",
+        "properties": {
+          "capped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capped",
+            "type": "array"
+          },
+          "counts": {
+            "additionalProperties": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "oldest_pending_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Pending At"
+          }
+        },
+        "required": [
+          "counts",
+          "capped"
+        ],
+        "title": "OverviewJobs",
+        "type": "object"
+      },
+      "OverviewMemories": {
+        "additionalProperties": false,
+        "description": "Live memories per validation status, as `GET /v1/notes?validation_status=` lists them, and those among them that are rules (`GET /v1/rules`).\n`truncated`: the project has more, and only its newest memories were counted.",
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "rules": {
+            "additionalProperties": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": "Rules",
+            "type": "object"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "counts",
+          "rules",
+          "truncated"
+        ],
+        "title": "OverviewMemories",
+        "type": "object"
+      },
+      "OverviewProject": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/OverviewActivity"
+          },
+          "capture_mode": {
+            "enum": [
+              "off",
+              "summary",
+              "full"
+            ],
+            "title": "Capture Mode",
+            "type": "string"
+          },
+          "jobs": {
+            "$ref": "#/components/schemas/OverviewJobs"
+          },
+          "memories": {
+            "$ref": "#/components/schemas/OverviewMemories"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "temporal_projection": {
+            "title": "Temporal Projection",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "work": {
+            "$ref": "#/components/schemas/OverviewWork"
+          }
+        },
+        "required": [
+          "project_id",
+          "title",
+          "capture_mode",
+          "temporal_projection",
+          "jobs",
+          "memories",
+          "work",
+          "activity"
+        ],
+        "title": "OverviewProject",
+        "type": "object"
+      },
+      "OverviewWork": {
+        "additionalProperties": false,
+        "description": "Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first.\n`truncated`: the project has more lists, and only the newest were read.",
+        "properties": {
+          "doing": {
+            "minimum": 0,
+            "title": "Doing",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewWorkItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "needs_input": {
+            "minimum": 0,
+            "title": "Needs Input",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "needs_input",
+          "doing",
+          "items",
+          "truncated"
+        ],
+        "title": "OverviewWork",
+        "type": "object"
+      },
+      "OverviewWorkItem": {
+        "additionalProperties": false,
+        "properties": {
+          "list": {
+            "title": "List",
+            "type": "string"
+          },
+          "needs_input": {
+            "title": "Needs Input",
+            "type": "boolean"
+          },
+          "scope": {
+            "enum": [
+              "team",
+              "own"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent when it is the list itself that is in progress or needs an answer.",
+            "title": "Task"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "list",
+          "needs_input",
+          "updated_at"
+        ],
+        "title": "OverviewWorkItem",
         "type": "object"
       },
       "OwnerOffer": {
@@ -1834,6 +2857,20 @@
         "title": "ProjectCapabilities",
         "type": "object"
       },
+      "ProjectFeatures": {
+        "additionalProperties": false,
+        "properties": {
+          "temporal_projection": {
+            "title": "Temporal Projection",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "temporal_projection"
+        ],
+        "title": "ProjectFeatures",
+        "type": "object"
+      },
       "ProjectGrant": {
         "additionalProperties": false,
         "properties": {
@@ -2048,6 +3085,197 @@
           "limit"
         ],
         "title": "ProjectQuota",
+        "type": "object"
+      },
+      "PublicUrlBody": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "public_url": {
+            "title": "Public Url",
+            "type": "string"
+          },
+          "retry_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "public_url"
+        ],
+        "title": "PublicUrlBody",
+        "type": "object"
+      },
+      "QueueDepth": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "minimum": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "destination",
+          "count"
+        ],
+        "title": "QueueDepth",
+        "type": "object"
+      },
+      "QueueFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "minimum": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "required": [
+          "destination",
+          "count"
+        ],
+        "title": "QueueFailure",
+        "type": "object"
+      },
+      "QueueHealth": {
+        "additionalProperties": false,
+        "description": "`GET /v1/queue` (A9), for the global administrator. `workers` only knows the ones that hold a job: `idle_workers_visible` is false because an idle worker leaves no trace in the database.",
+        "properties": {
+          "depth": {
+            "items": {
+              "$ref": "#/components/schemas/QueueDepth"
+            },
+            "title": "Depth",
+            "type": "array"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/QueueFailure"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "idle_workers_visible": {
+            "title": "Idle Workers Visible",
+            "type": "boolean"
+          },
+          "oldest_pending_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Pending At"
+          },
+          "workers": {
+            "items": {
+              "$ref": "#/components/schemas/QueueWorker"
+            },
+            "title": "Workers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "generated_at",
+          "depth",
+          "failed",
+          "workers",
+          "idle_workers_visible"
+        ],
+        "title": "QueueHealth",
+        "type": "object"
+      },
+      "QueueWorker": {
+        "additionalProperties": false,
+        "description": "A worker that holds jobs: how many it runs and until when its latest lease lasts.",
+        "properties": {
+          "lease_expired": {
+            "title": "Lease Expired",
+            "type": "boolean"
+          },
+          "lease_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lease Until"
+          },
+          "running": {
+            "minimum": 0,
+            "title": "Running",
+            "type": "integer"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
+          }
+        },
+        "required": [
+          "running",
+          "lease_expired"
+        ],
+        "title": "QueueWorker",
         "type": "object"
       },
       "Search": {
@@ -2265,6 +3493,260 @@
         "title": "SearchResult",
         "type": "object"
       },
+      "SessionDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "memories": {
+            "minimum": 0,
+            "title": "Memories",
+            "type": "integer"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document_id",
+          "version",
+          "title",
+          "ref",
+          "memories"
+        ],
+        "title": "SessionDocument",
+        "type": "object"
+      },
+      "SessionMemories": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SessionMemory"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "minimum": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "items"
+        ],
+        "title": "SessionMemories",
+        "type": "object"
+      },
+      "SessionMemory": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "validation_status": {
+            "title": "Validation Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "version",
+          "title",
+          "event_type",
+          "validation_status",
+          "occurred_at",
+          "ref"
+        ],
+        "title": "SessionMemory",
+        "type": "object"
+      },
+      "SessionSummary": {
+        "additionalProperties": false,
+        "description": "`GET /v1/sessions/{id}/summary` (A5). `technical_events`: automatic captures without knowledge, counted and not listed. `truncated`: the session has more memories (only the\nnewest were read), or more of `touched` or `documents` than the ones listed, the ones of most memories first.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/SessionDocument"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "memories": {
+            "$ref": "#/components/schemas/SessionMemories"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "technical_events": {
+            "minimum": 0,
+            "title": "Technical Events",
+            "type": "integer"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/SessionTool"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "touched": {
+            "items": {
+              "$ref": "#/components/schemas/SessionTouched"
+            },
+            "title": "Touched",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "project_id",
+          "session_id",
+          "agent_id",
+          "started_at",
+          "memories",
+          "technical_events",
+          "tools",
+          "touched",
+          "documents",
+          "truncated"
+        ],
+        "title": "SessionSummary",
+        "type": "object"
+      },
+      "SessionTool": {
+        "additionalProperties": false,
+        "properties": {
+          "failures": {
+            "minimum": 0,
+            "title": "Failures",
+            "type": "integer"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "uses": {
+            "minimum": 0,
+            "title": "Uses",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tool",
+          "uses",
+          "failures"
+        ],
+        "title": "SessionTool",
+        "type": "object"
+      },
+      "SessionTouched": {
+        "additionalProperties": false,
+        "description": "An initiative, task or artifact that the tags of the memories name (`iniciativa:`, `tarea:`, `artefacto:`).",
+        "properties": {
+          "kind": {
+            "enum": [
+              "initiative",
+              "task",
+              "artifact"
+            ],
+            "title": "Kind",
+            "type": "string",
+            "x-kairos-open-enum": true
+          },
+          "memories": {
+            "minimum": 0,
+            "title": "Memories",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "memories"
+        ],
+        "title": "SessionTouched",
+        "type": "object"
+      },
       "SessionsRevoked": {
         "additionalProperties": false,
         "properties": {
@@ -2380,6 +3862,25 @@
           "project_ids"
         ],
         "title": "Timeline",
+        "type": "object"
+      },
+      "UsePublicUrl": {
+        "additionalProperties": false,
+        "description": "`use_public_url`: `public_url` is the origin of MEMORY_PUBLIC_URL, never something of the request.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/PublicUrlBody"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "request_id"
+        ],
+        "title": "UsePublicUrl",
         "type": "object"
       },
       "UserDirectory": {
@@ -2955,6 +4456,44 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "recent",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+              "title": "Order"
+            }
+          },
+          {
+            "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+              "title": "Since"
+            }
           }
         ],
         "responses": {
@@ -2999,8 +4538,153 @@
         "summary": "Endpoint"
       }
     },
+    "/v1/auth/google/start": {
+      "post": {
+        "operationId": "memory_google_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleAuthorize"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "forbidden: the request has no allowed origin. invitation_invalid: the invitation is unknown, used, revoked or expired"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsePublicUrl"
+                }
+              }
+            },
+            "description": "use_public_url: the origin is allowed but is another host than the public URL, where Google returns; start again at `public_url`"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: too many starts from the client, or too many failed logins",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "oidc_not_configured: the server has no Google client. google_unavailable: Google does not answer"
+          }
+        },
+        "summary": "Google Start"
+      }
+    },
+    "/v1/auth/identities": {
+      "get": {
+        "operationId": "memory_own_identities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedIdentities"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "A key, a session that may not do it, or a state change without an allowed origin and the CSRF token"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Identities"
+      }
+    },
     "/v1/auth/login": {
       "post": {
+        "deprecated": true,
         "operationId": "memory_login",
         "requestBody": {
           "content": {
@@ -3021,6 +4705,16 @@
             },
             "description": "Successful Response"
           },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "password_auth_removed: nobody has a password; sign in with Google (`POST /v1/auth/google/start`)"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3039,7 +4733,7 @@
                 }
               }
             },
-            "description": "rate_limited: client rate limit exceeded",
+            "description": "rate_limited. Declared for the clients of earlier releases; this route no longer returns it",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",
@@ -3058,7 +4752,7 @@
                 }
               }
             },
-            "description": "login_busy: the password derivation gate is full, this client already has a reservation, or the wait for the account or a derivation slot expired",
+            "description": "login_busy. Declared for the clients of earlier releases; this route no longer returns it",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",
@@ -3128,6 +4822,7 @@
     },
     "/v1/auth/password": {
       "post": {
+        "deprecated": true,
         "operationId": "memory_change_password",
         "requestBody": {
           "content": {
@@ -3166,7 +4861,7 @@
                 }
               }
             },
-            "description": "The caller lacks a session with an allowed origin and CSRF token, or the current password is incorrect (invalid_current_password)"
+            "description": "A key, a session that may not do it, or a state change without an allowed origin and the CSRF token"
           },
           "409": {
             "content": {
@@ -3176,7 +4871,17 @@
                 }
               }
             },
-            "description": "conflict: The password changed while this request was running"
+            "description": "conflict. Declared for the clients of earlier releases; this route no longer returns it"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "password_auth_removed: nobody has a password; sign in with Google (`POST /v1/auth/google/start`)"
           },
           "422": {
             "content": {
@@ -3186,7 +4891,7 @@
                 }
               }
             },
-            "description": "invalid_password: Invalid new password. invalid_request: Invalid request body"
+            "description": "invalid_request: Invalid request body"
           },
           "429": {
             "content": {
@@ -3196,7 +4901,7 @@
                 }
               }
             },
-            "description": "rate_limited: too many failed attempts for the client or user. too_many_attempts: too many successful password changes",
+            "description": "rate_limited: the bucket of the credential is spent",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",
@@ -3215,7 +4920,7 @@
                 }
               }
             },
-            "description": "login_busy: the password derivation gate is full, this client already has a reservation, or the wait for the account or a derivation slot expired",
+            "description": "login_busy. Declared for the clients of earlier releases; this route no longer returns it",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",
@@ -3694,6 +5399,44 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "recent",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+              "title": "Order"
+            }
+          },
+          {
+            "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+              "title": "Since"
+            }
           }
         ],
         "responses": {
@@ -3736,6 +5479,256 @@
           }
         },
         "summary": "Endpoint"
+      }
+    },
+    "/v1/invitations": {
+      "get": {
+        "operationId": "memory_invitations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invitations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The global administrator with a session is needed (a key is never enough), or the request fails the origin or CSRF check"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Invitations"
+      },
+      "post": {
+        "operationId": "memory_create_invitation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The global administrator with a session is needed (a key is never enough), or the request fails the origin or CSRF check"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "not_found: no such project"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "invalid_email. invalid_grants: a project is named more than once. invalid_request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "oidc_not_configured: nobody could accept it"
+          }
+        },
+        "summary": "Create Invitation"
+      }
+    },
+    "/v1/invitations/{invitation_id}": {
+      "delete": {
+        "operationId": "memory_revoke_invitation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationRevoked"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The global administrator with a session is needed (a key is never enough), or the request fails the origin or CSRF check"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such invitation"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "conflict: it was already accepted"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Revoke Invitation"
       }
     },
     "/v1/jobs": {
@@ -3811,6 +5804,69 @@
               "maxLength": 4000,
               "title": "Q",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only the jobs in this state, filtered in the server before the page.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the jobs in this state, filtered in the server before the page.",
+              "title": "State"
+            }
+          },
+          {
+            "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "recent",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+              "title": "Order"
+            }
+          },
+          {
+            "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+              "title": "Since"
             }
           }
         ],
@@ -4301,6 +6357,67 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "description": "Only the memories with this validation status, filtered in the server before the page.",
+            "in": "query",
+            "name": "validation_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "observed",
+                    "unverified",
+                    "validated"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the memories with this validation status, filtered in the server before the page.",
+              "title": "Validation Status"
+            }
+          },
+          {
+            "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "recent",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+              "title": "Order"
+            }
+          },
+          {
+            "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+              "title": "Since"
+            }
           }
         ],
         "responses": {
@@ -4343,6 +6460,137 @@
           }
         },
         "summary": "Endpoint"
+      }
+    },
+    "/v1/notes/{item_id}/versions": {
+      "get": {
+        "operationId": "kairos_note_versions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only the versions below this one: the next page after the last `version` received.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the versions below this one: the next page after the last `version` received.",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteVersions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not read this project"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential, or no such live memory in it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Note Versions"
       }
     },
     "/v1/observations": {
@@ -4569,6 +6817,127 @@
           }
         },
         "summary": "Observation Event"
+      }
+    },
+    "/v1/overview": {
+      "get": {
+        "operationId": "kairos_overview",
+        "parameters": [
+          {
+            "description": "Repeatable. Without it, every project the credential reads.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeatable. Without it, every project the credential reads.",
+              "title": "Project Id"
+            }
+          },
+          {
+            "description": "Start of `activity`, with timezone; the last 24 hours without it.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start of `activity`, with timezone; the last 24 hours without it.",
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not read this project"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "A project asked for that this credential does not see"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Overview"
       }
     },
     "/v1/projects": {
@@ -7191,6 +9560,63 @@
         "summary": "Write Work State"
       }
     },
+    "/v1/queue": {
+      "get": {
+        "operationId": "kairos_queue",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueHealth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Only the global administrator, with a session; never a key"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Queue"
+      }
+    },
     "/v1/rules": {
       "get": {
         "operationId": "kairos_rules",
@@ -7264,6 +9690,29 @@
               "maxLength": 4000,
               "title": "Q",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only the memories with this validation status, filtered in the server before the page.",
+            "in": "query",
+            "name": "validation_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "observed",
+                    "unverified",
+                    "validated"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the memories with this validation status, filtered in the server before the page.",
+              "title": "Validation Status"
             }
           }
         ],
@@ -7438,6 +9887,44 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "recent",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
+              "title": "Order"
+            }
+          },
+          {
+            "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with `order=recent`: from this instant on (included), with timezone.",
+              "title": "Since"
+            }
           }
         ],
         "responses": {
@@ -7480,6 +9967,105 @@
           }
         },
         "summary": "Endpoint"
+      }
+    },
+    "/v1/sessions/{session_id}/summary": {
+      "get": {
+        "operationId": "kairos_session_summary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not read this project"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential, or no such session in it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Session Summary"
       }
     },
     "/v1/stats": {
@@ -7747,6 +10333,7 @@
         "summary": "Users"
       },
       "post": {
+        "deprecated": true,
         "operationId": "memory_create_user",
         "requestBody": {
           "content": {
@@ -7775,7 +10362,17 @@
                 }
               }
             },
-            "description": "The caller lacks permission, uses an API key with an expiry, or fails the session origin or CSRF check"
+            "description": "The request fails the session origin or CSRF check"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "use_invitation: accounts are created by an invitation, not with a password"
           },
           "422": {
             "content": {
@@ -7814,7 +10411,7 @@
                 }
               }
             },
-            "description": "login_busy: the password derivation gate is full, this client already has a reservation, or the wait for the account or a derivation slot expired",
+            "description": "login_busy. Declared for the clients of earlier releases; this route no longer returns it",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until the client can retry",

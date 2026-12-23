@@ -1,3 +1,5 @@
+**English** · [Español](kairos-oauth-clients.es.md)
+
 # Kairos OAuth clients contract
 
 | | |
@@ -16,9 +18,14 @@ Every value in this document and in the examples is synthetic: `https://kairos.e
 
 ## Clean cut, no fallback
 
-`kairos-mem` 1.0.0 only uses `mpo_` tokens obtained through the flows below, and custom-agents 5.0.0 only reaches Kairos through `kairos-mem`. Neither falls back to an `mp_` key. The server keeps accepting the `mp_` keys that already exist (CA-44), but these clients no longer use them.
+`kairos-mem`, from 1.0.0, only uses `mpo_` tokens obtained through the flows below and never falls back to an `mp_` key. The server keeps accepting `mp_` keys (CA-44).
 
-**custom-agents 5.0.0 never runs OAuth**, with or without `kairos-mem`: it has no `client_id`, no login and no token of its own. It does not talk to Kairos directly. It talks to a **memory provider** through a versioned contract agreed between `kairos-mem` and custom-agents (CA-81): save, search, context, status and candidates (with `ack`), plus the enricher extension. That contract is owned and published by the `kairos-mem` repository, in `contracts/memory/v1/README.md` (draft agreed at commit `0e3496a` of `daycry/kairos-mem`, or later); this document does not duplicate it. `kairos-mem` is the native provider; claude-mem is the alternative one, through an adapter on the custom-agents side, and it never reaches Kairos. Without a provider, custom-agents keeps working with its ledger and its curated canon, without session memory.
+**How custom-agents 5.x reaches Kairos** depends on the configuration of the project, not on whether `kairos-mem` is installed:
+
+- **Without `read_key_file` or `write_key_file`**, everything goes through the CLI of `kairos-mem` (contract `cli` v1). If `kairos-mem` is missing or fails, custom-agents reports the error and never falls back to a key.
+- **With either of those fields**, it keeps the earlier mode: it calls Kairos directly with the `mp_` key. It exists so that current configurations keep working, and this contract does not cover it. Removing the two fields is the manual move to the first mode.
+
+**custom-agents never runs OAuth**, with or without `kairos-mem`: it has no `client_id`, no login and no token of its own. Version 5.0.0 uses three commands of the CLI v1: `version`, `status` and `call`. A later version will talk to a **memory provider**, and the rest of this section describes that agreement, which 5.0.0 does not include yet. The provider answers through a versioned contract agreed between `kairos-mem` and custom-agents (CA-81): save, search, context, status and candidates (with `ack`), plus the enricher extension. That contract is owned and published by the `kairos-mem` repository, in `contracts/memory/v1/README.md` (draft agreed at commit `0e3496a` of `daycry/kairos-mem`, or later); this document does not duplicate it. `kairos-mem` is the native provider; claude-mem is the alternative one, through an adapter on the custom-agents side, and it never reaches Kairos. Without a provider, custom-agents keeps working with its ledger and its curated canon, without session memory.
 
 What this contract needs from that provider contract, and nothing else:
 
@@ -27,7 +34,7 @@ What this contract needs from that provider contract, and nothing else:
 - **Discovery and calls.** custom-agents finds `kairos-mem` as the CLI v1 says, negotiates with `kairos-mem version --json` (`contracts.memory: "1"`), and keeps using `kairos-mem status --json --root <dir>` (§9) and `kairos-mem call <tool> --json` for what only makes sense with Kairos. It never calls `kairos-mem token`, never calls `/v1/auth/me` and never reads the store where `kairos-mem` keeps its token. The token format and where it is stored are private to `kairos-mem`.
 - **Who owns each contract.** The CLI contract (`contracts/cli/v1/`, `contract: "1"`) and the memory provider contract (`contracts/memory/v1/`) belong to the `kairos-mem` repository, not to this document.
 
-> DC-13 said that custom-agents asks for the token with `kairos-mem token`, and that it runs OAuth itself with its own `client_id` when `kairos-mem` is missing. CA-73 (commit `b140fcb`) replaced the first with `status` and `call`, and the custom-agents session of 2026-12-16 dropped the second: custom-agents 5.0.0 does no OAuth at all. The agreement of 2026-12-17 (CA-81) then put a memory provider contract between custom-agents and `kairos-mem`, so the custom-agents adapter named `kairos` no longer exists: it is the provider `kairos-mem`. This contract follows all three.
+> DC-13 said that custom-agents asks for the token with `kairos-mem token`, and that it runs OAuth itself with its own `client_id` when `kairos-mem` is missing. CA-73 (commit `b140fcb`) replaced the first with `status` and `call`, and the custom-agents session of 2026-12-16 dropped the second: custom-agents 5.0.0 does no OAuth at all. The agreement of 2026-12-17 (CA-81) then put a memory provider contract between custom-agents and `kairos-mem`, so in the version that adopts it the custom-agents adapter named `kairos` becomes the provider `kairos-mem`. This contract follows all three.
 
 ## 1. Discovery
 
@@ -243,6 +250,7 @@ The clients of this contract only hold `oauth` tokens. They may still meet the o
   - **404** `not_found` when the project is not in `key.project_ids` of the token, or when the user no longer holds any permission in it (access removed, project transferred or deleted). The 404 does not tell an unknown project from one the credential may not see;
   - **403** `forbidden` when the user still holds some permission in the project but not the one the request needs (the level was lowered, for example from Lectura y escritura to Lectura).
 - **A 404 or a 403 of that kind is a permanent rejection of that send, not a transient failure**: `kairos-mem` ends with exit 7 (`rejected`, CA-73), not exit 5 (`transient`), and does not retry it, because the same request gets the same answer until someone shares the project again. Running the login again does not change it, unless the project was shared again and approved in a new consent. **What the queue already holds for that project is kept in local and never deleted**: the entries stay in the local store (CA-78), searchable and injected as context as before, and the client marks them rejected for the server instead of dropping them. They go up again only if access to the project returns. A 403 with `cf-ray` and a Cloudflare 1xxx body is the proxy (§8), not this case.
+- **403 `capture_disabled`** means the project policy has disabled capture. Pause capture until the policy changes. The internal MCP and `kairos-mcp` append `[code=capture_disabled]` to the tool error. A new login cannot enable capture.
 - **A 403 for lack of a permission of the token** (`key.scopes` does not include what the request needs, for example a token approved with Lectura used to write or to validate) is **not** the case above: it is exit 6 `insufficient_scope`, and a new login with «Lectura y escritura» (`kairos-mem login --scope write`) solves it. The client tells the two 403 apart with the permissions it already has (`key.scopes` and `capabilities.projects.<id>.permissions` of `/v1/auth/me`), never with the body text.
 - **Without a valid token, `kairos-mem` goes on in local.** An expired or revoked token (401, exit 3 `expired`), or no token at all (exit 2 `not_logged_in`), stops the sync, not the memory: hooks keep capturing, search and context keep working on the local store, and the queue keeps everything pending until the next `kairos-mem login`. The login is optional and `logged_in: false` is a normal state (CA-78), not an error to show to the user.
 - The client warns **14 days before `key.expires_at`** (`kairos-mem doctor`). No message ever shows the token.
@@ -270,7 +278,7 @@ The IP limits of §8 answer 429 with `Retry-After` in whole seconds. A client wa
 
 ## 11. Structural predicates
 
-The facts that clients send use a closed, versioned list of structural predicates (CA-70). Version 1 is documented in [`docs/integration.md`](../integration.md#predicados-estructurales-versión-1), and `capabilities.features.fact_predicates` says which version the server knows. An unknown predicate is accepted as free text; only those on the list get their own style and filter on the Map.
+The facts that clients send use a closed, versioned list of structural predicates (CA-70). Version 1 is documented in [`docs/integration.md`](../integration.md#structural-predicates-version-1), and `capabilities.features.fact_predicates` says which version the server knows. An unknown predicate is accepted as free text; only those on the list get their own style and filter on the Map.
 
 **Versions.** A client sends only the predicates of the version it knows, even if the server announces a higher one. If the server announces a lower one, the client sends them all the same: the ones the server does not know are stored as free text. There is no negotiation.
 

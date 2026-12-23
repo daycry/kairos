@@ -1,57 +1,78 @@
-# Instalar el servidor desde cero
+**English** · [Español](server-install.es.md)
 
-Esta guía instala una instancia nueva. Para actualizar una instalación con datos utiliza [operación y recuperación](operations.md). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.md).
+# Install the server from scratch
 
-## Paquete de instalación rápida
+This guide installs a new instance. To update a quick install that already has data, go to [update from 0.5.0](#update-from-050); for an advanced deployment, use [operations and recovery](operations-upgrade.md#update). To connect an agent to a server that already works, use [client installation](install.md).
 
-Para una instancia nueva usa Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64 o Docker Desktop con contenedores Linux x86-64. El paquete permite trabajar con CPU, sin Ollama ni cuenta externa.
+| Kind | For whom | Embeddings |
+|---|---|---|
+| [Quick install package](#quick-install-package) | One host with Docker or Portainer | E5 Small included, on CPU |
+| [Advanced deployment](#advanced-deployment-from-the-repository) | Those who run the server with the operator scripts | Your Ollama server |
 
-[**Descargar kairos-compose.yaml**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+## Quick install package
 
-Elige **una** ruta para una instalación nueva. Docker y Portainer pueden descargar las cinco imágenes desde `ghcr.io/daycry/kairos`. Si el host está desconectado o el archivo Compose aún no figura en **Assets**, usa el ZIP sin conexión.
+For a new instance, use Docker Engine 28+ and Compose 2.33.1+ on Linux x86-64, or Docker Desktop with Linux x86-64 containers. The package works on CPU, without Ollama. People sign in to the portal with Google, so you need a Google account that can create a client in [Google Cloud](https://console.cloud.google.com/auth/clients), which is free. Agents use API keys and do not need Google.
+
+[**Download kairos-compose.yaml**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Latest release](https://github.com/daycry/kairos/releases/latest)
+
+Choose **one** way for a new installation. Docker and Portainer can download the five images from `ghcr.io/daycry/kairos`. If the host has no connection, or the Compose file is not yet listed under **Assets**, use the offline ZIP.
 
 ### Docker Compose
 
-Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía y abre una terminal allí. En Linux también puedes descargarlo con `curl -fLO https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml`. Para comprobar que el archivo es el publicado, descarga también `kairos-compose.yaml.sha256` de la misma versión, guárdalo junto a él y ejecuta `sha256sum -c kairos-compose.yaml.sha256`; debe responder `OK`. En las versiones posteriores a 0.4.2, cada imagen del archivo va fijada por su digest (`ghcr.io/daycry/kairos:<versión>-<rol>@sha256:…`), de modo que Docker descarga exactamente el contenido publicado aunque una etiqueta cambie. El archivo de 0.4.2 solo usa etiquetas y no tiene `.sha256`.
+Save [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) in an empty folder and open a terminal there. On Linux you can also download it with `curl -fLO https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml`.
+
+Since 0.5.0, the file pins every image by its digest (`ghcr.io/daycry/kairos:<version>-<role>@sha256:…`): Docker downloads exactly the published content even if a tag changes. To check the file, save `kairos-compose.yaml.sha256` of the same release next to it and run `sha256sum -c kairos-compose.yaml.sha256`; it must answer `OK`.
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml up -d
 docker compose -p kairos -f kairos-compose.yaml exec memory-api cat /tmp/kairos-setup-code
 ```
 
-Si la API está arrancando, espera unos segundos y repite únicamente el segundo comando.
+If the API is still starting, wait a few seconds and repeat only the second command. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` before that command, or use PowerShell.
 
 ### Portainer Standalone
 
-1. Abre **Stacks → Add stack**, asigna el nombre `kairos` y elige **Upload**.
-2. Sube [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) y pulsa **Deploy the stack**. El host necesita acceso a `ghcr.io`. Puedes dejar las variables predeterminadas en local.
-3. En **Containers**, abre la consola de `memory-api`, selecciona `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`.
+1. Open **Stacks → Add stack**, name it `kairos` and choose **Upload**.
+2. Upload [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) and press **Deploy the stack**. The host needs access to `ghcr.io`. On a local machine you can leave the default variables.
+3. In **Containers**, open the console of `memory-api`, choose `/bin/sh` and run `cat /tmp/kairos-setup-code`.
 
-### Primer acceso
+### First access
 
-Abre [el portal en el host Docker](http://127.0.0.1:5173/). En un servidor remoto prepara primero un proxy HTTPS que conserve Host y el origen del navegador. La configuración inicial solo publica el puerto en el propio host.
+Open [the portal on the Docker host](http://127.0.0.1:5173/). On a remote server, first prepare an HTTPS proxy with a domain name that keeps the Host header and the origin of the browser: Google accepts neither IP addresses nor HTTP outside the machine itself. The initial configuration publishes the port only on the host itself.
 
-Introduce el código temporal, crea una contraseña de al menos 12 caracteres para `admin` y confirma el asistente. Entra en **Configuración** para crear tu primer proyecto.
+1. Type the temporary code.
+2. In a new Google Cloud project, Google first asks for the consent screen: application name, contact e-mail and audience. If you leave the application in testing mode, add to its test users the e-mail of everyone who will sign in.
+3. The assistant shows the return address, for example `http://127.0.0.1:5173/oauth/google/callback`, with a button to copy it. In [Google Cloud, Clients](https://console.cloud.google.com/auth/clients), create a client of type **Web application** and add that address, exactly as it is, under **Authorized redirect URIs**.
+4. Copy the ID and the secret of the client into the assistant, and type your Google e-mail.
+5. In **Memoria** (Memory), leave generation off or select the functions and the provider. Review the address and press **Instalar Kairos** (Install Kairos).
 
-## Instalación sin conexión con el ZIP
+When the portal comes back, press **Entrar con Google** (Sign in with Google) with that e-mail: you will be the user `admin`. You have 72 hours for that first sign-in. Then open **Configuración** (Settings) to create your first project. The code disappears after the setup. If the portal does not come back, see [operations](operations.md).
 
-[**Descargar Kairos 0.5.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-0.5.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
-
-En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión si quieres verificar el ZIP antes de extraerlo.
-
-En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
+If the 72 hours run out, or you typed the wrong e-mail, prepare another link with the right one. With the ZIP, leave out `-f kairos-compose.yaml`:
 
 ```sh
-sha256sum -c kairos-0.5.0-linux-amd64.zip.sha256
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin link-identity --username admin --email admin@example.com
 ```
 
-En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.5.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+## Offline installation with the ZIP
 
-Descomprime el ZIP en una carpeta nueva. Elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional.
+[**Download Kairos 0.6.0 · Linux x86-64 · 420 MB ZIP**](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
 
-### Docker Compose sin conexión
+In [GitHub Releases](https://github.com/daycry/kairos/releases/latest), open **Assets** and choose the ZIP that ends in `-linux-amd64.zip`. The **Source code** files contain only the source. Download also the `.sha256` file of the same version if you want to verify the ZIP before you extract it.
 
-Desde la carpeta descomprimida ejecuta los siguientes comandos. Si quieres modificar el puerto o la red, consulta primero la [configuración](configuration.md).
+On Linux, save both files together and run this command from the download folder.
+
+```sh
+sha256sum -c kairos-0.6.0-linux-amd64.zip.sha256
+```
+
+In PowerShell, compare the result of `Get-FileHash .\kairos-0.6.0-linux-amd64.zip -Algorithm SHA256` with the value in the `.sha256` file. If they differ, download both files again.
+
+Extract the ZIP into a new folder and choose one of the two ways below. For local use you do not need to set variables or install Python, Ollama or another model.
+
+### Docker Compose without a connection
+
+From the extracted folder, run these commands. To change the port or the network, read the [configuration](configuration.md) first.
 
 ```sh
 docker image load -i images.tar
@@ -59,143 +80,173 @@ docker compose -p kairos up -d
 docker compose -p kairos exec memory-api cat /tmp/kairos-setup-code
 ```
 
-Si la API aún está arrancando, espera unos segundos y repite el último comando.
+If the API is still starting, wait a few seconds and repeat the last command.
 
-### Portainer sin conexión
+### Portainer without a connection
 
-1. En **Images → Import** carga `images.tar` y comprueba las cinco imágenes de `images.json`. Si el proxy limita la carga, ejecuta `docker image load -i images.tar` en el host de destino.
-2. En **Stacks → Add stack → Upload** crea el stack `kairos` con `compose.yaml`. Utiliza las imágenes locales. Puedes cargar `variables.env` antes de pulsar **Deploy the stack**.
-3. En **Containers**, abre la consola de `memory-api` con `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`.
+1. In **Images → Import**, load `images.tar` and check the five images of `images.json`. If the proxy limits the upload, run `docker image load -i images.tar` on the target host.
+2. In **Stacks → Add stack → Upload**, create the stack `kairos` with `compose.yaml`. Use the local images. You can load `variables.env` before you press **Deploy the stack**.
+3. In **Containers**, open the console of `memory-api` with `/bin/sh` and run `cat /tmp/kairos-setup-code`.
 
-### Completar el alta
+### Finish the setup
 
-Abre [el portal local](http://127.0.0.1:5173/) o la dirección HTTPS definitiva. En remoto configura antes un proxy que conserve Host y el origen del navegador. HTTP solo se admite en local.
+Follow the steps of the [first access](#first-access). Search and agents work without a connection. To sign in to the portal, the server and the browser must reach Google.
 
-Introduce el código temporal y elige una contraseña de al menos 12 caracteres para `admin`. En **Memoria**, deja la generación desactivada o selecciona las funciones y el proveedor. Confirma la dirección, espera al reinicio y entra en **Configuración** para crear el primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.md) si el portal no vuelve a estar disponible.
+## Update from 0.5.0
 
-### Opcional · Construir el ZIP desde el código fuente
+Release 0.5.0 used a password. From this version on, people sign in only with Google. Data, keys, permissions and settings are kept. First stop the stack and copy all its volumes; the exact commands are in [Copy the quick package](operations-backup.md#copy-the-quick-package). Then rename your `kairos-compose.yaml` to `kairos-compose-0.5.0.yaml`, which you need to go back, save the one of the new version in its place and run, from the same folder and with the same `.env`:
 
-Para construirlo desde el repositorio, abre una terminal en la raíz y usa Python 3.11+ con Docker activo. La primera compilación descarga dependencias y verifica los pesos de E5.
+```sh
+docker compose -p kairos -f kairos-compose.yaml up -d
+docker compose -p kairos -f kairos-compose.yaml run --rm configure-google
+docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-mcp memory-web
+```
+
+The second command shows the exact address to register in Google and asks for the client ID, the secret and your Google e-mail. If it is interrupted, repeat it. Agents and the portal stop from the copy until the first command ends: what the copy and the download of the images take. The database only gains one index. From then on agents work with their keys, and until you finish the portal says that Google is not configured. The portal can take a minute to come back after the third command. Then press **Entrar con Google** (Sign in with Google) within 72 hours.
+
+With the ZIP, run `docker image load -i images.tar` first and leave out `-f kairos-compose.yaml`. With Portainer, update the stack and run the second command in a terminal of the host. The [package guide](../packaging/standalone/README.md#update-from-050) has the details, the other accounts and how to change the client later.
+
+## Build the package
+
+### Build the ZIP from the source code
+
+To build it from the repository, open a terminal at its root and use Python 3.11+ with Docker running, on a Linux x86-64 host or on Docker Desktop with Linux x86-64 containers. The first build downloads dependencies and verifies the weights of E5.
 
 ```sh
 python -m pip install PyYAML==6.0.3
 python packaging/standalone/bundle.py
 ```
 
-El ZIP y su carpeta descomprimida quedan en `.cache/`. Consulta `SHA256SUMS` para comprobar los ficheros. La [guía del paquete](../packaging/standalone/README.md) también viaja dentro del ZIP.
+The ZIP and its extracted folder are left in `.cache/`. Use `SHA256SUMS` to check the files. The [package guide](../packaging/standalone/README.md) also travels inside the ZIP.
 
-Para el archivo del registro de una release, ejecuta primero el workflow **Publish Kairos images** y guarda en `digests.txt` las cinco líneas `imagen@sha256:…` de su resumen. Después ejecuta `python packaging/standalone/bundle.py registry --digests digests.txt`. Sube a la release `kairos-compose.yaml` y `kairos-compose.yaml.sha256` desde `.cache/kairos-<versión>-linux-amd64/`. Sin `--digests` el empaquetador se niega a generar el archivo.
+### Publish the registry file of a release
 
-## Despliegue avanzado desde el repositorio
+Run the **Publish Kairos images** workflow. When it ends, its `kairos-compose` artifact holds `kairos-compose.yaml` and `kairos-compose.yaml.sha256`, made from the published digests. Attach **both** to the release:
 
-El resto de la guía describe la instalación con el Compose del repositorio y un servidor Ollama externo. Elige esta modalidad si necesitas gestionar el despliegue mediante los scripts de operador.
+```sh
+gh run download <run> --name kairos-compose --dir kairos-compose
+cd kairos-compose
+sha256sum -c kairos-compose.yaml.sha256
+gh release upload v<version> kairos-compose.yaml kairos-compose.yaml.sha256 --repo daycry/kairos
+```
 
-## Requisitos
+To make them by hand, save the five `image@sha256:…` lines of the workflow summary in `digests.txt` and run `python packaging/standalone/bundle.py registry --digests digests.txt`. Both files are left in `.cache/kairos-<version>-linux-amd64/`. Without `--digests`, the bundler refuses to generate them.
 
-- Docker Desktop funcionando en Windows, o Docker Engine 28 o posterior y Compose 2.33.1 o posterior en Linux. El Compose usa `gw_priority` para la pasarela de entrada y `volume.subpath` para montar subdirectorios de volúmenes.
-- Python 3.11 o posterior para los scripts del operador. El backend y sus dependencias se construyen dentro de Docker.
-- Git y, si clonas mediante GitHub CLI, una sesión de `gh` con acceso al repositorio.
-- Acceso de red para descargar las imágenes y dependencias durante la primera construcción.
-- Un servidor Ollama accesible con los modelos configurados disponibles y, para modelos cloud, su sesión autorizada. El servicio `ollama` del Compose es un proxy hacia ese servidor; no instala ni descarga modelos por sí mismo.
+## Advanced deployment from the repository
 
-Los accesos locales usan `5173` para la web y `8790` para la API. Comprueba que esos puertos estén libres. PostgreSQL no publica su puerto. Los volúmenes tienen nombres estables para conservar instalaciones existentes; no levantes otra copia del repositorio suponiendo que será una instancia independiente.
+The rest of the guide describes the installation with the Compose file of the repository and an external Ollama server. Choose it if you need to manage the deployment with the operator scripts.
 
-## Descargar y preparar la configuración
+## Requirements
 
-Desde una carpeta de trabajo:
+- Docker Desktop running on Windows, or Docker Engine 28 or later and Compose 2.33.1 or later on Linux. The Compose file uses `gw_priority` for the ingress gateway and `volume.subpath` to mount subdirectories of volumes.
+- Python 3.11 or later for the operator scripts. The backend and its dependencies are built inside Docker.
+- Git.
+- Network access to download the images and dependencies during the first build.
+- A reachable Ollama server with the configured models available and, for cloud models, its authorized session. The `ollama` service of the Compose file is a proxy to that server; it does not install or download models itself.
+
+Local access uses `5173` for the web and `8790` for the API. Check that both ports are free. PostgreSQL does not publish its port. The volumes have stable names, to keep existing installations: do not start another copy of the repository expecting an independent instance.
+
+## Download and prepare the configuration
+
+From a working folder:
 
 ```powershell
-gh repo clone daycry/kairos
+git clone https://github.com/daycry/kairos.git
 cd kairos
+git checkout $(git describe --tags --abbrev=0 --match "v*")
 Copy-Item -LiteralPath .env.example -Destination .env
 ```
 
-El repositorio contiene directamente `docker-compose.yml`, `.env.example`, `memory_platform`, `web`, `packages`, `scripts` y `docs`. No necesitas una segunda carpeta del producto dentro de la raíz.
+The third command moves to the last published version: `main` can be ahead of it. On Linux and macOS, use `cp .env.example .env` instead of `Copy-Item …`.
 
-Edita `.env` según la [referencia de configuración](configuration.md). En Windows, el ejemplo utiliza `C:/docker-secrets/knowledge-memory` para los secretos, fuera del repositorio. Conserva el modelo de embeddings y el destino de Ollama si ya los tienes preparados. El valor predeterminado de esta distribución para embeddings es `nomic-embed-text`; `MEMORY_LLM_MODEL` no tiene valor por defecto y solo se necesita si activas la extracción o las respuestas generadas. Una instalación nueva debe comprobar que su proveedor permita usarlos.
+The root of the repository holds `docker-compose.yml`, `.env.example` and the folders `server`, `mcp`, `client`, `web`, `ollama-proxy`, `packaging`, `scripts` and `docs`.
 
-En Linux, selecciona una ruta privada accesible para el operador y Docker, por ejemplo `/srv/kairos/secrets`, y configura esa misma ruta en `MEMORY_SECRETS_DIR`. El destino `host.docker.internal` del ejemplo está pensado para Docker Desktop: en otro entorno define un destino de Ollama que sea realmente accesible desde el contenedor.
+Edit `.env` with the [configuration reference](configuration.md). On Windows, the example uses `C:/docker-secrets/knowledge-memory` for the secrets, outside the repository. Keep the embeddings model and the Ollama target if you already have them ready. The default embeddings model of this distribution is `nomic-embed-text`; `MEMORY_LLM_MODEL` has no default and is only needed if you enable extraction or generated answers. A new installation must check that its provider allows it to use them.
 
-Configura `MEMORY_SECRETS_DIR` antes de usar Compose. Su directorio debe quedar fuera del repositorio y de carpetas sincronizadas. El despliegue comprueba las rutas léxicas y resueltas y termina con `secrets_dir_unsafe` si la ubicación es insegura. Se comprueban OneDrive, Dropbox, GoogleDrive y Google Drive (incluidos los nombres con esos prefijos), My Drive, Mi unidad, Shared drives, Unidades compartidas, iCloud Drive, iCloudDrive, Mobile Documents y Library/CloudStorage. También se comprueban las rutas configuradas por OneDrive, OneDriveCommercial y OneDriveConsumer, y las cuentas de Dropbox en `Dropbox/info.json` de `LOCALAPPDATA` y `APPDATA` en Windows.
+On Linux, choose a private path that the operator and Docker can reach, such as `/srv/kairos/secrets`, and set that same path in `MEMORY_SECRETS_DIR`. The target `host.docker.internal` of the example is meant for Docker Desktop: elsewhere, set an Ollama target that the container can really reach.
 
-No copies credenciales a `.env.example`, al README ni al repositorio. `.env` y `.private` están excluidos de Git.
+Set `MEMORY_SECRETS_DIR` before you use Compose. Its directory must be outside the repository and outside synchronized folders. The deployment checks both the lexical and the resolved paths, and ends with `secrets_dir_unsafe` if the location is unsafe. It checks OneDrive, Dropbox, GoogleDrive and Google Drive (including names with those prefixes), My Drive, Mi unidad, Shared drives, Unidades compartidas, iCloud Drive, iCloudDrive, Mobile Documents and Library/CloudStorage. It also checks the paths set by OneDrive, OneDriveCommercial and OneDriveConsumer, and the Dropbox accounts in `Dropbox/info.json` under `LOCALAPPDATA` and `APPDATA` on Windows.
 
-La API responde 422 `invalid_capture_text` cuando el JSON incrustado supera el presupuesto de reescaneo de cuatro veces la longitud de cada cadena o los ocho niveles de anidación. El cliente aplica el mismo presupuesto al `content` serializado. El dispatcher admite hasta 64 capturas y 8 MiB en memoria. Si se alcanza cualquiera de los límites, responde `ipc_busy` y cuenta el descarte. `kairos status` y `kairos doctor` muestran `capture_discarded` y `capture_discard_error_code` del proceso activo. `doctor` queda en `degraded` mientras haya un `admission_error_code`, que se limpia tras una admisión correcta. Un 422 `invalid_capture_text` al entregar una captura se cuenta y retira sin reintento.
+Do not copy credentials into `.env.example`, the README or the repository. Git ignores `.env` and `.private`.
 
-## Primera instalación
+Kairos has no passwords: people sign in to the portal with Google, and without a Google client nobody can get in. Configure it before you install, with the variables of [Google setup](configuration.md#google-setup-in-memory-api). Create the directory of `MEMORY_SECRETS_DIR` yourself (on Linux, `install -d -m 700 /srv/kairos/secrets`) and save the secret of the client, on one line, in its file `google_client_secret`: the installer keeps it.
 
-Primero muestra el plan, sin iniciar servicios ni crear secretos:
+## First installation
+
+Go to the root of the repository. First show the plan, without starting services or creating secrets:
 
 ```powershell
 python scripts/deploy-memory.py
 ```
 
-Sólo en una instalación nueva de Windows, aplica:
+Only on a new Windows installation, apply it:
 
 ```powershell
-python scripts/deploy-memory.py --apply --fresh --secret-dir C:/docker-secrets/knowledge-memory
+python scripts/deploy-memory.py --apply --fresh --secret-dir C:/docker-secrets/knowledge-memory --google-email admin@example.com
 ```
 
-En Linux utiliza la ruta que configuraste en `.env`:
+On Linux, use the path you set in `.env`:
 
 ```sh
-python3 scripts/deploy-memory.py --apply --fresh --secret-dir /srv/kairos/secrets
+python3 scripts/deploy-memory.py --apply --fresh --secret-dir /srv/kairos/secrets --google-email admin@example.com
 ```
 
-El script comprueba Docker, prepara los archivos privados que falten, construye imágenes, inicia la base, aplica las migraciones y prepara el usuario inicial. No reemplaza secretos existentes. Si encuentra una instalación existente conserva sus datos y realiza una copia previa antes de migrar. No uses `--fresh` para eludir un problema con un volumen o unas credenciales.
+Change `admin@example.com` to the address of your Google account: it will be the first administrator.
 
-La salida debe terminar con `Kairos deployment verified`. Si falla una fase, las posteriores no se ejecutan. Inspecciona el estado antes de repetir. Una construcción correcta o un HTTP 200 no sustituyen la verificación final de herramientas MCP y manifiestos documentales.
+The script checks Docker, prepares the missing private files, builds the images, starts the database, applies the migrations and prepares the initial user. It does not replace existing secrets. If it finds an existing installation, it keeps the data and makes a copy before migrating. Do not use `--fresh` to work around a problem with a volume or with credentials.
 
-## Acceso inicial y primer proyecto
+The deployment has ended well when it prints `Kairos deployment verified`. On a first installation that line goes on with `; /mcp not checked: …`, which is normal: there is no key yet. If a warning after it says that nobody can sign in, it names what is missing. If a phase fails, the next ones do not run. Inspect the state before you repeat. A correct build or an HTTP 200 does not replace the final check of the MCP tools and the document manifests.
 
-Abre `http://127.0.0.1:5173/`, entra en el panel `/app/` y utiliza el usuario inicial `admin`. La contraseña está en el archivo privado `bootstrap_password`; no hay una contraseña universal publicada. En tu propia terminal privada de Windows puedes leerla así:
+## First access and first project
 
-```powershell
-Get-Content -LiteralPath C:/docker-secrets/knowledge-memory/bootstrap_password
+Open `http://127.0.0.1:5173/app/` and press **Entrar con Google** (Sign in with Google) with the account you gave in `--google-email`. The first time, it is linked to the user `admin`. You have 72 hours (`MEMORY_INVITE_TTL`). If the time runs out, the address was wrong or you installed without that option, prepare another link:
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin link-identity --username admin --email admin@example.com
 ```
 
-No pegues esa salida en chats, tickets o logs. En Windows restringe los permisos NTFS de la carpeta privada al operador y al acceso que necesite Docker Desktop.
+On Windows, restrict the NTFS permissions of the private folder to the operator and to the access Docker Desktop needs. The [identity guide](identity.md) explains how to invite other people.
 
-Desde **Configuración** crea el proyecto, asigna permisos y decide su política de captura. La instalación no importa repositorios, conversaciones ni candidatos pendientes. La captura empieza desactivada en proyectos nuevos. Crea una clave limitada al proyecto y sigue [instalación de clientes](install.md) para conectar Claude Code, Codex u OpenCode.
+From **Configuración** (Settings), create the project, assign permissions and choose its capture policy. The installation does not import repositories, conversations or pending candidates. Capture starts off in new projects. Create a key limited to the project and follow [client installation](install.md) to connect Claude Code, Codex or OpenCode.
 
-Prueba una memoria sintética, comprueba su recibo y procesamiento y recupérala por su proyecto y procedencia. El [manual de usuario](manual.md) explica las vistas, filtros, reglas, trabajo y consultas.
+Try a synthetic memory, check its receipt and its processing, and find it by its project and origin. The [user manual](manual.md) explains the views, filters, rules, work and queries.
 
-## Instalar en un servidor remoto
+## Install on a remote server
 
-Utiliza un nombre DNS y un proxy HTTPS. El ejemplo [Caddyfile.example](../server/memory_platform/Caddyfile.example) redirige hacia la web local. Si el VPS usa HestiaCP, su nginx hace de proxy: sigue [Instalar el servidor en un VPS con HestiaCP](server-install-hestia.md), que incluye las plantillas, las precauciones de convivencia y el uso de Portainer. Mantén `5173` y `8790` enlazados a loopback; no expongas directamente PostgreSQL.
+Use a DNS name and an HTTPS proxy. The example [Caddyfile.example](../server/memory_platform/Caddyfile.example) forwards to the local web. If the VPS uses HestiaCP, its nginx acts as the proxy: follow [Install the server on a VPS with HestiaCP](server-install-hestia.md), which includes the templates, the precautions to share the server and the use of Portainer. Keep `5173` and `8790` bound to loopback; do not expose PostgreSQL.
 
-Configura `MEMORY_ALLOWED_ORIGINS` con el origen HTTPS exacto y `MEMORY_COOKIE_SECURE=1` antes de recrear los servicios. Un origen es el esquema y el dominio, sin rutas ni barra final. Para los clientes, la URL base será la dirección HTTPS del servidor y MCP estará en `/mcp/`; no necesitan acceso a carpetas remotas.
+Before you recreate the services, set `MEMORY_PUBLIC_URL` and `MEMORY_ALLOWED_ORIGINS` to the exact HTTPS origin, set `MEMORY_COOKIE_SECURE=1`, and register `<origin>/oauth/google/callback` as a redirect URI of your Google client. An origin is the scheme and the domain, without paths or a final slash. For the clients, the base URL is the HTTPS address of the server, and MCP is at `/mcp/`; they need no access to remote folders.
 
-Comprueba en el VPS la cadena Caddy → `portal-edge` → nginx → API. Cuando el verificador abre sesión, envía una IP de prueba por el puerto local y comprueba la IP guardada en la sesión. Si usas `--verify-key-file`, sigue la comprobación manual de [Claves y acceso](operations.md#claves-y-acceso).
+On the VPS, check the chain Caddy → `portal-edge` → nginx → API. The deployment script opens no session, so it does not check that the IP of the client arrives: follow the manual check in [Keys and access](operations-access.md#login-limits-and-the-client-address).
 
-### Cloudflare delante del servidor
+### Cloudflare in front of the server
 
-Si el dominio pasa por Cloudflare, su **Browser Integrity Check** rechaza las peticiones de los clientes MCP (Claude Code, Codex, OpenCode, `kairos-mcp`) porque no llevan la firma de un navegador. El síntoma es un **403 con el error 1010** (`browser_signature_banned`; también puede ser otro 1xxx, como 1020) en `/mcp`, aunque la credencial sea válida y el servidor esté sano.
+If the domain goes through Cloudflare, its **Browser Integrity Check** rejects the requests of MCP clients (Claude Code, Codex, OpenCode, `kairos-mcp`) because they lack the signature of a browser. The symptom is a **403 with error 1010** (`browser_signature_banned`; it can also be another 1xxx, such as 1020) at `/mcp`, even with a valid credential and a healthy server.
 
-Crea **una regla de configuración** (Rules → Configuration Rules) que apague Browser Integrity Check para estas rutas del hostname público (aquí `memory.example.com`):
+Create **one configuration rule** (Rules → Configuration Rules) that turns Browser Integrity Check off for these paths of the public hostname (here, `kairos.example.com`):
 
-| Rutas | Para qué |
+| Paths | What for |
 |---|---|
-| `/mcp` (y `/mcp/`) | el endpoint MCP |
-| `/.well-known/` | los metadatos de OAuth que leen los clientes |
-| `/oauth/` | el flujo de autorización y el token |
+| `/mcp` (and `/mcp/`) | the MCP endpoint |
+| `/.well-known/` | the OAuth metadata that clients will read (not served yet) |
+| `/oauth/` | the return from Google (`/oauth/google/callback`) and, later, the authorization flow |
 
-Expresión de ejemplo: `(http.host eq "memory.example.com") and (starts_with(http.request.uri.path, "/mcp") or starts_with(http.request.uri.path, "/.well-known/") or starts_with(http.request.uri.path, "/oauth/"))`, con **Browser Integrity Check: Off**. Si tienes reglas WAF o de «Bot Fight Mode» que también actúan sobre esas rutas, ponles una excepción equivalente. No apagues el control para el resto del dominio: el portal sigue protegido.
+Example expression: `(http.host eq "kairos.example.com") and (starts_with(http.request.uri.path, "/mcp") or starts_with(http.request.uri.path, "/.well-known/") or starts_with(http.request.uri.path, "/oauth/"))`, with **Browser Integrity Check: Off**. If you have WAF or "Bot Fight Mode" rules that also act on those paths, give them an equivalent exception. Do not turn the check off for the rest of the domain: the portal stays protected.
 
-**Cómo se reconoce.** `memory-admin probe` (y el servicio `memory-probe`) llaman **`blocked_by_proxy`** a un 403 que trae la cabecera `cf-ray` **y** un error 1xxx de Cloudflare en el cuerpo (`error_code` entre 1000 y 1999, o el texto `error code: 1xxx`), y lo distinguen de `unauthorized`, que es una credencial que el servidor rechazó. Con `blocked_by_proxy` no revoques ni rotes la clave: corrige la regla. Un 403 con `cf-ray` pero sin error 1xxx, o un 1010 sin `cf-ray`, sigue siendo lo que diga el servidor. La sonda no imprime lo que dijo el proxy, solo el código.
+**How to recognise it.** `memory-admin probe` (and the `memory-probe` service) calls **`blocked_by_proxy`** a 403 that carries the `cf-ray` header **and** a Cloudflare 1xxx error in the body (`error_code` between 1000 and 1999, or the text `error code: 1xxx`). It tells it apart from `unauthorized`, which is a credential the server rejected. With `blocked_by_proxy`, do not revoke or rotate the key: fix the rule. A 403 with `cf-ray` but no 1xxx error, or a 1010 without `cf-ray`, is still whatever the server says. The probe does not print what the proxy said, only the code.
 
-## Actualizar, comprobar y recuperar
+## Update, check and recover
 
-En una instalación existente utiliza:
+On an existing installation, get the code of the new version as in [Update Kairos](operations-upgrade.md#update) and run the command below. From 0.5.0, first [set up the sign-in with Google](operations-upgrade.md#from-050-sign-in-with-google): without it nobody can enter the portal.
 
 ```powershell
 python scripts/deploy-memory.py --apply
 ```
 
-El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para diagnosticar sin modificar servicios:
+The procedure keeps configuration, secrets, models and volumes; it does not change the capture policy or send sources again. To go from 0.4.x to 0.6.0, add `--stop-services-before-migrate` and plan a maintenance window. `--rollback` returns to the previous images ([rollback](operations-upgrade.md#go-back-to-the-previous-version---rollback)). To diagnose without changing services:
 
 ```powershell
 python scripts/diagnose-deployment.py
 ```
 
-El despliegue registra su resultado privado en `.private/deployment-status.json`. Si cambiaste la contraseña de administrador, el verificador puede usar `--verify-key-file` con una clave existente de lectura para los proyectos necesarios. Las copias, restauraciones aisladas, recuperación de trabajos y problemas de conexión están documentados en [operación](operations.md).
+The deployment records its private result in `.private/deployment-status.json`. To check the tools and the documents too, use `--verify-key-file` with an existing key that can read the necessary projects. Copies, isolated restores, recovery of jobs and connection problems are covered in [operations](operations.md).
