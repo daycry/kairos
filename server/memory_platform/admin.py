@@ -258,6 +258,7 @@ def backfill_chunks(store, model, *, batch=200, max_jobs=None, project=None, ret
 #   audit_events    audit rows older than the window.
 #   oidc_states     logins with Google that are spent or expired: they are good for nothing, so their window is 0 (FIXED_WINDOWS).
 #   oauth_clients   OAuth clients that registered themselves and never got a token, 30 days after (FIXED_WINDOWS). Not one with a sign-in in course.
+#                   It does not open a registration that is full: `OAuthMixin.register_client` makes room by itself, with the ones of more than a day.
 #                   30 days and not less: a client keeps its identifier after a sign-in it did not finish, and once it is gone the next one fails (design.md DC-06).
 #   oauth_grants    sign-ins of an OAuth client that are over (`expires_at`: 24 hours after it got its token, or the end of its time if it never did).
 #   jobs            only `failed` jobs, last scheduled (created_at and available_at) before the window, that NO client can still reach (the MCP/REST contract stays as it is):

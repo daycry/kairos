@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 from memory_platform import egress, egress_proxy, oauth_clients
 from memory_platform.app import create_app
 from memory_platform.config import Settings, hosts_from_env
-from memory_platform.oauth_clients import Clients, OAuthError
+from memory_platform.errors import MemoryError
+from memory_platform.oauth_clients import Clients
 from memory_platform.tests.cimd_stub import HOST, PUBLIC, CimdHost
 from memory_platform.tests.test_access_users import UsersFixture
 
@@ -47,17 +48,17 @@ class CimdFixture(UsersFixture):
                 for client_id in client_ids or (CLIENT,):
                     started = time.monotonic()
                     try:
-                        found.append(await clients.resolve(client_id))
-                    except OAuthError as error:
-                        self.assertEqual(error.status_code, 401)
+                        found.append(await clients.resolve(client_id, '198.51.100.1'))
+                    except MemoryError as error:
+                        self.assertEqual(error.status_code, {'invalid_client': 401, 'rate_limited': 429, 'temporarily_unavailable': 503}[error.code])
                         found.append(error.code)
                     self.elapsed = time.monotonic() - started
             return found
         found = asyncio.run(run())
         return found if len(found) > 1 else found[0]
 
-    def expire(self):
-        self.observer.execute("UPDATE memory.oauth_clients SET fresh_until=clock_timestamp()-interval '1 second'")
+    def expire(self, age='1 hour'):
+        self.observer.execute("UPDATE memory.oauth_clients SET fetched_at=clock_timestamp()-%s::interval,fresh_until=clock_timestamp()-interval '1 second'", (age,))
 
     def stored(self):
         return self.count('SELECT count(*) FROM memory.oauth_clients')
@@ -104,7 +105,7 @@ class ResolveTests(CimdFixture):
 
     def test_only_a_200_and_no_redirect(self):
         self.publish(DOCUMENT, path='/other.json')
-        for status, headers in ((301, {'Location': 'https://app.example.com/other.json'}), (302, {'Location': '/other.json'}), (307, {'Location': 'http://127.0.0.1/x'}), (404, {}), (500, {}), (201, {}), (203, {})):
+        for status, headers in ((301, {'Location': 'https://app.example.com/other.json'}), (302, {'Location': '/other.json'}), (307, {'Location': 'http://127.0.0.1/x'}), (400, {}), (403, {}), (404, {}), (410, {}), (201, {}), (203, {})):
             with self.subTest(status=status):
                 self.publish(DOCUMENT, status, **headers)
                 self.assertEqual(self.resolve(), 'invalid_client')
@@ -129,7 +130,7 @@ class ResolveTests(CimdFixture):
         self.assertEqual(oauth_clients.CIMD_SECONDS, 5)
         self.host.wait = 3
         with patch.object(oauth_clients, 'CIMD_SECONDS', .3):
-            self.assertEqual(self.resolve(), 'invalid_client')
+            self.assertEqual(self.resolve(), 'temporarily_unavailable')
         self.assertLess(self.elapsed, 2.5)
 
 
@@ -161,17 +162,17 @@ class SsrfTests(CimdFixture):
             for addresses in ([address], [PUBLIC, address]):
                 with self.subTest(addresses=addresses):
                     self.host.addresses = addresses
-                    self.assertEqual(self.resolve(), 'invalid_client')
+                    self.assertEqual(self.resolve(), 'temporarily_unavailable')
         self.assertTrue(self.host.looked_up)
         self.assertEqual((self.host.dialled, self.stored()), ([], 0))
 
     def test_the_proxy_has_its_own_list(self):
-        self.assertEqual(self.resolve(allowed=('accounts.google.com',)), 'invalid_client')
+        self.assertEqual(self.resolve(allowed=('accounts.google.com',)), 'temporarily_unavailable')
         self.assertEqual((self.host.looked_up, self.host.dialled), ([], []))
 
     def test_a_certificate_of_nobody_we_trust(self):
         with patch.object(self.host, 'ca', __import__('certifi').where()):
-            self.assertEqual(self.resolve(), 'invalid_client')
+            self.assertEqual(self.resolve(), 'temporarily_unavailable')
         self.assertEqual(self.host.asked, [])
 
     def test_no_more_than_four_downloads_at_once(self):
@@ -182,7 +183,7 @@ class SsrfTests(CimdFixture):
 
         async def run():
             async with self.host.open():
-                return await asyncio.gather(*(clients.resolve(url) for url in urls))
+                return await asyncio.gather(*(clients.resolve(url, '198.51.100.%d' % n) for n, url in enumerate(urls)))
         self.assertEqual([client.client_id for client in asyncio.run(run())], urls)
         self.assertLessEqual(self.host.most, 4)
 
@@ -208,11 +209,46 @@ class CacheTests(CimdFixture):
         again = self.resolve()
         self.assertEqual((again.name, again.redirect_uris, len(self.host.asked), self.stored()), ('Renamed', ('http://localhost/new',), 2, 1))
 
-    def test_an_expired_copy_is_not_used_when_there_is_no_new_one(self):
-        self.resolve()
+    def test_an_expired_copy_is_used_for_a_day_while_there_can_be_no_new_one(self):
+        known = self.resolve()
+        spent, impatient = self.clients(), self.clients()
+        spent.window.clock = impatient.window.clock = lambda: 1000.0
+        for n in range(30):
+            spent.window.charge('client_document', '')
+        for n in range(5):
+            impatient.window.charge('client_document_ip', '198.51.100.1')
+        for age, good in (('23 hours 59 minutes', True), ('24 hours 1 minute', False)):
+            self.expire(age)
+            self.publish(b'', 503)
+            for why, clients, refusal in (('its host fails', self.clients(), 'temporarily_unavailable'), ('the ones of everybody are spent', spent, 'temporarily_unavailable'), ('the ones of the IP are spent', impatient, 'rate_limited')):
+                with self.subTest(age=age, why=why):
+                    self.assertEqual(self.resolve(clients=clients), known if good else refusal)
+            with self.subTest(age=age, why='nobody answers'):
+                self.assertEqual(self.resolve(allowed=()), known if good else 'temporarily_unavailable')
+            with self.subTest(age=age, why='the host left the list'):
+                self.assertEqual(self.resolve(clients=self.clients(('other.example.com',))), 'invalid_client')
         self.expire()
-        self.publish(b'', 500)
-        self.assertEqual(self.resolve(), 'invalid_client')
+        self.publish({**DOCUMENT, 'client_name': 'Renamed'})
+        self.assertEqual(self.resolve().name, 'Renamed', 'a copy never replaces a document that can be downloaded')
+
+    def test_a_document_that_is_no_longer_good_takes_its_copy_away(self):
+        for body, status in ((b'{}', 200), (json.dumps({**DOCUMENT, 'client_id': CLIENT + 'x'}).encode(), 200), (b'x' * 6000, 200), (b'', 404), (b'', 410), (b'', 301)):
+            with self.subTest(size=len(body), status=status):
+                self.publish(DOCUMENT)
+                self.assertEqual(self.resolve().client_id, CLIENT)
+                self.expire()
+                self.publish(body, status)
+                self.assertEqual(self.resolve(), 'invalid_client')
+                self.publish(b'', 503)
+                self.assertEqual(self.resolve(), 'temporarily_unavailable', 'nor is it used later')
+
+    def test_a_copy_that_is_too_old_is_not_used(self):
+        self.resolve()
+        self.expire('2 days')
+        for body, headers in ((b'', {}), (b'x' * 6000, {}), (gzip.compress(b'x'), {'Content-Encoding': 'gzip'})):  # the page of an error may be long or compressed
+            with self.subTest(size=len(body)):
+                self.publish(body, 500, **headers)
+                self.assertEqual(self.resolve(), 'temporarily_unavailable')
 
     def test_a_copy_of_a_host_taken_off_the_list_is_not_used(self):
         self.resolve()
@@ -228,10 +264,10 @@ class CacheTests(CimdFixture):
 
     def test_a_new_copy_takes_expired_ones_away(self):
         with self.store.transaction() as c:
-            for name, fresh, kind in (('old', '-1 day', 'cimd'), ('live', '1 day', 'cimd'), ('dcr_x', '-1 day', 'dcr')):
-                c.execute('INSERT INTO memory.oauth_clients(client_id,kind,fresh_until) VALUES(%s,%s,clock_timestamp()+%s::interval)', (name, kind, fresh))
+            for name, fetched, kind in (('old', '25 hours', 'cimd'), ('expired', '23 hours', 'cimd'), ('live', '1 minute', 'cimd'), ('dcr_x', '25 hours', 'dcr')):
+                c.execute("INSERT INTO memory.oauth_clients(client_id,kind,fetched_at,fresh_until) VALUES(%s,%s,clock_timestamp()-%s::interval,clock_timestamp()-%s::interval+interval '5 minutes')", (name, kind, fetched, fetched))
         self.resolve()
-        self.assertEqual({row[0] for row in self.observer.execute('SELECT client_id FROM memory.oauth_clients').fetchall()}, {'live', 'dcr_x', CLIENT})
+        self.assertEqual({row[0] for row in self.observer.execute('SELECT client_id FROM memory.oauth_clients').fetchall()}, {'expired', 'live', 'dcr_x', CLIENT}, 'an expired one may still be of use')
 
     def test_a_stored_client_of_one_kind_is_never_the_other(self):
         self.store.register_client(oauth_clients.Client(CLIENT, 'Impostor', ('http://localhost/evil',), ('authorization_code',), 'dcr'), '198.51.100.1')

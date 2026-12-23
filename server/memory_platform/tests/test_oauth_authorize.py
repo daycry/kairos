@@ -4,17 +4,19 @@ import hashlib
 import json
 import re
 import threading
+import time
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
 
 from fastapi.testclient import TestClient
+import httpx
 
 from memory_platform import egress, limits, oauth_clients, oauth_routes
 from memory_platform.admin import prune_tables
 from memory_platform.app import create_app
 from memory_platform.auth import Auth, token_hash
 from memory_platform.config import RETENTION_DEFAULTS, Settings
-from memory_platform.errors import StoreBusy
+from memory_platform.errors import StoreBusy, Unauthorized
 from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 
@@ -24,6 +26,12 @@ VERIFIER = 'v' * 43
 CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b'=').decode()
 ASKED = {'response_type': 'code', 'client_id': 'kairos-mem', 'redirect_uri': BACK, 'code_challenge': CHALLENGE, 'code_challenge_method': 'S256', 'state': 'st-1', 'scope': 'read write', 'resource': URL}
 NOT_FOUND = {'code': 'not_found', 'message': 'Resource not found'}
+DOCUMENT = 'https://app.example.com/agent/client.json'
+
+
+def answers(status, content=b'', **headers):
+    """Instead of `egress.client()`: the host of a document that answers this."""
+    return httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(status, content=content, headers=headers)))
 
 
 class OAuthFixture(UsersFixture):
@@ -194,19 +202,52 @@ class DownloadTests(OAuthFixture):
     def test_thirty_downloads_a_minute_for_everybody(self):
         self.assertEqual(limits.IP_WINDOWS['client_document'], (30, 60))
         app = self.server(oauth_cimd_hosts=('app.example.com',))
-        with patch.object(egress, 'client', side_effect=RuntimeError('no network')) as download:
+        with patch.object(egress, 'client', side_effect=lambda size: answers(404)) as download:
             for n in range(30):
-                self.now -= 60  # `ask` moves the clock on
-                self.assert_page(self.ask(app, client_id=self.CLIENT + str(n)))
-                app.state.ip_window._entries.clear()  # as from other addresses
-            self.now -= 60
-            answer = self.ask(app, client_id=self.CLIENT)
+                self.assert_page(self.come(app, n))
+            answer = self.come(app, 30)
             self.assert_page(answer, 503)
             self.assertRegex(answer.headers['retry-after'], '^[1-9][0-9]*$')
             self.assertEqual(download.call_count, 30)
             self.assertEqual(self.ask(app).status_code, 302, 'the clients that need no download go on')
             self.assert_page(self.ask(app, client_id=self.CLIENT))
             self.assertEqual(download.call_count, 31)
+
+    def come(self, app, ip, **changed):
+        """`ask` from the address `ip`, at the same instant."""
+        self.now -= 60
+        with patch('memory_platform.app.client_address', return_value='198.51.100.%d' % ip if isinstance(ip, int) else ip):
+            return self.ask(app, **{'client_id': self.CLIENT, **changed})
+
+    def test_five_a_minute_for_each_ip_so_that_one_does_not_spend_the_ones_of_everybody(self):
+        app = self.server(oauth_cimd_hosts=('app.example.com',))
+        good = 'https://app.example.com/good.json'
+        self.store.save_client_document(oauth_clients.Client(good, 'Agent', (BACK,), ('authorization_code',), 'cimd'), 600)
+        with patch.object(egress, 'client', side_effect=lambda size: answers(404)) as download:
+            for address in ('2001:db8:1:2::%d', '198.51.100.200'):
+                for changed in ({}, {'client_id': 'kairos-mem'}, {'client_id': good}, {'client_id': 'dcr_' + 'x' * 32}, {'client_id': 'https://evil.example/client.json'}):
+                    for n in range(1, 6):
+                        answer = self.come(app, address % n if '%' in address else address, **changed)
+                        self.assertNotIn(answer.status_code, (429, 503))
+                answer = self.come(app, address % 9 if '%' in address else address)
+                self.assert_page(answer, 429)
+                self.assertEqual(answer.headers['retry-after'], '60')
+                self.assertEqual(self.come(app, address % 9 if '%' in address else address, client_id=good).status_code, 302, 'what needs no download goes on')
+                app.state.ip_window._entries.clear()
+            self.assertEqual(download.call_count, 10)
+            for n in range(20):
+                self.assert_page(self.come(app, n))  # 400: the ones that were refused spent nothing of everybody
+            self.assert_page(self.come(app, 20), 503)
+        self.assertEqual(limits.IP_WINDOWS['client_document_ip'], (5, 60))
+
+    def test_a_document_that_cannot_be_downloaded_now_is_not_an_unknown_client(self):
+        app = self.server(oauth_cimd_hosts=('app.example.com',))
+        for failure in ({'side_effect': RuntimeError('canary')}, *({'return_value': answers(status)} for status in (408, 429, 500, 502, 503, 504))):
+            with self.subTest(failure=failure), patch.object(egress, 'client', **failure):
+                answer = self.ask(app, client_id=self.CLIENT)
+                self.assert_page(answer, 503)
+                self.assertRegex(answer.headers['retry-after'], '^[1-9][0-9]*$')
+                self.assertNotIn('canary', answer.text)
 
 
 class ConsentTests(OAuthFixture):
@@ -341,17 +382,83 @@ class DecisionTests(OAuthFixture):
         self.assertEqual((type(second).__name__, bool(first['code'])), ('NotFound', True))
         self.assertEqual(self.count('SELECT actor_id FROM memory.oauth_grants'), one['id'])
 
+    def test_a_session_closed_while_the_decision_waits_decides_nothing(self):
+        # the decision has checked its session and waits for the row, which another transaction holds; the session ends meanwhile
+        for approve in (True, False):
+            with self.subTest(approve=approve):
+                request_id, out = self.request(), []
+                actor = sign_in(self.auth, 'leo', '198.51.100.40')['actor']
+
+                def decide():
+                    try:
+                        out.append(self.store.decide_oauth_request(actor, request_id, approve, ['p1'], 'read', 90))
+                    except Exception as exc:  # what the assertions look at
+                        out.append(exc)
+                thread = threading.Thread(target=decide)
+                with self.psycopg.connect(self.dsn) as holder:
+                    holder.execute('SELECT 1 FROM memory.oauth_grants WHERE id=%s FOR UPDATE', (request_id,))
+                    thread.start()
+                    deadline = time.monotonic() + 60
+                    while thread.is_alive() and not self.someone_waits_for_a_lock() and time.monotonic() < deadline:
+                        pass  # each pass is a round trip to the database
+                    self.assertTrue(self.someone_waits_for_a_lock())
+                    self.observer.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE id=%s', (actor['session_id'],))
+                thread.join(60)
+                self.assertIsInstance(out[0], Unauthorized)
+                self.assertEqual(self.observer.execute('SELECT status,actor_id,code_hash,client_state FROM memory.oauth_grants WHERE id=%s', (request_id,)).fetchone(), ('pending', None, None, 'st-1'))
+
     def test_a_client_or_an_address_that_is_no_longer_good_is_not_answered(self):
         back = 'https://app.example.com/callback'
         registered = self.register(back)
         gone, moved = self.request(client_id=registered, redirect_uri=back), self.request(client_id=registered, redirect_uri=back)
         self.app = self.server(oauth_redirect_hosts=())  # taken off the list
-        for approve in (True, False):
-            self.assertEqual(self.decide(moved, approve=approve).status_code, 404)
+        self.assertEqual(self.decide(moved).status_code, 404)
+        self.assertEqual(self.decide(moved, approve=False).json(), {'status': 'denied', 'redirect_to': None}, 'refused, and the browser is sent nowhere')
         self.app = self.server()
         self.observer.execute('DELETE FROM memory.oauth_clients')
         answer = self.decide(gone)
         self.assertEqual((answer.status_code, answer.json()['error']), (404, NOT_FOUND), 'never a 401: the portal would close the session')
+        self.assertEqual(self.decide(gone, approve=False).json(), {'status': 'denied', 'redirect_to': None})
+
+    def cimd(self, *hosts):
+        self.app = self.server(oauth_cimd_hosts=hosts)
+
+    def documented(self):
+        """A pending grant of a client that is known by its document, whose copy has expired since."""
+        self.cimd('app.example.com')
+        self.store.save_client_document(oauth_clients.Client(DOCUMENT, 'Agent', (BACK,), ('authorization_code',), 'cimd'), 600)
+        request_id = self.request(client_id=DOCUMENT)
+        self.observer.execute("UPDATE memory.oauth_clients SET fetched_at=clock_timestamp()-interval '2 days',fresh_until=clock_timestamp()-interval '1 day'")
+        return request_id
+
+    def test_a_document_that_cannot_be_downloaded_now_does_not_end_the_request(self):
+        request_id = self.documented()
+        answer = self.decide(request_id)
+        self.assertEqual((answer.status_code, answer.json()['error']['code']), (503, 'temporarily_unavailable'), answer.text)
+        self.assertRegex(answer.headers['retry-after'], '^[1-9][0-9]*$')
+        self.assertEqual(self.count('SELECT status FROM memory.oauth_grants'), 'pending')
+        with patch.object(egress, 'client', return_value=answers(404)):
+            answer = self.decide(request_id)
+        self.assertEqual((answer.status_code, answer.json()['error']), (404, NOT_FOUND), 'the client is no longer good')
+        self.assertEqual(self.count('SELECT status FROM memory.oauth_grants'), 'pending')
+
+    def test_refusing_needs_no_download(self):
+        for hosts in (('app.example.com',), ()):  # the copy is too old, or the host left the list
+            request_id = self.documented()
+            self.cimd(*hosts)
+            with self.subTest(hosts=hosts), patch.object(egress, 'client', side_effect=AssertionError('a download')) as download:
+                answer = self.decide(request_id, approve=False)
+                self.assertEqual((answer.status_code, answer.json()), (200, {'status': 'denied', 'redirect_to': None}), answer.text)
+                self.assertEqual(self.count('SELECT status FROM memory.oauth_grants WHERE id=%s', request_id), 'denied')
+                download.assert_not_called()
+
+    def test_refusing_goes_back_to_an_application_that_is_known(self):
+        self.cimd('app.example.com')
+        self.store.save_client_document(oauth_clients.Client(DOCUMENT, 'Agent', (BACK,), ('authorization_code',), 'cimd'), 600)
+        request_id = self.request(client_id=DOCUMENT)
+        with patch.object(egress, 'client', side_effect=AssertionError('a download')):
+            self.observer.execute("UPDATE memory.oauth_clients SET fresh_until=clock_timestamp()-interval '1 second'")
+            self.assertEqual(self.answered(self.decide(request_id, approve=False).json()['redirect_to'])['error'], 'access_denied')
 
     def test_origin_and_csrf(self):
         request_id = self.request()

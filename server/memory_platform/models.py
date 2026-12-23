@@ -331,7 +331,7 @@ class OAuthDecision(Model):
         return self
 
 class OAuthDecided(Model):
-    """Go to `redirect_to` at once: it carries the answer for the application, which is good for 60 seconds. Null with the `device` flow: the application finds out by itself."""
+    """Go to `redirect_to` at once: it carries the answer for the application, which is good for 60 seconds. Null with the `device` flow, where the application finds out by itself, and when an application that is no longer allowed is refused."""
     status: Literal['approved', 'denied']
     redirect_to: str | None
 

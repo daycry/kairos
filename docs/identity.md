@@ -17,7 +17,7 @@ Rules worth knowing:
 - The capture policy of the project can restrict further what a key with `write` stores.
 - `admin` lets you administer the project and delegate permissions. To administer the whole instance you need the session of a general administrator.
 - A key always belongs to the user who issued it, even when someone else rotates it.
-- A key can never do more than its owner: the server applies the intersection of both sets of permissions. Give the account the permissions that its keys will use.
+- A key can never do more than its owner: the server applies the intersection of both sets of permissions. `admin` on a project counts as all of them, but a key only has the ones it was given, and never `admin` unless it says so. Give the account the permissions that its keys will use.
 
 In this example **Lucía owns the project** `equipo-datos`. She shares it with Marta and is also responsible for the integration. When she leaves, both connections stop. If the integration must outlive her departure, its new owner must issue a key of their own and check the connection before she goes. Leave the issuing of keys to the people responsible for the project.
 

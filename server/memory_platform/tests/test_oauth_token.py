@@ -10,6 +10,7 @@ from memory_platform import egress, limits, oauth_clients
 from memory_platform.auth import token_hash
 from memory_platform.errors import StoreBusy
 from memory_platform.tests.accounts import sign_in
+from memory_platform.tests.test_store import event
 from memory_platform.tests.test_oauth_authorize import BACK, URL, VERIFIER, OAuthFixture
 
 FORM = 'application/x-www-form-urlencoded'
@@ -235,3 +236,54 @@ class RequestTests(TokenFixture):
         rows = str(self.observer.execute('SELECT * FROM memory.audit_events').fetchall()) + str(self.observer.execute('SELECT * FROM memory.oauth_grants').fetchall())
         for secret in (code, token):
             self.assertNotIn(secret, rows)
+
+
+class ProjectAdministratorTests(TokenFixture):
+    """T-62 fix2: `admin` on a project is every permission on it, for a key as for a session; the key is still bounded by its own projects and permissions."""
+
+    def call(self, token, method, path, **kwargs):
+        answer = TestClient(self.app).request(method, path, headers={'Authorization': 'Bearer ' + token}, **kwargs)
+        return answer.status_code
+
+    def reads_and_writes(self, token, project):
+        """The status of a read, a search across projects, a write and what only `admin` may do."""
+        return (self.call(token, 'GET', '/v1/projects/%s/policy' % project), self.call(token, 'POST', '/v1/search', json={'q': 'synthetic', 'project_ids': [project], 'layers': ['episodic']}),
+                self.call(token, 'POST', '/v1/events', json=event(project)), self.call(token, 'PUT', '/v1/projects/%s/policy' % project, json={'capture_mode': 'full', 'temporal_projection': False}))
+
+    def permissions(self, token):
+        body = TestClient(self.app).get('/v1/auth/me', headers={'Authorization': 'Bearer ' + token}).json()
+        return {project: entry['permissions'] for project, entry in body['capabilities']['projects'].items()}, body['key']['scopes'], body['capabilities']['delegate_keys']
+
+    def only(self, *granted, project='p2'):
+        """`leo` with exactly these permissions on the project, which captures."""
+        self.observer.execute('DELETE FROM memory.project_grants WHERE actor_id=%s AND project_id=%s', (self.leo, project))
+        for permission in granted:
+            self.observer.execute('INSERT INTO memory.project_grants VALUES(%s,%s,%s)', (self.leo, project, permission))
+        self.observer.execute("UPDATE memory.projects SET policy='{\"capture_mode\":\"full\",\"temporal_projection\":false}' WHERE id=%s", (project,))
+
+    def test_whoever_accepts_a_project_connects_an_application_that_works(self):
+        self.only()
+        root, root_headers = self.session('root-user')
+        self.assertEqual(root.put('/v1/projects/p2/owner', json={'actor_id': self.leo}, headers=root_headers).status_code, 202)
+        leo, headers = self.session('leo')
+        self.assertEqual(leo.post('/v1/projects/p2/owner/accept', headers=headers).status_code, 200)
+        self.assertEqual(self.observer.execute("SELECT permission FROM memory.project_grants WHERE actor_id=%s AND project_id='p2'", (self.leo,)).fetchall(), [('admin',)])
+        token = self.token(project_ids=['p2'])
+        self.assertEqual(self.permissions(token), ({'p2': ['publish', 'read', 'validate', 'write']}, ['publish', 'read', 'validate', 'write'], {}))
+        self.assertEqual(self.reads_and_writes(token, 'p2'), (200, 200, 202, 403))
+        self.assertEqual([self.call(token, 'GET', '/v1/projects/%s/policy' % other) for other in ('p1', 'unknown')], [404, 404], 'a project out of the token, although its user has it')
+
+    def test_admin_with_another_permission_is_every_permission_too(self):
+        self.only('admin', 'read')
+        self.assertEqual(self.reads_and_writes(self.token(project_ids=['p2']), 'p2'), (200, 200, 202, 403))
+        self.assertEqual(self.reads_and_writes(self.token(project_ids=['p2'], level='read'), 'p2'), (200, 200, 403, 403))
+        self.assertEqual(self.reads_and_writes(self.token(project_ids=['p2'], level='write'), 'p2'), (403, 403, 202, 403))
+
+    def test_a_key_has_what_it_says_and_no_more(self):
+        for granted, scopes, expected in ((('admin',), ['read'], (200, 200, 403, 403)), (('admin',), ['write'], (403, 403, 202, 403)), (('admin',), ['admin'], (200, 200, 202, 200)),
+                                          (('read',), ['read', 'write', 'admin'], (200, 200, 403, 403)), (('write',), ['read'], (403, 403, 403, 403)), ((), ['read', 'admin'], (404, 404, 404, 404))):
+            with self.subTest(granted=granted, scopes=scopes):
+                self.only('admin')
+                token = self.store.create_key(sign_in(self.auth, 'leo', '198.51.100.9')['actor'], {'name': 'k', 'project_ids': ['p2'], 'scopes': scopes})['token']
+                self.only(*granted)
+                self.assertEqual(self.reads_and_writes(token, 'p2'), expected)

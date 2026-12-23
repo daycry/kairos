@@ -133,16 +133,16 @@ El portal muestra la petición y responde por el usuario. Las dos rutas necesita
 {"approve": true, "project_ids": ["demo"], "level": "read", "ttl_days": 90}
 ```
 
-Para rechazar basta con `{"approve": false}`. Responde 200 con `{"status": "approved", "redirect_to": "http://127.0.0.1:53682/callback?code=…&state=…&iss=…"}`, o con `"status": "denied"` y la dirección con `error=access_denied`. El navegador va allí enseguida. `redirect_to` es `null` en el flujo de dispositivo.
+Para rechazar basta con `{"approve": false}`. Responde 200 con `{"status": "approved", "redirect_to": "http://127.0.0.1:53682/callback?code=…&state=…&iss=…"}`, o con `"status": "denied"` y la dirección con `error=access_denied`. El navegador va allí enseguida. `redirect_to` es `null` en el flujo de dispositivo. También lo es cuando el usuario rechaza una aplicación que el servidor ya no conoce o no permite: la petición se cierra y el navegador no va a ningún sitio. Rechazar no descarga nada, así que funciona también mientras no se pueda leer el documento de la aplicación.
 
 | Estado | `error.code` | Cuándo |
 |---|---|---|
 | 401 | `unauthorized` | No hay sesión |
 | 403 | `forbidden` | La credencial no es una sesión, el origen o el token CSRF no son correctos, o el usuario no puede dar ese nivel en alguno de los proyectos. La petición sigue pendiente |
-| 404 | `not_found` | La petición no existe, caducó (10 min) o ya se decidió, o su aplicación ya no está permitida. La aplicación tiene que empezar de nuevo |
+| 404 | `not_found` | La petición no existe, caducó (10 min) o ya se decidió, o el usuario aprueba una aplicación que ya no está permitida. La aplicación tiene que empezar de nuevo |
 | 422 | `invalid_request` | El cuerpo no es correcto: falta algo para aprobar, hay un proyecto repetido o `ttl_days` no es 90, 180 ni 365 |
 | 429 | `rate_limited`, `quota_exceeded` | Como en el resto de `/v1`, con `Retry-After` |
-| 503 | `temporarily_unavailable` | El documento de la aplicación no se puede descargar ahora, con `Retry-After` |
+| 503 | `temporarily_unavailable` | Solo al aprobar: el documento de la aplicación no se puede descargar ahora, con `Retry-After`. La petición sigue pendiente |
 
 ## 5. Flujo de dispositivo (`--device`, RFC 8628)
 

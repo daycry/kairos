@@ -306,6 +306,8 @@ class ProvisioningTests(IsolatedDatabase, unittest.TestCase):
             c.execute('DELETE FROM memory.project_grants WHERE actor_id=%s AND permission=%s', (owner, 'write'))
             from memory_platform.auth_scope import invalidate_auth
             invalidate_auth(c)
+        self.assertEqual(probe.valid_key(self.store, token, probe.PROBE_PROJECT, owner), report['key_id'], '`admin` on the project is every permission (T-62 fix2)')
+        self.rows("DELETE FROM memory.project_grants WHERE actor_id=%s AND permission='admin' RETURNING 1", owner)
         self.assertIsNone(probe.valid_key(self.store, token, probe.PROBE_PROJECT, owner))  # an owner without the role the key needs
         with self.store.transaction() as c:
             c.execute('INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,%s)', (owner, probe.PROBE_PROJECT, 'write'))

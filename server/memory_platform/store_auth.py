@@ -134,8 +134,8 @@ class AuthMixin:
                 raise NotFound()
             return
         grants = set(_cached(c, ('grants', actor['id'], project_id), lambda: frozenset(r['permission'] for r in c.execute('SELECT permission FROM memory.project_grants WHERE actor_id=%s AND project_id=%s', (actor['id'], project_id)).fetchall())))
-        # A key issued by the bootstrap actor is bounded by its explicit scope/project list.
-        if row['is_admin'] and key:
+        # `admin` is every permission, for a session and for a key; the key is then bounded by its own list of projects and permissions.
+        if row['is_admin'] or 'admin' in grants:
             grants = set(SCOPES)
         if not grants:
             raise NotFound()
