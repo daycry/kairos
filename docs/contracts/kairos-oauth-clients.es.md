@@ -98,7 +98,7 @@ Reglas del servidor (CA-33):
 
 - `code_challenge_method=plain`, un desafío ausente o un `resource` ausente o ajeno se rechazan en la autorización. Con una `redirect_uri` válida, el error vuelve a ella con `state` e `iss`; con una inválida o un cliente desconocido, el servidor responde 400 con una página de error y sin `Location`: no redirige.
 - El código es de un solo uso y dura 60 s. Un segundo canje responde `invalid_grant` y revoca el token emitido con el primero.
-- Un verificador erróneo, otro cliente, otra `redirect_uri` u otro `resource` responden `invalid_grant`.
+- Un verificador erróneo, otro cliente, otra `redirect_uri` u otro `resource` responden `invalid_grant`. No gastan el código ni revocan nada: solo lo hace un segundo canje con todo correcto. `<url>` y `<url>/mcp` son aquí el mismo `resource`, y el token conserva el de la autorización.
 - Si el usuario rechaza, el navegador vuelve con `error=access_denied`, `state` e `iss` (RFC 6749 §4.1.2.1).
 - `state` es obligatorio: de 1 a 1.024 caracteres ASCII imprimibles. `scope` tiene como máximo 256, y el servidor ignora los que no conoce. Un parámetro sin valor cuenta como ausente, y uno repetido recibe la página de error.
 - `resource` puede acabar en una sola `/`. Un cliente que se registró solo (DCR) con una dirección de vuelta `https` recibe siempre la página de error, y no un error en su dirección.
@@ -308,12 +308,14 @@ Cuerpo: `{"error": "<code>", "error_description": "…"}`, con `Cache-Control: n
 |---|---|---|
 | `invalid_request` | 400 | Falta un parámetro obligatorio, está repetido o mal formado |
 | `invalid_client` | 401 | `client_id` desconocido, o un cliente que no puede usar esta concesión |
-| `invalid_grant` | 400 | Código desconocido, usado o caducado; verificador erróneo; otro cliente, `redirect_uri` o `resource` que los de la concesión; `device_code` ya usado; el usuario perdió un permiso de la concesión antes del canje |
-| `invalid_target` | 400 | Un `resource` que no es esta instancia |
+| `invalid_grant` | 400 | Código desconocido, usado o caducado; verificador erróneo; otro cliente, `redirect_uri` o `resource` que los de la concesión (también uno que no es esta instancia); `device_code` ya usado; el usuario perdió un permiso de la concesión antes del canje |
+| `unsupported_grant_type` | 400 | Otro `grant_type`, como `refresh_token`: no hay |
 | `authorization_pending` | 400 | Flujo de dispositivo: aún sin aprobar |
 | `slow_down` | 400 | Flujo de dispositivo: preguntó antes del intervalo |
 | `expired_token` | 400 | Flujo de dispositivo: el `device_code` tiene más de 600 s |
 | `access_denied` | 400 | Flujo de dispositivo: el usuario rechazó |
+
+Todo `/oauth/` responde los errores con esta forma, también `rate_limited` (429), `body_too_large` (413) y `store_busy`, `store_timeout` o `service_unavailable` (503). Un 503 no dice nada del código: el cliente puede repetir dentro de sus 60 s.
 
 `error_description` es para personas: un cliente decide solo con `error`.
 

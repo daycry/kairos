@@ -16,7 +16,7 @@ URL = 'https://kairos.example.com'
 RESOURCE = '/.well-known/oauth-protected-resource'
 SERVER = '/.well-known/oauth-authorization-server'
 # Announced already and still without a route, with the task that adds it. The branch of H3 is not published until this is empty: a new version does not pass the test below.
-PENDING = {'/oauth/token': 'T-63', '/oauth/revoke': 'T-64', '/oauth/device_authorization': 'T-68'}
+PENDING = {'/oauth/revoke': 'T-64', '/oauth/device_authorization': 'T-68'}
 VERSION_BEFORE_H3 = '0.6.0'
 
 

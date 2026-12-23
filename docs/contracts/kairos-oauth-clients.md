@@ -96,7 +96,7 @@ Rules of the server (CA-33):
 
 - `code_challenge_method=plain`, a missing challenge, or a missing or foreign `resource` are refused at the authorization. With a valid `redirect_uri`, the error goes back to it with `state` and `iss`; with an invalid one or an unknown client, the server answers 400 with an error page and no `Location`: it does not redirect.
 - The code is single use and lives 60 s. A second exchange answers `invalid_grant` and revokes the token issued with the first one.
-- A wrong verifier, another client, another `redirect_uri` or another `resource` answer `invalid_grant`.
+- A wrong verifier, another client, another `redirect_uri` or another `resource` answer `invalid_grant`. They neither spend the code nor revoke anything: only a second exchange with everything right does. `<url>` and `<url>/mcp` are the same `resource` here, and the token keeps the one of the authorization.
 - If the user declines, the browser comes back with `error=access_denied`, `state` and `iss` (RFC 6749 §4.1.2.1).
 - `state` is required: 1 to 1,024 printable ASCII characters. `scope` has at most 256, and the server ignores the ones it does not know. A parameter without a value counts as missing, and a repeated one gets the error page.
 - `resource` may end with one `/`. A client that registered itself (DCR) with an `https` return address always gets the error page instead of an error in its address.
@@ -306,12 +306,14 @@ Body: `{"error": "<code>", "error_description": "…"}`, with `Cache-Control: no
 |---|---|---|
 | `invalid_request` | 400 | A required parameter is missing, repeated or malformed |
 | `invalid_client` | 401 | Unknown `client_id`, or a client that may not use this grant |
-| `invalid_grant` | 400 | Unknown, used or expired code; wrong verifier; another client, `redirect_uri` or `resource` than the grant; `device_code` already used; the user lost a permission of the grant before the exchange |
-| `invalid_target` | 400 | A `resource` that is not this instance |
+| `invalid_grant` | 400 | Unknown, used or expired code; wrong verifier; another client, `redirect_uri` or `resource` than the grant (also one that is not this instance); `device_code` already used; the user lost a permission of the grant before the exchange |
+| `unsupported_grant_type` | 400 | Another `grant_type`, such as `refresh_token`: there is none |
 | `authorization_pending` | 400 | Device flow: not approved yet |
 | `slow_down` | 400 | Device flow: polled before the interval |
 | `expired_token` | 400 | Device flow: the `device_code` is older than 600 s |
 | `access_denied` | 400 | Device flow: the user declined |
+
+The whole of `/oauth/` answers its errors in this form, also `rate_limited` (429), `body_too_large` (413), and `store_busy`, `store_timeout` or `service_unavailable` (503). A 503 says nothing about the code: the client may try again within its 60 s.
 
 `error_description` is for people: a client decides with `error` only.
 

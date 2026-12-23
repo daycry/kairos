@@ -291,7 +291,7 @@
           "resource": "https://other.example.test"
         }
       },
-      "response": {"status": 400, "body_subset": true, "body": {"error": "invalid_target"}}
+      "response": {"status": 400, "body_subset": true, "body": {"error": "invalid_grant"}}
     },
     {
       "id": "token-unknown-client",

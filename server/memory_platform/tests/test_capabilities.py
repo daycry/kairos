@@ -58,6 +58,7 @@ NO_CAPABILITY = {
     ('GET', '/oauth/google/callback'): 'ends a login with Google; no credential yet (T-40)',
     ('POST', '/oauth/register'): 'an OAuth client registers itself; it gives no access: a user still has to approve it (T-59)',
     ('GET', '/oauth/authorize'): 'a client starts; it gives no access: a user still has to approve it (T-62)',
+    ('POST', '/oauth/token'): 'the code that a user approved, once, for a token of that user; what it may do is decided by the resolver (T-63)',
     ('GET', '/v1/oauth/requests/{request_id}'): 'any session, never a key: what an application asks for and what this user may give it (T-62)',
     ('POST', '/v1/oauth/requests/{request_id}/decision'): 'any session, never a key; decided per project by the resolver: nobody gives more than it has (T-62)',
     ('GET', '/.well-known/oauth-protected-resource'): 'public metadata, the same for everybody (T-55)',

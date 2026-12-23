@@ -1,5 +1,5 @@
 """The authorization server (design.md DC-06): its metadata (RFC 9728 and RFC 8414), which clients read before they have a credential, their registration (RFC 7591), the authorization (RFC 6749
-and 7636) and the consent of the user, which the portal shows and answers for it with its session (`/v1/oauth/requests/{id}`, in the OpenAPI).
+and 7636), the consent of the user, which the portal shows and answers for it with its session (`/v1/oauth/requests/{id}`, in the OpenAPI), and the exchange of the code for a token.
 
 Every address comes from MEMORY_PUBLIC_URL and none from the request (`Host` and the headers of a proxy are written by whoever asks). Without a public URL there is nothing true to say: 404.
 Every 401 of `/v1` sends a client to them (`challenge`, RFC 6750).
@@ -7,10 +7,10 @@ Like the callback of Google, the rest of these routes are not in the OpenAPI: th
 import base64
 import hashlib
 import re
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 from fastapi import Depends, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import limits, models as m, oauth_clients, observability
@@ -20,7 +20,7 @@ from .store_access import TOKEN_DAYS
 PROTECTED_RESOURCE = '/.well-known/oauth-protected-resource'
 AUTHORIZATION_SERVER = '/.well-known/oauth-authorization-server'
 PREFIX = '/oauth/'
-REGISTER, AUTHORIZE = PREFIX + 'register', PREFIX + 'authorize'
+REGISTER, AUTHORIZE, TOKEN = PREFIX + 'register', PREFIX + 'authorize', PREFIX + 'token'
 CONNECT = '/app/connect'  # the page of the portal that shows the consent
 MCP = '/mcp'  # the second name of the same resource: a client of the MCP names the address it calls
 SCOPES = ['read', 'write']
@@ -28,6 +28,8 @@ CHALLENGE = {'WWW-Authenticate': {'description': 'Bearer, with `resource_metadat
 MAX_STATE, MAX_SCOPE = 1024, 256
 _STATE = re.compile('[ -~]{1,%d}' % MAX_STATE)
 _CHALLENGE = re.compile('[A-Za-z0-9_-]{43}')  # a SHA-256 in base64url
+_VERIFIER = re.compile('[A-Za-z0-9._~-]{43,128}')  # RFC 7636 section 4.1
+MAX_FORM = 16384  # bytes
 _RESOURCE = re.compile(r'(https?)://(\[[0-9a-f:]+\]|[a-z0-9.-]+)(?::([0-9]+))?(/mcp)?/?', re.I)
 CONSENT_ERRORS = {
     401: {'model': m.Error, 'headers': CHALLENGE, 'description': 'Authentication required'},
@@ -69,6 +71,17 @@ def one_by_one(pairs):
     """The parameters as a dict, those without a value left out (RFC 6749 section 3.1); None if one comes twice."""
     names = [name for name, _ in pairs]
     return {name: value for name, value in pairs if value} if len(set(names)) == len(names) else None
+
+
+async def form(request):
+    """The body of a request of a client, in the form the RFCs ask for (`one_by_one`), or None. Never the query: it is written in logs."""
+    body = await request.body()
+    if request.headers.get('content-type', '').partition(';')[0].strip().lower() != 'application/x-www-form-urlencoded' or len(body) > MAX_FORM:
+        return None
+    try:
+        return one_by_one(parse_qsl(body.decode(), keep_blank_values=True, errors='strict', max_num_fields=50))
+    except ValueError:
+        return None
 
 
 def canonical_resource(value, public_url):
@@ -129,7 +142,7 @@ def add_metadata_routes(app, settings):
         return {
             'issuer': url,
             'authorization_endpoint': url + AUTHORIZE,
-            'token_endpoint': url + '/oauth/token',
+            'token_endpoint': url + TOKEN,
             **({'registration_endpoint': url + REGISTER} if settings.oauth_dcr else {}),
             'revocation_endpoint': url + '/oauth/revoke',
             'device_authorization_endpoint': url + '/oauth/device_authorization',
@@ -216,6 +229,29 @@ def add_client_routes(app, settings, store, client_ip):
             return client_redirect(redirect_uri, settings.public_url, state, error=refused[0], error_description=refused[1])
         request_id = await run_in_threadpool(store.create_oauth_request, client, redirect_uri, state, asked['code_challenge'], resource, ' '.join(known) or None)
         return settings.public_url + CONNECT + '?' + urlencode({'request': request_id})
+
+    @app.post(TOKEN, operation_id='oauth_token', include_in_schema=False)
+    async def token(request: Request):
+        """No document is downloaded here (R11): the identifier of the client is compared with the one of the grant."""
+        if not settings.public_url:
+            raise NotFound()
+        app.state.ip_window.charge('token', client_ip(request))
+        sent = await form(request) or {}
+        if not sent.get('grant_type') or not sent.get('client_id'):
+            raise oauth_clients.OAuthError('invalid_request', 'A form with grant_type and client_id, each once, is required', 400)
+        if not oauth_clients.well_formed(sent['client_id']):
+            raise oauth_clients.OAuthError('invalid_client', 'Unknown client', 401)
+        if sent['grant_type'] != 'authorization_code':
+            raise oauth_clients.OAuthError('unsupported_grant_type', 'grant_type must be authorization_code', 400)
+        if not all(sent.get(name) for name in ('code', 'redirect_uri', 'code_verifier')):
+            raise oauth_clients.OAuthError('invalid_request', 'code, redirect_uri and code_verifier are required', 400)
+        # The two names of this server are the same resource; without one, it is the one of the grant (R12).
+        good = _VERIFIER.fullmatch(sent['code_verifier']) and ('resource' not in sent or canonical_resource(sent['resource'], settings.public_url))
+        issued = good and await run_in_threadpool(store.exchange_code, sent['code'], sent['client_id'], sent['redirect_uri'], sent['code_verifier'])
+        if not issued:
+            raise oauth_clients.OAuthError('invalid_grant', 'The code is unknown, used or expired, or it does not belong to this request', 400)
+        return JSONResponse({'access_token': issued['token'], 'token_type': 'Bearer', 'expires_in': issued['ttl_days'] * 86400, 'scope': ' '.join(name for name in SCOPES if name in issued['scopes'])},
+                            headers={'Pragma': 'no-cache'})
 
 
 def add_consent_routes(app, settings, store, identity):

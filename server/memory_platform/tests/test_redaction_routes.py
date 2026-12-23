@@ -104,6 +104,7 @@ NO_TEXT_WRITES = {
     ('POST', '/v1/invitations'),
     ('DELETE', '/v1/invitations/{invitation_id}'),
     ('POST', '/v1/oauth/requests/{request_id}/decision'),
+    ('POST', '/oauth/token'),
     ('PATCH', '/v1/users/{user_id}'),
     ('PUT', '/v1/users/{user_id}/grants'),
     ('POST', '/v1/users/{user_id}/sessions/revoke'),
@@ -115,6 +116,10 @@ NO_TEXT_WRITES = {
     ('POST', '/v1/jobs/{job_id}/retry'),
     ('DELETE', '/v1/keys/{key_id}'),
     ('DELETE', PROJECT + '/documents/{document_id}'),
+}
+# Forms of the RFCs, not in the OpenAPI: they have no model to walk.
+FORMS = {
+    ('POST', '/oauth/token'): 'It stores nothing that it receives: the name of the token is the one of the grant, checked when the client registered.',
 }
 # Expected free strings in otherwise non-persisting request bodies.
 # Exact field lists force a decision when any of these models grows.
@@ -205,7 +210,9 @@ class RedactionRouteInventoryTests(unittest.TestCase):
         api = app.openapi()
         models = api['components']['schemas']
         exceptions = set()
-        for method, route in sorted(NO_TEXT_WRITES):
+        self.assertLessEqual(FORMS.keys(), NO_TEXT_WRITES)
+        self.assertFalse([route for _, route in FORMS if route in api['paths']])
+        for method, route in sorted(NO_TEXT_WRITES - FORMS.keys()):
             with self.subTest(method=method, route=route):
                 operation = api['paths'][route.replace('{name:path}', '{name}')][method.lower()]
                 body = operation.get('requestBody', {}).get('content', {}).get('application/json', {})

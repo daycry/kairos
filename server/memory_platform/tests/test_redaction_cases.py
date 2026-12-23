@@ -168,7 +168,7 @@ class RedactionCasesTests(unittest.TestCase):
         for prefix, body, length in (
             ('sk_' + 'live_', 'F', 24), ('sk_' + 'test_', 'F', 24),
             ('rk_' + 'live_', 'F', 24), ('glpat' + '-', 'F', 20),
-            ('hf' + '_', 'F', 30), ('npm' + '_', 'F', 36), ('mp_', 'F', 43), ('kinv_', 'F', 43),
+            ('hf' + '_', 'F', 30), ('npm' + '_', 'F', 36), ('mp_', 'F', 43), ('mpo_', 'F', 43), ('kinv_', 'F', 43),
         ):
             with self.subTest(prefix=prefix):
                 key = prefix + body * length

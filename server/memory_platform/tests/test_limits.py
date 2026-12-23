@@ -72,7 +72,7 @@ class RouteClassTableTests(unittest.TestCase):
         self.assertEqual(classes['memory_identity'], 'identity')
         for operation in ('memory_liveness', 'memory_readiness', 'memory_metrics', 'memory_login', 'memory_logout'):
             self.assertEqual(classes[operation], 'exempt', operation)
-        self.assertEqual([op for op, kind in classes.items() if kind == 'exempt'], ['memory_liveness', 'memory_readiness', 'memory_metrics', 'memory_login', 'memory_logout', 'oauth_register', 'oauth_authorize',
+        self.assertEqual([op for op, kind in classes.items() if kind == 'exempt'], ['memory_liveness', 'memory_readiness', 'memory_metrics', 'memory_login', 'memory_logout', 'oauth_register', 'oauth_authorize', 'oauth_token',
                                                                                          'memory_google_start', 'memory_google_callback',
                                                                                          'oauth_protected_resource', 'oauth_protected_resource_mcp', 'oauth_authorization_server'])
         self.assertEqual([op for op, kind in classes.items() if kind == 'identity'], ['memory_identity'])

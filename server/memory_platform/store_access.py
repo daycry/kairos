@@ -672,6 +672,13 @@ class AccessMixin:
         audit_issuance_credential(self._audit, c, actor, 'key.created', kid)
         return {'id': kid, 'token': token, 'project_ids': projects, 'scopes': scopes, 'expires_at': expires.isoformat()}
 
+    def _revoke_token(self, c, key_id, action):
+        """Revoke an `oauth` token, in the transaction `c` of the caller; `action` says why in the audit, in the name of its user. It asks for no permission: what the caller proved is the
+        token itself, or the code it came from with its verifier (R2; `revoke_key` asks for `admin`, which most users do not have, and refuses a disabled one). One already revoked stays as it is."""
+        row = c.execute("UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE id=%s AND kind='oauth' AND revoked_at IS NULL RETURNING actor_id", (key_id,)).fetchone()
+        if row:
+            self._access_changed(c, {'id': row['actor_id']}, action, resource_id=key_id)
+
     def rotate_key(self, actor, key_id, grace_seconds=None):
         """`POST /v1/keys/{id}/rotate` (CA-07): a new key with the name, projects and permissions of the old one and the SAME owner (`actor_id`: the rotation replaces the key of
         a machine, whichever of the two that may do it asks for it), shown once in this answer. The old key stops at the end of the grace (`grace_seconds`, ROTATION_GRACE by default,

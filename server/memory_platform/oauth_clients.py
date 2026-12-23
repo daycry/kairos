@@ -78,6 +78,11 @@ class Client:
 FIRST_PARTY = {'kairos-mem': Client('kairos-mem', 'Kairos Mem', ('http://127.0.0.1/callback', 'http://[::1]/callback'), GRANT_TYPES, 'first_party')}
 
 
+def well_formed(client_id):
+    """Whether it looks like the identifier of a client, without asking anybody."""
+    return client_id in FIRST_PARTY or (len(client_id) <= MAX_REDIRECT_URI and bool(_REGISTERED.fullmatch(client_id) or _DOCUMENT.fullmatch(client_id)))
+
+
 def shown(client_id, name):
     """Who asks, for the page of the consent: its name is what it says of itself, so the page also gets what it cannot choose. `host` is the one of a document."""
     kind = 'first_party' if client_id in FIRST_PARTY else 'cimd' if client_id.startswith('https://') else 'dcr'

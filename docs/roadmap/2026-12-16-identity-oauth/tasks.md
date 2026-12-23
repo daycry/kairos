@@ -1623,19 +1623,24 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-63 — `/oauth/token` del código: emisión y reutilización
 
 - **Descripción**: Pasos 1 a 6 de DC-06 para el código: bloqueo, 60 s, cliente, `redirect_uri`, recurso y PKCE en tiempo constante; reutilización → `invalid_grant`, revoca y audita `oauth.code_reused`. Reglas R2, R6, R8, R9, R12 y R13 de `design.md`.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 14h · real —
 - **Tiempo IA (ejec.)**: est. 1.44h · real —
 - **Previsión IA**: 397 k in / 34 k out tok
 - **Dependencias**: T-62
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_oauth_token.py`
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/oauth_clients.py`, `server/memory_platform/limits.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/store_access.py`, `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.es.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `docs/configuration.md`, `docs/configuration.es.md`, `docs/identity.md`, `docs/identity.es.md`, `CHANGELOG.md`, `CHANGELOG.es.md`, `server/memory_platform/tests/test_oauth_token.py`, `server/memory_platform/tests/test_redaction_cases.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_oauth_metadata.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Admite `resource=<url>/mcp/` con barra final; `last_token_at` del cliente en la misma transacción (es lo que lo salva de la purga)
-- [ ] Respuesta sin `refresh_token` y con `Cache-Control: no-store`
-- [ ] La redacción reconoce `mpo_` en `privacy.py` y en `redaction-cases.json`, antes de publicar la primera versión que emite tokens; hash nuevo comunicado a `kairos-mem` y `custom-agents`
+- [x] Admite `resource=<url>/mcp/` con barra final; `last_token_at` del cliente en la misma transacción (es lo que lo salva de la purga) — `test_the_two_names_of_the_resource_are_the_same` y `test_the_registered_client_is_marked_with_its_token`
+- [x] Respuesta sin `refresh_token` y con `Cache-Control: no-store` — `test_the_answer_and_the_token`
+- [ ] La redacción reconoce `mpo_` en `privacy.py` y en `redaction-cases.json`, antes de publicar la primera versión que emite tokens; hash nuevo comunicado a `kairos-mem` y `custom-agents` — corpus con SHA-256 `5fcc733e08acd7b03b23f685e8225dabc9e5ca23de06b4a28f1846b275f9b008`; hecho todo menos comunicarlo, que le toca al coordinador
+- RED: `test_oauth_token` y `test_redaction_cases`, 88 fallos y 14 errores en 71 pruebas (404 donde se espera el canje; `MemoryError not raised` con el bloque PEM pegado a ocho prefijos; `mpo_` sin tapar). En el cliente (`redaction-cases.test.mjs`) fallan los mismos casos · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: `test_oauth_token` 22 pruebas y `test_redaction_cases`, junto con las que recorren rutas, OK (la última pasada, 101 pruebas). Carrera real en PostgreSQL: el segundo canje espera el bloqueo del primero; uno solo recibe token, y queda revocado si el segundo era correcto (R13). `client/`: `redaction-cases` y `capture`, OK. 19 mutantes: dos sobrevivieron a la primera pasada (estado de la concesión y longitud del verificador), se reforzaron sus pruebas y ahora caen los 19. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Una aplicación aprobada cambia su código por un token de 90, 180 o 365 días. El código sirve una vez, durante 60 segundos; si alguien lo repite, el token deja de valer.
+
+**Notas**: Decisiones: (1) un `resource` ajeno en el canje es `invalid_grant` (CA-33); el ejemplo del contrato decía `invalid_target` y se ha corregido. (2) `invalid_client` 401 solo si el `client_id` no tiene la forma de un cliente; si la tiene pero no es el de la concesión, `invalid_grant`, sin consultar ni descargar nada (R11). (3) El canje de una concesión guarda en `expires_at` las 24 h de conservación, así que el barrido y `prune-tables` miran una sola columna. (4) El actor del canje es el usuario que aprobó, como `bootstrap`: sus permisos se comprueban con los de ese momento. (5) `urn:…:device_code` responde `unsupported_grant_type` hasta la fase 18. (6) Redacción: un bloque PEM sin final se rechaza antes de buscar tokens, en el servidor y en `client/`; así vale para todos los prefijos cuyo alfabeto tiene guion. Fuera a propósito: `code=` en una consulta y `Bearer` con una palabra larga.
 
 ### T-64 — `/oauth/revoke`, CSRF, origen, `frame-ancestors` y `state`
 

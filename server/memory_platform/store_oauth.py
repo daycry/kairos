@@ -1,10 +1,13 @@
 """Store mixin: the registered clients of the authorization server (`oauth_clients`, design.md DC-05 and DC-06). What they may say of themselves is checked by `oauth_clients.py` before it gets here."""
+import base64
+import hashlib
+import hmac
 import secrets
 
 from . import limits
 from .auth import token_hash
 from .auth_scope import invalidate_auth
-from .errors import Forbidden, MemoryError, NotFound
+from .errors import Forbidden, MemoryError, NotFound, Unauthorized
 from .store_auth import SHARE_LEVELS
 from .store_common import canonical
 
@@ -20,6 +23,7 @@ UNUSED_CLIENTS_MAX = 10_000  # registered clients that never got a token: nobody
 
 GRANT_SWEEP = 'DELETE FROM memory.oauth_grants WHERE id IN (SELECT id FROM memory.oauth_grants WHERE expires_at<statement_timestamp() ORDER BY expires_at LIMIT 20 FOR UPDATE SKIP LOCKED)'
 REQUEST_SECONDS, CODE_SECONDS = 600, 60  # for the user to decide, and for the client to exchange its code
+UNNAMED = 'Unnamed application'  # the name of the token of a client that gave none
 
 
 def level_of(scope):
@@ -107,6 +111,35 @@ class OAuthMixin:
                 c.execute("UPDATE memory.oauth_grants SET status='denied',actor_id=%s,client_state=NULL,decided_at=statement_timestamp() WHERE id=%s", (actor['id'], request_id))
             self._audit(c, actor, 'oauth.approved' if approve else 'oauth.denied', resource_id=request_id)
         return {'flow': grant['flow'], 'redirect_uri': grant['redirect_uri'], 'state': grant['client_state'], 'code': code}
+
+    def exchange_code(self, code, client_id, redirect_uri, verifier):
+        """The token of an approved grant, or None: `invalid_grant`, and the caller says it once this transaction has ended, because it may have revoked something (R2).
+
+        The row is found only by the code and locked first, so of two exchanges at the same time the second sees what the first did. A wrong client, address or verifier changes nothing (R13):
+        whoever finds a code in a history cannot spend it, nor disconnect the user. With all of them right, a code that was already exchanged is a stolen one: its token stops."""
+        try:
+            with self.transaction() as c:
+                grant = c.execute('SELECT id,client_id,client_name,redirect_uri,code_challenge,resource,status,actor_id,project_ids,scopes,ttl_days,key_id,expires_at>clock_timestamp() AS live '
+                                  "FROM memory.oauth_grants WHERE code_hash=%s AND flow='code' FOR UPDATE", (token_hash(code),)).fetchone()
+                if not grant or grant['client_id'] != client_id or grant['redirect_uri'] != redirect_uri:
+                    return None
+                challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=')
+                if not hmac.compare_digest(challenge, grant['code_challenge'].encode()):
+                    return None
+                if grant['status'] == 'exchanged':
+                    self._revoke_token(c, grant['key_id'], 'oauth.code_reused')
+                    return None
+                if grant['status'] != 'approved' or not grant['live']:
+                    return None
+                # The user decided with its session; the permissions are the ones it has now.
+                issued = self.issue_token(c, {'id': grant['actor_id'], 'credential_type': 'bootstrap'}, 'oauth', grant['client_name'] or UNNAMED, grant['project_ids'], grant['scopes'], grant['ttl_days'],
+                                          client_id=client_id, client_name=grant['client_name'], resource=grant['resource'], grant_id=grant['id'])
+                if client_id.startswith('dcr_') and not c.execute("UPDATE memory.oauth_clients SET last_token_at=statement_timestamp() WHERE client_id=%s AND kind='dcr'", (client_id,)).rowcount:
+                    raise NotFound()  # it was deleted meanwhile: nothing of this is kept
+                c.execute("UPDATE memory.oauth_grants SET status='exchanged',key_id=%s,exchanged_at=statement_timestamp(),expires_at=statement_timestamp()+interval '24 hours' WHERE id=%s", (issued['id'], grant['id']))
+                return {'token': issued['token'], 'scopes': grant['scopes'], 'ttl_days': grant['ttl_days']}
+        except (Unauthorized, Forbidden, NotFound):  # the user was disabled or lost a permission after it decided (R9)
+            return None
 
     def save_client_document(self, client, seconds):
         """Keep the document of a client for so many seconds; whether it could: the identifier of a registered client is never replaced."""

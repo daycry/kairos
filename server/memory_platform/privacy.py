@@ -39,7 +39,7 @@ _BEARER=re.compile(r'Bearer[ \t]+(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-
 _PROVIDER=re.compile(r'(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[A-Za-z0-9_-]{30,})')
 _TOKEN_PREFIX = re.compile(
     r'(?:sk_live_[A-Za-z0-9]{24,}|sk_test_[A-Za-z0-9]{24,}|rk_live_[A-Za-z0-9]{24,}'
-    r'|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|mp_[A-Za-z0-9_-]{43,}|kinv_[A-Za-z0-9_-]{43,}|GOCSPX-[A-Za-z0-9_-]{20,})'
+    r'|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|mpo?_[A-Za-z0-9_-]{43,}|kinv_[A-Za-z0-9_-]{43,}|GOCSPX-[A-Za-z0-9_-]{20,})'
 )
 _CURL_COMMAND = re.compile(r'curl(?:\.exe)?', re.IGNORECASE | re.ASCII)
 _CURL_WRAPPERS = frozenset(('sudo', 'env'))
@@ -2947,6 +2947,9 @@ def _scan_plain_text(text, *, tokens_checked=False):
     updated = _redact_spans(text, _pem_spans(text))
     changed = changed or updated != text
     text = updated
+    # Before the tokens: one glued in front, whose alphabet has the hyphen, would take the marker with it and leave the body of the key.
+    if _PEM_BEGIN.search(text):
+        raise MemoryError('invalid_private_key_block','Private key blocks must be complete before redaction',422)
     updated = _redact_spans(text, _curl_argv_spans(text)) if '-' in text else text
     changed = changed or updated != text
     text = updated
@@ -2961,8 +2964,6 @@ def _scan_plain_text(text, *, tokens_checked=False):
     updated = _redact_spans(text, _dsn_spans(text))
     changed = changed or updated != text
     text = updated
-    if _PEM_BEGIN.search(text):
-        raise MemoryError('invalid_private_key_block','Private key blocks must be complete before redaction',422)
     work = _WORK.set([_WORK_FACTOR * len(text) + _WORK_BASE]) if _WORK.get() is None else None
     try:
         assigned_text, assigned = _assignments(text)

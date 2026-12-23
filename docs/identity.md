@@ -153,7 +153,7 @@ integracion_id, integracion_ruta = emitir(titular, "custom-agents", ["read", "pu
 
 To check the MCP connection, call `projects` with `{}` and then `capture_policy` with `{"project_id":"equipo-datos"}`. The project must be in the list, and the policy must return `capture_allowed: false`, because the publishing key has no `write`. See the [integration contract](integration.md) to test the publication.
 
-**Applications that sign in by themselves.** An agent with OAuth can already [register](configuration.md#oauth-applications), but nobody can approve it yet: that comes in a later version. Until then, give it a key.
+**Applications that sign in by themselves.** An agent with OAuth can already [register, ask for access and get a token](configuration.md#oauth-applications), but the portal does not have the page to approve it yet: that comes in the next version. Until then, give it a key.
 
 ## 6. Rotation
 

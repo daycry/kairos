@@ -173,6 +173,11 @@
       "kind": "function",
       "signature": "(self, c, actor, project_id, permission)"
     },
+    "_revoke_token": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, key_id, action)"
+    },
     "_set_disabled": {
       "contextmanager": false,
       "kind": "function",
@@ -297,6 +302,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id, document_id)"
+    },
+    "exchange_code": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, code, client_id, redirect_uri, verifier)"
     },
     "fail_job": {
       "contextmanager": false,

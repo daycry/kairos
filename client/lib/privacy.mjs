@@ -937,7 +937,7 @@ function yamlPlainContinuation(value, name, end) {
 }
 
 function* prefixSpans(value) {
-  const prefix = /(?:sk_live_[A-Za-z0-9]{24,}|sk_test_[A-Za-z0-9]{24,}|rk_live_[A-Za-z0-9]{24,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|mp_[A-Za-z0-9_-]{43,}|kinv_[A-Za-z0-9_-]{43,}|GOCSPX-[A-Za-z0-9_-]{20,})/g;
+  const prefix = /(?:sk_live_[A-Za-z0-9]{24,}|sk_test_[A-Za-z0-9]{24,}|rk_live_[A-Za-z0-9]{24,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|mpo?_[A-Za-z0-9_-]{43,}|kinv_[A-Za-z0-9_-]{43,}|GOCSPX-[A-Za-z0-9_-]{20,})/g;
   const right = /^[\p{L}\p{N}_-]/u;
   for (const match of value.matchAll(prefix)) {
     const start = match.index, end = start + match[0].length;
@@ -1406,6 +1406,8 @@ function scanPlainText(value) {
   let updated = replaceSpans(output, pemSpans(output));
   changed ||= updated !== output;
   output = updated;
+  // Before the tokens: one glued in front, whose alphabet has the hyphen, would take the marker with it and leave the body of the key.
+  if (/-----BEGIN (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----/.test(output)) fail('invalid_private_key_block');
   if (output.includes('-')) {
     updated = replaceSpans(output, curlArgvSpans(output));
     changed ||= updated !== output;
@@ -1424,7 +1426,6 @@ function scanPlainText(value) {
   updated = replaceSpans(output, entropySpans(output));
   changed ||= updated !== output;
   output = updated;
-  if (/-----BEGIN (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----/.test(output)) fail('invalid_private_key_block');
   return { value: output, redacted: changed };
 }
 
