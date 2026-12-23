@@ -123,7 +123,7 @@ Copy-Item -LiteralPath .env.example -Destination .env
 
 En la raíz del repositorio están `docker-compose.yml`, `.env.example` y las carpetas `server`, `mcp`, `client`, `web`, `ollama-proxy`, `packaging`, `scripts` y `docs`.
 
-Edita `.env` según la [referencia de configuración](configuration.es.md). En Windows, el ejemplo utiliza `C:/docker-secrets/knowledge-memory` para los secretos, fuera del repositorio. Conserva el modelo de embeddings y el destino de Ollama si ya los tienes preparados. El valor predeterminado de esta distribución para embeddings es `nomic-embed-text`; `MEMORY_LLM_MODEL` no tiene valor por defecto (el de `.env.example` es un ejemplo) y solo se necesita si activas la extracción o las respuestas generadas. Una instalación nueva debe comprobar que su proveedor permita usarlos.
+Edita `.env` según la [referencia de configuración](configuration.es.md). En Windows, el ejemplo utiliza `C:/docker-secrets/knowledge-memory` para los secretos, fuera del repositorio. Conserva el modelo de embeddings y el destino de Ollama si ya los tienes preparados. El valor predeterminado de esta distribución para embeddings es `nomic-embed-text`; `MEMORY_LLM_MODEL` no tiene valor por defecto y solo se necesita si activas la extracción o las respuestas generadas. Una instalación nueva debe comprobar que su proveedor permita usarlos.
 
 En Linux, selecciona una ruta privada accesible para el operador y Docker, por ejemplo `/srv/kairos/secrets`, y configura esa misma ruta en `MEMORY_SECRETS_DIR`. El destino `host.docker.internal` del ejemplo está pensado para Docker Desktop: en otro entorno define un destino de Ollama que sea realmente accesible desde el contenedor.
 

@@ -325,7 +325,7 @@ Do not move to another major version of PostgreSQL by changing only the image: t
 
 ## Retire the internal MCP
 
-`memory-mcp` (kairos-mcp) serves `/mcp/` at the web entry. The API also keeps an internal MCP at `http://127.0.0.1:8790/mcp/` and at `/memory-api/mcp/` of the web entry. It is deprecated. 0.5.0 still includes it and a later version will remove it. You can turn it off now:
+`memory-mcp` (kairos-mcp) serves `/mcp/` at the web entry. The API also keeps an internal MCP at `http://127.0.0.1:8790/mcp/` and at `/memory-api/mcp/` of the web entry. It is deprecated. Version 1.0.0 will remove it. You can turn it off now:
 
 1. Look for clients that still use it: `docker compose logs memory-api`, filtered by `mcp_legacy_used`.
 2. Move them to the address of the web entry ([integration](integration.md)).

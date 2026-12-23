@@ -237,7 +237,7 @@ Documentation is written in English (`X.md`) and Spanish (`X.es.md`). `scripts/t
 | Know how it is built | [Architecture](docs/architecture.md) · [Choice of the embeddings model](packaging/standalone/EMBEDDINGS.md) |
 | Follow the development | [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap/README.md) |
 
-The [documentation index](docs/index.md) lists them all. Some guides are still only in Spanish.
+The [documentation index](docs/index.md) lists them all.
 
 Questions and problems go to [Issues](https://github.com/daycry/kairos/issues). Say which client and versions you use, and replace private content with made-up data.
 

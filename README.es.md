@@ -237,7 +237,7 @@ La documentación se escribe en inglés (`X.md`) y en español (`X.es.md`). `scr
 | Saber cómo está hecho | [Arquitectura](docs/architecture.es.md) · [Elección del modelo de embeddings](packaging/standalone/EMBEDDINGS.es.md) |
 | Seguir el desarrollo | [Registro de cambios](CHANGELOG.es.md) · [Roadmap](docs/roadmap/README.md) |
 
-El [índice de la documentación](docs/index.es.md) las recoge todas. Algunas guías están todavía en un solo idioma.
+El [índice de la documentación](docs/index.es.md) las recoge todas.
 
 Las preguntas y los problemas van a [Issues](https://github.com/daycry/kairos/issues). Indica el cliente y las versiones que usas y sustituye el contenido privado por datos ficticios.
 
