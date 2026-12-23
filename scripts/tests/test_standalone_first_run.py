@@ -12,6 +12,7 @@ import importlib.util
 import json
 import re
 import stat
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import MagicMock, call, patch
@@ -1086,6 +1087,67 @@ class ConfigureGoogleTests(Volumes):
             job.assert_not_called()
             self.first_run.main('configure-google')  # the lock went with its owner
             job.assert_called_once()
+
+    @unittest.skipIf(os.name == 'nt', 'flock is of Linux, as the container')
+    def test_a_start_never_removes_the_secret_that_another_job_is_about_to_name(self):
+        """`up -d` runs `prepare` and then `seal`; here each one comes when `configure-google` has written the new secret and has not named it yet."""
+        for role in ('prepare', 'seal'):
+            with self.subTest(role=role):
+                self.install()
+                self.configure(client_id='1-old.apps.googleusercontent.com', client_secret='old-synthetic-secret')
+                self.path('PG_PASSWORD').write_text('a' * 64)
+                real, started, said = self.first_run._replace, [], []
+
+                def start_in_the_middle(*args):
+                    if not started:
+                        started.append(role)
+                        before = self.files()
+                        with contextlib.redirect_stdout(io.StringIO()) as out:
+                            self.first_run.main(role)
+                        said.append(out.getvalue())
+                        self.assertEqual(self.files(), before, 'nothing is touched')
+                    return real(*args)
+                with patch.object(self.first_run, 'LOCK_WAIT', 0.2, create=True), patch.object(self.first_run, '_replace', start_in_the_middle), self.first_run.only_one():
+                    self.configure()
+                self.assertIn('already sealed', said[0])
+                self.assertEqual(Path(self.installed()['MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE']).read_text(), CLIENT_SECRET)
+
+    @unittest.skipIf(os.name == 'nt', 'flock is of Linux, as the container')
+    def test_a_start_that_cannot_wait_any_longer_stops_when_the_volumes_are_not_sealed(self):
+        self.path('PG_PASSWORD').write_text('a' * 64)
+        before = self.files()
+        with patch.object(self.first_run, 'LOCK_WAIT', 0.2, create=True), patch.object(self.first_run, 'sealed', return_value=False), self.first_run.only_one(), \
+                self.assertRaises(SystemExit) as stop:
+            self.first_run.prepare()
+        self.assertIn('up -d', str(stop.exception))
+        self.assertEqual(self.files(), before)
+
+    @unittest.skipIf(os.name == 'nt', 'flock is of Linux, as the container')
+    def test_a_start_waits_for_the_lock_and_a_job_that_dies_frees_it(self):
+        self.path('PG_PASSWORD').write_text('a' * 64)
+        left = self.path('IDENTITY')/'client-secret-0123456789abcdef'
+        left.write_text('not in use')
+        with patch.object(self.first_run.time, 'sleep') as sleep:
+            self.first_run.prepare()
+        sleep.assert_not_called()  # an `up -d` with nobody else at work does not wait
+        self.assertFalse(left.exists())
+        left.write_text('not in use')
+        holder = subprocess.Popen([sys.executable, '-c', 'import fcntl, os, sys, time\nfcntl.flock(os.open(sys.argv[1], os.O_RDONLY), fcntl.LOCK_EX)\nprint("held", flush=True)\ntime.sleep(600)',
+                                   str(self.path('STATE'))], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(holder.stdout.close)
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        self.assertEqual(holder.stdout.readline(), 'held\n')
+        waits = []
+
+        def sleep(seconds):
+            waits.append(left.exists())
+            holder.kill()  # SIGKILL: no code of the process runs
+            holder.wait()
+        with patch.object(self.first_run.time, 'sleep', sleep):
+            self.first_run.prepare()
+        self.assertEqual(waits, [True], 'it waited, with everything as it was')
+        self.assertFalse(left.exists(), 'and then it sealed')
 
     def test_a_new_public_address_changes_the_origin_the_cookies_and_mcp_together(self):
         self.configure(public_url='https://Kairos.example.com/')

@@ -89,6 +89,24 @@ class GoogleTests(unittest.IsolatedAsyncioTestCase):
             await self.verify(self.stub.token(kid='other'))
         self.assertEqual(self.stub.calls[self.stub.jwks_url], 2)
 
+    async def test_without_keys_a_failed_download_is_repeated_after_a_minute(self):
+        self.stub.jwks_status = 503
+        for start in range(2):  # every failure waits the same: one download per window, however many requests come
+            results = await asyncio.gather(*(self.verify() for _ in range(20)), return_exceptions=True)
+            self.assertEqual({type(result) for result in results}, {oidc.GoogleUnavailable})
+            self.now += 59
+            with self.assertRaises(oidc.GoogleUnavailable):
+                await self.verify()
+            self.assertEqual(self.stub.calls[self.stub.jwks_url], start + 1)
+            self.now += 1
+        self.stub.jwks_status = 200
+        await self.verify()
+        self.assertEqual(self.stub.calls[self.stub.jwks_url], 3)
+        self.now += 299  # with keys the window is the one of always
+        with self.assertRaises(oidc.InvalidToken):
+            await self.verify(self.stub.token(kid='new'))
+        self.assertEqual(self.stub.calls[self.stub.jwks_url], 3)
+
     async def test_a_known_key_outlives_its_expiry_while_google_fails(self):
         await self.verify()
         start = self.now

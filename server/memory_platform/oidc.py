@@ -21,6 +21,7 @@ MIN_KEY_BITS = 2048
 TIMEOUT = 10  # seconds per request to Google: a callback makes three at most, below the 45 s of nginx
 KEYS_MAX_AGE = DAY  # since the last good download: the longest life a good answer may have, so a failure never makes a key live longer than Google could have asked for
 DISCOVERY_RETRY = 60  # seconds between two attempts after a failed discovery
+FIRST_KEYS_RETRY = 60  # the same for the keys while there are none in memory (a start): nobody can enter until they come. With keys, MIN_TTL
 DISCOVERY_MAX_AGE = 2 * DAY  # its life is a day; a day more while it cannot be renewed
 
 
@@ -162,6 +163,8 @@ class _Cache:
             keys, ttl = _keys(document), _ttl(header)
         except Exception as exc:
             observability.log_failure('google_download_failed', exc, 'warning', stage='keys')
+            if not self.keys:
+                self.retry_at = self.clock() + FIRST_KEYS_RETRY
             return
         self.keys, self.keys_known = keys, True
         self.keys_loaded = self.clock()

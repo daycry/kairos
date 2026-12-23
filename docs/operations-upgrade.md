@@ -245,6 +245,24 @@ Versions up to 0.5.0 used passwords to log in. If you go back to one of them:
 - The old `bootstrap_password` file is only useful for the rollback to check `/mcp/`. With `--verify-key-file` you do not need it.
 - The old API again stores the names of the login attempts in the clear.
 
+### Remove `memory-egress` after going back to 0.5.0
+
+Versions up to 0.5.0 do not have the `memory-egress` container, and `--rollback` does not remove it. When the rollback has ended:
+
+1. Go back to the code of that version too. With the Compose file of 0.6.0, any `docker compose up` creates the container again, and it restarts without end with `No module named memory_platform.egress_proxy`. The other services keep working.
+
+   ```sh
+   git checkout v0.5.0
+   ```
+
+2. Stop and remove the container. Use `docker`, not `docker compose`: the Compose file of 0.5.0 does not know the service and answers `no such service`.
+
+   ```sh
+   docker rm --force knowledge-graphs-memory-egress-1
+   ```
+
+It keeps no data. When you update again, the deployment creates it.
+
 ### Go back to a PostgreSQL image without pgvector
 
 `--rollback` never changes the image of `memory-postgres`, and you hardly ever need to. **The change is not symmetric:** a copy made after migration 8 contains `CREATE EXTENSION vector` and cannot be restored into a PostgreSQL without pgvector (`extension "vector" is not available`).

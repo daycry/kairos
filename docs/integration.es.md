@@ -256,7 +256,7 @@ Conserva los identificadores y el cuerpo original al reintentar. Tras una entreg
 
 - Gasta una ficha más del cubo por cada 32 KiB de cuerpo.
 - Por defecto, `memory-api` atiende una sola escritura de 32 KiB o más a la vez (`MEMORY_LARGE_BODY_CONCURRENCY`). Otra espera hasta 1 s y después recibe 429 `rate_limited` con `Retry-After: 2`, antes de gastar cuota. Las lecturas no ocupan ese hueco, tampoco las que usan `POST`.
-- Una escritura que rechaza la [redacción](#rechazos-de-la-redacción) devuelve su escritura a la cuota diaria, pero no la ficha del cubo. Los demás errores de validación, como un `invalid_agent_input` por tamaño, rango o formato, no devuelven nada una vez descontada.
+- Una escritura que rechaza la [redacción](#rechazos-de-la-redacción) devuelve su escritura a la cuota diaria, pero no la ficha del cubo. También la devuelve la que se rechaza con `invalid_request` porque PostgreSQL no puede guardar un carácter NUL que lleva. Los demás errores de validación, como un `invalid_agent_input` por tamaño, rango o formato, no devuelven nada una vez descontada.
 
 **Lo que hace el cliente de `client/`:** espera entre un segundo y 24 horas más un segundo de margen. Con `rate_limited` pausa lecturas y escrituras. Con `quota_exceeded` sigue consultando `capture_policy`, `event_status` y `context`, y guarda capturas en su cola de disco sin consumir intentos. La cola admite 200 capturas pendientes y 8 MiB; las que pasan de ese tope se descartan con `capture_queue_full`.
 

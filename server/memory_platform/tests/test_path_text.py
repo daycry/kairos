@@ -4,9 +4,14 @@ One place answers it (`refused_text` of `create_app`), after the credential. The
 """
 import re
 import unittest
+from unittest.mock import patch
+import uuid
 
 from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+from psycopg.errors import DataError, InvalidTextRepresentation
 
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import UsersFixture
 
 OTHER = '00000000-0000-4000-8000-000000000000'  # an id with a good form that nothing has
@@ -43,6 +48,51 @@ class PathTextTests(UsersFixture):
                     self.assertNotIn(self.client().request(method, url, params=QUERIES.get(route.operation_id), json=BODIES.get(route.operation_id), headers={'Origin': headers['Origin']}).status_code, (200, 422, 503), 'the credential goes first')
                 walked += 1
         self.assertGreaterEqual(walked, 45)
+
+
+class DataErrorTests(UsersFixture):
+    """What `refused_text` takes as a NUL of the request, with the real errors of PostgreSQL and of the driver, and what it leaves as a failure of the service."""
+
+    def setUp(self):
+        super().setUp()
+        self.store.create_user(self.admin, {'username': 'eva', 'project_ids': ['p1'], 'scopes': ['read', 'write', 'admin']})
+        key = self.store.create_key(sign_in(self.auth, 'eva', '198.51.100.200')['actor'], {'name': 'k', 'project_ids': ['p1'], 'scopes': ['read', 'write']})
+        self.store.set_policy(self.admin, 'p1', {'capture_mode': 'summary', 'temporal_projection': False})
+        self.app.state.limits.quota.per_day = 100
+        self.key, self.headers = key['id'], {'Authorization': 'Bearer ' + key['token']}
+
+    def write(self, client, **changes):
+        event = {'event_id': str(uuid.uuid4()), 'project_id': 'p1', 'session_id': 's', 'agent_id': 'test', 'event_type': 'note', 'occurred_at': '2026-12-11T00:00:00Z',
+                 'item_id': str(uuid.uuid4()), 'version': 1, 'payload': {'title': 'x', 'content': 'x'}, **changes}
+        return client.post('/v1/events', headers=self.headers, json=event)
+
+    def test_a_write_refused_for_a_nul_stores_nothing_and_gives_its_write_back(self):
+        client, seen, real = self.client(), [], self.store.ingest_event
+
+        def ingest(*args, **kwargs):
+            try:
+                return real(*args, **kwargs)
+            except DataError as exc:
+                seen.append(exc.sqlstate)
+                raise
+        with patch.object(self.store, 'ingest_event', ingest):
+            for changes in ({'payload': {'title': 'x', 'content': 'x', 'tags': ['a\x00b']}}, {'session_id': 'a\x00b'}):
+                with self.subTest(changes=changes):
+                    answer = self.write(client, **changes)
+                    self.assertEqual((answer.status_code, answer.json()['error']['code']), (422, 'invalid_request'), answer.text)
+                    self.assertEqual(self.app.state.limits.quota.used(self.key), 0)
+            self.assertEqual(set(seen), {'22P05', None}, 'one refused by PostgreSQL (escaped in a jsonb) and one by the driver')
+            self.assertEqual(self.count('SELECT count(*) FROM memory.events'), 0)
+            self.assertLess(self.write(client).status_code, 300)
+        self.assertEqual(self.app.state.limits.quota.used(self.key), 1, 'a good write keeps its unit')
+
+    def test_any_other_data_error_is_a_failure_of_the_service(self):
+        client = TestClient(self.app, raise_server_exceptions=False)
+        for failure in (InvalidTextRepresentation('invalid input syntax'), DataError('cannot adapt')):
+            with self.subTest(failure=repr(failure)), patch.object(self.store, 'ingest_event', side_effect=failure):
+                answer = self.write(client)
+                self.assertEqual((answer.status_code, answer.json()['error']['code']), (503, 'service_unavailable'), answer.text)
+        self.assertEqual(self.app.state.limits.quota.used(self.key), 2, 'its write is not given back')
 
 
 if __name__ == '__main__':

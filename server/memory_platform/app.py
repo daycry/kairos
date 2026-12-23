@@ -375,6 +375,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # A NUL in any text of a request (a filter, an id of the path, a field of a body): PostgreSQL holds none, so it is the request that is wrong. The driver says it before sending a text parameter
         # (no SQLSTATE) and the server for an escaped one inside a jsonb. Any other data error is a failure of the service, as before.
         if exc.sqlstate == '22P05' or (exc.sqlstate is None and 'NUL (0x00)' in str(exc)):
+            if charged := getattr(request.state, 'quota_charged', None):
+                app.state.limits.quota.refund(*charged)  # nothing was stored, as in a refusal of the redaction
             return error(request, 'invalid_request', 'Request does not match the API contract', 422)
         raise exc
 
