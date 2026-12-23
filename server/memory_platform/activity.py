@@ -22,8 +22,9 @@ def page_anchor(cursor, kind, project_id):
         if value.get('v') != 1 or value.get('kind') != kind or value.get('project_id') != project_id:
             raise ValueError()
         last = value['last_id']
-        if not isinstance(last, str) or not 1 <= len(last) <= 200:
+        if not isinstance(last, str) or not 1 <= len(last) <= 200 or '\x00' in last:
             raise ValueError()
+        last.encode()  # nor a lone surrogate (UnicodeError): PostgreSQL holds neither
         return last
     except (ValueError, TypeError, KeyError, UnicodeError, AttributeError) as exc:
         raise MemoryError('invalid_cursor', 'Cursor does not match this project and collection', 422) from exc

@@ -68,11 +68,22 @@ def audit_issuance_credential(audit, c, actor, action, resource_id):
         }))
 
 
-def rotated_keys(store, actor, key_ids):
-    """Which of these keys, that `list_keys` already showed to the caller, have a successor (`rotate_key`): the end of their grace is not an expiry anyone has to act on (A4)."""
+def key_alerts(store, actor, key_ids):
+    """`(rotated, rotatable)` among these keys, that `list_keys` already showed to the caller (A4). `rotated`: they have a successor (`rotate_key`), so the end of their grace is not an expiry anyone
+    has to act on. `rotatable`: the caller may rotate them, by the rule of `rotate_key` (the owner or the global administrator, with a credential that may issue the key)."""
     with store.transaction() as c:
-        store._active(c, actor)
-        return {row['id'] for row in c.execute('SELECT id FROM memory.api_keys WHERE id=ANY(%s) AND replaced_by IS NOT NULL', (list(key_ids),))}
+        store._visible_projects(c, actor)  # leaves in the cache of the transaction what `_delegate` would read project by project
+        keys = c.execute('SELECT id,actor_id,project_ids,scopes,COALESCE(quota_root_id,id) AS family,replaced_by FROM memory.api_keys WHERE id=ANY(%s)', (list(key_ids),)).fetchall()
+        rotatable = set()
+        for key in keys:
+            try:
+                if key['actor_id'] != actor['id']:
+                    store._global_admin(c, actor)
+                store._delegate(c, actor, key['project_ids'], key['scopes'], family=key['family'])
+            except (Forbidden, NotFound):
+                continue
+            rotatable.add(key['id'])
+    return {key['id'] for key in keys if key['replaced_by']}, rotatable
 
 
 class AuthMixin:

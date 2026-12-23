@@ -505,7 +505,7 @@ class AccessSchemaTests(unittest.TestCase):
             after = catalog_snapshot(c)
             self.assertEqual(additive_violations(before, after), [])
             self.assertEqual(self.tables(c), tables_before | self.V16_TABLES, 'versions 13 to 15 create no table; version 16 creates exactly the six of DC-05')
-            assert_contiguous_versions(self, c, 17)
+            assert_contiguous_versions(self, c, 18)
             self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=13').fetchone()[0], 1)
             key = c.execute("SELECT expires_at,last_used_at,replaced_by,limits,write_quota_day,write_quota_used FROM memory.api_keys WHERE id='k1'").fetchone()
             self.assertEqual(key, (None, None, None, None, None, 0), 'an old key keeps "no expiry" and has no use, successor, limits or quota')
@@ -597,6 +597,45 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertIn('personal', self.columns(c, 'projects'))
             self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=16').fetchone()[0], 1)
 
+    V18_INDEX = 'CREATE INDEX memory_items_session ON memory.memory_items USING btree (project_id, session_id, occurred_at, id) WHERE ((NOT deleted) AND (superseded_by IS NULL))'
+
+    def test_version_18_adds_one_index_once_and_takes_no_strong_lock_behind_its_guard(self):
+        store = Store(self.dsn)
+        store.migrate()
+        definition = "SELECT indexdef FROM pg_indexes WHERE schemaname='memory' AND indexname='memory_items_session'"
+        with self.psycopg.connect(self.dsn) as c:
+            first = catalog_snapshot(c)
+            self.assertEqual(c.execute(definition).fetchone()[0], self.V18_INDEX)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(catalog_snapshot(c), first)
+            self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=18').fetchone()[0], 1)
+        self.assertEqual({t: m & STRONG for t, m in section_table_locks(self.psycopg, self.dsn, 'sessionindex').items() if m & STRONG}, {})
+        self.assertTrue(section_table_locks(self.psycopg, self.dsn, 'sessionindex', guarded=False).get('memory_items', set()) & STRONG, 'the measure must see the lock of the section without its guard')
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute('DROP INDEX memory.memory_items_session')
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(c.execute(definition).fetchone()[0], self.V18_INDEX)
+
+    def test_version_18_is_built_before_the_versions_that_lock_projects(self):
+        """As the indexes of version 16: an upgrade over several versions never holds ACCESS EXCLUSIVE on `projects` while an index of `memory_items` is built."""
+        text = (PACKAGE / 'schema.sql').read_text(encoding='utf-8')
+        self.assertRegex(text, r"SET LOCAL lock_timeout = '5s';\nDO \$sessionindex\$")
+        self.assertLess(text.index('ON memory.memory_items(project_id, session_id, occurred_at, id)'), text.index('ALTER TABLE memory.projects ADD COLUMN IF NOT EXISTS owner_actor_id'))
+
+    def test_the_summary_of_a_session_reads_the_index_of_version_18(self):
+        from memory_platform.routes_overview import SESSION_SQL, TOOL_CONTENT, TOOL_EVENTS
+        Store(self.dsn).migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute("INSERT INTO memory.projects(id,title) VALUES('p1','P1')")
+            c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,search_vector) "
+                      "SELECT 'p1','m'||g,1,'h','note','{\"title\":\"t\"}','s'||g%200,'a',now()-g*interval '1 minute',''::tsvector FROM generate_series(1,2000) g")
+            c.execute('ANALYZE memory.memory_items')
+            plan = '\n'.join(row[0] for row in c.execute('EXPLAIN '+SESSION_SQL, (list(TOOL_EVENTS), TOOL_CONTENT, 'p1', 's7', 2001)).fetchall())
+        self.assertIn('memory_items_session', plan)
+        self.assertNotIn('Seq Scan on memory_items', plan)
+
     def test_version_16_constraints_of_the_new_tables_reject_what_dc05_forbids(self):
         Store(self.dsn).migrate()
         with self.psycopg.connect(self.dsn, autocommit=True) as c:
@@ -654,7 +693,8 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
         expected['columns'][('api_keys', 'quota_root_id')] = ('text', 'YES', None)
-        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17}  # version 14 only updates data
+        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17, 18}  # version 14 only updates data
+        expected['indexes'][('memory_items', 'memory_items_session')] = self.V18_INDEX
         for column in ('offer_to', 'offer_by'):
             expected['columns'][('projects', column)] = ('text', 'YES', None)
         expected['columns'][('projects', 'offer_at')] = ('timestamp with time zone', 'YES', None)

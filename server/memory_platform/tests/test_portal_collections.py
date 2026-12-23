@@ -253,11 +253,15 @@ class RecentOrderTests(unittest.TestCase):
         stable = client.get('/v1/notes', params=base).json()['next_cursor']
         since = START.isoformat()
         forged = json.loads(base64.urlsafe_b64decode(recent+'='*(-len(recent) % 4)))
-        def token(**changes):
-            return base64.urlsafe_b64encode(json.dumps({**forged, **changes}).encode()).decode().rstrip('=')
+        def token(source=forged, **changes):
+            return base64.urlsafe_b64encode(json.dumps({**source, **changes}).encode()).decode().rstrip('=')
+        first = json.loads(base64.urlsafe_b64decode(stable+'='*(-len(stable) % 4)))
+        paged = {'v': 1, 'binding': digest({'project': self.project, 'kind': 'notes', 'category': 'API', 'session_id': '', 'query': ''}), 'id': 'x'}
         refused = [{'cursor': recent}, {'cursor': stable, 'order': 'recent'}, {'cursor': recent, 'order': 'recent', 'since': since},
                    {'cursor': recent, 'order': 'recent', 'validation_status': 'validated'},
-                   *({'cursor': token(**changes), 'order': 'recent'} for changes in ({'v': 1}, {'at': '2026-01-01T00:00:00'}, {'at': 'nonsense'}, {'at': 7}, {'at': None}, {'id': ''}, {'id': 'x'*201}))]
+                   *({'cursor': token(**changes), 'order': 'recent'} for changes in ({'v': 1}, {'at': '2026-01-01T00:00:00'}, {'at': 'nonsense'}, {'at': 7}, {'at': None}, {'id': ''}, {'id': 'x'*201},
+                                                                                            {'id': 'a\x00b'}, {'id': '\ud800'}, {'at': '0001-01-01T00:00:00+23:59'}, {'at': '9999-12-31T23:59:59-23:59'})),
+                   *({'cursor': token(first, last_id=identity)} for identity in ('a\x00b', '\ud800')), *({'cursor': token(paged, id=identity), 'category': 'API'} for identity in ('a\x00b', '\ud800'))]  # text PostgreSQL does not hold: a refused cursor, never a 500
         for params in refused:
             with self.subTest(params=params):
                 response = client.get('/v1/notes', params={**base, **params})

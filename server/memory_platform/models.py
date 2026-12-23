@@ -474,10 +474,12 @@ class OverviewWorkItem(Model):
     updated_at: AwareDatetime
 
 class OverviewWork(Model):
-    """Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first."""
+    """Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first.
+    `truncated`: the project has more lists, and only the newest were read."""
     needs_input: COUNT
     doing: COUNT
     items: list[OverviewWorkItem]
+    truncated: bool
 
 class OverviewAgent(Model):
     agent_id: str
@@ -503,11 +505,12 @@ class OverviewProject(Model):
 
 class Attention(Model):
     """Something the caller can act on. `jobs_failed`: `count` failed jobs (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of
-    `count` memories without drawing them (only for who can `enable` it); `token_expiring` (less than 7 days: `rotate`) and `token_unused` (45 days: `revoke`): a credential of `GET /v1/keys`."""
+    `count` memories without drawing them (only for who can `enable` it); `token_expiring` (less than 7 days: `rotate`, or `review` for who may not) and `token_unused` (45 days: `revoke`): a credential of `GET /v1/keys`."""
     kind: Annotated[Literal['jobs_failed', 'token_expiring', 'capture_off', 'facts_off', 'token_unused'], Field(json_schema_extra=OPEN)]
     action: Annotated[Literal['retry', 'review', 'rotate', 'revoke', 'enable'], Field(json_schema_extra=OPEN)]
     project_id: str | None = None
     count: COUNT | None = None
+    capped: Annotated[bool | None, Field(description='Only when true: there are `count` or more, the count stopped there.')] = None
     credential_id: str | None = None
     name: str | None = None
     expires_at: AwareDatetime | None = None
@@ -555,7 +558,8 @@ class SessionDocument(Model):
     memories: COUNT
 
 class SessionSummary(Model):
-    """`GET /v1/sessions/{id}/summary` (A5). `technical_events`: automatic captures without knowledge, counted and not listed. `truncated`: the session has more, and only its newest memories were read."""
+    """`GET /v1/sessions/{id}/summary` (A5). `technical_events`: automatic captures without knowledge, counted and not listed. `truncated`: the session has more memories (only the
+    newest were read), or more of `touched` or `documents` than the ones listed, the ones of most memories first."""
     project_id: str
     session_id: str
     agent_id: str

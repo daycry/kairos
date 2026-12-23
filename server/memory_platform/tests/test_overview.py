@@ -3,12 +3,14 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+from types import SimpleNamespace
 from unittest.mock import patch
 import uuid
 
 from fastapi.testclient import TestClient
 
 from memory_platform import routes_overview
+from memory_platform.errors import Forbidden
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
 from memory_platform.config import Settings
@@ -253,6 +255,71 @@ class OverviewTests(OverviewFixture):
         with patch.object(routes_overview, 'MEMORY_BUDGET', 6):  # three projects share it
             self.assertEqual([sum(project['memories']['counts'].values()) for project in self.get('/v1/overview', self.session('root-user'))['projects']], [2, 0, 0])
 
+    def test_the_oldest_pending_job_is_the_oldest_of_all_and_the_memories_counted_are_the_newest(self):
+        """With the caps of the counts reached: which rows are read decides the date and the figures."""
+        old = NOW-timedelta(days=9)
+        for index in range(4):
+            self.job('p1', 'pending', old+timedelta(days=index))
+        for index, status in enumerate(('unverified', 'unverified', 'observed')):
+            self.ingest(occurred_at=f'2026-11-02T1{index}:00:00Z', payload={'validation_status': status})
+        with patch.multiple(routes_overview, JOBS_CAP=2, MEMORY_WINDOW=1):
+            project = self.get('/v1/overview', self.bearer())['projects'][0]
+        self.assertEqual((datetime.fromisoformat(project['jobs']['oldest_pending_at']), project['jobs']['capped']), (old, ['pending']))
+        self.assertEqual((project['memories']['counts'], project['memories']['truncated']), ({'observed': 1, 'unverified': 0, 'validated': 0}, True))
+
+    def test_an_archived_list_is_no_open_work_of_the_team_nor_of_the_caller(self):
+        self.fill('p1')
+        headers = self.session('root-user')
+        with self.store.transaction() as c:
+            c.execute("UPDATE memory.team_work_lists SET archived_at=now() WHERE project_id='p1' AND name='Release'")
+        self.assertEqual({(item['scope'], item['list']) for item in self.get('/v1/overview', headers, project_id='p1')['projects'][0]['work']['items']}, {('own', 'Mine')})
+        with self.store.transaction() as c:
+            c.execute("UPDATE memory.agent_work_lists SET archived_at=now() WHERE project_id='p1'")
+        self.assertEqual(self.get('/v1/overview', headers, project_id='p1')['projects'][0]['work'], {'needs_input': 0, 'doing': 0, 'items': [], 'truncated': False})
+
+    def test_only_the_newest_work_lists_of_a_project_are_read_and_the_answer_says_it(self):
+        team = ExtendedStore(self.store)
+        for index in range(3):
+            team.team_write(self.admin, 'p1', f'List {index}', {'task': 'Build', 'status': 'doing'}, str(uuid.uuid4()))
+        def work(**bounds):
+            with patch.multiple(routes_overview, **bounds):
+                found = self.get('/v1/overview', self.session('root-user'), project_id='p1')['projects'][0]['work']
+            return found['doing'], [item['list'] for item in found['items']], found['truncated']
+        self.assertEqual(work(WORK_LISTS=2), (2, ['List 2', 'List 1'], True))
+        self.assertEqual(work(WORK_LISTS=3), (3, ['List 2', 'List 1', 'List 0'], False), 'exactly the bound is not «more»')
+        self.assertEqual(work(WORK_LISTS=3, WORK_BUDGET=1), (1, ['List 2'], True))
+        for index in (1, 2):
+            team.team_write(self.admin, 'p1', f'List {index}', {'status': 'done'}, str(uuid.uuid4()))
+        self.assertEqual(work(WORK_LISTS=2), (0, [], True), 'nothing open among the ones read, and still not the whole')
+
+    def test_an_alert_with_a_capped_count_says_it_and_none_counts_zero(self):
+        for _ in range(3):
+            self.job('p1', 'failed')
+        fact = {'content': 'T-30 toca lib/cli.mjs', 'facts': [{'subject': 'T-30', 'predicate': 'toca', 'object': 'lib/cli.mjs', 'evidence_quote': 'T-30 toca lib/cli.mjs'}]}
+        for project in ('p1', 'p2'):
+            self.store.set_policy(self.admin, project, {'capture_mode': 'summary', 'temporal_projection': False})
+        for _ in range(3):
+            self.ingest('p1', payload=fact)
+        self.ingest('p2')  # no projection either, and no fact waiting for it: nothing to act on
+        def alerts():
+            return [(alert['kind'], alert['project_id'], alert['count'], alert.get('capped')) for alert in self.get('/v1/overview', self.session('root-user'))['attention']]
+        self.assertEqual(alerts(), [('jobs_failed', 'p1', 3, None), ('facts_off', 'p1', 3, None)])
+        with patch.multiple(routes_overview, JOBS_CAP=2, MEMORY_WINDOW=2):
+            self.assertEqual(alerts(), [('jobs_failed', 'p1', 2, True), ('facts_off', 'p1', 2, True)])
+
+    def test_an_expiring_token_the_caller_may_not_rotate_is_offered_for_review(self):
+        issued = self.key('bea')
+        with self.store.transaction() as c:
+            c.execute('UPDATE memory.api_keys SET expires_at=%s WHERE id=%s', (datetime.now(timezone.utc)+timedelta(days=3), issued['id']))
+        def offered(username):
+            return [(alert['credential_id'], alert['action']) for alert in self.get('/v1/overview', self.session(username))['attention'] if alert['kind'] == 'token_expiring']
+        self.assertEqual(offered('bea'), [(issued['id'], 'rotate')])
+        self.store.replace_grants(self.admin, self.bea, [{'project_id': 'p1', 'permissions': ['read']}])
+        self.assertEqual(offered('bea'), [(issued['id'], 'review')])
+        with self.assertRaises(Forbidden):
+            self.store.rotate_key(self.actor('bea')['actor'], issued['id'])
+        self.assertEqual(offered('root-user'), [(issued['id'], 'rotate')], 'the global administrator may')
+
     def test_the_number_of_statements_does_not_grow_with_the_projects(self):
         with self.store.transaction() as c:
             for index in range(20):
@@ -332,6 +399,63 @@ class SessionSummaryTests(OverviewFixture):
             with self.subTest(project=project, session=session, status=status):
                 self.get(f'/v1/sessions/{session}/summary', headers, status, project_id=project)
 
+    def test_a_replaced_or_withdrawn_memory_is_not_in_the_summary(self):
+        gone, old = self.ingest(session_id='s', payload={'title': 'Gone', 'tags': ['tarea:gone']}), self.ingest(session_id='s', payload={'title': 'Old', 'tags': ['tarea:old']})
+        self.store.ingest_event(self.admin, dict(gone, event_id=str(uuid.uuid4()), version=2, event_type='delete'))
+        self.ingest(session_id='s', event_type='correction', payload={'title': 'New', 'supersedes': old['item_id'], 'tags': ['tarea:new']})
+        found = self.get('/v1/sessions/s/summary', self.bearer(), project_id='p1')
+        self.assertEqual(([item['title'] for item in found['memories']['items']], [row['name'] for row in found['touched']]), (['New'], ['new']))
+
+    def test_what_is_touched_and_cited_is_cut_at_its_bound_and_the_answer_says_it(self):
+        sources = [document(title=f'Design {index}') for index in range(3)]
+        for source in sources:
+            self.store.publish_document(self.admin, 'p1', source)
+        self.ingest(session_id='s', payload={'tags': ['tarea:a', 'tarea:b', 'tarea:c']})
+        self.ingest(session_id='s', payload={'tags': ['tarea:c'], 'evidence': [f"documental:p1:{source['document_id']}:1" for source in sources]})
+        self.ingest(session_id='s', payload={'evidence': [f"see documental:p1:{sources[2]['document_id'].upper()}:1, and documental:p1:{sources[2]['document_id']}:1"]})
+        def summary(listed):
+            with patch.object(routes_overview, 'SESSION_LISTED', listed):
+                found = self.get('/v1/sessions/s/summary', self.bearer(), project_id='p1')
+            return [(row['name'], row['memories']) for row in found['touched']], [(row['title'], row['memories']) for row in found['documents']][:1], len(found['documents']), found['truncated']
+        self.assertEqual(summary(3), ([('c', 2), ('a', 1), ('b', 1)], [('Design 2', 2)], 3, False))
+        self.assertEqual(summary(2), ([('c', 2), ('a', 1)], [('Design 2', 2)], 2, True))
+
+    def test_a_citation_of_another_project_is_not_one_of_the_document_with_the_same_id_here(self):
+        source = document()
+        for project in ('p1', 'p2'):
+            self.store.publish_document(self.admin, project, source)
+        self.ingest(session_id='s', payload={'evidence': [f"documental:p2:{source['document_id']}:1"]})
+        self.assertEqual(self.get('/v1/sessions/s/summary', self.bearer(), project_id='p1')['documents'], [])
+
+    def test_the_evidence_and_the_tags_of_a_session_never_reach_the_api(self):
+        """2,000 memories may hold 80 MB of evidence: what the summary needs of it is worked out in the database."""
+        source = document()
+        self.store.publish_document(self.admin, 'p1', source)
+        self.ingest(session_id='s', payload={'tags': ['tarea:T-1', 'plain-tag'], 'evidence': ['secret-evidence '*200, f"documental:p1:{source['document_id']}:1"]})
+        received, original = [], self.store.transaction
+
+        @contextmanager
+        def spied():
+            with original() as connection:
+                class Spy:
+                    def execute(_, query, params=None):
+                        rows = connection.execute(query, params).fetchall()
+                        received.extend(rows)
+                        return SimpleNamespace(fetchone=lambda: rows[0] if rows else None, fetchall=lambda: rows)
+
+                    def __getattr__(_, name):
+                        return getattr(connection, name)
+
+                    def __setattr__(_, name, value):
+                        setattr(connection, name, value)
+                yield Spy()
+        actor = self.actor('root-user')['actor']
+        with patch.object(self.store, 'transaction', spied):
+            found = routes_overview.session_summary(self.store, actor, 'p1', 's')
+        self.assertEqual((len(found['touched']), len(found['documents'])), (1, 1))
+        self.assertNotIn('secret-evidence', str(received))
+        self.assertNotIn('plain-tag', str(received))
+
     def test_a_long_session_is_bounded_and_says_so_and_a_full_capture_is_not_read(self):
         for index in range(4):
             self.ingest(session_id='long', occurred_at=f'2026-11-02T1{index}:00:00Z', payload={'title': str(index)})
@@ -378,6 +502,14 @@ class NoteVersionTests(OverviewFixture):
         with self.store.transaction() as c:
             c.execute('UPDATE memory.memory_items SET superseded_by=%s WHERE id=%s', (oldest['item_id'], newest['item_id']))
         self.assertEqual({title for title, _, _ in chain(middle)}, {'Newest', 'Oldest'})
+
+    def test_a_withdrawn_memory_is_not_in_the_chain_in_either_direction(self):
+        oldest = self.ingest(payload={'title': 'Oldest'})
+        middle = self.ingest(event_type='correction', payload={'title': 'Middle', 'supersedes': oldest['item_id']})
+        newest = self.ingest(event_type='correction', payload={'title': 'Newest', 'supersedes': middle['item_id']})
+        with self.store.transaction() as c:  # the two ends, withdrawn without touching who replaced whom
+            c.execute('UPDATE memory.memory_items SET deleted=true WHERE id=ANY(%s)', ([oldest['item_id'], newest['item_id']],))
+        self.assertEqual(self.get(f"/v1/notes/{middle['item_id']}/versions", self.bearer(), project_id='p1')['chain'], [])
 
     def test_the_versions_respect_the_permissions_of_the_project_and_a_withdrawn_memory_is_404(self):
         private = self.ingest('p2', payload={'title': 'Private'})

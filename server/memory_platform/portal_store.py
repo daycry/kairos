@@ -64,14 +64,16 @@ def cursor_anchor(cursor, binding, recent):
         if token.get('v') != (2 if recent else 1) or token.get('binding') != binding:
             raise ValueError()
         anchor, date = token['id'], None
-        if not isinstance(anchor, str) or not 1 <= len(anchor) <= 200:
+        if not isinstance(anchor, str) or not 1 <= len(anchor) <= 200 or '\x00' in anchor:
             raise ValueError()
+        anchor.encode()  # a lone surrogate is no text for PostgreSQL either (UnicodeError)
         if recent:
             date = datetime.fromisoformat(token['at'])
             if date.tzinfo is None:
                 raise ValueError()
+            date = date.astimezone(timezone.utc)
         return date, anchor
-    except (ValueError, TypeError, KeyError, AttributeError, UnicodeError, RecursionError):
+    except (ValueError, TypeError, KeyError, AttributeError, UnicodeError, RecursionError, OverflowError):
         raise MemoryError('invalid_cursor', 'Cursor does not match the collection filters', 422) from None
 
 

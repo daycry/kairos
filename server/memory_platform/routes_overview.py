@@ -12,8 +12,8 @@ from pydantic import AwareDatetime, Field
 from . import models as m
 from .errors import Forbidden, NotFound
 from .portal_store import JOB_STATES, VALIDATION_STATUSES
-from .store_auth import rotated_keys
-from .store_graph import document_ids, tag_names
+from .store_auth import key_alerts
+from .store_graph import DOCUMENT_REF
 
 
 # ---- A2 and A3: the optional parameters each collection of the portal gains. Without them the answer is the one of before. ----
@@ -55,6 +55,7 @@ OVERVIEW_PROJECTS = 100  # as many as `GET /v1/projects` lists
 JOBS_CAP = 500  # jobs counted per project and state; from here on the count means «this many or more»
 MEMORY_WINDOW, MEMORY_BUDGET = 5000, 20_000  # the newest live memories counted per project, and in the whole answer (shared among its projects)
 EVENT_WINDOW, EVENT_BUDGET = 2000, 10_000  # the same for the events since `since`
+WORK_LISTS, WORK_BUDGET = 50, 500  # the newest lists read per project (of the team, and of the caller), and in the whole answer: one list may hold 128 KB
 WORK_ITEMS = 10  # entries of work shown per project (the counts are of all of them)
 OVERVIEW_AGENTS = 20  # agents shown per project
 ATTENTION_PER_KIND = 20
@@ -83,18 +84,24 @@ EVENTS_SQL = """SELECT p.id AS project_id,w.agent_id,count(*) FILTER (WHERE w.pl
     GROUP BY p.id,w.agent_id"""
 # The open work of the team and of the caller (never the private lists of anyone else), as `team-work` and `work-state` show it: a closed list hides its tasks.
 WORK_SQL = """WITH lists AS (
-        SELECT 'team' AS scope,t.project_id,t.name,t.state,t.updated_at FROM memory.team_work_lists t WHERE t.project_id=ANY(%s) AND t.archived_at IS NULL
+        SELECT 'team' AS scope,p.id AS project_id,w.* FROM unnest(%(ids)s::text[]) AS p(id) CROSS JOIN LATERAL (
+            SELECT t.name,t.state,t.updated_at,row_number() OVER (ORDER BY t.updated_at DESC,t.name) AS nth FROM memory.team_work_lists t
+            WHERE t.project_id=p.id AND t.archived_at IS NULL ORDER BY t.updated_at DESC,t.name LIMIT %(lists)s+1) w
         UNION ALL
-        SELECT 'own',a.project_id,a.name,a.state,a.updated_at FROM memory.agent_work_lists a WHERE a.project_id=ANY(%s) AND a.actor_id=%s AND a.archived_at IS NULL
+        SELECT 'own',p.id,w.* FROM unnest(%(ids)s::text[]) AS p(id) CROSS JOIN LATERAL (
+            SELECT a.name,a.state,a.updated_at,row_number() OVER (ORDER BY a.updated_at DESC,a.name) AS nth FROM memory.agent_work_lists a
+            WHERE a.project_id=p.id AND a.actor_id=%(actor)s AND a.archived_at IS NULL ORDER BY a.updated_at DESC,a.name LIMIT %(lists)s+1) w
     ), entries AS (
         SELECT l.scope,l.project_id,l.name,l.updated_at,e.task,COALESCE(e.fields->>'status'='doing',false) AS doing,COALESCE(e.fields->'needs_input'='true'::jsonb,false) AS needs_input
         FROM lists l CROSS JOIN LATERAL (SELECT NULL::text AS task,l.state->'fields' AS fields UNION ALL SELECT k.key,k.value FROM jsonb_each(l.state->'tasks') k) e
-        WHERE COALESCE(l.state->'fields'->>'status','') NOT IN ('done','dropped') AND COALESCE(e.fields->>'status','') NOT IN ('done','dropped')
+        WHERE l.nth<=%(lists)s AND COALESCE(l.state->'fields'->>'status','') NOT IN ('done','dropped') AND COALESCE(e.fields->>'status','') NOT IN ('done','dropped')
     ), ranked AS (
         SELECT entries.*,count(*) FILTER (WHERE doing) OVER (PARTITION BY project_id) AS total_doing,count(*) FILTER (WHERE needs_input) OVER (PARTITION BY project_id) AS total_needs_input,
             row_number() OVER (PARTITION BY project_id ORDER BY needs_input DESC,updated_at DESC,name,task NULLS FIRST) AS place
         FROM entries WHERE doing OR needs_input
-    ) SELECT * FROM ranked WHERE place<=%s ORDER BY project_id,place"""
+    ) SELECT b.project_id,b.more,r.scope,r.name,r.task,r.updated_at,r.needs_input,r.total_doing,r.total_needs_input,r.place
+    FROM (SELECT project_id,bool_or(nth>%(lists)s) AS more FROM lists GROUP BY project_id) b LEFT JOIN ranked r ON r.project_id=b.project_id AND r.place<=%(items)s
+    WHERE b.more OR r.place IS NOT NULL ORDER BY b.project_id,r.place"""
 
 
 def _may(store, c, actor, project_id, permission):
@@ -122,7 +129,10 @@ def _token_attention(store, actor, now, project_ids):
             found.append({'kind': 'token_unused', 'action': 'revoke', **shown})
         elif expires and expires < now+TOKEN_EXPIRING:
             found.append({'kind': 'token_expiring', 'action': 'rotate', **shown})
-    rotated = rotated_keys(store, actor, [alert['credential_id'] for alert in found]) if found else set()
+    rotated, rotatable = key_alerts(store, actor, [alert['credential_id'] for alert in found]) if found else (set(), set())
+    for alert in found:
+        if alert['action'] == 'rotate' and alert['credential_id'] not in rotatable:  # say it, and offer what the caller can do about it
+            alert['action'] = 'review'
     return sorted((alert for alert in found if alert['credential_id'] not in rotated), key=lambda alert: (alert['expires_at'] or alert['last_used_at'] or now, alert['credential_id']))
 
 
@@ -142,7 +152,7 @@ def overview(store, actor, project_ids=None, since=None):
                               'temporal_projection': bool(visible[project_id]['policy'].get('temporal_projection')),
                               'jobs': {'counts': dict.fromkeys(JOB_STATES, 0), 'capped': [], 'oldest_pending_at': None},
                               'memories': {'counts': dict.fromkeys(VALIDATION_STATUSES, 0), 'rules': dict.fromkeys(VALIDATION_STATUSES, 0), 'truncated': False},
-                              'work': {'needs_input': 0, 'doing': 0, 'items': []}, 'activity': {'agents': [], 'truncated': False}} for project_id in ids}
+                              'work': {'needs_input': 0, 'doing': 0, 'items': [], 'truncated': False}, 'activity': {'agents': [], 'truncated': False}} for project_id in ids}
         if ids:
             c.execute('SET LOCAL jit=off')  # the estimates of many projects would compile for longer than the bounded reads take
             for row in c.execute(JOBS_SQL, (ids, list(JOB_STATES), JOBS_CAP+1)):
@@ -166,8 +176,11 @@ def overview(store, actor, project_ids=None, since=None):
                 if row['events']:
                     activity['agents'].append({'agent_id': row['agent_id'], 'events': row['events'], 'sessions': row['sessions'], 'last_at': row['last_at'],
                                                'by_type': dict(sorted(Counter(name for name in row['types'] if name in EVENT_TYPES).items()))})
-            for row in c.execute(WORK_SQL, (ids, ids, actor['id'], WORK_ITEMS)):
+            for row in c.execute(WORK_SQL, {'ids': ids, 'actor': actor['id'], 'lists': max(1, min(WORK_LISTS, WORK_BUDGET//len(ids))), 'items': WORK_ITEMS}):
                 work = found[row['project_id']]['work']
+                work['truncated'] = row['more']
+                if row['place'] is None:  # nothing open among the lists that were read
+                    continue
                 work.update(needs_input=row['total_needs_input'], doing=row['total_doing'])
                 work['items'].append({name: row[column] for name, column in (('scope', 'scope'), ('list', 'name'), ('task', 'task'), ('needs_input', 'needs_input'), ('updated_at', 'updated_at'))})
         for project_id, project in found.items():
@@ -176,13 +189,13 @@ def overview(store, actor, project_ids=None, since=None):
             project['activity']['truncated'] |= len(agents) > OVERVIEW_AGENTS
             del agents[OVERVIEW_AGENTS:]
             if project['jobs']['counts']['failed']:
-                alerts['jobs_failed'].append({'kind': 'jobs_failed', 'project_id': project_id, 'count': project['jobs']['counts']['failed'],
+                alerts['jobs_failed'].append({'kind': 'jobs_failed', 'project_id': project_id, 'count': project['jobs']['counts']['failed'], 'capped': 'failed' in project['jobs']['capped'] or None,
                                               'action': 'retry' if _may(store, c, actor, project_id, 'write') else 'review'})
             if _may(store, c, actor, project_id, 'admin'):  # who can turn them on; for anyone else they are fields of the project, not something to do
                 if project['capture_mode'] == 'off':
                     alerts['capture_off'].append({'kind': 'capture_off', 'project_id': project_id, 'action': 'enable'})
-                if not project['temporal_projection']:
-                    alerts['facts_off'].append({'kind': 'facts_off', 'project_id': project_id, 'count': with_facts[project_id], 'action': 'enable'})
+                if with_facts[project_id] and not project['temporal_projection']:  # without a fact that waits for it there is nothing to win
+                    alerts['facts_off'].append({'kind': 'facts_off', 'project_id': project_id, 'count': with_facts[project_id], 'capped': project['memories']['truncated'] or None, 'action': 'enable'})
     for alert in _token_attention(store, actor, now, project_ids):
         alerts[alert['kind']].append(alert)
     return {'since': since, 'generated_at': now, 'projects': list(found.values()), 'projects_truncated': len(readable) > len(ids),
@@ -197,23 +210,40 @@ SESSION_LISTED = 100  # tasks and documents shown
 TOOL_EVENTS = ('PostToolUse', 'PostToolUseFailure')  # the ones `GET /v1/tool-uses` counts
 TOOL_CONTENT = 4000  # characters: a summary capture is far below; the content of a full one is not read here
 TAG_KINDS = {'iniciativa': 'initiative', 'tarea': 'task', 'artefacto': 'artifact'}
-# `item_versions` holds the event of each version (its primary key), so the hook of the capture needs no scan of `events`.
-SESSION_SQL = """SELECT i.id,i.version,i.event_type,i.occurred_at,f.title,f.category,COALESCE(f.validation_status,'observed') AS validation_status,f.tags,f.evidence,v.hook,
-        CASE WHEN v.hook=ANY(%s) AND char_length(f.content)<=%s THEN f.content END AS tool_content
+# `item_versions` holds the event of each version (its primary key), so the hook of the capture needs no scan of `events`. Index `memory_items_session`. Neither the evidence nor the tags of a
+# memory leave the database: 2,000 memories may hold 80 MB of them.
+SESSION_SQL = """SELECT i.id,i.version,i.event_type,i.occurred_at,f.title,f.category,COALESCE(f.validation_status,'observed') AS validation_status,v.hook,
+        CASE WHEN v.hook=ANY(%s) AND char_length(f.content)<=%s THEN f.content END AS tool_content,
+        CASE WHEN v.hook IS NOT NULL AND jsonb_typeof(f.tags)='array' THEN (SELECT t.tag FROM jsonb_array_elements_text(f.tags) WITH ORDINALITY AS t(tag,n) WHERE starts_with(t.tag,'tool:') ORDER BY t.n LIMIT 1) END AS tool_tag
     FROM (SELECT m.* FROM memory.memory_items m WHERE m.project_id=%s AND m.session_id=%s AND NOT m.deleted AND m.superseded_by IS NULL ORDER BY m.occurred_at DESC,m.id DESC LIMIT %s) i
-    CROSS JOIN LATERAL jsonb_to_record(i.payload) AS f(title text,category text,validation_status text,tags jsonb,evidence jsonb,content text)
+    CROSS JOIN LATERAL jsonb_to_record(i.payload) AS f(title text,category text,validation_status text,tags jsonb,content text)
     LEFT JOIN LATERAL (SELECT x.body->'capture'->>'hook_event' AS hook FROM memory.item_versions x WHERE x.project_id=i.project_id AND x.item_id=i.id AND x.version=i.version) v ON true
     ORDER BY i.occurred_at DESC,i.id DESC"""
+# How many of these memories name each initiative, task and artifact in their tags, the most named first.
+TOUCHED_SQL = """SELECT q.prefix,q.name,count(*) AS memories FROM (
+        SELECT DISTINCT i.id,split_part(t.tag,':',1) AS prefix,btrim(substr(t.tag,strpos(t.tag,':')+1),E' \\t\\n\\r\\f\\v') AS name
+        FROM memory.memory_items i CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(i.payload->'tags')='array' THEN i.payload->'tags' ELSE '[]'::jsonb END) AS t(tag)
+        WHERE i.project_id=%s AND i.id=ANY(%s) AND strpos(t.tag,':')>0 AND split_part(t.tag,':',1)=ANY(%s)) q
+    WHERE q.name<>'' GROUP BY q.prefix,q.name ORDER BY count(*) DESC,q.prefix COLLATE "C",q.name COLLATE "C" LIMIT %s"""
+# How many of them cite each live document of the SAME project (`store_graph.document_ids`, in the database), the most cited first.
+CITED_SQL = """SELECT d.id,d.version,d.body->>'title' AS title,q.memories FROM (
+        SELECT r.document_id,count(*) AS memories FROM (
+            SELECT DISTINCT i.id,lower(m.found[2]) AS document_id
+            FROM memory.memory_items i CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(i.payload->'evidence')='array' THEN i.payload->'evidence' ELSE '[]'::jsonb END) AS e(value)
+                CROSS JOIN LATERAL regexp_matches(CASE WHEN strpos(e.value,'documental:')>0 THEN e.value ELSE '' END,%s,'g') AS m(found)
+            WHERE i.project_id=%s AND i.id=ANY(%s) AND m.found[1]=i.project_id) r GROUP BY r.document_id) q
+    JOIN memory.documents d ON d.project_id=%s AND d.id=q.document_id AND NOT d.deleted ORDER BY q.memories DESC,d.id COLLATE "C" LIMIT %s"""
+CITED_PATTERN = DOCUMENT_REF.pattern.replace(r'\b', r'\y')  # the word boundary of PostgreSQL
 
 
-def _tool_use(row, tags):
+def _tool_use(row):
     """(tool, failed) of a technical capture: from its JSON when it is short, else from its tag."""
     try:
         summary = json.loads(row['tool_content'] or '')
     except ValueError:
         summary = None
     summary = summary if isinstance(summary, dict) else {}
-    tool = summary.get('tool') or next((tag.removeprefix('tool:') for tag in tags if tag.startswith('tool:')), 'unknown')
+    tool = summary.get('tool') or (row['tool_tag'] or '').removeprefix('tool:') or 'unknown'
     return str(tool)[:200], row['hook'] == 'PostToolUseFailure' or summary.get('status') == 'failed' or (row['title'] or '').endswith(': failed')
 
 
@@ -228,11 +258,10 @@ def session_summary(store, actor, project_id, session_id):
             raise NotFound()
         rows = c.execute(SESSION_SQL, (list(TOOL_EVENTS), TOOL_CONTENT, project_id, session_id, SESSION_WINDOW+1)).fetchall()
         truncated, memories, technical = len(rows) > SESSION_WINDOW, [], 0
-        uses, failures, touched, cited = Counter(), Counter(), Counter(), Counter()
+        uses, failures, touched, cited = Counter(), Counter(), [], []
         for row in rows[:SESSION_WINDOW]:
-            tags = [tag for tag in row['tags'] or [] if isinstance(tag, str)]
             if row['hook'] in TOOL_EVENTS:
-                tool, failed = _tool_use(row, tags)
+                tool, failed = _tool_use(row)
                 uses[tool] += 1
                 failures[tool] += failed
                 continue
@@ -241,16 +270,16 @@ def session_summary(store, actor, project_id, session_id):
                 continue
             memories.append({'item_id': row['id'], 'version': row['version'], 'title': row['title'] or '', 'event_type': row['event_type'], 'category': row['category'],
                              'validation_status': row['validation_status'], 'occurred_at': row['occurred_at'], 'ref': f"episodic:{project_id}:{row['id']}:{row['version']}"})
-            touched.update({(TAG_KINDS[prefix], name) for prefix, name in tag_names(tags, TAG_KINDS)})
-            cited.update(document_ids(project_id, row['evidence']))
-        documents = c.execute("SELECT id,version,body->>'title' AS title FROM memory.documents WHERE project_id=%s AND id=ANY(%s) AND NOT deleted ORDER BY id LIMIT %s",
-                              (project_id, list(cited), SESSION_LISTED)).fetchall() if cited else []
+        if memories:
+            ids = [memory['item_id'] for memory in memories]
+            touched = c.execute(TOUCHED_SQL, (project_id, ids, list(TAG_KINDS), SESSION_LISTED+1)).fetchall()
+            cited = c.execute(CITED_SQL, (CITED_PATTERN, project_id, ids, project_id, SESSION_LISTED+1)).fetchall()
     return {'project_id': project_id, 'session_id': session['id'], 'agent_id': session['agent_id'], 'started_at': session['started_at'], 'ended_at': session['ended_at'],
             'memories': {'total': len(memories), 'items': memories[:SESSION_MEMORIES]}, 'technical_events': technical,
             'tools': [{'tool': tool, 'uses': count, 'failures': failures[tool]} for tool, count in sorted(uses.items(), key=lambda pair: (-pair[1], pair[0]))],
-            'touched': [{'kind': kind, 'name': name, 'memories': count} for (kind, name), count in sorted(touched.items(), key=lambda pair: (-pair[1], pair[0]))][:SESSION_LISTED],
-            'documents': [{'document_id': row['id'], 'version': row['version'], 'title': row['title'] or '', 'ref': f"documental:{project_id}:{row['id']}:{row['version']}", 'memories': cited[row['id']]} for row in documents],
-            'truncated': truncated}
+            'touched': [{'kind': TAG_KINDS[row['prefix']], 'name': row['name'], 'memories': row['memories']} for row in touched[:SESSION_LISTED]],
+            'documents': [{'document_id': row['id'], 'version': row['version'], 'title': row['title'] or '', 'ref': f"documental:{project_id}:{row['id']}:{row['version']}", 'memories': row['memories']} for row in cited[:SESSION_LISTED]],
+            'truncated': truncated or len(touched) > SESSION_LISTED or len(cited) > SESSION_LISTED}
 
 
 # ---- A6: the versions of a memory ----
