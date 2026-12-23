@@ -1,8 +1,10 @@
 """T-60 (CA-31, DC-06, DC-08): a client whose identifier is the address of its own document. It is downloaded only from the hosts of the list, through the real `memory-egress` proxy."""
 import asyncio
+import gzip
 import json
 import time
 import unittest
+import zlib
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
@@ -117,8 +119,11 @@ class ResolveTests(CimdFixture):
             with self.subTest(headers=headers):
                 self.publish(body + b' ' * (5121 - len(body)), **headers)
                 self.assertEqual(self.resolve(), 'invalid_client')
-        self.publish(DOCUMENT, **{'Content-Encoding': 'gzip'})
-        self.assertEqual(self.resolve(), 'invalid_client', 'nor compressed: its size would not be known')
+        for encoding, packed in (('gzip', gzip.compress(body)), ('deflate', zlib.compress(body))):
+            with self.subTest(encoding=encoding):
+                self.assertLess(len(packed), 5120)
+                self.publish(packed, **{'Content-Encoding': encoding})
+                self.assertEqual(self.resolve(), 'invalid_client', 'nor compressed, although it is small and good: its size would not be known')
 
     def test_five_seconds_for_everything(self):
         self.assertEqual(oauth_clients.CIMD_SECONDS, 5)
