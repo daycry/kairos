@@ -6,7 +6,7 @@
 
 | Tema / preguntas | Documento dueño | Fuentes de implementación |
 |---|---|---|
-| Instalación rápida, E5, asistente y OpenCode Cloud | [Servidor](server-install.es.md) y [configuración](configuration.md) | [Paquete](../packaging/standalone/README.md), [modelos](../packaging/standalone/EMBEDDINGS.es.md), [asistente](../packaging/standalone/first_run.py), [stack](../packaging/standalone/stack.py) |
+| Instalación rápida, E5, asistente y OpenCode Cloud | [Servidor](server-install.es.md) y [configuración](configuration.md) | [Paquete](../packaging/standalone/README.es.md), [modelos](../packaging/standalone/EMBEDDINGS.es.md), [asistente](../packaging/standalone/first_run.py), [stack](../packaging/standalone/stack.py) |
 | Servidor desde cero, primer acceso y despliegue remoto | [server-install.es.md](server-install.es.md) | [despliegue](../scripts/deploy-memory.py), [Compose](../docker-compose.yml) |
 | VPS con HestiaCP: plantillas nginx, puerto local, Portainer | [server-install-hestia.es.md](server-install-hestia.es.md) | [plantillas](../server/memory_platform/hestia/kairos.stpl), [despliegue](../scripts/deploy-memory.py) |
 | Archivos de entorno, modelos, plazos y parámetros avanzados | [configuration.md](configuration.md) | [configuración](../server/memory_platform/config.py), [Compose](../docker-compose.yml) |

@@ -32,7 +32,7 @@
 
 El manual explica el panel. La guía del servidor cubre el primer despliegue y la referencia de configuración describe sus parámetros. Instalación de clientes explica la conexión de agentes. Identidad cubre usuarios, permisos y claves. Integración define entrega y conciliación. Operación reúne mantenimiento y recuperación. Arquitectura explica cómo encajan los componentes.
 
-Los README de los componentes entran en el detalle de cada uno: [cliente](../client/README.md), [servidor MCP](../mcp/README.md) y [paquete de instalación rápida](../packaging/standalone/README.md).
+Los README de los componentes entran en el detalle de cada uno: [cliente](../client/README.md), [servidor MCP](../mcp/README.md) y [paquete de instalación rápida](../packaging/standalone/README.es.md).
 
 ## Estado de esta documentación
 
@@ -60,7 +60,7 @@ El inglés es el idioma por defecto (`X.md`) y la edición en español está a s
 | [Identidad](identity.md) | [Estudio del parser](cli-parser-research.md) |
 | [Integración](integration.md) | |
 | [Operación](operations.md) | |
-| README del [cliente](../client/README.md), del [servidor MCP](../mcp/README.md) y del [paquete](../packaging/standalone/README.md) | |
+| README del [cliente](../client/README.md), del [servidor MCP](../mcp/README.md) y del [paquete](../packaging/standalone/README.es.md) | |
 
 El roadmap conserva el idioma en que se escribió cada plan.
 

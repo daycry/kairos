@@ -12,7 +12,7 @@ La memoria compartida de Claude Code, Codex y OpenCode, en un servidor tuyo.
 
 [![CI](https://github.com/daycry/kairos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/daycry/kairos/actions/workflows/ci.yml)
 [![MCP](https://img.shields.io/badge/MCP-34_herramientas-11694f)](docs/contracts/kairos-mcp.json)
-[![Docker](https://img.shields.io/badge/Docker-Portainer-1478b8)](packaging/standalone/README.md)
+[![Docker](https://img.shields.io/badge/Docker-Portainer-1478b8)](packaging/standalone/README.es.md)
 
 [**Descargar el Compose**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Última versión](https://github.com/daycry/kairos/releases/latest) · [Inicio rápido](#inicio-rápido) · [**Conectar un agente**](docs/install.es.md) · [**Todas las guías**](docs/index.es.md)
 
@@ -75,8 +75,7 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api cat /tmp/kairos-
 
 Si la API está arrancando, espera unos segundos y repite únicamente el segundo comando.
 
-<!-- H2: login -->
-Abre [http://127.0.0.1:5173/](http://127.0.0.1:5173/), introduce el código temporal, crea una contraseña de al menos 12 caracteres para `admin` y termina el asistente. Después abre **Configuración** y crea tu primer proyecto.
+Abre [http://127.0.0.1:5173/](http://127.0.0.1:5173/) y escribe el código temporal. A Kairos se entra con Google, así que el asistente pide un cliente de Google tuyo (gratuito): muestra la dirección exacta que debes registrar y tú copias el ID, el secreto y tu correo de Google. Al terminar, pulsa **Entrar con Google**, abre **Configuración** y crea tu primer proyecto. [Paso a paso](docs/server-install.es.md#primer-acceso).
 
 El Compose fija sus cinco imágenes por digest, las descarga de `ghcr.io/daycry/kairos` y publica un solo puerto, en el propio host. En un servidor remoto prepara un proxy HTTPS **antes** del primer acceso: el asistente guarda el origen exacto de tu navegador.
 
@@ -139,7 +138,6 @@ Son tres proyectos separados. Cada uno funciona sin los otros dos.
 | [**kairos-mem**](https://github.com/daycry/kairos-mem) 1.0.0 | Plugin de memoria para Claude Code, Codex y OpenCode. Captura las sesiones y las guarda en tu disco, sin cuenta | Puede sincronizar esa memoria local con un servidor Kairos |
 | [**custom-agents**](https://github.com/daycry/custom-agents) | Flujo de desarrollo: requisitos, plan, revisión y evidencias | Publica en Kairos el conocimiento aprobado y comparte el estado del trabajo. [Integración](docs/integration.md) |
 
-<!-- H2: login -->
 `kairos-mem login` necesita el servidor OAuth de Kairos, que **la 0.5.0 no incluye**: llega en una versión posterior. Con la 0.5.0, `kairos-mem` funciona en local y los agentes llegan al servidor con el cliente y la clave descritos arriba. El [contrato OAuth para clientes](docs/contracts/kairos-oauth-clients.es.md) sigue siendo un borrador.
 
 ## Seguridad y privacidad
@@ -182,13 +180,13 @@ python scripts/deploy-memory.py --apply
 
 El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. Para pasar de 0.4.x a 0.5.0, reserva una ventana de mantenimiento y añade `--stop-services-before-migrate`. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations.md#desplegar).
 
-**Instalación rápida.** La 0.5.0 está pensada para instalaciones nuevas y no hay un procedimiento probado para actualizar una existente. No sustituyas su Compose sin una copia de los cinco volúmenes.
+**Instalación rápida.** Desde la 0.5.0, copia los volúmenes, sustituye el Compose y ejecuta tres comandos: las personas dejan de usar contraseña y entran con Google; los datos y las claves de API se conservan. [Pasos](docs/server-install.es.md#actualizar-desde-la-050).
 
 Lee el [registro de cambios](CHANGELOG.es.md) antes de actualizar.
 
 ## Copias de seguridad
 
-- **Instalación rápida.** Para el stack con `docker compose -p kairos -f kairos-compose.yaml stop` y copia **juntos** sus cinco volúmenes: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings` y `kairos_provider`. Contienen credenciales: protege la copia. No uses nunca `down -v`.
+- **Instalación rápida.** Para el stack con `docker compose -p kairos -f kairos-compose.yaml stop` y copia **juntos** sus seis volúmenes: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` y `kairos_identity` (la 0.5.0 no tiene el último). Contienen credenciales: protege la copia. No uses nunca `down -v`.
 - **Despliegue avanzado.** `memory-admin backup` escribe una copia con un manifiesto SHA-256. El servicio opcional `memory-backup` hace copias cifradas periódicas y las saca del servidor. [Copias y restauración](docs/operations.md#inspección-y-copia-de-base).
 
 Una copia solo sirve si se restaura. Pruébala en una base aislada.
@@ -227,7 +225,7 @@ La documentación se escribe en inglés (`X.md`) y en español (`X.es.md`). `scr
 
 | Quieres… | Lee |
 |---|---|
-| Instalar el servidor | [Servidor](docs/server-install.es.md) · [HestiaCP](docs/server-install-hestia.es.md) · [Paquete de instalación rápida](packaging/standalone/README.md) |
+| Instalar el servidor | [Servidor](docs/server-install.es.md) · [HestiaCP](docs/server-install-hestia.es.md) · [Paquete de instalación rápida](packaging/standalone/README.es.md) |
 | Conectar un agente | [Clientes](docs/install.es.md) |
 | Usar el portal | [Manual](docs/manual.md) |
 | Gestionar personas, proyectos y claves | [Identidad](docs/identity.md) |

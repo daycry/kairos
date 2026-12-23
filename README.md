@@ -75,8 +75,7 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api cat /tmp/kairos-
 
 If the API is still starting, wait a few seconds and repeat only the second command.
 
-<!-- H2: login -->
-Open [http://127.0.0.1:5173/](http://127.0.0.1:5173/), type the temporary code, create a password of at least 12 characters for `admin` and finish the assistant. Then open **Configuración** (Settings) and create your first project.
+Open [http://127.0.0.1:5173/](http://127.0.0.1:5173/) and type the temporary code. People sign in to Kairos with Google, so the assistant asks for a Google client of your own (free): it shows the exact address to register, and you copy the ID, the secret and your Google e-mail. When it finishes, press **Entrar con Google** (Sign in with Google), open **Configuración** (Settings) and create your first project. [Step by step](docs/server-install.md#first-access).
 
 The Compose file pins its five images by digest, downloads them from `ghcr.io/daycry/kairos` and publishes one port, on the host itself. For a remote server, prepare an HTTPS proxy **before** the first access: the assistant records the exact origin of your browser.
 
@@ -139,7 +138,6 @@ They are three separate projects. Each one works without the other two.
 | [**kairos-mem**](https://github.com/daycry/kairos-mem) 1.0.0 | Memory plugin for Claude Code, Codex and OpenCode. It captures sessions and keeps them on your disk, without an account | It can sync that local memory with a Kairos server |
 | [**custom-agents**](https://github.com/daycry/custom-agents) | Development workflow: requirements, plan, review and evidence | It publishes approved knowledge in Kairos and shares the state of the work. [Integration](docs/integration.md) |
 
-<!-- H2: login -->
 `kairos-mem login` needs the OAuth server of Kairos, which **0.5.0 does not include**: it arrives in a later version. With 0.5.0, `kairos-mem` works in local, and agents reach the server with the client and the key described above. The [OAuth contract for clients](docs/contracts/kairos-oauth-clients.md) is still a draft.
 
 ## Security and privacy
@@ -182,13 +180,13 @@ python scripts/deploy-memory.py --apply
 
 The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.5.0, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations.md#desplegar).
 
-**Quick install.** Release 0.5.0 is meant for new installations, and there is no tested procedure to update one in place. Do not replace its Compose file without a copy of the five volumes.
+**Quick install.** From 0.5.0, copy the volumes, replace the Compose file and run three commands: people stop using passwords and sign in with Google; data and API keys are kept. [Steps](docs/server-install.md#update-from-050).
 
 Read the [changelog](CHANGELOG.md) before any update.
 
 ## Backups
 
-- **Quick install.** Stop the stack with `docker compose -p kairos -f kairos-compose.yaml stop` and copy its five volumes **together**: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings` and `kairos_provider`. They contain credentials: protect the copy. Never use `down -v`.
+- **Quick install.** Stop the stack with `docker compose -p kairos -f kairos-compose.yaml stop` and copy its six volumes **together**: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` and `kairos_identity` (0.5.0 does not have the last one). They contain credentials: protect the copy. Never use `down -v`.
 - **Advanced deployment.** `memory-admin backup` writes a copy with a SHA-256 manifest. The optional `memory-backup` service makes encrypted copies on a schedule and sends them out of the server. [Backups and restore](docs/operations.md#inspección-y-copia-de-base).
 
 A copy is only useful if it restores. Test it in an isolated database.

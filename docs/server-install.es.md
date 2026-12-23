@@ -2,7 +2,7 @@
 
 # Instalar el servidor desde cero
 
-Esta guía instala una instancia nueva. Para actualizar una instalación con datos utiliza [operación y recuperación](operations.md). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
+Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations.md). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
 
 | Modalidad | Para quién | Embeddings |
 |---|---|---|
@@ -11,7 +11,7 @@ Esta guía instala una instancia nueva. Para actualizar una instalación con dat
 
 ## Paquete de instalación rápida
 
-Para una instancia nueva usa Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64 o Docker Desktop con contenedores Linux x86-64. El paquete permite trabajar con CPU, sin Ollama ni cuenta externa.
+Para una instancia nueva usa Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64 o Docker Desktop con contenedores Linux x86-64. El paquete funciona con CPU, sin Ollama. Al portal se entra con Google, así que necesitas una cuenta de Google que pueda crear un cliente en [Google Cloud](https://console.cloud.google.com/auth/clients), que es gratuito. Los agentes usan claves de API y no necesitan Google.
 
 [**Descargar kairos-compose.yaml**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
@@ -21,7 +21,7 @@ Elige **una** ruta para una instalación nueva. Docker y Portainer pueden descar
 
 Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía y abre una terminal allí. En Linux también puedes descargarlo con `curl -fLO https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml`.
 
-Desde la 0.5.0, cada imagen del archivo va fijada por su digest (`ghcr.io/daycry/kairos:<versión>-<rol>@sha256:…`): Docker descarga exactamente el contenido publicado aunque una etiqueta cambie. Si la release incluye `kairos-compose.yaml.sha256`, guárdalo junto al archivo y ejecuta `sha256sum -c kairos-compose.yaml.sha256`; debe responder `OK`. La release 0.5.0 **no** lo lleva entre sus adjuntos.
+Desde la 0.5.0, cada imagen del archivo va fijada por su digest (`ghcr.io/daycry/kairos:<versión>-<rol>@sha256:…`): Docker descarga exactamente el contenido publicado aunque una etiqueta cambie. Para comprobar el archivo, guarda junto a él `kairos-compose.yaml.sha256` de la misma release y ejecuta `sha256sum -c kairos-compose.yaml.sha256`; debe responder `OK`.
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml up -d
@@ -38,10 +38,14 @@ Si la API está arrancando, espera unos segundos y repite únicamente el segundo
 
 ### Primer acceso
 
-<!-- H2: login -->
-Abre [el portal en el host Docker](http://127.0.0.1:5173/). En un servidor remoto prepara primero un proxy HTTPS que conserve Host y el origen del navegador. La configuración inicial solo publica el puerto en el propio host.
+Abre [el portal en el host Docker](http://127.0.0.1:5173/). En un servidor remoto prepara primero un proxy HTTPS con un nombre de dominio, que conserve Host y el origen del navegador: Google no admite direcciones IP ni HTTP fuera del propio equipo. La configuración inicial solo publica el puerto en el propio host.
 
-Introduce el código temporal, crea una contraseña de al menos 12 caracteres para `admin` y confirma el asistente. Entra en **Configuración** para crear tu primer proyecto.
+1. Escribe el código temporal.
+2. El asistente muestra la dirección de retorno, por ejemplo `http://127.0.0.1:5173/oauth/google/callback`, con un botón para copiarla. En [Google Cloud, Clientes](https://console.cloud.google.com/auth/clients) crea un cliente de tipo **Aplicación web** y añade esa dirección, tal cual, en **URIs de redireccionamiento autorizados**.
+3. Copia en el asistente el ID y el secreto del cliente, y escribe tu correo de Google. Si la aplicación de Google está en modo de pruebas, añade el correo a sus usuarios de prueba.
+4. En **Memoria**, deja la generación desactivada o selecciona las funciones y el proveedor. Revisa la dirección y pulsa **Instalar Kairos**.
+
+Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Configuración** para crear tu primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.md) si el portal no vuelve a estar disponible.
 
 ## Instalación sin conexión con el ZIP
 
@@ -79,12 +83,25 @@ Si la API aún está arrancando, espera unos segundos y repite el último comand
 
 ### Completar el alta
 
-<!-- H2: login -->
-Abre [el portal local](http://127.0.0.1:5173/) o la dirección HTTPS definitiva. En remoto configura antes un proxy que conserve Host y el origen del navegador. HTTP solo se admite en local.
+Sigue los pasos del [primer acceso](#primer-acceso). La búsqueda y los agentes funcionan sin conexión. Para entrar en el portal, el servidor y el navegador necesitan llegar a Google.
 
-Introduce el código temporal y elige una contraseña de al menos 12 caracteres para `admin`. En **Memoria**, deja la generación desactivada o selecciona las funciones y el proveedor. Confirma la dirección, espera al reinicio y entra en **Configuración** para crear el primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.md) si el portal no vuelve a estar disponible.
+## Actualizar desde la 0.5.0
 
-### Opcional · Construir el ZIP desde el código fuente
+La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google. Se conservan los datos, las claves, los permisos y los ajustes. Para antes el stack y copia [todos sus volúmenes](../packaging/standalone/README.es.md#copias-de-seguridad). Después sustituye `kairos-compose.yaml` por el de la versión nueva y ejecuta, desde la misma carpeta y con el mismo `.env`:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml up -d
+docker compose -p kairos -f kairos-compose.yaml run --rm configure-google
+docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-mcp memory-web
+```
+
+El segundo comando muestra la dirección exacta que debes registrar en Google y pide el ID de cliente, el secreto y tu correo de Google. Si se interrumpe, repítelo. Hasta que termines, los agentes siguen funcionando con sus claves y el portal avisa de que Google no está configurado. El portal puede tardar un minuto en volver tras el tercer comando. Después pulsa **Entrar con Google** antes de 72 horas.
+
+Con el ZIP, ejecuta primero `docker image load -i images.tar` y omite `-f kairos-compose.yaml`. Con Portainer, actualiza el stack y ejecuta el segundo comando en una terminal del host. La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-050) tiene los detalles, las demás cuentas y cómo cambiar de cliente más adelante.
+
+## Construir el paquete
+
+### Construir el ZIP desde el código fuente
 
 Para construirlo desde el repositorio, abre una terminal en la raíz y usa Python 3.11+ con Docker activo, en un host Linux x86-64 o en Docker Desktop con contenedores Linux x86-64. La primera compilación descarga dependencias y verifica los pesos de E5.
 
@@ -93,9 +110,20 @@ python -m pip install PyYAML==6.0.3
 python packaging/standalone/bundle.py
 ```
 
-El ZIP y su carpeta descomprimida quedan en `.cache/`. Consulta `SHA256SUMS` para comprobar los ficheros. La [guía del paquete](../packaging/standalone/README.md) también viaja dentro del ZIP.
+El ZIP y su carpeta descomprimida quedan en `.cache/`. Consulta `SHA256SUMS` para comprobar los ficheros. La [guía del paquete](../packaging/standalone/README.es.md) también viaja dentro del ZIP.
 
-Para el archivo del registro de una release, ejecuta primero el workflow **Publish Kairos images** y guarda en `digests.txt` las cinco líneas `imagen@sha256:…` de su resumen. Después ejecuta `python packaging/standalone/bundle.py registry --digests digests.txt`. Sube a la release `kairos-compose.yaml` y `kairos-compose.yaml.sha256` desde `.cache/kairos-<versión>-linux-amd64/`. Sin `--digests` el empaquetador se niega a generar el archivo.
+### Publicar el archivo del registro de una release
+
+Ejecuta el workflow **Publish Kairos images**. Al terminar, su artefacto `kairos-compose` contiene `kairos-compose.yaml` y `kairos-compose.yaml.sha256`, generados con los digests publicados. Adjunta **los dos** a la release:
+
+```sh
+gh run download <ejecución> --name kairos-compose --dir kairos-compose
+cd kairos-compose
+sha256sum -c kairos-compose.yaml.sha256
+gh release upload v<versión> kairos-compose.yaml kairos-compose.yaml.sha256 --repo daycry/kairos
+```
+
+Para generarlos a mano, guarda en `digests.txt` las cinco líneas `imagen@sha256:…` del resumen del workflow y ejecuta `python packaging/standalone/bundle.py registry --digests digests.txt`. Los dos quedan en `.cache/kairos-<versión>-linux-amd64/`. Sin `--digests` el empaquetador se niega a generarlos.
 
 ## Despliegue avanzado desde el repositorio
 
