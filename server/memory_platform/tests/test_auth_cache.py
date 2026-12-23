@@ -661,26 +661,31 @@ READ_TABLES = ('project_grants', 'api_keys')
 WRITE_TABLES = ('actors', 'project_grants', 'api_keys', 'web_sessions')
 # SQL whose table name is not spelled out (an f-string, a `+`, `%`, `.format`, `sql.Identifier`): the scan cannot see WHICH table, so it is an unknown table everywhere except here. Each entry
 # is (the tables it can reach, read from the source of truth; None = any table of the schema), (the restricted tables it may WRITE), why, and an extra check returning problems.
-# Invariant 2 (design.md:71) for `prune_tables`: it deletes sessions that are already dead (expired, or revoked and past the window): no access changes, so there is nothing for
+# Invariant 2 (design.md:71) for `prune_tables`: it deletes sessions, and tokens of applications, that are already dead (expired, or revoked and past the window): no access changes, so there is nothing for
 # `invalidate_auth` to empty (an operator transaction on a direct connection resolves no permissions), and the run leaves ONE `retention_prune` audit event with the rows deleted per table.
 
 
 WEB_SESSIONS_DEAD = '(t.expires_at < %(cutoff)s OR (t.revoked_at IS NOT NULL AND t.revoked_at < %(cutoff)s))'  # the predicate of `admin.py` RETENTION_TABLES: expired, or revoked before the cutoff
+# The same for the tokens of applications (R33), and no other kind of key.
+RETENTION_DEAD = {'web_sessions': WEB_SESSIONS_DEAD, 'api_keys': "t.kind = 'oauth' AND " + WEB_SESSIONS_DEAD}
 
 
-def _web_sessions_only_dead():
-    """The exact predicate, blanks normalised. A web_sessions that leaves the retention is NOT a failure (it deletes nothing); any other predicate must be reviewed and put here."""
-    keys = [key for key in admin.RETENTION_TABLES if str(key).replace('"', '').strip().lower() == 'web_sessions']  # `'WEB_SESSIONS'` and `'"web_sessions"'` are that table too
-    problems = ['web_sessions appears under several keys of the retention: %r' % keys] if len(keys) > 1 else []
-    for key in keys:
-        predicate = ' '.join(str(admin.RETENTION_TABLES[key][0]).split())
-        if predicate != WEB_SESSIONS_DEAD:
-            problems.append('the retention of web_sessions (key %r) changed: %r is not %r; review that it deletes only dead sessions, then update WEB_SESSIONS_DEAD' % (key, predicate, WEB_SESSIONS_DEAD))
+def _only_dead_credentials():
+    """The exact predicates, blanks normalised. A table that leaves the retention is NOT a failure (it deletes nothing); any other predicate must be reviewed and put here."""
+    problems = []
+    for table, dead in RETENTION_DEAD.items():
+        keys = [key for key in admin.RETENTION_TABLES if str(key).replace('"', '').strip().lower() == table]  # `'WEB_SESSIONS'` and `'"web_sessions"'` are that table too
+        if len(keys) > 1:
+            problems.append('%s appears under several keys of the retention: %r' % (table, keys))
+        for key in keys:
+            predicate = ' '.join(str(admin.RETENTION_TABLES[key][0]).split())
+            if predicate != dead:
+                problems.append('the retention of %s (key %r) changed: %r is not %r; review that it deletes only dead credentials, then update RETENTION_DEAD' % (table, key, predicate, dead))
     return problems
 
 
 DYNAMIC_SQL = {
-    ('admin.py', 'prune_tables'): (lambda sources: set(admin.RETENTION_TABLES), {'web_sessions'}, 'operator retention over its own list of tables; the only restricted table in it is web_sessions, and only dead ones', _web_sessions_only_dead),
+    ('admin.py', 'prune_tables'): (lambda sources: set(admin.RETENTION_TABLES), {'web_sessions', 'api_keys'}, 'operator retention over its own list of tables; the restricted ones in it are web_sessions and api_keys, and only dead sessions and dead tokens of applications', _only_dead_credentials),
     ('admin.py', 'inspect_store'): (None, set(), 'operator command: `SELECT count(*)` over every table of the schema, a number per table', None),
     ('backup.py', 'table_digest'): (None, set(), 'operator backup: one SELECT per table of the schema, hashed row by row into a fingerprint; nothing is returned or written', None),
     ('admin.py', 'derive_single_fragment'): (lambda sources: spelled_tables(sources, 'admin.py', 'derive_single_fragment'), set(), 'operator command: reads the body of one document or item; the two tables are constants of the function', None),
@@ -1254,7 +1259,8 @@ def dynamic_table_violations(sources=None):
                 problems.append('%s:%s may reach any table and composes something that is not a SELECT' % (file, function))
         else:
             problems += ['%s:%s spells no table: what can it reach?' % (file, function)] if not reach else []
-            problems += ['%s:%s can reach %s, a table whose rows decide an access' % (file, function, table) for table in sorted(reach & set(READ_TABLES))]
+            pruned = set(RETENTION_DEAD) if (file, function) == ('admin.py', 'prune_tables') else set()  # its `extra` checks the exact predicate: only credentials that open nothing any more
+            problems += ['%s:%s can reach %s, a table whose rows decide an access' % (file, function, table) for table in sorted(reach & set(READ_TABLES) - pruned)]
             problems += ['%s:%s can write %s, which it does not declare' % (file, function, table) for table in sorted(reach & set(WRITE_TABLES) - writes)]
         problems += extra() if extra else []
     return problems
@@ -1455,8 +1461,9 @@ class ResolverBoundaryTests(unittest.TestCase):
         self.assertEqual(outside, {})
         self.assertEqual(stale, [])
         self.assertEqual(dynamic_table_violations(), [])
-        with patch.dict(admin.RETENTION_TABLES, {'api_keys': ('true', '')}):
-            self.assertTrue(dynamic_table_violations(), 'a credential table in the retention list must fail')
+        for predicate in ('true', WEB_SESSIONS_DEAD, admin.RETENTION_TABLES['api_keys'][0].replace("'oauth'", "'ci'")):
+            with patch.dict(admin.RETENTION_TABLES, {'api_keys': (predicate, '')}):
+                self.assertTrue(dynamic_table_violations(), 'the retention of the keys must keep to dead tokens of applications')
         with patch.dict(admin.RETENTION_TABLES, {'project_grants': ('true', '')}):
             self.assertTrue(dynamic_table_violations())
         with patch.dict(admin.RETENTION_TABLES, {'actors': ('true', '')}):

@@ -1,6 +1,6 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import type { ApiKey, Capabilities, IssuedKey, ListedUser, Project, ProjectGrant, Scope, ShareLevel } from './memory-types.ts';
-import { levelNames, levelScopes, permissionNames, scopeNames, tokenDays } from './credentials.ts';
+import { keyKind, keyOrigin, levelNames, levelScopes, permissionNames, scopeNames, tokenDays } from './credentials.ts';
 import { mountInvitations } from './invitations-panel.ts';
 import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, isolated, panel, panelDialog, sessionRows, submitButton } from './portal-ui.ts';
 
@@ -177,12 +177,6 @@ interface Directory {
   refresh: () => Promise<void>;
 }
 
-function summary(name: string, item: ApiKey) {
-  const row = el('article', 'access-row');
-  row.append(el('h3', '', name), el('p', 'hint', 'Proyectos: ' + item.project_ids.join(', ') + ' · Permisos: ' + permissionNames(item.scopes)));
-  return row;
-}
-
 function showKey(signal: AbortSignal, issued: IssuedKey) {
   if (!issued.token) throw new MemoryApiError(502, 'missing_key');
   const { dialog: d, body, status } = panelDialog(signal, 'Guarda el token ahora',
@@ -193,6 +187,7 @@ function showKey(signal: AbortSignal, issued: IssuedKey) {
   body.append(button('Copiar token', async () => {
     try { await navigator.clipboard.writeText(input.value); status.textContent = 'Token copiado.'; }
     catch { input.select(); status.textContent = 'Token seleccionado. Usa la opción Copiar de tu navegador.'; }
+    status.scrollIntoView({ block: 'nearest' }); // below the button: out of sight on a phone or with the zoom at 200 %
   }, 'button secondary'));
   return new Promise<void>(resolve => {
     d.addEventListener('close', () => { input.value = ''; resolve(); }, { once: true });
@@ -206,8 +201,10 @@ function fixed(key: ApiKey): string {
   return key.scopes.includes('admin') ? 'Puede administrar proyectos, y un token no: crea un token nuevo y revoca esta clave.' : '';
 }
 
-function keyRow({ options: { api, signal, setIssuing, target, capabilities }, refresh, status }: Directory, key: ApiKey) {
-  const row = summary(key.name, key);
+function keyRow({ options: { api, signal, setIssuing, target, capabilities, actorId }, refresh, status }: Directory, key: ApiKey) {
+  const row = el('article', 'access-row'); const heading = el('h3'); heading.append(isolated(key.name));
+  row.append(heading, el('p', 'hint', keyKind(key)), ...keyOrigin(key), el('p', 'hint', 'Proyectos: ' + key.project_ids.join(', ') + ' · Permisos: ' + permissionNames(key.scopes)));
+  if (key.owner && key.owner.id !== actorId) { const owner = el('p', 'hint'); owner.append(el('span', '', 'Usuario: '), isolated(key.owner.username)); row.append(owner); }
   const expired = !!key.expires_at && Date.parse(key.expires_at) <= Date.now();
   const badge = el('span', 'badge', key.revoked_at ? 'Revocada' : expired ? 'Caducada' : 'Activa');
   badge.dataset.status = key.revoked_at || expired ? 'revoked' : 'active';

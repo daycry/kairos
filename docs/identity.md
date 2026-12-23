@@ -156,6 +156,8 @@ To check the MCP connection, call `projects` with `{}` and then `capture_policy`
 
 **Applications that sign in by themselves.** An agent with OAuth needs no key: it [registers, asks for access and gets a token](configuration.md#oauth-applications). It opens a page of the portal in the browser. Sign in there, check which application asks and where it goes back to, choose **Nivel de acceso** (Access level), **Proyectos** (Projects) and **Duración del acceso** (Duration), and press **Permitir acceso** (Allow access) or **Rechazar** (Refuse). Allow it only if you have just started that connection. An application that registered itself is shown as not verified, even if it calls itself Kairos. The request is good for 10 minutes; if it expires, connect again from the program.
 
+**Connected applications.** In **Mi cuenta** (My account), **Aplicaciones conectadas** shows everything that enters Kairos with your account: applications, CI tokens and earlier keys, with their type, projects, permissions, creation, expiry and last use. Press **Revocar** (Revoke) and confirm to cut one off: its next request gets a 401. You only see your own. The owner of a project **does not see the applications of the other members**; to cut their access, remove the person from the project. The general administrator sees and revokes those of everybody in **Configuración → Tokens y claves**, with the user of each one. Connecting an application again does not revoke its earlier token: revoke it here.
+
 ## 6. Rotation
 
 **Portal.** In **Tokens y claves**, find the key by name and prefix. Set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and **Caducidad del token nuevo** (Expiry of the new token), and press **Cambiar por un token nuevo** (Change it for a new token). For an immediate cut, type 0 seconds and press **Confirmar** (Confirm) when asked. Save the new token and replace the file that the client uses.
@@ -285,10 +287,10 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Revoke an invitation | `DELETE /v1/invitations/{invitation_id}` | `invites.manage` | — |
 | See the sessions of a user | `GET /v1/users/{user_id}/sessions` | `users.manage` | — |
 | Close their sessions | `POST /v1/users/{user_id}/sessions/revoke` | `users.manage` | — |
-| List keys and see their last use | `GET /v1/keys` | Own session or general administration | — |
+| List applications, tokens and keys, with their last use (`?project_id=` filters) | `GET /v1/keys` | Your own, or all of them in the general administration | — |
 | Create a CI token | `POST /v1/keys` | Session with `admin` on each project (`tokens.ci`) | — |
 | Rotate a key | `POST /v1/keys/{key_id}/rotate` | Session of the owner or of the general administration, with `admin` on each project | — |
-| Revoke a key | `DELETE /v1/keys/{key_id}` | Owner or administration of its projects | — |
+| Revoke an application, a token or a key | `DELETE /v1/keys/{key_id}` | Owner or administration of its projects | — |
 | See projects | `GET /v1/projects` | Visible projects | — |
 | Create a project | `POST /v1/projects` | `projects.create` | — |
 | See the policy | `GET /v1/projects/{project_id}/policy` | Read (the portal shows it to administrators) | — |

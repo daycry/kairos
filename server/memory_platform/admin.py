@@ -261,6 +261,8 @@ def backfill_chunks(store, model, *, batch=200, max_jobs=None, project=None, ret
 #                   It does not open a registration that is full: `OAuthMixin.register_client` makes room by itself, with the ones of more than a day.
 #                   30 days and not less: a client keeps its identifier after a sign-in it did not finish, and once it is gone the next one fails (design.md DC-06).
 #   oauth_grants    sign-ins of an OAuth client that are over (`expires_at`: 24 hours after it got its token, or the end of its time if it never did).
+#   api_keys        ONLY the tokens of OAuth applications (`kind='oauth'`), 90 days after they expired or were revoked (FIXED_WINDOWS): each sign-in leaves one. Never a `legacy`, `ci` or
+#                   `service` one: somebody issued it and looks for it in the list, and a key that was rotated holds the quota of its successors.
 #   jobs            only `failed` jobs, last scheduled (created_at and available_at) before the window, that NO client can still reach (the MCP/REST contract stays as it is):
 #                   no receipt in `projection_receipts` (the receipt references it and says the work was done), not cited by the receipt of any kept `events` row
 #                   (`event_status` and the idempotent `ingest_event` read it), and not a job of the CURRENT version of its document or item (`document_status` lists those and
@@ -279,10 +281,11 @@ RETENTION_TABLES = {
     'oauth_clients': ("t.kind = 'dcr' AND t.last_token_at IS NULL AND t.created_at < %(cutoff)s "
                       "AND NOT EXISTS (SELECT 1 FROM memory.oauth_grants g WHERE g.client_id = t.client_id AND g.expires_at > clock_timestamp())", ''),
     'oauth_grants': ('t.expires_at < %(cutoff)s', ''),
+    'api_keys': ("t.kind = 'oauth' AND (t.expires_at < %(cutoff)s OR (t.revoked_at IS NOT NULL AND t.revoked_at < %(cutoff)s))", ''),
     'events': ('t.created_at < %(cutoff)s', ''),  # before `jobs`: a job cited only by an event this run removes can go in the same run
     'jobs': (JOBS_PREDICATE, ''),
 }
-FIXED_WINDOWS = {'oidc_states': 0, 'oauth_clients': 30, 'oauth_grants': 0}  # days, not to be configured
+FIXED_WINDOWS = {'oidc_states': 0, 'oauth_clients': 30, 'oauth_grants': 0, 'api_keys': 90}  # days, not to be configured
 RETENTION_KEYS = {'oauth_clients': 'client_id'}  # the primary key where it is not `id`
 PRUNE_BATCH_MAX = 5000
 PRUNE_AUDIT_ACTION = 'retention_prune'

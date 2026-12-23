@@ -133,7 +133,21 @@ class PruneTests(PruneDatabase):
         self.assertEqual(self.rows('events'), {'e-old', 'e-recent'}, 'events has no window by default')
         self.assertEqual(self.rows('projection_receipts', 'job_id'), {'f-old-receipt', 's-old'})
         again = prune_tables(self.store, self.windows(), now=NOW)
-        self.assertEqual({table: info['deleted'] for table, info in again['tables'].items()}, {'login_attempts': 0, 'web_sessions': 0, 'audit_events': 0, 'oidc_states': 0, 'oauth_clients': 0, 'oauth_grants': 0, 'jobs': 0, 'events': 0})
+        self.assertEqual({table: info['deleted'] for table, info in again['tables'].items()}, {'login_attempts': 0, 'web_sessions': 0, 'audit_events': 0, 'oidc_states': 0, 'oauth_clients': 0, 'oauth_grants': 0, 'api_keys': 0, 'jobs': 0, 'events': 0})
+
+    def test_r33_of_the_keys_only_the_tokens_of_applications_that_ended_90_days_ago_go(self):
+        """R33: each sign-in with OAuth leaves a row; what a person issued (`legacy`, `ci`) and what the server uses (`service`) stay for ever."""
+        with self.psycopg.connect(self.dsn) as c:
+            for kind in ('oauth', 'legacy', 'ci', 'service'):
+                for name, expires, revoked in (('expired-91', 91, None), ('revoked-91', -200, 91), ('revoked-91-expired-10', 10, 91), ('expired-90', 90, None), ('revoked-89', -1, 89),
+                                               ('expired-89-revoked-1', 89, 1), ('live', -1, None), ('endless', None, None)):
+                    c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,kind,expires_at,revoked_at,created_at) VALUES(%s,'a1','k',%s,'p','[]','[]',%s,%s,%s,%s)",
+                              (kind + '-' + name, 't-' + kind + name, kind, None if expires is None else ago(expires), None if revoked is None else ago(revoked), ago(1000)))
+        before = self.rows('api_keys')
+        self.assertEqual(prune_tables(self.store, self.windows(), dry_run=True, now=NOW)['tables']['api_keys']['would_delete'], 3)
+        self.assertEqual(self.rows('api_keys'), before)
+        self.assertEqual(prune_tables(self.store, {**self.windows(), 'api_keys': 1}, batch=1, now=NOW)['tables']['api_keys']['deleted'], 3, 'the 90 days are not configurable')
+        self.assertEqual(before - self.rows('api_keys'), {'oauth-expired-91', 'oauth-revoked-91', 'oauth-revoked-91-expired-10'})
 
     def test_a_job_with_a_receipt_is_never_deleted_however_old(self):
         with self.psycopg.connect(self.dsn) as c:
@@ -252,8 +266,8 @@ class PruneTests(PruneDatabase):
         self.store.transaction = recorded
         prune_tables(self.store, self.windows(), dry_run=True, now=NOW)
         counts = [s for s in statements if s.startswith('SELECT count(*)')]
-        self.assertEqual(len(counts), 7)  # the four tables with a window, `oidc_states`, `oauth_clients` and `oauth_grants`
-        self.assertEqual(statements.count('SET TRANSACTION READ ONLY'), 7, 'every count runs in a READ ONLY transaction')
+        self.assertEqual(len(counts), 8)  # the four tables with a window, `oidc_states`, `oauth_clients`, `oauth_grants` and `api_keys`
+        self.assertEqual(statements.count('SET TRANSACTION READ ONLY'), 8, 'every count runs in a READ ONLY transaction')
         self.assertFalse([s for s in statements if any(word in s for word in ('DELETE', 'UPDATE', 'INSERT'))], statements)
 
     def test_the_batch_size_is_validated(self):
@@ -369,6 +383,7 @@ class CursorAndTraceTests(RecorderMixin, PruneDatabase):
         actor_id, project_id, resource_id, happened_at = rows[0]
         self.assertEqual((actor_id, project_id), (None, None))
         self.assertEqual(json.loads(resource_id), {'audit_events': {'days': 365, 'deleted': 2}, 'jobs': {'days': 90, 'deleted': 2}, 'login_attempts': {'days': 30, 'deleted': 2}, 'oidc_states': {'days': 0, 'deleted': 0}, 'oauth_clients': {'days': 30, 'deleted': 0}, 'oauth_grants': {'days': 0, 'deleted': 0},
+                                                   'api_keys': {'days': 90, 'deleted': 0},
                                                    'web_sessions': {'days': 30, 'deleted': 3}})
         self.assertEqual(resource_id, json.dumps(json.loads(resource_id), sort_keys=True, separators=(',', ':')))
         self.assertEqual(len(self.rows('audit_events')), len(before) - 2 + 1)

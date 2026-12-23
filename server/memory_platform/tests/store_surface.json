@@ -401,7 +401,7 @@
     "list_keys": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor)"
+      "signature": "(self, actor, project_id=None)"
     },
     "list_members": {
       "contextmanager": false,

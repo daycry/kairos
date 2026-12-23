@@ -136,6 +136,7 @@ Then run it without `--dry-run`. **The deletion is final**: make a [copy](operat
 | `oidc_states` | Google logins already used or expired | On every run | — |
 | `oauth_clients` | OAuth applications that registered and never got a token. The registrations clean this table too: [limits](configuration.md#oauth-applications) | 30 days, fixed | — |
 | `oauth_grants` | Sign-ins of OAuth applications that are over: never finished, or 24 hours after they gave a token | On every run | — |
+| `api_keys` | Only tokens of OAuth applications that expired or were revoked. Never an `mp_` key, a CI token or the key of a service | 90 days, fixed | — |
 | `events` | Received captures | **Not deleted** unless you ask | `MEMORY_RETENTION_EVENTS_DAYS` |
 | `jobs` | Failed jobs that no client can query any more | 90 days | `MEMORY_RETENTION_JOBS_FAILED_DAYS` |
 | `invitations`, `pending_links` | Nothing: **they keep the e-mail** of the person, also once used, revoked or expired | **Never deleted**, not even by this command | — |

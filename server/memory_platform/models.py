@@ -288,6 +288,30 @@ class KeyRotation(Model):
                   'It is a token of a CI with the owner, name, projects, permissions, limits and quota of the old key. Only a session rotates (a key gets 403). The token of an application is 409 '
                   '`reconnect_required`; the key of a service, or one with `admin`, 409 `conflict`.', json_schema_extra=TTL_DAYS)
 
+class KeyOwner(Model):
+    id: str
+    username: str
+
+class KeyListed(Model):
+    """A key or token, live or not, without its secret. The dates are in ISO 8601."""
+    id: str
+    name: str
+    prefix: str = Field(description='Its first ten characters.')
+    kind: Literal['legacy', 'oauth', 'ci', 'service'] = Field(description='How it was issued: an `mp_` key, a token of an OAuth client, a token for a CI or one of the server itself. Ignore the values you do not know.', json_schema_extra=OPEN)
+    client_id: str | None = Field(description='The application an `oauth` token was issued to. `kairos-mem`: the plugin of Kairos. An https address: the application is identified by its host. Any other: it registered itself, and nobody checked its name.')
+    client_name: str | None = Field(description='What that application says it is called.')
+    owner: KeyOwner = Field(description='The user it acts as.')
+    project_ids: list[str]
+    scopes: list[PERMISSION] = Field(description='Those of a level (read, write or read_write), or any other set in a key of 0.6.0 or earlier.')
+    created_at: str | None
+    expires_at: str | None
+    last_used_at: str | None
+    revoked_at: str | None
+
+class KeyList(Model):
+    """`GET /v1/keys`: your own keys, whatever you administer; to the global administrator, those of everybody."""
+    items: list[KeyListed]
+
 class KeyRotated(Model):
     """The new key of a rotation, shown once: the token is in no list, no event and no log. `previous_expires_at` is when the old key stops (the end of the grace, never later than its own expiry)."""
     id: str

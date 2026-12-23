@@ -14,11 +14,11 @@ from .store_graph import STRUCTURAL_PREDICATES_VERSION
 
 # The closed vocabulary of the instance actions `capabilities` publishes (T-72, design.md O2). Each one names the routes it opens (the table of
 # `tests/test_capabilities.py`): `tokens.ci` POST /v1/keys, for a session that administers some project; `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `invites.manage` the invitations; `projects.create`
-# POST /v1/projects (any session, T-14; never a key); `account.sessions` the sessions of the caller. Per project, `delegate` adds the
+# POST /v1/projects (any session, T-14; never a key); `account.sessions` the sessions of the caller; `apps.manage` what enters as it (`GET /v1/keys` and `DELETE /v1/keys/{id}` decide key by key). Per project, `delegate` adds the
 # permissions a session may hand on, `delegate_keys` those it may give a new token (`_delegate`; both empty for a key, R25); `projects.<id>` (T-17) the permissions of THIS credential there and,
 # for a session, the levels it may share and whether it may offer ownership.
 GLOBAL_ADMIN_ACTIONS = ('invites.manage', 'users.list', 'users.manage')
-SESSION_ACTIONS = ('account.sessions',)
+SESSION_ACTIONS = ('account.sessions', 'apps.manage')
 CHECKED_PERMISSIONS = ('publish', 'read', 'validate', 'write')  # what `projects.<id>.permissions` may hold: the ones a client decides a control with (`admin` is what `_delegate` already shows)
 OWNED_PROJECTS = 'SELECT count(*) AS n FROM memory.projects WHERE owner_actor_id=%s AND NOT personal'  # what the quota counts (`create_project`, `transfer_project`, `project_quota`)
 PROJECT_PERMISSIONS = ('admin', 'publish', 'read', 'validate', 'write')  # what the creator of a project, and its new owner on a transfer (`admin` alone), receive
@@ -455,28 +455,30 @@ class AuthMixin:
                     del user['disabled'], user['grants']
             return users
 
-    def list_keys(self, actor):
+    def list_keys(self, actor, project_id=None):
+        """What `GET /v1/keys` shows (CA-43, R32): to the global administrator, with a session, every credential; to anybody else its own, also when it administers a project: the list says which
+        programs a person uses. `project_id` narrows what is already seen, so a project of others and one that does not exist are the same empty list."""
         with self.transaction() as c:
             key, every_key = self._admin_somewhere(c, actor)
-            if not every_key:
-                rows = c.execute('SELECT id,name,prefix,project_ids,scopes,revoked_at,created_at,expires_at,last_used_at FROM memory.api_keys WHERE actor_id=%s ORDER BY created_at,id', (actor['id'],)).fetchall()
-                if key:
-                    rows = [r for r in rows if set(r['project_ids']) <= set(key['project_ids']) and set(r['scopes']) <= set(key['scopes'])]
-                if key or actor.get('credential_type') != 'session':
-                    manageable = []
-                    for row in rows:
-                        try:
-                            for project in row['project_ids']:
-                                self._require(c, actor, project, 'admin')
-                        except (NotFound, Forbidden):
-                            if not key:
-                                raise
-                        else:
-                            manageable.append(row)
-                    rows = manageable
-            else:
-                rows = c.execute('SELECT id,name,prefix,project_ids,scopes,revoked_at,created_at,expires_at,last_used_at FROM memory.api_keys ORDER BY created_at,id').fetchall()
-            return clean(rows)
+            rows = c.execute('SELECT k.id,k.name,k.prefix,k.kind,k.client_id,k.client_name,k.project_ids,k.scopes,k.revoked_at,k.created_at,k.expires_at,k.last_used_at,a.id AS owner_id,a.username '
+                             'FROM memory.api_keys k JOIN memory.actors a ON a.id=k.actor_id WHERE %s OR k.actor_id=%s ORDER BY k.created_at,k.id', (every_key, actor['id'])).fetchall()
+            if key:
+                rows = [r for r in rows if set(r['project_ids']) <= set(key['project_ids']) and set(r['scopes']) <= set(key['scopes'])]
+            if key or actor.get('credential_type') != 'session' and not every_key:
+                manageable = []
+                for row in rows:
+                    try:
+                        for project in row['project_ids']:
+                            self._require(c, actor, project, 'admin')
+                    except (NotFound, Forbidden):
+                        if not key:
+                            raise
+                    else:
+                        manageable.append(row)
+                rows = manageable
+            for row in rows:
+                row['owner'] = {'id': row.pop('owner_id'), 'username': row.pop('username')}
+            return clean([row for row in rows if project_id is None or project_id in row['project_ids']])
 
     def revoke_key(self, actor, key_id):
         with self.transaction() as c:

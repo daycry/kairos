@@ -152,6 +152,8 @@ Para comprobar la conexión MCP, llama a `projects` con `{}` y después a `captu
 
 **Aplicaciones que entran solas.** Un agente con OAuth no necesita clave: [se registra, pide acceso y obtiene un token](configuration.es.md#aplicaciones-oauth). Para ello abre una página del portal en el navegador. Entra, comprueba qué aplicación lo pide y a dónde vuelve, elige **Nivel de acceso**, **Proyectos** y **Duración del acceso**, y pulsa **Permitir acceso** o **Rechazar**. Permítelo solo si acabas de iniciar tú esa conexión. Una aplicación que se ha registrado ella misma aparece como no verificada, aunque se llame Kairos. La petición vale 10 minutos; si caduca, vuelve a conectar desde el programa.
 
+**Aplicaciones conectadas.** En **Mi cuenta** ves todo lo que entra en Kairos con tu cuenta: aplicaciones, tokens de CI y claves anteriores, con su tipo, proyectos, permisos, creación, caducidad y último uso. Pulsa **Revocar** y confirma para cortar uno: su siguiente petición recibe 401. Solo ves lo tuyo. El propietario de un proyecto **no ve las aplicaciones de los demás miembros**; para cortar su acceso, quita a la persona del proyecto. El administrador general ve y revoca las de todos en **Configuración → Tokens y claves**, con el usuario de cada una. Volver a conectar una aplicación no revoca su token anterior: revócalo aquí.
+
 ## 6. Rotación
 
 **Portal.** En **Tokens y claves**, localiza la clave por nombre y prefijo. Ajusta **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**. Para un corte inmediato indica 0 segundos y pulsa **Confirmar** cuando se solicite. Guarda el token nuevo y sustituye el fichero configurado en el cliente.
@@ -279,10 +281,10 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Revocar una invitación | `DELETE /v1/invitations/{invitation_id}` | `invites.manage` | — |
 | Ver sesiones de un usuario | `GET /v1/users/{user_id}/sessions` | `users.manage` | — |
 | Cerrar sus sesiones | `POST /v1/users/{user_id}/sessions/revoke` | `users.manage` | — |
-| Listar claves y consultar su último uso | `GET /v1/keys` | Sesión propia o administración general | — |
+| Listar aplicaciones, tokens y claves, con su último uso (`?project_id=` filtra) | `GET /v1/keys` | Lo propio, o todo en la administración general | — |
 | Crear un token de CI | `POST /v1/keys` | Sesión con `admin` en cada proyecto (`tokens.ci`) | — |
 | Rotar clave | `POST /v1/keys/{key_id}/rotate` | Sesión del titular o de la administración general, con `admin` en cada proyecto | — |
-| Revocar clave | `DELETE /v1/keys/{key_id}` | Titular o administración de sus proyectos | — |
+| Revocar una aplicación, un token o una clave | `DELETE /v1/keys/{key_id}` | Titular o administración de sus proyectos | — |
 | Ver proyectos | `GET /v1/projects` | Proyectos visibles | — |
 | Crear proyecto | `POST /v1/projects` | `projects.create` | — |
 | Consultar política | `GET /v1/projects/{project_id}/policy` | Lectura (el portal la muestra al administrar) | — |

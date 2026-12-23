@@ -366,3 +366,16 @@ test('a directory entry without its state never offers state actions', async () 
   assert.match(app.mount.textContent, /no disponibles/);
   assert.doesNotMatch(app.mount.textContent, /Editar permisos|Deshabilitar|Habilitar/);
 });
+
+test('the list says what each credential is and, when it is of somebody else, of whom, as isolated text', async () => {
+  const base = { prefix: 'mpo_AAAAAA', project_ids: ['alpha'], scopes: ['read'], expires_at: '2999-05-04T12:30Z', last_used_at: null, revoked_at: null };
+  const hostile = '\u202E<b>bea</b>';
+  const app = await portal({ route: '?view=settings', handler: path => path === '/v1/keys' ? { items: [
+    { ...base, id: 'k1', name: 'antigua', kind: 'legacy', owner: { id: 'ana-id', username: 'Ana' } }, { ...base, id: 'k2', name: hostile, kind: 'oauth', client_id: 'https://app.example.com/c.json', client_name: hostile, owner: { id: 'bea-id', username: hostile } }] } : undefined });
+  await app.click('Tokens y claves');
+  const [mine, foreign] = app.mount.querySelectorAll('.access-row');
+  assert.match(mine.textContent, /Clave heredada.*Sigue funcionando; ya no se crean más/); assert.doesNotMatch(mine.textContent, /Usuario:/);
+  assert.match(foreign.textContent, /Aplicación.*app\.example\.com.*Usuario: /);
+  assert.deepEqual(foreign.querySelectorAll('bdi').map(node => node.textContent), [hostile, 'app.example.com', hostile]);
+  assert.equal(foreign.querySelector('b') ?? undefined, undefined);
+});

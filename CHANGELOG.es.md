@@ -16,6 +16,8 @@ El servidor y kairos-mcp están en la versión 0.6.0. El CLI `@daycry/kairos` si
 ### Añadido — OAuth para clientes (identity-oauth, hito H3)
 
 - **Tokens de CI.** Para un proceso sin navegador, crea un token en **Configuración → Tokens y claves**: eliges los proyectos, si puede leer, escribir o las dos cosas, y 90, 180 o 365 días. Se muestra una sola vez. [Identidad](docs/identity.es.md).
+- **Aplicaciones conectadas.** «Mi cuenta» enseña los programas, tokens y claves que entran con tu cuenta, y te deja revocarlos con confirmación. Solo ves los tuyos; el administrador general ve los de todos, con su usuario. `GET /v1/keys` devuelve además el tipo, la aplicación y el dueño de cada uno, y admite `project_id`.
+- **Limpieza de tokens de aplicaciones.** `prune-tables` borra los que caducaron o se revocaron hace más de 90 días. Nunca borra una clave `mp_`, un token de CI ni la clave de un servicio.
 
 - **Metadatos de OAuth.** El servidor publica los documentos con los que un cliente averigua dónde entrar (`/.well-known/oauth-protected-resource`, el mismo para `/mcp`, y `/.well-known/oauth-authorization-server`). Sus direcciones salen de `MEMORY_PUBLIC_URL`; sin ella responden 404. [Configuración](docs/configuration.es.md#metadatos-de-oauth).
 - **Cada 401 dice dónde entrar.** Los 401 de `/v1` y `/mcp/` llevan `WWW-Authenticate` con la dirección de los metadatos, y `error="invalid_token"` cuando llegó un token. El cuerpo no cambia.

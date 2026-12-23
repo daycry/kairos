@@ -587,9 +587,9 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def put_policy(project_id: str, payload: m.Policy, actor=Depends(identity)):
         return store.set_policy(actor, project_id, payload)
 
-    @app.get('/v1/keys', operation_id='memory_keys')
-    def keys(actor=Depends(identity)):
-        return {'items': store.list_keys(actor)}
+    @app.get('/v1/keys', operation_id='memory_keys', response_model=m.KeyList)
+    def keys(actor=Depends(identity), project_id: str | None = Query(default=None, description='Only the keys that reach this project, of those you already see. One you do not see is an empty list.')):
+        return {'items': store.list_keys(actor, project_id)}
 
     @app.get('/v1/projects/{project_id}/work-state', operation_id='kairos_work_state_read')
     def work_state(project_id: str, list: str | None = Query(default=None, max_length=200),

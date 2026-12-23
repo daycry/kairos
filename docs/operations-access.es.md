@@ -43,7 +43,7 @@ No necesitan sesión, no muestran secretos y quedan en la auditoría sin actor. 
 
 Lo que se crea hoy es un **token de CI** (`mpo_…`), para un proceso sin navegador. Las claves `mp_…` de versiones anteriores siguen valiendo, pero ya no se crean. Aquí, «clave» es cualquiera de las dos.
 
-Una clave se muestra **una sola vez**, al crearla o rotarla. El portal las gestiona en **Configuración → Tokens y claves**. La lista enseña su nombre, sus diez primeros caracteres, proyectos, permisos, caducidad y último uso.
+Una clave se muestra **una sola vez**, al crearla o rotarla. El portal las gestiona en **Configuración → Tokens y claves**. La lista enseña su nombre, tipo, sus diez primeros caracteres, proyectos, permisos, caducidad y último uso, y al administrador general, también las de los demás con su usuario. Cada persona tiene las suyas, con las aplicaciones que ha conectado, en **Mi cuenta → Aplicaciones conectadas**. El propietario de un proyecto no ve las de los miembros.
 
 - **Permisos.** Una clave nunca puede más que su dueño. Si le quitas un permiso, sus claves lo pierden en la petición siguiente.
 - **Quién.** Solo una sesión del portal con `admin` en cada proyecto crea un token. Una clave no puede crear ni rotar otra: recibe 403.

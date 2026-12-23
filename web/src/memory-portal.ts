@@ -228,7 +228,7 @@ function renderView(focus = true): void {
   if (view === 'account') {
     const signal = controller.signal;
     void import('./account-panel.ts').then(({ mountAccountPanel }) => {
-      if (!signal.aborted) mountAccountPanel({ target: content, api, capabilities, signal });
+      if (!signal.aborted) mountAccountPanel({ target: content, api, capabilities, actorId: actor!.id, signal });
     }).catch(error => { if (!signal.aborted) failure(content, error); });
     return;
   }

@@ -28,9 +28,9 @@ from memory_platform.store import Store
 from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 
-ACTIONS = ('account.sessions', 'invites.manage', 'projects.create', 'tokens.ci', 'users.list', 'users.manage')
+ACTIONS = ('account.sessions', 'apps.manage', 'invites.manage', 'projects.create', 'tokens.ci', 'users.list', 'users.manage')
 RETIRED_ACTIONS = ('account.password',)  # T-43: still a value of the contract, which only grows; never published
-NOT_YET_PUBLISHED = {'apps.manage': 'T-70 (connected applications)'}
+NOT_YET_PUBLISHED = {}
 VOCABULARY = ('account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage', 'apps.manage', 'invites.manage', 'tokens.ci')
 PROJECT_PERMISSIONS = ['publish', 'read', 'validate', 'write']  # what `projects.<id>.permissions` may hold, sorted
 LEVELS = ['read', 'read_write', 'write']  # what `projects.<id>.share` may hold, sorted
@@ -44,6 +44,7 @@ ACTION_ROUTES = {
     'invites.manage': [('GET', '/v1/invitations'), ('POST', '/v1/invitations'), ('DELETE', '/v1/invitations/{invitation_id}')],
     'projects.create': [('POST', '/v1/projects')],
     'tokens.ci': [('POST', '/v1/keys')],
+    'apps.manage': [],  # `GET /v1/keys` and `DELETE /v1/keys/{key_id}`, which a key with `admin` also calls: decided key by key (NO_CAPABILITY)
     'account.sessions': [('GET', '/v1/auth/identities'), ('GET', '/v1/auth/sessions'), ('POST', '/v1/auth/sessions/revoke-others')],
 }
 # The routes that issue a credential for a project: allowed only with each permission asked under `delegate[project]`.
@@ -226,8 +227,8 @@ PROFILES = ('global administrator', 'project administrator', 'user', 'key of the
 # (actions, delegate to a new user, delegate to a new key)
 EXPECTED = {
     'global administrator': (list(ACTIONS), {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}, {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}),
-    'project administrator': (['account.sessions', 'projects.create', 'tokens.ci'], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # `admin` on a project implies every permission there
-    'user': (['account.sessions', 'projects.create'], {}, {}),  # any session creates projects (T-14, CA-10); a key never does
+    'project administrator': (['account.sessions', 'apps.manage', 'projects.create', 'tokens.ci'], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # `admin` on a project implies every permission there
+    'user': (['account.sessions', 'apps.manage', 'projects.create'], {}, {}),  # any session creates projects (T-14, CA-10); a key never does
     'key of the global administrator': ([], {}, {}),  # R25: a key hands out nothing, whatever it carries
     'key of a project administrator': ([], {}, {}),  # R25: a key hands out nothing, whatever it carries
     'read key of a project administrator': ([], {}, {}),
@@ -265,11 +266,11 @@ class CapabilitiesTests(CapabilitiesFixture):
                                                 **({'project_quota': QUOTA[name]} if name in QUOTA else {})})
                 self.assertFalse(set(NOT_YET_PUBLISHED) & set(capabilities['actions']))
                 if username is None:
-                    self.assertFalse({'invites.manage', 'users.list', 'users.manage', 'account.sessions', 'tokens.ci'} & set(capabilities['actions']))
+                    self.assertFalse({'invites.manage', 'users.list', 'users.manage', 'account.sessions', 'apps.manage', 'tokens.ci'} & set(capabilities['actions']))
                     self.assertFalse([p for p in capabilities['projects'].values() if 'share' in p or 'owner' in p], 'a key never shares nor transfers')
 
     def test_an_absent_action_is_403_on_each_of_its_routes_and_a_present_one_is_not(self):
-        order = ('tokens.ci', 'invites.manage', 'users.list', 'users.manage', 'projects.create', 'account.sessions')
+        order = ('tokens.ci', 'invites.manage', 'users.list', 'users.manage', 'projects.create', 'account.sessions', 'apps.manage')
         for name in PROFILES:
             client, headers, username = self.profile(name)
             published = set(self.me(client, headers, username)['capabilities']['actions'])

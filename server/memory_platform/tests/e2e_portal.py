@@ -612,6 +612,83 @@ def keys_flow(page, _other, client):
     expect(page.locator('textarea[name=new-key]')).to_have_count(0)
 
 
+def applications_flow(page, other, client):
+    """E2E-05 of the identity-oauth test plan (CA-42, CA-43): what enters as the user is in «Mi cuenta», and ends there. On a computer, on a phone and with the zoom at 200 %."""
+    login(page, 'apps-user', keyboard=True)
+    open_settings(page, 'keys')
+    form = page.locator('#create-key')
+    type_field(form.locator('input[name=name]'), 'nightly-build')
+    select_projects(form, ['project-a'])
+    choose(form.locator('select[name=level]'), 'Lectura')
+    activate(button(form, 'Crear token'))
+    for name, size in WINDOWS.items():  # the only time the token is shown: what to do with it is seen, and the notice closes, on any screen
+        page.set_viewport_size(dict(zip(('width', 'height'), size)))
+        notice = page.get_by_role('dialog')
+        tab_to(button(notice, 'Cerrar'))
+        in_view(notice.get_by_role('heading', name='Guarda el token ahora', exact=True))
+        snapshot(page, 'E2E-05-token-' + name)
+        tab_to(button(notice, 'Copiar token'))
+        in_view(button(notice, 'Copiar token'))
+        page.keyboard.press('Enter')
+        copied = notice.locator('.form-status', has_text='Token ')
+        in_view(copied)
+        snapshot(page, 'E2E-05-copied-' + name)
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    token = close_key_notice(page)
+    assert key_status(client, token) == 200
+
+    activate(page.locator('[data-view=account]'))
+    row = page.locator('.app-row').filter(has=page.get_by_role('heading', name='nightly-build', exact=True))
+    for text in ('Token para una automatización', 'project-a', 'Lectura', 'Creación', 'Caducidad', 'Activa'):
+        expect(row).to_contain_text(text)
+    expect(row).not_to_contain_text('Sin uso registrado')  # the read above
+    application = page.locator('.app-row').filter(has=page.get_by_role('heading', name='Example Editor', exact=True))
+    for text in ('Aplicación', 'Nombre que dice la aplicación, sin verificar.', 'project-a', 'Lectura'):
+        expect(application).to_contain_text(text)
+    expect(page.locator('.app-row').filter(has_text='Clave heredada')).to_contain_text('old-script')
+    expect(page.locator('.app-row')).to_have_count(3)
+    expect(page.locator('body')).not_to_contain_text('fixture-read')  # of project-manager, who administers the same project
+    expect(page.locator('body')).to_contain_text('Quien administra un proyecto no ve los de los demás miembros')
+
+    login(other, 'fixture-admin', keyboard=True)
+    open_settings(other, 'keys')
+    expect(access_row(other, 'nightly-build')).to_contain_text('Usuario: apps-user')
+    activate(other.locator('[data-view=account]'))
+    expect(other.get_by_text('Ninguna aplicación usa tu cuenta.', exact=True)).to_be_visible()
+
+    ended = 'Acceso revocado.'
+    status = page.locator('.form-status', has_text=ended)
+    for name, size in WINDOWS.items():
+        page.set_viewport_size(dict(zip(('width', 'height'), size)))
+        tab_to(button(page, 'Actualizar aplicaciones'))  # a new size does not scroll to the focus: it moves, as a person does
+        tab_to(button(application, 'Revocar'))
+        in_view(button(application, 'Revocar'))
+        snapshot(page, 'E2E-05-applications-' + name)
+        page.keyboard.press('Enter')
+        question = page.get_by_role('dialog')
+        expect(question).to_contain_text('«Example Editor» perderá el acceso en su próxima petición.')
+        in_view(button(question, 'Confirmar'))
+        snapshot(page, 'E2E-05-confirm-' + name)
+        activate(button(question, 'Cerrar'))
+        expect(question).not_to_be_visible()
+        expect(button(application, 'Revocar')).to_be_focused()
+    assert key_status(client, token) == 200, 'closing the question ends nothing'
+    page.set_viewport_size({'width': 375, 'height': 812})
+    activate(button(row, 'Revocar'))
+    confirm(page)
+    expect(status).to_be_focused()
+    in_view(status)
+    snapshot(page, 'E2E-05-revoked-phone')
+    expect(page.locator('.app-row')).to_have_count(2)
+    assert key_status(client, token) == 401
+    page.set_viewport_size({'width': 320, 'height': 400})
+    activate(button(application, 'Revocar'))
+    confirm(page)
+    expect(status).to_be_focused()
+    in_view(status)
+    snapshot(page, 'E2E-05-revoked-narrow-200')
+
+
 def global_users_flow(page, other, client):
     login(page, 'fixture-admin', keyboard=True)
     open_settings(page, 'users')
@@ -853,7 +930,8 @@ def in_view(target):
     found = target.evaluate("""async element => {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const {left, top, right, bottom} = element.getBoundingClientRect();
-        const free = [[left + 2, top + 2], [(left + right) / 2, (top + bottom) / 2], [left + 2, bottom - 2]].every(point => element.contains(document.elementFromPoint(...point)));
+        // 5 px inside: the corners of a dialog are round
+        const free = [[left + 5, top + 5], [(left + right) / 2, (top + bottom) / 2], [left + 5, bottom - 5]].every(point => element.contains(document.elementFromPoint(...point)));
         return {left, top, right, bottom, free, width: innerWidth, height: innerHeight, document: document.documentElement.scrollWidth};
     }""")
     print('QA_BOX ' + json.dumps({'text': target.inner_text()[:60], **{name: round(value) for name, value in found.items()}}, ensure_ascii=False), flush=True)
@@ -985,7 +1063,7 @@ def run_access_views():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
         for name, flow in (('E2E-01-global-users', global_users_flow), ('E2E-02-my-account', account_flow),
-                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-03-connect-application', connect_flow), ('E2E-03-connect-accounts', connect_accounts_flow)):
+                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-05-applications', applications_flow), ('E2E-03-connect-application', connect_flow), ('E2E-03-connect-accounts', connect_accounts_flow)):
             page = browser.new_context(locale='es-ES', timezone_id='Europe/Madrid').new_page()  # its own context, where a flow may open another tab
             other = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
             client = pw.request.new_context()

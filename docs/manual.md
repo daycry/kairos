@@ -58,6 +58,8 @@ Some actions do not appear if your account lacks the permission. Do not work aro
 
 Anyone who enters the portal can open **Mi cuenta** (My account) next to **Salir** (Sign out), even without projects. **Identidades vinculadas** (Linked identities) shows the Google accounts you sign in with: email, date of the link and last access. You only see your own.
 
+**Aplicaciones conectadas** (Connected applications) shows the programs and automations that enter Kairos with your account, which projects and permissions they have and when they were last used. **Revocar** (Revoke) asks for confirmation and cuts the access at the next request; the memory already saved is not deleted. When the name says «sin verificar» (not verified), the application itself chose it.
+
 **Sesiones del portal** (Portal sessions) lists the IP, the start and the expiry of each active session. **Sesión actual** (Current session) marks this browser. To close the others, press **Cerrar las demás sesiones** (Close the other sessions) and **Confirmar** (Confirm). **Actualizar lista** (Refresh the list) lets you check the change.
 
 You can move through the controls with Tab and go back with Shift + Tab. Use the space bar for check boxes, Enter for a button, and Esc or **Cerrar** (Close) to leave a dialog without confirming.

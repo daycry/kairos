@@ -56,6 +56,8 @@ Algunas acciones no aparecen si tu cuenta carece de su permiso. No intentes solv
 
 Cualquier persona que entre al portal puede abrir **Mi cuenta** junto a **Salir**, incluso sin proyectos asignados. **Identidades vinculadas** muestra las cuentas de Google con las que entras: correo, fecha del vínculo y último acceso. Solo ves las tuyas.
 
+**Aplicaciones conectadas** muestra los programas y automatizaciones que entran en Kairos con tu cuenta, qué proyectos y permisos tienen y cuándo se usaron por última vez. **Revocar** pide confirmación y corta el acceso en la siguiente petición; la memoria guardada no se borra. Si el nombre dice «sin verificar», lo eligió la propia aplicación.
+
 En **Sesiones del portal** aparecen la IP, la fecha de inicio y la caducidad de cada sesión activa. **Sesión actual** identifica este navegador. Para cerrar las demás, pulsa **Cerrar las demás sesiones** y **Confirmar**. **Actualizar lista** permite comprobar los cambios.
 
 Puedes recorrer los controles con el tabulador y volver con Mayús + Tab. Usa la barra espaciadora para marcar casillas, Intro para activar un botón y Esc o **Cerrar** para salir de un diálogo sin confirmar.

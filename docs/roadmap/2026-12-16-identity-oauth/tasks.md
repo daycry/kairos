@@ -1812,13 +1812,13 @@ T-63 fix1 (2026-12-23, M-2): el 503 de una excepción no prevista lleva `Cache-C
 ### T-70 — «Aplicaciones conectadas» y `GET /v1/keys` ampliado
 
 - **Descripción**: `GET /v1/keys` con los campos y el filtro de DC-10; cada usuario lo suyo y el admin global todo; revocar con confirmación; `apps-panel.ts` en «Mi cuenta». Reglas R32 y R33.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 14h · real —
 - **Tiempo IA (ejec.)**: est. 1.44h · real —
 - **Previsión IA**: 397 k in / 34 k out tok
 - **Dependencias**: T-69
 - **Tipo**: frontend
-- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `web/src/apps-panel.ts`, `web/src/account-panel.ts`, `web/tests/apps-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/admin.py`
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `web/src/apps-panel.ts`, `web/src/account-panel.ts`, `web/tests/apps-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/admin.py`, `CHANGELOG.es.md`, `CHANGELOG.md`, `docs/identity.es.md`, `docs/identity.md`, `docs/manual.es.md`, `docs/manual.md`, `docs/operations-access.es.md`, `docs/operations-access.md`, `docs/operations-tuning.es.md`, `docs/operations-tuning.md`, `server/memory_platform/tests/e2e_fixture.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_prune_tables.py`, `web/src/access-panel.ts`, `web/src/credentials.ts`, `web/src/memory-portal.ts`, `web/src/memory-types.ts`, `web/tests/access-panel.test.mjs`, `server/memory_platform/tests/test_connected_apps.py`
 - **Cubre (tests)**: E2E-05
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
@@ -1826,8 +1826,20 @@ T-63 fix1 (2026-12-23, M-2): el 503 de una excepción no prevista lleva `Cache-C
   - `E2E` → exit 0
 
 **Criterios de aceptación**
-- [ ] Tras revocar, la petición siguiente con ese token recibe 401
-- [ ] Nadie ve credenciales ajenas salvo el admin global
+- [x] Tras revocar, la petición siguiente con ese token recibe 401 — `test_connected_apps` (`RevokeTests`) y `E2E-05-applications`: 200 antes, 401 después
+- [x] Nadie ve credenciales ajenas salvo el admin global — `test_connected_apps` (R32): quien administra el proyecto no ve las de sus miembros, y `project_id` ajeno o inexistente da una lista vacía
+- RED: servidor sin cambiar, `test_connected_apps`, `test_capabilities` y `test_prune_tables`: 9 fallos y 4 errores de 63 (la primera pasada, con 10 errores del `setUp` de la prueba, no cuenta). Portal sin el panel: 8 de 8 fallos en `apps-panel.test.mjs`, y 1 en `access-panel.test.mjs` sin el tipo ni el dueño en la fila · 2026-12-24
+- Mutantes: 9 del servidor (R32: todos ven todo, el admin global solo lo suyo, sin filtro de proyecto, una clave ve más que ella, dueño equivocado, `apps.manage` ausente; R33: cualquier tipo, sin espera, también las vivas) y 9 del portal (ajenas, revocadas, tres sin `<bdi>`, sin confirmación, sin foco, sin mirar la acción, dominio de `http`). Detectados los 18.
+- Verificación local (2026-12-24), solo módulos afectados: once módulos, 288 pruebas, 0 fallos, errores y omitidas. `WEB`: 221 OK, `typecheck` limpio. `E2E`: recorrido completo en Chromium, 28 casos bien y `E2E-05-applications` en rojo por un paso de la propia prueba (cambiar el tamaño no desplaza hasta el foco); corregido, los 12 casos de acceso pasan, exit 0. El recorrido completo se repite al cerrar T-71. `SUITE` completa: pendiente de la CI.
+- **Changelog**: En «Mi cuenta» ves los programas, tokens y claves que entran en Kairos con tu cuenta, y puedes revocar cada uno con una confirmación.
+
+**Notas**:
+- `GET /v1/keys` gana `kind`, `client_id`, `client_name` y `owner` por fila, y `project_id` como parámetro. Una clave sigue viendo solo lo que ya veía.
+- `apps.manage` se publica para cualquier sesión y nunca para una clave. Sus rutas deciden clave a clave, así que no tiene rutas propias en `ACTION_ROUTES`.
+- El panel no enseña las revocadas: ya no entran. Siguen en «Tokens y claves». Las caducadas sí se ven, como «Caducada».
+- R33: los 90 días son fijos (`FIXED_WINDOWS`). `prune-tables` nunca borra una `legacy`, `ci` o `service`.
+- El OpenAPI generado escribe `1` donde antes `1.0` en dos `minimum` de `Retry-After`. Es la salida del guion, repetida dos veces con el mismo resultado; no se ha editado.
+- `test_auth_cache`: el borrado de `api_keys` entra en la lista cerrada, con el predicado exacto.
 
 ### T-71 — Heredadas, rotación, sonda y contrato de clientes OAuth estable
 

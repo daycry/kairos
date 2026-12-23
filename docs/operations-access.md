@@ -43,7 +43,7 @@ They need no session, show no secrets and appear in the audit without an actor. 
 
 What you create today is a **CI token** (`mpo_…`), for a process without a browser. The `mp_…` keys of earlier versions still work, but no new ones are created. Here, "key" means either of the two.
 
-A key is shown **only once**, when you create or rotate it. The portal manages them in **Configuración → Tokens y claves** (Settings → Tokens and keys). The list shows its name, its first ten characters, projects, permissions, expiry and last use.
+A key is shown **only once**, when you create or rotate it. The portal manages them in **Configuración → Tokens y claves** (Settings → Tokens and keys). The list shows its name, type, first ten characters, projects, permissions, expiry and last use, and to the global administrator, also those of the others with their user. Everybody has their own, with the applications they connected, in **Mi cuenta → Aplicaciones conectadas** (My account → Connected applications). The owner of a project does not see those of the members.
 
 - **Permissions.** A key can never do more than its owner. If you take a permission away from the owner, their keys lose it on the next request.
 - **Who.** Only a portal session with `admin` on each project creates a token. A key can neither create nor rotate another one: it gets 403.

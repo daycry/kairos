@@ -62,8 +62,9 @@ export interface ListedUser extends User { disabled: boolean; grants: ProjectGra
 export interface UserState { id: string; username: string; disabled: boolean; sessions_revoked: number }
 export interface UserGrants { id: string; username: string; grants: ProjectGrant[] }
 export interface KeyInput { name: string; project_ids: string[]; scopes: Scope[]; ttl_days: number }
-/** `kind` is missing in the answer of a server that only had keys. */
-export interface ApiKey { id: string; name: string; kind?: KeyKind; prefix?: string; project_ids: string[]; scopes: Scope[]; revoked_at?: string | null; created_at?: string | null; expires_at?: string | null; last_used_at?: string | null }
+export interface KeyOwner { id: string; username: string }
+/** `kind`, the application and the owner are missing in the answer of a server that only had keys. */
+export interface ApiKey { id: string; name: string; kind?: KeyKind; client_id?: string | null; client_name?: string | null; owner?: KeyOwner; prefix?: string; project_ids: string[]; scopes: Scope[]; revoked_at?: string | null; created_at?: string | null; expires_at?: string | null; last_used_at?: string | null }
 /** A key just made or rotated: the token is shown once and never stored. */
 export interface IssuedKey { id: string; name: string; kind?: KeyKind; token: string; project_ids: string[]; scopes: Scope[]; expires_at?: string | null; previous_id?: string; previous_expires_at?: string }
 export interface Project { id: string; title: string; categories?: string[]; capture_mode?: string; counts?: { notes: number; documents: number; sessions: number; jobs: number } }
