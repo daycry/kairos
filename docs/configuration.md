@@ -23,7 +23,7 @@ You can start with the defaults. If you need changes, create a `.env` file next 
 | `KAIROS_EMBED_THREADS` | `2` | To set the CPU of the search, between 1 and 32 threads |
 | `KAIROS_TRUSTED_PROXIES` | `<KAIROS_NET>.2/32,<KAIROS_NET>.9/32` | Only if your proxy arrives from another address and you want to record the real IP of the client. It follows the rules of [`MEMORY_TRUSTED_PROXIES`](#proxies-and-portal-networks) |
 
-Decide the final address before the first setup: the wizard saves the origin you open the browser with, and changing the port or the domain later stops people from signing in.
+Decide the final address before the first setup: the wizard saves the origin you open the browser with, and changing the port or the domain later stops people from signing in until you run [`configure-google`](../packaging/standalone/README.md#change-the-client-the-e-mail-or-the-address) with the new address.
 
 ### Choose the provider
 

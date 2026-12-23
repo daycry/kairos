@@ -2,7 +2,7 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). The quick package does not have a tested in-place update yet: copy its volumes first ([backups](operations-backup.md#copy-the-quick-package)) and try the new version on another machine or with another project name.
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow [its own steps](server-install.md#update-from-050).
 
 | I want to… | Command |
 |---|---|
@@ -28,15 +28,40 @@ The Compose file keeps the name `knowledge-graphs` for the project and its volum
 
 Update the server first and the clients afterwards. The local queues of the clients are kept, but they are tied to the server address and to the project: do not copy a queue to another connection.
 
+### From 0.5.0: sign-in with Google
+
+From 0.6.0 people sign in only with Google. Data and keys are kept and agents keep working, but **nobody can enter the portal until you finish these steps**:
+
+1. Create a Google client of type **Web application** with the redirect URI `<address of the portal>/oauth/google/callback`, for example `https://kairos.example.com/oauth/google/callback`. The details are in [Google setup](configuration.md#google-setup-in-memory-api).
+2. In `.env`, set `MEMORY_PUBLIC_URL` to the address of the portal, for example `https://kairos.example.com`, and `MEMORY_OIDC_GOOGLE_CLIENT_ID` to the ID of the client. The same address must be in `MEMORY_ALLOWED_ORIGINS`.
+3. With an editor, save the secret of the client, on one line, in the file `google_client_secret` of `MEMORY_SECRETS_DIR`. On Linux that directory needs the permissions `0700`.
+4. [Update](#update) with `--apply`. If one of these settings is missing, the deployment ends with a warning that names it.
+5. Link your Google account to the administrator and sign in within 72 hours. `--google-email` does not work here: it is only for a new installation.
+
+   ```sh
+   docker compose --profile memory-admin run --rm --no-deps memory-admin link-identity --username admin --email admin@example.com
+   ```
+
+6. Link the other accounts in the same way, each with its `--username`. `list-identities` shows them all.
+
+If you need to undo it, see [go back to a version with passwords](#go-back-to-a-version-with-passwords).
+
 ## Update
 
-First look at the plan. It changes nothing:
+First get the code of the last published version. `main` can be ahead of it:
+
+```sh
+git fetch --tags origin
+git checkout $(git describe --tags --abbrev=0 --match "v*" origin/main)
+```
+
+Then look at the plan. It changes nothing:
 
 ```sh
 python scripts/deploy-memory.py
 ```
 
-Then apply it:
+And apply it:
 
 ```sh
 python scripts/deploy-memory.py --apply --verify-key-file /private-path/read-key
@@ -44,7 +69,9 @@ python scripts/deploy-memory.py --apply --verify-key-file /private-path/read-key
 
 Kairos has no passwords, so the script cannot open a session to check itself. With `--verify-key-file` it queries `/mcp/`, the tool catalogue, the documents and their hashes. Without that option it only checks that the services answer and writes `mcp_checked: false` in the report.
 
-Wait for the last line. `Kairos deployment verified.` means that it ended well. `Kairos deployment verified; /mcp not checked: …` means that the services answer but `/mcp/` was not checked. Any other ending is a failure: the script never announces a partial success.
+Wait for the final line. `Kairos deployment verified.` means that it ended well. `Kairos deployment verified; /mcp not checked: …` means that the services answer but `/mcp/` was not checked. Any other ending is a failure: the script never announces a partial success.
+
+A `WARNING` after that line saying that `nobody can sign in to the portal` is not a failure, and the exit code is still 0: the update ended well, but the sign-in with Google is not set up. It names what is missing. If only agents use your server, you can ignore it.
 
 Then run the [functional check](operations.md#check-an-installation).
 
@@ -105,7 +132,7 @@ The deployment creates an empty `google_client_secret` file when it is missing, 
 docker compose --profile memory up -d --no-deps --force-recreate memory-api
 ```
 
-The Google configuration is in [identity](identity.md).
+The Google configuration is in [Google setup](configuration.md#google-setup-in-memory-api).
 
 ## What each migration blocks
 

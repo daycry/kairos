@@ -14,7 +14,7 @@ Requiere **Node.js 20.12 o posterior**. No tiene dependencias npm, no necesita P
 - **No está publicado en npm.** Un nombre parecido en el registro no es este proyecto. `npx @daycry/kairos install` solo servirá cuando se publique.
 - **El repositorio no contiene el paquete**: `artifacts/` está en `.gitignore`, así que tienes que generarlo.
 
-Desde esta carpeta, genera el paquete (no publica nada) y comprueba su versión sin consultar el registro:
+Desde esta carpeta, genera el paquete (no publica nada) y comprueba su versión sin consultar el registro. En Linux y macOS, usa `mkdir -p artifacts` en lugar de `New-Item …`:
 
 ```powershell
 New-Item -ItemType Directory -Force ./artifacts | Out-Null

@@ -71,6 +71,8 @@ To use the API as a person, first enter the portal with Google and copy the valu
 
 Each client keeps its own cookie and CSRF header. If you call `GET /v1/auth/me` again with a session, update `X-CSRF-Token` with the new `csrf_token`. Keys and invitation links are shown only when you create them. If you lose the answer, or the file cannot be written, check the inventory and revoke the unsaved one before you repeat. Do not print the answers of the creation calls.
 
+**With the quick package**, the assistant already created `admin`: skip step 1. In the console commands, replace `docker compose --profile memory-admin run --rm --no-deps memory-admin` with `docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin`. With the ZIP, leave out `-f kairos-compose.yaml`.
+
 ## 1. First administrator
 
 `bootstrap` creates the first account, `admin`, in an empty database. With `--google-email`, the Google account that has that verified address enters as `admin` the first time it signs in, within the next 72 hours (`MEMORY_INVITE_TTL`). From then on the account is linked by its Google identifier, and the address no longer counts. If you installed with `deploy-memory.py --apply --fresh --google-email`, this step is already done.
@@ -117,7 +119,7 @@ From here on, each person uses their own session in their own terminal. If you u
 
 ## 3. Own and shared project
 
-**Portal.** As Lucía, create the project in **Configuración**. The portal has no screen yet to share it with another person: use the API.
+**Portal.** As Lucía, create the project in **Configuración**. A general administrator can then give Marta access in **Usuarios → Editar permisos** (Users → Edit permissions). An owner who is not a general administrator has no screen for it yet: use the API.
 
 **API.** Whoever creates a project owns it and has every permission. Capture starts off; the example opens it to summaries so that the machine can save a note. Marta must have accepted her invitation.
 

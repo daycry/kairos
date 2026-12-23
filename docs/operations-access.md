@@ -13,10 +13,16 @@ People enter the portal with Google. Agents use API keys. There are no passwords
 | To understand a 429 | [Requests and quota](#request-limits-and-quota) or [logins](#login-limits-and-the-client-address) |
 | To know who did what | [Audit](#audit) |
 
-The console commands of this page are for the advanced deployment and have this form:
+In the advanced deployment, the console commands of this page have this form:
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps memory-admin <command>
+```
+
+In the quick package, run the same commands inside `memory-api`. With the ZIP, leave out `-f kairos-compose.yaml`:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin <command>
 ```
 
 ## Console commands

@@ -41,11 +41,18 @@ Si la API está arrancando, espera unos segundos y repite únicamente el segundo
 Abre [el portal en el host Docker](http://127.0.0.1:5173/). En un servidor remoto prepara primero un proxy HTTPS con un nombre de dominio, que conserve Host y el origen del navegador: Google no admite direcciones IP ni HTTP fuera del propio equipo. La configuración inicial solo publica el puerto en el propio host.
 
 1. Escribe el código temporal.
-2. El asistente muestra la dirección de retorno, por ejemplo `http://127.0.0.1:5173/oauth/google/callback`, con un botón para copiarla. En [Google Cloud, Clientes](https://console.cloud.google.com/auth/clients) crea un cliente de tipo **Aplicación web** y añade esa dirección, tal cual, en **URIs de redireccionamiento autorizados**.
-3. Copia en el asistente el ID y el secreto del cliente, y escribe tu correo de Google. Si la aplicación de Google está en modo de pruebas, añade el correo a sus usuarios de prueba.
-4. En **Memoria**, deja la generación desactivada o selecciona las funciones y el proveedor. Revisa la dirección y pulsa **Instalar Kairos**.
+2. En un proyecto nuevo de Google Cloud, Google pide antes la pantalla de consentimiento: nombre de la aplicación, correo de contacto y público. Si dejas la aplicación en modo de pruebas, añade a sus usuarios de prueba el correo de cada persona que vaya a entrar.
+3. El asistente muestra la dirección de retorno, por ejemplo `http://127.0.0.1:5173/oauth/google/callback`, con un botón para copiarla. En [Google Cloud, Clientes](https://console.cloud.google.com/auth/clients) crea un cliente de tipo **Aplicación web** y añade esa dirección, tal cual, en **URIs de redireccionamiento autorizados**.
+4. Copia en el asistente el ID y el secreto del cliente, y escribe tu correo de Google.
+5. En **Memoria**, deja la generación desactivada o selecciona las funciones y el proveedor. Revisa la dirección y pulsa **Instalar Kairos**.
 
 Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Configuración** para crear tu primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.es.md) si el portal no vuelve a estar disponible.
+
+Si se pasan las 72 horas, o escribiste mal el correo, prepara otro vínculo con el correcto. Con el ZIP, omite `-f kairos-compose.yaml`:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin link-identity --username admin --email admin@example.com
+```
 
 ## Instalación sin conexión con el ZIP
 
@@ -87,7 +94,7 @@ Sigue los pasos del [primer acceso](#primer-acceso). La búsqueda y los agentes 
 
 ## Actualizar desde la 0.5.0
 
-La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google. Se conservan los datos, las claves, los permisos y los ajustes. Para antes el stack y copia [todos sus volúmenes](../packaging/standalone/README.es.md#copias-de-seguridad). Después sustituye `kairos-compose.yaml` por el de la versión nueva y ejecuta, desde la misma carpeta y con el mismo `.env`:
+La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google. Se conservan los datos, las claves, los permisos y los ajustes. Para antes el stack y copia todos sus volúmenes; las órdenes exactas están en [Copiar el paquete rápido](operations-backup.es.md#copiar-el-paquete-rápido). Después cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.5.0.yaml`, que necesitas para volver atrás, guarda en su lugar el de la versión nueva y ejecuta, desde la misma carpeta y con el mismo `.env`:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml up -d
@@ -95,7 +102,7 @@ docker compose -p kairos -f kairos-compose.yaml run --rm configure-google
 docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-mcp memory-web
 ```
 
-El segundo comando muestra la dirección exacta que debes registrar en Google y pide el ID de cliente, el secreto y tu correo de Google. Si se interrumpe, repítelo. Hasta que termines, los agentes siguen funcionando con sus claves y el portal avisa de que Google no está configurado. El portal puede tardar un minuto en volver tras el tercer comando. Después pulsa **Entrar con Google** antes de 72 horas.
+El segundo comando muestra la dirección exacta que debes registrar en Google y pide el ID de cliente, el secreto y tu correo de Google. Si se interrumpe, repítelo. Los agentes y el portal se paran desde la copia hasta que termina el primer comando: lo que tarden la copia y la descarga de las imágenes. La base solo gana un índice. Desde entonces los agentes funcionan con sus claves, y hasta que termines el portal avisa de que Google no está configurado. El portal puede tardar un minuto en volver tras el tercer comando. Después pulsa **Entrar con Google** antes de 72 horas.
 
 Con el ZIP, ejecuta primero `docker image load -i images.tar` y omite `-f kairos-compose.yaml`. Con Portainer, actualiza el stack y ejecuta el segundo comando en una terminal del host. La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-050) tiene los detalles, las demás cuentas y cómo cambiar de cliente más adelante.
 
@@ -146,8 +153,11 @@ Desde una carpeta de trabajo:
 ```powershell
 git clone https://github.com/daycry/kairos.git
 cd kairos
+git checkout $(git describe --tags --abbrev=0 --match "v*")
 Copy-Item -LiteralPath .env.example -Destination .env
 ```
+
+La tercera orden te sitúa en la última versión publicada: `main` puede ir por delante. En Linux y macOS, usa `cp .env.example .env` en lugar de `Copy-Item …`.
 
 En la raíz del repositorio están `docker-compose.yml`, `.env.example` y las carpetas `server`, `mcp`, `client`, `web`, `ollama-proxy`, `packaging`, `scripts` y `docs`.
 
@@ -159,7 +169,7 @@ Configura `MEMORY_SECRETS_DIR` antes de usar Compose. Su directorio debe quedar 
 
 No copies credenciales a `.env.example`, al README ni al repositorio. `.env` y `.private` están excluidos de Git.
 
-Kairos no tiene contraseñas: se entra en el portal con Google, y sin un cliente de Google no puede entrar nadie. Configúralo antes de instalar. Sus variables y el fichero de su secreto están en [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api).
+Kairos no tiene contraseñas: se entra en el portal con Google, y sin un cliente de Google no puede entrar nadie. Configúralo antes de instalar, con las variables de [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api). Crea tú el directorio de `MEMORY_SECRETS_DIR` (en Linux, `install -d -m 700 /srv/kairos/secrets`) y guarda el secreto del cliente, en una línea, en su fichero `google_client_secret`: el instalador lo conserva.
 
 ## Primera instalación
 
@@ -185,7 +195,7 @@ Cambia `admin@example.com` por la dirección de tu cuenta de Google: será la de
 
 El script comprueba Docker, prepara los archivos privados que falten, construye imágenes, inicia la base, aplica las migraciones y prepara el usuario inicial. No reemplaza secretos existentes. Si encuentra una instalación existente conserva sus datos y realiza una copia previa antes de migrar. No uses `--fresh` para eludir un problema con un volumen o unas credenciales.
 
-La salida debe terminar con `Kairos deployment verified`. Si falla una fase, las posteriores no se ejecutan. Inspecciona el estado antes de repetir. Una construcción correcta o un HTTP 200 no sustituyen la verificación final de herramientas MCP y manifiestos documentales.
+El despliegue ha terminado bien cuando escribe `Kairos deployment verified`. En una primera instalación esa línea sigue con `; /mcp not checked: …`, y es normal: todavía no hay ninguna clave. Si detrás sale un aviso de que nadie puede entrar (`nobody can sign in`), dice qué falta. Si falla una fase, las posteriores no se ejecutan. Inspecciona el estado antes de repetir. Una construcción correcta o un HTTP 200 no sustituyen la verificación final de herramientas MCP y manifiestos documentales.
 
 ## Acceso inicial y primer proyecto
 
@@ -205,9 +215,9 @@ Prueba una memoria sintética, comprueba su recibo y procesamiento y recupérala
 
 Utiliza un nombre DNS y un proxy HTTPS. El ejemplo [Caddyfile.example](../server/memory_platform/Caddyfile.example) redirige hacia la web local. Si el VPS usa HestiaCP, su nginx hace de proxy: sigue [Instalar el servidor en un VPS con HestiaCP](server-install-hestia.es.md), que incluye las plantillas, las precauciones de convivencia y el uso de Portainer. Mantén `5173` y `8790` enlazados a loopback; no expongas directamente PostgreSQL.
 
-Configura `MEMORY_ALLOWED_ORIGINS` con el origen HTTPS exacto y `MEMORY_COOKIE_SECURE=1` antes de recrear los servicios. Un origen es el esquema y el dominio, sin rutas ni barra final. Para los clientes, la URL base será la dirección HTTPS del servidor y MCP estará en `/mcp/`; no necesitan acceso a carpetas remotas.
+Antes de recrear los servicios, pon el origen HTTPS exacto en `MEMORY_PUBLIC_URL` y en `MEMORY_ALLOWED_ORIGINS`, define `MEMORY_COOKIE_SECURE=1` y registra `<origen>/oauth/google/callback` como URI de redirección de tu cliente de Google. Un origen es el esquema y el dominio, sin rutas ni barra final. Para los clientes, la URL base será la dirección HTTPS del servidor y MCP estará en `/mcp/`; no necesitan acceso a carpetas remotas.
 
-Comprueba en el VPS la cadena Caddy → `portal-edge` → nginx → API. Cuando el verificador abre sesión, envía una IP de prueba por el puerto local y comprueba la IP guardada en la sesión. Si usas `--verify-key-file`, sigue la comprobación manual de [Claves y acceso](operations-access.es.md#límites-de-acceso-y-ip-del-cliente).
+Comprueba en el VPS la cadena Caddy → `portal-edge` → nginx → API. El script de despliegue no abre ninguna sesión, así que no comprueba que llegue la IP del cliente: sigue la comprobación manual de [Claves y acceso](operations-access.es.md#límites-de-acceso-y-ip-del-cliente).
 
 ### Cloudflare delante del servidor
 
@@ -227,7 +237,7 @@ Expresión de ejemplo: `(http.host eq "kairos.example.com") and (starts_with(htt
 
 ## Actualizar, comprobar y recuperar
 
-En una instalación existente, actualiza el código y utiliza:
+En una instalación existente, trae el código de la versión nueva como en [Actualizar Kairos](operations-upgrade.es.md#actualizar) y ejecuta la orden de abajo. Desde la 0.5.0, [configura antes la entrada con Google](operations-upgrade.es.md#desde-la-050-entrar-con-google): sin ella nadie puede entrar en el portal.
 
 ```powershell
 python scripts/deploy-memory.py --apply

@@ -20,7 +20,15 @@ Guarda la clave sin prefijo `Bearer`, comillas ni JSON en un fichero privado ext
 
 El paquete propio se llama `@daycry/kairos`, versión `0.4.2`. **La versión 0.4.2 no está publicada en npm** y funciona con el servidor 0.5.0. Un clon nuevo no contiene el paquete generado porque `client/artifacts/` está en `.gitignore`. Para instalar desde un clon, genera primero el tarball y después instala ese fichero.
 
-Clona el repositorio con `git clone https://github.com/daycry/kairos.git`. Desde su carpeta `client`, genera el tarball local (no publica nada):
+Clona el repositorio y sitúate en la última versión publicada, porque `main` puede ir por delante:
+
+```sh
+git clone https://github.com/daycry/kairos.git
+cd kairos
+git checkout $(git describe --tags --abbrev=0 --match "v*")
+```
+
+Desde su carpeta `client`, genera el tarball local (no publica nada). En Linux y macOS, usa `mkdir -p artifacts` en lugar de `New-Item …`:
 
 ```powershell
 New-Item -ItemType Directory -Force ./artifacts | Out-Null

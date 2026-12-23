@@ -14,4 +14,4 @@
 
 Consulta el [índice completo](index.es.md) o busca dónde está implementada cada función en el [índice de mantenimiento](RAG-INDEX.es.md). El portal incluye el manual, en español, en `/docs/`. Las capturas usan datos sintéticos.
 
-Cada guía tiene una página en inglés (`X.md`) y otra en español (`X.es.md`). El [índice](index.es.md#idiomas) dice a cuáles les falta todavía una de las dos.
+Cada guía tiene una página en inglés (`X.md`) y otra en español (`X.es.md`).

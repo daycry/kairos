@@ -21,7 +21,7 @@ Puedes arrancar con los valores predeterminados. Si necesitas cambios, crea un a
 | `KAIROS_EMBED_THREADS` | `2` | Para ajustar la CPU de la búsqueda entre 1 y 32 hilos |
 | `KAIROS_TRUSTED_PROXIES` | `<KAIROS_NET>.2/32,<KAIROS_NET>.9/32` | Solo si tu proxy llega con otra dirección y quieres registrar la IP real del cliente. Sigue las reglas de [`MEMORY_TRUSTED_PROXIES`](#proxies-y-redes-del-portal) |
 
-Decide la dirección definitiva antes del alta: el asistente guarda el origen con el que abres el navegador, y cambiar después el puerto o el dominio impide iniciar sesión.
+Decide la dirección definitiva antes del alta: el asistente guarda el origen con el que abres el navegador, y cambiar después el puerto o el dominio impide iniciar sesión hasta que ejecutes [`configure-google`](../packaging/standalone/README.es.md#cambiar-de-cliente-de-correo-o-de-dirección) con la dirección nueva.
 
 ### Elegir el proveedor
 

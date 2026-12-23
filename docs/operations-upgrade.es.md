@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). El paquete rápido no tiene todavía una actualización probada sobre la misma instalación: copia antes sus volúmenes ([copias](operations-backup.es.md#copiar-el-paquete-rápido)) y ensaya la versión nueva en otro equipo o con otro nombre de proyecto.
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue [sus propios pasos](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -28,15 +28,40 @@ El Compose conserva el nombre `knowledge-graphs` para el proyecto y sus volúmen
 
 Actualiza primero el servidor y después los clientes. Las colas locales de los clientes se conservan, pero están ligadas a la dirección del servidor y al proyecto: no copies una cola a otra conexión.
 
+### Desde la 0.5.0: entrar con Google
+
+Desde la 0.6.0 las personas entran solo con Google. Los datos y las claves se conservan y los agentes siguen funcionando, pero **nadie puede entrar en el portal hasta que termines estos pasos**:
+
+1. Crea un cliente de Google de tipo **Aplicación web** con la URI de redirección `<dirección del portal>/oauth/google/callback`, por ejemplo `https://kairos.example.com/oauth/google/callback`. Los detalles están en [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api).
+2. En `.env`, pon en `MEMORY_PUBLIC_URL` la dirección del portal, por ejemplo `https://kairos.example.com`, y en `MEMORY_OIDC_GOOGLE_CLIENT_ID` el ID del cliente. La misma dirección debe estar en `MEMORY_ALLOWED_ORIGINS`.
+3. Con un editor, guarda el secreto del cliente, en una línea, en el fichero `google_client_secret` de `MEMORY_SECRETS_DIR`. En Linux ese directorio debe tener permisos `0700`.
+4. [Actualiza](#actualizar) con `--apply`. Si falta alguno de estos ajustes, el despliegue acaba con un aviso que lo nombra.
+5. Vincula tu cuenta de Google al administrador y entra antes de 72 horas. `--google-email` no sirve aquí: es solo para una instalación nueva.
+
+   ```sh
+   docker compose --profile memory-admin run --rm --no-deps memory-admin link-identity --username admin --email admin@example.com
+   ```
+
+6. Vincula las demás cuentas igual, cada una con su `--username`. `list-identities` las muestra todas.
+
+Si necesitas deshacerlo, mira [volver a una versión con contraseñas](#volver-a-una-versión-con-contraseñas).
+
 ## Actualizar
 
-Primero mira el plan. No cambia nada:
+Primero trae el código de la última versión publicada. `main` puede ir por delante:
+
+```sh
+git fetch --tags origin
+git checkout $(git describe --tags --abbrev=0 --match "v*" origin/main)
+```
+
+Después mira el plan. No cambia nada:
 
 ```sh
 python scripts/deploy-memory.py
 ```
 
-Después aplícalo:
+Y aplícalo:
 
 ```sh
 python scripts/deploy-memory.py --apply --verify-key-file /ruta-privada/clave-de-lectura
@@ -44,7 +69,9 @@ python scripts/deploy-memory.py --apply --verify-key-file /ruta-privada/clave-de
 
 Kairos no tiene contraseñas, así que el script no puede abrir una sesión para comprobarse. Con `--verify-key-file` consulta `/mcp/`, el catálogo de herramientas, los documentos y sus hashes. Sin esa opción solo comprueba que los servicios responden y escribe `mcp_checked: false` en el informe.
 
-Espera a la última línea. `Kairos deployment verified.` significa que ha terminado bien. `Kairos deployment verified; /mcp not checked: …` significa que los servicios responden pero `/mcp/` no se comprobó. Cualquier otro final es un fallo: el script nunca anuncia un éxito parcial.
+Espera a la línea final. `Kairos deployment verified.` significa que ha terminado bien. `Kairos deployment verified; /mcp not checked: …` significa que los servicios responden pero `/mcp/` no se comprobó. Cualquier otro final es un fallo: el script nunca anuncia un éxito parcial.
+
+Si detrás de esa línea sale un `WARNING` que dice `nobody can sign in to the portal` (nadie puede entrar en el portal), no es un fallo y el código de salida sigue siendo 0: la actualización ha terminado bien, pero falta configurar la entrada con Google. El aviso nombra lo que falta. Si tu servidor es solo para agentes, puedes ignorarlo.
 
 Después, haz la [comprobación funcional](operations.es.md#comprobar-una-instalación).
 
@@ -105,7 +132,7 @@ El despliegue crea un fichero `google_client_secret` vacío si falta, porque Com
 docker compose --profile memory up -d --no-deps --force-recreate memory-api
 ```
 
-La configuración de Google está en [identidad](identity.es.md).
+La configuración de Google está en [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api).
 
 ## Qué bloquea cada migración
 

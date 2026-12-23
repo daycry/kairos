@@ -14,7 +14,7 @@ It requires **Node.js 20.12 or later**. It has no npm dependencies, needs no Pyt
 - **It is not published on npm.** A similar name in the registry is not this project. `npx @daycry/kairos install` will only work when it is published.
 - **The repository does not contain the package**: `artifacts/` is in `.gitignore`, so you have to build it.
 
-From this folder, build the package (it publishes nothing) and check its version without asking the registry:
+From this folder, build the package (it publishes nothing) and check its version without asking the registry. On Linux and macOS, use `mkdir -p artifacts` instead of `New-Item …`:
 
 ```powershell
 New-Item -ItemType Directory -Force ./artifacts | Out-Null
@@ -41,7 +41,7 @@ npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos install
 Without questions and for the three clients, first only the preview:
 
 ```powershell
-npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos install --client all --root C:/laragon/www/mi-proyecto --url http://127.0.0.1:5173 --project mi-proyecto --key-file C:/Private/kairos-agent.key --opencode-version 2 --dry-run
+npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos install --client all --root C:/laragon/www/my-project --url http://127.0.0.1:5173 --project my-project --key-file C:/Private/kairos-agent.key --opencode-version 2 --dry-run
 ```
 
 Review the result and change `--dry-run` to **`--yes`** to apply it. The `--yes` before `--package` belongs to npx; the one after `install` belongs to the Kairos installer.
@@ -85,8 +85,8 @@ The agent may ask you to approve the server or to trust the project. The install
 ## Check
 
 ```powershell
-npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos doctor --root C:/laragon/www/mi-proyecto
-npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos doctor --root C:/laragon/www/mi-proyecto --online
+npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos doctor --root C:/laragon/www/my-project
+npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos doctor --root C:/laragon/www/my-project --online
 ```
 
 The first one is local. `--online` calls `GET /v1/auth/me` with the key and, through MCP, `initialize`, `notifications/initialized`, `tools/list` and the `projects` tool. It requires the eleven basic Kairos tools; if one is missing, the status is `degraded` with `missing_tools`. It saves no note and does not turn on capture.
@@ -119,8 +119,8 @@ Those of the expired key and the stuck queue leave the status in `degraded`, and
 The installer checks every destination before it writes, changes each file atomically and keeps a journal. The whole is not a transaction: if a write fails, some changes can be left half done, marked with `partial_installation_recovery_required`.
 
 ```powershell
-npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos recover --root C:/laragon/www/mi-proyecto --dry-run
-npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos recover --root C:/laragon/www/mi-proyecto --yes
+npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos recover --root C:/laragon/www/my-project --dry-run
+npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos recover --root C:/laragon/www/my-project --yes
 ```
 
 - The recovery checks hashes, copies and destinations before it touches anything. If someone changed a destination, it refuses, so as not to lose that change.
@@ -132,10 +132,10 @@ npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos recover
 `mcp` is the process that the agents start:
 
 ```text
-node .kairos/runtime/0.4.2/bin/kairos.mjs mcp --url URL_BASE --key-file ARCHIVO_PRIVADO
+node .kairos/runtime/0.4.2/bin/kairos.mjs mcp --url BASE_URL --key-file PRIVATE_FILE
 ```
 
-`URL_BASE` is the base URL and `ARCHIVO_PRIVADO` is the private file with the key.
+`BASE_URL` is the base URL and `PRIVATE_FILE` is the private file with the key.
 
 - It speaks JSON-RPC 2.0, one message per line. `stdout` carries only the protocol; the diagnostics, without private data, go to `stderr`.
 - It only connects to `/mcp/` under the configured URL and does not follow redirects. It limits size, concurrency and time.

@@ -41,11 +41,17 @@ If the API is still starting, wait a few seconds and repeat only the second comm
 Open [the portal on the Docker host](http://127.0.0.1:5173/) or the final HTTPS address, and follow the assistant:
 
 1. **Código** (Code). Type the temporary code. It changes if you restart the API before you finish.
-2. **Google.** The assistant shows the return address, for example `http://127.0.0.1:5173/oauth/google/callback`, with a button to copy it. In Google, create a client of type **Web application** and add that address under **Authorized redirect URIs**. Copy the ID and the secret of the client into the assistant, and type your Google e-mail.
+2. **Google.** In a new Google Cloud project, Google first asks for the consent screen: application name, contact e-mail and audience. If you leave the application in testing mode, add to its test users the e-mail of everyone who will sign in. The assistant shows the return address, for example `http://127.0.0.1:5173/oauth/google/callback`, with a button to copy it. In Google, create a client of type **Web application** and add that address under **Authorized redirect URIs**. Copy the ID and the secret of the client into the assistant, and type your Google e-mail.
 3. **Memoria** (Memory). Leave text generation off, or choose a provider and the functions.
 4. **Confirmación** (Confirmation). Review the address and press **Instalar Kairos** (Install Kairos).
 
-When the portal comes back, press **Entrar con Google** (Sign in with Google) with that e-mail: you will be the user `admin`. You have 72 hours for that first sign-in. Then open **Configuración** (Settings) and create your first project. If the Google application is in testing mode, add the e-mails to its test users.
+When the portal comes back, press **Entrar con Google** (Sign in with Google) with that e-mail: you will be the user `admin`. You have 72 hours for that first sign-in. Then open **Configuración** (Settings) and create your first project.
+
+If the 72 hours run out, or you typed the wrong e-mail, prepare another link with the right one. With the ZIP, leave out `-f kairos-compose.yaml`; with Portainer, run in the console of `memory-api` the part that starts with `python`:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin link-identity --username admin --email admin@example.com
+```
 
 ## Offline installation with the ZIP
 
@@ -86,9 +92,9 @@ Wait for the API to start before you ask for the code, and follow the steps of t
 
 Release 0.5.0 used a password. From this version on, people sign in only with Google, and an existing installation gets its client with the `configure-google` job. Data, keys, permissions and settings are kept.
 
-Before you update, stop the stack and make a [copy of all the volumes](#backups). Then, from the same folder and with the same `.env`:
+Before you update, stop the stack and make a [copy of all the volumes](#backups). Agents and the portal stop from there until the `up -d` of step 1 ends: what the copy and the download of the images take. The database only gains one index. Then, from the same folder and with the same `.env`:
 
-1. Replace `kairos-compose.yaml` with the one of the new version and update:
+1. Rename your `kairos-compose.yaml` to `kairos-compose-0.5.0.yaml`, which you need to go back, save the one of the new version in its place and update:
 
    ```sh
    docker compose -p kairos -f kairos-compose.yaml up -d
@@ -119,11 +125,13 @@ Repeat the command. `configure-google` checks every answer before it writes, and
 
 ### Go back to 0.5.0
 
-Start the Compose file of 0.5.0 again, with the same `.env`:
+Start the Compose file of 0.5.0 again, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.5.0/kairos-compose.yaml) with that name:
 
 ```sh
-docker compose -p kairos -f kairos-compose.yaml up -d --remove-orphans
+docker compose -p kairos -f kairos-compose-0.5.0.yaml up -d --remove-orphans
 ```
+
+With the ZIP, run it in the folder of 0.5.0 without `-f kairos-compose-0.5.0.yaml`. With Portainer, put the 0.5.0 file back in the stack.
 
 The data and the keys stay, and people enter with the password they had. Accounts created with Google have no password and cannot enter. If you update again later, the Google client is still configured.
 
@@ -154,7 +162,7 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin list-identities
 ```
 
-The first command also recovers an administrator who lost their Google account. The [identity guide](https://github.com/daycry/kairos/blob/main/docs/identity.md) explains the rest.
+The first command also recovers an administrator who lost their Google account. The [identity guide](https://github.com/daycry/kairos/blob/main/docs/identity.md) explains the rest: where it writes `docker compose --profile memory-admin run --rm --no-deps memory-admin`, use `docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin`.
 
 ## Optional variables
 
@@ -203,6 +211,6 @@ The PostgreSQL credentials are generated at the first start. The assistant does 
 
 ### Backups
 
-Stop the stack with `docker compose -p kairos stop` and copy its six volumes **together**: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` and `kairos_identity`. A 0.5.0 installation has the first five. They contain credentials: protect the copy. A copy of a single volume is no use.
+Stop the stack with `docker compose -p kairos stop` and copy its six volumes **together**: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` and `kairos_identity`. A 0.5.0 installation has the first five. The exact commands are in [Copy the quick package](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#copy-the-quick-package). They contain credentials: protect the copy. A copy of a single volume is no use.
 
 Portainer guides to [import images](https://docs.portainer.io/user/docker/images/import) and [create stacks](https://docs.portainer.io/user/docker/stacks/add).

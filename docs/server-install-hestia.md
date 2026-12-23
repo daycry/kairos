@@ -49,14 +49,27 @@ Install it **outside** the web tree of Hestia (`/home/<user>/web/...`), for exam
 ```sh
 git clone https://github.com/daycry/kairos.git /opt/kairos
 cd /opt/kairos
+git checkout $(git describe --tags --abbrev=0 --match "v*")
 cp .env.example .env
 ```
 
-In `.env`:
+The third command moves to the last published version: `main` can be ahead of it.
+
+Create a Google client of type **Web application** with the redirect URI `https://kairos.example.com/oauth/google/callback`: people sign in to the portal only with Google. Then, in `.env`:
 
 - `MEMORY_SECRETS_DIR=/srv/kairos/secrets`: an absolute path outside the checkout and outside synchronized folders. The script validates it and rejects unsafe paths.
-- `MEMORY_ALLOWED_ORIGINS=https://kairos.example.com`: the exact origin, without a final slash.
+- `MEMORY_PUBLIC_URL=https://kairos.example.com`: the address Google returns to. The example file has the local one: change it.
+- `MEMORY_OIDC_GOOGLE_CLIENT_ID=123-abc.apps.googleusercontent.com`: the ID of your client.
+- `MEMORY_ALLOWED_ORIGINS=https://kairos.example.com`: the same address, without a final slash.
 - `MEMORY_COOKIE_SECURE=1`.
+
+Create the directory of the secrets:
+
+```sh
+install -d -m 700 /srv/kairos/secrets
+```
+
+With an editor, save the secret of the client, on one line, in `/srv/kairos/secrets/google_client_secret`. The details are in [Google setup](configuration.md#google-setup-in-memory-api).
 
 Deploy as in the general guide:
 
@@ -65,7 +78,7 @@ python3 scripts/deploy-memory.py
 python3 scripts/deploy-memory.py --apply --fresh --secret-dir /srv/kairos/secrets --google-email admin@example.com
 ```
 
-The output must end with `Kairos deployment verified`. Ports `5173` (web) and `8790` (API) stay bound to `127.0.0.1`. Do not publish them on another interface, and do not open PostgreSQL.
+The deployment has ended well when it prints `Kairos deployment verified`. On a first installation that line goes on with `; /mcp not checked: …`, which is normal: there is no key yet. If a warning after it says that nobody can sign in, it names what is missing. Ports `5173` (web) and `8790` (API) stay bound to `127.0.0.1`. Do not publish them on another interface, and do not open PostgreSQL.
 
 ## 4. Domain, template and certificate in Hestia
 
@@ -135,7 +148,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5173/                 
 ```sh
 curl -sI https://kairos.example.com/ | head -n1                                      # HTTP/2 200
 curl -s -o /dev/null -w '%{http_code}\n' https://kairos.example.com/metrics          # 404
-python3 scripts/deploy-memory.py --apply                                              # ends with "Kairos deployment verified"
+python3 scripts/deploy-memory.py --apply                                              # "Kairos deployment verified", with no warning after it
 ```
 
 Open `https://kairos.example.com/app/` with the Google account of the administrator (`--google-email` in the installation, or `memory-admin link-identity`, as in [First access](server-install.md#first-access-and-first-project)). Then check that the session stores **your** IP, and not `127.0.0.1` or the Docker gateway, as described in [Keys and access](operations-access.md#login-limits-and-the-client-address). This check replaces the one of the chain Caddy → `portal-edge` → nginx → API in the general guide: here the chain is Hestia nginx → `portal-edge` → nginx → API.
@@ -152,4 +165,4 @@ You can use Portainer to look at Kairos: containers, logs and state. Kairos appe
 ## Backups and updates
 
 - Hestia backups do not include Docker volumes. Use the encrypted copies of Kairos and test the isolated restore, as described in [operations and recovery](operations-backup.md).
-- Updating Hestia changes nothing in Kairos, because templates with a name of their own are kept. To update Kairos, fetch the new code, run `python3 scripts/deploy-memory.py --apply` and verify again. To go from 0.4.x to 0.5.0, add `--stop-services-before-migrate`.
+- Updating Hestia changes nothing in Kairos, because templates with a name of their own are kept. To update Kairos, follow [Update Kairos](operations-upgrade.md#update) and verify again. From 0.5.0, first [set up the sign-in with Google](operations-upgrade.md#from-050-sign-in-with-google): without it nobody can enter the portal. To go from 0.4.x to 0.5.0, add `--stop-services-before-migrate`.
