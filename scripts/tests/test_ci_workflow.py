@@ -1,6 +1,7 @@
 """Structure of .github/workflows/ci.yml, checked as text so the test needs no YAML library (CA-01)."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import importlib.util
 import json
 import os
 import re
@@ -8,7 +9,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
+from unittest import mock
 
 WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
 
@@ -818,7 +821,7 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertRegex(install, r'PyYAML==6[.]0[.]3 --hash=sha256:[0-9a-f]{64}')
         self.assertIn('ref: ${{ github.sha }}', job)
         for path in ('kairos-it.json', 'digests.txt', 'scripts/kairos-it.py', 'docs/contracts/kairos-mcp.json', 'SHA256SUMS'):
-            self.assertIn(path, job.split('upload-artifact@')[-1])
+            self.assertIn(path, job.split('upload-artifact@')[1])
         self.assertIn('needs: publish', job)
         self.assertIn('needs.publish.outputs.digests', job)
         self.assertIn('COMPOSE_PROJECT_NAME: kairos-it-${{ github.run_id }}', job)
@@ -830,6 +833,38 @@ class ReleaseContractTests(unittest.TestCase):
                  'if: always()', 'docker compose down --volumes']
         positions = [job.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
+
+    def test_the_release_check_answers_the_wizard_of_google_with_synthetic_data(self):
+        """T-109: with a wrong answer the images would already be published when the job fails."""
+        root = WORKFLOW.parents[2]
+        job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it']
+        self.assertNotIn('password=', job)
+        script = textwrap.dedent(job.split("memory-api python - <<'PY'\n", 1)[1].split('          PY\n', 1)[0])
+        spec = importlib.util.spec_from_file_location('first_run', root / 'packaging/standalone/first_run.py')
+        first_run = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(first_run)
+        sent = []
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(sys.modules, first_run=first_run), \
+                mock.patch('urllib.request.urlopen', side_effect=lambda request, **options: sent.append(request) or mock.MagicMock()):
+            first_run.CODE = Path(folder) / 'code'
+            first_run.CODE.write_text('synthetic-code\n')
+            exec(compile(script, 'publish-images.yml', 'exec'), {})
+        request, = sent
+        body = json.loads(request.data)
+        first_run.configuration(body, request.get_header('Origin'))
+        self.assertEqual(first_run.google_client(body)[2].rpartition('@')[2], 'example.com')
+        self.assertEqual(body['code'], 'synthetic-code')
+
+    def test_the_compose_file_of_the_release_comes_with_its_checksum(self):
+        """0.5.0 was published without kairos-compose.yaml.sha256: both files leave the workflow in one artifact, checked, once the release passed its test."""
+        job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it']
+        steps = ['python scripts/kairos-it.py', 'python packaging/standalone/bundle.py registry --digests digests.txt', 'sha256sum --check kairos-compose.yaml.sha256',
+                 'name: kairos-compose\n', 'if: always()']
+        positions = [job.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        upload = next(step for step in job.split('      - ') if 'name: kairos-compose\n' in step)
+        self.assertRegex(upload, r'/kairos-compose\.yaml\n[^\n]*/kairos-compose\.yaml\.sha256\n')
+        self.assertIn('if-no-files-found: error', upload)
 
     def test_rendered_release_has_no_tags_builds_or_deployment_resources(self):
         root = WORKFLOW.parents[2]

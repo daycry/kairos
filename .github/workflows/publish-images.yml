@@ -133,7 +133,9 @@ jobs:
           from secrets import token_urlsafe
           from first_run import CODE
           origin = 'http://127.0.0.1:15173'
-          body = dict(code=CODE.read_text().strip(), password=token_urlsafe(36), provider='off')
+          # Synthetic Google client: nobody signs in here. The service key comes from the console (kairos-it-provision), not from a login.
+          body = dict(code=CODE.read_text().strip(), client_id='123456789012-kairosit.apps.googleusercontent.com', client_secret=token_urlsafe(24),
+                      email='kairos-it@example.com', provider='off')
           req = urllib.request.Request('http://127.0.0.1:8790/setup/finish', json.dumps(body).encode(),
                                        {'Content-Type': 'application/json', 'Origin': origin, 'Host': '127.0.0.1:15173'})
           urllib.request.urlopen(req, timeout=30).close()
@@ -168,6 +170,22 @@ jobs:
             scripts/kairos-it.py
             docs/contracts/kairos-mcp.json
             SHA256SUMS
+      - name: Write the Compose file of the release with its checksum
+        run: |
+          set -euo pipefail
+          python packaging/standalone/bundle.py registry --digests digests.txt
+          mkdir release
+          cp ".cache/kairos-$(tr -d '\r' < server/VERSION)-linux-amd64"/kairos-compose.yaml{,.sha256} release/
+          cd release
+          sha256sum --check kairos-compose.yaml.sha256
+          { echo '### Compose file of the release'; echo; echo 'Attach both files of the artifact `kairos-compose` to the release:'; echo; echo '```'; cat kairos-compose.yaml.sha256; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kairos-compose
+          if-no-files-found: error
+          path: |
+            release/kairos-compose.yaml
+            release/kairos-compose.yaml.sha256
       - name: Remove the isolated stack and credential
         if: always()
         run: |
