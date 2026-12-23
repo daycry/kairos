@@ -1,0 +1,284 @@
+[English](operations-backup.md) · **Español**
+
+# Copias de seguridad y restauración
+
+| Quiero… | Sección |
+|---|---|
+| Una copia ahora mismo | [Copia manual](#hacer-una-copia-ahora) |
+| Copias diarias cifradas fuera del servidor | [Copia externa programada](#copia-externa-programada) |
+| Recuperar una copia | [Restaurar desde la copia externa](#restaurar-desde-la-copia-externa) |
+| Saber qué significa un error de copia | [Códigos de error](#códigos-de-error) |
+| Copiar el paquete rápido | [Copiar el paquete rápido](#copiar-el-paquete-rápido) |
+
+Salvo esa última sección, todo lo que sigue es para el despliegue avanzado.
+
+## Qué tienes que guardar
+
+| Qué | Dónde está | Entra en la copia de la base |
+|---|---|---|
+| Memorias, documentos, usuarios, claves (solo sus huellas), políticas y auditoría | Volumen `knowledge-graphs_memory-postgres-data` | Sí |
+| `.env` y los ficheros de `MEMORY_SECRETS_DIR` | Tu equipo | **No**: guárdalos aparte, protegidos |
+| Clave privada `age` | Fuera del servidor | **No**: guarda dos copias en sitios distintos |
+| `backup-config/` (claves públicas y `rclone.conf`) | Tu equipo | **No** |
+
+Una copia sin cifrar contiene todos los datos. Trátala como la propia base. Y un volumen del mismo servidor no es una copia de seguridad: si pierdes el servidor, pierdes los dos.
+
+## Hacer una copia ahora
+
+Cada despliegue ya hace una copia antes de migrar. Para hacer otra, elige un nombre nuevo con el patrón `kairos-<tipo>-<fecha UTC>.dump`:
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin backup --output /backups/kairos-manual-20270115T090000Z.dump
+docker compose --profile memory-admin run --rm --no-deps memory-admin verify-backup --backup /backups/kairos-manual-20270115T090000Z.dump
+```
+
+La primera orden termina con `"status": "backed_up"` y escribe dos ficheros en el volumen `memory-backups`: la copia y su manifiesto, `<copia>.json`. La segunda vuelve a comprobar la huella. La orden nunca sobrescribe una copia. La retención solo borra nombres con ese patrón.
+
+La base puede seguir recibiendo escrituras: la copia y el manifiesto salen de la misma instantánea.
+
+Para sacar la copia del volumen a una carpeta tuya:
+
+```sh
+docker run --rm -v knowledge-graphs_memory-backups:/backups:ro -v "$PWD/copias:/salida" --user 0 --entrypoint sh kairos-operator:latest -c 'cp /backups/kairos-manual-20270115T090000Z.dump* /salida/'
+```
+
+### Qué comprueba el manifiesto
+
+El manifiesto guarda la huella SHA-256 y el tamaño del fichero, los del volcado sin cifrar, la versión del esquema, la hora y una huella por tabla. Una copia sin manifiesto está incompleta.
+
+> El manifiesto detecta corrupción, no manipulación. Quien pueda escribir en el directorio puede cambiar la copia y su manifiesto a la vez. Protege el directorio y guarda las huellas en otro sitio si eso te preocupa.
+
+### Cifrar una copia manual
+
+El contenedor `memory-admin` no recibe las variables `MEMORY_BACKUP_*` de `.env`. Pásalas en la orden:
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps -e MEMORY_BACKUP_RECIPIENTS_FILE=/run/keys/recipients.txt -v "$PWD/backup-config/recipients.txt:/run/keys/recipients.txt:ro" memory-admin backup --output /backups/kairos-manual-20270115T100000Z.dump
+```
+
+La copia se llama `<nombre>.dump.age`. El volcado en claro no llega a escribirse en el disco. Con `-e MEMORY_BACKUP_REQUIRE_ENCRYPTION=1` la copia falla si no hay claves públicas, en vez de guardarse en claro.
+
+### Borrar copias antiguas
+
+Añade `--prune` a una copia nueva. Conserva las 7 más recientes, o las que digas con `--keep N`:
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin backup --output /backups/kairos-manual-20270116T090000Z.dump --prune --keep 14
+```
+
+Solo borra copias completas con el nombre de Kairos, y siempre deja al menos `N` verificadas. No toca otros ficheros, enlaces, copias sin manifiesto ni copias fechadas en el futuro: las lista en `skipped`. No es una auditoría de las antiguas, que se borran sin volver a leerlas.
+
+### Cuánto tarda
+
+Además del volcado, Kairos lee cada fila para calcular su huella. En un equipo de desarrollo fueron unos 2 ms por cada vector de 768 dimensiones: 30.000 filas, un minuto. El despliegue da 3.600 s a cada orden de copia; en una base de varios GB mide antes y sube `--backup-timeout`.
+
+## Copia externa programada
+
+El servicio opcional `memory-backup` hace un ciclo cada 24 horas: copia cifrada, comprobación, envío al destino, lectura de vuelta de la huella y retención en los dos sitios.
+
+### Prepararla
+
+1. **Crea las claves fuera del servidor.** En otro equipo con `age` instalado:
+
+   ```sh
+   age-keygen -o identity.txt
+   ```
+
+   `identity.txt` es la clave **privada**. Copia al servidor solo la línea pública (`age1…`).
+
+   > **Si pierdes la clave privada, pierdes las copias.** No hay forma de recuperarlas. Guárdala fuera del servidor, con una segunda copia en otro lugar. No la montes en ningún contenedor de los servicios.
+
+2. **Deja la clave pública** en `backup-config/recipients.txt`, una por línea. `#` empieza un comentario.
+3. **Elige el destino** en `.env`:
+
+   | Destino | Valor | Preparación |
+   |---|---|---|
+   | Una carpeta montada | `MEMORY_BACKUP_DESTINATION=dir:/offsite/kairos` | `MEMORY_BACKUP_OFFSITE_DIR` es la carpeta del equipo que se monta en `/offsite`. Crea dentro el directorio `kairos` antes de empezar |
+   | Un remoto de rclone | `MEMORY_BACKUP_DESTINATION=rclone:<remoto>:<ruta>` | Pon tu `rclone.conf` en `backup-config/`. No lo subas nunca al repositorio |
+
+   En Linux, el contenedor usa el usuario 10001: la carpeta de destino debe permitirle escribir, y `backup-config/` leer.
+
+4. **Arranca el servicio.** Para una carpeta:
+
+   ```sh
+   docker compose --profile backup up -d memory-backup
+   ```
+
+   Para rclone, añade el fichero que le da salida a Internet:
+
+   ```sh
+   docker compose -f docker-compose.yml -f docker-compose.backup-rclone.yml --profile backup up -d memory-backup
+   ```
+
+5. **Comprueba el primer ciclo** con `docker compose logs memory-backup`, y que la copia y su `.json` están en el destino.
+6. **Ensaya la restauración** con esa copia. Hasta entonces no sabes si sirve.
+
+Da a cada instalación su propio destino. La retención remota borra según los manifiestos que encuentra, así que dos instalaciones en el mismo sitio se borrarían copias.
+
+### Ajustes
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `MEMORY_BACKUP_DESTINATION` | vacío | Destino. Sin valor, el servicio no arranca |
+| `MEMORY_BACKUP_INTERVAL` | `24h` | Tiempo entre ciclos (`s`, `m`, `h`, `d`), de 1 segundo a 30 días |
+| `MEMORY_BACKUP_KEEP` | `7` | Copias en el volumen local |
+| `MEMORY_BACKUP_REMOTE_KEEP` | `30` | Copias en el destino |
+| `MEMORY_BACKUP_CONFIG_DIR` | `./backup-config` | Carpeta con `recipients.txt` y `rclone.conf` |
+| `MEMORY_BACKUP_OFFSITE_DIR` | `./offsite` | Carpeta del equipo para un destino `dir:` |
+
+Después de cambiar un valor, repite la orden `up` del paso 4.
+
+### Qué pasa cuando falla
+
+- No se borra ninguna copia local. El ciclo siguiente reenvía las copias recientes que falten en el destino.
+- Una copia sin cifrar nunca sale del servidor. Las que deja cada despliegue (`kairos-before-*`) aparecen en `offsite.skipped_plain` y como el aviso `backup_offsite_plain_skipped`. No es un fallo.
+- `kairos_backup_offsite_success` pasa a 0 en el fichero `kairos-offsite.prom` del volumen de copias. Alerta también si `kairos_backup_offsite_last_run_timestamp_seconds` deja de avanzar ([supervisión](operations-monitoring.es.md#qué-vigilar)).
+- Los registros muestran `backup_offsite_failed` (problema con el destino) o `backup_cycle_failed` (cualquier otra etapa), con un código y sin rutas ni credenciales.
+
+La retención remota comprueba la copia recién enviada, no las antiguas. Verifica alguna antigua de vez en cuando.
+
+### Cambiar de clave
+
+Añade la línea pública nueva a `recipients.txt` y recrea el servicio. Conserva la privada anterior mientras exista alguna copia hecha solo con ella.
+
+## Restaurar desde la copia externa
+
+Este procedimiento restaura una copia en un PostgreSQL nuevo y comprueba que el contenido es idéntico al original. Para practicarlo con datos sintéticos usa [`scripts/rehearse-restore.py`](../scripts/rehearse-restore.py). **No toca la base en uso.** Hazlo en otro equipo con Docker, porque necesita la clave privada `age` y deja los datos en claro mientras trabajas.
+
+Necesitas las imágenes `kairos-operator:latest` y `kairos-postgres:latest`. Se construyen desde el repositorio, en la misma versión que hizo la copia: `docker compose --profile memory --profile memory-admin build memory-postgres memory-admin`.
+
+En las órdenes, sustituye `<copia>` por el nombre real, por ejemplo `kairos-cycle-20270115T030000000000Z.dump.age`, y `<marca>` por letras minúsculas y números. Son para una terminal de Linux o macOS; en Windows usa WSL.
+
+1. **Prepara una carpeta privada.** Los contenedores usan el usuario 10001, así que las subcarpetas deben ser legibles y escribibles por él; la carpeta que las contiene, solo por ti:
+
+   ```sh
+   mkdir -m 700 kairos-restauracion && cd kairos-restauracion
+   mkdir -m 777 restore keys
+   ```
+
+2. **Descarga la copia y su manifiesto** a `restore/`:
+
+   ```sh
+   cp /mnt/offsite/kairos/<copia> /mnt/offsite/kairos/<copia>.json restore/
+   # o, con rclone:
+   rclone copyto <remoto>:<ruta>/<copia> restore/<copia>
+   rclone copyto <remoto>:<ruta>/<copia>.json restore/<copia>.json
+   chmod 644 restore/*
+   ```
+
+3. **Comprueba la descarga.** No necesita la clave. Debe decir `"status": "verified"` y `"encrypted": true`:
+
+   ```sh
+   docker run --rm --network none -v "$PWD/restore:/work:ro" --entrypoint python kairos-operator:latest -m memory_platform.admin verify-backup --backup /work/<copia>
+   ```
+
+4. **Descifra con la clave privada.** Copia `identity.txt` a `keys/` y dale lectura con `chmod 644 keys/identity.txt`:
+
+   ```sh
+   docker run --rm --network none -v "$PWD/keys:/keys:ro" -v "$PWD/restore:/restore" --entrypoint age kairos-operator:latest --decrypt -i /keys/identity.txt -o /restore/plain.dump /restore/<copia>
+   ```
+
+5. **Comprueba el contenido descifrado.** Debe decir `"verified": "content"`:
+
+   ```sh
+   docker run --rm --network none -v "$PWD/restore:/restore:ro" --entrypoint python kairos-operator:latest -m memory_platform.admin verify-backup --backup /restore/plain.dump --manifest /restore/<copia>.json
+   ```
+
+6. **Arranca un PostgreSQL nuevo**, sin puertos y en una red sin salida. No tiene contraseña porque nadie más está en esa red:
+
+   ```sh
+   docker network create --internal kairos-restore-net
+   docker run -d --name kairos-restore-pg --network kairos-restore-net -e POSTGRES_DB=agent_memory -e POSTGRES_USER=memory -e POSTGRES_HOST_AUTH_METHOD=trust kairos-postgres:latest
+   docker exec kairos-restore-pg pg_isready -h 127.0.0.1 -U memory -d agent_memory
+   ```
+
+   Repite la última orden hasta que diga `accepting connections`. Después crea la base vacía. Su nombre debe empezar por `memory_restore_`:
+
+   ```sh
+   docker exec kairos-restore-pg psql -U memory -d agent_memory -v ON_ERROR_STOP=1 -c "CREATE DATABASE memory_restore_<marca>"
+   echo "postgresql://memory@kairos-restore-pg:5432/memory_restore_<marca>" > restore/target.dsn
+   chmod 644 restore/target.dsn
+   ```
+
+7. **Restaura y compara.** `MEMORY_DSN` es obligatoria, pero con `--from-manifest` no se usa: por eso apunta a un nombre que no existe:
+
+   ```sh
+   docker run --rm --network kairos-restore-net -e MEMORY_DSN=postgresql://memory@source.invalid:5432/agent_memory -v "$PWD/restore:/restore:ro" --entrypoint python kairos-operator:latest -m memory_platform.admin restore-check --backup /restore/plain.dump --target-dsn-file /restore/target.dsn --from-manifest /restore/<copia>.json
+   ```
+
+   El resultado correcto es `"status": "restored_and_content_verified"`: todas las tablas coinciden con el manifiesto. Si no, `backup_restore_mismatch` nombra las que difieren.
+
+8. **Borra lo que está en claro** cuando termines: `restore/plain.dump`, la copia de trabajo de la clave y el servidor temporal.
+
+   ```sh
+   docker rm --force --volumes kairos-restore-pg
+   docker network rm kairos-restore-net
+   rm -f restore/plain.dump keys/identity.txt
+   ```
+
+Si tienes `age` instalado, el paso 4 también se puede hacer sin contenedor: `age --decrypt -i keys/identity.txt -o restore/plain.dump restore/<copia>`.
+
+Con una copia **sin cifrar** salta el paso 4 y usa el fichero `.dump` directamente: en el paso 7, `--from-manifest` sin valor lee `<copia>.json`.
+
+### Poner en servicio la base restaurada
+
+Kairos **no** tiene una orden que sustituya la base activa, y este procedimiento no está automatizado. Antes de intentarlo:
+
+- Restaura siempre en un servidor o un volumen **nuevo**. No borres el volumen antiguo hasta haber comprobado el nuevo.
+- Todo lo escrito después de la copia se pierde. Para los clientes, volverá a faltar lo que ya habían enviado.
+- La versión de Kairos debe ser la misma que hizo la copia o una posterior, que migrará el esquema al desplegarse.
+- Necesitas también el `.env` y los secretos: `restore-check` solo recupera la base.
+- Ensáyalo antes con un [proyecto aislado](operations-upgrade.es.md#ensayar-un-despliegue).
+
+Si solo falla la versión nueva y los datos están bien, no restaures: usa [`--rollback`](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback).
+
+## Comprobar copias sin restaurarlas a mano
+
+**Durante un despliegue**, `--verify-backup` restaura la copia en un PostgreSQL temporal, sin red hacia fuera, y la compara antes de migrar. Si difiere, el despliegue se detiene sin migrar. Si la copia está cifrada, solo comprueba su huella (`integrity_only`), porque la clave privada no está en el servidor.
+
+**Ensayo completo automático**, con datos inventados, una clave temporal y un proyecto aislado que se borra al final:
+
+```sh
+python scripts/rehearse-restore.py --project-name kairos-ops-ensayo --embed-stub
+```
+
+El nombre debe empezar por `kairos-ops-`. Termina con `restored_and_content_verified`, o con `incomplete: …` si no pudo borrar algo. No usa tu Ollama ni tu instalación, y por eso tampoco demuestra que *tus* copias se restauren: para eso sigue el procedimiento de arriba, al menos cada vez que cambies de destino o de clave.
+
+## Códigos de error
+
+| Código | Qué significa | Qué hacer |
+|---|---|---|
+| `backup_not_found` | El fichero no existe, o no es un fichero normal | Revisa la ruta *dentro del contenedor* |
+| `backup_manifest_missing` | Falta `<copia>.json`: copia interrumpida o descarga a medias | Descarga los dos ficheros o usa otra copia |
+| `backup_manifest_invalid` | El manifiesto está dañado o es de otra copia | Usa otra copia |
+| `backup_manifest_format_unsupported` | Manifiesto de un formato antiguo | Haz una copia nueva |
+| `backup_checksum_mismatch` | El fichero no es el que se guardó | No lo uses. Vuelve a descargarlo o usa otra copia |
+| `backup_encryption_required` | Se exige cifrado y no hay claves públicas | Revisa `recipients.txt` |
+| `backup_recipients_invalid` | `recipients.txt` está vacío, no se puede leer o contiene una clave privada | Deja solo claves públicas `age1…` |
+| `backup_recipients_mismatch` | La copia está cifrada para otras claves | Usa la clave que le corresponde |
+| `backup_encryption_unavailable`, `backup_encryption_failed` | `age` no está o ha fallado | Comprueba que la imagen es `kairos-operator` y el espacio libre |
+| `backup_dump_unavailable` | No se pudo ejecutar `pg_dump` | Comprueba que la imagen es `kairos-operator` |
+| `backup_destination_invalid` | El destino falta, no es `dir:` ni `rclone:`, o es el propio directorio local | Corrige `MEMORY_BACKUP_DESTINATION` |
+| `backup_offsite_failed` | El destino no responde, no deja escribir o no tiene espacio | Comprueba permisos, credenciales, espacio y, con rclone, el segundo fichero Compose |
+| `backup_keep_invalid`, `backup_config_invalid` | Un valor de configuración no es válido | El mensaje nombra la variable |
+| `backup_prune_failed` | La copia es buena, pero no se pudo borrar alguna antigua | Revisa permisos del directorio |
+| `backup_created_in_the_future` | Aparece en `skipped`: la fecha del manifiesto está más de un día en el futuro | Corrige el reloj del equipo |
+| `backup_encrypted` | Intentas restaurar sin descifrar | Descifra antes |
+| `backup_restore_mismatch` | Alguna tabla restaurada difiere | No uses esa copia. Prueba con otra |
+
+## Copiar el paquete rápido
+
+El paquete rápido no incluye `memory-admin` ni la copia programada. Se copia parado, y sus cinco volúmenes van **siempre juntos**: la contraseña de uno abre los datos de otro.
+
+```sh
+docker compose -p kairos stop
+mkdir -p kairos-copia
+for v in memory-postgres-data db-password api-dsn settings provider; do
+  docker run --rm -v "kairos_$v:/origen:ro" -v "$PWD/kairos-copia:/copia" alpine tar -C /origen -cpf "/copia/$v.tar" .
+done
+docker compose -p kairos start
+```
+
+Comprueba que hay cinco ficheros `.tar`. Contienen contraseñas y claves de proveedor: guárdalos cifrados. Si usaste otro nombre de proyecto, cambia el prefijo `kairos_`.
+
+Para recuperarlos, crea cinco volúmenes nuevos y vacíos con los mismos nombres en un equipo sin ese paquete, extrae cada `.tar` en el suyo (`tar -C /destino -xpf`) y arranca **la misma versión** del paquete. Nunca extraigas sobre volúmenes con datos ni uses `down -v` para «empezar de nuevo»: borra los cinco. No hay un ensayo automático de esta recuperación, así que pruébala antes de necesitarla.
