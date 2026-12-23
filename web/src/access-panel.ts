@@ -315,7 +315,7 @@ function userRow(view: Directory, user: ListedUser) {
       await refresh();
     } catch (error) {
       feedback.textContent = error instanceof MemoryApiError && error.status === 409
-        ? 'No puedes deshabilitar tu cuenta ni al último administrador activo.' : formatError(error);
+        ? 'No puedes deshabilitar tu cuenta ni al último administrador activo que puede entrar.' : formatError(error);
     } finally { controls.forEach(control => { control.disabled = false; }); }
   }
   action('Editar permisos', () => editGrants(view, user));

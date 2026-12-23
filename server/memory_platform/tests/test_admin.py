@@ -563,6 +563,14 @@ class IdentityCommandTests(accounts.Fixture):
         self.assertEqual(self.auth.authenticate_session(token)['username'], 'root-user', 'the last order of the operator')
         self.assertEqual(self.sql('SELECT count(*) FROM memory.pending_links WHERE consumed_at IS NULL AND revoked_at IS NULL'), [(0,)])
 
+    def test_two_orders_for_one_address_at_once_leave_one_link(self):
+        order = lambda username: lambda: self.store.operator_link_identity(username, 'shared@example.com')['username']
+        with self.psycopg.connect(self.dsn, autocommit=True) as self.observer:
+            self.someone_waits_for_a_lock = lambda: UsersFixture.someone_waits_for_a_lock(self)
+            out = UsersFixture.run_held(self, order('ana'), order('root-user'), self.store, '_access_changed')
+        self.assertEqual(out, (True, 'ana', 'root-user'))
+        self.assertEqual(self.sql('SELECT a.username FROM memory.pending_links l JOIN memory.actors a ON a.id=l.actor_id WHERE l.consumed_at IS NULL AND l.revoked_at IS NULL'), [('root-user',)], 'the last order')
+
     def test_what_is_refused_changes_nothing(self):
         self.sql("INSERT INTO memory.actors(id,username,password_hash,disabled) VALUES('off','off','!external',true)")
         sign_in(self.auth, 'root-user')
@@ -591,6 +599,14 @@ class IdentityCommandTests(accounts.Fixture):
         self.assertEqual(self.run_command('set-admin', '--username', 'root-user', '--off'), {'status': 'admin_set', 'username': 'root-user', 'administrator': False})
         self.assertEqual(self.run_command('set-admin', '--username', 'root-user', '--off')['administrator'], False, 'again: nothing to do')
         self.assertEqual(self.events(), ['user.admin_granted', 'user.admin_withdrawn'])
+
+    def test_disabling_keeps_an_administrator_that_can_enter(self):
+        """T-50 (M-3)."""
+        sign_in(self.auth, 'root-user')
+        self.run_command('set-admin', '--username', 'ana')
+        self.assertEqual(self.run_command('disable-user', '--username', 'root-user'), 'disable_user_failed: conflict', 'ana has no account of Google to enter with')
+        sign_in(self.auth, 'ana')
+        self.assertEqual(self.run_command('disable-user', '--username', 'root-user')['disabled'], True)
 
     def test_the_role_takes_effect_on_the_next_request(self):
         actor = sign_in(self.auth, 'ana')['actor']
@@ -637,6 +653,8 @@ class IdentityCommandTests(accounts.Fixture):
         self.assertEqual((root['username'], root['administrator'], root['disabled'], len(root['identities']), root['pending']), ('root-user', True, False, 1, []))
         self.assertEqual([u['username'] for u in self.run_command('list-identities', '--username', 'ana')['users']], ['ana'])
         self.assertEqual(self.events().count('identities.listed'), 2)
+        self.sql("UPDATE memory.pending_links SET created_at=created_at-interval '1 day',expires_at=clock_timestamp()")
+        self.assertEqual(self.run_command('list-identities', '--username', 'ana')['users'][0]['pending'], [], 'an expired link opens nothing')
 
     def test_revoke_keys_revokes_every_key_of_the_user_and_of_nobody_else(self):
         self.store.create_user(self.admin, {'username': 'kim', 'project_ids': ['p1'], 'scopes': ['read', 'admin']})

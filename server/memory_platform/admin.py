@@ -376,7 +376,7 @@ def main(argv=None):
         set_password.add_argument(option, help=argparse.SUPPRESS)
     for option in ('--legacy-cost', '--revoke-keys'):
         set_password.add_argument(option, action='store_true', help=argparse.SUPPRESS)
-    for name, verb in (('disable-user', 'Disable --username: every session of the user is closed and its API keys stop working while it is disabled; never the last active administrator'),
+    for name, verb in (('disable-user', 'Disable --username: every session of the user is closed and its API keys stop working while it is disabled; never the last active administrator that can enter (link-identity gives another one an account)'),
                        ('enable-user', 'Enable --username again: the API keys that were not revoked work again, the sessions closed by disable-user do not')):
         commands.add_parser(name, help=verb).add_argument('--username', required=True)
     link = commands.add_parser('link-identity', help='Let the Google account of --email enter as --username: its first login within MEMORY_INVITE_TTL (72 hours) links it. Replaces the pending link of the address and the ones of the user')
