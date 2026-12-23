@@ -260,8 +260,6 @@ def _tool_use(row):
 
 def session_summary(store, actor, project_id, session_id):
     """`GET /v1/sessions/{id}/summary` (A5, CA-65): the memories of the session, its tool uses added up, the initiatives, tasks and artifacts its tags name and the documents its memories cite."""
-    if '\x00' in session_id:
-        raise NotFound()
     with store.transaction() as c:
         store._require(c, actor, project_id, 'read')
         session = c.execute('SELECT id,agent_id,started_at,ended_at FROM memory.sessions WHERE project_id=%s AND id=%s', (project_id, session_id)).fetchone()
@@ -315,8 +313,6 @@ CHAIN_SQL = """WITH RECURSIVE newer AS (
 
 def note_versions(store, actor, project_id, item_id, limit=20, before=None):
     """`GET /v1/notes/{id}/versions` (A6, CA-65): the versions of a live memory, the newest first, and the memories it replaced or that replaced it."""
-    if '\x00' in item_id:
-        raise NotFound()
     with store.transaction() as c:
         store._require(c, actor, project_id, 'read')
         current = c.execute('SELECT version,superseded_by FROM memory.memory_items WHERE project_id=%s AND id=%s AND NOT deleted', (project_id, item_id)).fetchone()

@@ -419,7 +419,7 @@ class SessionSummaryTests(OverviewFixture):
         self.ingest('p2', session_id='private', payload={'title': 'Private'})
         self.ingest('p1', session_id='open')
         for headers, project, session, status in ((self.session('ana'), 'p2', 'private', 404), (self.session('ana'), 'p1', 'private', 404), (self.session('bea'), 'p2', 'private', 403),
-                                                  (self.bearer(projects=['p1']), 'p2', 'private', 404), (self.session('ana'), 'p1', 'open', 200), (self.session('ana'), 'p1', 'nul%00', 404),
+                                                  (self.bearer(projects=['p1']), 'p2', 'private', 404), (self.session('ana'), 'p1', 'open', 200), (self.session('ana'), 'p1', 'nul%00', 422),
                                                   (self.session('root-user'), 'p2', 'private', 200)):
             with self.subTest(project=project, session=session, status=status):
                 self.get(f'/v1/sessions/{session}/summary', headers, status, project_id=project)
@@ -581,7 +581,7 @@ class NoteVersionTests(OverviewFixture):
                 self.assertEqual(response.status_code, status)
                 if status != 200:
                     self.assertNotIn('Private', response.text)
-        self.get('/v1/notes/nul%00/versions', self.session('ana'), 404, project_id='p1')
+        self.get('/v1/notes/nul%00/versions', self.session('ana'), 422, project_id='p1')
 
 
 class QueueHealthTests(OverviewFixture):
