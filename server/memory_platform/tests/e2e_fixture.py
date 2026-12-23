@@ -26,12 +26,12 @@ async def synthetic_corpus_answer(self, messages, sources, limits):
 
 
 class FrontDoor:
-    """The callback of Google is at the root of the site and the rest of the API under `/memory-api`, as `web/nginx.conf` serves them."""
+    """`/oauth/` is at the root of the site and the rest of the API under `/memory-api`, as `web/nginx.conf` serves them."""
     def __init__(self, site, api):
         self.site, self.api = site, api
 
     async def __call__(self, scope, receive, send):
-        await (self.api if scope.get('path', '').startswith('/oauth/google/') else self.site)(scope, receive, send)
+        await (self.api if scope.get('path', '').startswith('/oauth/') else self.site)(scope, receive, send)
 
 
 def start(dsn):
@@ -55,6 +55,10 @@ def start(dsn):
     manager = store.create_user(admin, {'username': 'project-manager', 'project_ids': ['project-a'], 'scopes': ['read', 'admin']})
     store.create_key({'id': manager['id'], 'credential_type': 'bootstrap'},
                      {'name': 'fixture-read', 'project_ids': ['project-a'], 'scopes': ['read']})
+    # Everything but `admin` in one project, and only `read` in the other: what it may give an application (CA-34).
+    connecting = store.create_user(admin, {'username': 'connect-user', 'project_ids': ['project-a'], 'scopes': ['read', 'write', 'publish', 'validate']})
+    with store.transaction() as c:
+        c.execute("INSERT INTO memory.project_grants VALUES(%s,'project-b','read')", (connecting['id'],))
     first = event('project-a',generate=False,payload={'title':'Decisión de origen','content':'La proyección requiere fencing.','category':'Arquitectura','tags':['diseño, seguro'],'source':{'uri':'fixture://source-a'},'facts':[{'subject':'proyección','predicate':'requiere','object':'fencing','evidence_quote':'La proyección requiere fencing.'}]})
     store.ingest_event(admin,first)
     store.ingest_event(admin,event('project-b',generate=False,payload={'title':'SECRETO B SINTÉTICO','content':'Contenido B sólo para fixture'}))
@@ -66,7 +70,7 @@ def start(dsn):
     class PublicPages(StaticFiles):
         async def get_response(self, path, scope):
             # Static aliases do not wrap private SSE in BaseHTTPMiddleware.
-            aliases = {'app': 'portal.html', 'app/': 'portal.html', 'login': 'portal.html', 'app/invite': 'portal.html', 'docs': 'docs.html', 'docs/': 'docs.html'}
+            aliases = {'app': 'portal.html', 'app/': 'portal.html', 'login': 'portal.html', 'app/invite': 'portal.html', 'app/connect': 'portal.html', 'docs': 'docs.html', 'docs/': 'docs.html'}
             return await super().get_response(aliases.get(path, path), scope)
     # Generated corpus answers are off by default (MEMORY_CORPUS_ANSWER=off, D-4); the portal flow asks one, so the fixture opts in. The provider is
     # the synthetic patch below; the model name is synthetic and the Ollama URL does not resolve, so nothing reaches a model.
@@ -75,7 +79,7 @@ def start(dsn):
     secret.write('synthetic-client-secret')
     secret.flush()
     google = GoogleStub(time.time)
-    for username in ('fixture-admin', 'alice', 'reader', 'account-user', 'project-manager', 'managed-person', 'delegated-person'):
+    for username in ('fixture-admin', 'alice', 'reader', 'account-user', 'project-manager', 'managed-person', 'delegated-person', 'connect-user'):
         link(store, username)
     settings = Settings(dsn,public_url=BASE,oidc_google_client_id='test-client',oidc_google_client_secret_file=secret.name,allowed_origins=(BASE,),cookie_secure=False,ollama_url='http://synthetic.invalid',llm_model='synthetic-fixture-model',corpus_answer_enabled=True)
     api = create_app(settings,store=store)

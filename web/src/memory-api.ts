@@ -1,4 +1,4 @@
-import type { ApiKey, Auth, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, ProjectGrant, Receipt, UserGrants, UserState, WebSession } from './memory-types.ts';
+import type { ApiKey, Auth, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, OAuthDecided, OAuthDecision, OAuthRequest, ProjectGrant, Receipt, UserGrants, UserState, WebSession } from './memory-types.ts';
 
 const messages: Record<string, string> = {
   unauthorized: 'La sesión ha caducado. Vuelve a entrar.',
@@ -157,6 +157,9 @@ export class MemoryApi {
   /** The answer carries the link, once. Kairos sends no e-mail. */
   createInvitation(invitation: InvitationInput): Promise<IssuedInvitation> { return this.request('/v1/invitations', 'POST', invitation); }
   revokeInvitation(id: string): Promise<{ id: string; revoked: boolean }> { return this.request(`/v1/invitations/${encodeURIComponent(id)}`, 'DELETE'); }
+  /** What an application asks for (`/app/connect`), and the answer of the user: `redirect_to` carries it back. */
+  oauthRequest(id: string): Promise<OAuthRequest> { return this.request(`/v1/oauth/requests/${encodeURIComponent(id)}`); }
+  decideOAuthRequest(id: string, decision: OAuthDecision): Promise<OAuthDecided> { return this.request(`/v1/oauth/requests/${encodeURIComponent(id)}/decision`, 'POST', decision); }
   async keys(): Promise<ApiKey[]> { return (await this.request<{ items: ApiKey[] }>('/v1/keys')).items; }
   createKey(key: KeyInput): Promise<IssuedKey> { return this.request('/v1/keys', 'POST', key); }
   /** Without `graceSeconds` the old key keeps working for the server's grace (24 h); 0 stops it at once. */

@@ -7,6 +7,7 @@ controls, Enter activates buttons and Space toggles checkboxes. Snapshots show
 the focus ring and redact the one-time key. Visual review remains a manual step.
 """
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import subprocess
 import tempfile
 import time
 import traceback
+from urllib.parse import parse_qsl, urlencode, urlsplit
 import uuid
 from playwright.sync_api import sync_playwright, expect
 from memory_platform.tests.e2e_fixture import start, BASE
@@ -745,12 +747,102 @@ def invitation_flow(page, other, _client):
     expect(access_row(page, 'invited-person@example.invalid').first).to_contain_text('Aceptada')
 
 
+def connect_flow(page, other, client):
+    """E2E-03 of the identity-oauth test plan (CA-32, CA-34): an application that registered itself with our name asks, and the user answers."""
+    back, verifier, state = 'http://127.0.0.1:53682/callback', 'synthetic-verifier-' + 'v' * 40, 'synthetic state&1'
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+    registered = client.post(BASE + '/oauth/register', data={'client_name': 'Kairos Mem', 'redirect_uris': ['http://127.0.0.1/callback'], 'token_endpoint_auth_method': 'none'})
+    assert registered.status == 201, registered.text()
+    page.route('http://127.0.0.1:53682/**', lambda route: route.fulfill(content_type='text/html', body='<h1>The program has the answer</h1>'))
+
+    def ask(client_id):
+        page.goto(BASE + '/oauth/authorize?' + urlencode({'response_type': 'code', 'client_id': client_id, 'redirect_uri': back, 'code_challenge': challenge, 'code_challenge_method': 'S256',
+                                                         'state': state, 'scope': 'read write', 'resource': BASE}))
+        assert page.url.startswith(BASE + '/app/connect?request='), page.url
+        return page.url
+
+    def answered():
+        expect(page.get_by_role('heading', name='The program has the answer', exact=True)).to_be_visible()
+        assert page.url.startswith(back + '?'), page.url
+        found = dict(parse_qsl(urlsplit(page.url).query))
+        assert (found.pop('state'), found.pop('iss')) == (state, BASE)
+        return found
+
+    def heading(name):
+        return page.get_by_role('heading', name=name, exact=True)
+
+    address = ask(registered.json()['client_id'])
+    expect(heading('Una aplicación quiere conectarse a Kairos')).to_be_visible()
+    snapshot(page, 'E2E-03-connect-sign-in')
+    at_google(page, 'connect-user')
+    activate(button(page, 'Entrar con Google'))
+    expect(heading('Una aplicación sin verificar pide acceso a tu memoria')).to_be_focused()
+    assert page.url == address, 'the login comes back to the same request'
+    body = page.locator('body')
+    for text in ('Kairos Mem', 'Nombre que dice la aplicación, sin verificar', '127.0.0.1:53682 (este equipo)', back, 'connect-user', 'solo si acabas de iniciar tú esta conexión'):
+        expect(body).to_contain_text(text)
+    level, days = page.get_by_label('Nivel de acceso', exact=True), page.get_by_label('Duración del acceso', exact=True)
+    alfa, beta = page.get_by_label('Proyecto Alfa (project-a)', exact=True), page.get_by_label('Privado Beta (project-b)', exact=True)
+    expect(level).to_have_value('read_write')
+    expect(days).to_have_value('90')
+    expect(alfa).not_to_be_checked()
+    expect(beta).to_have_count(0)
+    snapshot(page, 'E2E-03-connect-consent')
+    activate(button(page, 'Permitir acceso'))
+    expect(page.get_by_role('status')).to_have_text('Elige al menos un proyecto.')
+    expect(alfa).to_be_focused()
+    tab_to(level)
+    page.keyboard.press('Home')  # the first one: `read`
+    expect(level).to_have_value('read')
+    toggle(alfa)
+    toggle(beta)
+    tab_to(level)
+    page.keyboard.press('ArrowDown')
+    expect(level).to_have_value('write')
+    expect(beta).to_have_count(0)
+    expect(alfa).to_be_checked()
+    expect(page.get_by_role('status')).to_contain_text('1 proyecto')
+    tab_to(days)
+    page.keyboard.press('ArrowDown')
+    expect(days).to_have_value('180')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    level.scroll_into_view_if_needed()
+    snapshot(page, 'E2E-03-connect-mobile')
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    activate(button(page, 'Permitir acceso'))
+    code = answered().pop('code')
+    exchange = {'grant_type': 'authorization_code', 'code': code, 'client_id': registered.json()['client_id'], 'redirect_uri': back, 'code_verifier': verifier}
+    issued = client.post(BASE + '/oauth/token', form=exchange)
+    assert issued.status == 200, issued.text()
+    token = issued.json()
+    assert (token['scope'], token['expires_in']) == ('write', 180 * 86400)
+    key = client.get(API + '/auth/me', headers={'Authorization': 'Bearer ' + token['access_token']}).json()['key']
+    assert (key['project_ids'], sorted(key['scopes']), key['kind']) == (['project-a'], ['publish', 'validate', 'write'], 'oauth'), key
+
+    page.goto(address)
+    expect(heading('Esta petición ya no sirve')).to_be_visible()
+    snapshot(page, 'E2E-03-connect-gone')
+    ask('kairos-mem')
+    expect(heading('Kairos Mem pide acceso a tu memoria')).to_be_focused()
+    expect(body).to_contain_text('Aplicación de Kairos')
+    snapshot(page, 'E2E-03-connect-own')
+    # Another page of the same session renews its CSRF token: the answer is refused once, and what was chosen stays.
+    page.evaluate("fetch('/memory-api/v1/auth/me').then(answer => answer.json())")
+    toggle(alfa)
+    activate(button(page, 'Permitir acceso'))
+    expect(page.get_by_role('status')).to_contain_text('Revisa los proyectos y vuelve a responder')
+    expect(alfa).to_be_checked()
+    activate(button(page, 'Rechazar'))
+    assert answered()['error'] == 'access_denied'
+
+
 def run_access_views():
     # Keep one-time key displays out of traces, and never share cookies between actors.
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
         for name, flow in (('E2E-01-global-users', global_users_flow), ('E2E-02-my-account', account_flow),
-                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow)):
+                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-03-connect-application', connect_flow)):
             page = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
             other = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
             client = pw.request.new_context()

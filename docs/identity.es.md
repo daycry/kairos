@@ -149,7 +149,7 @@ integracion_id, integracion_ruta = emitir(titular, "custom-agents", ["read", "pu
 
 Para comprobar la conexión MCP, llama a `projects` con `{}` y después a `capture_policy` con `{"project_id":"equipo-datos"}`. El proyecto debe figurar en la lista y la política debe devolver `capture_allowed: false` porque la clave de publicación carece de `write`. Consulta el [contrato de integración](integration.es.md) para probar la publicación.
 
-**Aplicaciones que entran solas.** Un agente con OAuth ya puede [registrarse, pedir acceso y obtener un token](configuration.es.md#aplicaciones-oauth), pero el portal todavía no tiene la página para aprobarlo: llegará en la próxima versión. Hasta entonces, dale una clave.
+**Aplicaciones que entran solas.** Un agente con OAuth no necesita clave: [se registra, pide acceso y obtiene un token](configuration.es.md#aplicaciones-oauth). Para ello abre una página del portal en el navegador. Entra, comprueba qué aplicación lo pide y a dónde vuelve, elige **Nivel de acceso**, **Proyectos** y **Duración del acceso**, y pulsa **Permitir acceso** o **Rechazar**. Permítelo solo si acabas de iniciar tú esa conexión. Una aplicación que se ha registrado ella misma aparece como no verificada, aunque se llame Kairos. La petición vale 10 minutos; si caduca, vuelve a conectar desde el programa.
 
 ## 6. Rotación
 

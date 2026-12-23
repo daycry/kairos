@@ -273,6 +273,9 @@ const accessCalls = async () => {
   await api.rotateKey('key/1');
   await api.rotateKey('key/1', 0);
   await api.revokeKey('key/1');
+  await api.oauthRequest('request/1');
+  await api.decideOAuthRequest('request/1', { approve: true, project_ids: ['alpha'], level: 'read', ttl_days: 90 });
+  await api.decideOAuthRequest('request/1', { approve: false });
   return calls;
 };
 
@@ -293,6 +296,9 @@ test('each access method calls its /v1 route with its body and the CSRF token of
     ['POST', '/v1/keys/key%2F1/rotate', undefined],
     ['POST', '/v1/keys/key%2F1/rotate', { grace_seconds: 0 }],
     ['DELETE', '/v1/keys/key%2F1', undefined],
+    ['GET', '/v1/oauth/requests/request%2F1', undefined],
+    ['POST', '/v1/oauth/requests/request%2F1/decision', { approve: true, project_ids: ['alpha'], level: 'read', ttl_days: 90 }],
+    ['POST', '/v1/oauth/requests/request%2F1/decision', { approve: false }],
   ]);
   for (const call of calls) assert.equal(call.csrf, call.method === 'GET' ? undefined : auth.csrf_token, `${call.method} ${call.url}`);
 });
@@ -360,7 +366,8 @@ test('the identity types of the portal follow the exported contract', async () =
   assert.deepEqual([...action[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort(),
     // The contract only grows, so it keeps the action of the passwords; the server does not publish it and no control of the portal knows it (T-44).
     schemas.Capabilities.properties.actions.items.enum.filter(value => value !== 'account.password').sort());
-  for (const [type, schema] of [['Capabilities', 'Capabilities'], ['Auth', identity], ['Actor', 'Actor'], ['KeyIdentity', 'KeyIdentity'], ['Identity', 'LinkedIdentity']]) {
+  for (const [type, schema] of [['Capabilities', 'Capabilities'], ['Auth', identity], ['Actor', 'Actor'], ['KeyIdentity', 'KeyIdentity'], ['Identity', 'LinkedIdentity'],
+    ...['OAuthApplication', 'OAuthProject', 'OAuthRequest', 'OAuthDecided'].map(name => [name, name])]) {
     assert.deepEqual(typeFields(types, type), fieldsOf(schemas[schema]), `${type} against ${schema}`);
   }
   const rotated = fieldsOf(schemas.KeyRotated);

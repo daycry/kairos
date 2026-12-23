@@ -1665,21 +1665,26 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-65 — Consentimiento en el portal (`/app/connect`) en los dos niveles
 
 - **Descripción**: Un componente para código y dispositivo (DC-06): cliente y host de la `redirect_uri`, nivel pedido, ningún proyecto y 90 días; solo proyectos donde el usuario tiene los permisos del nivel; sin sesión, «Entrar con Google». Reglas R4, R7 y R8 de `design.md`.
-- **Estado**: en-progreso
+- **Estado**: en-revision
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
 - **Dependencias**: T-62
 - **Tipo**: frontend
-- **Archivos**: `web/src/entry-pages.ts`, `web/src/memory-api.ts`, `web/src/memory-types.ts`, `web/tests/entry-pages.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/e2e_fixture.py`
+- **Archivos**: `web/src/entry-pages.ts`, `web/src/memory-api.ts`, `web/src/memory-types.ts`, `web/tests/entry-pages.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/e2e_fixture.py`, `web/src/connect-page.ts`, `web/tests/connect-page.test.mjs`, `web/src/memory-portal.ts`, `web/src/memory-portal.css`, `web/vite.config.ts`, `web/tests/memory-api.test.mjs`, `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/identity.md`, `docs/identity.es.md`
 - **Cubre (tests)**: E2E-03
 - **Verificación**:
   - `WEB` → `fail 0`
   - `E2E` → exit 0
 
 **Criterios de aceptación**
-- [ ] Muestra si el cliente es propio, registrado o de CIMD: uno registrado puede llamarse «Kairos Mem»
-- [ ] El token emitido lleva solo los proyectos y el nivel elegidos, nunca `admin`
+- [x] Muestra si el cliente es propio, registrado o de CIMD: uno registrado puede llamarse «Kairos Mem» — `who asks is told in words…` y E2E-03
+- [x] El token emitido lleva solo los proyectos y el nivel elegidos, nunca `admin` — E2E-03 (canje real tras aprobar en Chromium) y `test_the_token_has_what_was_chosen_also_when_an_administrator_approves` (T-66)
+- RED: `connect-page.test.mjs` y `memory-api.test.mjs`, 27 fallos en 46 pruebas (`missing check box project=alpha`, `api.oauthRequest is not a function`, `interface OAuthApplication in memory-types.ts`) · 2026-12-23
+- Verificación local (2026-12-23): `tsc --noEmit` sin errores; suite web, 192 pruebas, `fail 0`; `e2e_portal` completo en Chromium real, 26 casos y 0 fallos, con E2E-03 (`E2E-03-connect-application`): sin sesión, vuelta tras Google, nivel que retira un proyecto, 375 px, aprobar, canje, petición gastada, CSRF renovado por otra pestaña y rechazo. 13 mutantes de la página, todos detectados. `Dockerfile.e2e` no se ha construido: mismas pruebas en un contenedor sin red con el `dist` de este árbol. `SUITE` completa: pendiente de la CI.
+- **Changelog**: El portal tiene la página para aprobar o rechazar una aplicación: dice quién lo pide y a dónde vuelve, y el usuario elige nivel, proyectos y duración.
+
+**Notas**: La página va en un módulo propio, `connect-page.ts`, y no en `entry-pages.ts`, porque el flujo de dispositivo (T-68) la reutiliza con `redirect_uri` nulo; por eso se amplía `Archivos`. Decisiones: (1) el título nunca lleva el nombre de una aplicación que no es la propia; un tipo desconocido se trata como sin verificar. (2) La vuelta solo se abre si es la dirección mostrada más la respuesta, y si es loopback, HTTPS o el esquema de una aplicación. (3) Un 403 al decidir relee la sesión y la petición y conserva lo elegido: cada `GET /v1/auth/me` renueva el token CSRF, así que otra pestaña abierta invalida el de esta. (4) No hay `<form>`: Intro en un campo no aprueba. Límites: un acceso con Google que falla vuelve a `/login` y hay que reabrir la petición desde el programa; si la sesión caduca con la página abierta, se vuelve a la misma petición pero lo elegido se pierde.
 
 ### T-66 — Cliente OAuth de pruebas y pruebas estáticas
 

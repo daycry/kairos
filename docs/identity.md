@@ -153,7 +153,7 @@ integracion_id, integracion_ruta = emitir(titular, "custom-agents", ["read", "pu
 
 To check the MCP connection, call `projects` with `{}` and then `capture_policy` with `{"project_id":"equipo-datos"}`. The project must be in the list, and the policy must return `capture_allowed: false`, because the publishing key has no `write`. See the [integration contract](integration.md) to test the publication.
 
-**Applications that sign in by themselves.** An agent with OAuth can already [register, ask for access and get a token](configuration.md#oauth-applications), but the portal does not have the page to approve it yet: that comes in the next version. Until then, give it a key.
+**Applications that sign in by themselves.** An agent with OAuth needs no key: it [registers, asks for access and gets a token](configuration.md#oauth-applications). It opens a page of the portal in the browser. Sign in there, check which application asks and where it goes back to, choose **Nivel de acceso** (Access level), **Proyectos** (Projects) and **Duración del acceso** (Duration), and press **Permitir acceso** (Allow access) or **Rechazar** (Refuse). Allow it only if you have just started that connection. An application that registered itself is shown as not verified, even if it calls itself Kairos. The request is good for 10 minutes; if it expires, connect again from the program.
 
 ## 6. Rotation
 

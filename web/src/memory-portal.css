@@ -253,6 +253,16 @@ input:disabled, textarea:disabled, select:disabled { opacity: .75; }
 .google-entry { margin-bottom: 24px; }
 .google-entry > .button { width: 100%; }
 .login-box > .hint { font-size: 11px; }
+.connect-page h2:focus { outline: none; }
+.connect-page .key-dates { margin: 22px 0; }
+.connect-page .key-dates dd { min-width: 0; overflow-wrap: anywhere; }
+.connect-page .key-dates .hint { margin: 2px 0 0; }
+.connect-name { font-weight: 640; }
+.connect-warning { border-left: 3px solid var(--accent); padding-left: 14px; }
+.connect-choices { margin-top: 22px; }
+.connect-choices .selection { display: block; margin-top: 18px; }
+.connect-projects { padding: 4px 6px; display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; overflow-wrap: anywhere; }
+.connect-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 .map-toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
 .map-status { color: var(--muted); font-size: 12px; margin-bottom: 14px; overflow-wrap: anywhere; }
 .map-counters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }

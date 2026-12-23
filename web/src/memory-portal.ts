@@ -1,6 +1,7 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, mergePages, createEvent, lines, safeHttpUrl, can } from './memory-api.ts';
 import { el, button, date, searchText, formatError, panel, field, check, submitButton, formError, dialog } from './portal-ui.ts';
+import { connectEntry, connectPage, requestInAddress } from './connect-page.ts';
 import { googleEntry, inviteEntry, takeInvitation, takeLoginError } from './entry-pages.ts';
 import { canOpenAccount } from './memory-types.ts';
 import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Policy, Row, Payload } from './memory-types.ts';
@@ -107,6 +108,7 @@ function empty(target: HTMLElement, title: string, message: string): void {
 }
 async function boot(): Promise<void> {
   if (invitation) { showInvite(invitation.token); mount.setAttribute('aria-busy', 'false'); return; }
+  if (location.pathname === connectPage) { showConnect(); mount.setAttribute('aria-busy', 'false'); return; }
   mount.replaceChildren(el('p', 'boot-status', 'Comprobando tu sesión…'));
   try {
     await loadIdentity(); await loadProjects(); shell();
@@ -126,6 +128,9 @@ async function loadProjects(): Promise<void> {
 }
 function showInvite(token: string): void {
   entryScreen(...inviteEntry(api, token)); document.title = 'Invitación · Kairos';
+}
+function showConnect(): void {
+  entryScreen(connectEntry(api, requestInAddress())); document.title = 'Conectar una aplicación · Kairos';
 }
 function showLogin(error?: unknown): void {
   const entry = googleEntry(api, takeLoginError() || (error ? formatError(error) : ''));

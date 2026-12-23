@@ -44,6 +44,18 @@ export interface Invitation {
 }
 /** An invitation just made: `url` carries its token and is shown once. */
 export interface IssuedInvitation { id: string; url: string; expires_at: string }
+export type ApplicationKind = 'first_party' | 'dcr' | 'cimd' | (string & {});
+export type OAuthFlow = 'code' | 'device' | (string & {});
+/** Who asks for access. `name` is what it says of itself: only `kind` and `host` are true. */
+export interface OAuthApplication { name: string | null; kind: ApplicationKind; host: string | null }
+export interface OAuthProject { id: string; title: string; levels: ShareLevel[] }
+/** An application that waits for the answer of the user. `redirect_uri` is null when it waits elsewhere (the device flow). */
+export interface OAuthRequest {
+  id: string; flow: OAuthFlow; client: OAuthApplication; redirect_uri: string | null; level: ShareLevel;
+  projects: OAuthProject[]; ttl_days: number[]; default_ttl_days: number; account: string; expires_at: string;
+}
+export type OAuthDecision = { approve: false } | { approve: true; project_ids: string[]; level: ShareLevel; ttl_days: number };
+export interface OAuthDecided { status: 'approved' | 'denied'; redirect_to: string | null }
 export interface ProjectGrant { project_id: string; permissions: Scope[] }
 export interface User { id: string; username: string; project_ids: string[]; scopes: Scope[] }
 export interface ListedUser extends User { disabled: boolean; grants: ProjectGrant[] }
