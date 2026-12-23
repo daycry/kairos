@@ -152,6 +152,16 @@ test('a kind is hidden and shown again without asking the server, in the map and
   toggle('Sesión', true); toggle('Hechos', true); toggle('Trabajo', true); assert.equal(count(), 9); assert.equal(drawn().links.length, 9); assert.equal(calls.length, 2);
 });
 
+test('turning a kind of relation off or on is announced with the relations that are left', async t => {
+  const { target, toggle } = await mounted(t, related);
+  const status = all(target).find(n => n.attributes?.role === 'status');
+  toggle('Sesión', false); assert.equal(status.textContent, 'Se muestran 7 de 9 relaciones.');
+  for (const name of KINDS.filter(name => name !== 'Sesión' && name !== 'Menciona')) toggle(name, false);
+  assert.equal(status.textContent, 'Se muestra 1 de 9 relaciones.');
+  toggle('Menciona', false); assert.equal(status.textContent, 'No se muestra ninguna de las 9 relaciones.');
+  toggle('Sesión', true); assert.equal(status.textContent, 'Se muestran 2 de 9 relaciones.');
+});
+
 test('sessions and labels read as what they are and a cut map says it', async t => {
   const response = related(); response.stats.truncated = { links: false, anchors: true };
   const { target, map } = await mounted(t, response); const button = name => all(target).find(n => n.tagName === 'button' && n.textContent === name);

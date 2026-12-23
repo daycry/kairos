@@ -136,6 +136,49 @@ class BoundsAndPassesTests(GraphFixture):
         self.assertEqual(self.isolated(graph), [])
         self.assertEqual((graph['stats']['links_by_kind']['initiative'], graph['stats']['links_by_kind']['evidence']), (10, 5))
 
+    def test_a_memory_whose_only_relation_is_a_mention_is_joined_while_there_is_room(self):
+        self.seed(100, session=lambda index: '', payload=lambda index: {'facts': [{'subject': f's{index}', 'predicate': 'toca', 'object': f'o{index}', 'evidence_quote': 'x'}]})
+        graph = self.graph()
+        self.assertEqual(self.isolated(graph), [])
+        self.assertTrue(graph['stats']['truncated']['anchors'], 'the other entity of each one did not fit')
+        self.assertTrue(graph['stats']['truncated']['links'], 'nor did its fact')
+
+    def test_a_map_without_every_fact_never_says_it_is_whole(self):
+        facts = [{'subject': 'hub', 'predicate': f'r{n}', 'object': 'thing', 'evidence_quote': 'x'} for n in range(20)]
+        self.seed(5, payload=lambda index: {'facts': facts})
+        graph = self.graph()
+        self.assertEqual((graph['stats']['links_by_kind']['fact'], graph['stats']['truncated']['links']), (store_graph.MAX_FACT_LINKS, False), 'exactly the bound is not «more»')
+        self.seed(1, payload=lambda index: {'facts': facts[:1]})
+        graph = self.graph()
+        self.assertEqual((graph['stats']['links_by_kind']['fact'], graph['stats']['truncated']['links']), (store_graph.MAX_FACT_LINKS, True))
+
+    def test_a_fact_whose_entities_did_not_fit_is_said(self):
+        self.seed(1, payload=lambda index: {'facts': [{'subject': 'a', 'predicate': 'toca', 'object': 'b', 'evidence_quote': 'x'}]})
+        graph = self.graph(limit=1)
+        self.assertEqual((graph['stats']['links_by_kind']['fact'], graph['stats']['truncated']['links']), (0, True))
+
+    def test_more_replaced_memories_than_the_links_are_said(self):
+        ref = self.ingest('New')
+        self.seed(3)
+        with self.store.transaction() as c:
+            c.execute("UPDATE memory.memory_items SET superseded_by=%s WHERE project_id=%s AND id<>%s", (ref.split(':')[2], self.project, ref.split(':')[2]))
+        with patch.object(store_graph, 'MAX_LINKS', 3):
+            self.assertFalse(store_graph._related(self.store, self.actor, [self.project], self.store.search_items(self.actor, [self.project], '', 10), {}, False)[1])
+        with patch.object(store_graph, 'MAX_LINKS', 2):
+            self.assertTrue(self.graph()['stats']['truncated']['links'])
+            self.assertTrue(store_graph._related(self.store, self.actor, [self.project], self.store.search_items(self.actor, [self.project], '', 10), {}, False)[1])
+
+    def test_a_withdrawn_memory_or_document_is_not_in_the_map_though_someone_points_to_it(self):
+        gone = document(title='Gone')
+        self.store.publish_document(self.actor, self.project, gone)
+        self.store.delete_document(self.actor, self.project, gone['document_id'], 2)
+        old = self.ingest('Old')
+        self.ingest('New', event_type='correction', supersedes=old.split(':')[2], evidence=[f"documental:{self.project}:{gone['document_id']}:1"])
+        with self.store.transaction() as c:
+            c.execute('UPDATE memory.memory_items SET deleted=true WHERE project_id=%s AND id=%s', (self.project, old.split(':')[2]))
+        graph = self.graph()
+        self.assertEqual(({node['name'] for node in graph['nodes']}, {link['kind'] for link in graph['links']}), ({'New', 'session-1'}, {'session'}))
+
     def test_the_links_stop_at_their_bound_and_the_facts_keep_their_place(self):
         facts = [{'subject': 'hub', 'predicate': 'toca', 'object': 'thing %d' % n, 'evidence_quote': 'x'} for n in range(4)]
         self.seed(60, session=lambda index: 'shared', payload=lambda index: {'facts': facts, 'tags': ['iniciativa:%d' % n for n in range(8)]})

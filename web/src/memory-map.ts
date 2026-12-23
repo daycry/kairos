@@ -60,6 +60,13 @@ function visibleGraph(data: MemoryMapData, hidden: Set<string>): { nodes: Memory
   return { links, nodes: data.nodes.filter(node => !isAnchor(node) || linked.has(node.id)) };
 }
 
+/** What the status region says after a change of the filter by kind. */
+function shownRelations(shown: number, total: number): string {
+  const all = `${total.toLocaleString('es')} ${total === 1 ? 'relación' : 'relaciones'}`;
+  if (!shown) return total === 1 ? 'No se muestra la única relación.' : `No se muestra ninguna de las ${all}.`;
+  return `${shown === 1 ? 'Se muestra' : 'Se muestran'} ${shown.toLocaleString('es')} de ${all}.`;
+}
+
 /** Keep only links whose endpoints are in this response. Never join by a name across projects. */
 export function graphSnapshot(data: MemoryMapData): MemoryMapData {
   if (!Array.isArray(data.nodes) || !Array.isArray(data.links)) throw new MemoryApiError(502, 'invalid_graph');
@@ -133,7 +140,7 @@ export function mountMemoryMap(options: MemoryMapOptions): { dispose(): void; re
       for (const [kind, style] of Object.entries(linkStyles)) { if (!totals.has(kind)) continue;
         const label = el('label', 'check map-kind'); const input = el('input'); input.type = 'checkbox'; input.checked = !hidden.has(kind);
         const swatch = el('span', 'map-swatch'); swatch.style.backgroundColor = style.color; swatch.setAttribute('aria-hidden', 'true');
-        input.addEventListener('change', () => { if (input.checked) hidden.delete(kind); else hidden.add(kind); drawList(); redrawGraph?.(); });
+        input.addEventListener('change', () => { if (input.checked) hidden.delete(kind); else hidden.add(kind); drawList(); redrawGraph?.(); state.textContent = shownRelations(visibleGraph(snapshot, hidden).links.length, snapshot.links.length); });
         label.append(input, swatch, el('span', '', `${style.label} (${totals.get(kind)!.toLocaleString('es')})`)); kinds.append(label);
       } body.append(kinds);
     }

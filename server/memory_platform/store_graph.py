@@ -45,22 +45,24 @@ def _anchor_node(project_id,kind,name):
 
 
 def _related(store,actor,projects,memories,documents,cited_too):
-    """`(memory, the memories it replaced)` for the memories of the map, in one query (index `memory_items_superseded`), and in `documents` those their evidence cites that were not loaded, in another."""
+    """`(memory, the memories it replaced)` for the memories of the map, in one query (index `memory_items_superseded`), and whether there are more than the links of a map; in `documents`, those their
+    evidence cites that were not loaded, in another."""
     cited={(item['project_id'],found) for item in memories for found in document_ids(item['project_id'],item.get('evidence'))}-set(documents) if cited_too else set()
     with store.transaction() as c:
         store._visible_projects(c,actor)  # leaves in the cache of the transaction what `_require` would read project by project
         for pid in projects:
             store._require(c,actor,pid,'read')
         replaced={}
-        for row in c.execute("""SELECT i.project_id,i.id,i.version,i.superseded_by,i.payload->>'title' AS title,i.payload->>'category' AS category,COALESCE(i.payload->>'validation_status','observed') AS validation_status
+        rows=c.execute("""SELECT i.project_id,i.id,i.version,i.superseded_by,i.payload->>'title' AS title,i.payload->>'category' AS category,COALESCE(i.payload->>'validation_status','observed') AS validation_status
             FROM unnest(%s::text[],%s::text[]) AS p(project_id,id) JOIN memory.memory_items i ON i.project_id=p.project_id AND i.superseded_by=p.id
-            WHERE NOT i.deleted ORDER BY i.occurred_at DESC,i.id LIMIT %s""",([item['project_id'] for item in memories],[item['item_id'] for item in memories],MAX_LINKS)):
+            WHERE NOT i.deleted ORDER BY i.occurred_at DESC,i.id LIMIT %s""",([item['project_id'] for item in memories],[item['item_id'] for item in memories],MAX_LINKS+1)).fetchall()
+        for row in rows[:MAX_LINKS]:
             replaced.setdefault((row['project_id'],row['superseded_by']),[]).append(row)
         if cited:
             for row in c.execute("""SELECT d.project_id,d.id,d.version,d.body->>'title' AS title,COALESCE(d.body->>'category','') AS category,COALESCE(d.body->'tags','[]'::jsonb) AS tags
                 FROM unnest(%s::text[],%s::text[]) AS p(project_id,id) JOIN memory.documents d ON d.project_id=p.project_id AND d.id=p.id WHERE NOT d.deleted""",([pid for pid,_ in cited],[found for _,found in cited])):
                 documents[row['project_id'],row['id']]=_document_node(row['project_id'],row['id'],row['version'],row['title'],row['category'],row['tags'])
-    return [(item,replaced.get((item['project_id'],item['item_id']),())) for item in memories]
+    return [(item,replaced.get((item['project_id'],item['item_id']),())) for item in memories],len(rows)>MAX_LINKS
 
 
 def _edges(item,replaced,documents,projected):
@@ -132,18 +134,18 @@ class _Map:
 
     def memories(self,edges):
         """First one edge for each memory, so that none is isolated while there is room: the one to what most memories share, and among equals the one of most priority. Then the rest by priority.
-        A document or an entity that no longer fits in `limit` takes a place among the anchors if it joins something (a cited document, an entity two memories mention)."""
+        A document or an entity that no longer fits in `limit` takes a place among the anchors if it joins something: a cited document, an entity two memories mention, or the only thing a memory has."""
         joined=Counter(target['id'] for _,kinds in edges for targets in kinds.values() for target in targets)
-        def admit(kind,target):
+        def admit(kind,target,only=False):
             if target['id'] in self.nodes or (kind in ('evidence','mentions') and self.node(target)):
                 return True
-            if kind=='mentions' and joined[target['id']]<2:
+            if kind=='mentions' and joined[target['id']]<2 and not only:
                 self.truncated['anchors']=True
                 return False
             return self.anchor(target)
         for ref,kinds in edges:
-            for kind,target in sorted(((kind,target) for kind,targets in kinds.items() for target in targets),key=lambda edge:-joined[edge[1]['id']]):  # stable: `kinds` comes by priority
-                if admit(kind,target):
+            for kind,target in sorted(((kind,target) for kind,targets in kinds.items() for target in targets),key=lambda edge:(-joined[edge[1]['id']],edge[0]=='mentions' and joined[edge[1]['id']]<2)):  # stable: `kinds` comes by priority
+                if admit(kind,target,only=True):
                     self.edge(ref,kind,target)
                     break
         for kind in EDGE_LABELS:
@@ -195,7 +197,7 @@ class GraphMixin:
                 AND (%s::text[] IS NULL OR i.payload->>'category'=ANY(%s))
                 AND (%s::text[] IS NULL OR (i.payload->'tags') ?| %s)
                 AND (%s='' OR {fts_inline(FACT_TEXT)})
-                ORDER BY (i.payload->>'validation_status'='validated') DESC,i.occurred_at DESC,i.project_id,i.id,f.ordinality LIMIT %s""",(project_ids,categories,categories,tags,tags,q,q,q,q,min(max(limit,1),100))).fetchall()
+                ORDER BY (i.payload->>'validation_status'='validated') DESC,i.occurred_at DESC,i.project_id,i.id,f.ordinality LIMIT %s""",(project_ids,categories,categories,tags,tags,q,q,q,q,min(max(limit,1),MAX_FACT_LINKS+1))).fetchall()
             return [self._native_fact(row) for row in rows]
 
     def _native_fact(self,row):
@@ -246,13 +248,19 @@ class GraphMixin:
                     if view.node(found):
                         documents[pid,doc['document_id']]=found
         if 'temporal' in layers:
-            for fact in self.search_native_facts(actor,projects,q,100,request.get('categories'),request.get('tags')):
+            found=self.search_native_facts(actor,projects,q,MAX_FACT_LINKS+1,request.get('categories'),request.get('tags'))
+            view.truncated['links']=len(found)>MAX_FACT_LINKS
+            for fact in found[:MAX_FACT_LINKS]:
                 ends=[_entity_node(fact['project_id'],value,f"episodic:{fact['project_id']}:{fact['item_id']}:{fact['version']}",fact['validation_status']) for value in (fact['subject'],fact['object'])]
                 for end in ends:
                     view.node(end)
                 facts.append((fact,ends))
         view.facts(facts)
         if memories:
-            view.memories([_edges(item,old,documents,item['project_id'] in projected) for item,old in _related(self,actor,projects,memories,documents,'documental' in layers)])
+            related,more=_related(self,actor,projects,memories,documents,'documental' in layers)
+            view.truncated['links']|=more
+            view.memories([_edges(item,old,documents,item['project_id'] in projected) for item,old in related])
             view.facts(facts)  # those whose two entities entered with the memories that mention them
+        if any(fact['ref'] not in view.drawn for fact,_ in facts):  # an entity of it did not fit
+            view.truncated['links']=True
         return view.answer(projects)
