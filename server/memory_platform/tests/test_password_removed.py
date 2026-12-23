@@ -116,6 +116,12 @@ class BootstrapTests(GoogleFixture):
                     self.assertEqual(self.command('link-identity', '--username', 'first', '--email', 'user@example.invalid')['status'], 'identity_link_pending')
                 self.enters()
 
+    def test_the_link_of_bootstrap_lives_what_the_setting_says(self):
+        self.sql('TRUNCATE memory.actors CASCADE')
+        with patch.dict('os.environ', {'MEMORY_INVITE_TTL': '3600'}):
+            self.command('bootstrap', '--username', 'first', '--google-email', 'user@example.invalid')
+        self.assertAlmostEqual(float(self.one('SELECT extract(epoch FROM expires_at-created_at) FROM memory.pending_links')), 3600, delta=2)
+
     def test_a_wrong_address_creates_no_account_and_a_second_bootstrap_nothing(self):
         with self.assertRaises(SystemExit) as raised:
             self.command('bootstrap', '--google-email', 'user@example.invalid')
