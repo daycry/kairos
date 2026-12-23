@@ -222,15 +222,68 @@ Con una copia **sin cifrar** salta el paso 4 y usa el fichero `.dump` directamen
 
 ### Poner en servicio la base restaurada
 
-Kairos **no** tiene una orden que sustituya la base activa, y este procedimiento no está automatizado. Antes de intentarlo:
-
-- Restaura siempre en un servidor o un volumen **nuevo**. No borres el volumen antiguo hasta haber comprobado el nuevo.
-- Todo lo escrito después de la copia se pierde. Para los clientes, volverá a faltar lo que ya habían enviado.
-- La versión de Kairos debe ser la misma que hizo la copia o una posterior, que migrará el esquema al desplegarse.
-- Necesitas también el `.env` y los secretos: `restore-check` solo recupera la base.
-- Ensáyalo antes con un [proyecto aislado](operations-upgrade.es.md#ensayar-un-despliegue).
+Es el camino de vuelta cuando se pierde el servidor o su volumen de datos, o cuando los datos en uso están dañados. Es un procedimiento manual: la copia entra en una segunda base junto a la activa, se compara con su manifiesto y solo entonces las dos intercambian el nombre. La base anterior se conserva hasta que la borres.
 
 Si solo falla la versión nueva y los datos están bien, no restaures: usa [`--rollback`](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback).
+
+Necesitas:
+
+- La copia descifrada `plain.dump` y su manifiesto `<copia>.json`, comprobados con los pasos 1 a 5 de arriba, en una carpeta privada del servidor.
+- Tu `.env` y el directorio de `MEMORY_SECRETS_DIR` con `dsn`, `postgres_password` y `google_client_secret`. No están en la copia.
+- El repositorio en la versión que hizo la copia, o en una posterior.
+
+Todo lo escrito después de la copia se pierde. Ejecuta las órdenes desde la raíz del repositorio, en el mismo terminal. Para ensayarlas antes con un [proyecto aislado](operations-upgrade.es.md#ensayar-un-despliegue), añade a **cada** `docker compose` el `-p`, el `--env-file` y los dos `-f` de esa sección, y a cada `deploy-memory.py` sus opciones: sin ellos, las órdenes actúan sobre tu instalación real.
+
+1. **Solo en un servidor nuevo, o si el volumen de datos ya no existe,** crea una instalación vacía con tu `.env` y tus secretos. Nunca sustituye un secreto que exista:
+
+   ```sh
+   python scripts/deploy-memory.py --apply --fresh
+   ```
+
+   No hagas caso al aviso de la cuenta sin identidad de Google: las cuentas vienen en la copia. Si el servidor conserva su base, sáltate este paso.
+2. **Para todo lo que usa la base.** PostgreSQL sigue en marcha:
+
+   ```sh
+   docker compose --profile memory --profile backup stop memory-web memory-mcp memory-api memory-worker memory-backup
+   ```
+
+3. **Crea la segunda base** y el fichero con su dirección. Las dos primeras líneas son tus carpetas; `<marca>` son letras minúsculas y cifras:
+
+   ```sh
+   RESTORE=/ruta-privada/kairos-restore/restore
+   SECRETS=/ruta-privada/kairos-secrets
+   docker compose --profile memory exec -T memory-postgres psql -U memory -v ON_ERROR_STOP=1 -d agent_memory -c "CREATE DATABASE memory_restore_<marca>"
+   sed 's#/agent_memory#/memory_restore_<marca>#' "$SECRETS/dsn" > "$RESTORE/target.dsn"
+   chmod 644 "$RESTORE"/*
+   ```
+
+4. **Restaura y compara.** Debe decir `"status": "restored_and_content_verified"`. Con cualquier otra cosa, no sigas: la base activa no ha cambiado.
+
+   ```sh
+   docker compose --profile memory --profile memory-admin run --rm --no-deps -v "$RESTORE:/restore:ro" memory-admin restore-check --backup /restore/plain.dump --target-dsn-file /restore/target.dsn --from-manifest /restore/<copia>.json
+   ```
+
+5. **Intercambia los nombres:**
+
+   ```sh
+   docker compose --profile memory exec -T memory-postgres psql -U memory -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE agent_memory RENAME TO agent_memory_anterior"
+   docker compose --profile memory exec -T memory-postgres psql -U memory -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE memory_restore_<marca> RENAME TO agent_memory"
+   ```
+
+   Si responde `is being accessed by other users`, queda algún servicio en marcha: vuelve al paso 2. Para deshacer el cambio, renómbralas al revés.
+6. **Despliega como siempre.** Hace su propia copia, migra el esquema si la versión es posterior y arranca los servicios:
+
+   ```sh
+   python scripts/deploy-memory.py --apply
+   ```
+
+7. **Compruébalo.** Un agente funciona con la clave que tenía, y tú entras con **Entrar con Google**. Las sesiones del portal vuelven como estaban en la copia: cierra en **Mi cuenta** las que no reconozcas.
+8. **Limpia** cuando estés seguro. La primera línea borra los datos en claro; la segunda, la base anterior, para siempre:
+
+   ```sh
+   rm -f "$RESTORE/plain.dump" "$RESTORE/target.dsn"
+   docker compose --profile memory exec -T memory-postgres psql -U memory -v ON_ERROR_STOP=1 -d postgres -c "DROP DATABASE agent_memory_anterior"
+   ```
 
 ## Comprobar copias sin restaurarlas a mano
 
@@ -268,17 +321,62 @@ El nombre debe empezar por `kairos-ops-`. Termina con `restored_and_content_veri
 
 ## Copiar el paquete rápido
 
-El paquete rápido no incluye `memory-admin` ni la copia programada. Se copia parado, y sus seis volúmenes van **siempre juntos**: la contraseña de uno abre los datos de otro. La 0.5.0 solo tiene cinco: quita `identity` de la lista de abajo.
+El paquete rápido no incluye `memory-admin` ni la copia programada. Se copia parado, y sus seis volúmenes van **siempre juntos**: la contraseña de uno abre los datos de otro. La 0.5.0 solo tiene cinco: quita `identity` de las listas de abajo.
+
+En Linux o macOS:
 
 ```sh
 docker compose -p kairos stop
 mkdir -p kairos-copia
 for v in memory-postgres-data db-password api-dsn settings provider identity; do
-  docker run --rm -v "kairos_$v:/origen:ro" -v "$PWD/kairos-copia:/copia" alpine tar -C /origen -cpf "/copia/$v.tar" .
+  docker run --rm -v "kairos_${v}:/source:ro" -v "$PWD/kairos-copia:/copy" alpine tar -C /source -cpf "/copy/${v}.tar" .
 done
 docker compose -p kairos start
 ```
 
-Comprueba que hay un fichero `.tar` por volumen. Contienen contraseñas, claves de proveedor y el secreto del cliente de Google: guárdalos cifrados. Si usaste otro nombre de proyecto, cambia el prefijo `kairos_`.
+En Windows, con PowerShell:
 
-Para recuperarlos, crea el mismo número de volúmenes nuevos y vacíos con los mismos nombres en un equipo sin ese paquete, extrae cada `.tar` en el suyo (`tar -C /destino -xpf`) y arranca **la misma versión** del paquete. Nunca extraigas sobre volúmenes con datos ni uses `down -v` para «empezar de nuevo»: los borra todos. No hay un ensayo automático de esta recuperación, así que pruébala antes de necesitarla.
+```powershell
+docker compose -p kairos stop
+New-Item -ItemType Directory -Force kairos-copia | Out-Null
+foreach ($v in 'memory-postgres-data', 'db-password', 'api-dsn', 'settings', 'provider', 'identity') {
+  docker run --rm -v "kairos_${v}:/source:ro" -v "${PWD}/kairos-copia:/copy" alpine tar -C /source -cpf "/copy/${v}.tar" .
+}
+docker compose -p kairos start
+```
+
+Comprueba que hay un fichero `.tar` por volumen. Contienen contraseñas, claves de proveedor y el secreto del cliente de Google: guárdalos cifrados. Guarda con ellos `kairos-compose.yaml` y tu `.env`. Si usaste otro nombre de proyecto, cambia `kairos` en `-p kairos` y en el prefijo `kairos_`.
+
+### Recuperar el paquete rápido
+
+Hazlo en un equipo donde no existan los volúmenes del paquete. Las órdenes solo escriben en volúmenes vacíos: si uno contiene algo, se detienen sin tocarlo. Nunca uses `down -v` para «empezar de nuevo» en el equipo que tiene los datos: borra todos los volúmenes.
+
+1. Reúne en una carpeta el `kairos-compose.yaml` de **la versión que hizo la copia**, tu `.env` y la carpeta `kairos-copia`.
+2. Rellena los volúmenes. En Linux o macOS:
+
+   ```sh
+   for v in memory-postgres-data db-password api-dsn settings provider identity; do
+     docker run --rm -e V="$v" -v "kairos_${v}:/target" -v "$PWD/kairos-copia:/copy:ro" alpine sh -c 'test $(ls -A /target | wc -l) = 0 && tar -C /target -xpf /copy/$V.tar' || { echo "NO RECUPERADO: kairos_${v}"; break; }
+   done
+   ```
+
+   En Windows, con PowerShell:
+
+   ```powershell
+   foreach ($v in 'memory-postgres-data', 'db-password', 'api-dsn', 'settings', 'provider', 'identity') {
+     docker run --rm -e "V=$v" -v "kairos_${v}:/target" -v "${PWD}/kairos-copia:/copy:ro" alpine sh -c 'test $(ls -A /target | wc -l) = 0 && tar -C /target -xpf /copy/$V.tar'
+     if ($LASTEXITCODE) { Write-Host "NO RECUPERADO: kairos_${v}"; break }
+   }
+   ```
+
+   Si ves `NO RECUPERADO`, no sigas: ese volumen no estaba vacío, o su `.tar` falta o está dañado.
+3. Arranca el paquete:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml up -d
+   ```
+
+   Compose avisa de que los volúmenes no los creó Docker Compose. Es lo esperado: no cambies nada.
+4. Compruébalo: un agente funciona con la clave que tenía, y tú entras con **Entrar con Google**. Si ha cambiado la dirección con la que se abre Kairos, [cámbiala](../packaging/standalone/README.es.md#cambiar-de-cliente-de-correo-o-de-dirección) antes.
+
+Todo lo escrito después de la copia se pierde. Practícalo una vez antes de necesitarlo.
