@@ -436,7 +436,7 @@ class AuthMixin:
 
     def create_user(self, actor, user):
         """A user with `scopes` on `project_ids`, which the credential must be able to delegate. No route calls it: `POST /v1/users` answers 410 `use_invitation`, and an account is born when an
-        invitation is accepted (T-47). The new account has no password and, until an identity is linked to it, no way in."""
+        invitation is accepted (T-47). Only the tests and the rehearsal (`scripts/deploy-memory.py`) use it. The new account has no password and, until an identity is linked to it, no way in."""
         data = as_dict(user)
         try:
             with self.transaction() as c:

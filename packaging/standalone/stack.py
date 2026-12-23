@@ -57,7 +57,7 @@ def stack(model, dimensions):
     for role in ('migrate', 'api', 'worker'):
         service = services['memory-'+role]
         env = service['environment']
-        for field in ('MEMORY_BOOTSTRAP_PASSWORD_FILE', 'MEMORY_PROJECT_MAP_FILE', 'MEMORY_LLM_MODEL',
+        for field in ('MEMORY_PROJECT_MAP_FILE', 'MEMORY_LLM_MODEL',
                       'MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER',
                       'MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE'):
             env.pop(field, None)
