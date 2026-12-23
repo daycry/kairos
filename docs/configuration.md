@@ -1,416 +1,597 @@
-# Configuración de Kairos
+**English** · [Español](configuration.es.md)
 
-## Variables del paquete rápido
+# Kairos configuration
 
-Puedes arrancar con los valores predeterminados. Si necesitas cambios, crea un archivo `.env` junto a `kairos-compose.yaml`. En el paquete sin conexión puedes copiar `variables.env` a `.env` junto a `compose.yaml`. En Portainer usa las variables del stack.
+There are two ways to run the server, and each one is configured in its own way:
 
-| Variable | Valor inicial | Cuándo cambiarla |
+- The **quick package** (Docker or Portainer) works with its defaults. You only need to read [its five variables](#variables-of-the-quick-package) and the [connection with Google](#google-setup-in-memory-api).
+- The **advanced deployment** uses the Compose file of the repository and the `MEMORY_*` variables. The rest of the page is about it.
+
+The configuration of the server, the policy of each project and the configuration of a client are different things. Changing one does not change the others.
+
+The portal is in Spanish. This page writes its labels as they appear, with a translation the first time.
+
+## Variables of the quick package
+
+You can start with the defaults. If you need changes, create a `.env` file next to `kairos-compose.yaml`. In the offline package you can copy `variables.env` to `.env` next to `compose.yaml`. In Portainer use the variables of the stack.
+
+| Variable | Initial value | When to change it |
 |---|---|---|
-| `KAIROS_BIND` | `127.0.0.1` | Si el proxy HTTPS conecta desde otro equipo, elige una IP privada accesible desde él |
-| `KAIROS_PORT` | `5173` | Cuando el puerto esté ocupado |
-| `KAIROS_NET` | `10.245.238` | Si las redes terminadas en `.0/29` y `.8/29` se solapan con otra red |
-| `KAIROS_EMBED_THREADS` | `2` | Para ajustar la CPU de E5 entre 1 y 32 hilos |
+| `KAIROS_BIND` | `127.0.0.1` | If the HTTPS proxy connects from another machine, choose a private IP that it can reach |
+| `KAIROS_PORT` | `5173` | When the port is taken |
+| `KAIROS_NET` | `10.245.238` | If the networks ending in `.0/29` and `.8/29` overlap another network |
+| `KAIROS_EMBED_THREADS` | `2` | To set the CPU of the search, between 1 and 32 threads |
+| `KAIROS_TRUSTED_PROXIES` | `<KAIROS_NET>.2/32,<KAIROS_NET>.9/32` | Only if your proxy arrives from another address and you want to record the real IP of the client. It follows the rules of [`MEMORY_TRUSTED_PROXIES`](#proxies-and-portal-networks) |
 
-Fija la dirección definitiva antes del alta. El asistente guarda el origen del navegador. Cambiar el puerto público después puede impedir iniciar sesión.
+Decide the final address before the first setup: the wizard saves the origin you open the browser with, and changing the port or the domain later stops people from signing in.
 
-### Elegir el proveedor
+### Choose the provider
 
-La búsqueda utiliza Multilingual E5 Small en CPU. Deja **Generación de texto** desactivada para trabajar solo con recuperación. Si activas respuestas o extracción, estas funciones comparten el modelo seleccionado.
+Search uses the Multilingual E5 Small model on the CPU and needs no provider. Leave **Generación de texto** (Text generation) off to work only with retrieval. If you turn on answers or extraction, both share the model you choose.
 
-| Opción | Qué introducir |
+| Option | What to enter |
 |---|---|
-| Servidor compatible | URL base con la ruta de API, por ejemplo `http://host.docker.internal:8080/v1`, e ID de modelo. Si usas clave, exige HTTPS |
-| OpenAI | Clave de API y modelo que admita Chat Completions y esquemas JSON |
-| Anthropic | Clave de API y modelo Claude con uso de herramientas |
-| OpenCode Cloud | Clave de Console e ID de pago sin prefijo que admita Chat Completions y `json_schema` |
+| Compatible server | Base URL with the API path, for example `http://host.docker.internal:8080/v1`, and the model ID. If you use a key, it requires HTTPS |
+| OpenAI | API key, and a model that supports Chat Completions and JSON schemas |
+| Anthropic | API key, and a Claude model with tool use |
+| OpenCode Cloud | Console key, and a paid ID without a prefix that supports Chat Completions and `json_schema` |
 
-Las respuestas envían la pregunta y las fuentes seleccionadas. La extracción envía el texto de la captura. El alta no comprueba saldo ni compatibilidad mediante llamadas de pago. La clave permanece en el volumen privado `provider`, sin cifrado de aplicación. Usa datos de prueba al comprobar la primera respuesta.
+Answers send the question and the selected sources to the provider. Extraction sends it the text of the capture. The setup makes no paid call, so it checks neither credit nor compatibility: try the first answer with sample data. The key stays in the private volume `provider`, without application encryption.
 
-## Configuración del despliegue avanzado
+## Configuration of the advanced deployment
 
-Las variables `MEMORY_*` y el proxy de Ollama que aparecen a continuación corresponden al Compose del repositorio. El paquete rápido calcula su propia configuración durante el arranque.
+The server is `memory-api` and `memory-worker`; [kairos-mcp](#kairos-mcp) (`memory-mcp`) has its own minimal configuration. Everything is declared in `docker-compose.yml` and adjusted with `.env`.
 
-La configuración del servidor, las políticas de proyecto y la configuración del cliente son capas distintas. Cambiar una no modifica automáticamente las otras.
+### Files that are kept
 
-Kairos son tres componentes: el servidor (`memory-api` y `memory-worker`), kairos-mcp (`memory-mcp`, con su propia configuración mínima, ver [kairos-mcp](#kairos-mcp)) y el cliente. El MCP interno del servidor está en desuso y se retira en la 0.5.0 (`MEMORY_MOUNT_MCP`, en la tabla de abajo).
-
-## Acceso desde el portal
-
-La [guía de identidad](identity.md) explica cómo gestionar personas, proyectos y claves de integración. El portal obtiene las acciones disponibles y los permisos delegables de `GET /v1/auth/me`. Para configurar una clave en un cliente externo usa el origen que copia **Claves para agentes**. La entrada web dirige `/mcp/` a kairos-mcp y `/v1/` a la API.
-
-## Archivos que se conservan
-
-| Archivo | Uso | ¿Se publica en Git? |
+| File | Use | Published in Git? |
 |---|---|---|
-| `docker-compose.yml` | Única definición de servicios, redes, volúmenes y secretos de la distribución | Sí |
-| `.env.example` | Plantilla sin credenciales para una instalación | Sí |
-| `.env` | Preferencias de esta instalación | No |
-| `.private/memory-platform.env` | Referencia privada generada al directorio de secretos; la utiliza el despliegue | No |
-| Directorio de secretos externo | Contraseña de PostgreSQL, DSN y secreto del cliente de Google | No |
+| `docker-compose.yml` | The only definition of services, networks, volumes and secrets of the distribution | Yes |
+| `.env.example` | Template without credentials for an installation | Yes |
+| `.env` | Preferences of this installation | No |
+| `.private/memory-platform.env` | Private, generated reference to the secrets directory; the deployment uses it | No |
+| External secrets directory | PostgreSQL password, DSN and secret of the Google client | No |
 
-Define `MEMORY_SECRETS_DIR` para resolver Docker Compose, incluido `docker compose config`. Selecciona un directorio privado fuera del repositorio y de carpetas sincronizadas. Se comprueban OneDrive, Dropbox, GoogleDrive y Google Drive (incluidos los nombres con esos prefijos), My Drive, Mi unidad, Shared drives, Unidades compartidas, iCloud Drive, iCloudDrive, Mobile Documents y Library/CloudStorage. También se comprueban las rutas configuradas por OneDrive, OneDriveCommercial y OneDriveConsumer, y las cuentas de Dropbox en `Dropbox/info.json` de `LOCALAPPDATA` y `APPDATA` en Windows. El despliegue resuelve enlaces y rechaza una ubicación insegura antes de iniciar las fases con `secrets_dir_unsafe`.
+Set `MEMORY_SECRETS_DIR` before you use Docker Compose, for `docker compose config` too. Choose a private directory outside the repository and outside synchronised folders. The deployment resolves links and refuses an unsafe place with `secrets_dir_unsafe` before it starts. It recognises OneDrive, Dropbox, Google Drive (My Drive and shared drives too) and iCloud Drive, by their names and by the settings of those applications on the machine.
 
-El script lee `.env` y después `.private/memory-platform.env`. Si el directorio de secretos ya está configurado, pasar otra ruta por `--secret-dir` provoca un rechazo; no se sustituyen credenciales. La limpieza de una carpeta de código no autoriza borrar volúmenes ni secretos externos.
+The script reads `.env` and then `.private/memory-platform.env`. If the secrets directory is already set, another path in `--secret-dir` is refused: credentials are not replaced. Deleting the code folder is no reason to delete volumes or secrets.
 
-## Configuración de Google en `memory-api`
+### Access from the portal
 
-| Variable | Por defecto | Uso |
+The [identity guide](identity.md) explains how to manage people, projects and keys. The portal gets the available actions and the permissions you can delegate from `GET /v1/auth/me`. To configure a key in an external client, use the origin that **Claves para agentes** (Agent keys) copies. The web entry sends `/mcp/` to kairos-mcp and `/v1/` to the API.
+
+<a id="configuración-de-google-en-memory-api"></a>
+
+## Google setup in `memory-api`
+
+People only sign in with Google. In the quick package you give these data during the installation; follow [Install the server](server-install.md). In the advanced deployment they are variables of `memory-api`:
+
+| Variable | Default | Use |
 |---|---|---|
-| `MEMORY_PUBLIC_URL` | Vacía | Origen público fijo, por ejemplo `https://kairos.example.com`. Se admite HTTP solo para `localhost` en desarrollo. Puede incluir puerto y una barra final, que se elimina. Se rechazan credenciales, rutas, consultas y fragmentos. |
-| `MEMORY_OIDC_GOOGLE_CLIENT_ID` | Vacía | Identificador público del cliente web de Google, por ejemplo `123-abc.apps.googleusercontent.com` (ficticio). |
-| `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE` | Sin ruta fuera de Compose | Compose fija `/run/secrets/memory_google_client_secret` solo en la API. Es la ruta dentro del contenedor. |
-| `MEMORY_OIDC_ALLOWED_DOMAINS` | Vacía | Dominios de Google Workspace que pueden entrar, separados por comas, por ejemplo `example.com`. Se compara con la reclamación `hd` de Google, exacta y sin subdominios. Vacía: sin restricción. Un valor inválido detiene el arranque. |
+| `MEMORY_PUBLIC_URL` | Empty | Fixed public origin, for example `https://kairos.example.com`. `localhost` and `127.0.0.1` are declared with HTTP; any other name, with HTTPS. It can include a port and a final slash, which is removed. Credentials, paths, queries and fragments are refused |
+| `MEMORY_OIDC_GOOGLE_CLIENT_ID` | Empty | Public identifier of the Google web client, for example `123-abc.apps.googleusercontent.com` (made up) |
+| `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE` | No path outside Compose | Compose sets `/run/secrets/memory_google_client_secret`, only in the API. It is the path inside the container |
+| `MEMORY_OIDC_ALLOWED_DOMAINS` | Empty | Google Workspace domains that may enter, separated by commas, for example `example.com`. They are compared with the domain (`hd`) that Google declares, exactly and without subdomains. A Gmail account has no domain, so it stays out. Empty: no restriction. An invalid value stops the start |
 
-Configura las dos primeras variables en `.env`. La redirección de Google se construye con el origen configurado y `/oauth/google/callback`, por ejemplo `https://kairos.example.com/oauth/google/callback`. Una URL inválida provoca un error de configuración al arrancar.
+Put `MEMORY_PUBLIC_URL` and `MEMORY_OIDC_GOOGLE_CLIENT_ID` in `.env`. In the Google console, register that origin plus `/oauth/google/callback` as the redirect URI, for example `https://kairos.example.com/oauth/google/callback`. An invalid URL stops the start with an error that names the variable.
 
-Antes del despliegue, guarda únicamente el secreto en `google_client_secret` dentro de `MEMORY_SECRETS_DIR`, en una línea de texto UTF-8 sin BOM. Usa un gestor de secretos o un editor privado. Evita pegar el valor en comandos, variables de entorno o archivos de Compose. El despliegue usa ese fichero directamente. Si falta, tanto `deploy-memory.py` como `memory-admin.py prepare` crean un fichero vacío y conservan cualquier valor existente. Para configurarlo después o rotarlo, sustituye el fichero en el directorio privado y vuelve a desplegar la API para renovar el montaje.
+**The secret goes in a file.** Save it in `google_client_secret` inside `MEMORY_SECRETS_DIR`: only the value, in one line of UTF-8 text without BOM. Use a secret manager or a private editor: do not paste it in commands, environment variables or Compose files. If the file is missing, `deploy-memory.py` and `memory-admin.py prepare` create an empty one; if it exists, they keep its value. To set it later or rotate it, replace the file and deploy the API again.
 
-En Linux, usa un directorio exclusivo del propietario (`0700`). Con el secreto puesto, el despliegue se detiene si no lo es; mientras el fichero está vacío solo avisa. Como con el DSN, el despliegue deja el fichero en solo lectura (`0444`) para que el UID 10001 pueda leer el montaje. En Windows restringe la ACL del directorio al propietario y permite el acceso de Docker Desktop.
+**Permissions.** On Linux use a directory that only its owner can open (`0700`). With the secret in place, the deployment stops if it is not; with an empty file it only warns. The deployment leaves the file read-only (`0444`) so that the user of the container (UID 10001) can read it. On Windows restrict the ACL of the directory to its owner and allow access to Docker Desktop.
 
-La API puede arrancar sin Google. Si falta el origen, el identificador o un secreto legible y válido, «Entrar con Google» responde 503 con el código `oidc_not_configured` y nadie puede entrar al portal: es la única entrada. Las sesiones abiertas duran hasta su caducidad y las claves de API siguen funcionando. Solo entra una cuenta de Google ya vinculada a un usuario activo.
+**Without Google nobody enters the portal.** The API still starts, but if the origin, the identifier or a valid secret is missing, **Entrar con Google** (Sign in with Google) answers 503 `oidc_not_configured`. Open sessions last until they expire, and API keys keep working.
 
-## Opciones disponibles en `.env`
+**Way out to the Internet.** `memory-api` does not go out directly: it talks to Google through `memory-egress`, a proxy that only accepts `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`. Compose sets it up by itself; see [operations](operations.md#salida-oidc-de-memory-egress).
 
-El Compose interpola estas opciones. Cambiarlas exige volver a desplegar los servicios correspondientes; no basta con recargar el navegador.
+## Options in `.env`
 
-| Variable | Valor de ejemplo | Significado |
+These are the options people change most. Compose reads them from `.env`: after a change, deploy the services again; reloading the browser is not enough.
+
+| Variable | Default | Meaning |
 |---|---|---|
-| `MEMORY_SECRETS_DIR` | `C:/docker-secrets/knowledge-memory` | Carpeta externa de secretos. En Linux configura una ruta del servidor |
-| `MEMORY_LLM_MODEL` | Sin valor | Modelo de lenguaje para extracción y respuestas generadas; solo es obligatorio si se activa `MEMORY_EXTRACT_ENABLED=1` o `MEMORY_CORPUS_ANSWER=on` (sin él, el arranque falla nombrando la variable) |
-| `MEMORY_EXTRACT_ENABLED` | `0` | Con `0`, el worker no crea el proveedor `extract` y un evento con `generate: true` se acepta sin trabajo `extract` (el recibo añade `extraction: "disabled"`) |
-| `MEMORY_CORPUS_ANSWER` | `off` | Con `off`, `corpus_answer` sigue listada; una petición nueva responde `corpus_answer_disabled` sin llamar a ningún proveedor, repetir un `request_id` guardado con la misma petición y el mismo `MEMORY_LLM_MODEL` devuelve la respuesta guardada y con otra petición es un conflicto (si vacías o cambias el modelo al apagar, también: usa `corpus_answer_status`); `corpus_answer_status` lee las respuestas ya guardadas |
-| `MEMORY_MOUNT_MCP` | `1` | `1` monta el MCP interno de `memory-api` (`/mcp/`), en desuso: cada respuesta lleva `Deprecation` y `Sunset` con la versión que lo retira (0.5.0) y se registra `mcp_legacy_used`; `0` no lo monta y `/mcp` responde 404. Otro valor detiene el arranque. `/mcp/` del puerto 5173 lo sirve kairos-mcp, sin depender de esta variable |
-| `MEMORY_EMBEDDING_MODEL` | `nomic-embed-text` | Modelo de embeddings; sus vectores deben ser compatibles con los índices existentes |
-| `OLLAMA_UPSTREAM` | `host.docker.internal:11434` | Destino `host:puerto` al que conecta el proxy interno de Ollama |
-| `OLLAMA_ALLOW_CHAT` | `0` | Con `0`, el proxy interno de Ollama solo deja pasar `/api/embed` y `/api/version`; el resto recibe 403 desde el propio proxy. Con `1` deja pasar también `/api/chat`; solo hace falta si activas `MEMORY_EXTRACT_ENABLED=1` o `MEMORY_CORPUS_ANSWER=on` |
-| `MEMORY_ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Orígenes exactos separados por comas, sin rutas ni barra final |
-| `MEMORY_COOKIE_SECURE` | `0` local; `1` con HTTPS | Cookie de sesión segura. Un origen remoto exige HTTPS y valor `1` |
+| `MEMORY_SECRETS_DIR` | Required, for example `C:/docker-secrets/knowledge-memory` | External folder of secrets. On Linux, a path of the server |
+| `MEMORY_ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Exact origins separated by commas, without paths or a final slash |
+| `MEMORY_COOKIE_SECURE` | `0` | Set `1` with HTTPS. A remote origin requires HTTPS and this value |
+| `MEMORY_EMBEDDING_MODEL` | `nomic-embed-text` | Embeddings model. Its vectors must be compatible with the existing indexes |
+| `OLLAMA_UPSTREAM` | `host.docker.internal:11434` | The `host:port` that the internal Ollama proxy connects to |
+| `OLLAMA_ALLOW_CHAT` | `0` | With `0`, the proxy only lets `/api/embed` and `/api/version` through; the rest gets 403. With `1`, `/api/chat` too |
+| `MEMORY_LLM_MODEL` | No value | Language model for extraction and generated answers |
+| `MEMORY_EXTRACT_ENABLED` | `0` | Extraction of learnings in the server (`0` or `1`) |
+| `MEMORY_CORPUS_ANSWER` | `off` | Generated answers over a corpus (`on` or `off`) |
+| `MEMORY_MOUNT_MCP` | `1` | The [deprecated internal MCP](integration.md#the-internal-mcp-deprecated) of `memory-api`. With `0` it is not mounted and `/mcp` of the API answers 404. It does not affect `/mcp/` of the portal, which kairos-mcp serves |
 
-### Servidor sin modelo de lenguaje
+Changing the embeddings model does not convert the vectors already stored: plan and check an index migration first. The Ollama proxy does not sign in or download models; the provider must have them ready.
 
-Por defecto el servidor solo usa el modelo de embeddings (`nomic-embed-text`): no extrae ni genera texto. Tres variables lo gobiernan y las tres vienen apagadas o vacías:
+<a id="servidor-sin-modelo-de-lenguaje"></a>
 
-- `MEMORY_EXTRACT_ENABLED=0`: el worker no crea el proveedor de extracción. Un evento con `generate: true` (el CLI lo envía en los resúmenes) se acepta igualmente con 202 y no crea trabajo `extract`; el recibo añade el campo `extraction: "disabled"` y conserva todos los demás. Los trabajos `extract` que ya estaban en cola no se borran: el worker no llama a ningún proveedor, los deja `failed` con `error_code` `extraction_disabled` y `POST /v1/jobs/{id}/retry` los devuelve a la cola si activas la extracción más adelante.
-- `MEMORY_CORPUS_ANSWER=off`: `corpus_answer` sigue en la lista de herramientas (son 34) y una petición nueva responde el error `corpus_answer_disabled` sin llamar a ningún proveedor (repetir un `request_id` guardado con la misma petición y el mismo `MEMORY_LLM_MODEL` devuelve la respuesta guardada; con otra petición o con otro modelo, conflicto); `corpus_answer_status` sigue leyendo las respuestas ya guardadas. Los valores admitidos son `on` y `off`.
-- `MEMORY_LLM_MODEL` no tiene valor por defecto. Activar `MEMORY_EXTRACT_ENABLED=1` o `MEMORY_CORPUS_ANSWER=on` sin un modelo hace fallar el arranque de `memory-api` y `memory-worker` con un mensaje que nombra la variable. Una instalación que usaba el modelo por defecto anterior debe fijar `MEMORY_LLM_MODEL` si quiere seguir generando. `MEMORY_EXTRACT_ENABLED` solo admite `0` y `1`; cualquier otro valor impide arrancar.
+### Server without a language model
 
-Si activas alguna de las dos funciones, pon también `OLLAMA_ALLOW_CHAT=1`: sin ello el proxy interno responde 403 a `/api/chat`.
+By default the server only uses the embeddings model: it neither extracts nor generates text. Three variables control this:
 
-La configuración actual se conserva durante una actualización. Cambiar el modelo de embeddings no convierte automáticamente los vectores ya guardados: planifica y verifica una migración de índice antes de hacerlo. El proxy Ollama no inicia sesión ni descarga modelos; su proveedor debe estar preparado.
+- **`MEMORY_EXTRACT_ENABLED=0`.** An event with `generate: true` is accepted with 202, stored as it is, and creates no `extract` job; the receipt adds `extraction: "disabled"`. The `extract` jobs that were already in the queue end `failed` with the `error_code` `extraction_disabled`, without a call to any provider. If you turn extraction on later, `POST /v1/jobs/{id}/retry` puts them back in the queue.
+- **`MEMORY_CORPUS_ANSWER=off`.** `corpus_answer` is still in the list of tools, but a new request answers `corpus_answer_disabled`. `corpus_answer_status` still reads the stored answers. Repeating a stored `request_id` with the same request and the same `MEMORY_LLM_MODEL` returns its answer; with another request or another model it is a conflict.
+- **`MEMORY_LLM_MODEL` without a value.** You only need it if you turn on one of the other two: without it, `memory-api` and `memory-worker` do not start, and the message names the variable.
 
-## Opciones avanzadas de los procesos
+If you turn on either function, also set `OLLAMA_ALLOW_CHAT=1`: without it the internal proxy answers 403 to `/api/chat`. Any value that is not accepted stops the start.
 
-Las siguientes variables las interpreta `server/memory_platform/config.py`. Para llegar a los contenedores deben estar declaradas en el entorno del servicio o en `x-memory-environment` del Compose. `memory-api` recibe `MEMORY_LOGIN_MAX_FAILURES` y `MEMORY_LOGIN_WINDOW` desde `.env`, con valores por defecto 10 y 900 segundos. **El Compose ya propaga, con su valor por defecto, estas:** `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_EMBED_BATCH`, `MEMORY_CHUNK_CHARS`, `MEMORY_CHUNK_OVERLAP`, `MEMORY_CHUNK_MAX`, `MEMORY_VECTOR_INDEXES`, `MEMORY_VECTOR_EXACT_FALLBACK_MS`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_K`, `MEMORY_FUSION_VALIDATED_BONUS`, `MEMORY_FUSION_WEIGHTS`, `MEMORY_ABSTAIN_THRESHOLDS`, `MEMORY_ABSTAIN_DEFAULT`, `MEMORY_METRICS` y `MEMORY_LOG_LEVEL`; basta con ponerlas en `.env` (Compose las interpola) y volver a desplegar `memory-api`, `memory-worker` y, para la migración, `memory-migrate`. Las demás (`MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_DB_BACKOFF_MAX`, `MEMORY_WORKER_WRITE_RETRY_SECONDS`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_EMBED_WORKER_TIMEOUT`) solo llegan al contenedor si las añades a `x-memory-environment` o al entorno del proceso; añadirlas únicamente a `.env` no las introduce. **Tampoco las propaga el Compose las cinco del pool y los plazos de la base** (`MEMORY_POOL_MIN`, `MEMORY_POOL_MAX`, `MEMORY_POOL_TIMEOUT`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS`) **ni las cuatro `MEMORY_TCP_*`**: sin añadirlas a `x-memory-environment` rigen sus valores por defecto. **Las cinco `MEMORY_RETENTION_*_DAYS` tampoco las propaga el Compose** y solo las lee `admin prune-tables`: se pasan en el comando, con `docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables --dry-run` (ver [operaciones](operations.md#poda-de-tablas-prune-tables)). **Las seis `MEMORY_BACKUP_*` tampoco las propaga el Compose** y solo las leen `backup`, `verify-backup` y `backup-cycle`: se pasan en el comando (`docker compose --profile memory-admin run --rm --no-deps -e MEMORY_BACKUP_RECIPIENTS_FILE=/run/keys/recipients.txt -v <fichero-publico>:/run/keys/recipients.txt:ro memory-admin backup …`).
+## Process options
 
-| Variable | Predeterminado del proceso | Uso |
+`server/memory_platform/config.py` reads them. The defaults suit most installations. An invalid value, or one outside the range in each table, stops the start and the message names the variable, unless the text says otherwise.
+
+### Which variables reach the containers
+
+Putting a variable in `.env` only works if Compose passes it to the service:
+
+| Variables | How to change them |
+|---|---|
+| Those of [`.env`](#options-in-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` and `MEMORY_LOG_LEVEL` | In `.env`. Compose passes them to every service that uses them |
+| Those of Google, `MEMORY_LOGIN_MAX_FAILURES`, `MEMORY_LOGIN_WINDOW`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` and all those of the [request limits](#limits-of-requests-quota-and-streams) | In `.env`. Compose passes them only to `memory-api` |
+| `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_EMBED_WORKER_TIMEOUT`, `MEMORY_LOGIN_IPV6_PREFIX`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` and `MEMORY_TCP_*` | Compose does **not** pass them. Add them to the `environment` of the service in an override file |
+| `MEMORY_RETENTION_*_DAYS` and, in `memory-admin`, `MEMORY_BACKUP_*` | In the command, with `-e` |
+
+For example:
+
+```bash
+docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables --dry-run
+```
+
+### Database, sessions and providers
+
+| Variable | Default | Use |
 |---|---|---|
-| `MEMORY_DSN_FILE` | Requerido en el despliegue | Archivo montado que contiene el DSN; el Compose usa `/run/secrets/memory_dsn` |
-| `MEMORY_PROJECT_MAP_FILE` | Sin archivo en ejecución directa | Mapa JSON del servidor; el Compose incluye `projects.example.json`. No sustituye los permisos de proyecto |
-| `MEMORY_OLLAMA_URL` | `http://ollama:11434` | URL de proveedor; el Compose utiliza el proxy interno |
-| `MEMORY_LLM_MODEL` | Sin valor | Modelo de lenguaje; obligatorio solo con `MEMORY_EXTRACT_ENABLED=1` o `MEMORY_CORPUS_ANSWER=on` |
-| `MEMORY_EXTRACT_ENABLED` | `0` | Extracción en el servidor (`0` o `1`); el Compose la propaga con ese valor |
-| `MEMORY_CORPUS_ANSWER` | `off` | Respuestas generadas de corpus (`on` u `off`); el Compose la propaga con ese valor |
-| `MEMORY_MOUNT_MCP` | `1` | MCP interno en desuso (`1` o `0`), ver [integración](integration.md#migración-el-mcp-interno-queda-en-desuso-y-se-retira-en-la-050); el Compose la propaga con ese valor |
-| `MEMORY_SESSION_TTL` | `43200` segundos | Duración de sesión del portal |
-| `MEMORY_REQUEST_TIMEOUT` | `30` segundos | Límite general de solicitudes según el consumidor |
-| `MEMORY_PROVIDER_TIMEOUT` | `180` segundos | Plazo del proveedor; las respuestas de corpus lo acotan como máximo a 180 segundos |
-| `MEMORY_LEASE_SECONDS` | `240` segundos (1 a 86400) | Arrendamiento de trabajos del worker. Se valida **siempre** contra su rango (también con `MEMORY_WORKER_WRITE_RETRY_SECONDS` fijado: de él salen el latido y las esperas del worker); fuera de él impide arrancar API, worker y admin |
-| `MEMORY_MAX_ATTEMPTS` | `3` | Intentos máximos de trabajos gestionados; no activa reintentos de respuestas generadas de corpus. Entero de 1 o más (otro valor impide arrancar API, worker y admin). También es el tope de reclamos de un trabajo cuya concesión expira: al alcanzarlo pasa a `failed` con `attempts_exhausted` (ver [operaciones](operations.md#el-worker-sin-base-de-datos-y-los-trabajos-agotados)) |
-| `MEMORY_WORKER_WRITE_RETRY_SECONDS` | igual a `MEMORY_LEASE_SECONDS` (240 s; 1 a 86400) | Presupuesto de tiempo, por escritura, con el que el worker repite `complete_job`/`fail_job` tras un fallo de la base (desde el primer fallo); además se rinde tras 5 escrituras fallidas seguidas. Agotado, deja de renovar la concesión y el trabajo vuelve a la cola al vencer (`job_write_abandoned`, `retry_budget`). Una caída más larga que lo que le queda a la concesión (entre dos tercios de `MEMORY_LEASE_SECONDS` y la concesión entera) puede costar el intento: si esperas caídas largas, sube `MEMORY_LEASE_SECONDS`. Su valor por defecto es `MEMORY_LEASE_SECONDS`, que se valida siempre contra el rango 1 a 86400 (fijes o no este presupuesto): una concesión fuera de él impide arrancar API, worker y admin. La valida `Settings.from_env()` en todos los procesos. Ver [operaciones](operations.md#el-worker-sin-base-de-datos-y-los-trabajos-agotados) |
-| `MEMORY_WORKER_DB_BACKOFF_MAX` | `60` segundos (1 a 3600) | Espera máxima del worker entre dos reclamos mientras la base de datos no responde: crece 1, 2, 4… s con *jitter* hasta este tope y vuelve a empezar tras un acceso correcto; el worker usa la misma espera para repetir la escritura del resultado de un trabajo. La valida `Settings.from_env()` en todos los procesos (un valor inválido impide arrancar la API y admin, no solo el worker), aunque solo el worker la usa. Ver [operaciones](operations.md#el-worker-sin-base-de-datos-y-los-trabajos-agotados) |
-| `MEMORY_POOL_MIN` | `1` (1 a `MEMORY_POOL_MAX`) | Conexiones que mantiene abiertas el pool de conexiones de la API y el del worker (cada proceso, el suyo). Entero; un valor fuera de rango impide arrancar API, worker y admin. `admin` no usa pool. Ver [operaciones](operations.md#pool-de-conexiones-y-plazos-de-la-base) |
-| `MEMORY_POOL_MAX` | `10` (1 a 100) | Máximo de conexiones de cada pool. Una transacción solo retiene una mientras dura; una búsqueda híbrida usa hasta 3 en paralelo. Lo que exceda el máximo espera `MEMORY_POOL_TIMEOUT`. Si lo subes, comprueba el `max_connections` de PostgreSQL (100 por defecto: API y worker suman hasta el doble de este valor) |
-| `MEMORY_POOL_TIMEOUT` | `5` segundos (0,1 a 300) | Espera máxima de una transacción por una conexión del pool. Agotada sin ningún fallo de conexión ni de comprobación registrado desde la última conexión entregada (todas las conexiones en uso, o el pool aún creciendo bajo carga con la base sana), la API responde 503 `store_busy` con `request_id` (no se cuelga); si consta un fallo de conexión o de comprobación (la base no contesta), 503 `service_unavailable`; el worker trata ambos como una caída de la base (espera y reintenta sin gastar el intento del trabajo). **Debe diferir de `MEMORY_CONNECT_TIMEOUT` en al menos 1 s** (si no, el proceso no arranca: con el plazo de conexión por encima de la espera, el primer intento contra una base muda aún no ha fallado al vencer la espera y saldría `store_busy`) |
-| `MEMORY_LOGIN_MAX_FAILURES` | `10` (1 a 1000) | Entradas con Google rechazadas de una misma IP de cliente que la bloquean durante `MEMORY_LOGIN_WINDOW`: el siguiente intento recibe 429 `rate_limited` con `Retry-After`. Una entrada correcta no cuenta ni borra los fallos de su IP. El 429 se aplica por IP, nunca por usuario (ver «Cómo leer el 429 de inicio de sesión» en [operaciones](operations.md)). Configurable en `.env`. Un valor inválido impide arrancar |
-| `MEMORY_LOGIN_WINDOW` | `900` segundos (60 a 86400) | Ventana en la que cuentan esos fallos (15 minutos). El bloqueo de una IP termina cuando el más antiguo de los fallos que la bloquean sale de la ventana; `Retry-After` dice cuántos segundos faltan. `prune-tables` borra los intentos según `MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS`, que no cambia la ventana. Configurable en `.env`. Un valor inválido impide arrancar |
-| `MEMORY_LOGIN_IPV6_PREFIX` | `64` (32 a 128) | Bits del prefijo IPv6 que comparte el límite de fallos. Todas las direcciones de ese prefijo comparten el bloqueo. IPv4, IPv4-mapped y 6to4 comparten cubo por dirección IPv4. Teredo usa la IPv4 pública del cliente, con independencia del servidor. NAT64 e IPv4-compatible se agrupan por prefijo IPv6. Con el ajuste /64, una delegación /48 reparte sus direcciones entre varios cubos. Las sesiones conservan la dirección completa. Si cambias el tamaño del prefijo, los intentos guardados con la clave anterior conservan esa clave hasta caducar. Un valor inválido impide arrancar. Para cambiarlo en Compose, añade la variable a `services.memory-api.environment` en un fichero de override |
-| `MEMORY_RATE_LIMIT_PER_MINUTE` | `160` (0 a 1000000; `0` lo desactiva) | Límite de tasa por credencial (cada sesión del portal tiene su cubo y cada familia de claves comparte uno: la clave raíz, las que emite y sus sucesoras de rotación; en memoria de `memory-api`): fichas que recupera por minuto. Cada petición autenticada de `/v1` y del `/mcp` interno gasta una del mismo cubo, salvo las exentas (`/health/*`, `/metrics`, inicio y cierre de sesión) y `GET /v1/auth/me`, que tiene su propio cubo. Sin ficha, 429 `rate_limited` con `Retry-After` en segundos enteros y el mensaje fijo `Rate limit exceeded [code=rate_limited retry_after=N]`. Se cobra después de autenticar y verificar CSRF cuando corresponda. Un token inválido recibe 401 y no crea estado. Valor medido en T-35 (la publicación más intensa, 53 peticiones en 12,7 s): aguanta hasta 2 publicaciones seguidas; el ensayo de T-67 midió que tres agotan el cubo. Estos márgenes valen para cuerpos de menos de 32 KiB, lo normal en una publicación del portal: los de T-35 no pasaban de 631 B y cada petición gastó una ficha. Una escritura de 32 KiB o más gasta una ficha más por bloque (`MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES`) y reduce el margen en esa proporción. Una clave puede tener su propio valor (`admin set-key-limits`). Configurable en `.env`. Un valor inválido impide arrancar |
-| `MEMORY_RATE_LIMIT_BURST` | `60` (0 a 1000000; `0` lo desactiva) | Tamaño del cubo de tasa: peticiones seguidas que admite una credencial antes de esperar a que se repongan las fichas. La peor muestra de T-35 dejó un margen de 2,04× con una reposición de 2,67 fichas/s, con cuerpos de menos de 32 KiB (ver la fila anterior). Un cubo lleno e inactivo se descarta y el mapa tiene un tope de 10.000 cubos. Si todos siguen en uso, sale el menos usado recientemente. Configurable en `.env` |
-| `MEMORY_RATE_LIMIT_AUTH_ME_PER_MINUTE` | `12` (0 a 1000000; `0` lo desactiva) | Fichas por minuto del cubo propio de `GET /v1/auth/me` por credencial (la validación de `kairos-mcp`): no gasta del cubo de tasa ni de la cuota. Medido en T-35: 3 por minuto como máximo (margen 4×). Configurable en `.env` |
-| `MEMORY_RATE_LIMIT_AUTH_ME_BURST` | `12` (0 a 1000000; `0` lo desactiva) | Tamaño de ese cubo. Configurable en `.env` |
-| `MEMORY_WRITE_QUOTA_PER_DAY` | `9000` (0 a 2147483647, `0` la desactiva) | Cuota de escrituras por clave y día UTC (no de las sesiones del portal). T-35 extrapoló un máximo de 2.880 escrituras al día, con margen de 3,125×. La original y sus sucesoras comparten contador durante la gracia y tras ella. Cuenta las operaciones de clase escritura de `/v1` y del MCP interno después de autenticar y verificar CSRF cuando corresponda. Agotada, devuelve 429 `quota_exceeded` con `Retry-After` hasta las 00:00 UTC y el mensaje fijo `Daily write quota exceeded [code=quota_exceeded retry_after=N]`. Una escritura que la redacción rechaza devuelve su escritura a la cuota ([códigos](integration.md#reintentar-tras-un-429)). Las lecturas siguen. Una clave agotada sigue agotada tras reiniciar si se guardó su cuenta. Ajustable por clave con `admin set-key-limits`. Configurable en `.env`. Véase [cuota durante la rotación](operations.md#cuota-durante-la-rotación) |
-| `MEMORY_WRITE_QUOTA_BATCH` | `32` (1 a 10000) | Umbral de guardado por familia. T-35 midió hasta 10 escrituras en una operación. El lote de 32 admite una operación de más de 10 escrituras, con margen de 3,2× sobre el máximo medido. También se guarda al agotar la cuota, al minuto aunque la clave esté inactiva y en la parada ordenada. Con guardados sanos quedan hasta `lote − 1` escrituras sin guardar entre lotes y un lote al guardar. Si guardar falla, el proceso conserva lo pendiente del día y lo reintenta en barridos periódicos con una pausa de 5 s entre ellos, incluso sin tráfico. Con un guardado sano en vuelo, el tope aproximado por clave es lote ÷ latencia del guardado. Las escrituras que necesitan esperar a un guardado en vuelo comparten un plazo total de 100 ms por petición, aunque haya varios guardados seguidos. Si al vencer sigue habiendo un guardado en vuelo, se devuelve 429 `rate_limited` con `Retry-After`. Configurable en `.env` |
-| `MEMORY_STREAMS_PER_CREDENTIAL` | `4` (0 a 10000; `0` lo desactiva) | Flujos de actividad (`GET /v1/activity`) y del MCP interno (`GET /mcp/`) abiertos a la vez por una credencial (para una clave, por toda su familia de cuota). Por encima, 429 `too_many_streams` con `Retry-After` hasta que caduque su flujo más antiguo y el mensaje fijo `Too many activity streams [code=too_many_streams retry_after=N]`. Cada flujo ocupa una concesión en memoria que se libera al terminar, también si el cliente corta la conexión, y cuyo plazo de 30 s cubre también un envío frenado por el cliente. El flujo de actividad intenta terminar a los 25 s. El `GET /mcp/` interno se corta a los 30 s incluso con ambos topes desactivados. El portal abre uno por pestaña con la vista de actividad: 4 cubren 2–3 pestañas con un margen de 1,3–2× por credencial. Una clave puede tener su propio valor (`admin set-key-limits`). Configurable en `.env` |
-| `MEMORY_STREAMS_MAX` | `50` (0 a 100000; `0` lo desactiva) | Flujos simultáneos de actividad y del MCP interno en `memory-api`, sumando todas las credenciales. T-35 dimensionó hasta 18 flujos del portal (2–6 personas con 3 pestañas cada una), con margen global de 2,8× para ese perfil. Suma a la previsión los `GET /mcp/` internos simultáneos. Por encima, 429 `too_many_streams`. Los rechazos se cuentan en `/metrics` como `kairos_limit_rejections_total{class, reason}` (sin clave ni usuario) y el log registra `limit_rejected` con el id de la clave, como mucho una vez por minuto, credencial y motivo. Configurable en `.env` |
-| `MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES` | `32768` bytes (0 a 1048576; `0` lo desactiva) | Coste de una escritura en el cubo de tasa: una ficha más una por cada bloque entero de este tamaño en su cuerpo (una escritura de 262.144 bytes gasta 9), nunca más que la ráfaga, de modo que un cubo lleno siempre admite la escritura más grande. Las lecturas gastan una ficha. Con `0`, cada petición gasta una. La redacción de una escritura cuesta CPU en proporción a su cuerpo: con 32 KiB, una clave con la ráfaga llena manda 6 escrituras de cuerpo máximo en lugar de 60, y una escritura de menos de 32 KiB (casi todas las capturas y los documentos medianos) sigue gastando una. Una clave con `rate_burst` propio usa su ráfaga como tope. Configurable en `.env`. Un valor inválido impide arrancar |
-| `MEMORY_LARGE_BODY_CONCURRENCY` | `1` (0 a 1000; `0` lo desactiva) | Escrituras con un cuerpo de 32 KiB o más que `memory-api` atiende a la vez, sumando todas las credenciales, en `/v1` y en el `/mcp` interno: peticiones `POST`, `PUT`, `PATCH` o `DELETE` de clase escritura con credencial válida. El hueco se pide después de autenticar y de verificar CSRF, donde se cobra la ficha, y se suelta al acabar el trabajo de la petición, también si falla. Las lecturas (también las que usan `POST`), los flujos, las sondas de salud y las peticiones sin credencial no lo ocupan, traigan el cuerpo que traigan. Otra escritura grande más espera su turno en el bucle de eventos hasta 1 s, sin ocupar un hilo, y después recibe 429 `rate_limited` con `Retry-After: 2` (cuenta en `kairos_limit_rejections_total{class="write",reason="rate_limited"}`). Medido en el fix1 de T-68 con la familia más cara de la redacción al tamaño máximo (una clave con su ráfaga de 60 escrituras de 262.144 bytes y otra que lee cada 0,4 s): con `1`, las lecturas de la otra clave quedan en un p95 de 0,77 s, `/health/live` en 0,50 s y el bucle de eventos se para como mucho 0,40 s; con `2`, 3,5 s, 1,7 s y 1,7 s, porque `memory-api` es un único proceso y la redacción retiene el GIL; sin el tope ni el coste por tamaño, 40 s, 26 s y 10,8 s. No lo subas para ganar rendimiento: un hueco más no redacta más deprisa y retrasa al resto. Configurable en `.env`. Un valor inválido impide arrancar |
-| `MEMORY_PROJECTS_PER_USER` | `10` (0 a 10000; `0` la desactiva) | Proyectos que puede tener como propietario un usuario con sesión que no es el administrador general (`POST /v1/projects`, `PUT /v1/projects/{id}/owner`). Cuentan los que tiene como propietario y no son personales, bajo un candado por usuario: el undécimo recibe 409 `project_quota_exceeded`, y una transferencia que supere la cuota del receptor también. El administrador general no tiene cuota. Entero; un valor fuera de rango impide arrancar `memory-api`. Configurable en `.env` |
-| `MEMORY_INVITE_TTL` | `259200` segundos, 72 horas (300 a 2592000) | Vigencia de una invitación (`POST /v1/invitations`) y de un vínculo que prepara el operador con `memory-admin`. Se fija al crearlos: cambiarla no alarga ni acorta los que ya existen. Entero; un valor fuera de rango impide arrancar. Configurable en `.env` |
-| `MEMORY_TRUSTED_PROXIES` | vacía fuera de Compose. En Compose, `10.245.237.2/32,10.245.237.9/32` | La API solo lee `X-Forwarded-For` de un par de confianza. Recorre hasta 16 saltos desde la derecha y elige la primera IP ajena a la lista. Usa la IP del par si la lista está vacía, si encuentra un salto inválido o con zona IPv6, o si agota el tope sin decidir. Compose toma por defecto la IP de nginx en `portal-api` y la pasarela de `portal-edge`. Un valor no vacío en `.env` sustituye la lista completa. Revísalo al actualizar y elimínalo para usar los valores calculados. Si necesitas personalizarlo, usa las direcciones concretas de tus proxies. La validación admite direcciones y redes CIDR alineadas con prefijos de al menos /24 para IPv4 o /64 para IPv6. Una lista inválida impide arrancar. Lista separada por comas. Incluir a clientes en la lista les permite elegir su IP registrada. Si omites al proxy, su clientela comparte la IP del par. Confiar en la pasarela de entrada `10.245.237.9` permite a cualquier proceso del anfitrión que conecte directamente a `127.0.0.1:5173` elegir su IP con `X-Forwarded-For` y escapar del tope por IP. Es aceptable en un VPS sin otros usuarios locales. Un override con toda la subred de `portal-edge`, por ejemplo `10.245.237.8/29`, confiaría en cualquier contenedor que se una a ella. |
-| `MEMORY_PORTAL_SUBNET`, `MEMORY_PORTAL_GATEWAY`, `MEMORY_PORTAL_WEB_IP`, `MEMORY_PORTAL_API_IP` | `10.245.237.0/29`, `10.245.237.1`, `10.245.237.2`, `10.245.237.3` | Segmento interno `portal-api` entre nginx y la API. Si cambias de segmento, escoge uno libre entre las redes Docker y las rutas del anfitrión y fija tres direcciones distintas en él. La IP de nginx se incluye en la confianza por defecto y la IP de la API determina adónde conecta nginx |
-| `MEMORY_PORTAL_EDGE_SUBNET`, `MEMORY_PORTAL_EDGE_GATEWAY` | `10.245.237.8/29`, `10.245.237.9` | Segmento de entrada `portal-edge` para el puerto de nginx publicado en loopback. Caddy → pasarela de entrada → nginx → API. Si cambias el segmento, elige uno libre y fija su pasarela dentro de él. Recrea `memory-api` y `memory-web` al aplicar cambios de red. Revisa cualquier lista de confianza explícita |
-| `MEMORY_CONNECT_TIMEOUT` | `3` segundos (2 a 120, enteros) | Plazo para establecer una conexión de servicio (API y worker). Contra un servidor que acepta y no responde, el fallo llega en este plazo más un segundo, no en minutos. Con 1 libpq esperaría igualmente 2 s: por eso el mínimo es 2. Por defecto queda por debajo de `MEMORY_POOL_TIMEOUT` (regla de clasificación en [operaciones](operations.md#pool-de-conexiones-y-plazos-de-la-base)) |
-| `MEMORY_TCP_KEEPALIVES_IDLE` | `30` segundos (1 a 7200) | Inactividad tras la que el kernel empieza a enviar sondas `keepalive` por las conexiones de servicio (API y worker). Enteros; un valor inválido impide arrancar |
-| `MEMORY_TCP_KEEPALIVES_INTERVAL` | `10` segundos (1 a 600) | Intervalo entre sondas sin respuesta |
-| `MEMORY_TCP_KEEPALIVES_COUNT` | `3` (1 a 20) | Sondas sin respuesta tras las que se da por muerta la conexión (con los valores por defecto, unos 60 s) |
-| `MEMORY_TCP_USER_TIMEOUT_MS` | `30000` ms (1000 a 3600000) | `tcp_user_timeout`: cuánto puede estar un dato enviado sin confirmar antes de que el kernel corte la conexión. Junto a las anteriores cierra el caso de una conexión abierta cuyo par desapareció (ver «Conexión ya establecida que enmudece» en [operaciones](operations.md#pool-de-conexiones-y-plazos-de-la-base)); el plazo del lado del cliente de cada operación (`statement_timeout` más 5 s) lo cubre también en redes que sigan contestando a nivel TCP |
-| `MEMORY_STATEMENT_TIMEOUT_MS` | Sin valor: `15000` en la API y `30000` en el worker (100 a 3600000, enteros) | `statement_timeout` de cada conexión de servicio (opción de la conexión: PostgreSQL cancela la consulta aunque el hilo de la aplicación ya no la espere). Con un valor, el mismo en la API y en el worker. **No lo heredan** `migrate`, `backfill-chunks`, `backup`, `content-manifest`, `inspect`, `prune-tables` ni `restore-check` (conexión directa de `admin`, sin plazo), y tampoco la búsqueda vectorial ni el respaldo de trigramas, que fijan el suyo (ver «Pool de conexiones y plazos» en [operaciones](operations.md#pool-de-conexiones-y-plazos-de-la-base)). Una consulta cancelada es 503 `store_timeout` en la API |
-| `MEMORY_MAX_BODY_BYTES` | `262144` bytes | Tamaño máximo de cuerpo HTTP |
-| `MEMORY_EMBED_ENABLED` | `1` | Indexación semántica; el Compose la activa explícitamente |
-| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` segundos | Plazo de embeddings de consulta |
-| `MEMORY_EMBED_WORKER_TIMEOUT` | `120` segundos | Plazo de embeddings del worker |
-| `MEMORY_EMBED_BATCH` | `8` | Fragmentos por petición a `/api/embed` (1 a 64). Ver [troceado](operations.md#troceado-de-documentos-y-notas-largas) |
-| `MEMORY_EMBED_BATCH_TIMEOUT` | `60` segundos | Plazo por lote de fragmentos (1 a 600); el plazo del trabajo es proporcional al número de lotes de `MEMORY_EMBED_BATCH` entradas |
-| `MEMORY_EMBED_JOB_MAX_TIMEOUT` | `900` segundos | Tope del plazo de las **peticiones de fragmentos** de un trabajo de embeddings (1 a 3.600; no menor que el plazo por lote). **No es el tope del trabajo:** el trabajador le suma, cuando el texto tiene varios fragmentos y ya hay un vector de elemento guardado, una llamada más de texto único (`MEMORY_EMBED_WORKER_TIMEOUT`, 120 s) y 10 s de margen. Con los valores por defecto y el máximo de fragmentos (`MEMORY_CHUNK_MAX`=200, es decir 201 entradas) el trabajo puede durar hasta **1.030 s** (`worker_deadline`: 900 + 120 + 10; 910 s si no hay vector guardado), y con `MEMORY_EMBED_JOB_MAX_TIMEOUT=3600`, 3.730 s. Ver [troceado](operations.md#troceado-de-documentos-y-notas-largas) |
-| `MEMORY_CHUNK_CHARS` | `1500` | Tamaño, en caracteres, de un fragmento de embeddings (200 a 6.000: el proveedor corta una entrada a 8.000) |
-| `MEMORY_CHUNK_OVERLAP` | `200` | Solape entre fragmentos consecutivos; debe ser menor que la mitad de `MEMORY_CHUNK_CHARS` |
-| `MEMORY_CHUNK_MAX` | `200` | Máximo de fragmentos por recurso (1 a 500); un texto que lo supere lo declara en el recibo (`chunks_truncated`), no se corta en silencio |
-| `MEMORY_METRICS` | `internal` | Exposición de `GET /metrics` (formato de texto Prometheus): `internal` (solo peticiones que no llegan por un proxy: las que llevan `X-Forwarded-*`, `Forwarded` o `X-Real-IP` reciben 404), `admin` (credencial de administrador) u `off` (sin ruta). Otro valor impide arrancar. nginx (5173) y el ejemplo de Caddy nunca lo publican. Ver [observabilidad](operations.md#observabilidad-logs-y-metricas) |
-| `MEMORY_LOG_LEVEL` | `INFO` | Nivel de los logs JSON de `memory-api` y `memory-worker` (`DEBUG`, `INFO`, `WARNING`, `ERROR`; un valor desconocido equivale a `INFO`). **Solo gobierna el logger `kairos`**: los registros de librerías de terceros (`mcp`, `uvicorn`, `asyncio`, `psycopg`…) nunca salen por debajo de `INFO` aunque el nivel sea `DEBUG`, porque a ese nivel el SDK de MCP vuelca los argumentos de cada llamada a herramienta, es decir, las consultas (CWE-532). Los eventos `kairos` en `DEBUG` solo llevan campos de vocabulario cerrado. Ver [observabilidad](operations.md#observabilidad-logs-y-metricas) |
-| `MEMORY_VECTOR_INDEXES` | `nomic-embed-text:768` | Pares `modelo:dimensiones`, separados por comas, que tienen índice HNSW parcial (1 a 2.000 dimensiones; el nombre del modelo puede contener `:`). Lo lee la migración; vacío = ningún índice y todo por la ruta exacta |
-| `MEMORY_VECTOR_EXACT_FALLBACK_MS` | `1500` | Tope, en milisegundos, de la comprobación exacta que sigue a una respuesta HNSW corta (entero positivo, 1 a 600000; un valor inválido impide arrancar). Cada consulta lo aplica como `statement_timeout` propio, limitado además por lo que quede del plazo global; ver «Búsqueda vectorial» más abajo |
-| `MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS` | `30` días (1 a 36500) | Antigüedad desde la que `admin prune-tables` y `backup-cycle --prune-tables` borran los intentos de inicio de sesión (`login_attempts`). En blanco equivale al valor por defecto. Un valor inválido hace que `admin prune-tables` salga con código 2 sin borrar nada y que `backup-cycle --prune-tables` salga con código 2 al arrancar, antes de su primera copia: el ciclo entero no corre hasta corregirlo. La API y el worker pueden arrancar. Ver [operaciones](operations.md#poda-de-tablas-prune-tables) |
-| `MEMORY_RETENTION_WEB_SESSIONS_DAYS` | `30` días (1 a 36500) | Antigüedad desde la que se borran las sesiones del portal **caducadas o revocadas** (`web_sessions`); una sesión viva nunca se borra |
-| `MEMORY_RETENTION_AUDIT_EVENTS_DAYS` | `365` días (1 a 36500) | Antigüedad desde la que se borran las filas de auditoría (`audit_events`) |
-| `MEMORY_RETENTION_JOBS_FAILED_DAYS` | `90` días (1 a 36500) | Antigüedad (desde su última programación) desde la que se borran los trabajos `failed` huérfanos: sin recibo en `projection_receipts`, no citados por el recibo de un evento conservado y que no son de la versión actual de su documento o nota (ninguno de esos se borra nunca; ver [operaciones](operations.md#poda-de-tablas-prune-tables)) |
-| `MEMORY_RETENTION_EVENTS_DAYS` | Sin valor: `events` **no se poda** (1 a 36500 para activarlo) | Antigüedad desde la que se borran los eventos de captura (`events`). **Cambia respuestas visibles** (`event_status`, la actividad por proyecto, `get_tool_uses` y la idempotencia de `ingest_event`) y se declara a la Iniciativa 7; actívala solo si lo has decidido. Podar `events` vuelve podables, en la misma ejecución, los trabajos que solo citaban los eventos borrados (ver [operaciones](operations.md#poda-de-tablas-prune-tables)) |
-| `MEMORY_BACKUP_RECIPIENTS_FILE` | Sin valor: la copia es en claro salvo que se exija cifrado | Ruta (dentro del contenedor) de un fichero de claves **públicas** `age`, una por línea (`#` comenta). Con él, `admin backup` cifra la copia con `age` y la publica como `<nombre>.age`; un fichero con una clave privada, sin ninguna clave o ilegible detiene la copia (el mensaje nombra la variable, no la ruta). Solo lo leen `backup` y `verify-backup`. La clave privada **no** va al servidor ni al repositorio (ver [operaciones](operations.md#inspección-y-copia-de-base)) |
-| `MEMORY_BACKUP_REQUIRE_ENCRYPTION` | `0` | `1`, `true`, `yes` u `on` exigen cifrado: sin `MEMORY_BACKUP_RECIPIENTS_FILE`, `backup` falla (`backup_encryption_required`) y no escribe nada. `0`, `false`, `no`, `off` o vacío lo desactivan; cualquier otro valor es un error estable (`backup_config_invalid`). **No abre la copia externa:** `backup-cycle` exige destinatarios (`backup_encryption_required`) tenga esta variable el valor que tenga |
-| `MEMORY_BACKUP_KEEP` | `7` (1 a 100000) | Copias que conserva `admin backup --prune` cuando no se da `--keep N`: las `N` más recientes completas y verificadas de su propio patrón de nombre; nunca borra otros ficheros ni la última copia verificada |
-| `MEMORY_BACKUP_DESTINATION` | Sin valor: `backup-cycle` se niega a ejecutarse | Destino de la copia externa: `dir:<ruta absoluta>` (un directorio montado, p. ej. `dir:/offsite`) o `rclone:<remoto>:<ruta>` (un remoto de `rclone.conf`). Un valor mal formado falla con `backup_destination_invalid` sin repetir el valor; el destino de otro tipo (`s3://…`, cadenas de conexión `:backend:`) se rechaza. **Exclusivo de una instalación:** la retención remota borra por los manifiestos que encuentra (ver [operaciones](operations.md)); solo recibe copias cifradas |
-| `MEMORY_BACKUP_INTERVAL` | `24h` | Tiempo entre dos ciclos de `admin backup-cycle --loop`: un entero con unidad opcional `s`, `m`, `h` o `d` (sin unidad, segundos), de 1 segundo a 30 días. Un valor inválido falla con `backup_config_invalid` antes de escribir nada |
-| `MEMORY_BACKUP_REMOTE_KEEP` | `30` (1 a 100000) | Copias que `backup-cycle` conserva en el destino externo: las `N` más recientes por la fecha de su manifiesto; solo se borra tras verificar el sha256 de la copia recién subida, y nunca con un fallo del destino o una copia que no coincide (`backup_keep_invalid` si no es válido) |
-| `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM` | `256MB` | `maintenance_work_mem` de la transacción de migración (construcción de los índices HNSW); tamaño como `256MB` o `1GB`. Solo lo lee `admin migrate` (el Compose lo pasa con este valor por defecto desde `x-memory-environment`); la migración construye los índices en serie (`max_parallel_maintenance_workers = 0`) para no depender de `/dev/shm`, que en un contenedor tiene 64 MB por defecto |
+| `MEMORY_DSN_FILE` | `/run/secrets/memory_dsn` in Compose | Mounted file that contains the DSN |
+| `MEMORY_PROJECT_MAP_FILE` | `projects.example.json` in Compose | JSON map of the server. It does not replace the project permissions |
+| `MEMORY_OLLAMA_URL` | `http://ollama:11434` | URL of the provider. In Compose it is the internal proxy, and the value is fixed |
+| `MEMORY_SESSION_TTL` | `43200` seconds | How long a portal session lasts (12 hours) |
+| `MEMORY_REQUEST_TIMEOUT` | `30` seconds | General deadline of a request |
+| `MEMORY_PROVIDER_TIMEOUT` | `180` seconds | Deadline of the language model. Corpus answers cap it at 180 seconds |
+| `MEMORY_MAX_BODY_BYTES` | `262144` bytes | Largest HTTP body |
 
-### Copia externa programada (`memory-backup`)
+### Jobs of the worker
 
-Servicio opcional del perfil `backup`: `docker compose --profile backup up -d memory-backup` (una instalación ya desplegada lo recoge solo en su próximo `up`; nada cambia hasta entonces). Ejecuta `admin backup-cycle --loop`: copia cifrada, verificación, subida a `MEMORY_BACKUP_DESTINATION`, lectura del sha256 en el destino y retención local (`MEMORY_BACKUP_KEEP`) y remota (`MEMORY_BACKUP_REMOTE_KEEP`) cada `MEMORY_BACKUP_INTERVAL`. Sin puertos publicados; usa solo la red de la base (con un destino `dir:` no tiene salida a Internet). Un destino `rclone:` necesita la red de salida (`egress`): se añade con `docker-compose.backup-rclone.yml` (ver abajo).
+What happens when the database goes down is in [operations](operations.md#el-worker-sin-base-de-datos-y-los-trabajos-agotados).
 
-| Variable de `.env` | Predeterminado | Uso |
+| Variable | Default | Use |
 |---|---|---|
-| `MEMORY_BACKUP_DESTINATION`, `MEMORY_BACKUP_INTERVAL`, `MEMORY_BACKUP_REMOTE_KEEP`, `MEMORY_BACKUP_KEEP` | ver arriba (`24h`, `30`, `7`) | El Compose las pasa al servicio |
-| `MEMORY_BACKUP_REQUIRE_ENCRYPTION` | `1` en este servicio | El servicio se niega a escribir una copia en claro |
-| `MEMORY_BACKUP_CONFIG_DIR` | `./backup-config` | Directorio del anfitrión que se monta de solo lectura en `/config`: `recipients.txt` (claves **públicas** `age`) y, con un destino `rclone:`, `rclone.conf` (los remotos y sus credenciales son del operador; nunca van al repositorio) |
-| `MEMORY_BACKUP_OFFSITE_DIR` | `./offsite` | Directorio del anfitrión que se monta en `/offsite` para un destino `dir:/offsite` |
+| `MEMORY_LEASE_SECONDS` | `240` seconds (1 to 86400) | How long the worker holds a job before it returns to the queue |
+| `MEMORY_MAX_ATTEMPTS` | `3` (1 or more) | Attempts of a job. If its lease expires and it has spent them all, it becomes `failed` with `attempts_exhausted`. It does not retry generated corpus answers |
+| `MEMORY_WORKER_WRITE_RETRY_SECONDS` | That of `MEMORY_LEASE_SECONDS` (1 to 86400) | How long the worker repeats the write of a result after a database failure, with at most 5 failures in a row. Then it lets the job go (`job_write_abandoned`), and the job returns to the queue. If you expect long outages, raise `MEMORY_LEASE_SECONDS` |
+| `MEMORY_WORKER_DB_BACKOFF_MAX` | `60` seconds (1 to 3600) | Longest wait between two attempts while the database does not answer: it grows 1, 2, 4… seconds up to this limit |
 
-**Destino `rclone:` y red de salida.** `memory-backup` solo está en la red interna de la base: con `MEMORY_BACKUP_DESTINATION=dir:/offsite` no necesita nada más y no puede abrir conexiones a Internet. Con un destino `rclone:<remoto>:<ruta>` hace falta la red `egress`, y el Compose la añade solo a ese servicio con un fichero aparte: `docker compose -f docker-compose.yml -f docker-compose.backup-rclone.yml --profile backup up -d memory-backup`. Sin ese fichero un destino `rclone:` falla con `backup_offsite_failed` (el servicio no llega al remoto). Una instalación ya desplegada lo recoge solo en su próximo `up`.
+### Connections and deadlines of the database
 
-**`rclone.conf`: propietario y permisos.** Contiene las credenciales del remoto: que lo lea el usuario del contenedor (uid `10001`) y nadie más. En el anfitrión: `chown 10001:10001 backup-config backup-config/rclone.conf && chmod 0500 backup-config && chmod 0400 backup-config/rclone.conf` (o `0600` en el fichero; también vale un grupo dedicado con gid `10001`). **Nunca `chmod 644` ni `666`** para «que funcione»: abre las credenciales a cualquier usuario del anfitrión. El directorio se monta de solo lectura (`:ro`); por eso los backends **OAuth** (Google Drive, Dropbox, OneDrive…), que renuevan su token reescribiendo `rclone.conf`, no pueden hacerlo: el token caduca y el ciclo falla con `backup_offsite_failed`. Usa un backend con credenciales estáticas (S3 compatible, SFTP, B2, WebDAV…) o renueva el token tú (`rclone config reconnect` en el anfitrión) y copia el fichero; quitar `:ro` es una decisión consciente del operador, no el valor por defecto.
+API and worker have one pool each; `admin` connects without a pool. How each failure is classified is in [operations](operations.md#pool-de-conexiones-y-plazos-de-la-base).
 
-La clave privada `age` no se monta en ningún servicio ni está en la imagen: el servicio cifra para las claves públicas y no puede descifrar. Un destino inaccesible se registra como `backup_offsite_failed` (solo el tipo de destino, nunca rutas ni credenciales), pone a 0 la métrica `kairos_backup_offsite_success` (junto con `kairos_backup_offsite_last_run_timestamp_seconds` se escribe en `kairos-offsite.prom` dentro del volumen de copias para un colector de ficheros de texto; `memory-api` no las expone), no borra ninguna copia local y el ciclo siguiente vuelve a enviar lo que falte; cualquier otro fallo del ciclo (base caída, `pg_dump`, cifrado, verificación local) pone también la métrica a 0 y, en el bucle, registra `backup_cycle_failed`. Solo se envían copias cifradas (una en claro del directorio local se omite y se avisa con `backup_offsite_plain_skipped`) y el destino debe ser exclusivo de una instalación. Comandos y restauración: [operaciones](operations.md).
-
-### Sonda de ida y vuelta (`admin probe`)
-
-Las lee `server/memory_platform/probe.py` (no `config.py`): `memory-admin` no las propaga (el servicio `memory-probe`, perfil `probe`, sí propaga `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` y `MEMORY_QUEUE_STUCK_SECONDS`); con otro valor, pásalas al comando con `-e` o con las opciones de la línea de órdenes. Etapas, códigos de salida y aprovisionamiento: `docs/operations.md`, «Sonda de ida y vuelta».
-
-| Variable | Predeterminado | Uso |
+| Variable | Default | Use |
 |---|---|---|
-| `MEMORY_PROBE_TIMEOUT` | `120` (segundos, de 1 a 3600) | Presupuesto de todo el recorrido de `admin probe` (escribir, esperar el recibo `embed`, buscar, retirar). Con el worker parado la sonda falla en `index` con `timeout` en ese plazo; la retirada tiene 20 s propios (una ejecución dura como mucho `MEMORY_PROBE_TIMEOUT` + 20 s, más la purga que sigue: como mucho 25 s en total, 10 s para conectar y 15 s para toda ella); tras Ctrl-C o SIGTERM la retirada tiene 8 s y no hay purga (en un contenedor, `stop_grace_period: 15s`). Un valor que no es un número o está fuera de rango termina con `probe_failed` en la etapa `setup` (`timeout_invalid`) |
-| `MEMORY_PROBE_INTERVAL` | `300` (segundos enteros, de 10 a 86400) | Espera entre el fin de una ejecución de `admin probe --loop` y el comienzo de la siguiente (el periodo real es la duración de una ejecución más este intervalo), lo que corre el servicio `memory-probe` (perfil `probe`). Solo segundos, sin unidad: el healthcheck del servicio usa el mismo número. Un valor fuera de rango termina con `interval_invalid` antes de ejecutar nada |
-| `MEMORY_QUEUE_STUCK_SECONDS` | `900` (segundos) | Cuánto puede esperar el trabajo más antiguo de la cola (`kairos_jobs_oldest_pending_seconds`) antes de que `admin probe` avise con `queue_stuck` (evento de log, `queue` en el informe y salida distinta de 0). Un valor que no es un número positivo se ignora (`probe_setting_ignored`) y rige 900 |
-| `MEMORY_PROBE_URL` | `http://memory-api:8790` | Dónde responde `/v1` visto desde el contenedor de la sonda: `http(s)://host[:puerto]` sin ruta, credenciales ni consulta (`url_invalid`). Opción `--url` |
-| `MEMORY_PROBE_KEY_FILE` | `/backups/probe/kairos-probe.key` | Fichero (permisos 600) con el token de la clave de la sonda, que escribe `probe-provision` y lee `probe`. Opción `--key-file`. La clave nunca va en una variable ni en un argumento |
-| `MEMORY_PROBE_METRICS_FILE` | `/backups/probe/kairos-probe.prom` | Fichero de texto de Prometheus con `kairos_probe_success`, `kairos_probe_stage_seconds{stage}`, `kairos_probe_last_run_timestamp_seconds` y `kairos_probe_last_success_timestamp_seconds`. Opción `--metrics-file` (vacío: no se escribe); si no se puede escribir, el comando sale con 1 (`probe_metrics_failed`) |
-| `MEMORY_PROBE_HEARTBEAT_FILE` | junto al fichero de métricas, con el sufijo `.heartbeat` (`/backups/probe/kairos-probe.heartbeat`) | Fichero que `probe --loop` toca al empezar y al acabar cada ciclo y que lee el healthcheck de `memory-probe`; solo lo escribe el bucle (un `admin probe` a mano escribe el `.prom`, no este). Opción `--heartbeat-file` |
+| `MEMORY_POOL_MIN` | `1` (1 to `MEMORY_POOL_MAX`) | Connections that each pool keeps open |
+| `MEMORY_POOL_MAX` | `10` (1 to 100) | Most connections of each pool. A hybrid search uses up to 3 at once. If you raise it, check `max_connections` in PostgreSQL: API and worker add up to twice this value |
+| `MEMORY_POOL_TIMEOUT` | `5` seconds (0.1 to 300) | Longest wait for a free connection. If it runs out while the database is healthy, the API answers 503 `store_busy`; if the database does not answer, 503 `service_unavailable`. It must differ from `MEMORY_CONNECT_TIMEOUT` by at least 1 second |
+| `MEMORY_CONNECT_TIMEOUT` | `3` seconds (2 to 120, whole numbers) | Deadline to open a connection |
+| `MEMORY_STATEMENT_TIMEOUT_MS` | `15000` in the API and `30000` in the worker (100 to 3600000) | Deadline of each query. With a value, the same in both. A cancelled query is 503 `store_timeout`. It does not affect `admin`, or the vector and trigram searches, which set their own |
+| `MEMORY_TCP_KEEPALIVES_IDLE` | `30` seconds (1 to 7200) | Idle time after which it checks whether the connection is still alive |
+| `MEMORY_TCP_KEEPALIVES_INTERVAL` | `10` seconds (1 to 600) | Interval between checks without an answer |
+| `MEMORY_TCP_KEEPALIVES_COUNT` | `3` (1 to 20) | Failed checks after which it counts as dead (about 60 seconds in total by default) |
+| `MEMORY_TCP_USER_TIMEOUT_MS` | `30000` ms (1000 to 3600000) | How long sent data can stay unconfirmed before the connection is cut |
 
-Los presupuestos de respuestas generadas se definen en `AnswerLimits`, en `corpus_answers.py`: no son variables `.env` ni un límite económico por organización. Sus unidades, límites de conversación, estados inciertos y ausencia de reenvío automático están en [consultas de corpus](corpus-generated-answers.md).
+### Sign-in and invitations
 
-## Límites de memoria y CPU de los servicios
+| Variable | Default | Use |
+|---|---|---|
+| `MEMORY_LOGIN_MAX_FAILURES` | `10` (1 to 1000) | Refused Google sign-ins from one IP that block it: the next attempt gets 429 `rate_limited` with `Retry-After`. The block is per IP, never per user, and a successful sign-in does not clear the failures |
+| `MEMORY_LOGIN_WINDOW` | `900` seconds (60 to 86400) | Window in which those failures count |
+| `MEMORY_LOGIN_IPV6_PREFIX` | `64` (32 to 128) | IPv6 addresses that share these bits share the block. IPv4, IPv4-mapped, 6to4 and Teredo count by their IPv4 address |
+| `MEMORY_INVITE_TTL` | `259200` seconds, 72 hours (300 to 2592000) | How long an invitation, or a link made with `link-identity`, is valid. Changing it does not alter the existing ones |
+| `MEMORY_PROJECTS_PER_USER` | `10` (0 to 10000; `0` turns it off) | Non-personal projects that someone who is not a general administrator can own. The next one gets 409 `project_quota_exceeded`, also when they accept a transfer |
 
-Todos los servicios del Compose declaran `mem_limit` y `cpus`, y cada uno tiene sus dos variables de `.env`: `MEMORY_<SERVICIO>_MEM_LIMIT` (un tamaño como `512m` o `2g`) y `MEMORY_<SERVICIO>_CPUS` (un decimal, como `0.5`). Los valores de memoria por defecto son los de un equipo local de 32 GB; la columna de la derecha propone valores para un VPS pequeño (4 GB de memoria, 2 vCPU). Todos los `cpus` valen `0` por defecto (sin cuota de CPU): `docker compose config` no pinta ningún `cpus` y el stack arranca en cualquier máquina, también con una sola vCPU. Un valor de `cpus` por encima del número de CPU del equipo y Docker rechaza el contenedor (`NanoCPUs > NumCPU`): el servicio no arranca; pon cuotas solo si conoces las CPU del anfitrión, y no más que ellas; los de la columna del VPS suponen 2 vCPU. Una instalación ya desplegada recoge los límites solo en su próximo `up`; un contenedor que supera su `mem_limit` lo mata Docker y `restart: unless-stopped` lo reinicia.
+### Limits of requests, quota and streams
 
-| Variable | Predeterminado (32 GB locales) | VPS pequeño (4 GB, 2 vCPU) | Servicio y motivo |
+They protect the server from a client that insists too much. What the client must do is in [Retry after a 429](integration.md#retry-after-a-429); how to diagnose them, in [operations](operations.md#diagnosticar-los-429-de-trabajo).
+
+- **Who shares a limit.** Each portal session has its own. A key shares it with the keys it issues and with its successors after a rotation.
+- **Tokens.** Each credential has a bucket of tokens in the memory of `memory-api`. Every request spends one, and tokens come back with time. Without tokens, 429 `rate_limited`.
+- **Exempt.** `/health/*`, `/metrics`, sign-in and sign-out. `GET /v1/auth/me` has a bucket of its own.
+- **Per key.** `admin set-key-limits` gives a key its own values.
+
+| Variable | Default | Use |
+|---|---|---|
+| `MEMORY_RATE_LIMIT_PER_MINUTE` | `160` (0 to 1000000; `0` turns it off) | Tokens that come back per minute |
+| `MEMORY_RATE_LIMIT_BURST` | `60` (0 to 1000000; `0` turns it off) | Size of the bucket: requests in a row before waiting |
+| `MEMORY_RATE_LIMIT_AUTH_ME_PER_MINUTE` | `12` (0 to 1000000; `0` turns it off) | Tokens per minute of the bucket of `GET /v1/auth/me`, which kairos-mcp uses to check the key |
+| `MEMORY_RATE_LIMIT_AUTH_ME_BURST` | `12` (0 to 1000000; `0` turns it off) | Size of that bucket |
+| `MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES` | `32768` bytes (0 to 1048576; `0` turns it off) | A write spends one more token for each whole block of this size (one of 262,144 bytes spends 9), never more than the burst. Reads spend one |
+| `MEMORY_LARGE_BODY_CONCURRENCY` | `1` (0 to 1000; `0` turns it off) | Writes of 32 KiB or more that the API serves at once, over all credentials. Another one waits up to 1 second and then gets 429 `rate_limited` with `Retry-After: 2`. Do not raise it to gain speed: the redaction of large texts uses all the CPU of the process, and one more slot delays the reads of everyone else |
+| `MEMORY_WRITE_QUOTA_PER_DAY` | `9000` (0 to 2147483647; `0` turns it off) | Writes of a key per UTC day. It does not apply to portal sessions. When it is spent, 429 `quota_exceeded` until 00:00 UTC; reads go on. See [quota during a rotation](operations.md#cuota-durante-la-rotación) |
+| `MEMORY_WRITE_QUOTA_BATCH` | `32` (1 to 10000) | How many writes pass before the count is saved in the database. It is also saved when the quota is spent, every minute and in an orderly stop. After a sudden crash, up to the writes of one batch can be lost |
+| `MEMORY_STREAMS_PER_CREDENTIAL` | `4` (0 to 10000; `0` turns it off) | Activity streams that a credential has open at once. The portal opens one for each tab with the activity view. Above it, 429 `too_many_streams` |
+| `MEMORY_STREAMS_MAX` | `50` (0 to 100000; `0` turns it off) | Simultaneous streams in total |
+
+Refusals are counted in `/metrics` as `kairos_limit_rejections_total{class, reason}`, without key or user. The log records `limit_rejected` with the id of the key, at most once per minute, credential and reason.
+
+### Proxies and portal networks
+
+**`MEMORY_TRUSTED_PROXIES`** says which proxies are believed about the `X-Forwarded-For` header, that is, which IP is recorded and blocked.
+
+- **By default**, in Compose, they are nginx and the entry gateway: `10.245.237.2/32,10.245.237.9/32`. Outside Compose it is empty, and the IP of the connection counts.
+- **A value of yours replaces the whole list.** Use the exact addresses of your proxies. It accepts aligned CIDR networks of /24 or narrower in IPv4, and of /64 or narrower in IPv6.
+- **How it chooses.** It goes through up to 16 hops from the right and takes the first IP that is not in the list. If it cannot decide, it uses the IP of the connection.
+- **Possible mistakes.** If you include clients, they can choose the IP that is recorded and escape the block. If you leave the proxy out, all its clients share its IP. Do not put the whole subnet of `portal-edge`.
+- **Known limit.** With the default, a process on the server itself that connects to `127.0.0.1:5173` can choose its IP. That is acceptable on a VPS without other local users.
+
+| Variable | Default | Use |
+|---|---|---|
+| `MEMORY_TRUSTED_PROXIES` | `10.245.237.2/32,10.245.237.9/32` | Proxies whose `X-Forwarded-For` counts, with the rules above |
+| `MEMORY_PORTAL_SUBNET`, `MEMORY_PORTAL_GATEWAY`, `MEMORY_PORTAL_WEB_IP`, `MEMORY_PORTAL_API_IP` | `10.245.237.0/29`, `10.245.237.1`, `10.245.237.2`, `10.245.237.3` | Internal network `portal-api`, between nginx and the API |
+| `MEMORY_PORTAL_EDGE_SUBNET`, `MEMORY_PORTAL_EDGE_GATEWAY` | `10.245.237.8/29`, `10.245.237.9` | Entry network `portal-edge`, where your HTTPS proxy arrives |
+
+If they overlap another network of Docker or of the server, choose free segments and set different addresses inside them. Recreate `memory-api` and `memory-web`, and review your trusted list if you have one.
+
+### Embeddings and fragments
+
+How long texts are split is in [operations](operations.md#troceado-de-documentos-y-notas-largas).
+
+| Variable | Default | Use |
+|---|---|---|
+| `MEMORY_EMBED_ENABLED` | `1`, fixed in Compose | Semantic indexing |
+| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` seconds | Deadline of the embeddings of a search |
+| `MEMORY_EMBED_WORKER_TIMEOUT` | `120` seconds | Deadline of a single-text embedding in the worker |
+| `MEMORY_EMBED_BATCH` | `8` (1 to 64) | Fragments per request to `/api/embed` |
+| `MEMORY_EMBED_BATCH_TIMEOUT` | `60` seconds (1 to 600) | Deadline of each batch |
+| `MEMORY_EMBED_JOB_MAX_TIMEOUT` | `900` seconds (1 to 3600; not less than that of a batch) | Cap of the fragment requests of a job. The whole job can last a little longer: up to 1,030 seconds with the defaults |
+| `MEMORY_CHUNK_CHARS` | `1500` (200 to 6000) | Size of a fragment, in characters |
+| `MEMORY_CHUNK_OVERLAP` | `200` | Overlap between fragments; less than half of `MEMORY_CHUNK_CHARS` |
+| `MEMORY_CHUNK_MAX` | `200` (1 to 500) | Fragments per resource. A text over it says so in its receipt (`chunks_truncated`) |
+| `MEMORY_VECTOR_INDEXES` | `nomic-embed-text:768` | Pairs `model:dimensions`, separated by commas, with an HNSW index (1 to 2,000 dimensions). Empty: no index, and everything uses the exact route |
+| `MEMORY_VECTOR_EXACT_FALLBACK_MS` | `1500` (1 to 600000) | Cap of the exact check that follows a short answer of the index. See [Vector search](#vector-search-pgvector) |
+| `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM` | `256MB` | Memory that `admin migrate` uses to build the HNSW indexes, for example `1GB` |
+
+The quick package uses its own values: E5 Small with 384 dimensions, batches of 4, and fragments of 750 characters with an overlap of 110.
+
+### Logs and metrics of the server
+
+| Variable | Default | Use |
+|---|---|---|
+| `MEMORY_METRICS` | `internal` | Who can read `GET /metrics`. `internal`: only requests that do not come through a proxy. `admin`: an administrator credential. `off`: nobody. nginx never publishes it |
+| `MEMORY_LOG_LEVEL` | `INFO` | Level of Kairos's own JSON logs (`DEBUG`, `INFO`, `WARNING` or `ERROR`; any other value means `INFO`). Libraries never go below `INFO`, because at `DEBUG` one of them would write the queries |
+
+See [observability](operations.md#observabilidad-logs-y-métricas).
+
+### Retention of tables
+
+Nothing is deleted by itself: these variables count when you run `admin prune-tables` or `backup-cycle --prune-tables`. They accept 1 to 36500 days. An invalid value stops the command with code 2 and deletes nothing; the API and the worker still start. Read [operations](operations.md#poda-de-tablas-prune-tables) before you use them.
+
+| Variable | Default | What it deletes |
+|---|---|---|
+| `MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS` | `30` days | Sign-in attempts |
+| `MEMORY_RETENTION_WEB_SESSIONS_DAYS` | `30` days | Expired or revoked portal sessions, never a live one |
+| `MEMORY_RETENTION_AUDIT_EVENTS_DAYS` | `365` days | Audit log |
+| `MEMORY_RETENTION_JOBS_FAILED_DAYS` | `90` days | Orphan `failed` jobs: those that no receipt cites and that do not belong to the current version of a document or note |
+| `MEMORY_RETENTION_EVENTS_DAYS` | No value: they are not pruned | Capture events. **It changes visible answers**: `event_status`, the activity, `get_tool_uses` and the recognition of retries. Turn it on only if you have decided to |
+
+### Backups
+
+`backup`, `verify-backup` and `backup-cycle` read them. The commands and the restore are in [operations](operations.md#inspección-y-copia-de-base).
+
+| Variable | Default | Use |
+|---|---|---|
+| `MEMORY_BACKUP_RECIPIENTS_FILE` | No value: the copy is not encrypted | Path, inside the container, of a file of `age` **public** keys, one per line. With it, the copy is encrypted and published as `<name>.age`. A file that is unreadable, has no keys or has a private key stops the copy. The private key goes neither to the server nor to the repository |
+| `MEMORY_BACKUP_REQUIRE_ENCRYPTION` | `0` | With `1`, `backup` fails (`backup_encryption_required`) if there are no recipients. `backup-cycle` always requires them |
+| `MEMORY_BACKUP_KEEP` | `7` (1 to 100000) | Local copies that `backup --prune` keeps without `--keep N`. It never deletes other files or the last verified copy |
+| `MEMORY_BACKUP_DESTINATION` | No value: `backup-cycle` does not run | External destination: `dir:<absolute path>` or `rclone:<remote>:<path>`. **For one installation only**, because the retention deletes by the manifests it finds. It only receives encrypted copies |
+| `MEMORY_BACKUP_INTERVAL` | `24h` | Time between two cycles of `backup-cycle --loop`: a whole number with `s`, `m`, `h` or `d`, from 1 second to 30 days |
+| `MEMORY_BACKUP_REMOTE_KEEP` | `30` (1 to 100000) | Copies kept in the external destination. It only deletes after checking the copy just uploaded |
+
+### Scheduled external copy (`memory-backup`)
+
+Optional service of the `backup` profile. In each cycle it makes an encrypted copy, verifies it, uploads it to the destination, checks its sha256 there and applies the local and remote retention. It publishes no port.
+
+```bash
+docker compose --profile backup up -d memory-backup
+```
+
+| Variable of `.env` | Default | Use |
+|---|---|---|
+| `MEMORY_BACKUP_DESTINATION`, `MEMORY_BACKUP_INTERVAL`, `MEMORY_BACKUP_REMOTE_KEEP`, `MEMORY_BACKUP_KEEP` | Those of the table above | Compose passes them to this service |
+| `MEMORY_BACKUP_REQUIRE_ENCRYPTION` | `1` in this service | It refuses to write a copy that is not encrypted |
+| `MEMORY_BACKUP_CONFIG_DIR` | `./backup-config` | Directory of the server mounted read-only at `/config`: `recipients.txt` and, with `rclone:`, `rclone.conf` |
+| `MEMORY_BACKUP_OFFSITE_DIR` | `./offsite` | Directory of the server mounted at `/offsite`, for `dir:/offsite` |
+
+**An `rclone:` destination needs a way out to the Internet**, and this service has none. Add it with the separate file; without it, the cycle fails with `backup_offsite_failed`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.backup-rclone.yml --profile backup up -d memory-backup
+```
+
+**`rclone.conf` contains credentials.** Only the user of the container (UID 10001) must read it, never `644` or `666`:
+
+```bash
+chown 10001:10001 backup-config backup-config/rclone.conf
+chmod 0500 backup-config
+chmod 0400 backup-config/rclone.conf
+```
+
+The directory is read-only, so a remote that renews its token by rewriting the file (Google Drive, Dropbox, OneDrive) does not work: the token expires and the cycle fails. Use static credentials (S3 compatible, SFTP, B2 or WebDAV), or renew the token on the server with `rclone config reconnect` and copy the file.
+
+**If something fails**, no local copy is deleted, and the next cycle sends what is missing. `kairos_backup_offsite_success` becomes 0 in `kairos-offsite.prom`, inside the volume of copies; `memory-api` does not expose it. The `age` private key is in no service: the server encrypts and cannot decrypt.
+
+### Round-trip probe (`admin probe`)
+
+It writes a test note, waits until it is indexed, searches for it and retires it. The `memory-probe` service (profile `probe`) repeats it and gets the first four variables from `.env`. In `memory-admin` pass them with `-e` or with the options of the command. The stages, the codes and the setup of its key are in [operations](operations.md#sonda-de-ida-y-vuelta-admin-probe).
+
+| Variable | Default | Use |
+|---|---|---|
+| `MEMORY_PROBE_URL` | `http://memory-api:8790` | Where `/v1` answers, without a path or credentials. Option `--url` |
+| `MEMORY_PROBE_INTERVAL` | `300` seconds (whole, 10 to 86400) | Wait between the end of a run of `probe --loop` and the start of the next |
+| `MEMORY_PROBE_TIMEOUT` | `120` seconds (1 to 3600) | Budget of the round trip. A run lasts at most `MEMORY_PROBE_TIMEOUT` + 20 s, plus the purge that follows (at most 25 s in total) |
+| `MEMORY_QUEUE_STUCK_SECONDS` | `900` seconds | How long the oldest job of the queue can wait before the probe warns with `queue_stuck`. A value that is not a positive number is ignored |
+| `MEMORY_PROBE_KEY_FILE` | `/backups/probe/kairos-probe.key` | File with the key of the probe, which `probe-provision` writes. Option `--key-file` |
+| `MEMORY_PROBE_METRICS_FILE` | `/backups/probe/kairos-probe.prom` | Metrics file for Prometheus. Option `--metrics-file`; empty: it is not written |
+| `MEMORY_PROBE_HEARTBEAT_FILE` | `/backups/probe/kairos-probe.heartbeat` | File that `probe --loop` touches and the healthcheck of the service reads. Option `--heartbeat-file` |
+
+The budgets of generated answers are not variables: they are in `AnswerLimits`, in `corpus_answers.py`. See [answers over a corpus](corpus-generated-answers.md).
+
+<a id="límites-de-memoria-y-cpu-de-los-servicios"></a>
+
+## Memory and CPU limits of the services
+
+Each service of the Compose file has two variables: `MEMORY_<SERVICE>_MEM_LIMIT` (a size such as `512m` or `2g`) and `MEMORY_<SERVICE>_CPUS` (a decimal such as `0.5`). If a container goes over its memory, Docker kills it and starts it again.
+
+By default there is no CPU quota (`0`), so the stack starts on any machine. If you set `cpus` above the CPUs of the machine, Docker refuses the container and the service does not start.
+
+The VPS column is a proposal for 4 GB of memory and 2 vCPUs. An installation that is already deployed takes the changes at its next `up`.
+
+| Variable | Default (32 GB machine) | Small VPS (4 GB, 2 vCPUs) | Service |
 |---|---|---|---|
-| `MEMORY_OLLAMA_MEM_LIMIT` | `256m` | `128m` | `ollama`: el proxy de lista de permitidos (nginx), sin estado |
-| `MEMORY_OLLAMA_CPUS` | `0` | `0.5` | Ídem |
-| `MEMORY_POSTGRES_MEM_LIMIT` | `4g` | `1536m` | `memory-postgres`: ver «Relleno» abajo |
-| `MEMORY_POSTGRES_CPUS` | `0` | `1.5` | Ídem |
-| `MEMORY_MIGRATE_MEM_LIMIT` | `512m` | `384m` | `memory-migrate`: cliente de la migración; la memoria de los índices es del servidor de la base |
-| `MEMORY_MIGRATE_CPUS` | `0` | `1` | Ídem |
-| `MEMORY_BOOTSTRAP_MEM_LIMIT` | `256m` | `128m` | `memory-bootstrap`: alta inicial de proyectos y claves |
-| `MEMORY_BOOTSTRAP_CPUS` | `0` | `0.5` | Ídem |
-| `MEMORY_FILES_MEM_LIMIT` | `128m` | `64m` | `memory-files`: solo ajusta propietarios del volumen de copias |
-| `MEMORY_FILES_CPUS` | `0` | `0.25` | Ídem |
-| `MEMORY_EGRESS_MEM_LIMIT` | `128m` | `128m` | `memory-egress`, proxy de salida OIDC |
-| `MEMORY_EGRESS_CPUS` | `0` | `0.5` | `memory-egress` |
-| `MEMORY_API_MEM_LIMIT` | `2g` | `1g` | `memory-api`: la API HTTP y el MCP interno en desuso; ver «Memoria de `memory-api`» abajo |
-| `MEMORY_API_CPUS` | `0` | `1` | Ídem |
-| `MEMORY_MCP_MEM_LIMIT` | `1g` | `512m` | `memory-mcp`: una respuesta de hasta 64 MiB se mantiene unas cinco veces (ver [kairos-mcp](#kairos-mcp)); por debajo de 512m una llamada grande puede matarlo |
-| `MEMORY_MCP_CPUS` | `0` | `1` | Ídem; reserializa en su bucle de eventos respuestas de hasta 64 MiB (1-2 s con un núcleo): con media cuota el bloqueo se duplicaría y retrasaría las demás llamadas |
-| `MEMORY_WORKER_MEM_LIMIT` | `1g` | `512m` | `memory-worker`: ver «Relleno» abajo |
-| `MEMORY_WORKER_CPUS` | `0` | `1` | Ídem |
-| `MEMORY_WEB_MEM_LIMIT` | `256m` | `128m` | `memory-web`: nginx con el portal y el manual |
-| `MEMORY_WEB_CPUS` | `0` | `0.5` | Ídem |
-| `MEMORY_ADMIN_MEM_LIMIT` | `1g` | `512m` | `memory-admin`: copias, restauraciones y mantenimiento (`admin …`) |
-| `MEMORY_ADMIN_CPUS` | `0` | `1` | Ídem |
-| `MEMORY_BACKUP_MEM_LIMIT` | `1g` | `512m` | `memory-backup` (perfil `backup`): cifrado y subida de la copia |
-| `MEMORY_BACKUP_CPUS` | `0` | `0.5` | Ídem |
-| `MEMORY_PROBE_MEM_LIMIT` | `256m` | `256m` | `memory-probe` (perfil `probe`): la sonda de ida y vuelta |
-| `MEMORY_PROBE_CPUS` | `0` | `0.5` | Ídem |
+| `MEMORY_OLLAMA_MEM_LIMIT` | `256m` | `128m` | `ollama`: the internal proxy, not the model |
+| `MEMORY_OLLAMA_CPUS` | `0` | `0.5` | |
+| `MEMORY_POSTGRES_MEM_LIMIT` | `4g` | `1536m` | `memory-postgres`: see "Backfill" |
+| `MEMORY_POSTGRES_CPUS` | `0` | `1.5` | |
+| `MEMORY_MIGRATE_MEM_LIMIT` | `512m` | `384m` | `memory-migrate`: the client of the migration |
+| `MEMORY_MIGRATE_CPUS` | `0` | `1` | |
+| `MEMORY_BOOTSTRAP_MEM_LIMIT` | `256m` | `128m` | `memory-bootstrap`: the first setup |
+| `MEMORY_BOOTSTRAP_CPUS` | `0` | `0.5` | |
+| `MEMORY_FILES_MEM_LIMIT` | `128m` | `64m` | `memory-files`: sets the owner of the volume of copies |
+| `MEMORY_FILES_CPUS` | `0` | `0.25` | |
+| `MEMORY_EGRESS_MEM_LIMIT` | `128m` | `128m` | `memory-egress`: the way out to Google |
+| `MEMORY_EGRESS_CPUS` | `0` | `0.5` | |
+| `MEMORY_API_MEM_LIMIT` | `2g` | `1g` | `memory-api`: see "Memory of `memory-api`" |
+| `MEMORY_API_CPUS` | `0` | `1` | |
+| `MEMORY_MCP_MEM_LIMIT` | `1g` | `512m` | `memory-mcp`: below `512m`, a very large answer can kill it |
+| `MEMORY_MCP_CPUS` | `0` | `1` | With half a CPU, a large answer delays the others twice as long |
+| `MEMORY_WORKER_MEM_LIMIT` | `1g` | `512m` | `memory-worker`: see "Backfill" |
+| `MEMORY_WORKER_CPUS` | `0` | `1` | |
+| `MEMORY_WEB_MEM_LIMIT` | `256m` | `128m` | `memory-web`: nginx with the portal and the handbook |
+| `MEMORY_WEB_CPUS` | `0` | `0.5` | |
+| `MEMORY_ADMIN_MEM_LIMIT` | `1g` | `512m` | `memory-admin`: copies, restores and maintenance |
+| `MEMORY_ADMIN_CPUS` | `0` | `1` | |
+| `MEMORY_BACKUP_MEM_LIMIT` | `1g` | `512m` | `memory-backup` (profile `backup`) |
+| `MEMORY_BACKUP_CPUS` | `0` | `0.5` | |
+| `MEMORY_PROBE_MEM_LIMIT` | `256m` | `256m` | `memory-probe` (profile `probe`) |
+| `MEMORY_PROBE_CPUS` | `0` | `0.5` | |
 
-**Los límites son topes, no reservas.** `mem_limit` solo fija hasta dónde puede crecer un contenedor; Docker no aparta esa memoria. En la columna del VPS los servicios de larga duración suman unos 4,375 GB de topes (`ollama` 128 + `memory-postgres` 1536 + `memory-api` 1024 + `memory-egress` 128 + `memory-mcp` 512 + `memory-worker` 512 + `memory-web` 128 + `memory-backup` 512 MB, este último solo con el perfil `backup`; unos 3,875 GB sin él), más de lo que tiene un VPS de 4 GB, y es a propósito: los picos no coinciden. En reposo el conjunto ocupa del orden de 1,3 GB (la base unos 600 MB, la API y el worker unos 100-150 MB cada uno, el resto decenas de MB); el relleno de vectores sube la base y el worker (hasta ~2 GB entre los dos) cuando la API y el MCP están en reposo; la respuesta máxima sube la API (hasta ~0,5 GB) y el MCP (hasta ~0,4 GB) con la base en reposo; y la copia diaria corre unos minutos. El peor caso realista, con el sistema y el demonio de Docker (~0,5 GB), ronda los 3,2 GB. Lo que sí hay que hacer en 4 GB: añadir 1-2 GB de *swap* (con él, un pico puntual degrada en vez de que el núcleo mate un proceso del anfitrión) y no lanzar el relleno de vectores junto a un uso intenso; si el equipo tiene menos de 4 GB, usa el perfil `backup` en otra máquina y no bajes `memory-postgres` de `1536m` ni `memory-worker` de `512m`: es el mínimo con el que el relleno termina.
+**Limits are caps, not reservations.** Docker does not set that memory aside. In the VPS column the long-running services add up to 4.375 GB of caps (3.875 GB without `memory-backup`), more than the machine has, and that is on purpose: the peaks do not coincide. At rest the whole takes about 1.3 GB, and the realistic worst case is around 3.2 GB. On a 4 GB VPS add 1-2 GB of *swap*, and do not start the vector backfill during heavy use. With less than 4 GB, make the copies on another machine, and do not lower `memory-postgres` below `1536m` or `memory-worker` below `512m`.
 
-**Relleno (`memory-postgres` y `memory-worker`).** Un límite que mate estos dos durante el relleno de vectores lo repetiría sin fin (el trabajo vuelve a la cola al caducar la concesión). PostgreSQL construye los índices HNSW con `maintenance_work_mem` (256 MB por defecto, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`) en serie, y a eso se suman sus búferes compartidos (128 MB), las sesiones del pool y la caché de páginas del propio contenedor: unos 1,5 GB de trabajo, por eso `4g` en un equipo local y `1536m` como mínimo recomendado en un VPS. El worker conserva los vectores de los 200 fragmentos como máximo de un recurso (768 flotantes cada uno) varias veces mientras arma el recibo, unas decenas de MB, más el texto del recurso; `1g` deja un margen holgado y `512m` sigue siendo suficiente. Si subes `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM` o `MEMORY_CHUNK_MAX`, sube también estos dos límites.
+**Backfill (`memory-postgres` and `memory-worker`).** If a limit kills one of the two while the vectors are created, the job returns to the queue and can repeat for ever. PostgreSQL needs about 1.5 GB while it builds the indexes with 256 MB of `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`. If you raise that variable or `MEMORY_CHUNK_MAX`, raise these two limits too.
 
-**Memoria de `memory-api`.** La respuesta más grande son 200 observaciones de unos 300 KB, y el campo `context` repite su contenido: un JSON de unos 120 MB y un pico de unos 360 MB mientras se construye (medido con `tracemalloc`: 200 observaciones × 300 KB). **El pool de conexiones no acota esa cuenta:** la petición suelta su conexión antes de construir la respuesta y el render se hace en el bucle de eventos, así que cuántas respuestas grandes hay a la vez en memoria depende de cuántos clientes las piden y de la velocidad con que se envían, no de `MEMORY_POOL_MAX`; el render en sí es serial (un pico de 360 MB cada vez) y las ya construidas esperan en memoria a que el cliente las lea. Con el proceso en reposo en unos 100 MB, el límite tolera, con una de ellas en pleno render (100 + 360 + k × 120): `2g` unas 14 respuestas máximas a la vez (k = 13; del orden de 16 si ninguna está en el render: 100 + 16 × 120 = 2020) y `1g` unas 5 (k = 4; del orden de 7 sin render: 100 + 7 × 120 = 940). Son valores holgados para un uso normal (la respuesta máxima exige 200 observaciones de 300 KB cada una), y por eso se conservan: `2g` por defecto y `1g` en el VPS. Pasados esos números, el contenedor muere por falta de memoria, y bajar el pool no lo evita: lo que acota la presión es limitar las peticiones simultáneas por cliente en el proxy inverso y no pedir a la vez respuestas máximas.
+**Memory of `memory-api`.** The largest possible answer (200 observations of about 300 KB) is a JSON of about 120 MB, with a peak of about 360 MB while it is built. The limit stands about 14 of those answers at once with `2g` and about 5 with `1g`, plenty for normal use. **The connection pool does not bound that count**: the connection is released before the answer is built. To bound it, limit the simultaneous requests per client in your proxy.
 
-Los healthchecks de los servicios, la rotación de logs (`json-file`, 3 × 10 MB) y el caso Linux de `host.docker.internal` están en [operación](operations.md).
+The healthchecks, the rotation of logs (3 files of 10 MB per service) and the case of `host.docker.internal` on Linux are in [operations](operations.md#healthchecks-de-los-servicios).
 
 ## kairos-mcp
 
-El servicio `memory-mcp` del Compose (imagen `kairos-mcp`, puerto `8791` en una red interna compartida solo con `memory-api`) no tiene secretos, DSN ni variables `MEMORY_*`. Su configuración completa son estas variables del entorno del contenedor, que el Compose interpola desde `.env`:
+The `memory-mcp` service of the Compose file has no secrets, no DSN and no `MEMORY_*` variables. It listens on port `8791` of an internal network. This is all its configuration:
 
-| Variable | Predeterminado | Uso |
+| Variable | Default | Use |
 |---|---|---|
-| `KAIROS_API_URL` | `http://memory-api:8790` (fijo en el Compose) | URL base de la API a la que traduce cada herramienta. Obligatoria: sin ella el proceso no arranca |
-| `KAIROS_API_TIMEOUT` | `30` segundos | Plazo de cada petición a `/v1` (mayor que 0 y como máximo 600); una llamada completa dura como máximo 4 veces este plazo |
-| `KAIROS_ALLOWED_ORIGINS` | el valor de `MEMORY_ALLOWED_ORIGINS` | Orígenes exactos cuyos nombres de host acepta la cabecera `Host` (protección frente a DNS rebinding), además de `localhost`, `127.0.0.1`, `[::1]` y `memory-mcp` |
-| `KAIROS_MAX_BODY_BYTES` | `262144` bytes | Tamaño máximo de cuerpo de una petición MCP; iguálalo a `MEMORY_MAX_BODY_BYTES` |
-| `KAIROS_VALIDATION_THREADS` | `1` | Validaciones de argumentos grandes (más de 1000 valores) de herramientas MCP que corren a la vez, cada una en un hilo fuera del event loop (de 1 a 64); las entradas pequeñas se validan en línea y no esperan, y una grande que espera su turno más de 5 s (constante, no configurable) recibe `Memory service temporarily unavailable` |
+| `KAIROS_API_URL` | `http://memory-api:8790`, fixed in Compose | Base URL of the API. Required |
+| `KAIROS_API_TIMEOUT` | `30` seconds | Deadline of each request to the API (at most 600). A whole call lasts at most 4 times this |
+| `KAIROS_ALLOWED_ORIGINS` | The value of `MEMORY_ALLOWED_ORIGINS` | Origins whose host names are accepted |
+| `KAIROS_MAX_BODY_BYTES` | `262144` bytes | Largest request. Keep it equal to `MEMORY_MAX_BODY_BYTES` |
+| `KAIROS_VALIDATION_THREADS` | `1` (1 to 64) | Large inputs validated at once |
 
-El contenedor `memory-mcp` lleva `mem_limit: 1g` por defecto en el Compose (`MEMORY_MCP_MEM_LIMIT`, ver [límites de los servicios](#límites-de-memoria-y-cpu-de-los-servicios)): una respuesta de `/v1` de decenas de MB (hasta 64 MiB; el servidor produce unos 52 MB como máximo) se mantiene unas cinco veces en memoria mientras se une, se interpreta y se recorta, y el límite acota el daño de varias llamadas grandes simultáneas (el contenedor se reinicia solo, `restart: unless-stopped`). Ajusta `MEMORY_MCP_MEM_LIMIT` si subes los límites de cuerpo y de respuesta del servidor.
+The detail is in the [kairos-mcp README](../mcp/README.md), and what a client sees is in [Integration](integration.md#connect-with-kairos-mcp).
 
-El resto de lo que ve un cliente (credencial, dato no fiable, errores y topes de salida) está en [Integración](integration.md#conectar-con-kairos-mcp).
+<a id="búsqueda-vectorial-pgvector"></a>
+<a id="busqueda-vectorial-pgvector"></a>
 
-## Búsqueda vectorial (pgvector)
+## Vector search (pgvector)
 
-La búsqueda semántica usa la extensión pgvector con el operador de distancia coseno. Hay dos rutas, elegidas por modelo y dimensión del vector de consulta:
+The semantic search compares vectors by cosine distance with the pgvector extension. There are two routes, depending on the model and the dimension of the vector:
 
-- **Ruta HNSW:** para cada par de `MEMORY_VECTOR_INDEXES` la migración crea un índice HNSW parcial (`WHERE model = … AND dims = …`). Cada consulta fija por transacción `hnsw.iterative_scan = relaxed_order`, `hnsw.max_scan_tuples = 20000` y `hnsw.ef_search = 100`; el escaneo iterativo sigue leyendo el índice hasta completar el número de aciertos aunque los filtros de permisos, proyecto, versión vigente, categorías y etiquetas descarten filas. Estos valores son constantes de `server/memory_platform/config.py`, no variables de entorno; con 2.600 vectores de 768 dimensiones dieron un recall@10 de 1,0 frente al coseno exacto para `ef_search` de 10 a 200 (`testing/hnsw-recall.json` de la iniciativa).
-- **Ruta exacta:** cualquier otro modelo o dimensión (o más de 2.000 dimensiones) calcula el coseno exacto en SQL sobre los primeros 10.000 candidatos vigentes en orden estable de identidad.
+- **Index route (HNSW).** Each pair of `MEMORY_VECTOR_INDEXES` has a partial index. The scan keeps reading until it has enough hits, even if the filters of permissions, version, categories and tags discard rows, up to 20,000 tuples. Its parameters (`ef_search` 100, `relaxed_order`) are constants of `config.py`.
+- **Exact route.** Any other model or dimension calculates the exact cosine over the first 10,000 current candidates, in a stable order.
 
-`candidate_limit` indica el tope de la ruta usada (10.000 la exacta, 20.000 la HNSW). `candidates_truncated` es `true` si en la ruta exacta había más de 10.000 candidatos, o si en la HNSW la respuesta es corta y los vectores autorizados que cuentan superan 10.000 (el escaneo pudo detenerse en `max_scan_tuples`). Si el índice devuelve menos aciertos de los pedidos, se recorre **una sola vez** la ruta exacta sobre los vectores de ese modelo y dimensión en los proyectos **autorizados** (nunca el volumen de otros proyectos) que además son vigentes y cumplen los filtros de categorías y etiquetas de la consulta: hasta 10.000 candidatos el resultado exacto sustituye al del índice, porque un índice aproximado puede dejar inalcanzables vectores muy duplicados; por encima de 10.000, o si ese recorrido agota su propio tope (`MEMORY_VECTOR_EXACT_FALLBACK_MS`, por defecto 1500 ms y nunca más de lo que quede del plazo global), se devuelven las filas del índice marcadas como truncadas, aunque no quede ningún acierto, y `backends.semantic` pasa a `partial`. Si lo que se agota es el plazo global, el error sigue siendo `semantic_deadline_exceeded`. El recorrido corre en un punto de guardado (savepoint): al cancelarse se revierte y la transacción sigue sirviendo la lectura final.
+**If the index returns fewer hits than requested**, the exact route runs once over the authorised vectors that match the filters, because an approximate index may not reach heavily repeated vectors. Up to 10,000 candidates, that result replaces the one of the index. Above that, or if it spends `MEMORY_VECTOR_EXACT_FALLBACK_MS`, the rows of the index are returned with `candidates_truncated: true` and `backends.semantic` in `partial`. `candidate_limit` gives the limit of the route used.
 
-Cambiar `MEMORY_VECTOR_INDEXES` no borra índices antiguos: ejecuta `admin migrate` para crear los nuevos y elimina los que sobren manualmente. Construir un índice nuevo en una base ya migrada toma un bloqueo `SHARE` sobre `memory.embeddings` (bloquea las escrituras de embeddings durante la construcción); por encima de unas 6,5·10^4 filas a 768 dimensiones el grafo deja de caber en los 256 MB de `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM` y la construcción se vuelve mucho más lenta, así que conviene subir ese valor (ver [operación](operations.md#imagen-postgresql)). El Compose propaga `MEMORY_VECTOR_INDEXES` desde `.env` a `memory-migrate`, `memory-api` y `memory-worker`. Los vectores se escriben a la vez en `vector` (`double precision[]`, que permite el retroceso) y en `embedding` (pgvector).
+**Changing the indexes.** Run `admin migrate` to create the new ones, and remove by hand those you no longer need. Building one blocks the writes of embeddings while it lasts. Above about 65,000 rows of 768 dimensions, raise `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`: the index no longer fits in 256 MB and takes much longer. See [operations](operations.md#imagen-postgresql).
 
-## Fusión de capas de la búsqueda
+<a id="fusión-de-capas-de-la-búsqueda"></a>
+<a id="fusion-de-capas-de-la-busqueda"></a>
 
-La búsqueda combina las capas por fusión de rangos recíprocos: cada acierto suma `peso / (k + posición)` por capa y, si está validado y vigente, una bonificación. Se validan al arrancar y un valor fuera de rango impide el arranque.
+## How search layers are combined
 
-| Variable | Predeterminado | Efecto |
+The search combines the layers by reciprocal rank fusion: each hit adds `weight / (k + position)` per layer and, if it is validated and current, a bonus. The three variables come from `.env`.
+
+| Variable | Default | Effect |
 |---|---|---|
-| `MEMORY_FUSION_VALIDATED_BONUS` | `0.0001` | Bonificación (0 a 1) que suma un acierto validado y no sustituido. 0 desactiva la preferencia por lo validado. Equivale a un orden absoluto (lo validado primero) solo cuando supera la mayor puntuación RRF posible, la suma de los pesos de las capas dividida por `MEMORY_FUSION_K`: con k 60 y las cuatro capas con peso 1 es 0,0667 (en el conjunto de evaluación ya ocurre desde 0,02); con otros k o pesos el umbral cambia (con k pequeño y pesos altos, incluso 1 puede no bastar) |
-| `MEMORY_FUSION_K` | `60` | Constante `k` de la fusión (entero de 1 a 1.000) |
-| `MEMORY_FUSION_WEIGHTS` | vacío (peso 1 en todas) | Pesos por capa, `capa=peso,...`, con capas `episodic`, `documental`, `temporal` y `semantic` y pesos mayores que 0 y hasta 10 |
+| `MEMORY_FUSION_VALIDATED_BONUS` | `0.0001` (0 to 1) | What a validated hit that was not replaced adds. `0` removes the preference for validated content. With the other defaults, above 0.0667 validated content always goes first |
+| `MEMORY_FUSION_K` | `60` (1 to 1000) | Constant `k` |
+| `MEMORY_FUSION_WEIGHTS` | Empty: weight 1 in all | Weights `layer=weight,...`, with the layers `episodic`, `documental`, `temporal` and `semantic` and weights above 0 and up to 10 |
 
-El Compose las propaga desde `.env` con estos mismos valores por defecto (`MEMORY_FUSION_WEIGHTS` vacío = peso 1 en todas las capas). Los valores predeterminados salen de `server/memory_platform/tests/retrieval_eval/fusion-tuning.json` (rejilla explorada y motivo). Cualquier cambio debe pasar la puerta `retrieval-eval`, que exige recall@5 ≥ 0,80, MRR ≥ 0,60 y que ningún subconjunto pierda más de 2 puntos de recall@5 frente a la línea base.
+The values come from `server/memory_platform/tests/retrieval_eval/fusion-tuning.json`. Check any change with the [`retrieval-eval`](operations.md#medir-la-calidad-de-recuperación-retrieval-eval) gate, which requires recall@5 ≥ 0.80, MRR ≥ 0.60 and that no subset loses more than 2 points of recall@5.
 
-### Abstención
+<a id="abstención"></a>
 
-El parámetro `abstain` de la búsqueda responde «nada relevante» (`items: []`, `abstained: true`) cuando la mejor similitud semántica queda por debajo del umbral del modelo de embeddings y ninguna capa léxica aportó nada. La señal y sus reglas están en [arquitectura](architecture.md#abstención-la-señal-diseño-de-t-81). Está apagada por defecto y, tras la calibración de abajo, tampoco hay un umbral por defecto para ningún modelo: `nomic-embed-text` queda `uncalibrated`.
+### Abstention
 
-#### Calibración de `nomic-embed-text` (T-89, 2026-11-18)
+With abstention, the search can answer "nothing relevant" (`items: []`, `abstained: true`) instead of its best weak results. It happens when the best semantic similarity is below the threshold of the model and no lexical layer returned anything. It is off by default, and **no model comes with a threshold**.
 
-Medida con el modelo real en un Ollama efímero y aislado (contenedor, volumen y red propios `kairos-calib-*`, puerto 21434, nunca el Ollama del host ni nada del Compose desplegado; todo se retira al terminar), con `python -m memory_platform.tests.retrieval_eval.measure_abstention` desde `server/`, sobre las 72 preguntas con respuesta de `dataset-v1` y las 24 sin respuesta de `dataset-v1-negatives`. Abstención **correcta** = fracción de las 24 sin respuesta que reciben `abstained: true`; **falsa** = fracción de las 72 con respuesta que también abstienen:
+| Variable | Default | Effect |
+|---|---|---|
+| `MEMORY_ABSTAIN_DEFAULT` | `off` | With `on`, it also abstains when the request does not carry `abstain`. If it does, the request decides |
+| `MEMORY_ABSTAIN_THRESHOLDS` | empty (no thresholds) | Threshold per model, `model=threshold,...`, between -1 and 1 (cosine). A repeated model or a badly written name stops the start |
 
-| Umbral | 0,45 | 0,50 | 0,55 | 0,60 | 0,65 | 0,70 | 0,75 |
+- The name of the model is compared without the suffix `:latest` on both sides. Another tag (`:v2`) is another model.
+- With `abstain` and no threshold for the model, the search answers as usual and adds `abstention: "uncalibrated"`.
+- If a layer is off, incomplete or failed, there is no reliable signal and it never abstains.
+- After a change, deploy `memory-api` again. The full rules are in [architecture](architecture.md#abstention-the-signal-design-of-t-81).
+
+<a id="calibración-de-nomic-embed-text-t-89-2026-11-18"></a>
+
+#### Calibration of `nomic-embed-text` (T-89, 2026-11-18)
+
+It was measured with the real model, in an isolated Ollama (`kairos-calib-*`), with 72 questions that have an answer and 24 that do not. The tool is `python -m memory_platform.tests.retrieval_eval.measure_abstention`, from `server/`. An abstention is **correct** if the question had no answer, and **false** if it had one:
+
+| Threshold | 0.45 | 0.50 | 0.55 | 0.60 | 0.65 | 0.70 | 0.75 |
 |---|---|---|---|---|---|---|---|
-| Correcta | 4,2 % | 20,8 % | 33,3 % | 50,0 % | 62,5 % | 95,8 % | 95,8 % |
-| Falsa | 0 % | 0 % | 1,4 % | 2,8 % | 8,3 % | 13,9 % | 16,7 % |
+| Correct | 4.2 % | 20.8 % | 33.3 % | 50.0 % | 62.5 % | 95.8 % | 95.8 % |
+| False | 0 % | 0 % | 1.4 % | 2.8 % | 8.3 % | 13.9 % | 16.7 % |
 
-Ningún umbral logra a la vez las metas acordadas (correcta ≥ 70 % y falsa ≤ 5 %): al pasar de 0,65 a 0,70 la correcta salta del 62,5 % al 95,8 %, pero la falsa ya es del 13,9 %. Por eso el resultado es **`uncalibrated`**: `MEMORY_ABSTAIN_THRESHOLDS` no trae `nomic-embed-text` (ni en el Compose ni en el código), una petición con `abstain` responde normal con `abstention: "uncalibrated"` y se vuelve a medir en la Iniciativa 5 con un conjunto mayor. Con el modelo real recall@5 es 1,0 y MRR 0,993 en la fusión. Un operador que acepte el compromiso puede fijar su punto de la tabla, por ejemplo `MEMORY_ABSTAIN_THRESHOLDS=nomic-embed-text=0.60` (50,0 % de correcta y 2,8 % de falsa); es una decisión suya, no un valor recomendado.
+No threshold meets both goals (correct ≥ 70 % and false ≤ 5 %), so the model stays **`uncalibrated`**. You can accept the trade-off yourself, for example with `MEMORY_ABSTAIN_THRESHOLDS=nomic-embed-text=0.60`: it is your decision, not a recommended value. These are only 96 synthetic questions: the table is a guide, not a guarantee.
 
-**Riesgo R-07 (embeddings simulados frente a reales).** La puerta `retrieval-eval` de la CI usa embeddings simulados y mide con su propio umbral (`thresholds.json`, `abstention.simulated`: 0,2022, con metas propias de ≥ 50 % de correcta y ≤ 5 % de falsa porque con esos coseno no existe un umbral que cumpla 70 %/5 %). Los coseno del simulado y del modelo real no son comparables: ese umbral no vale para el modelo real y no se usa fuera de la puerta. Los umbrales de modelos reales viven en `abstention.models` de `thresholds.json` (hoy vacío, para medirlos con `measure_abstention`) y el despliegue los fija con `MEMORY_ABSTAIN_THRESHOLDS`. El conjunto es sintético y pequeño (96 preguntas): la tabla orienta, no garantiza.
+**Risk R-07: simulated embeddings are no good for calibration.** The `retrieval-eval` gate of the CI uses simulated embeddings and its own threshold (`abstention.simulated`: 0.2022, in `thresholds.json`). It is not valid for a real model.
 
-| Variable | Predeterminado | Efecto |
-|---|---|---|
-| `MEMORY_ABSTAIN_DEFAULT` | `off` | `on` abstiene también cuando la petición no trae `abstain` (la petición con `abstain` manda); `off` deja la respuesta idéntica a la anterior. Un valor distinto de `on` y `off` impide arrancar |
-| `MEMORY_ABSTAIN_THRESHOLDS` | vacío (sin umbrales) | Umbral por modelo, `modelo=umbral,...`, con el umbral entre -1 y 1 (coseno). Un nombre con `=`, `;`, espacios u otros caracteres de un separador mal escrito, un umbral fuera de rango o un modelo repetido impiden el arrancar (el mensaje nombra la variable y, en un umbral fuera de rango, el modelo; nunca el umbral) |
+## Projects, categories and permissions
 
-El nombre del modelo se compara sin el sufijo `:latest` en los dos lados: `nomic-embed-text=0.55` sirve para `MEMORY_EMBEDDING_MODEL=nomic-embed-text:latest` y al revés; otra etiqueta (`:v2`) es otro modelo, y `nomic-embed-text` junto a `nomic-embed-text:latest` es un modelo repetido. Con `abstain` activo y sin umbral para el modelo, la búsqueda responde normal y añade `abstention: "uncalibrated"` siempre que la capa semántica haya terminado bien (con o sin aciertos); si esa capa está apagada, `degraded` o `partial` no hay señal y la respuesta lleva solo `abstained: false`. Una capa léxica caída, parcial o con el plazo de trigramas vencido (`fuzzy_timeout`) tampoco permite abstener. Cambiarlas exige volver a desplegar `memory-api`.
+You manage them from **Configuración** (Settings) in the portal, with the administration permission.
 
-## Proyectos, categorías y permisos
+- **Capture policy.** `off` accepts no new captures, `summary` accepts summaries, and `full` requires explicit consent for the full content. Changing it does not delete records or pending queues.
+- **Permissions.** `read`, `write`, `publish`, `validate` and `admin`, limited to the projects of the key. Use one key per integration with the fewest permissions. An agent key does not open the portal.
+- **Revocation.** It counts from the next operation on the database of any request. See [architecture](architecture.md#permissions-per-transaction).
+- **Expiry of a key.** There is no environment variable: a key does not expire unless you ask for it when you create it (`expires_at`). When you rotate it, the old one is valid for 24 more hours, or for the grace you give (0 to 7 days). See [keys and access](operations.md#claves-y-acceso).
+- **Categories and tags.** They come from the metadata of the content; keep the names consistent. Rules are notes with the exact tag `kairos:rule`: they are not executable instructions, and they do not validate themselves.
 
-Se gestionan desde **Configuración** del portal, con permiso de administración. Cada proyecto tiene identidad y política propias. `off` desactiva nuevas capturas; `summary` admite resúmenes y `full` requiere consentimiento explícito para contenido completo. Cambiar una política no elimina automáticamente registros ni colas pendientes.
+## Client configuration
 
-Los permisos son `read`, `write`, `publish`, `validate` y `admin`, limitados además por los proyectos autorizados de la clave. Utiliza claves por integración y los permisos mínimos necesarios. Una clave de agente no sirve como contraseña del portal. Los permisos se resuelven una vez por transacción y la revocación de una clave, un usuario o una concesión vale desde la transacción siguiente de cualquier petición, y una transacción que espera un bloqueo vuelve a leerla al recibirlo (ver [arquitectura](architecture.md#permisos-por-transacción)).
+[`kairos-mem`](https://github.com/daycry/kairos-mem) is the recommended plugin for agents and has its own documentation. What follows is about the [earlier client](../client/README.md) (`client/`), the one that connects to the server with a key today.
 
-La caducidad de una clave y la gracia de una rotación no tienen variable de entorno: una clave nueva no caduca salvo que se pida al crearla (`expires_at`), y al rotarla la antigua vale 24 h más salvo que la petición indique otra gracia (de 0 a 7 días). Ver [claves y acceso](operations.md#claves-y-acceso).
+- The installer needs the base URL, the project, the local root and the path of a private key. It does not copy the key into the files of the project.
+- The MCP connection, the capture and the injection of context are separate options. The [local code analysis](code-analysis.md) is off unless you use `--code-analysis on`.
+- The capture admits up to 64 entries and 8 MiB in memory. Above that it answers `ipc_busy` and counts the discard, which `kairos status` and `kairos doctor` show (`capture_discarded`).
+- A capture that the server refuses with 422 `invalid_capture_text` is counted and removed without a retry.
+- `kairos doctor` warns (`capture_queue_stale`) if the queue on disk has gone more than 900 seconds without a delivery. `KAIROS_QUEUE_STALE_SECONDS` changes that threshold.
 
-Las categorías proceden de los metadatos del contenido; las etiquetas son listas de valores independientes. Mantén nombres consistentes. Las reglas usan la etiqueta exacta `kairos:rule`, conservando su categoría. No son instrucciones ejecutables ni se validan automáticamente.
+[Installation](install.md) explains the files of each agent, the upgrade and the recovery. [Integration](integration.md) defines tools, identities, receipts and retries.
 
-## Configuración de clientes
+## Redaction of secrets
 
-El instalador necesita URL base, proyecto, raíz local y ruta a una clave privada. No introduce la clave en los archivos públicos del proyecto. La conexión MCP, la captura y la inyección de contexto son opciones separadas; el análisis local de código está apagado por defecto y requiere `--code-analysis on`.
+Kairos looks for data that looks like a secret and replaces it with a marker before it stores anything. The client does it before it queues a capture; the server, when it receives it. Approved documents and work fields with sensitive data are not changed: they are refused. What happens on each route is in [operations](operations.md#redacción-en-rutas-de-escritura), and the codes of refusal are in [Integration](integration.md#what-the-redaction-refuses).
 
-La API responde 422 `invalid_capture_text` cuando el JSON incrustado supera el presupuesto de reescaneo de cuatro veces la longitud de cada cadena o los ocho niveles de anidación. El cliente aplica el mismo presupuesto al `content` serializado. El dispatcher admite hasta 64 capturas y 8 MiB en memoria. Si se alcanza cualquiera de los límites, responde `ipc_busy` y cuenta el descarte. `kairos status` y `kairos doctor` muestran `capture_discarded` y `capture_discard_error_code` del proceso activo. `doctor` queda en `degraded` mientras haya un `admission_error_code`, que se limpia tras una admisión correcta. Un 422 `invalid_capture_text` al entregar una captura se cuenta y retira sin reintento.
+**It is a safety net, not a guarantee.** Do not put secrets in the memory. The test cases that client and server share are in `docs/contracts/redaction-cases.json`.
 
-`kairos doctor` avisa de una cola de capturas en disco que lleva demasiado tiempo sin entregarse: el umbral es 900 s y la variable de entorno `KAIROS_QUEUE_STALE_SECONDS` del proceso que lo ejecuta lo cambia (`docs/operations.md`, «Sonda de ida y vuelta»).
+### Tokens and formats that are recognised
 
-Consulta [instalación](install.md) para los archivos de Claude Code, Codex y OpenCode, actualización con `--replace`, consentimiento, outbox y recuperación. [Integración](integration.md) define las herramientas, identidades, recibos e idempotencia que debe respetar custom-agents.
+| Prefix or format | Minimum length and alphabet of the body |
+|---|---|
+| `sk-`, `sk-proj-`, `sk-svcacct-` | 32 ASCII letters, digits, hyphens or underscores |
+| `sk_live_`, `sk_test_`, `rk_live_` | 24 ASCII letters or digits |
+| `glpat-` | 20 ASCII letters, digits, hyphens or underscores |
+| `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` | 20 ASCII letters or digits |
+| `github_pat_` | 20 ASCII letters, digits or underscores |
+| `hf_` | 30 ASCII letters or digits |
+| `npm_` | 36 ASCII letters or digits |
+| `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-`, `xoxs-` | 16 ASCII letters, digits or hyphens |
+| `AKIA` | 16 ASCII upper-case letters or digits |
+| `AIza` | 30 ASCII letters, digits, hyphens or underscores |
+| `mp_` | 43 ASCII letters, digits, hyphens or underscores |
+| `Bearer` followed by a space or a tab | 16 token characters, or a JWT of the next format |
+| JWT whose first segment starts with `eyJ` | 8 base64url characters after `eyJ` and 8 in each of the other two segments |
 
-## Redacción de secretos
+The token must start at the beginning of the text or after a recognised boundary: a space, a delimiter or an escape sequence such as `\n`, `\xNN`, `\uNNNN`, `%NN` or `%25NN`. A letter right before it can prevent the match. What counts as a letter depends on the Unicode version of Python and of Node, so client and server can differ with very recent characters.
 
-El cliente redacta antes de guardar una captura en la cola. El servidor redacta la ingesta y comprueba los metadatos. Los documentos aprobados y los campos de trabajo con datos sensibles requieren revisión. Volver a redactar una captura conserva el resultado. Consulta los campos y códigos por ruta en [Operaciones](operations.md#redacción-en-rutas-de-escritura).
+It also protects `<private>` blocks, PEM private keys, `PGP PRIVATE KEY BLOCK` blocks and DSNs with credentials.
 
-### Tokens y formatos reconocidos
+### Assignments, commands and files that are recognised
 
-| Prefijo o formato | Longitud mínima y alfabeto del cuerpo |
-| --- | --- |
-| `sk-`, `sk-proj-`, `sk-svcacct-` | 32 caracteres ASCII alfanuméricos, guion o guion bajo |
-| `sk_live_`, `sk_test_`, `rk_live_` | 24 caracteres ASCII alfanuméricos |
-| `glpat-` | 20 caracteres ASCII alfanuméricos, guion o guion bajo |
-| `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` | 20 caracteres ASCII alfanuméricos |
-| `github_pat_` | 20 caracteres ASCII alfanuméricos o guion bajo |
-| `hf_` | 30 caracteres ASCII alfanuméricos |
-| `npm_` | 36 caracteres ASCII alfanuméricos |
-| `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-`, `xoxs-` | 16 caracteres ASCII alfanuméricos o guion |
-| `AKIA` | 16 mayúsculas ASCII o dígitos |
-| `AIza` | 30 caracteres ASCII alfanuméricos, guion o guion bajo |
-| `mp_` | 43 caracteres ASCII alfanuméricos, guion o guion bajo |
-| `Bearer` seguido de espacio o tabulador | 16 caracteres de token, o un JWT del formato siguiente |
-| JWT con primer segmento `eyJ` | 8 caracteres base64url después de `eyJ` y 8 en cada uno de los dos segmentos restantes |
+**Names.** `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `credential`, `api_key`, `access_key`, `client_secret`, `private_key`, `authorization`, `cookie`, `connection_string`, `dsn`, `PGPASSWORD` and those that end in `*_key` or `*_pass`, whatever the case, camelCase, dots or hyphens. These do not count: `public_key`, `cache_key`, `partition_key`, `foreign_key`, `idempotency_key`, `primary_key`, `sort_key`, `hash_key`, `range_key`, `row_key` and `cluster_key`, or a `*_pass` with the value `true` or `false`.
 
-El token debe empezar al principio del texto o tras una frontera reconocida. Las fronteras se comprueban según el alfabeto de la familia e incluyen espacios ASCII, delimitadores y secuencias reconocidas como `\n`, `\xNN`, `\uNNNN`, `%NN`, `%25NN` y CSI de terminal. Una letra adyacente puede impedir que empiece un token. Las categorías de caracteres Unicode dependen de la versión de Python y de Node y pueden producir resultados distintos en esa frontera, y también en la regla de los apóstrofos dentro de listas y objetos (por ejemplo, U+1C89 y U+105C0 son letras en Node, con Unicode 16.0, y no en Python, con Unicode 15.1: `token: [\u1c89'a]b …']` se lee distinto en cada lado).
+**Where they are recognised:**
 
-- **Asignaciones y miembros JSON.** Reconocen nombres como `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `credential`, `api_key`, `access_key`, `client_secret`, `private_key`, `authorization`, `cookie`, `connection_string`, `dsn`, `PGPASSWORD` y terminaciones `*_key` y `*_pass`. Se normalizan mayúsculas, camelCase, puntos y guiones. Los valores admiten comillas sencillas, dobles y triples, además de formas YAML escalares e indentadas con `|` o `>`, indicadores de sangría, anclas, etiquetas y secuencias de bloque (cada elemento con sus líneas de continuación; ver [Logs](#logs)). Los nombres de metadatos `public_key`, `cache_key`, `partition_key`, `foreign_key`, `idempotency_key`, `primary_key`, `sort_key`, `hash_key`, `range_key`, `row_key` y `cluster_key` pueden guardar valores públicos. Los valores exactos `true` y `false` pueden acompañar a `*_pass`. Entre el nombre y `=` o `:` puede haber, además de espacios ASCII, el espacio duro (U+00A0), el duro estrecho (U+202F), el ideográfico (U+3000) y los espacios de U+2000 a U+200A, U+1680 y U+205F; el igual y los dos puntos de ancho completo (`＝`, `：`) y el igual pequeño (`﹦`, U+FE66) valen como `=`, y `+=` vale como `=`. Un marcador `${NOMBRE}` dentro de un valor sin comillas forma parte del valor y su llave de cierre no lo termina: `password=${PREFIJO}valor` se redacta entero. Una cadena entrecomillada pegada a un valor sin comillas, tras un prefijo (`f"x"`, `r"x"`, `b"x"`), un marcador (`${X}"x"`, `[REDACTED]"x"`) o texto (`abc"x"`), forma parte del valor hasta su comilla de cierre (`password=abc"x" y` deja `y`), y el texto pegado a `[REDACTED]` también; una comilla que no cierra deja el valor en el siguiente separador, salvo una comilla escapada, que cierra una cadena exterior. Con las mismas reglas de nombre y de valor se reconocen también formas sin separador tras el nombre: la asignación indexada (`os.environ['NOMBRE'] = valor`, `process.env["NOMBRE"] = valor`, `ENV['NOMBRE'] = valor`, también con `+=`); las llamadas `setenv`, `putenv`, `set_var`, `SetEnvironmentVariable`, `setdefault` y `setProperty` con el nombre y el valor entre comillas (`os.Setenv("NOMBRE", "valor")`, `[Environment]::SetEnvironmentVariable('NOMBRE','valor')`, `System.setProperty("db.password", "valor")`); `set NOMBRE valor` y `setenv NOMBRE valor` al principio de una orden o tras `;`, `&`, `|` o `(`, con opciones cortas o largas como `set -gx` o `set --export`, si el nombre va en mayúsculas (en una lista de fish, `set -x NOMBRE a b`, cada elemento hasta el final de la orden); `Set-Item`, `New-Item`, `Set-Content` y `Add-Content` de PowerShell con `Env:NOMBRE` o `Env:/NOMBRE` (`Set-Item -Path Env:NOMBRE -Value 'valor'`, `Set-Item Env:NOMBRE valor`, `Set-Item -Value valor -Path Env:NOMBRE`), y `${env:NOMBRE} = valor`; y la configuración XML `<add key="NOMBRE" value="valor"/>` (también con `name=`, y con `value` antes de `key`), `<NOMBRE>valor</NOMBRE>` y `<ns:NOMBRE>valor</ns:NOMBRE>` cuando el texto del elemento no contiene otra etiqueta, y el texto de un elemento cuyo atributo `key` o `name` es un nombre de secreto (`<property name="hibernate.connection.password">valor</property>`, `<entry key="db.password">valor</entry>`), tanto el propio como el de sus hijos, comentarios, `CDATA` y listas de valores (`<property name="password"><list><value>v</value></list></property>`), hasta su etiqueta de cierre o el final del texto; los elementos HTML sin contenido (`meta`, `input`, `link`, `br`, `img`...) no abren texto, y el elemento que les sigue es un hermano. Un `CDATA` de `<NOMBRE>` puede ir tras espacios. En un elemento XML solo un marcador que ocupa todo el texto (`<password>${PW}</password>`) lo conserva; `<password>${PW} valor</password>` se redacta entero. También se reconocen: `ENV NOMBRE valor` y `ARG NOMBRE valor` de Dockerfile, en cualquier grafía (el resto de la línea es el valor); `setenv` con cualquier nombre, `setx` y `SET NOMBRE valor`; `SET NOMBRE=a b` (el valor llega al final de la línea, o a `&` o `|`) y `set "NOMBRE=a b"` (hasta la comilla de cierre); `Set-Item`, `New-Item`, `Set-Content` y `Add-Content` sobre `Env:NOMBRE` con los parámetros en cualquier orden (`-Force`, `-ItemType`) y `-Value:v`; `setx NOMBRE v /M` (las opciones `/X` no son el valor); `ENV["X"] ||= v`, `&&=`, `ENV.store`, `ENV.fetch` con valor por defecto o con bloque, `os.environ.get("X", v)` y `os.getenv("X", v)`; una sustitución `$(orden)` o `` `orden` `` dentro de un valor sin comillas forma parte de él, con el texto pegado detrás (si no cierra, llega al final de la línea); el atributo `value` de una etiqueta con `key` o `name` de secreto, con o sin comillas, antes o después de la clave y con otros atributos entre medias, y el `content` de un `<meta>` cuyo `name` o `property` es de secreto (`csrf-token`, `api-key`; un `<meta name="description">` no se toca); un comentario entre `<NOMBRE>` y su texto; el texto pegado tras una etiqueta autocerrada con clave (`<entry key="password"/>valor`); las líneas de `.pgpass` (exactamente cinco campos `host:puerto:base:usuario:contraseña`, la contraseña es el resto de la línea con `\:` escapado; el host es un nombre DNS con letra (no una versión como `v1`), una IPv4 o `*`; el puerto va de 1 a 65535 o es `*`; la base y el usuario son `*` o nombres con letra (`build.log:2026:12:18:ok` no cuenta: sus campos son números) y, si el host no tiene punto, tampoco palabras de prosa (`fix`, `todo`, `release-notes`); un host que acaba en una extensión de código o de texto (`xml`, `md`, `txt`, `html`, `js`, `ts`, `py`, `go`, `java`, `c`, `log`...) con un segundo campo menor que 1024 es la salida de `grep -n` (`pom.xml:12:groupId:org:example`) y no cuenta, y `prod.log:5432:...` sí. Un script, un fichero de entorno o de configuración (`sh`, `bash`, `ps1`, `env`, `ini`, `cfg`, `conf`, `toml`, `yaml`, `yml`, `json`, `properties`) puede guardar un `.pgpass` pegado, así que su nombre es un host (`backup.sh:22:prod:admin:clave` se redacta); el precio es que `compose.yaml:7:image:redis:7`, salida de `grep -n`, también; y una línea de grupos hexadecimales, como una IPv6 o una MAC, o un sello de tiempo no cuenta); `.netrc` (`machine` o `default` con `login`, `account`, `port` y `password`, en cualquier orden; sin ninguno de los tres el host lleva un punto, y `machine learning password reset` es prosa); `npm config set`, `yarn config set` y `aws configure set` con un nombre de secreto; `openssl -pass pass:v` (también `-passin` y `-passout`); `docker login -p v`, `sshpass -p v` y `-pv`, y `mysql -pv` y sus hermanos (`mysqldump`, `mysqladmin`, `mariadb`...) con cualquier ruta o `.exe` (solo como orden: al inicio de línea, tras un separador de shell, `sudo`, `env X=1` o `docker exec` (también `watch`, `xargs`, `timeout 5`, `nice -n 5`), con cualquier número de opciones y un nombre de base entre medias (los envoltorios se leen hasta 4096 caracteres: más allá, la orden no se reconoce), `mysql db -pv`, `mysqldump db t1 -pv`; no `mysql docs mention -pedantic`; si los argumentos pasan de 4096 caracteres, todo `-pvalor` de la línea se redacta; dentro de un tramo entre comillas o acentos graves, como una nota de Markdown, el cierre termina la orden y un `-p` sin valor (`` `mysql -p` ``, seguido del cierre, de un espacio o del fin de línea) no se redacta, y el valor nunca cruza el cierre ni el salto de línea). El valor de una contraseña de shell es una palabra completa: incluye los blancos escapados (`\ `, `\<TAB>`), las partes entre comillas pegadas (`"a"'b'`, `'a''b'`, `"a""b"`, `a"b"`), `$(…)` y `${…}`, y sigue hasta un blanco sin escapar o un separador fuera de comillas; dentro de un tramo entre comillas, el cierre solo termina la palabra si no le sigue un carácter de palabra ni otra comilla que cierre más adelante en la línea (`"mysql -pQx7a"'Wv8b'` se redacta entero, y lo mismo `export X="a"'b'`, `password='a''b'` y `Set-Item … -Value "a"'b'`, que se redacta con sus comillas). Una línea se lee una sola vez como lista de `set`: un `set` que cae dentro de las palabras ya leídas no se lee otra vez. En un tramo de código de Markdown (acentos graves; un tramo abierto con N acentos graves solo lo cierra una tira de exactamente N, y un acento suelto dentro es contenido y forma parte del valor: ```` ``API_TOKEN=a`b`` ````), el acento que sigue a una asignación (`` `password="x"` ``, `` `set -x A_TOKEN x` ``) cierra el tramo: no es una pieza pegada ni una sustitución de órdenes, y el texto de después se conserva; una lista con una palabra pegada (`token: [a]b`) es toda el valor. Lo que no sabe dónde acaba se lee hasta el final de la línea, una sola vez, y no se queda corto: una comilla, un `$(` o un `${` que no cierra en la línea, un escape al final, un tramo con `opener` sin cierre y una palabra que pasa de la ventana (la barra invertida seguida de un salto de línea no se toma por una continuación de la orden). Un `-p` pegado al cierre de su tramo y seguido de una palabra (`bash -c "mysql -p"Qx7a Wv8b""`) toma como valor hasta la siguiente comilla igual de la línea, como cuando la comilla abre un valor entre comillas; el cierre pegado a un texto entre comillas que lleva blancos (`` `mysql -pS`"keep me visible" ``) no es concatenación, es texto, y un `set -x NOMBRE a b` dentro de una cadena (`say "set -x DB_PASS x" and "más"`) toma sus palabras hasta el cierre de la cadena. Una cadena pegada al valor (`a"b c`) que no cierra termina en el primer separador de campo (`,`, `;`, `|` o el espacio antes de un `nombre=`) o al final de la línea, lo que llegue antes (`token=a"b, user=bob` deja `user=bob`), salvo que sea de comillas triples o esté en un heredoc, y una comilla escapada que no cierra deja las barras fuera del valor. Ninguna búsqueda que pueda extenderse (una palabra de PowerShell o de una lista `set`, una cadena pegada, el final de una línea, un heredoc, un tag XML) lee más de 4096 caracteres desde su inicio: lo que pasa de ahí se trata como sin cerrar y se redacta hasta el separador siguiente o el final de la línea, sin rechazar el texto. Además, un presupuesto de trabajo independiente de las reglas: los bucles de la lectura cuentan lo que recorren (iteraciones y caracteres de palabras y de argumentos) y un texto que cuesta más de 256 unidades por carácter más 20 000 (cada vuelta de un bucle de las reglas cuenta además 150 unidades: el tiempo de una vuelta sobre el de un carácter leído por una expresión regular; la de un bucle sobre las palabras de una línea, 50, y cada palabra corriente de una lista de `set` tras un nombre secreto, que se redacta en un bucle apretado, 85 más sus caracteres; los textos de los que se escribe y se pega a diario —listas de `set` con palabras de 1 o 2 caracteres, `ENV`, XML, JSON, logs `k=v`, YAML, `.env`, PowerShell— quedan por debajo de la mitad del tope, a 121 unidades por carácter como mucho) se rechaza con 422 `redaction_budget_exceeded`, como `invalid_private_block`: no se guarda nada ni se deja nada en claro (`has_sensitive` dice que sí, un log queda oculto, una escritura devuelve su cuota). No hay una lectura más gruesa de reserva: una que deja pasar lo que las reglas finas redactan sería una salida para quien fabrique un texto lo bastante caro. La lectura se corta en cuanto se pasa el tope. Es un contador, no un reloj, así que el mismo texto acaba siempre igual; el presupuesto es el del texto (sus cadenas, su estabilización y sus relecturas lo comparten, y la ingesta no vuelve a escanear lo que acaba de sanear); los textos de las pruebas cuestan como máximo 9,6 unidades por carácter (el corpus, 1,4), salvo una familia adversarial de palabras largas (163, que una versión más densa pasa del tope y se rechaza). Una unidad mide tiempo: el peor texto que el presupuesto admite, 24 palabras de la ventana por cada orden `Set-Item` de una línea, tarda unos 4 s por MB (a los 250 KB del cuerpo, poco más de 1 s) y uno que lo pasa se rechaza tras unos 6 s por MB y el servidor lo anota en el log (sin texto) y en `privacy.WORK_LIMIT_HITS`. Una palabra de la lista de `set` o `setx` termina igual que la primera palabra de la lista y que `NOMBRE=` (en un blanco, `;`, `,`, `)`, `&`, `}`, `]` o una comilla: la barra vertical, el `%`, la `#`, la `~` y el resto de signos no la cortan: `set -x API_TOKEN a Qx7a|Wv8b` redacta las dos palabras enteras); `;` y `&` terminan la orden en el shell. El cierre de la cadena o del tramo en que va la orden termina la palabra, salvo que el shell le pegue algo (`fish -c "set -x K a Qx7a"Wv8b`: la palabra sigue hasta el final de lo pegado, como en el `-p` de mysql); tras el cierre de un tramo de acentos graves (Markdown) lo que sigue es texto. `ENV` y `ARG` de un Dockerfile no son shell: `;`, `&`, `,` y los cierres no terminan la palabra (`ENV API_TOKEN Qx7a;Wv8b` redacta `Qx7a;Wv8b`), que acaba en un blanco fuera de las comillas. Una asignación que es lo primero de su línea (formato `.env`, ini, `ENV CLAVE=VALOR`, YAML) no es texto estructurado en línea: `API_TOKEN=Qx7a,Wv8b` y `password: Qx7a;Wv8b` se redactan enteros (la coma o el punto y coma que cierran la palabra se conservan, y un campo siguiente `nombre=` la termina); en texto en línea (JSON, argumentos de una función) siguen terminando el valor `, ) } ]`. Una excepción que nadie previó dentro de una función pública de la redacción no sale: un borde común la convierte en el fallo cerrado de su ruta (422 `invalid_capture_text` en una captura, `true` en `has_sensitive`, la línea entera sustituida por `[REDACTADO]` en un registro), se cuenta sin texto (`kairos_redaction_unexpected_errors_total` y `kairos_redaction_budget_exceeded_total` en `/metrics`), y el formateador de registros nunca emite el texto original aunque falle. Un error de quien llama (un argumento que no existe, un `payload` que no es un `dict`) no pasa por el borde: es un `TypeError`.
-- **Línea de órdenes.** Reconoce `--nombre=valor`, `--nombre valor`, variantes de un guion, propiedades Java `-D<nombre>=valor` con nombre de secreto, con o sin segmentos con punto (`-Dpassword=valor`, `-Dspring.datasource.password=valor`), y asignaciones por defecto como `${X:-token=valor}`. Aplica las mismas reglas de nombre de secreto.
-- **curl.** Protege la contraseña de `usuario:contraseña` con `-u`, `-U`, flags cortos agrupados, `--user` y `--proxy-user` con espacio o `=`. Admite `curl.exe`, comillas, continuaciones de línea y listas argv en JSON o con comillas simples, también tras `sudo` o `env` con sus opciones, valores y asignaciones (`["sudo","-E","curl","-u","usuario:contraseña"]`, `['env','A=1','curl','--user=usuario:contraseña']`). Fuera de curl conserva identificadores numéricos `uid:gid` en la opción larga.
-- **Cabeceras y otros formatos.** `Authorization: Basic` admite continuación base64 con grupos completos e indentación o relleno. También se protegen bloques `<private>`, claves privadas PEM, bloques `PGP PRIVATE KEY BLOCK` y DSN con credenciales.
+| Form | Examples |
+|---|---|
+| Assignments | `password=value`, `password: value`, `token => value`, `NAME += value`, `os.environ['NAME'] = value`, `ENV["X"] \|\|= value` |
+| JSON and YAML | Members with any kind of quotes, `\|` and `>` blocks, lists of items and whole `[…]` or `{…}` containers |
+| Calls | `setenv`, `putenv`, `os.Setenv("NAME", "value")`, `System.setProperty(…)`, `os.getenv("X", value)`, `ENV.fetch` |
+| Shell and PowerShell | `export`, `set -gx NAME value`, `setx NAME value`, `SET "NAME=a b"`, `Set-Item Env:NAME value`, `${env:NAME} = value`, `${X:-token=value}` |
+| Docker, XML and HTML | `ENV NAME value`, `ARG NAME value`, `<password>value</password>`, `<add key="NAME" value="value"/>`, `<property name="db.password">value</property>`, `<meta name="csrf-token" content="value">` |
+| Command-line options | `--password=value`, `--token value`, `-Dspring.datasource.password=value` |
+| Known programs | `curl -u user:password` (also `--user`, `--proxy-user` and argv lists), `mysql -pvalue` and its family, `docker login -p`, `sshpass -p`, `openssl -pass pass:value`, `npm config set`, `yarn config set`, `aws configure set` |
+| Files | Lines of `.pgpass`, `.netrc` and `.env` |
+| Headers | `Authorization`, `Proxy-Authorization` and `X-*-Authorization` with `Basic`, `Bearer`, `Token`, `ApiKey`, `Negotiate`, `SharedKey`… With `Digest`, `Hawk`, `OAuth` and `AWS4-HMAC-SHA256`, the whole rest of the line |
 
-### Límites conocidos de la redacción
+**How far the value goes:**
 
-La redacción falla cerrada cuando no entiende un texto (rechaza, oculta o redacta de más), pero no promete cubrir todo. Esto es lo que se sabe que queda fuera o se lee de otra forma; las pruebas de `server/memory_platform/tests/test_privacy_cost.py` declaran los mismos límites con su justificación de shell.
+- The value is the whole shell word: it includes attached quoted parts (`"a"'b'`), escaped blanks, `$(…)` and `${…}`.
+- On a line that starts with the assignment (`.env`, ini, YAML), an attached comma or semicolon is part of the value. In inline text `, ) } ]` end it.
+- What has no known end (a quote or a `$(` that is not closed) is redacted up to the next separator or the end of the line. When in doubt, it redacts too much.
+- A name followed by `[` or `{` redacts the whole value up to its closing; if it does not close, up to the end of the text.
+- A YAML list under a secret name is redacted item by item, and the dashes stay.
+- A placeholder such as `${PW}` stays only if it is the whole value.
 
-**Coste y presupuesto**
-- El agotamiento del presupuesto de trabajo sale de cualquier función pública como 422 `redaction_budget_exceeded` (es el propio error de dominio, ningún borde lo convierte). Un `.md` de 1 MB al que la redacción añade marcadores puede pasar de 1 MiB y dar `invalid_capture_text` (ya pasaba antes).
-- Ninguna búsqueda que pueda extenderse lee más de 4096 caracteres desde su inicio; las órdenes de mysql envueltas en una cadena se reconocen hasta esa ventana.
-- El contador es de unidades, no un reloj: el peor texto admitido tarda unos 4 s por MB. Un `'password=x '` repetido hasta 1 MB cuesta unos 30 s (lineal, pero caro).
-- Con más de 200 espacios de sangría delante de un nombre no se reconoce el principio de línea (las reglas de `.env`, ini y YAML no se aplican; se usa la regla en línea).
-- `signature.bind` del borde de las funciones públicas cuesta un 35 % más en cargas con miles de claves. Si `_format` del formateador de registros falla siempre, el contador `kairos_log_format_failures_total` suma dos por registro (el suyo y el de su propio aviso).
+<a id="límites-conocidos-de-la-redacción"></a>
 
-**Shell y tramos de código**
-- En un tramo de 2 o más acentos graves, una orden `mysql` se lee con el cierre de un acento; un valor entre comillas seguido de un acento suelto deja la cola.
-- Tras el cierre de un tramo de acentos graves (Markdown) lo que sigue es texto, no una palabra pegada: `` `set -x K a Qx7a`Wv8b `` deja `Wv8b`. Un tramo cuyo valor empieza justo tras un cierre de acento seguido de `.`, `,`, `;`, `:`, `!`, `?`, `)`, `]`, `}`, `>` o una comilla se lee como cerrado sin valor (`` `API_TOKEN=`.Qx7a `` deja `.Qx7a`). A cambio, un nombre vacío en prosa seguido de otro carácter (`` `token=`/`secret=` ``) se redacta: ante la duda se falla cerrado.
-- `eval` con `\"` anidados y la continuación de línea (barra invertida y salto de línea) no se reconstruyen: el valor termina en el salto de línea.
-- Un texto entre comillas con blancos pegado a un cierre de otra clase (`"mysql -pQx7a"'Wv8b Zk3d'`) deja la parte tras el blanco.
-- En mysql, un `(`, `<` o `>` suelto y un blanco Unicode separan los argumentos; `mysql -p valor` (con blanco) no es una contraseña.
-- Una instrucción `ENV` de Dockerfile solo se lee al principio de una línea, no dentro de un `bash -c` ni de una cadena. `ENV CLAVE="a b" OTRA=...` con blancos dentro de las comillas antes de la asignación no se reconoce como línea de `ENV` para la regla de principio de línea.
-- En PowerShell la barra invertida no escapa el blanco (`-Value a\ b`). `Set-Item`, `export` y la asignación genérica conservan su propio escáner de fin de valor: la prueba de equivalencia por posición demuestra que redactan lo mismo, no que compartan una función.
-- `;` y `&` terminan la orden en el shell (`set -x K a;b`). `;`, `,` y `&` a principio de línea (formato `.env`, ini, `ENV CLAVE=VALOR`) se comen lo pegado: `password=Qx7a;echo listo` y `x&&./run.sh` se redactan enteros (se conserva solo la puntuación que cierra la palabra y un campo siguiente `nombre=` la termina; `api_key=x&page&x=1` se redacta entero). El escalar plano de YAML con blancos conserva su regla de primera palabra y líneas de continuación.
-- `openssl -pass "pass:a b"`.
+### Known limits of the redaction
 
-**Cabeceras y esquemas**
-- `Authorization`, `Proxy-Authorization` y `X-*-Authorization` se leen con `Basic`, `Bearer`, `Token`, `ApiKey`, `Negotiate`, `SharedKey`, `SharedKeyLite`... de cualquier longitud; con `Digest`, `Hawk`, `OAuth` y `AWS4-HMAC-SHA256` se redacta el resto de la línea.
+When it does not understand a text, the redaction refuses it, hides it or removes too much. But it does not cover everything. The tests in `server/memory_platform/tests/test_privacy_cost.py` declare these limits in detail.
 
-**Lo que queda en claro**
-- Otros espacios Unicode (U+0085, U+FEFF) no separan.
-- `set` con un nombre en minúsculas (`set password valor`) y la orden escrita `Set`.
-- Las contraseñas que otros programas toman en un flag (`redis-cli -a`, `ldapsearch -w`, `ssh-keygen -N`, `unzip -P`, `7z -pv`, `htpasswd -b`, `smbclient -U usuario%clave`, `net use`, `mongosh -p`, `mysql -p valor`), `rclone config create` y las contraseñas por la entrada estándar.
-- Las llamadas cuyo valor es una variable; `ENV.store('NOMBRE', valor)` y `os.environ.__setitem__('NOMBRE', valor)`.
-- Los nombres con comillas escapadas en texto crudo (`[\"NOMBRE\"] =`), los elementos `<NOMBRE>` con hijos o comentarios en su texto, el XML con comillas escapadas dentro de una cadena (`"<entry key=\"password\">valor</entry>"`), los prefijos de espacio de nombres compuestos (`<a:b:password>`) y un atributo `value` entre dos atributos `key` o `name` del mismo elemento.
+**What stays readable:**
 
-### Entropía contextual
+- Passwords that other programs take in an option: `redis-cli -a`, `ldapsearch -w`, `ssh-keygen -N`, `unzip -P`, `7z -p`, `htpasswd -b`, `smbclient -U user%password`, `net use`, `mongosh -p`, `mysql -p value` (with a space), `rclone config create`, `openssl -pass "pass:a b"`, and those given on standard input.
+- `set` with a lower-case name (`set password value`), and the command written `Set`.
+- Calls whose value is a variable, `ENV.store('NAME', value)` and `os.environ.__setitem__('NAME', value)`.
+- XML: a `<NAME>` element with children or comments inside its text, one with escaped quotes inside a string, compound prefixes (`<a:b:password>`), and a `value` between two `key` or `name` attributes.
+- Names with escaped quotes in raw text (`[\"NAME\"] =`).
+- A YAML value written as a comment without a space (`#value`) between the name and its items, or an item indented with a tab that falls to the left of the name.
 
-Se aplica junto a `key`, `auth`, `sig`, `signature`, `hmac`, `pat` o `credential` en miembros JSON o asignaciones con `=`, `=>`, `%3D` o `:`. Admite valores entre comillas, valores plegados y bloques YAML. Se decodifican los escapes porcentuales del valor antes de puntuar. Con `n ≥ 24` caracteres de un alfabeto tipo base64 o base64url y al menos dos clases entre mayúsculas, minúsculas y dígitos, se redacta si la entropía de Shannon es al menos `0,84 × log2(min(n,64))` bits por carácter.
+**What is read in another way:**
 
-Se excluyen cadenas hexadecimales, UUID, ULID canónicos en mayúsculas Crockford que empiezan por 0–7, formas de ruta y valores cuyas palabras reconocibles cubren al menos el 60 % de sus caracteres. Un SHA en base64 o base64url y un KSUID pueden redactarse cuando aparecen en contexto y alcanzan el umbral. En la calibración quedaron sin detectar entre el 1 y el 4 % de los tokens aleatorios según el alfabeto, con una detección de al menos el 90 % por longitud.
+- After a Markdown code span closes, what follows is text: `` `set -x K a Qx7a`Wv8b `` leaves `Wv8b`.
+- A line continuation (backslash and line break) is not joined, and an `eval` with nested escaped quotes is not rebuilt.
+- A Dockerfile `ENV` instruction is only recognised at the start of a line.
+- A quote or an apostrophe of prose inside `[…]` can open a string and move the end of the value, above all in log lines.
+- With more than 200 spaces of indentation the rules for the start of a line do not apply.
+- Some innocent text is redacted too, such as `compose.yaml:7:image:redis:7`, which looks like `.pgpass`.
+
+**Cost:**
+
+- Each text has a budget of work in proportion to its size (256 units per character plus 20,000). A text that spends it gets 422 `redaction_budget_exceeded`, and nothing is stored. It does not depend on the clock: the same text always ends the same way. Ordinary texts spend less than half.
+- The worst accepted text takes about 4 seconds per MB in the tests: a little over 1 second for the largest body of 256 KiB.
+- The rules read at most 4,096 characters from the start of each form. Whatever goes past that is treated as not closed.
+- An unexpected failure of the redaction also fails closed: 422 in a capture, the line replaced in a log. It is counted in `kairos_redaction_unexpected_errors_total` and `kairos_redaction_budget_exceeded_total`.
+
+### Contextual entropy
+
+It finds keys without a known prefix. It applies next to `key`, `auth`, `sig`, `signature`, `hmac`, `pat` or `credential`, in JSON members or assignments with `=`, `=>`, `%3D` or `:`. It redacts a value of 24 or more characters of a base64-like alphabet, with at least two classes among upper case, lower case and digits, if its Shannon entropy is at least `0.84 × log2(min(n,64))` bits per character.
+
+It leaves out hexadecimal strings, UUIDs, ULIDs, paths and values made mostly of recognisable words. A base64 hash or a KSUID can be redacted. In the calibration, between 1 and 4 % of random tokens were not detected, depending on the alphabet.
 
 ### Logs
 
-`redact_log` analiza hasta 4.096 caracteres y devuelve hasta 2.000, descartando el fragmento final si el límite corta un token. También oculta secretos reconocibles en nombres de propiedad JSON y en representaciones textuales de diccionarios. Dentro de texto JSON, incluidas las cadenas JSON anidadas, los nombres pasan por las mismas reglas de redacción que los valores de texto. Una clave con un token se sustituye por `[REDACTADO]` (servidor) o `[REDACTED]` (cliente). Las colisiones reciben sufijos `#2`, `#3` y sucesivos. El servidor rechaza las peticiones con claves sensibles en los metadatos estructurados. En `fields`, los valores de texto están sujetos a validación de nombres y contenido. Los valores numéricos y booleanos se sustituyen por el marcador cuando el nombre identifica un secreto. Los booleanos con sufijo `_pass` se conservan.
+Each line of the log goes through the same rules, including property names and the JSON inside it.
 
-Al decodificar una clave o cadena JSON, un token pegado a un carácter procedente de `\uXXXX` puede quedar fuera de la regla si ese carácter forma parte de una palabra según el patrón. El mismo límite se aplica a `content` cuando se vuelve a serializar su JSON después de redactar otro miembro. En JSON válido se escanean también los miembros duplicados antes de conservar el texto o emitir los últimos valores. Cada aparición se somete al tope de 10.000 nodos y al presupuesto de escaneo de 4× igual que un miembro visible. Las entradas con sintaxis JSON inválida, como una coma final o `NaN` en el cliente, se escanean como texto, salvo en el servidor las que llegan al límite de recursión del analizador antes de fallar (por ejemplo, miles de `[` sin cerrar), que reciben 422 `capture_tree_too_large`; en ellas los escapes `\uXXXX` pueden ocultar parte de un nombre o de un valor de una regla textual. El servidor rechaza con 422 el texto JSON con un entero de más de 4.300 dígitos o que supera el límite de recursión del analizador. Si el único cambio es un miembro duplicado, el JSON reserializado no lleva marcador y los dos lados le vuelven a pasar las reglas de texto, primero tal cual y después con sus comillas internas escapadas como `\u0022`. El texto entero pasa a ser el marcador como cadena JSON (`"[REDACTADO]"` en el servidor, `"[REDACTED]"` en el cliente) cuando ninguna de las dos formas sirve: porque no cabe en los bytes UTF-8 del original, porque las reglas de texto la cambiarían o porque la rechazarían (comillas sin cerrar, bloque privado o clave PEM incompleta). Cada una de esas pasadas gasta el presupuesto de 4× del texto original, igual que las pasadas de estabilización de un texto redactado dentro de JSON. Basta un objeto JSON dentro de una cadena de otro objeto con un miembro duplicado, si las reglas de texto leen mal uno de sus miembros (por ejemplo `{\"token\":null}` dentro de una cadena), para agotarlo con unos 300 B (322 B con dos niveles y 362 B con tres); sin ese miembro, con tres niveles y unos 500 B (488 B). Entonces la petición recibe 422 `invalid_capture_text`. El cliente formatea algunos números de otra forma que el servidor (un `1e-6` sale como `0.000001` en el cliente y como `1e-06` en el servidor), así que con ellos puede pasar a marcador una captura que el servidor conserva; la diferencia es conservadora. En texto, un nombre de secreto seguido de `:`, `=` o `=>` y de `[` o `{` (también tras saltos de línea escapados como `\n` dentro de una cadena) redacta el valor entero hasta su cierre equilibrado; si no cierra, hasta el final del texto (en los logs, el texto es la línea). Dentro del valor, la comilla doble abre una cadena en cualquier punto. La simple y el acento grave abren una cadena tras un carácter que no es de palabra (Unicode), incluidos el `[` o `{` de apertura, una coma, `:`, `=`, un espacio, `(`, `+` o `$`, y tras un prefijo de cadena (`b`, `f`, `r`, `u`, `br`, `rb`, `fr`, `rf`, sin distinguir mayúsculas) que no sigue a un carácter de palabra: `b'…'`, `f'…'`, `r'…'`, `$'…'`, los argumentos de una llamada, las tuplas y la concatenación con `+` delimitan cadenas. Entre dos caracteres de palabra (`it's`, `o'brien`) o tras una palabra (`students'`) son texto; un apóstrofo de prosa tras un espacio abre una cadena y, si no cierra, el valor se redacta hasta el final. Si sí cierra, porque lo empareja la comilla que abre la cadena siguiente, un `]` o `}` dentro de esa cadena cierra el valor y la cola queda en claro: pasa con un apóstrofo tras un carácter que no es de palabra (`'90s`, `(b' c)`), también con una comilla pegada a la que cierra otra cadena (un acento grave justo tras el que cierra `` `x` ``), y tras una letra que coincide con un prefijo (`B's`), como en `[B's, 'a]b …']`. Otros prefijos de cadena no se reconocen: `N'…'`, `E'…'` y `X'…'` de SQL, `L'…'` y `u8'…'` de C y las plantillas etiquetadas de JavaScript (`` tag`…` ``) dejan la comilla como texto, así que un `]` dentro de ellas cierra el valor. Una cadena solo la cierra su propia comilla con el mismo escape, y un cierre del otro tipo (`}` en una lista, `[a{b]`) no cierra nada. En JSON escrito dentro de una cadena (`\"token\":[\"a\"]`), las comillas escapadas delimitan cadenas con su nivel de escape, que vale para las tres comillas. Solo una comilla doble sin escapar que no empieza un elemento termina la cadena que contiene el nombre: el valor no cierra y se redacta hasta el final. Los saltos de línea escapados (`\n`, `\r`, `\t`) se aceptan entre el nombre y el `[` o `{` en cualquier texto, no solo dentro de una cadena. Una secuencia YAML de bloque tras un nombre de secreto con `:` sin valor en su línea (`token:`, quizá con un ancla, una etiqueta, espacios o tabuladores tras ellas, el cierre de un énfasis Markdown (`**token:**`) o un comentario, y debajo líneas `- valor` con sangría igual o mayor que la columna del nombre) se redacta entera: cada elemento con su contenido y sus continuaciones (`- |`, `- >-`, el valor en la línea siguiente, comillas de varias líneas, las demás claves de un elemento mapa, `- # comentario`), con las líneas en blanco y de comentario intermedias, hasta la primera línea no vacía y no comentario con sangría menor que la columna del nombre, o igual a ella y sin `-`. Cada elemento conserva su guion y su valor pasa a ser un marcador; los comentarios entre el nombre y el primer elemento se conservan y se escanean como texto, y si en ellos queda una comilla sin cerrar se conserva lo anterior al nombre y todo el resto del texto pasa a ser el marcador (en vez de un 422). Límite declarado: como esos comentarios son texto, un valor escrito como comentario sin espacio tras `#` (`#valor`) entre el nombre y sus elementos queda en claro, también tras un nombre a mitad de línea, y si los elementos están vacíos el texto no cuenta como sensible. La columna del nombre es la sangría del contenido de su línea, saltando los marcadores de lista `- ` iniciales: tras `Rotate the token:`, `## token:`, `### Token:`, `**token:**`, `The new password:` o `level=info msg="config token:` es la del principio de la línea, así que las viñetas a esa columna se redactan como valores; tras `- token:` dentro de una lista exterior es la del contenido tras el guion, y los elementos de la lista exterior se conservan. Una línea de comentario menos sangrada que el nombre, antes del primer elemento o entre elementos, baja la columna a la suya: así un nombre de secreto en ese comentario no deja fuera los elementos que lo siguen, a costa de redactar también los elementos de una lista exterior que vengan después. La sangría admite espacios y tabuladores, y un tabulador cuenta como una columna: un elemento sangrado con un tabulador bajo un nombre sangrado con dos espacios queda a la columna 1, fuera del bloque: se le aplican las reglas de valor llano, que solo redactan el guion y dejan el valor en claro. Tampoco son saltos de línea ni sangría para esta regla U+2028, U+2029 ni el espacio duro (U+00A0). Las líneas pueden acabar en `\n`, `\r\n` o solo `\r`, pero la continuación de un valor llano (`token: x` y debajo líneas más sangradas) solo se sigue con `\n` o `\r\n`. `token: - valor` en la misma línea redacta el valor del elemento. Si el nombre abre un campo entre comillas (`msg="token:` seguido de líneas de elementos), su columna es la 0 y el bloque termina en la comilla que cierra el campo, que solo se busca en las líneas del bloque; lo que sigue se conserva. Esa comilla tiene el mismo escape que la que abre el campo (el cierre empieza en sus barras) y no la sigue un carácter de palabra; dos comillas sin escapar seguidas son una comilla escapada, como en CSV (`1,"password:` y debajo `- ""valor""`), y no cierran nada. Una comilla del campo al principio del contenido de una línea del bloque, quizá tras los guiones de elementos anidados y un `[` o un `{` (`- "x"`, `- 'x'`, `- ["x"]`, `    "x"`), se empareja dentro de su línea con la siguiente de su mismo escape, y si no tiene pareja en esa línea el campo no cierra en ella; por eso una comilla de cierre sola al principio de una línea sangrada (`  " next=…`) no cierra el campo y esa línea pasa a formar parte del valor. Una clave YAML entre comillas seguida de `:` (`"token":`, `'password':`) es un nombre, no un campo de log. Una comilla en medio del valor de un elemento seguida de algo que no es un carácter de palabra sí cierra el campo, y lo que sigue en esa línea queda fuera del valor (`- a", "…"`). Quedan fuera de esta regla `token =` o `token =>` seguidos de una secuencia, una secuencia tras un `\n` escapado en texto crudo y las llamadas con comillas escapadas (`[f(\"a]b\"), …]`). Tampoco se cubre un contenedor que no cierra dentro de un campo entre comillas de un log cuando el campo acaba tras el `[`, una coma o un elemento (`msg="token: [a," password="x]…"`): con el nombre sin comillas, entre comillas sin escapar (`{"token": [`) o escapado (`{\"token\": [`), la comilla que cierra el campo abre una cadena, un `]` del campo siguiente cierra el contenedor y la cola de ese campo queda en claro. Del mismo modo, un acento grave, un apóstrofo o una comilla doble de prosa al empezar un elemento (`` [`x] ``, `[ 'twas fine]`, `[the 5" screen]`) abre una cadena que se traga el nombre siguiente. En los logs, una línea con forma de JSON (empieza por `{`, `[` o `"`) que supera 4.096 caracteres se sustituye entera por el marcador, tenga o no escapes `\`; una línea de texto que supera ese tope se sigue escaneando. El cliente rechaza claves JSON embebidas de más de 500 bytes UTF-8. El servidor acepta claves más largas dentro de los límites existentes de sus rutas y las pasa por las reglas de redacción.
+- Up to 4,096 characters are analysed and up to 2,000 are written, without cutting a token in half.
+- A JSON-shaped line of more than 4,096 characters is replaced whole by the marker.
+- The marker is `[REDACTADO]` in the server and `[REDACTED]` in the client. If two keys of an object are the same after the redaction, they get the suffixes `#2`, `#3`…
+- If the formatter fails, it never writes the original text.
 
-### Intentos de inicio de sesión
+**JSON inside a text.** When a capture contains JSON as a string, it is opened and redacted inside:
 
-En `memory.login_attempts`, el prefijo `h1:` identifica un resumen SHA-256 sin pimienta. El valor por defecto de `MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS` es 30 días. La poda solo se aplica al ejecutar `admin prune-tables` o `backup-cycle --prune-tables`. Sin poda, los resúmenes permanecen. El acceso a la tabla requiere privilegios en la base de datos. Una contraseña introducida en el campo de usuario puede recuperarse por diccionario si alguien con esos privilegios obtiene el resumen.
+- It accepts 8 levels of JSON inside JSON and 10,000 nodes, with a reading budget of four times the size of the text. When that is spent, 422 `invalid_capture_text`. A small JSON with objects nested as strings and repeated keys can spend it.
+- Members with the same key, which a normal parser would discard, are checked too.
+- An integer of more than 4,300 digits gets `invalid_capture_text`. A text that is too deep, such as thousands of unclosed `[`, gets `capture_tree_too_large`.
+- JSON with a syntax error is treated as plain text, and there a `\uXXXX` escape can hide part of a name.
+- The client refuses keys of more than 500 bytes; the server accepts them.
+- Client and server write some numbers differently (`1e-6`). In rare cases the client hides a capture that the server would keep.
 
-## Aplicar y verificar cambios
+### Sign-in attempts
 
-1. Guarda una copia privada de la configuración y revisa qué procesos consumen cada opción.
-2. Ejecuta `python scripts/deploy-memory.py` para revisar el plan.
-3. Aplica con `python scripts/deploy-memory.py --apply` cuando corresponda a esta instalación.
-4. Comprueba el resultado final, catálogo MCP y contenido con identidades y hashes. El estado de salud sólo confirma disponibilidad básica.
+`memory.login_attempts` stores the IP and the time of each refused Google sign-in, under the fixed name `oidc` as a digest (`h1:` is a SHA-256): never the address or the name of whoever tried. It also counts there how often each user looks up other people. Rows of earlier versions, which had passwords, can keep the digest of what someone typed in the user field. They are deleted when you run [`admin prune-tables`](#retention-of-tables); without pruning they stay.
 
-No ejecutes `down -v` como paso de configuración. Las instrucciones completas de copias, restauración y diagnóstico están en [operación](operations.md).
+## Apply and check the changes
+
+1. Keep a private copy of the configuration, and review which processes read each option.
+2. Run `python scripts/deploy-memory.py` to review the plan. It changes nothing.
+3. Apply it with `python scripts/deploy-memory.py --apply`.
+4. Check the final result, the list of MCP tools and a known search. The health state only confirms that the services answer.
+
+Do not run `down -v` to change the configuration: it deletes the volumes. Copies, restore and diagnosis are in [operations](operations.md).

@@ -16,7 +16,6 @@ PENDING = {
     'client/README.md',
     'docs/cli-parser-research.md',
     'docs/code-analysis.md',
-    'docs/configuration.md',
     'docs/manual.md',
     'docs/operations.md',
     'docs/release-cli.md',

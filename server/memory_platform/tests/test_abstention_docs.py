@@ -7,7 +7,7 @@ from pathlib import Path
 from memory_platform.config import abstain_from_env
 
 ROOT = Path(__file__).resolve().parents[3]
-CONFIGURATION = ROOT / 'docs/configuration.md'
+ENGLISH, SPANISH = ROOT / 'docs/configuration.md', ROOT / 'docs/configuration.es.md'
 
 
 def read(path):
@@ -16,18 +16,20 @@ def read(path):
 
 class AbstentionDocsTests(unittest.TestCase):
     def test_configuration_lists_both_variables_with_the_defaults_of_the_code(self):
-        manual = CONFIGURATION.read_text(encoding='utf-8')
         default, thresholds = abstain_from_env({})
         self.assertEqual((default, thresholds), (False, {}))
-        self.assertRegex(manual, r'\| `MEMORY_ABSTAIN_DEFAULT` \| `off` \|')
-        self.assertRegex(manual, r'\| `MEMORY_ABSTAIN_THRESHOLDS` \| vacío \(sin umbrales\) \|')
+        for page, empty in ((ENGLISH, 'empty (no thresholds)'), (SPANISH, 'vacío (sin umbrales)')):
+            manual = page.read_text(encoding='utf-8')
+            self.assertIn('| `MEMORY_ABSTAIN_DEFAULT` | `off` |', manual, page.name)
+            self.assertIn('| `MEMORY_ABSTAIN_THRESHOLDS` | ' + empty + ' |', manual, page.name)
 
     def test_the_measured_calibration_is_in_the_manual_with_its_risk_and_matches_the_gate(self):
-        manual = CONFIGURATION.read_text(encoding='utf-8')
-        for text in ('`uncalibrated`', 'R-07', 'measure_abstention', 'kairos-calib-', '0,60', '`abstention.simulated`'):
-            self.assertIn(text, manual)
         thresholds = json.loads((ROOT / 'server/memory_platform/tests/retrieval_eval/thresholds.json').read_text(encoding='utf-8'))['abstention']
-        self.assertIn(str(thresholds['simulated']['threshold']).replace('.', ','), manual)  # the simulated threshold the manual names is the one of the gate
+        for page, mark in ((ENGLISH, '.'), (SPANISH, ',')):
+            manual = page.read_text(encoding='utf-8')
+            for text in ('`uncalibrated`', 'R-07', 'measure_abstention', 'kairos-calib-', '0.60'.replace('.', mark), '`abstention.simulated`'):
+                self.assertIn(text, manual, page.name)
+            self.assertIn(str(thresholds['simulated']['threshold']).replace('.', mark), manual, page.name)  # the simulated threshold the manual names is the one of the gate
         self.assertEqual(thresholds['models'], {})  # uncalibrated: no model has a threshold, as the manual says
 
     def test_operations_explains_the_gate_metrics_and_how_to_calibrate_a_real_model(self):

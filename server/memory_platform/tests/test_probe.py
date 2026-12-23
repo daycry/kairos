@@ -1321,19 +1321,21 @@ class DocumentationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.operations = (ROOT / 'docs' / 'operations.md').read_text(encoding='utf-8')
-        cls.configuration = (ROOT / 'docs' / 'configuration.md').read_text(encoding='utf-8')
+        cls.configurations = {page: (ROOT / 'docs' / page).read_text(encoding='utf-8') for page in ('configuration.md', 'configuration.es.md')}
         cls.section = cls.operations[cls.operations.index('## Sonda de ida y vuelta'):]
         cls.section = cls.section[:cls.section.index('\n## ', 5)]
 
     def test_configuration_lists_every_variable_with_the_default_of_the_code(self):
         defaults = {'MEMORY_PROBE_TIMEOUT': '`%d`' % probe.DEFAULT_TIMEOUT, 'MEMORY_PROBE_URL': '`%s`' % probe.DEFAULT_URL,
                     'MEMORY_PROBE_KEY_FILE': '`%s`' % probe.DEFAULT_KEY_FILE, 'MEMORY_PROBE_METRICS_FILE': '`%s`' % probe.DEFAULT_METRICS_FILE}
-        for name, default in defaults.items():
-            row = next((line for line in self.configuration.splitlines() if line.startswith('| `%s`' % name)), None)
-            with self.subTest(name):
-                self.assertIsNotNone(row, name + ' is not in docs/configuration.md')
-                self.assertIn(default, row)
-        self.assertIn('de 1 a %d' % probe.TIMEOUT_RANGE[1], self.configuration)
+        for page, text in self.configurations.items():
+            for name, default in defaults.items():
+                row = next((line for line in text.splitlines() if line.startswith('| `%s`' % name)), None)
+                with self.subTest(name, page=page):
+                    self.assertIsNotNone(row, name + ' is not in docs/' + page)
+                    self.assertIn(default, row)
+        self.assertIn('(1 to %d)' % probe.TIMEOUT_RANGE[1], self.configurations['configuration.md'])
+        self.assertIn('de 1 a %d' % probe.TIMEOUT_RANGE[1], self.configurations['configuration.es.md'])
         self.assertEqual(probe.TIMEOUT_RANGE[0], 1.0)
 
     def test_the_manual_names_every_stage_code_variable_option_and_metric(self):
@@ -1366,7 +1368,8 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn('`MEMORY_PROBE_TIMEOUT` + 20 s', self.section)
         self.assertIn('como mucho 20 por ejecución', self.section)
         self.assertIn('hace más de 10 minutos', self.section)
-        self.assertIn('`MEMORY_PROBE_TIMEOUT` + 20 s', self.configuration)
+        for page, text in self.configurations.items():
+            self.assertIn('`MEMORY_PROBE_TIMEOUT` + 20 s', text, page)
 
     def test_the_manual_gives_the_budgets_of_the_purge_and_of_the_stop_and_the_figure_for_the_container(self):
         """fix2: the total bound (retirement + purge + connection), the budget after a signal and the `stop_grace_period` that T-75 copies into the compose service."""
@@ -1376,7 +1379,8 @@ class DocumentationTests(unittest.TestCase):
                      '`probe.key_issued`', '`user.created`', '`grant.created`'):
             with self.subTest(text=text):
                 self.assertIn(text, self.section)
-        self.assertIn('como mucho 25 s en total', self.configuration)
+        self.assertIn('at most 25 s in total', self.configurations['configuration.md'])
+        self.assertIn('como mucho 25 s en total', self.configurations['configuration.es.md'])
         plan = (ROOT / 'docs' / 'roadmap' / '2026-11-15-reliable-operations' / 'improvement-plan.md')
         if plan.exists():  # the image of the tests does not carry the plan
             self.assertIn('como mucho 25 s más', plan.read_text(encoding='utf-8'))
@@ -1389,8 +1393,9 @@ class DocumentationTests(unittest.TestCase):
                      '`volume.subpath`', 'Sobre `memory_dsn`', '`probe_recreated`', '--force-recreate', 'migración desde la Fase 11'):
             with self.subTest(text=text):
                 self.assertIn(text, self.section)
-        self.assertIn('`MEMORY_PROBE_HEARTBEAT_FILE`', self.configuration)
-        self.assertIn(probe.DEFAULT_HEARTBEAT_FILE, self.configuration)
+        for page, text in self.configurations.items():
+            self.assertIn('`MEMORY_PROBE_HEARTBEAT_FILE`', text, page)
+            self.assertIn(probe.DEFAULT_HEARTBEAT_FILE, text, page)
         for minutes in ('MEMORY_PROBE_TIMEOUT` + 20 s de retirada + 10 s de conexión + 15 s de purga + 2 s de lectura de la cola',):  # the margin of the healthcheck, from the same budgets as the code
             self.assertIn(minutes, self.operations)
         self.assertEqual((probe.RETIRE_BUDGET, probe.CONNECT_BUDGET, probe.PURGE_BUDGET, observability.QUEUE_STATEMENT_TIMEOUT_MS), (20.0, 10.0, 15.0, 2000))
@@ -1410,11 +1415,13 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn('%d por defecto' % probe.DEFAULT_INTERVAL, self.section)
         self.assertIn('de %d a %d' % probe.INTERVAL_RANGE, self.section)
         for name, default in (('MEMORY_QUEUE_STUCK_SECONDS', '`%d`' % probe.DEFAULT_QUEUE_STUCK_SECONDS), ('MEMORY_PROBE_INTERVAL', '`%d`' % probe.DEFAULT_INTERVAL)):
-            row = next((line for line in self.configuration.splitlines() if line.startswith('| `%s`' % name)), None)
-            with self.subTest(row=name):
-                self.assertIsNotNone(row, name)
-                self.assertIn(default, row)
-        self.assertIn('de %d a %d' % probe.INTERVAL_RANGE, self.configuration)
+            for page, text in self.configurations.items():
+                row = next((line for line in text.splitlines() if line.startswith('| `%s`' % name)), None)
+                with self.subTest(row=name, page=page):
+                    self.assertIsNotNone(row, name)
+                    self.assertIn(default, row)
+        self.assertIn('%d to %d' % probe.INTERVAL_RANGE, self.configurations['configuration.md'])
+        self.assertIn('de %d a %d' % probe.INTERVAL_RANGE, self.configurations['configuration.es.md'])
         compose = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))['services']['memory-probe']
         self.assertEqual(compose['environment']['MEMORY_QUEUE_STUCK_SECONDS'], '${MEMORY_QUEUE_STUCK_SECONDS:-%d}' % probe.DEFAULT_QUEUE_STUCK_SECONDS)
         self.assertEqual(compose['environment']['MEMORY_PROBE_INTERVAL'], '${MEMORY_PROBE_INTERVAL:-%d}' % probe.DEFAULT_INTERVAL)
