@@ -190,7 +190,7 @@ Hechos del portal de hoy:
 | Validez de un token | elección en el consentimiento | caducidad opcional y libre | **90, 180 o 365 días**; por defecto 90 |
 | `redirect_uri` no loopback | `MEMORY_OAUTH_REDIRECT_HOSTS` (nuevo) | — | Vacío: solo loopback (propuesta) |
 | Hosts de CIMD | `MEMORY_OAUTH_CIMD_HOSTS` (nuevo) | — | Vacío: CIMD desactivado (propuesta, P-21) |
-| Registro DCR | `MEMORY_OAUTH_DCR` y límite por IP (nuevos) | — | Activado; 10 registros por hora e IP (propuesta) |
+| Registro DCR | `MEMORY_OAUTH_DCR` y límite por IP (nuevos) | — | Activado; 30 registros por hora e IP (T-54) |
 | Salida controlada | `MEMORY_EGRESS_PROXY` (nuevo) | — | Proxy con lista permitida (propuesta, D-01) |
 | Aviso de caducidad del cliente | `/doctor` de custom-agents y `kairos doctor` | 14 días | **14 días** (análisis §10) |
 

@@ -286,7 +286,7 @@ Rutas públicas (nginx las envía a `memory-api`; ver DC-07):
 | `/.well-known/oauth-protected-resource` | GET | ninguna | Devuelve `resource` = `MEMORY_PUBLIC_URL`, `authorization_servers` = [`MEMORY_PUBLIC_URL`], `scopes_supported` = [`read`, `write`] y `bearer_methods_supported` = [`header`] | RFC 9728 |
 | `/.well-known/oauth-protected-resource/mcp` | GET | ninguna | Lo mismo, con `resource` = `MEMORY_PUBLIC_URL/mcp` | RFC 9728 |
 | `/.well-known/oauth-authorization-server` | GET | ninguna | Devuelve `issuer` y los endpoints, `response_types_supported` [`code`], `grant_types_supported` [`authorization_code`, `urn:ietf:params:oauth:grant-type:device_code`], `code_challenge_methods_supported` [`S256`], `token_endpoint_auth_methods_supported` [`none`], `scopes_supported`, `authorization_response_iss_parameter_supported: true`, `registration_endpoint` (si DCR está activo), `revocation_endpoint`, `device_authorization_endpoint` y `client_id_metadata_document_supported` | RFC 8414, RFC 9207 |
-| `/oauth/register` | POST JSON | ninguna; 10 por hora e IP | DCR, solo de clientes públicos | RFC 7591 |
+| `/oauth/register` | POST JSON | ninguna; 30 por hora e IP | DCR, solo de clientes públicos | RFC 7591 |
 | `/oauth/authorize` | GET | ninguna | Valida, crea una concesión `pending` de 10 min y redirige con un 302 a `/app/connect?request=<id>` | RFC 6749 §4.1, RFC 7636, RFC 8707 |
 | `/oauth/token` | POST form | ninguna (cliente público); límite por IP | Concesiones de código y de dispositivo; responde con `Cache-Control: no-store` | RFC 6749, RFC 7636, RFC 8628, RFC 8707 |
 | `/oauth/revoke` | POST form | `client_id` | Revoca el token si es de ese cliente; responde 200 siempre | RFC 7009 |
@@ -313,11 +313,12 @@ Rutas `/v1` del portal, todas en el OpenAPI:
    - La spec llamaba `kairos-cli` al primero; K8 lo convierte en `kairos-mem`.
 2. **CIMD**, si el `client_id` es una URL HTTPS con ruta, su host está en `MEMORY_OAUTH_CIMD_HOSTS` y CIMD está activo:
    - El documento se descarga por la salida controlada, sin redirecciones, con 5 KB y 5 s como máximo.
-   - Debe ser JSON, con `client_id` idéntico a la URL y la `redirect_uri` pedida en `redirect_uris`.
+   - Debe ser JSON, con `client_id` idéntico a la URL y la `redirect_uri` pedida en `redirect_uris`. Valen la regla de puerto libre en loopback y la tolerancia de `grant_types` del DCR: los documentos de Claude Code y Codex declaran la dirección sin puerto y `refresh_token` (T-54).
    - Se guarda en caché en `oauth_clients` según `Cache-Control`, entre 5 min y 24 h.
 3. **Registro DCR** en `oauth_clients`:
    - `token_endpoint_auth_method` debe ser `none`; otro valor da `invalid_client_metadata`.
-   - Los `grant_types` deben estar entre los dos admitidos.
+   - Los `grant_types` deben incluir al menos uno de los dos admitidos. Los demás se ignoran: la respuesta 201 devuelve solo los admitidos (RFC 7591 §3.2.1). Corrección de T-54 (2026-12-23): los tres clientes medidos envían además `refresh_token`, y un 400 los deja a todos sin entrar. No se emite ningún refresh.
+   - `prune-tables` solo purga un registro sin token cuando tiene más de 30 días: Claude Code reutiliza el `client_id` guardado, también el de un login abandonado.
    - Las `redirect_uris` deben ser de loopback, o HTTPS en un host de `MEMORY_OAUTH_REDIRECT_HOSTS`.
 
 Una `redirect_uri` de loopback (RFC 8252 §7.3) coincide si el esquema es `http`, el host es `127.0.0.1` o `[::1]` (también `localhost`, para clientes de terceros registrados con él, aunque RFC 8252 §8.3 lo desaconseja) y la ruta es **idéntica** a la registrada; solo el puerto es libre. Otra ruta (`/cb`, `/callback/`) es una `redirect_uri` inválida. Las demás tienen que coincidir carácter a carácter.
@@ -327,7 +328,7 @@ Una `redirect_uri` de loopback (RFC 8252 §7.3) coincide si el esquema es `http`
 - **Parámetros obligatorios:** `response_type=code`, `client_id`, `redirect_uri`, `code_challenge` con `code_challenge_method=S256`, `state` y `resource`. Si el método es `plain` o falta, se rechaza.
 - **`resource`:** si falta, `invalid_request`; si es ajeno, `invalid_target` (RFC 8707).
 - **`scope`:** es opcional; por defecto vale `read`.
-- **Errores:** con una `redirect_uri` válida, el error vuelve a ella con `iss`. Con una inválida o un cliente desconocido, se muestra una página de error sin redirigir.
+- **Errores:** con una `redirect_uri` válida, el error vuelve a ella con `iss`. Con una inválida o un cliente desconocido, se muestra una página de error sin redirigir. Si el cliente es desconocido, la página dice que se cierre la sesión del MCP en el programa y se vuelva a conectar (T-54).
 
 **Recurso:**
 
@@ -607,7 +608,7 @@ El contrato va en `docs/contracts/kairos-oauth-clients.md`, con estado «borrado
 **DC-15 · Límites de las rutas sin credencial y costuras de prueba.**
 
 - **Límites.** `limits.py` gana `IpWindow`, una ventana en memoria por IP y por clase, coherente con el candidato de ADR. Superarla da 429 con `Retry-After`. Valores:
-  - `register`: 10 por hora;
+  - `register`: 30 por hora (T-54: cada conexión de OpenCode gasta dos);
   - `authorize`, `google/start` y `device_authorization`: 30 por minuto;
   - `token`: 60 por minuto.
 - **Clases de ruta.** Cada `operation_id` nuevo entra en `ROUTE_CLASSES`; la prueba de `unclassified` lo exige.
