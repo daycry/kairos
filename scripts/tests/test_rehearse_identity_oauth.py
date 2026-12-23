@@ -261,6 +261,7 @@ class H2Fixture:
         self.private = root / '.private' / ('rehearsal-' + H2_PROJECT)
         self.commands, self.environments = [], []
         self.subjects, self.links = {}, {'admin@example.com': 'admin'}
+        self.addresses = {}  # the last one Google gave for each subject, as the server keeps it
         self.invitations, self.flows, self.sessions = {}, {}, {}
         self.google, self.sensitive, self.image = False, [], ''
 
@@ -325,6 +326,8 @@ class H2Fixture:
                               'urls': {url: 404 if url.endswith('googleapis.com/') else 200 for url in want['urls']}}), ''
 
     def admin(self, arguments):
+        if self.fault == 'refused' and arguments[0] == 'unlink-identity':
+            return 1, '', 'Container Created\nunlink_identity_failed: last_administrator ' + self.secret + '\n'
         if arguments[0] == 'set-password':
             return (0, '', '') if self.fault == 'set-password' else (1, '', 'password_auth_removed: Kairos has no passwords')
         assert arguments[1:3] == ['--username', 'admin'] and arguments[3] == '--email'
@@ -332,8 +335,11 @@ class H2Fixture:
             self.links[arguments[4]] = 'admin'
         else:
             assert arguments[0] == 'unlink-identity'
+            subject = next((k for k, v in self.addresses.items() if v == arguments[4] and k in self.subjects), None)
+            if not subject:
+                return 1, '', 'unlink_identity_failed: not_found'
             if self.fault != 'unlink':
-                self.subjects.pop('subject-of-' + arguments[4])
+                self.subjects.pop(subject)
             self.sessions = {k: v for k, v in self.sessions.items() if v != 'admin'}
         return 0, '{}', ''
 
@@ -397,6 +403,7 @@ class H2Browser:
         if not user:
             return self.go('/login?error=access_denied')
         f.subjects[claims['sub']] = f.sessions[id(self)] = user
+        f.addresses[claims['sub']] = claims['email']
         return self.go(flow[2])
 
     @staticmethod
@@ -446,6 +453,14 @@ class H2Tests(unittest.TestCase):
                 report = self.exercise(fault)
                 marks = SCRIPT['H2_MARKS']
                 self.assertEqual([m for m in marks if report[m]], list(marks[:marks.index(mark)]))
+
+    def test_a_refused_operator_command_says_which_and_why(self):
+        fixture = H2Fixture(self.root, 'refused')
+        runner = SCRIPT['GoogleRehearsal'](self.args, self.root, fixture.run, fixture.portal)
+        runner.google_secret = fixture.secret = 'synthetic-secret'
+        runner.web_origin, runner.web_port, runner.google_file = WEB, 18081, Path('compose.google.yml')
+        with self.assertRaisesRegex(Error, r'^unlink-identity exited 1: unlink_identity_failed: last_administrator \*\*\*$'):
+            runner.operator('unlink-identity', '--username', 'admin', '--email', 'admin@example.com')
 
     def test_stops_before_or_after_the_deployment(self):
         self.assertEqual(self.exercise('subnet')['steps'], ['preflight'])

@@ -27,7 +27,7 @@ GOOGLE_HOSTS = ('accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.
 GOOGLE_SUBNET, GOOGLE_IP = '192.88.99.0/29', '192.88.99.2'
 GOOGLE_CLIENT_ID = '000000000000-rehearsal.apps.googleusercontent.com'
 OUTSIDE, PRIVATE_HOST = 'outside.example.com', 'private.example.com'  # one the proxy can reach but is not allowed; one that is allowed but has a private address
-ADMIN, ADMIN_NEW, PERSON, STRANGER = (name + '@example.com' for name in ('admin', 'admin-new', 'person', 'stranger'))
+ADMIN, RENAMED, ADMIN_NEW, PERSON, STRANGER = (name + '@example.com' for name in ('admin', 'renamed', 'admin-new', 'person', 'stranger'))
 spec = importlib.util.spec_from_file_location('kairos_h1_access', ROOT / 'scripts/rehearse-access-control.py')
 access = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(access)
@@ -421,7 +421,11 @@ class GoogleRehearsal(IdentityRehearsal):
         require(status == 401, f'{label}: expected no session, got HTTP {status}')
 
     def operator(self, *arguments):
-        return self.compose_run('run', '--rm', '--no-deps', '-T', 'memory-admin', *arguments)
+        code, out, err = self.run_command(self.compose() + ['run', '--rm', '--no-deps', '-T', 'memory-admin', *arguments], timeout=ops.restore_module.STEP_TIMEOUT, environment=self.compose_environment())
+        if code:  # the command never prints a credential: its last line says what it refused, or what Docker could not do
+            line = (err.strip().splitlines() or [''])[-1].replace(self.google_secret, '***')
+            raise RehearsalError(f'{arguments[0]} exited {code}: {line[:300]}')
+        return out
 
     # -- the marks --------------------------------------------------------------------------------------------------------------
 
@@ -436,7 +440,7 @@ class GoogleRehearsal(IdentityRehearsal):
         require(self.land(self.portal_factory(self.web_origin), callback) == '/login?error=access_denied', 'A spent callback was accepted')
         # From now on the account is its Google identifier: the address may change.
         again = self.portal_factory(self.web_origin)
-        require(self.enter(again, 'renamed@example.com', 'subject-of-' + ADMIN) == '/app', 'The linked account could not enter again')
+        require(self.enter(again, RENAMED, 'subject-of-' + ADMIN) == '/app', 'The linked account could not enter again')
         self.expect_user(again, 'admin', True)
         require(self.enter(other, STRANGER) == '/login?error=access_denied', 'An unknown Google account was accepted')
         self.closed(other, 'Unknown Google account')
@@ -467,7 +471,7 @@ class GoogleRehearsal(IdentityRehearsal):
         new = self.portal_factory(self.web_origin)
         require(self.enter(new, ADMIN_NEW) == '/app', 'The new account of the administrator could not enter')
         self.expect_user(new, 'admin', True)
-        self.operator('unlink-identity', '--username', 'admin', '--email', ADMIN)
+        self.operator('unlink-identity', '--username', 'admin', '--email', RENAMED)  # the server keeps the last address of the account
         self.closed(self.admin, 'Session of the lost account')
         self.closed(new, 'Session of the new account after unlink-identity')
         require(self.enter(self.portal_factory(self.web_origin), ADMIN) == '/login?error=access_denied', 'The lost account still enters')
