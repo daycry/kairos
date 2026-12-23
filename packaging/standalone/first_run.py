@@ -1,6 +1,6 @@
 """First start on a fresh set of Compose volumes, the seal of what it leaves, and `configure-google` for an installation that is already sealed."""
 import argparse
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 import hmac
 import json
 import os
@@ -452,7 +452,7 @@ def setup(store):
             google_id, secret, email = google_client(data)
         except Invalid as wrong:
             return error(str(wrong))
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):  # the last one: JSON nested too deep
             return error('Comprueba el modelo y los datos del proveedor de generación de texto.')
         try:
             for name in os.listdir(IDENTITY):
@@ -479,12 +479,31 @@ def setup(store):
         raise SystemExit(1)
 
 
+@contextmanager
+def only_one():
+    """One change of a sealed installation at a time, questions included: the second job stops before it reads or writes anything. The kernel frees the lock when the process ends."""
+    try:
+        import fcntl
+    except ImportError:  # the tests on Windows; the container is always Linux
+        yield
+        return
+    folder = os.open(STATE, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit('Otro proceso está cambiando la configuración. Espera a que termine y repite el comando. No se ha cambiado nada.') from None
+        yield
+    finally:
+        os.close(folder)
+
+
 def reconfigure(changes, private=()):
     """Change the settings of a sealed installation. Root writes them already sealed: the volumes are never handed back to the runtime, and the mark of the seal stays.
 
     `private`: (path, text) of what the services read as a file. Each one goes to a NEW name that a setting of `changes` names. The rename of installed.json is the one step that
     changes the installation: cut before it, everything is as it was (what is left over is not used by anything); after it, everything is new. Repeating it cleans up and finishes.
-    Another job (a change of provider) can use it in the same way: a file with a new name in its volume and the setting that names it."""
+    Another job (a change of provider) can use it in the same way, inside `only_one`: a file with a new name in its volume and the setting that names it."""
     for name in os.listdir(STATE):
         if name.endswith(SEALING):
             (STATE / name).unlink()  # a previous run that was cut
@@ -503,7 +522,7 @@ def ask_google(installed, admin):
     """The answers of `configure-google`: from the terminal, or as JSON on the standard input when there is none. Never from arguments or variables, which `docker inspect` shows."""
     if not sys.stdin.isatty():
         try:
-            data = json.loads(sys.stdin.read(16384))
+            data = json.loads(sys.stdin.read(16384).removeprefix('\ufeff'))  # Windows editors may start the file with a BOM
             if not isinstance(data, dict) or not data.keys() <= {'public_url', 'client_id', 'client_secret', 'email'} or not all(isinstance(value, str) for value in data.values()):
                 raise ValueError
             return data
@@ -592,7 +611,8 @@ def main(role, arguments=()):
         parser = argparse.ArgumentParser(prog='configure-google', description='Configura la entrada con Google en una instalación existente. Pide los datos por la terminal.', allow_abbrev=False)
         parser.add_argument('--username', default='admin', help='Administrador que entrará con la cuenta de Google (admin)')
         username = parser.parse_args(arguments).username
-        return configure_google(open_store() if READY.exists() else None, username, ask_google)
+        with only_one():
+            return configure_google(open_store() if READY.exists() else None, username, ask_google)
     if role == 'api' and not READY.exists():
         setup(open_store())
     while not READY.exists():

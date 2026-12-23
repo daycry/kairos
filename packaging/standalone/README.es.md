@@ -113,11 +113,21 @@ El portal puede tardar un minuto en volver. Ábrelo y pulsa **Entrar con Google*
 
 ### Si algo se interrumpe
 
-Repite el comando. `configure-google` comprueba todas las respuestas antes de escribir y cambia de configuración en un solo paso: si se corta, queda la anterior o la nueva, enteras, y la API arranca con cualquiera de las dos. Si se corta antes de preparar tu entrada, repetirlo la prepara.
+Repite el comando. `configure-google` comprueba todas las respuestas antes de escribir y cambia de configuración en un solo paso: si se corta, queda la anterior o la nueva, enteras, y la API arranca con cualquiera de las dos. Si se corta antes de preparar tu entrada, repetirlo la prepara. Si estabas cambiando la dirección, repítelo antes de reiniciar: MCP la lee de un segundo archivo.
+
+### Volver a la 0.5.0
+
+Arranca de nuevo el Compose de la 0.5.0, con el mismo `.env`:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml up -d --remove-orphans
+```
+
+Se conservan los datos y las claves, y las personas entran con la contraseña que tenían. Las cuentas creadas con Google no tienen contraseña y no pueden entrar. Si más adelante vuelves a actualizar, el cliente de Google sigue configurado.
 
 ### Cambiar de cliente, de correo o de dirección
 
-`configure-google` sirve también más adelante. Intro conserva el valor actual. Si cambias la dirección con la que se abre Kairos, cambia también el origen que admiten el portal y MCP; registra antes en Google la dirección de retorno nueva. Un correo nuevo se añade al que ya estaba vinculado; `unlink-identity` retira el anterior. Con `--username nombre` la cuenta de Google se vincula a otro administrador.
+`configure-google` sirve también más adelante. Intro conserva el valor actual. Reinicia los tres servicios en cuanto termine, como en el paso 3 de la actualización: hasta entonces nadie puede entrar con Google. A los agentes no les afecta. Si cambias la dirección con la que se abre Kairos, cambia también el origen que admiten el portal y MCP; registra antes en Google la dirección de retorno nueva. Un correo nuevo se añade al que ya estaba vinculado; `unlink-identity` retira el anterior. Con `--username nombre` la cuenta de Google se vincula a otro administrador.
 
 El comando necesita permiso para usar Docker en el host. Ningún servicio ni ninguna página del portal puede ejecutarlo.
 
@@ -125,6 +135,12 @@ Para automatizarlo, pásale un objeto JSON por la entrada estándar, con `client
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml run --rm -T configure-google < google.json
+```
+
+En PowerShell:
+
+```powershell
+Get-Content -Raw google.json | docker compose -p kairos -f kairos-compose.yaml run --rm -T configure-google
 ```
 
 ## Cuentas

@@ -1052,6 +1052,41 @@ class ConfigureGoogleTests(Volumes):
         self.store.operator_link_identity.assert_not_called()
         self.assertIn(self.first_run.ERRORS['client_secret'], self.refused(client_id='2-other.apps.googleusercontent.com', client_secret=''), 'another client needs its own secret')
 
+    def test_a_secret_that_is_not_in_the_volume_is_asked_again(self):
+        self.configure()
+        next(self.path('IDENTITY').iterdir()).unlink()
+        self.assertIn(self.first_run.ERRORS['client_secret'], self.refused(client_secret=''), 'the same client, but nothing to keep')
+        self.configure()
+        self.assertEqual(Path(self.installed()['MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE']).read_text(), CLIENT_SECRET)
+
+    def test_a_change_that_lost_its_secret_does_not_say_that_it_finished(self):
+        real = self.first_run._drop_unused
+
+        def another_job():
+            real()
+            for path in self.path('IDENTITY').iterdir():
+                path.unlink()
+        with patch.object(self.first_run, '_drop_unused', another_job):
+            self.assertIn('Repite el comando', self.refused())
+        self.store.operator_link_identity.assert_not_called()
+
+    def test_a_sealed_file_is_never_written_over_one_that_is_there(self):
+        path = self.path('IDENTITY')/'secret'
+        path.write_text('kept')
+        with self.assertRaises(FileExistsError):
+            self.first_run._create(path, b'other', 0o440)
+        self.assertEqual(path.read_text(), 'kept')
+
+    @unittest.skipIf(os.name == 'nt', 'flock is of Linux, as the container')
+    def test_a_second_job_stops_before_it_asks_or_writes(self):
+        with patch.object(self.first_run, 'open_store', return_value=self.store), patch.object(self.first_run, 'configure_google') as job:
+            with self.first_run.only_one(), self.assertRaises(SystemExit) as stop:
+                self.first_run.main('configure-google')
+            self.assertIn('Otro proceso', str(stop.exception))
+            job.assert_not_called()
+            self.first_run.main('configure-google')  # the lock went with its owner
+            job.assert_called_once()
+
     def test_a_new_public_address_changes_the_origin_the_cookies_and_mcp_together(self):
         self.configure(public_url='https://Kairos.example.com/')
         config = self.installed()
@@ -1091,6 +1126,7 @@ class ConfigureGoogleTests(Volumes):
             with patch.object(sys, 'stdin', io.StringIO(text)):
                 return self.first_run.ask_google(self.config, self.admin)
         self.assertEqual(ask(json.dumps(self.answers)), self.answers)
+        self.assertEqual(ask('\ufeff' + json.dumps(self.answers)), self.answers, 'a file saved by a Windows editor')
         for text in ('', '[]', '{"client_secret": 1}', json.dumps({**self.answers, 'other': 'x'}), CLIENT_SECRET):
             with self.subTest(text=text), self.assertRaises(SystemExit) as stop:
                 ask(text)
@@ -1258,6 +1294,10 @@ class BundleTests(unittest.TestCase):
         for name in ('compose.yaml', 'images.json', 'SHA256SUMS'):
             self.assertNotIn(b'\r', (self.output/name).read_bytes(), name)
         self.assert_sha256sum_verifies(self.output/'SHA256SUMS')
+        listed = (self.output/'SHA256SUMS').read_text()
+        for page in ('README', 'NOTICE', 'EMBEDDINGS'):  # each page links its other language
+            for name in (page + '.md', page + '.es.md'):
+                self.assertIn(name, listed)
 
     def test_the_offline_compose_file_keeps_the_local_images_and_has_no_registry_checksum(self):
         self.bundle.write_stack()
