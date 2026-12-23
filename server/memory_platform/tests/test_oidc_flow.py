@@ -225,6 +225,34 @@ class StartTests(GoogleFixture):
             self.assertEqual((answer.status_code, 'set-cookie' in answer.headers), (403, False))
         self.assertEqual(self.one('SELECT count(*) FROM memory.oidc_states'), 0)
 
+    def test_an_allowed_origin_on_another_host_is_told_the_public_address_and_spends_nothing(self):
+        """T-50: the cookie of the flow would stay on that host and the callback arrives at the public one: that login could never end."""
+        token, other = 'kinv_' + 'a' * 43, 'https://other.example.com'
+        browser = self.client(self.application(allowed_origins=(ORIGIN, other, 'http://127.0.0.1:5173')))
+        with self.assertLogs(level='DEBUG') as logs:
+            for origin in (other, 'http://127.0.0.1:5173'):
+                for body in ({'return_to': '/app?view=search'}, {'purpose': 'invitation', 'invitation_token': token}):
+                    for _ in range(20):  # more than the 30 starts of the window
+                        answer = self.ask(browser, headers={'Origin': origin, 'Host': 'evil.invalid', 'X-Forwarded-Host': 'evil.invalid'}, **body)
+                    self.assertEqual(answer.status_code, 409, answer.text)
+                    error = answer.json()['error']
+                    self.assertEqual((error['code'], error['public_url'], set(error)), ('use_public_url', ORIGIN, {'code', 'message', 'public_url'}), 'the address of the settings')
+                    self.assertNotIn('set-cookie', answer.headers)
+                    self.assertNotIn(token, answer.text)
+        self.assertNotIn(token, '\n'.join(logs.output))
+        self.assertFalse(self.stub.calls)
+        self.assertEqual((self.one('SELECT count(*) FROM memory.oidc_states'), self.failures()), (0, 0))
+        self.start(browser)
+
+    def test_another_port_of_the_public_host_shares_the_cookie_and_enters(self):
+        origin = 'http://127.0.0.1:5173'
+        browser = self.client(self.application(public_url='http://127.0.0.1:8791', allowed_origins=(origin,), cookie_secure=False))
+        self.assertEqual(self.ask(browser, headers={'Origin': origin}).status_code, 200)
+
+    def test_without_google_another_host_is_told_that_first(self):
+        browser = self.client(self.application(oidc_google_client_id='', allowed_origins=('https://other.example.com',)))
+        self.assertEqual(self.ask(browser, headers={'Origin': 'https://other.example.com'}).json()['error']['code'], 'oidc_not_configured')
+
     def test_the_limit_is_per_ip_and_says_when_to_retry(self):
         for _ in range(30):
             self.start()

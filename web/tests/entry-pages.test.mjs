@@ -66,6 +66,43 @@ test('the token of an invitation leaves the address first and travels only in th
   assert.deepEqual(app.visited, [google]);
 });
 
+const elsewhere = public_url => Response.json({ error: { code: 'use_public_url', message: 'x', public_url } }, { status: 409 });
+
+test('from another host of the server the login goes on at the public address, on the same page', async () => {
+  for (const [pathname, route, page] of [['/login', '', '/app'], ['/app', '?view=search&project=alpha', '/app?view=search&project=alpha'], ['/app/', '', '/app/']]) {
+    const app = await login({ pathname, route, answer: elsewhere('https://kairos.example.com') });
+    await app.click('Entrar con Google');
+    assert.deepEqual(app.visited, ['https://kairos.example.com' + page]);
+    assert.match(app.mount.textContent, /dirección pública/);
+  }
+  const local = await login({ answer: elsewhere('http://127.0.0.1:8791') });
+  await local.click('Entrar con Google');
+  assert.deepEqual(local.visited, ['http://127.0.0.1:8791/app']);
+});
+
+test('an invitation goes on at the public address with its token in the fragment and nowhere else', async () => {
+  const app = await login({ pathname: '/app/invite', hash: '#' + token, answer: elsewhere('https://kairos.example.com') });
+  await app.click('Aceptar con Google');
+  assert.deepEqual(app.visited, ['https://kairos.example.com/app/invite#' + token]);
+  assert.equal(new URL(app.visited[0]).search, '');
+  assert.deepEqual(app.addresses, ['/app/invite'], 'nor in the history of this page');
+  assert.equal(app.body.textContent.includes(token), false);
+  assert.equal(app.started().length, 1);
+});
+
+test('only an origin of the server is opened as its public address', async () => {
+  for (const public_url of [undefined, null, 5, '', 'javascript:alert(1)', '//evil.invalid', 'http://kairos.example.com', 'https://user@kairos.example.com', 'https://kairos.example.com/path', 'https://kairos.example.com?x', 'http://localhost.evil.invalid']) {
+    const app = await login({ pathname: '/app/invite', hash: '#' + token, answer: elsewhere(public_url) });
+    const enter = await app.click('Aceptar con Google');
+    assert.deepEqual(app.visited, [], String(public_url));
+    assert.equal(enter.disabled, false);
+    assert.match(app.mount.textContent, /Pide esa dirección al administrador/);
+  }
+  const other = await login({ answer: Response.json({ error: { code: 'conflict', public_url: 'https://kairos.example.com' } }, { status: 409 }) });
+  await other.click('Entrar con Google');
+  assert.deepEqual(other.visited, []);
+});
+
 test('the page of an invitation without a whole token asks for the link', async () => {
   for (const hash of ['', '#kinv_short', '#' + token + 'x', '#<b>x</b>']) {
     const app = await login({ pathname: '/app/invite', hash });

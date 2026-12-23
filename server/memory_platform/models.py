@@ -19,6 +19,14 @@ class Error(Model):
     error: ErrorBody
     request_id: str
 
+class PublicUrlBody(ErrorBody):
+    public_url: str
+
+class UsePublicUrl(Model):
+    """`use_public_url`: `public_url` is the origin of MEMORY_PUBLIC_URL, never something of the request."""
+    error: PublicUrlBody
+    request_id: str
+
 class Source(Model):
     uri: Annotated[str, Field(max_length=2000)]
     sha256: Annotated[str, Field(pattern='^[a-f0-9]{64}$')] | None = None

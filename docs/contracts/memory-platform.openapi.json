@@ -3087,6 +3087,40 @@
         "title": "ProjectQuota",
         "type": "object"
       },
+      "PublicUrlBody": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "public_url": {
+            "title": "Public Url",
+            "type": "string"
+          },
+          "retry_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "public_url"
+        ],
+        "title": "PublicUrlBody",
+        "type": "object"
+      },
       "QueueDepth": {
         "additionalProperties": false,
         "properties": {
@@ -3830,6 +3864,25 @@
         "title": "Timeline",
         "type": "object"
       },
+      "UsePublicUrl": {
+        "additionalProperties": false,
+        "description": "`use_public_url`: `public_url` is the origin of MEMORY_PUBLIC_URL, never something of the request.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/PublicUrlBody"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "request_id"
+        ],
+        "title": "UsePublicUrl",
+        "type": "object"
+      },
       "UserDirectory": {
         "additionalProperties": false,
         "properties": {
@@ -4518,6 +4571,16 @@
               }
             },
             "description": "forbidden: the request has no allowed origin. invitation_invalid: the invitation is unknown, used, revoked or expired"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsePublicUrl"
+                }
+              }
+            },
+            "description": "use_public_url: the origin is allowed but is another host than the public URL, where Google returns; start again at `public_url`"
           },
           "422": {
             "content": {

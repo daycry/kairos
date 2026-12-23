@@ -13,6 +13,7 @@ const messages: Record<string, string> = {
   invalid_email: 'Revisa el correo: no es una dirección válida.',
   invitation_invalid: 'La invitación ya no sirve: puede estar usada, revocada o caducada. Pide otra al administrador.',
   google_unavailable: 'Google no responde. Espera un momento y vuelve a intentarlo.',
+  use_public_url: 'El acceso con Google se hace desde la dirección pública de Kairos y el servidor no ha indicado una válida. Pide esa dirección al administrador.',
   oidc_not_configured: 'El acceso con Google no está configurado en este servidor.',
   rate_limited: 'Se alcanzó el límite de peticiones.',
   quota_exceeded: 'Se agotó la cuota diaria de escrituras.',
@@ -24,6 +25,8 @@ export class MemoryApiError extends Error {
   readonly code: string;
   readonly requestId?: string;
   readonly retryAt?: number;
+  /** Only of `use_public_url`: the origin where Google login works, as the server says it. */
+  publicUrl?: string;
   constructor(status: number, code: string, requestId?: string, retryAt?: number) {
     const fallback = status === 401 ? messages.unauthorized : status === 403 ? messages.forbidden
       : status === 409 ? messages.conflict : status === 422 || status === 400 ? messages.validation_error
@@ -36,6 +39,13 @@ export class MemoryApiError extends Error {
     this.retryAt = retryAt;
     this.requestId = requestId && /^[a-zA-Z0-9_-]{1,100}$/.test(requestId) ? requestId : undefined;
   }
+}
+
+/** `value` when it is only an origin: HTTPS, or HTTP on this computer (the rule of MEMORY_PUBLIC_URL). */
+function publicOrigin(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !URL.canParse(value)) return undefined;
+  const url = new URL(value);
+  return url.origin === value && (url.protocol === 'https:' || url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)) ? value : undefined;
 }
 
 const QUOTA_EXEMPT_POSTS = new Set(['/v1/auth/google/start', '/v1/search', '/v1/context', '/v1/details', '/v1/graph', '/v1/timeline']);
@@ -92,7 +102,9 @@ export class MemoryApi {
       const seconds = /^\d+$/.test(header) ? Number(header) : 1;
       retryAt = Date.now() + Math.min(86401, Math.max(1, seconds)) * 1000;
     }
-    return new MemoryApiError(response.status, code, typeof requestId === 'string' ? requestId : undefined, retryAt);
+    const error = new MemoryApiError(response.status, code, typeof requestId === 'string' ? requestId : undefined, retryAt);
+    if (code === 'use_public_url') error.publicUrl = publicOrigin(detail.public_url);
+    return error;
   }
   async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
     const response = await this.send(path, method, 'application/json', body, signal);
