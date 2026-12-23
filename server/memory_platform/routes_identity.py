@@ -67,6 +67,13 @@ def state_cookie(secure):
     return ('__Host-kairos_oidc', '/') if secure else ('kairos_oidc', '/oauth/google/')
 
 
+def loopback_twin(public_url):
+    """The same address with the other name of this machine (`localhost` <-> `127.0.0.1`); None when the public URL is not one of them."""
+    parts = urlsplit(public_url or '')
+    other = {'127.0.0.1': 'localhost', 'localhost': '127.0.0.1'}.get(parts.hostname)
+    return other and f'{parts.scheme}://{other}' + (f':{parts.port}' if parts.port else '')
+
+
 def prefetched(request):
     """The browser asks on its own, before anybody goes there: it must not spend the login the user is about to finish."""
     return any('prefetch' in request.headers.get(name, '').lower() for name in ('sec-purpose', 'purpose'))
@@ -78,10 +85,11 @@ def add_google_routes(app, settings, store, auth, client_ip, set_session):
 
     @app.post('/v1/auth/google/start', operation_id='memory_google_start', response_model=m.GoogleAuthorize, responses=START_ERRORS)
     async def google_start(payload: m.GoogleStart, request: Request):
-        if request.headers.get('origin') not in settings.allowed_origins:
+        origin = request.headers.get('origin')
+        if origin not in settings.allowed_origins and (not origin or origin != loopback_twin(settings.public_url)):  # the twin is not allowed: it is only told where to go, below
             raise Forbidden('Invalid login origin')
         await run_in_threadpool(settings.require_google_oidc)
-        if urlsplit(request.headers['origin']).hostname != urlsplit(settings.public_url).hostname:  # the host only: a cookie is shared by every port of its host
+        if urlsplit(origin).hostname != urlsplit(settings.public_url).hostname:  # the host only: a cookie is shared by every port of its host
             raise UsePublicUrl(settings.public_url)
         ip = client_ip(request)
         window.charge('google_start', ip)
