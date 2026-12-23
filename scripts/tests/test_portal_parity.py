@@ -43,16 +43,17 @@ class PortalParityTests(unittest.TestCase):
             check(self.calls | {'DELETE /v1/auth/me'}, self.paths)
 
     def test_identity_table_covers_the_portal_in_both_directions(self):
-        guide = (ROOT / 'docs/identity.md').read_text(encoding='utf-8')
-        table = guide.split('<!-- portal-parity -->')[1]
-        self.assertIn('| Capacidad', table)
-        self.assertIn('`admin set-key-limits`', table)
-        documented = set()
-        for row in table.splitlines():
-            if not row.startswith('| ') or row.startswith('| Acción'):
-                continue
-            action, operation, capability, command = (s.strip() for s in row.strip('|').split('|'))
-            self.assertTrue(action and capability and command, row)
-            self.assertIn(operation.strip('`'), operations(self.paths), row)
-            documented.add(normalized(operation.strip('`')))
-        self.assertEqual(self.calls, documented)
+        for page, action_title, capability_title in (('docs/identity.md', '| Action', '| Capability'), ('docs/identity.es.md', '| Acción', '| Capacidad')):
+            with self.subTest(page=page):
+                table = (ROOT / page).read_text(encoding='utf-8').split('<!-- portal-parity -->')[1]
+                self.assertIn(capability_title, table)
+                self.assertIn('`admin set-key-limits`', table)
+                documented = set()
+                for row in table.splitlines():
+                    if not row.startswith('| ') or row.startswith(action_title):
+                        continue
+                    action, operation, capability, command = (s.strip() for s in row.strip('|').split('|'))
+                    self.assertTrue(action and capability and command, row)
+                    self.assertIn(operation.strip('`'), operations(self.paths), row)
+                    documented.add(normalized(operation.strip('`')))
+                self.assertEqual(self.calls, documented)
