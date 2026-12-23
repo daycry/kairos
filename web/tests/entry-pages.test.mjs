@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { portal } from './portal-fixture.mjs';
 
 const google = 'https://accounts.google.com/o/oauth2/v2/auth?state=fixture';
 
-async function login({ pathname = '/login', route = '', answer = { authorize_url: google } } = {}) {
+async function login({ pathname = '/login', route = '', hash = '', answer = { authorize_url: google } } = {}) {
   const visited = [];
-  const app = await portal({ loggedIn: false, pathname, route, visited, handler: path => path === '/v1/auth/google/start' ? answer : undefined });
+  const app = await portal({ loggedIn: false, pathname, route, hash, visited, handler: path => path === '/v1/auth/google/start' ? answer : undefined });
   return { ...app, visited, started: () => app.calls.filter(c => c.path === '/v1/auth/google/start') };
 }
 
@@ -51,7 +52,55 @@ for (const [status, code, message] of [[503, 'oidc_not_configured', /no está co
     assert.deepEqual(app.visited, []);
   });
 
-for (const [code, message] of [['access_denied', /No se pudo entrar con esa cuenta de Google/], ['email_unverified', /no ha verificado el correo/], ['google_unavailable', /Google no responde/],
+const token = 'kinv_' + 'a'.repeat(42) + '-';
+
+test('the token of an invitation leaves the address first and travels only in the body of the start', async () => {
+  const app = await login({ pathname: '/app/invite', route: '', hash: '#' + token });
+  assert.equal(app.context.location.hash, '');
+  assert.deepEqual(app.addresses, ['/app/invite']);
+  assert.deepEqual(app.calls, [], 'nothing was asked to the server, not even whose session this is');
+  assert.equal(app.body.textContent.includes(token), false);
+  await app.click('Aceptar con Google');
+  assert.deepEqual(app.calls.map(c => [c.options.method, c.path, c.body]),
+    [['POST', '/v1/auth/google/start', { purpose: 'invitation', invitation_token: token, return_to: '/app' }]]);
+  assert.deepEqual(app.visited, [google]);
+});
+
+test('the page of an invitation without a whole token asks for the link', async () => {
+  for (const hash of ['', '#kinv_short', '#' + token + 'x', '#<b>x</b>']) {
+    const app = await login({ pathname: '/app/invite', hash });
+    assert.match(app.mount.textContent, /Vuelve a abrir el enlace completo/);
+    assert.equal(app.context.location.hash, '');
+    assert.equal(app.find(n => n.textContent === 'Aceptar con Google'), undefined);
+  }
+});
+
+test('an invitation that is no longer good says so before Google', async () => {
+  const app = await login({ pathname: '/app/invite', hash: '#' + token, answer: Response.json({ error: { code: 'invitation_invalid' } }, { status: 403 }) });
+  await app.click('Aceptar con Google');
+  assert.match(app.mount.textContent, /La invitación ya no sirve/);
+  assert.deepEqual(app.visited, []);
+});
+
+test('both servers give the portal at the address of the link', async () => {
+  const read = name => readFile(new URL('../' + name, import.meta.url), 'utf8');
+  assert.match(await read('nginx.conf'), /location = \/app\/invite \{ expires -1; try_files \/portal\.html =404; \}/);
+  assert.match(await read('vite.config.ts'), /'\/app\/invite'/);
+});
+
+test('elsewhere the fragment is not an invitation', async () => {
+  const app = await login({ pathname: '/app', hash: '#' + token });
+  await app.click('Entrar con Google');
+  assert.deepEqual(app.started()[0].body, { purpose: 'login', return_to: '/app' });
+});
+
+test('a refusal is shown too in a browser that already has a session', async () => {
+  const app = await portal({ pathname: '/login', route: '?error=already_registered' });
+  assert.match(app.mount.textContent, /ya tiene un usuario en Kairos/);
+  assert.equal(app.context.location.search, '');
+});
+
+for (const [code, message] of [['invitation_invalid', /La invitación ya no sirve/], ['invitation_other_account', /para otra cuenta de Google/], ['already_registered', /ya tiene un usuario/], ['access_denied', /No se pudo entrar con esa cuenta de Google/], ['email_unverified', /no ha verificado el correo/], ['google_unavailable', /Google no responde/],
   ['oidc_not_configured', /no está configurado/], ['rate_limited', /Demasiados intentos fallidos/], ['service_unavailable', /No se pudo completar el acceso con Google/]])
   test('the error of the callback is shown once: ' + code, async () => {
     const app = await login({ route: '?error=' + code });

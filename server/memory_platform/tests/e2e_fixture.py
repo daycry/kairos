@@ -49,7 +49,7 @@ def start(dsn):
     store.create_user(admin,{'username':'reader','project_ids':['project-a'],'scopes':['read']})
     # Keep mutable account and key flows separate from the memory and handbook scenarios.
     store.create_user(admin, {'username': 'account-user', 'project_ids': ['project-a'], 'scopes': ['read']})
-    # The portal creates nobody until the invitations of T-46: these two are the ones the flows of the users administer.
+    # The ones the flows of the users administer.
     store.create_user(admin, {'username': 'managed-person', 'project_ids': ['project-a', 'project-b'], 'scopes': ['read', 'admin']})
     store.create_user(admin, {'username': 'delegated-person', 'project_ids': ['project-a'], 'scopes': ['read']})
     manager = store.create_user(admin, {'username': 'project-manager', 'project_ids': ['project-a'], 'scopes': ['read', 'admin']})
@@ -66,7 +66,7 @@ def start(dsn):
     class PublicPages(StaticFiles):
         async def get_response(self, path, scope):
             # Static aliases do not wrap private SSE in BaseHTTPMiddleware.
-            aliases = {'app': 'portal.html', 'app/': 'portal.html', 'login': 'portal.html', 'docs': 'docs.html', 'docs/': 'docs.html'}
+            aliases = {'app': 'portal.html', 'app/': 'portal.html', 'login': 'portal.html', 'app/invite': 'portal.html', 'docs': 'docs.html', 'docs/': 'docs.html'}
             return await super().get_response(aliases.get(path, path), scope)
     # Generated corpus answers are off by default (MEMORY_CORPUS_ANSWER=off, D-4); the portal flow asks one, so the fixture opts in. The provider is
     # the synthetic patch below; the model name is synthetic and the Ollama URL does not resolve, so nothing reaches a model.

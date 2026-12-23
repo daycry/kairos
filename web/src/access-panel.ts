@@ -1,5 +1,6 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import type { ApiKey, Capabilities, IssuedKey, ListedUser, Project, ProjectGrant, Scope } from './memory-types.ts';
+import { mountInvitations } from './invitations-panel.ts';
 import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, panel, panelDialog, sessionRows, submitButton } from './portal-ui.ts';
 
 interface AccessPanel {
@@ -127,6 +128,10 @@ function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
   const creates = keys && Object.keys(delegate).length > 0;
   if (creates) target.append(gatewayPanel());
   const grid = el('div', 'settings-grid access-grid'); target.append(grid);
+  if (!keys && capabilities.actions.includes('invites.manage')) {
+    const invitations = el('div', 'settings-grid access-grid'); target.prepend(invitations);
+    mountInvitations({ ...options, target: invitations });
+  }
   const listing = panel(keys ? 'Claves emitidas' : 'Usuarios de la instancia');
   const list = el('div'); const status = formError(listing);
   const directoryView = { options, status, refresh };

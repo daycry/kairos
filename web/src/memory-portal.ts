@@ -1,7 +1,7 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, mergePages, createEvent, lines, safeHttpUrl, can } from './memory-api.ts';
 import { el, button, date, searchText, formatError, panel, field, check, submitButton, formError, dialog } from './portal-ui.ts';
-import { googleEntry, takeLoginError } from './entry-pages.ts';
+import { googleEntry, inviteEntry, takeInvitation, takeLoginError } from './entry-pages.ts';
 import { canOpenAccount } from './memory-types.ts';
 import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Policy, Row, Payload } from './memory-types.ts';
 
@@ -26,6 +26,7 @@ const statuses: Record<string, string> = { pending: 'Pendiente', running: 'En cu
   failed: 'Fallido', unknown: 'Por conciliar', observed: 'Observado', unverified: 'Sin validar', validated: 'Validado',
   accepted: 'Recibido', duplicate: 'Ya recibido', superseded: 'Sustituido', active: 'Activo', revoked: 'Revocado', off: 'Desactivada', summary: 'Resúmenes', full: 'Contenido completo' };
 
+let invitation = takeInvitation(); // first of all: the token leaves the address before any request
 const api = new MemoryApi();
 const mount = document.querySelector<HTMLDivElement>('#memory-app')!;
 let actor: Actor | undefined;
@@ -105,8 +106,12 @@ function empty(target: HTMLElement, title: string, message: string): void {
   const box = el('div', 'state empty'); box.append(el('span', 'empty-symbol', '◌'), el('h3', '', title), el('p', '', message)); target.append(box);
 }
 async function boot(): Promise<void> {
+  if (invitation) { showInvite(invitation.token); mount.setAttribute('aria-busy', 'false'); return; }
   mount.replaceChildren(el('p', 'boot-status', 'Comprobando tu sesión…'));
-  try { await loadIdentity(); await loadProjects(); shell(); }
+  try {
+    await loadIdentity(); await loadProjects(); shell();
+    const refused = takeLoginError(); if (refused) announce(refused); // a login or an invitation refused in a browser that already has a session
+  }
   catch (error) {
     if (error instanceof MemoryApiError && error.retryAt !== undefined) failure(mount, error, () => void boot());
     else showLogin(error instanceof MemoryApiError && error.status === 401 ? undefined : error);
@@ -119,16 +124,23 @@ async function loadProjects(): Promise<void> {
   projects = result.projects;
   if (!projects.some(p => p.id === projectId)) projectId = '';
 }
+function showInvite(token: string): void {
+  entryScreen(...inviteEntry(api, token)); document.title = 'Invitación · Kairos';
+}
 function showLogin(error?: unknown): void {
+  const entry = googleEntry(api, takeLoginError() || (error ? formatError(error) : ''));
+  entryScreen(el('h2', '', 'Entra a tu memoria'), el('p', 'muted', 'Entra con la cuenta de Google vinculada a tu usuario. Si no tienes acceso, pídelo al administrador.'), entry,
+    el('p', 'hint', 'Tu sesión se conserva de forma segura en este navegador. Las claves para agentes se gestionan dentro del portal.'));
+  document.title = 'Entrar · Kairos';
+}
+function entryScreen(...content: HTMLElement[]): void {
   controller.abort(); activityCursors.clear(); document.querySelectorAll('dialog').forEach(d => d.remove());
   mount.replaceChildren(); const screen = el('main', 'login-screen'); screen.id = 'main';
   const story = el('section', 'login-story'); story.append(brand(), el('span', 'eyebrow', 'CONTINUIDAD PARA TU TRABAJO'),
     el('h1', '', 'El siguiente paso empieza con lo aprendido.'), el('p', '', 'Memoria de agentes, fuentes documentales e historia. Un lugar para recuperar contexto, revisar evidencia y evitar repetir errores.'));
   const layers = el('div', 'login-layers'); for (const [name, desc] of [['01 · Memoria', 'Decisiones y aprendizajes'], ['02 · Documentos', 'Conocimiento con fuentes'], ['03 · Historia', 'Cambios y vigencia']]) { const row = el('div'); row.append(el('strong', '', name), el('span', '', desc)); layers.append(row); } story.append(layers);
-  const box = el('section', 'login-box'); box.append(el('span', 'eyebrow', 'ESPACIO PRIVADO'), el('h2', '', 'Entra a tu memoria'), el('p', 'muted', 'Entra con la cuenta de Google vinculada a tu usuario. Si no tienes acceso, pídelo al administrador.'));
-  const entry = googleEntry(api, takeLoginError() || (error ? formatError(error) : ''));
-  box.append(entry, el('p', 'hint', 'Tu sesión se conserva de forma segura en este navegador. Las claves para agentes se gestionan dentro del portal.'));
-  screen.append(story, box); mount.append(screen); entry.querySelector('button')?.focus(); document.title = 'Entrar · Kairos';
+  const box = el('section', 'login-box'); box.append(el('span', 'eyebrow', 'ESPACIO PRIVADO'), ...content);
+  screen.append(story, box); mount.append(screen); box.querySelector('button')?.focus();
 }
 
 function shell(): void {
@@ -686,4 +698,6 @@ window.addEventListener('popstate', () => {
   if (!actor) return; const p = new URLSearchParams(location.search); const v = p.get('view'); view = v && Object.hasOwn(views, v) ? v as View : 'memory';
   projectId = projects.some(project => project.id === p.get('project')) ? p.get('project')! : ''; category = p.get('category') ?? ''; shell();
 });
+// Another link opened on this same page changes only the fragment, and the browser does not load the page again.
+window.addEventListener('hashchange', () => { const next = takeInvitation(); if (next?.token) { invitation = next; void boot(); } });
 void boot();

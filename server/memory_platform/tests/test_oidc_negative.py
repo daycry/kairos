@@ -70,11 +70,6 @@ class StateTests(Refusals):
         self.assertFalse(self.stub.calls[self.stub.token_url])
         self.assertEqual(self.callback(state).headers['location'], '/app')
 
-    def test_a_state_for_an_invitation_opens_nothing_yet(self):
-        state = self.start()['state']
-        self.sql("UPDATE memory.oidc_states SET purpose='invitation'")
-        self.refused(self.callback(state))
-
     def test_the_user_goes_back_at_google(self):
         state, cookie = self.start()['state'], self.browser.cookies[FLOW_COOKIE]
         self.refused(self.callback(state, code=None, error='access_denied'), failures=0)

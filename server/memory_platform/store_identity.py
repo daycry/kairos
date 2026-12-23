@@ -31,16 +31,24 @@ def normal_email(value):
 
 class IdentityMixin:
     # The three steps below are transactions of their own: nothing is open while Google is asked (DC-02).
-    def save_oidc_state(self, state, binding, nonce, verifier, return_to, client_ip):
+    def open_invitation(self, token):
+        """The id of the invitation of this token while it is good, else 403 `invitation_invalid`. Only so that nobody goes to Google in vain: `_accept_invitation` decides."""
+        with self.transaction() as c:
+            row = c.execute('SELECT id FROM memory.invitations WHERE token_hash=%s AND used_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp()', (token_hash(token),)).fetchone()
+        if not row:
+            raise MemoryError('invitation_invalid', 'The invitation is not valid', 403)
+        return row['id']
+
+    def save_oidc_state(self, state, binding, nonce, verifier, return_to, client_ip, invitation_id=None):
         """The row of one login with Google. Of `state` and of `binding` (the cookie) only the hashes are stored. 429 for an IP blocked by its failures.
         It takes some expired rows away: nobody has to run `prune-tables` for the table to stay small."""
         with self.transaction() as c:
             limits.check_ip(c, limits.ip_bucket(client_ip))
             c.execute('DELETE FROM memory.oidc_states WHERE id IN (SELECT id FROM memory.oidc_states WHERE expires_at<clock_timestamp() ORDER BY expires_at LIMIT %s FOR UPDATE SKIP LOCKED)',
                       (OIDC_STATE_SWEEP,))
-            c.execute("INSERT INTO memory.oidc_states(id,state_hash,binding_hash,nonce,code_verifier,purpose,return_to,client_ip,expires_at) "
-                      "VALUES(%s,%s,%s,%s,%s,'login',%s,%s,clock_timestamp()+(%s * interval '1 second'))",
-                      (new_id(), token_hash(state), token_hash(binding), nonce, verifier, return_to, client_ip, OIDC_STATE_TTL))
+            c.execute("INSERT INTO memory.oidc_states(id,state_hash,binding_hash,nonce,code_verifier,purpose,return_to,client_ip,invitation_id,expires_at) "
+                      "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+(%s * interval '1 second'))",
+                      (new_id(), token_hash(state), token_hash(binding), nonce, verifier, 'login' if invitation_id is None else 'invitation', return_to, client_ip, invitation_id, OIDC_STATE_TTL))
 
     def consume_oidc_state(self, state, binding, client_ip):
         """Spend the state of a callback and return its row, or None: unknown, already spent, expired, or of another browser (which does not spend it). One UPDATE, so of two callbacks
@@ -48,7 +56,7 @@ class IdentityMixin:
         with self.transaction() as c:
             limits.check_ip(c, limits.ip_bucket(client_ip))
             return c.execute('UPDATE memory.oidc_states SET consumed_at=clock_timestamp() WHERE state_hash=%s AND binding_hash=%s AND consumed_at IS NULL AND expires_at>clock_timestamp() '
-                             'RETURNING nonce,code_verifier,purpose,return_to', (token_hash(state), token_hash(binding))).fetchone()
+                             'RETURNING nonce,code_verifier,invitation_id,return_to', (token_hash(state), token_hash(binding))).fetchone()
 
     def record_google_failure(self, client_ip):
         """A login that this browser really started and was refused is a failure of its IP, under the fixed name `oidc`: nothing of the request or of the account is kept."""

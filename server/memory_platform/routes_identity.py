@@ -23,11 +23,11 @@ HOME = '/app'
 # A closed form, not a list of what is forbidden: no scheme, host, backslash, control character, percent sign, dot segment or fragment fits in it.
 PORTAL_PATH = re.compile(r'/app(?:/[A-Za-z0-9_-]+)*/?(?:\?[A-Za-z0-9_.~=&-]*)?')
 MAX_RETURN_TO = 512
-# The codes `/login?error=` may carry; anything else is `service_unavailable`. Phase 13 adds the ones of the invitations.
-LOGIN_ERRORS = frozenset({'access_denied', 'email_unverified', 'google_unavailable', 'oidc_not_configured', 'rate_limited'})
+# The codes `/login?error=` may carry; anything else is `service_unavailable`.
+LOGIN_ERRORS = frozenset({'access_denied', 'already_registered', 'email_unverified', 'google_unavailable', 'invitation_invalid', 'invitation_other_account', 'oidc_not_configured', 'rate_limited'})
 
 START_ERRORS = {
-    403: {'model': m.Error, 'description': 'forbidden: the request has no allowed origin. access_denied: the invitation is not valid'},
+    403: {'model': m.Error, 'description': 'forbidden: the request has no allowed origin. invitation_invalid: the invitation is unknown, used, revoked or expired'},
     429: {'model': m.Error, 'description': 'rate_limited: too many starts from the client, or too many failed logins',
           'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}}},
     503: {'model': m.Error, 'description': 'oidc_not_configured: the server has no Google client. google_unavailable: Google does not answer'},
@@ -75,11 +75,10 @@ def add_google_routes(app, settings, store, auth, client_ip, set_session):
         await run_in_threadpool(settings.require_google_oidc)
         ip = client_ip(request)
         window.charge('google_start', ip)
-        if payload.purpose != 'login':
-            raise MemoryError('access_denied', 'Access denied', 403)  # the invitations are of phase 13 (DC-03): until then none is valid
+        invitation_id = await run_in_threadpool(store.open_invitation, payload.invitation_token or '') if payload.purpose == 'invitation' else None
         document = await oidc.discovery()
         state, binding, nonce, verifier = (secrets.token_urlsafe(48) for _ in range(4))
-        await run_in_threadpool(store.save_oidc_state, state, binding, nonce, verifier, safe_return_to(payload.return_to), ip)
+        await run_in_threadpool(store.save_oidc_state, state, binding, nonce, verifier, safe_return_to(payload.return_to), ip, invitation_id)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         response = JSONResponse({'authorize_url': document['authorization_endpoint'] + '?' + urlencode({
             'response_type': 'code', 'scope': 'openid email profile', 'client_id': settings.oidc_google_client_id,
@@ -112,9 +111,9 @@ def add_google_routes(app, settings, store, auth, client_ip, set_session):
                 id_token = await oidc.exchange_code(query.get('code', ''), flow['code_verifier'], settings.public_url + CALLBACK, settings.oidc_google_client_id, secret)
                 claims = await oidc.validate_id_token(id_token, settings.oidc_google_client_id, flow['nonce'], settings.oidc_allowed_domains)
                 stage = 'account'
-                # Phase 13 (DC-02, DC-03) resolves here the invitation and the pending link, in the transaction that finds the identity; until then they are refused like an unknown subject.
-                if flow['purpose'] == 'login':
-                    token = await run_in_threadpool(auth.google_login, claims, ip)
+                # One transaction finds the identity or, for a new subject, accepts the invitation of the flow or uses a pending link (DC-03). What an invitation refuses is not a failure of
+                # the IP: whoever gets here holds a link of 256 bits and an account that Google proved, and there is nothing to guess.
+                token = await run_in_threadpool(auth.google_login, claims, ip, flow['invitation_id'])
                 if not token:
                     raise oidc.InvalidToken()
             except (oidc.InvalidToken, oidc.EmailUnverified):

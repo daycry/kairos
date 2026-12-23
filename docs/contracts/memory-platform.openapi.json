@@ -3365,7 +3365,7 @@
                 }
               }
             },
-            "description": "forbidden: the request has no allowed origin. access_denied: the invitation is not valid"
+            "description": "forbidden: the request has no allowed origin. invitation_invalid: the invitation is unknown, used, revoked or expired"
           },
           "422": {
             "content": {

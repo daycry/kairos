@@ -1,4 +1,4 @@
-import type { ApiKey, Auth, Identity, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, ProjectGrant, Receipt, UserGrants, UserState, WebSession } from './memory-types.ts';
+import type { ApiKey, Auth, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, ProjectGrant, Receipt, UserGrants, UserState, WebSession } from './memory-types.ts';
 
 const messages: Record<string, string> = {
   unauthorized: 'La sesión ha caducado. Vuelve a entrar.',
@@ -10,6 +10,8 @@ const messages: Record<string, string> = {
   corpus_answer_input_budget: 'La selección y el historial superan el tamaño admitido. Acota las fuentes o empieza una conversación nueva.',
   validation_error: 'Revisa los campos y sus límites antes de volver a enviar.',
   sensitive_source_requires_review: 'Esta corrección o fuente validada contiene datos sensibles. Revisa y retira esos datos antes de crear un nuevo envío.',
+  invalid_email: 'Revisa el correo: no es una dirección válida.',
+  invitation_invalid: 'La invitación ya no sirve: puede estar usada, revocada o caducada. Pide otra al administrador.',
   google_unavailable: 'Google no responde. Espera un momento y vuelve a intentarlo.',
   oidc_not_configured: 'El acceso con Google no está configurado en este servidor.',
   rate_limited: 'Se alcanzó el límite de peticiones.',
@@ -122,8 +124,9 @@ export class MemoryApi {
     return result;
   }
   /** The address of Google where a login starts; the cookie that ties it to this browser stays with the browser. */
-  async googleStart(returnTo: string): Promise<string> {
-    const { authorize_url } = await this.request<{ authorize_url: string }>('/v1/auth/google/start', 'POST', { purpose: 'login', return_to: returnTo });
+  async googleStart(returnTo: string, invitation = ''): Promise<string> {
+    const { authorize_url } = await this.request<{ authorize_url: string }>('/v1/auth/google/start', 'POST',
+      invitation ? { purpose: 'invitation', invitation_token: invitation, return_to: returnTo } : { purpose: 'login', return_to: returnTo });
     return authorize_url;
   }
   async logout(): Promise<void> { await this.request('/v1/auth/logout', 'POST'); this.clearSession(); }
@@ -138,6 +141,10 @@ export class MemoryApi {
   replaceGrants(userId: string, grants: ProjectGrant[]): Promise<UserGrants> { return this.request(`/v1/users/${encodeURIComponent(userId)}/grants`, 'PUT', { grants }); }
   async userSessions(userId: string): Promise<WebSession[]> { return (await this.request<{ items: WebSession[] }>(`/v1/users/${encodeURIComponent(userId)}/sessions`)).items; }
   revokeUserSessions(userId: string): Promise<{ id: string; revoked: number }> { return this.request(`/v1/users/${encodeURIComponent(userId)}/sessions/revoke`, 'POST'); }
+  async invitations(): Promise<Invitation[]> { return (await this.request<{ items: Invitation[] }>('/v1/invitations')).items; }
+  /** The answer carries the link, once. Kairos sends no e-mail. */
+  createInvitation(invitation: InvitationInput): Promise<IssuedInvitation> { return this.request('/v1/invitations', 'POST', invitation); }
+  revokeInvitation(id: string): Promise<{ id: string; revoked: boolean }> { return this.request(`/v1/invitations/${encodeURIComponent(id)}`, 'DELETE'); }
   async keys(): Promise<ApiKey[]> { return (await this.request<{ items: ApiKey[] }>('/v1/keys')).items; }
   createKey(key: KeyInput): Promise<IssuedKey> { return this.request('/v1/keys', 'POST', key); }
   /** Without `graceSeconds` the old key keeps working for the server's grace (24 h); 0 stops it at once. */

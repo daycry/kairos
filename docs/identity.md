@@ -176,7 +176,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 
 | Acción | Operación de la API | Capacidad o condición | Comando de consola |
 |---|---|---|---|
-| Entrar con Google | `POST /v1/auth/google/start` | Cuenta activa con su identidad de Google vinculada | — |
+| Entrar con Google o aceptar una invitación | `POST /v1/auth/google/start` | Cuenta activa con su identidad de Google vinculada, o el enlace de una invitación vigente | — |
 | Consultar la cuenta y sus capacidades | `GET /v1/auth/me` | Sesión | — |
 | Salir | `POST /v1/auth/logout` | Sesión | — |
 | Ver mis identidades vinculadas | `GET /v1/auth/identities` | `account.sessions` | — |
@@ -185,6 +185,9 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Listar usuarios | `GET /v1/users/directory` | `users.list` | — |
 | Deshabilitar o rehabilitar | `PATCH /v1/users/{user_id}` | `users.manage` | `admin disable-user` / `admin enable-user` |
 | Sustituir permisos | `PUT /v1/users/{user_id}/grants` | `users.manage` | — |
+| Ver las invitaciones | `GET /v1/invitations` | `invites.manage` | — |
+| Invitar a una persona | `POST /v1/invitations` | `invites.manage` | — |
+| Revocar una invitación | `DELETE /v1/invitations/{invitation_id}` | `invites.manage` | — |
 | Ver sesiones de un usuario | `GET /v1/users/{user_id}/sessions` | `users.manage` | — |
 | Cerrar sus sesiones | `POST /v1/users/{user_id}/sessions/revoke` | `users.manage` | — |
 | Listar claves y consultar su último uso | `GET /v1/keys` | Sesión propia o administración general | — |

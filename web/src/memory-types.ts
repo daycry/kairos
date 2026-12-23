@@ -7,7 +7,7 @@ export interface Features { observation_state: boolean }
 export interface ProjectQuota { used: number; limit: number }
 export interface ProjectCapabilities {
   permissions: ('read' | 'write' | 'publish' | 'validate')[];
-  share?: ('read' | 'write' | 'read_write')[];
+  share?: ShareLevel[];
   owner?: boolean;
 }
 /** What the credential may do, computed by the server (`GET /v1/auth/me`): the portal shows controls from it; each route still decides.
@@ -29,6 +29,15 @@ export interface Auth { actor: Actor; csrf_token: string; capabilities?: Capabil
 export interface WebSession { id: string; created_at?: string | null; expires_at: string; client_ip?: string | null; current: boolean }
 /** An account of Google that opens the portal for the user. */
 export interface Identity { email?: string | null; created_at: string; last_login_at?: string | null }
+export type ShareLevel = 'read' | 'write' | 'read_write';
+export interface InvitationInput { email?: string; grants: { project_id: string; level: ShareLevel }[] }
+/** `suspended`: whoever made it no longer administers the instance. */
+export interface Invitation {
+  id: string; email?: string | null; grants: InvitationInput['grants']; status: 'pending' | 'used' | 'revoked' | 'expired' | 'suspended';
+  created_by: string; created_at: string; expires_at: string; used_at?: string | null; used_by?: string | null;
+}
+/** An invitation just made: `url` carries its token and is shown once. */
+export interface IssuedInvitation { id: string; url: string; expires_at: string }
 export interface ProjectGrant { project_id: string; permissions: Scope[] }
 export interface User { id: string; username: string; project_ids: string[]; scopes: Scope[] }
 export interface ListedUser extends User { disabled: boolean; grants: ProjectGrant[] }

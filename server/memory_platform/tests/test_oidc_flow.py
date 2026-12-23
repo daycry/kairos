@@ -261,9 +261,9 @@ class StartTests(GoogleFixture):
         answer = self.ask()
         self.assertEqual((answer.status_code, answer.json()['error']['code']), (503, 'google_unavailable'))
 
-    def test_the_invitations_are_refused_until_they_exist(self):
+    def test_an_invitation_that_does_not_exist_starts_nothing(self):
         answer = self.ask(purpose='invitation', invitation_token='kinv_x')
-        self.assertEqual((answer.status_code, answer.json()['error']['code']), (403, 'access_denied'))
+        self.assertEqual((answer.status_code, answer.json()['error']['code']), (403, 'invitation_invalid'))
         self.assertEqual(self.one('SELECT count(*) FROM memory.oidc_states'), 0)
 
 

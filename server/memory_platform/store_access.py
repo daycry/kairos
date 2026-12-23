@@ -10,13 +10,16 @@ those to change an access is declared on `READ_EXCEPTIONS` of that walk, with it
 """
 import secrets
 
+from psycopg import errors as pg_errors
+
 from .config import DEFAULT_PROJECTS_PER_USER
-from . import limits, passwords
+from . import limits, oidc, passwords
 from .auth import token_hash
 from .auth_scope import invalidate_auth
-from .errors import Conflict, Forbidden, MemoryError, NotFound
-from .store_auth import OWNED_PROJECTS, SHARE_LEVELS, audit_issuance_credential
+from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
+from .store_auth import OWNED_PROJECTS, PROJECT_PERMISSIONS, SHARE_LEVELS, _require_public_metadata, audit_issuance_credential
 from .store_common import as_dict, canonical, new_id
+from .store_identity import normal_email
 
 # The advisory lock that serialises every disabling and enabling (T-13): «the last active administrator» is a count over several rows, and two disablings of two different administrators at once
 # would each see the other one still active. Under it the count is exact: each statement of READ COMMITTED sees what the previous holder committed.
@@ -32,6 +35,23 @@ def member_level(permissions):
     """The level (`read`, `write`, `read_write`) whose permissions are exactly the non-`admin` ones given, or None (an administrator with nothing else, or a mix an older route left)."""
     rest = set(permissions) - {'admin'}
     return next((name for name, granted in SHARE_LEVELS.items() if rest == set(granted)), None)
+
+
+def personal_title(claims, email):
+    """«Personal de <name>»: the name Google gives, else the local part of the address. It is text of a third party: one line, printable, short, and plain «Personal» when it looks like a secret."""
+    name = claims.get('name')
+    name = ' '.join(''.join(char if char.isprintable() else ' ' for char in name[:400]).split())[:120] if isinstance(name, str) else ''
+    title = 'Personal de ' + (name or email.split('@')[0])
+    try:
+        _require_public_metadata(title)
+    except MemoryError:
+        return 'Personal'
+    return title
+
+
+def invalid_invitation():
+    """One answer for every reason: whoever holds the link does not learn whether it was used or revoked, or whether a user has that name."""
+    return MemoryError('invitation_invalid', 'The invitation is not valid', 403)
 
 
 def live_sessions(c, actor, user_id):
@@ -119,6 +139,71 @@ class AccessMixin:
                 raise NotFound()
             self._access_changed(c, {'id': None}, 'key.limits_set' if checked is not None else 'key.limits_cleared', resource_id=key_id)
         return {'key_id': key_id, 'limits': checked}
+
+    def _accept_invitation(self, c, claims, invitation_id):
+        """The account of a new Google subject (T-47, CA-23, CA-24, DC-03), in the transaction of its login: the user, its identity, its personal project and the accesses offered, or nothing.
+        Returns the id of the user. `claims` are validated and `google_login` holds the lock of the subject, which has no identity.
+
+        Order: the projects offered (one being deleted is waited for), whoever invited, then the invitation. Whoever invited must STILL be an active global administrator: an invitation is its
+        word, and disabling it takes back the ones nobody accepted. The invitation is spent by one UPDATE, so of two acceptances at once, or of an acceptance and a revocation, the one that
+        commits first wins and the other changes nothing. The e-mail only names the account: a user that already has that name is never touched, the acceptance fails."""
+        row = c.execute('SELECT email,grants,created_by FROM memory.invitations WHERE id=%s', (invitation_id,)).fetchone()
+        email = normal_email(claims.get('email'))
+        if not row or not email:
+            raise invalid_invitation()
+        if row['email'] is not None and row['email'] != email:
+            raise MemoryError('invitation_other_account', 'The invitation is for another account', 403)
+        c.execute('SELECT 1 FROM memory.projects WHERE id=ANY(%s) ORDER BY id FOR KEY SHARE', ([grant['project_id'] for grant in row['grants']],))
+        c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (row['created_by'],))
+        invalidate_auth(c)
+        inviter = {'id': row['created_by'], 'credential_type': 'bootstrap'}
+        try:
+            self._global_admin(c, inviter)
+        except (Forbidden, Unauthorized):
+            raise invalid_invitation() from None
+        if not c.execute('UPDATE memory.invitations SET used_at=clock_timestamp() WHERE id=%s AND used_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp()', (invitation_id,)).rowcount:
+            raise invalid_invitation()
+        if c.execute('SELECT 1 FROM memory.actors WHERE lower(username)=%s', (email,)).fetchone():
+            raise invalid_invitation()
+        user_id = new_id()
+        try:
+            c.execute('INSERT INTO memory.actors(id,username,password_hash) VALUES(%s,%s,%s)', (user_id, email, passwords.EXTERNAL_PASSWORD_HASH))
+        except pg_errors.UniqueViolation:  # another acceptance of the same address, at once
+            raise invalid_invitation() from None
+        c.execute('UPDATE memory.invitations SET used_by=%s WHERE id=%s', (user_id, invitation_id))
+        c.execute('INSERT INTO memory.actor_identities(issuer,subject,actor_id,email,last_login_at) VALUES(%s,%s,%s,%s,clock_timestamp())', (oidc.ISSUER, claims['sub'], user_id, email))
+        personal = None
+        while not personal:  # eight hex digits: a taken one is tried again
+            personal = c.execute('INSERT INTO memory.projects(id,title,policy,owner_actor_id,personal,mapping) VALUES(%s,%s,%s::jsonb,%s,true,%s::jsonb) ON CONFLICT (id) DO NOTHING RETURNING id',
+                                 ('personal-' + secrets.token_hex(4), personal_title(claims, email), canonical({'capture_mode': 'off', 'temporal_projection': False}), user_id, '{}')).fetchone()
+        granted = [(personal['id'], PROJECT_PERMISSIONS)]
+        for grant in row['grants']:
+            try:
+                self._delegate(c, inviter, [grant['project_id']], SHARE_LEVELS[grant['level']])
+            except (Forbidden, NotFound):  # what whoever invited may no longer give is left out, and the audit says so
+                self._audit(c, {'id': user_id}, 'invitation.grant_omitted', grant['project_id'], invitation_id)
+            else:
+                granted.append((grant['project_id'], SHARE_LEVELS[grant['level']]))
+        for project_id, permissions in granted:
+            for permission in permissions:
+                c.execute('INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,%s)', (user_id, project_id, permission))
+        self._access_changed(c, {'id': user_id}, 'invitation.accepted', resource_id=invitation_id)
+        return user_id
+
+    def _use_pending_link(self, c, claims):
+        """The user to whom the operator promised this Google account (T-47, CA-25, DC-03; made by `memory-admin`), now linked to it, or None. Only for a subject without an identity
+        (`google_login` looked, under the lock of the subject) whose VERIFIED e-mail is the one of a live link: the only time an e-mail finds a user. A disabled user is not linked and its
+        link is not spent. One UPDATE spends it, so of two accounts with one address the first gets the user."""
+        email = normal_email(claims.get('email'))
+        link = email and c.execute('SELECT id,actor_id FROM memory.pending_links WHERE lower(email)=%s AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp()', (email,)).fetchone()
+        if not link or not c.execute('SELECT 1 FROM memory.actors WHERE id=%s AND NOT disabled FOR SHARE', (link['actor_id'],)).fetchone():
+            return None
+        if not c.execute('UPDATE memory.pending_links SET consumed_at=clock_timestamp(),consumed_subject=%s WHERE id=%s AND consumed_at IS NULL AND revoked_at IS NULL '
+                         'AND expires_at>clock_timestamp()', (claims['sub'], link['id'])).rowcount:
+            return None
+        c.execute('INSERT INTO memory.actor_identities(issuer,subject,actor_id,email,last_login_at) VALUES(%s,%s,%s,%s,clock_timestamp())', (oidc.ISSUER, claims['sub'], link['actor_id'], email))
+        self._access_changed(c, {'id': link['actor_id']}, 'identity.linked', resource_id=link['actor_id'])
+        return link['actor_id']
 
     def set_user_disabled(self, actor, user_id, disabled):
         """`PATCH /v1/users/{id}` (CA-03): the global administrator disables or enables a user. Disabling closes every session of the user and leaves the keys without value while it lasts

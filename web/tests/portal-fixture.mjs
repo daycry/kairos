@@ -7,10 +7,10 @@ export const session = { actions: ['account.sessions'], delegate: {}, delegate_k
 const allowed = { alpha: ['read', 'write', 'publish', 'validate', 'admin'] };
 export const admin = { actions: [...session.actions, 'projects.create', 'users.list', 'users.manage'], delegate: allowed, delegate_keys: allowed };
 
-export async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'publish', 'validate'], capabilities = admin, route = '?view=search', pathname = '/portal.html', visited = [], handler, time } = {}) {
+export async function portal({ loggedIn = true, scopes = ['read', 'write', 'admin', 'publish', 'validate'], capabilities = admin, route = '?view=search', hash = '', pathname = '/portal.html', visited = [], handler, time } = {}) {
   const { document, body, globals } = createDom();
   const mount = document.createElement('div'); mount.id = 'memory-app'; body.append(mount);
-  const calls = []; const location = { search: route, pathname, origin: 'http://localhost:5173', assign(url) { visited.push(url); } };
+  const calls = []; const addresses = []; const location = { search: route, hash, pathname, origin: 'http://localhost:5173', assign(url) { visited.push(url); } };
   const streams = [];
   const actor = { id: 'ana-id', username: 'Ana', scopes, project_ids: ['alpha'] };
   const fetch = async (url, options) => {
@@ -24,12 +24,12 @@ export async function portal({ loggedIn = true, scopes = ['read', 'write', 'admi
     if (path.endsWith('/policy')) return new Response(JSON.stringify({ capture_mode: 'summary', temporal_projection: false }));
     return new Response(JSON.stringify({ items: [] }));
   };
-  const context = vm.createContext({ document, window: new EventTarget(), location, history: Object.fromEntries(['pushState', 'replaceState'].map(name => [name, (_a, _b, url) => { location.search = url.includes('?') ? `?${url.split('?')[1]}` : ''; }])),
+  const context = vm.createContext({ document, window: new EventTarget(), location, history: Object.fromEntries(['pushState', 'replaceState'].map(name => [name, (_a, _b, url) => { addresses.push(url); location.hash = url.includes('#') ? '#' + url.split('#')[1] : ''; location.search = url.includes('?') ? `?${url.split('?')[1]}` : ''; }])),
     ...globals,
     Event, EventTarget, setTimeout, clearTimeout, fetch, Response, URL, URLSearchParams, AbortController, DOMException, Intl, crypto: webcrypto, TextEncoder, TextDecoder,
     ...(time ? { Date: time.Date, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout } : {}),
     navigator: { clipboard: { async writeText() {} } }, confirm: () => true, console });
   const load = moduleLoader(context);
   await (await load(new URL('../src/memory-portal.ts', import.meta.url))).evaluate(); await load.settle();
-  return { body, mount, calls, ...fixtureApi(body, { settle: load.settle }), context, document, streams };
+  return { body, mount, calls, ...fixtureApi(body, { settle: load.settle }), context, document, streams, addresses };
 }
