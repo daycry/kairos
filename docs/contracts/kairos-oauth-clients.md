@@ -18,9 +18,14 @@ Every value in this document and in the examples is synthetic: `https://kairos.e
 
 ## Clean cut, no fallback
 
-`kairos-mem` 1.0.0 only uses `mpo_` tokens obtained through the flows below, and custom-agents 5.0.0 only reaches Kairos through `kairos-mem`. Neither falls back to an `mp_` key. The server keeps accepting the `mp_` keys that already exist (CA-44), but these clients no longer use them.
+`kairos-mem`, from 1.0.0, only uses `mpo_` tokens obtained through the flows below and never falls back to an `mp_` key. The server keeps accepting `mp_` keys (CA-44).
 
-**custom-agents 5.0.0 never runs OAuth**, with or without `kairos-mem`: it has no `client_id`, no login and no token of its own. It does not talk to Kairos directly. It talks to a **memory provider** through a versioned contract agreed between `kairos-mem` and custom-agents (CA-81): save, search, context, status and candidates (with `ack`), plus the enricher extension. That contract is owned and published by the `kairos-mem` repository, in `contracts/memory/v1/README.md` (draft agreed at commit `0e3496a` of `daycry/kairos-mem`, or later); this document does not duplicate it. `kairos-mem` is the native provider; claude-mem is the alternative one, through an adapter on the custom-agents side, and it never reaches Kairos. Without a provider, custom-agents keeps working with its ledger and its curated canon, without session memory.
+**How custom-agents 5.x reaches Kairos** depends on the configuration of the project, not on whether `kairos-mem` is installed:
+
+- **Without `read_key_file` or `write_key_file`**, everything goes through the CLI of `kairos-mem` (contract `cli` v1). If `kairos-mem` is missing or fails, custom-agents reports the error and never falls back to a key.
+- **With either of those fields**, it keeps the earlier mode: it calls Kairos directly with the `mp_` key. It exists so that current configurations keep working, and this contract does not cover it. Removing the two fields is the manual move to the first mode.
+
+**custom-agents never runs OAuth**, with or without `kairos-mem`: it has no `client_id`, no login and no token of its own. Version 5.0.0 uses three commands of the CLI v1: `version`, `status` and `call`. A later version will talk to a **memory provider**, and the rest of this section describes that agreement, which 5.0.0 does not include yet. The provider answers through a versioned contract agreed between `kairos-mem` and custom-agents (CA-81): save, search, context, status and candidates (with `ack`), plus the enricher extension. That contract is owned and published by the `kairos-mem` repository, in `contracts/memory/v1/README.md` (draft agreed at commit `0e3496a` of `daycry/kairos-mem`, or later); this document does not duplicate it. `kairos-mem` is the native provider; claude-mem is the alternative one, through an adapter on the custom-agents side, and it never reaches Kairos. Without a provider, custom-agents keeps working with its ledger and its curated canon, without session memory.
 
 What this contract needs from that provider contract, and nothing else:
 
@@ -29,7 +34,7 @@ What this contract needs from that provider contract, and nothing else:
 - **Discovery and calls.** custom-agents finds `kairos-mem` as the CLI v1 says, negotiates with `kairos-mem version --json` (`contracts.memory: "1"`), and keeps using `kairos-mem status --json --root <dir>` (§9) and `kairos-mem call <tool> --json` for what only makes sense with Kairos. It never calls `kairos-mem token`, never calls `/v1/auth/me` and never reads the store where `kairos-mem` keeps its token. The token format and where it is stored are private to `kairos-mem`.
 - **Who owns each contract.** The CLI contract (`contracts/cli/v1/`, `contract: "1"`) and the memory provider contract (`contracts/memory/v1/`) belong to the `kairos-mem` repository, not to this document.
 
-> DC-13 said that custom-agents asks for the token with `kairos-mem token`, and that it runs OAuth itself with its own `client_id` when `kairos-mem` is missing. CA-73 (commit `b140fcb`) replaced the first with `status` and `call`, and the custom-agents session of 2026-12-16 dropped the second: custom-agents 5.0.0 does no OAuth at all. The agreement of 2026-12-17 (CA-81) then put a memory provider contract between custom-agents and `kairos-mem`, so the custom-agents adapter named `kairos` no longer exists: it is the provider `kairos-mem`. This contract follows all three.
+> DC-13 said that custom-agents asks for the token with `kairos-mem token`, and that it runs OAuth itself with its own `client_id` when `kairos-mem` is missing. CA-73 (commit `b140fcb`) replaced the first with `status` and `call`, and the custom-agents session of 2026-12-16 dropped the second: custom-agents 5.0.0 does no OAuth at all. The agreement of 2026-12-17 (CA-81) then put a memory provider contract between custom-agents and `kairos-mem`, so in the version that adopts it the custom-agents adapter named `kairos` becomes the provider `kairos-mem`. This contract follows all three.
 
 ## 1. Discovery
 
