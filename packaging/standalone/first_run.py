@@ -22,6 +22,7 @@ READY = STATE / 'installed.json'
 PENDING = STATE / 'installing.json'
 CODE = Path('/tmp/kairos-setup-code')
 MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9./:_-]{0,159}')
+LOCK_WAIT = 30  # seconds a start waits for another job that changes the installation: a write takes less than one; the rest is somebody answering the questions of `configure-google`
 SEAL_WAIT = 300  # seconds the API waits for the `seal` job before it stops (and its restart policy tries again)
 # The only settings the setup writes to installed.json and the only ones `main` turns into the environment of api and worker (T-100 S2-1).
 SETTINGS = ('MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_LLM_MODEL', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER',
@@ -311,7 +312,7 @@ def prepare():
     if not dsn.exists():
         atomic(dsn, expected, 0o400, RUNTIME)
     if READY.exists():
-        seal()
+        seal_installed()
     elif _sealed(STATE) or _sealed(PRIVATE) or _sealed(IDENTITY):
         # T-100 S2-1: only `seal` leaves a volume like this, so Kairos was installed and installed.json went missing. Never reopen the volumes to the runtime.
         raise SystemExit('Kairos was already installed on these volumes but its settings (installed.json) are missing. '
@@ -479,9 +480,14 @@ def setup(store):
         raise SystemExit(1)
 
 
+class Busy(SystemExit):
+    """Another job holds the lock of `only_one`."""
+
+
 @contextmanager
-def only_one():
-    """One change of a sealed installation at a time, questions included: the second job stops before it reads or writes anything. The kernel frees the lock when the process ends."""
+def only_one(wait=0):
+    """One change of a sealed installation at a time, questions included: the second job stops, after `wait` seconds, before it reads or writes anything. The kernel frees the lock
+    when the process ends, however it ends."""
     try:
         import fcntl
     except ImportError:  # the tests on Windows; the container is always Linux
@@ -489,13 +495,30 @@ def only_one():
         return
     folder = os.open(STATE, os.O_RDONLY)
     try:
-        try:
-            fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise SystemExit('Otro proceso está cambiando la configuración. Espera a que termine y repite el comando. No se ha cambiado nada.') from None
+        limit = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= limit:
+                    raise Busy('Otro proceso está cambiando la configuración. Espera a que termine y repite el comando. No se ha cambiado nada.') from None
+            time.sleep(0.1)
         yield
     finally:
         os.close(folder)
+
+
+def seal_installed():
+    """The seal of a start (`prepare` and the `seal` job), never in the middle of another job: `_drop_unused` would remove the secret that `configure-google` wrote and has not named
+    yet. When that job holds the lock for longer than LOCK_WAIT, nothing is touched: volumes that are already sealed need nothing more, and any others stop the start."""
+    try:
+        with only_one(LOCK_WAIT):
+            return seal()
+    except Busy:
+        if not sealed():
+            raise SystemExit('Another job is changing the settings and the volumes are not sealed yet. Nothing was changed: wait for it to end and run `docker compose up -d` again.') from None
+    print('Another job (configure-google) is changing the settings. The volumes are already sealed: the start goes on without touching them.')
 
 
 def reconfigure(changes, private=()):
@@ -618,7 +641,7 @@ def main(role, arguments=()):
     while not READY.exists():
         time.sleep(1)
     if role == 'seal':
-        return seal()
+        return seal_installed()
     if role == 'api':
         # The API keeps the mounts of the provider and settings volumes: it becomes the application only once root owns them, so it can no longer undo the seal.
         for _ in range(SEAL_WAIT):
