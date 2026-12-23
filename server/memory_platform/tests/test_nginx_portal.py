@@ -53,7 +53,7 @@ class PortalNginxTests(unittest.TestCase):
             'location /memory-api/ {': ['http://memory_api$uri'],
             'location /v1/ {': ['http://memory-api:8790'],
             'location = /oauth/google/callback {': ['http://memory-api:8790'],
-            'location /mcp {': ['http://memory-mcp:8791'],
+            'location /mcp {': ['http://memory_mcp'],
             'location = /health/ready {': ['http://memory-api:8790/health/ready'],
         })
         self.assertEqual(len(re.findall(r'proxy_pass\s', re.sub(r'#.*', '', CONF))), 5, 'no proxy_pass outside those locations')

@@ -30,8 +30,14 @@ def directives(location):
 class McpRouteTests(unittest.TestCase):
     def test_mcp_goes_to_kairos_mcp_not_to_the_api(self):
         mcp = directives(block('location /mcp {'))
-        self.assertIn('proxy_pass http://memory-mcp:8791;', mcp)
+        self.assertIn('proxy_pass http://memory_mcp;', mcp)
         self.assertFalse([line for line in mcp if '8790' in line or 'memory-api' in line])
+
+    def test_nginx_asks_again_for_the_address_of_kairos_mcp_and_never_for_the_one_of_the_api(self):
+        # Docker may give memory-mcp another address when it restarts: with the one of the start, `/mcp` answered 502 until nginx restarted (T-109). The API has a fixed one.
+        self.assertIn('upstream memory_mcp { zone memory_mcp 64k; server memory-mcp:8791 resolve; }', CONF)
+        self.assertRegex(CONF, r'\n    resolver 127\.0\.0\.11 valid=\d+s ipv6=off;')
+        self.assertNotRegex(CONF, r'memory-api:8790 resolve')
 
     def test_mcp_keeps_its_timeouts_buffers_and_host(self):
         mcp = directives(block('location /mcp {'))
