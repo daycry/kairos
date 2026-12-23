@@ -1,3 +1,6 @@
+-- The whole migration is ONE transaction, and from its first statements on it takes locks a writer (or, with `ADD COLUMN IF NOT EXISTS`, a reader) can hold: without this limit a repeated `migrate`
+-- waited for ever behind an open transaction, with everybody else behind it. It gives up whole after 5 s and can be repeated.
+SET LOCAL lock_timeout = '5s';
 CREATE SCHEMA IF NOT EXISTS memory;
 CREATE TABLE IF NOT EXISTS memory.schema_versions(version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT clock_timestamp());
 CREATE TABLE IF NOT EXISTS memory.actors(id text PRIMARY KEY, username text UNIQUE NOT NULL, password_hash text NOT NULL, is_admin boolean NOT NULL DEFAULT false, disabled boolean NOT NULL DEFAULT false);

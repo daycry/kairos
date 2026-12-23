@@ -3,6 +3,8 @@ import ast
 import os
 from pathlib import Path
 import re
+import threading
+import time
 import unittest
 from unittest.mock import patch
 import uuid
@@ -617,6 +619,41 @@ class AccessSchemaTests(unittest.TestCase):
         store.migrate()
         with self.psycopg.connect(self.dsn) as c:
             self.assertEqual(c.execute(definition).fetchone()[0], self.V18_INDEX)
+
+    def test_a_migration_with_an_open_write_gives_up_in_seconds_leaves_nothing_and_can_be_repeated(self):
+        """The first statements of `schema.sql` lock `memory_items` too (`CREATE INDEX IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`): without a limit of their own they waited for ever."""
+        store = Store(self.dsn)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:  # as version 17 left it
+            c.execute("INSERT INTO memory.projects(id,title) VALUES('p1','P1')")
+            c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,search_vector) "
+                      "VALUES('p1','m1',1,'h','note','{\"title\":\"t\"}','s','a',now(),''::tsvector)")
+            c.execute('DROP INDEX memory.memory_items_session')
+            c.execute('DELETE FROM memory.schema_versions WHERE version=18')
+        with self.psycopg.connect(self.dsn) as c:
+            before = catalog_snapshot(c)
+        failures = []
+
+        def migrate():
+            try:
+                store.migrate()
+            except Exception as failure:
+                failures.append(failure)
+        with self.psycopg.connect(self.dsn) as writer:
+            writer.execute("UPDATE memory.memory_items SET version=1 WHERE id='m1'")
+            started, attempt = time.monotonic(), threading.Thread(target=migrate)
+            attempt.start()
+            attempt.join(20)
+            waited, gave_up = time.monotonic()-started, not attempt.is_alive()
+            writer.rollback()
+        attempt.join()
+        self.assertTrue(gave_up, 'still waiting after %.0f s' % waited)
+        self.assertEqual([type(failure).__name__ for failure in failures], ['LockNotAvailable'])
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(catalog_snapshot(c), before)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            assert_contiguous_versions(self, c, 18)
 
     def test_version_18_is_built_before_the_versions_that_lock_projects(self):
         """As the indexes of version 16: an upgrade over several versions never holds ACCESS EXCLUSIVE on `projects` while an index of `memory_items` is built."""

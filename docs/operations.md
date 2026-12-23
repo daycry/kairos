@@ -588,7 +588,7 @@ El resumen, los listados recientes, el resumen de sesión y el Mapa leen una par
 
 | Lectura | Qué lee como mucho | Cómo lo dice |
 |---|---|---|
-| `GET /v1/overview` | 100 proyectos. Por proyecto: 500 trabajos de cada estado, las 5.000 memorias vivas más recientes (20.000 entre todos), 2.000 eventos (10.000 entre todos) y las 50 listas de trabajo más recientes del equipo y otras 50 propias (500 de cada clase entre todos). Muestra 10 tareas y 20 agentes por proyecto, y 20 avisos de cada tipo | `jobs.capped`, `truncated` en cada bloque `capped` en el aviso cuyo recuento se paró en el tope, y `attention_more` con los avisos que no se muestran |
+| `GET /v1/overview` | 100 proyectos. Por proyecto: 500 trabajos de cada estado, las 5.000 memorias vivas más recientes (20.000 entre todos), 2.000 eventos (10.000 entre todos) y las 50 listas de trabajo más recientes del equipo y otras 50 propias (500 de cada clase entre todos). Para el aviso de hechos sin dibujar mira además hasta 10.000 memorias más antiguas entre todos. Muestra 10 tareas y 20 agentes por proyecto, y 20 avisos de cada tipo | `jobs.capped`, `truncated` en cada bloque, `capped` en el aviso cuyo recuento se paró en el tope, y `attention_more` con los avisos que no se muestran |
 | Listados con `order=recent` | Una página de hasta 100 | `has_more` y `next_cursor` |
 | Listados con `validation_status` | 10.000 memorias por página: una página puede venir corta, o vacía, y tener siguiente | `has_more` y `next_cursor` |
 | `GET /v1/sessions/{id}/summary` | Las 2.000 memorias más recientes de la sesión. Muestra 50, y hasta 100 iniciativas, tareas y artefactos y 100 documentos | `truncated` |
@@ -617,7 +617,8 @@ Mediana y percentil 95 en una base aislada con datos sintéticos: 598.000 memori
 
 **Migración a la versión 18.** Añade el índice parcial `memory_items_session` sobre `memory_items (project_id, session_id, occurred_at, id) WHERE NOT deleted AND superseded_by IS NULL`, con el que el resumen de una sesión deja de leer todas las memorias del proyecto. No cambia ninguna fila ni columna.
 
-- **Bloqueo:** se crea **sin `CONCURRENTLY`**, como los de las versiones 11, 12 y 16: toma `SHARE` sobre `memory.memory_items` hasta el COMMIT de la migración, así que las lecturas siguen y las escrituras de memorias esperan. Lleva `lock_timeout` de 5 s: si no consigue el bloqueo, la migración falla entera y se repite sin pérdida. Una migración repetida omite el bloque.
+- **Bloqueo:** se crea **sin `CONCURRENTLY`**, como los de las versiones 11, 12 y 16: toma `SHARE` sobre `memory.memory_items` hasta el COMMIT de la migración, así que las lecturas siguen y las escrituras de memorias esperan. Si no consigue el bloqueo, la migración falla entera a los 5 s y se repite sin pérdida. Una migración repetida omite el bloque.
+- **Espera máxima:** desde esta versión el `lock_timeout` de 5 s rige desde la primera sentencia de `schema.sql`. Antes, las primeras (que también bloquean `memory.memory_items`) esperaban sin límite a que acabara una escritura abierta. Por eso `migrate`, también repetido, falla a los 5 s si hay una transacción abierta sobre esas tablas, incluida una lectura larga como un volcado: espera a que acabe y repítelo.
 - **Duración medida** (PostgreSQL 17.11 aislado, 600.000 memorias, 782 MB de tabla): entre 8 y 14 s, y 49 MB de índice.
 - **Lecturas:** el resumen de una sesión de 20 memorias pasa de 1.143 a 103 ms de mediana.
 - **Escrituras:** aceptar un evento cuesta 224 ms con el índice y 196 ms sin él (mediana de 400). En una carga de 20.000 filas en una sentencia, 43,5 s frente a 33,8 s. La máquina estaba cargada: vale la proporción (un 14 % y un 29 % más), no los tiempos.

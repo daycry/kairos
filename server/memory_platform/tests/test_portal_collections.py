@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 import uuid
 from fastapi.testclient import TestClient
+import psycopg
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
@@ -309,6 +310,26 @@ class RecentOrderTests(unittest.TestCase):
                     page = client.get('/v1/'+path, params={'project_id': self.project, 'validation_status': status}).json()
                     self.assertEqual({item['item_id'] for item in page['items']}, {ids[name, rule] for name in names for rule in ((True,) if path == 'rules' else (True, False))})
                     self.assertEqual({item['validation_status'] for item in page['items']}, {status})
+
+    def test_a_cursor_nested_too_deep_is_refused(self):
+        deep = base64.urlsafe_b64encode(b'['*2999).decode().rstrip('=')
+        response = self.client().get('/v1/notes', params={'project_id': self.project, 'cursor': deep})
+        self.assertEqual((response.status_code, response.json()['error']['code']), (422, 'invalid_cursor'))
+
+    def test_a_text_that_postgresql_does_not_hold_is_a_refused_request_in_every_read(self):
+        client = self.client()
+        refused = [('/v1/'+kind, {'project_id': self.project, name: 'a\x00b'}) for kind in ('notes', 'sessions', 'jobs', 'history', 'observations', 'rules', 'activity-log') for name in ('category', 'session_id', 'q')]
+        refused += [('/v1/jobs/a%00b', {}), ('/v1/events/a%00b', {})]
+        for path, params in refused:
+            with self.subTest(path=path, params=params):
+                response = client.get(path, params=params)
+                self.assertEqual((response.status_code, response.json()['error']['code']), (422, 'invalid_request'))
+
+    def test_any_other_data_error_of_the_database_is_still_a_failure_of_the_service(self):
+        with patch.object(self.store, 'stats', side_effect=psycopg.errors.NumericValueOutOfRange('integer out of range')):
+            client = self.client()
+            response = TestClient(client.app, headers=client.headers, raise_server_exceptions=False).get('/v1/stats', params={'project_id': self.project})
+        self.assertEqual((response.status_code, response.json()['error']['code']), (503, 'service_unavailable'))
 
     def test_a_page_by_validation_status_examines_a_bounded_stretch_and_its_cursor_goes_on_from_there(self):
         """No index covers the status: a rare one would read the whole project (4.5 s with 400,000 memories). A page stops after `VALIDATION_SCAN` of them, says so and the walk still finds them all."""

@@ -168,6 +168,17 @@ class BoundsAndPassesTests(GraphFixture):
             self.assertTrue(self.graph()['stats']['truncated']['links'])
             self.assertTrue(store_graph._related(self.store, self.actor, [self.project], self.store.search_items(self.actor, [self.project], '', 10), {}, False)[1])
 
+    def test_replaced_memories_that_were_not_read_are_said_though_every_link_of_the_map_fits(self):
+        """The ones read are dropped by the bound of the anchors, so no link is ever refused: only the read itself knows that there were more."""
+        ref = self.ingest('New')
+        self.seed(4, session=lambda index: '')
+        with self.store.transaction() as c:
+            c.execute("UPDATE memory.memory_items SET superseded_by=%s WHERE project_id=%s AND id<>%s", (ref.split(':')[2], self.project, ref.split(':')[2]))
+        with patch.multiple(store_graph, MAX_LINKS=3, MAX_ANCHOR_NODES=1):
+            stats = self.graph()['stats']
+        self.assertLess(stats['links'], 3)
+        self.assertEqual(stats['truncated'], {'links': True, 'anchors': True})
+
     def test_a_withdrawn_memory_or_document_is_not_in_the_map_though_someone_points_to_it(self):
         gone = document(title='Gone')
         self.store.publish_document(self.actor, self.project, gone)

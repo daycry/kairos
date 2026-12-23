@@ -9,7 +9,7 @@ import uuid
 
 from fastapi.testclient import TestClient
 
-from memory_platform import routes_overview
+from memory_platform import routes_overview, store_graph
 from memory_platform.errors import Forbidden
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
@@ -307,6 +307,21 @@ class OverviewTests(OverviewFixture):
         with patch.multiple(routes_overview, JOBS_CAP=2, MEMORY_WINDOW=2):
             self.assertEqual(alerts(), [('jobs_failed', 'p1', 2, True), ('facts_off', 'p1', 2, True)])
 
+    def test_facts_older_than_the_memories_counted_still_raise_the_alert(self):
+        fact = {'content': 'T-30 toca lib/cli.mjs', 'facts': [{'subject': 'T-30', 'predicate': 'toca', 'object': 'lib/cli.mjs', 'evidence_quote': 'T-30 toca lib/cli.mjs'}]}
+        for project in ('p1', 'p2', 'p3'):
+            self.store.set_policy(self.admin, project, {'capture_mode': 'summary', 'temporal_projection': project == 'p3'})
+            for index in range(4):
+                self.ingest(project, occurred_at=f'2026-11-02T1{index}:00:00Z', payload=fact if index == 0 and project != 'p2' else {})
+        def alerts(**bounds):
+            with patch.multiple(routes_overview, **bounds):
+                return [(alert['kind'], alert['project_id'], alert['count'], alert.get('capped')) for alert in self.get('/v1/overview', self.session('root-user'))['attention']]
+        self.assertEqual(alerts(MEMORY_WINDOW=2), [('facts_off', 'p1', 1, True)], 'one or more, and nothing for the project without facts or with its projection on')
+        with patch.object(routes_overview, 'MEMORY_WINDOW', 2), self.statements() as seen:
+            routes_overview.overview(self.store, self.actor('ana')['actor'], ['p1'])
+        self.assertNotIn(routes_overview.OLDER_FACTS_SQL, seen, 'who cannot turn the projection on is not asked to pay for it')
+        self.assertEqual(alerts(MEMORY_WINDOW=2, FACTS_SCAN=2), [], 'shared between the two projects asked: one more memory each, and the fact is the second')
+
     def test_an_expiring_token_the_caller_may_not_rotate_is_offered_for_review(self):
         issued = self.key('bea')
         with self.store.transaction() as c:
@@ -319,6 +334,16 @@ class OverviewTests(OverviewFixture):
         with self.assertRaises(Forbidden):
             self.store.rotate_key(self.actor('bea')['actor'], issued['id'])
         self.assertEqual(offered('root-user'), [(issued['id'], 'rotate')], 'the global administrator may')
+
+    def test_a_key_is_offered_to_rotate_only_the_keys_of_its_own_family(self):
+        scopes = ('read', 'admin')
+        caller, other = self.key('bea', scopes=scopes), self.key('bea', scopes=scopes)
+        with self.store.transaction() as c:
+            c.execute('UPDATE memory.api_keys SET expires_at=%s WHERE id=ANY(%s)', (datetime.now(timezone.utc)+timedelta(days=3), [caller['id'], other['id']]))
+        found = self.get('/v1/overview', {'Authorization': 'Bearer '+caller['token']})['attention']
+        self.assertEqual({alert['credential_id']: alert['action'] for alert in found if alert['kind'] == 'token_expiring'}, {caller['id']: 'rotate', other['id']: 'review'})
+        with self.assertRaises(Forbidden):
+            self.store.rotate_key(self.auth.authenticate_bearer(caller['token']), other['id'])
 
     def test_the_number_of_statements_does_not_grow_with_the_projects(self):
         with self.store.transaction() as c:
@@ -419,6 +444,38 @@ class SessionSummaryTests(OverviewFixture):
             return [(row['name'], row['memories']) for row in found['touched']], [(row['title'], row['memories']) for row in found['documents']][:1], len(found['documents']), found['truncated']
         self.assertEqual(summary(3), ([('c', 2), ('a', 1), ('b', 1)], [('Design 2', 2)], 3, False))
         self.assertEqual(summary(2), ([('c', 2), ('a', 1)], [('Design 2', 2)], 2, True))
+
+    def test_each_bound_of_the_summary_says_it_on_its_own_and_a_cited_id_has_no_case(self):
+        sources = [document(document_id=f'abcdef00-0000-4000-8000-00000000000{index}', title=f'Design {index}') for index in range(3)]
+        for source in sources:
+            self.store.publish_document(self.admin, 'p1', source)
+        self.ingest(session_id='tags', payload={'tags': ['tarea:a', 'tarea:b', 'tarea:c']})
+        self.ingest(session_id='cites', payload={'evidence': [f"documental:p1:{source['document_id'].upper()}:1" for source in sources]})
+        for listed, truncated in ((2, True), (3, False)):
+            for session, counts in (('tags', (listed, 0)), ('cites', (0, listed))):
+                with self.subTest(session=session, listed=listed), patch.object(routes_overview, 'SESSION_LISTED', listed):
+                    found = self.get(f'/v1/sessions/{session}/summary', self.bearer(), project_id='p1')
+                    self.assertEqual((len(found['touched']), len(found['documents']), found['truncated']), (*counts, truncated))
+
+    def test_the_names_of_the_tags_are_trimmed_as_the_map_trims_them(self):
+        tags = ['tarea:\u00a0', 'tarea:\u3000\u2003', 'tarea:\x1c', 'tarea:\u00a0T-1\u2009', 'tarea: T-1', 'tarea:T 2', 'tarea:\u200bT-3']
+        self.ingest(session_id='s', payload={'tags': tags})
+        found = self.get('/v1/sessions/s/summary', self.bearer(), project_id='p1')['touched']
+        self.assertEqual({row['name'] for row in found}, {name for _, name in store_graph.tag_names(tags, ('tarea',))})
+        self.assertEqual({row['name'] for row in found}, {'T-1', 'T 2', '\u200bT-3'})
+
+    def test_tags_or_evidence_that_are_no_list_do_not_break_the_summary(self):
+        self.ingest(session_id='s', payload={'tags': ['tarea:ok']})
+        odd = [self.ingest(session_id='s')['item_id'] for _ in range(4)]
+        with self.store.transaction() as c:
+            for identity, value in zip(odd, ('"text"', 'null', '{"a": 1}', '7')):  # rows of another release: the contract of today refuses them
+                c.execute("UPDATE memory.memory_items SET payload=payload||jsonb_build_object('tags',%s::jsonb,'evidence',%s::jsonb) WHERE project_id='p1' AND id=%s", (value, value, identity))
+        found = self.get('/v1/sessions/s/summary', self.bearer(), project_id='p1')
+        self.assertEqual((found['memories']['total'], [row['name'] for row in found['touched']], found['documents']), (5, ['ok'], []))
+
+    def test_a_capture_nested_too_deep_is_a_tool_use_and_no_failure(self):
+        row = {'tool_content': '['*200_000, 'tool_tag': 'tool:Bash', 'hook': 'PostToolUse', 'title': 'Bash'}
+        self.assertEqual(routes_overview._tool_use(row), ('Bash', False))
 
     def test_a_citation_of_another_project_is_not_one_of_the_document_with_the_same_id_here(self):
         source = document()

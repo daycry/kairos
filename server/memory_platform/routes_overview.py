@@ -54,6 +54,7 @@ def collection_filters(kind):
 OVERVIEW_PROJECTS = 100  # as many as `GET /v1/projects` lists
 JOBS_CAP = 500  # jobs counted per project and state; from here on the count means «this many or more»
 MEMORY_WINDOW, MEMORY_BUDGET = 5000, 20_000  # the newest live memories counted per project, and in the whole answer (shared among its projects)
+FACTS_SCAN = 10_000  # memories older than the ones counted that are looked at, in the whole answer, for facts nobody draws
 EVENT_WINDOW, EVENT_BUDGET = 2000, 10_000  # the same for the events since `since`
 WORK_LISTS, WORK_BUDGET = 50, 500  # the newest lists read per project (of the team, and of the caller), and in the whole answer: one list may hold 128 KB
 WORK_ITEMS = 10  # entries of work shown per project (the counts are of all of them)
@@ -67,6 +68,10 @@ EVENT_TYPES = ('note', 'summary', 'learning', 'correction', 'session_start', 'se
 JOBS_SQL = """SELECT p.id AS project_id,s.state,n.n,n.oldest FROM unnest(%s::text[]) AS p(id) CROSS JOIN unnest(%s::text[]) AS s(state)
     CROSS JOIN LATERAL (SELECT count(*) AS n,min(b.created_at) AS oldest FROM (
         SELECT j.created_at FROM memory.jobs j WHERE j.project_id=p.id AND j.state=s.state ORDER BY j.created_at,j.id LIMIT %s) b) n"""
+# Which of these projects hold a fact among the memories that follow the ones counted: it stops at the first. Index `memory_items_occurred`.
+OLDER_FACTS_SQL = """SELECT p.id FROM unnest(%s::text[]) AS p(id) WHERE EXISTS (SELECT 1 FROM (
+        SELECT m.payload FROM memory.memory_items m WHERE m.project_id=p.id AND NOT m.deleted AND m.superseded_by IS NULL ORDER BY m.occurred_at DESC,m.id DESC OFFSET %s LIMIT %s) i
+    WHERE i.payload->'facts'->0 IS NOT NULL)"""
 # The newest live memories of each project: index `memory_items_occurred`.
 MEMORIES_SQL = """SELECT p.id AS project_id,w.status,w.is_rule,count(*) FILTER (WHERE w.place<=%s) AS n,count(*) FILTER (WHERE w.place<=%s AND w.has_facts) AS with_facts,bool_or(w.place>%s) AS more
     FROM unnest(%s::text[]) AS p(id) CROSS JOIN LATERAL (
@@ -169,6 +174,11 @@ def overview(store, actor, project_ids=None, since=None):
                     counts[row['status']] = counts.get(row['status'], 0)+row['n']
                 memories['truncated'] |= row['more']
                 with_facts[row['project_id']] += row['with_facts']
+            unseen = [project_id for project_id, project in found.items() if project['memories']['truncated'] and not with_facts[project_id] and not project['temporal_projection']
+                      and _may(store, c, actor, project_id, 'admin')]
+            if unseen:
+                for row in c.execute(OLDER_FACTS_SQL, (unseen, window, max(1, FACTS_SCAN//len(unseen)))):
+                    with_facts[row['id']] = 1  # «one or more»: the alert says that its count is capped
             window = max(1, min(EVENT_WINDOW, EVENT_BUDGET//len(ids)))
             for row in c.execute(EVENTS_SQL, (window, window, window, window, ids, since, window+1)):
                 activity = found[row['project_id']]['activity']
@@ -221,7 +231,7 @@ SESSION_SQL = """SELECT i.id,i.version,i.event_type,i.occurred_at,f.title,f.cate
     ORDER BY i.occurred_at DESC,i.id DESC"""
 # How many of these memories name each initiative, task and artifact in their tags, the most named first.
 TOUCHED_SQL = """SELECT q.prefix,q.name,count(*) AS memories FROM (
-        SELECT DISTINCT i.id,split_part(t.tag,':',1) AS prefix,btrim(substr(t.tag,strpos(t.tag,':')+1),E' \\t\\n\\r\\f\\v') AS name
+        SELECT DISTINCT i.id,split_part(t.tag,':',1) AS prefix,btrim(substr(t.tag,strpos(t.tag,':')+1),%s) AS name
         FROM memory.memory_items i CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(i.payload->'tags')='array' THEN i.payload->'tags' ELSE '[]'::jsonb END) AS t(tag)
         WHERE i.project_id=%s AND i.id=ANY(%s) AND strpos(t.tag,':')>0 AND split_part(t.tag,':',1)=ANY(%s)) q
     WHERE q.name<>'' GROUP BY q.prefix,q.name ORDER BY count(*) DESC,q.prefix COLLATE "C",q.name COLLATE "C" LIMIT %s"""
@@ -233,6 +243,7 @@ CITED_SQL = """SELECT d.id,d.version,d.body->>'title' AS title,q.memories FROM (
                 CROSS JOIN LATERAL regexp_matches(CASE WHEN strpos(e.value,'documental:')>0 THEN e.value ELSE '' END,%s,'g') AS m(found)
             WHERE i.project_id=%s AND i.id=ANY(%s) AND m.found[1]=i.project_id) r GROUP BY r.document_id) q
     JOIN memory.documents d ON d.project_id=%s AND d.id=q.document_id AND NOT d.deleted ORDER BY q.memories DESC,d.id COLLATE "C" LIMIT %s"""
+BLANKS = ''.join(filter(str.isspace, map(chr, range(0x3001))))  # what `str.strip` removes in `store_graph.tag_names` (U+3000 is the last one): `btrim` alone only knows the space
 CITED_PATTERN = DOCUMENT_REF.pattern.replace(r'\b', r'\y')  # the word boundary of PostgreSQL
 
 
@@ -240,7 +251,7 @@ def _tool_use(row):
     """(tool, failed) of a technical capture: from its JSON when it is short, else from its tag."""
     try:
         summary = json.loads(row['tool_content'] or '')
-    except ValueError:
+    except (ValueError, RecursionError):
         summary = None
     summary = summary if isinstance(summary, dict) else {}
     tool = summary.get('tool') or (row['tool_tag'] or '').removeprefix('tool:') or 'unknown'
@@ -272,7 +283,7 @@ def session_summary(store, actor, project_id, session_id):
                              'validation_status': row['validation_status'], 'occurred_at': row['occurred_at'], 'ref': f"episodic:{project_id}:{row['id']}:{row['version']}"})
         if memories:
             ids = [memory['item_id'] for memory in memories]
-            touched = c.execute(TOUCHED_SQL, (project_id, ids, list(TAG_KINDS), SESSION_LISTED+1)).fetchall()
+            touched = c.execute(TOUCHED_SQL, (BLANKS, project_id, ids, list(TAG_KINDS), SESSION_LISTED+1)).fetchall()
             cited = c.execute(CITED_SQL, (CITED_PATTERN, project_id, ids, project_id, SESSION_LISTED+1)).fetchall()
     return {'project_id': project_id, 'session_id': session['id'], 'agent_id': session['agent_id'], 'started_at': session['started_at'], 'ended_at': session['ended_at'],
             'memories': {'total': len(memories), 'items': memories[:SESSION_MEMORIES]}, 'technical_events': technical,

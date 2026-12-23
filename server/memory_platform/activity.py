@@ -26,7 +26,7 @@ def page_anchor(cursor, kind, project_id):
             raise ValueError()
         last.encode()  # nor a lone surrogate (UnicodeError): PostgreSQL holds neither
         return last
-    except (ValueError, TypeError, KeyError, UnicodeError, AttributeError) as exc:
+    except (ValueError, TypeError, KeyError, UnicodeError, AttributeError, RecursionError) as exc:
         raise MemoryError('invalid_cursor', 'Cursor does not match this project and collection', 422) from exc
 
 

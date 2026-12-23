@@ -368,6 +368,14 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     app.add_exception_handler(StoreBusy, store_failure)
     app.add_exception_handler(pg_errors.QueryCanceled, store_failure)
 
+    @app.exception_handler(pg_errors.DataError)
+    async def refused_text(request, exc):
+        # A NUL in any text of a request (a filter, an id of the path, a field of a body): PostgreSQL holds none, so it is the request that is wrong. The driver says it before sending a text parameter
+        # (no SQLSTATE) and the server for an escaped one inside a jsonb. Any other data error is a failure of the service, as before.
+        if exc.sqlstate == '22P05' or (exc.sqlstate is None and 'NUL (0x00)' in str(exc)):
+            return error(request, 'invalid_request', 'Request does not match the API contract', 422)
+        raise exc
+
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
         return error(request, 'invalid_request', 'Request does not match the API contract', 422)
