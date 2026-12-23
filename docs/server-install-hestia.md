@@ -136,13 +136,13 @@ curl -s -o /dev/null -w '%{http_code}\n' https://memoria.tudominio.es/metrics   
 python3 scripts/deploy-memory.py --apply                                              # termina con «Kairos deployment verified»
 ```
 
-Entra en `https://memoria.tudominio.es/app/` con el usuario `admin`. La contraseña inicial está en el archivo privado `bootstrap_password`. Después comprueba que la sesión guarda **tu** IP, y no `127.0.0.1` ni la pasarela de Docker, siguiendo [Claves y acceso](operations.md#claves-y-acceso). Esta comprobación sustituye a la de la cadena Caddy → `portal-edge` → nginx → API de la guía general: aquí la cadena es nginx de Hestia → `portal-edge` → nginx → API.
+Entra en `https://memoria.tudominio.es/app/` con la cuenta de Google del administrador (`--google-email` en la instalación, o `memory-admin link-identity`, como explica [Acceso inicial](server-install.md#acceso-inicial-y-primer-proyecto)). Después comprueba que la sesión guarda **tu** IP, y no `127.0.0.1` ni la pasarela de Docker, siguiendo [Claves y acceso](operations.md#claves-y-acceso). Esta comprobación sustituye a la de la cadena Caddy → `portal-edge` → nginx → API de la guía general: aquí la cadena es nginx de Hestia → `portal-edge` → nginx → API.
 
 ## Si el VPS tiene Portainer
 
 Puedes usar Portainer para consultar Kairos: contenedores, logs y estado. Kairos aparecerá como *stack* externo («limited»).
 
-- **Instala y actualiza solo por SSH**, con `deploy-memory.py`. No crees Kairos como *stack* desde la web de Portainer. El script hace más que levantar contenedores: valida el directorio de secretos, genera las claves y la contraseña inicial, combina `.env` con `.private/memory-platform.env` y los overrides, construye las imágenes y termina con la verificación. El motor de Compose de Portainer puede, además, no entender `gw_priority` ni `volume.subpath`.
+- **Instala y actualiza solo por SSH**, con `deploy-memory.py`. No crees Kairos como *stack* desde la web de Portainer. El script hace más que levantar contenedores: valida el directorio de secretos, genera las claves y el usuario inicial, combina `.env` con `.private/memory-platform.env` y los overrides, construye las imágenes y termina con la verificación. El motor de Compose de Portainer puede, además, no entender `gw_priority` ni `volume.subpath`.
 - **No uses** «Recreate», «Duplicate/Edit» ni la actualización de imagen sobre los contenedores de Kairos. Esas acciones recrean el contenedor sin los ficheros de override ni las variables privadas. Para actualizar, usa `python3 scripts/deploy-memory.py --apply`, y para cualquier otra operación, [operación y recuperación](operations.md).
 - **Protege Portainer.** Quien entra en Portainer controla Docker entero: puede leer los volúmenes de Kairos (base de datos y secretos) y ejecutar comandos dentro de sus contenedores. No expongas sus puertos (9443, 9000 y 8000) a internet. Si lo publicas a través del nginx de Hestia, limita el acceso por IP y mantén pocos usuarios administradores.
 - Los contenedores de otros *stacks* no alcanzan `127.0.0.1:5173` salvo que usen la red del anfitrión. Revisa la comprobación del paso 1.

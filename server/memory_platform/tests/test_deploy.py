@@ -540,6 +540,13 @@ class BackupTimeoutTests(unittest.TestCase):
                 name = command[command.index('--name') + 1]
                 self.assertRegex(name, r'^kairos-deploy-' + verb + r'-[0-9a-f]{10}$')
 
+    def test_the_google_account_of_the_administrator_is_only_for_a_first_installation(self):
+        for argv in (['--google-email', 'admin@example.com'], ['--apply', '--google-email', 'admin@example.com'], ['--apply', '--rollback', '--google-email', 'admin@example.com']):
+            with self.subTest(argv=argv), patch.object(deploy.subprocess, 'run') as run, contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+                deploy.main(argv)
+            run.assert_not_called()
+            self.assertIn('link-identity', said.getvalue())
+
     def test_an_invalid_timeout_is_refused_by_the_deployment_and_by_the_command_line(self):
         for bad in (0, -5, True, 86401, '10', 1.5):
             with self.subTest(bad=bad), workspace() as root, self.assertRaises(deploy.DeploymentError):

@@ -1648,8 +1648,11 @@ class Deployment:
         self.operator('migrate', timeout=MIGRATE_TIMEOUT_SECONDS, name=self.container_name('migrate'))
         self.step('bootstrap')
         if not existing:
-            self.operator('bootstrap', name=self.container_name('bootstrap'))
-            self.warn('the account admin was created without a password and has no Google identity linked yet: nobody can sign in to the portal until it has one')
+            email = getattr(self.args, 'google_email', None)
+            self.operator('bootstrap', *(['--google-email', email] if email else []), name=self.container_name('bootstrap'))
+            if not email:
+                self.warn('the account admin was created without a password and has no Google identity linked yet: nobody can sign in to the portal until '
+                          '`memory-admin link-identity --username admin --email E` names its Google account')
         after = self.long_operator('content-manifest')
         if before:
             compare_content(before, after)
@@ -2118,6 +2121,7 @@ def main(argv=None, root=ROOT):
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--dry-run', action='store_true', help='Print the plan only (the default; it cannot be combined with --apply)')
     parser.add_argument('--fresh', action='store_true', help='Allow first installation; never replace existing secrets')
+    parser.add_argument('--google-email', metavar='E', help='With --fresh: the first login with the Google account of this address enters as the administrator')
     parser.add_argument('--secret-dir', help='Existing private secret directory outside the repository')
     parser.add_argument('--verify-key-file', help='Read key for all projects: without it the documents and the tools are not checked, because there is no password to log in with')
     parser.add_argument('--project-name', default=DEFAULT_PROJECT,
@@ -2146,6 +2150,8 @@ def main(argv=None, root=ROOT):
         parser.error('--dry-run and --apply exclude each other')
     if args.rollback and (args.fresh or args.stop_services_before_migrate or args.verify_backup is not None):
         parser.error('--rollback goes back to the previous images without migrating: it takes no --fresh, --stop-services-before-migrate or --verify-backup')
+    if args.google_email and not args.fresh:
+        parser.error('--google-email is for the first installation (--fresh); in an existing one use memory-admin link-identity')
     if not args.apply:
         try:
             validate_isolation(args.project_name, args.api_port, args.web_port)

@@ -133,14 +133,16 @@ python scripts/deploy-memory.py
 Sólo en una instalación nueva de Windows, aplica:
 
 ```powershell
-python scripts/deploy-memory.py --apply --fresh --secret-dir C:/docker-secrets/knowledge-memory
+python scripts/deploy-memory.py --apply --fresh --secret-dir C:/docker-secrets/knowledge-memory --google-email admin@example.com
 ```
 
 En Linux utiliza la ruta que configuraste en `.env`:
 
 ```sh
-python3 scripts/deploy-memory.py --apply --fresh --secret-dir /srv/kairos/secrets
+python3 scripts/deploy-memory.py --apply --fresh --secret-dir /srv/kairos/secrets --google-email admin@example.com
 ```
+
+Cambia `admin@example.com` por la dirección de tu cuenta de Google: será la del primer administrador. Antes de aplicar, configura el cliente de Google según la [referencia de configuración](configuration.md); Kairos no tiene contraseñas y sin él nadie puede entrar en el portal.
 
 El script comprueba Docker, prepara los archivos privados que falten, construye imágenes, inicia la base, aplica las migraciones y prepara el usuario inicial. No reemplaza secretos existentes. Si encuentra una instalación existente conserva sus datos y realiza una copia previa antes de migrar. No uses `--fresh` para eludir un problema con un volumen o unas credenciales.
 
@@ -148,13 +150,13 @@ La salida debe terminar con `Kairos deployment verified`. Si falla una fase, las
 
 ## Acceso inicial y primer proyecto
 
-Abre `http://127.0.0.1:5173/`, entra en el panel `/app/` y utiliza el usuario inicial `admin`. La contraseña está en el archivo privado `bootstrap_password`; no hay una contraseña universal publicada. En tu propia terminal privada de Windows puedes leerla así:
+Abre `http://127.0.0.1:5173/app/` y pulsa **Entrar con Google** con la cuenta que indicaste en `--google-email`. La primera vez queda vinculada al usuario `admin`. Tienes 72 horas (`MEMORY_INVITE_TTL`); si se pasa el plazo, te equivocaste de dirección o instalaste sin esa opción, prepara otro vínculo:
 
-```powershell
-Get-Content -LiteralPath C:/docker-secrets/knowledge-memory/bootstrap_password
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin link-identity --username admin --email admin@example.com
 ```
 
-No pegues esa salida en chats, tickets o logs. En Windows restringe los permisos NTFS de la carpeta privada al operador y al acceso que necesite Docker Desktop.
+En Windows restringe los permisos NTFS de la carpeta privada al operador y al acceso que necesite Docker Desktop. La [guía de identidad](identity.md) explica cómo invitar a otras personas.
 
 Desde **Configuración** crea el proyecto, asigna permisos y decide su política de captura. La instalación no importa repositorios, conversaciones ni candidatos pendientes. La captura empieza desactivada en proyectos nuevos. Crea una clave limitada al proyecto y sigue [instalación de clientes](install.md) para conectar Claude Code, Codex u OpenCode.
 

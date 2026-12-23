@@ -9,6 +9,7 @@ import importlib.util
 from itertools import permutations
 from contextlib import contextmanager
 from datetime import datetime,timezone
+import getpass
 import hashlib
 import http.cookiejar
 import json
@@ -110,6 +111,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 @contextmanager
 def administrator(secret_dir):
+    """Requests to /v1 with a session of the general administrator. A release up to 0.5.0 opens one with `bootstrap_password`, and it is closed at the end. Later ones have no passwords: the
+    operator types the cookie `memory_session` of a session opened with Google in the portal. It is never written, and it stays open: it is the one of the browser."""
     opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     headers={'Origin':ORIGIN,'Accept':'application/json'}
     def request(path,value=None,method=None):
@@ -120,16 +123,29 @@ def administrator(secret_dir):
             body=response.read(1_048_577)
             if len(body)>1_048_576:raise AcceptanceError('Native acceptance response too large')
             return json.loads(body) if body else None
-    # Only the releases up to 0.5.0 have a password. Without one there is no administrative access for a script yet (T-48): say it, before a key is created.
     secret=safe(Path(secret_dir)/'bootstrap_password')
-    removed=AcceptanceError('password_auth_removed: Kairos has no passwords, so this script can neither create nor revoke its test key. Nothing was changed; revoke a key of an earlier run in the portal')
-    if not secret.is_file():raise removed
-    password=bootstrap_password(secret)
-    try:login=request('/v1/auth/login',{'username':'admin','password':password})
-    except urllib.error.HTTPError as error:
-        if error.code==410:raise removed from None
-        raise
-    finally:del password
+    login=None
+    if secret.is_file():
+        password=bootstrap_password(secret)
+        try:login=request('/v1/auth/login',{'username':'admin','password':password})
+        except urllib.error.HTTPError as error:
+            if error.code!=410:raise
+        finally:del password
+    if login is None:
+        # `getpass` warns and echoes without a terminal: a credential is not read that way.
+        if not sys.stdin.isatty():raise AcceptanceError('password_auth_removed: Kairos has no passwords. Run this command in a terminal: it asks for the memory_session cookie of an administrator. Nothing was changed')
+        typed=getpass.getpass('Cookie memory_session of a general administrator (hidden): ').strip()
+        if not re.fullmatch('[A-Za-z0-9_-]{20,200}',typed):raise AcceptanceError('session_required: that is not the value of the memory_session cookie. Nothing was changed')
+        headers['Cookie']='memory_session='+typed
+        del typed
+        try:session=request('/v1/auth/me')
+        except urllib.error.HTTPError as error:
+            if error.code==401:raise AcceptanceError('session_required: the session is closed or expired. Nothing was changed') from None
+            raise
+        if 'users.manage' not in (session.get('capabilities') or {}).get('actions',[]):raise AcceptanceError('session_required: the session is not of a general administrator. Nothing was changed')
+        headers['X-CSRF-Token']=session['csrf_token']
+        yield request
+        return
     headers['X-CSRF-Token']=login['csrf_token']
     try:yield request
     finally:request('/v1/auth/logout',{})

@@ -343,6 +343,16 @@ def prune_tables(store, windows, *, batch=1000, dry_run=False, tables=None, now=
 PASSWORD_AUTH_REMOVED = 'password_auth_removed: Kairos has no passwords; people sign in with a linked Google identity. Nothing was changed'
 
 
+# The commands on the identities, the role and the keys of a user (T-48): the status they print and the writer of the store that they call.
+IDENTITY_COMMANDS = {
+    'link-identity': ('identity_link_pending', lambda store, args: store.operator_link_identity(args.username, args.email)),
+    'unlink-identity': ('identity_unlinked', lambda store, args: store.operator_unlink_identities(args.username, args.email)),
+    'set-admin': ('admin_set', lambda store, args: store.operator_set_admin(args.username, not args.off)),
+    'list-identities': ('identities', lambda store, args: {'users': store.operator_list_identities(args.username)}),
+    'revoke-keys': ('keys_revoked', lambda store, args: store.operator_revoke_keys(args.username)),
+}
+
+
 def whole_number(highest):
     """An argparse type: a whole number from 0 to `highest` (a limit of `set-key-limits`)."""
     def parse(text):
@@ -358,6 +368,7 @@ def main(argv=None):
     commands.add_parser('migrate')
     bootstrap = commands.add_parser('bootstrap', help='Create the first administrator on an empty database. The account has no password: it enters with the Google identity linked to it')
     bootstrap.add_argument('--username', default='admin')
+    bootstrap.add_argument('--google-email', metavar='E', help='The first login with the Google account of this verified address enters as this administrator, within MEMORY_INVITE_TTL (72 hours). Without it nobody can enter until link-identity')
     bootstrap.add_argument('--password-file', help=argparse.SUPPRESS)  # refused: the account has no password (T-43)
     bootstrap.add_argument('--with-projects', action='store_true', help='Create allowlisted project shells; capture stays off')
     set_password = commands.add_parser('set-password', help='Removed: exits with password_auth_removed and changes nothing')
@@ -368,6 +379,19 @@ def main(argv=None):
     for name, verb in (('disable-user', 'Disable --username: every session of the user is closed and its API keys stop working while it is disabled; never the last active administrator'),
                        ('enable-user', 'Enable --username again: the API keys that were not revoked work again, the sessions closed by disable-user do not')):
         commands.add_parser(name, help=verb).add_argument('--username', required=True)
+    link = commands.add_parser('link-identity', help='Let the Google account of --email enter as --username: its first login within MEMORY_INVITE_TTL (72 hours) links it. Replaces the pending link of the address and the ones of the user')
+    link.add_argument('--username', required=True)
+    link.add_argument('--email', required=True)
+    unlink = commands.add_parser('unlink-identity', help='Take the Google accounts of --username away and close its sessions; its API keys go on (revoke-keys). Never the last identity of the last administrator that can enter')
+    unlink.add_argument('--username', required=True)
+    which = unlink.add_mutually_exclusive_group(required=True)
+    which.add_argument('--email', help='Only the accounts with this address')
+    which.add_argument('--all', action='store_true', help='Every account of the user')
+    set_admin = commands.add_parser('set-admin', help='Make --username a global administrator, or take the role away with --off; never the last administrator that can enter')
+    set_admin.add_argument('--username', required=True)
+    set_admin.add_argument('--off', action='store_true')
+    commands.add_parser('list-identities', help='Users, their linked Google accounts and the links still pending').add_argument('--username')
+    commands.add_parser('revoke-keys', help='Revoke every API key of --username').add_argument('--username', required=True)
     key_limits = commands.add_parser('set-key-limits', help='Give one API key limits of its own (CA-18), replacing the ones it had: the names given; the others take the global values. '
                                      '0 switches a limit off for the key. --clear takes the key back to the global values. There is no route of /v1 for it')
     key_limits.add_argument('--key-id', required=True)
@@ -550,13 +574,25 @@ def main(argv=None):
     elif args.command == 'prune-tables':
         print(json.dumps(prune_tables(store, windows, batch=args.batch, dry_run=args.dry_run, tables=args.table), sort_keys=True))
     elif args.command == 'bootstrap':
-        actor = store.bootstrap_user(args.username)
+        store.invite_ttl = settings.invite_ttl
+        try:
+            actor = store.bootstrap_user(args.username, args.google_email)
+        except MemoryError as error:
+            raise SystemExit(f'bootstrap_failed: {error.code}') from None
         projects = []
         if args.with_projects:
             for project_id in settings.project_maps:
                 store.create_project(actor, {'id': project_id, 'title': project_id})
                 projects.append(project_id)
-        print(json.dumps({'status': 'bootstrapped', 'username': args.username, 'projects': projects, 'capture': 'off', 'login': 'google_identity_required'}))
+        print(json.dumps({'status': 'bootstrapped', 'username': args.username, 'projects': projects, 'capture': 'off', 'login': 'google_link_pending' if args.google_email else 'google_identity_required'}))
+    elif args.command in IDENTITY_COMMANDS:
+        store.invite_ttl = settings.invite_ttl
+        status, change = IDENTITY_COMMANDS[args.command]
+        try:
+            result = change(store, args)
+        except MemoryError as error:
+            raise SystemExit(f"{args.command.replace('-', '_')}_failed: {error.code}") from None
+        print(json.dumps({'status': status, **result}, sort_keys=True))
     elif args.command in ('disable-user', 'enable-user'):
         try:
             result = store.operator_set_disabled(args.username, args.command == 'disable-user')

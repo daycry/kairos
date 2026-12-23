@@ -97,16 +97,37 @@ class CommandTests(unittest.TestCase):
 
 
 class BootstrapTests(GoogleFixture):
-    """The first administrator until T-48 (`bootstrap --google-email`): the account is made, says that it needs a Google identity, and with one it enters as a global administrator."""
+    """The first administrator (T-48, CA-26): `bootstrap --google-email` says which Google account enters with it; without it, nobody does until `link-identity`."""
 
-    def test_the_account_of_bootstrap_enters_with_its_identity(self):
-        self.sql('TRUNCATE memory.actors CASCADE')
+    def command(self, *argv):
         output = io.StringIO()
         with patch.dict('os.environ', {'MEMORY_DSN': self.dsn}), contextlib.redirect_stdout(output):
-            admin.main(['bootstrap', '--username', 'first'])
-        self.assertEqual(json.loads(output.getvalue())['login'], 'google_identity_required')
-        self.assertEqual(self.callback(self.start()['state']).headers['location'], '/login?error=access_denied', 'nobody enters before')
-        self.sql("INSERT INTO memory.actor_identities(issuer,subject,actor_id) SELECT 'https://accounts.google.com','test-subject',id FROM memory.actors WHERE username='first'")
+            admin.main(list(argv))
+        return json.loads(output.getvalue())
+
+    def test_the_account_of_bootstrap_enters_with_its_google_account(self):
+        for name, argv, login in (('in one step', ['--google-email', 'User@Example.invalid'], 'google_link_pending'), ('in two', [], 'google_identity_required')):
+            with self.subTest(name):
+                self.sql('TRUNCATE memory.actors CASCADE')
+                self.browser.cookies.clear()
+                self.assertEqual(self.command('bootstrap', '--username', 'first', *argv)['login'], login)
+                if not argv:
+                    self.assertEqual(self.callback(self.start()['state']).headers['location'], '/login?error=access_denied', 'nobody enters before')
+                    self.assertEqual(self.command('link-identity', '--username', 'first', '--email', 'user@example.invalid')['status'], 'identity_link_pending')
+                self.enters()
+
+    def test_a_wrong_address_creates_no_account_and_a_second_bootstrap_nothing(self):
+        with self.assertRaises(SystemExit) as raised:
+            self.command('bootstrap', '--google-email', 'user@example.invalid')
+        self.assertEqual(raised.exception.code, 'bootstrap_failed: conflict')
+        self.assertEqual(self.one('SELECT count(*) FROM memory.pending_links'), 0)
+        self.sql('TRUNCATE memory.actors CASCADE')
+        with self.assertRaises(SystemExit) as raised:
+            self.command('bootstrap', '--google-email', 'user')
+        self.assertEqual(raised.exception.code, 'bootstrap_failed: invalid_email')
+        self.assertEqual(self.one('SELECT count(*) FROM memory.actors'), 0)
+
+    def enters(self):
         self.assertEqual(self.callback(self.start()['state']).headers['location'], '/app')
         me = self.browser.get('/v1/auth/me').json()
         self.assertEqual(me['actor']['username'], 'first')

@@ -12,7 +12,7 @@ import secrets
 
 from psycopg import errors as pg_errors
 
-from .config import DEFAULT_PROJECTS_PER_USER
+from .config import DEFAULT_INVITE_TTL, DEFAULT_PROJECTS_PER_USER
 from . import limits, oidc, passwords
 from .auth import token_hash
 from .auth_scope import invalidate_auth
@@ -225,7 +225,7 @@ class AccessMixin:
             return self._set_disabled(c, None, row['id'], disabled)
 
     def _set_disabled(self, c, actor, user_id, disabled):
-        """The writer of `disabled`. Order: the advisory lock of every disabling (the count of active administrators is exact under it: nothing else writes `disabled` or `is_admin` at run
+        """The writer of `disabled`. Order: the advisory lock of every disabling (the count of active administrators is exact under it: only this and `operator_set_admin` write `disabled` or `is_admin` at run
         time), then the projects offered to the target, then the rows of the target and of the caller under `FOR NO KEY UPDATE` in the order of their ids, then the
         cache emptied and the credential of the caller checked AGAIN (it may have been disabled, or its session closed, while this waited), then the checks and the writes. The row of the
         user is locked BEFORE the closing of its sessions: a login of the user in progress holds `FOR SHARE` on that row, so the lock waits for it and the closing that follows (a new
@@ -256,6 +256,99 @@ class AccessMixin:
                 self._access_changed(c, actor or {'id': None}, 'project.offer_withdrawn', project['id'], user_id)
         self._access_changed(c, actor or {'id': None}, 'user.disabled' if disabled else 'user.enabled', resource_id=user_id)
         return {'id': user_id, 'username': target['username'], 'disabled': disabled, 'sessions_revoked': closed}
+
+    # The commands of the operator on the identities and the role of a user (T-48, CA-26, DC-03): who runs `memory-admin` is not an actor of the service, so their events have none.
+    def _operator_target(self, c, username):
+        """The user of a command, its row locked (`FOR NO KEY UPDATE`: a login or an issue of keys in progress is waited for, and one that comes after sees what the command left)."""
+        row = c.execute('SELECT id,username,is_admin,disabled FROM memory.actors WHERE username=%s FOR NO KEY UPDATE', (username,)).fetchone()
+        if not row:
+            raise NotFound()
+        invalidate_auth(c)
+        return row
+
+    def _keep_an_administrator(self, c, user_id):
+        """409 when the instance would be left without an active global administrator besides this user or, if this user can enter today, without another one that can (a linked identity).
+        Under the lock of ADMINS_LOCK, which every writer of `is_admin` and `disabled` and the unlinking take."""
+        row = c.execute("""SELECT count(*) FILTER (WHERE a.id<>%(user)s) AS others,count(*) FILTER (WHERE a.id<>%(user)s AND i.actor_id IS NOT NULL) AS others_enter,
+                                  bool_or(a.id=%(user)s) AS administers,bool_or(a.id=%(user)s AND i.actor_id IS NOT NULL) AS enters
+                           FROM memory.actors a LEFT JOIN (SELECT DISTINCT actor_id FROM memory.actor_identities) i ON i.actor_id=a.id
+                           WHERE a.is_admin AND NOT a.disabled""", {'user': user_id}).fetchone()
+        if row['administers'] and (not row['others'] or row['enters'] and not row['others_enter']):
+            raise Conflict('The last active administrator that can enter cannot lose the role or its last identity')
+
+    def _promise_identity(self, c, user_id, email):
+        """Leave a pending link: the first login of a new Google account with this verified address enters as the user (`_use_pending_link`). It replaces the open link of the address, whoever it
+        was for, and the ones of the user: a mistyped address stops being an open door as soon as the operator corrects it."""
+        address = normal_email(email)
+        if not address:
+            raise MemoryError('invalid_email', 'The e-mail is not valid', 422)
+        c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('pending-link:' + address,))  # two commands for one address at once
+        c.execute('UPDATE memory.pending_links SET revoked_at=clock_timestamp() WHERE (lower(email)=%s OR actor_id=%s) AND consumed_at IS NULL AND revoked_at IS NULL', (address, user_id))
+        link = c.execute("INSERT INTO memory.pending_links(id,actor_id,email,created_by,expires_at) VALUES(%s,%s,%s,%s,clock_timestamp()+(%s * interval '1 second')) RETURNING email,expires_at",
+                         (new_id(), user_id, address, user_id, getattr(self, 'invite_ttl', DEFAULT_INVITE_TTL))).fetchone()
+        self._access_changed(c, {'id': None}, 'identity.link_promised', resource_id=user_id)
+        return {'email': link['email'], 'expires_at': link['expires_at'].isoformat()}
+
+    def operator_link_identity(self, username, email):
+        """`admin link-identity`: the Google account with this address will enter as the user, who may be the administrator that lost its own. A disabled user is 409: enable it first."""
+        with self.transaction() as c:
+            user = self._operator_target(c, username)
+            if user['disabled']:
+                raise Conflict('The user is disabled')
+            return {'username': username, **self._promise_identity(c, user['id'], email)}
+
+    def operator_unlink_identities(self, username, email=None):
+        """`admin unlink-identity`: the user loses the Google accounts with this address, or all of them, the pending links with it, and every session (a session does not say which account opened
+        it). Its keys go on: `operator_revoke_keys`. 404 when there is nothing to take away; 409 for the last identity of the last administrator that can enter."""
+        address = email if email is None else email.lower()
+        with self.transaction() as c:
+            c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (ADMINS_LOCK,))
+            user = self._operator_target(c, username)
+            left = c.execute('SELECT count(*) FILTER (WHERE lower(email) IS DISTINCT FROM %s) AS n,count(*) AS had FROM memory.actor_identities WHERE actor_id=%s', (address, user['id'])).fetchone()
+            if left['had'] and not (address and left['n']):
+                self._keep_an_administrator(c, user['id'])
+            removed = c.execute('DELETE FROM memory.actor_identities WHERE actor_id=%s AND (%s::text IS NULL OR lower(email)=%s)', (user['id'], address, address)).rowcount
+            links = c.execute('UPDATE memory.pending_links SET revoked_at=clock_timestamp() WHERE actor_id=%s AND (%s::text IS NULL OR lower(email)=%s) AND consumed_at IS NULL AND revoked_at IS NULL',
+                              (user['id'], address, address)).rowcount
+            if not removed and not links:
+                raise NotFound()
+            closed = c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (user['id'],)).rowcount if removed else 0
+            self._access_changed(c, {'id': None}, 'identity.unlinked', resource_id=user['id'])
+        return {'username': username, 'identities_removed': removed, 'links_revoked': links, 'sessions_revoked': closed}
+
+    def operator_set_admin(self, username, administrator):
+        """`admin set-admin`: give or (`--off`) take away the role of global administrator. Never the last one (409). Again changes nothing and leaves no event."""
+        with self.transaction() as c:
+            c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (ADMINS_LOCK,))
+            user = self._operator_target(c, username)
+            if user['is_admin'] != administrator:
+                if not administrator:
+                    self._keep_an_administrator(c, user['id'])
+                c.execute('UPDATE memory.actors SET is_admin=%s WHERE id=%s', (administrator, user['id']))
+                self._access_changed(c, {'id': None}, 'user.admin_granted' if administrator else 'user.admin_withdrawn', resource_id=user['id'])
+        return {'username': username, 'administrator': administrator}
+
+    def operator_revoke_keys(self, username):
+        """`admin revoke-keys`: every key of the user that is not revoked, also the ones in the grace of a rotation."""
+        with self.transaction() as c:
+            user = self._operator_target(c, username)
+            revoked = c.execute('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL', (user['id'],)).rowcount
+            self._access_changed(c, {'id': None}, 'keys.revoked', resource_id=user['id'])
+        return {'username': username, 'keys_revoked': revoked}
+
+    def operator_list_identities(self, username=None):
+        """`admin list-identities`: who can enter and with which Google account; never the subject. Listing leaves an event as well (CA-26)."""
+        with self.transaction() as c:
+            rows = c.execute("""SELECT a.id,a.username,a.is_admin AS administrator,a.disabled,
+                    COALESCE((SELECT jsonb_agg(jsonb_build_object('email',i.email,'linked_at',i.created_at,'last_login_at',i.last_login_at) ORDER BY i.created_at,i.subject)
+                              FROM memory.actor_identities i WHERE i.actor_id=a.id),'[]'::jsonb) AS identities,
+                    COALESCE((SELECT jsonb_agg(jsonb_build_object('email',l.email,'expires_at',l.expires_at) ORDER BY l.created_at)
+                              FROM memory.pending_links l WHERE l.actor_id=a.id AND l.consumed_at IS NULL AND l.revoked_at IS NULL AND l.expires_at>clock_timestamp()),'[]'::jsonb) AS pending
+                FROM memory.actors a WHERE %s::text IS NULL OR a.username=%s ORDER BY a.username""", (username, username)).fetchall()
+            if username is not None and not rows:
+                raise NotFound()
+            self._access_changed(c, {'id': None}, 'identities.listed', resource_id=rows[0]['id'] if username is not None else None)
+        return [{key: value for key, value in row.items() if key != 'id'} for row in rows]
 
     def replace_grants(self, actor, user_id, grants):
         """`PUT /v1/users/{id}/grants` (CA-04): the global administrator replaces the permissions per project of a user, all of them at once. The keys of the user are bounded by them

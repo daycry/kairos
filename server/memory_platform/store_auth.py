@@ -81,14 +81,17 @@ class AuthMixin:
             from .corpus_answers import migrate_corpus_answers
             migrate_corpus_answers(c)
 
-    def bootstrap_user(self, username):
-        """The first account, a global administrator, on an empty database. It has no password: it enters once a Google identity is linked to it (the pending link of T-48)."""
+    def bootstrap_user(self, username, google_email=None):
+        """The first account, a global administrator, on an empty database. It has no password: it enters with the Google account of `google_email`, for which it leaves a pending link in the
+        same transaction (T-48), or once the operator links one (`operator_link_identity`)."""
         with self.transaction() as c:
             c.execute('SELECT pg_advisory_xact_lock(688090884124)')
             if c.execute('SELECT 1 FROM memory.actors LIMIT 1').fetchone():
                 raise Conflict('Bootstrap has already been completed')
             row = c.execute('INSERT INTO memory.actors(id,username,password_hash,is_admin) VALUES(%s,%s,%s,true) RETURNING id,username,is_admin', (new_id(), username, EXTERNAL_PASSWORD_HASH)).fetchone()
             invalidate_auth(c)
+            if google_email is not None:
+                self._promise_identity(c, row['id'], google_email)
         return dict(row, scopes=sorted(SCOPES), project_ids=[], credential_type='bootstrap')
 
     def _active(self, c, actor):

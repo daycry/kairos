@@ -25,7 +25,7 @@ La forma `npx @daycry/kairos install` sólo estará disponible cuando el paquete
 
 1. En Kairos, abrir **Configuración → Claves para agentes**.
 2. Emitir una clave dedicada y limitarla a los proyectos necesarios. `read` permite consultar; `write` permite guardar memoria; `publish` y `validate` permiten publicar fuentes aprobadas. No conceder `admin` para estos flujos.
-3. Guardar sólo el valor de la clave en un archivo privado **fuera del proyecto**, por ejemplo `C:\Private\kairos-agent.key`. No usar la contraseña de `admin` ni el archivo `bootstrap_password`.
+3. Guardar sólo el valor de la clave en un archivo privado **fuera del proyecto**, por ejemplo `C:\Private\kairos-agent.key`. No usar la cookie de una sesión del portal.
 4. Anotar la URL base y el ID del proyecto. La URL local es `http://127.0.0.1:5173`; en otro ordenador se necesita la URL HTTPS real del servidor.
 5. Para capturar memoria, habilitar su política de proyecto en el servidor. La instalación básica no activa captura. Las opciones explícitas `--capture summary|full --context auto` añaden hooks o adaptadores nativos; el instalador no cambia una política remota `off`.
 

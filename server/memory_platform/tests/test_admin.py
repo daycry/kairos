@@ -14,10 +14,11 @@ import uuid
 from memory_platform import passwords
 from memory_platform.admin import backfill_chunks, main, store_fingerprints, content_manifest
 from memory_platform.auth import Auth, token_hash
-from memory_platform.errors import MemoryError, Unauthorized
+from memory_platform.errors import Conflict, MemoryError, Unauthorized
 from memory_platform.store_jobs import stored_item_vector
 from memory_platform.tests import accounts
 from memory_platform.tests.accounts import sign_in
+from memory_platform.tests.test_access_users import UsersFixture
 from memory_platform.tests.test_store import create_core, event
 
 
@@ -513,6 +514,144 @@ class DisableUserCommandTests(accounts.Fixture):
             self.assertFalse(isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'execute', 'the branch runs SQL itself')
             self.assertFalse(isinstance(node, ast.Constant) and isinstance(node.value, str) and 'memory.' in node.value, 'the branch names a table')
         self.assertTrue(any(isinstance(n, ast.Attribute) and n.attr == 'operator_set_disabled' for n in body), 'it calls the writer of the store')
+
+
+class IdentityCommandTests(accounts.Fixture):
+    """CA-26 (T-48): the commands of the operator on the Google accounts, the role and the keys of a user. `root-user` is the only administrator."""
+
+    def run_command(self, *argv, invite_ttl=259200):
+        settings = Mock(dsn=self.dsn, project_maps={}, invite_ttl=invite_ttl)
+        out = io.StringIO()
+        with patch('memory_platform.admin.Settings.from_env', return_value=settings), contextlib.redirect_stdout(out):
+            try:
+                main(list(argv))
+            except SystemExit as exit:
+                self.assertEqual(out.getvalue(), '')
+                return exit.code
+        return json.loads(out.getvalue())
+
+    def sql(self, query, *args):
+        with self.psycopg.connect(self.dsn) as c:
+            cursor = c.execute(query, args)
+            return cursor.fetchall() if cursor.description else None
+
+    def google(self, sub, email):
+        return self.auth.google_login({'sub': sub, 'email': email}, '192.0.2.9')
+
+    def content(self):
+        return [self.sql(f'SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM memory.{table} t') for table in ('actors', 'actor_identities', 'pending_links', 'web_sessions', 'api_keys', 'audit_events')]
+
+    def events(self):
+        self.assertEqual(self.sql("SELECT count(*) FROM memory.audit_events WHERE actor_id IS NOT NULL AND (action LIKE 'user.admin%%' OR action LIKE 'identity.un%%')"), [(0,)], 'the operator is no actor')
+        return [row[0] for row in self.sql("SELECT action FROM memory.audit_events WHERE action LIKE 'identit%%' OR action LIKE 'user.admin%%' OR action='keys.revoked' ORDER BY id")]
+
+    def test_link_lets_the_account_enter_once_and_says_no_secret(self):
+        made = self.run_command('link-identity', '--username', 'ana', '--email', 'Ana@Example.com', invite_ttl=3600)
+        self.assertEqual({k: made[k] for k in ('status', 'username', 'email')}, {'status': 'identity_link_pending', 'username': 'ana', 'email': 'ana@example.com'})
+        self.assertEqual(set(made), {'status', 'username', 'email', 'expires_at'})
+        self.assertAlmostEqual(float(self.sql('SELECT extract(epoch FROM expires_at-created_at) FROM memory.pending_links')[0][0]), 3600, delta=2)
+        self.assertTrue(self.google('ana-google', 'ana@example.com'))
+        self.assertIsNone(self.google('second', 'ana@example.com'), 'it is spent')
+        self.assertEqual(self.events(), ['identity.link_promised', 'identity.linked'])
+
+    def test_a_new_link_replaces_the_one_of_the_address_and_the_ones_of_the_user(self):
+        self.run_command('link-identity', '--username', 'ana', '--email', 'mistyped@example.com')
+        self.run_command('link-identity', '--username', 'ana', '--email', 'shared@example.com')
+        self.assertIsNone(self.google('stranger', 'mistyped@example.com'))
+        self.run_command('link-identity', '--username', 'root-user', '--email', 'shared@example.com')
+        token = self.google('someone', 'shared@example.com')
+        self.assertEqual(self.auth.authenticate_session(token)['username'], 'root-user', 'the last order of the operator')
+        self.assertEqual(self.sql('SELECT count(*) FROM memory.pending_links WHERE consumed_at IS NULL AND revoked_at IS NULL'), [(0,)])
+
+    def test_what_is_refused_changes_nothing(self):
+        self.sql("INSERT INTO memory.actors(id,username,password_hash,disabled) VALUES('off','off','!external',true)")
+        sign_in(self.auth, 'root-user')
+        before = self.content()
+        for argv, message in ((['link-identity', '--username', 'nobody', '--email', 'a@example.com'], 'link_identity_failed: not_found'),
+                              (['link-identity', '--username', 'off', '--email', 'a@example.com'], 'link_identity_failed: conflict'),
+                              (['link-identity', '--username', 'ana', '--email', 'ana'], 'link_identity_failed: invalid_email'),
+                              (['link-identity', '--username', 'ana', '--email', '\u212aim@example.com'], 'link_identity_failed: invalid_email'),
+                              (['set-admin', '--username', 'nobody'], 'set_admin_failed: not_found'), (['set-admin', '--username', 'root-user', '--off'], 'set_admin_failed: conflict'),
+                              (['unlink-identity', '--username', 'root-user', '--all'], 'unlink_identity_failed: conflict'),
+                              (['unlink-identity', '--username', 'ana', '--all'], 'unlink_identity_failed: not_found'),
+                              (['revoke-keys', '--username', 'nobody'], 'revoke_keys_failed: not_found'), (['list-identities', '--username', 'nobody'], 'list_identities_failed: not_found')):
+            with self.subTest(argv):
+                self.assertEqual(self.run_command(*argv), message)
+        self.assertEqual(self.content(), before)
+
+    def test_the_last_administrator_that_can_enter_keeps_the_role_and_an_identity(self):
+        sign_in(self.auth, 'root-user')
+        self.run_command('set-admin', '--username', 'ana')
+        for argv in (['set-admin', '--username', 'root-user', '--off'], ['unlink-identity', '--username', 'root-user', '--all']):
+            self.assertRegex(self.run_command(*argv), 'conflict$', 'ana administers but has no account of Google to enter with')
+        sign_in(self.auth, 'ana')
+        self.sql("UPDATE memory.actors SET disabled=true WHERE username='ana'")
+        self.assertRegex(self.run_command('set-admin', '--username', 'root-user', '--off'), 'conflict$', 'nor a disabled one')
+        self.sql("UPDATE memory.actors SET disabled=false WHERE username='ana'")
+        self.assertEqual(self.run_command('set-admin', '--username', 'root-user', '--off'), {'status': 'admin_set', 'username': 'root-user', 'administrator': False})
+        self.assertEqual(self.run_command('set-admin', '--username', 'root-user', '--off')['administrator'], False, 'again: nothing to do')
+        self.assertEqual(self.events(), ['user.admin_granted', 'user.admin_withdrawn'])
+
+    def test_the_role_takes_effect_on_the_next_request(self):
+        actor = sign_in(self.auth, 'ana')['actor']
+        self.run_command('set-admin', '--username', 'ana')
+        self.assertTrue(self.store.list_users(actor))
+        sign_in(self.auth, 'root-user')
+        self.run_command('set-admin', '--username', 'ana', '--off')
+        with self.assertRaises(MemoryError) as refused:
+            self.store.list_users(actor)
+        self.assertEqual(refused.exception.status_code, 403)
+
+    def test_unlink_closes_the_sessions_and_the_pending_links(self):
+        self.run_command('link-identity', '--username', 'root-user', '--email', 'new@example.com')
+        old, new = sign_in(self.auth, 'root-user')['session_token'], self.google('new', 'new@example.com')
+        self.run_command('link-identity', '--username', 'root-user', '--email', 'third@example.com')
+        self.sql("UPDATE memory.actor_identities SET email='old@example.com' WHERE subject='subject-of-root-user'")
+        self.assertEqual(self.run_command('unlink-identity', '--username', 'root-user', '--email', 'OLD@example.com'),
+                         {'status': 'identity_unlinked', 'username': 'root-user', 'identities_removed': 1, 'links_revoked': 0, 'sessions_revoked': 2}, 'the administrator keeps the new one')
+        for token in (old, new):
+            with self.assertRaises(MemoryError):
+                self.auth.authenticate_session(token)
+        self.assertIsNone(self.google('subject-of-root-user', 'old@example.com'))
+        self.assertTrue(self.google('new', 'new@example.com'))
+        self.assertRegex(self.run_command('unlink-identity', '--username', 'root-user', '--email', 'new@example.com'), 'conflict$')
+        self.assertEqual(self.run_command('unlink-identity', '--username', 'root-user', '--email', 'third@example.com')['links_revoked'], 1)
+        self.assertIsNone(self.google('third', 'third@example.com'))
+
+    def test_two_administrators_do_not_lose_the_way_in_at_once(self):
+        for name in ('root-user', 'ana'):
+            sign_in(self.auth, name)
+        self.run_command('set-admin', '--username', 'ana')
+        with self.psycopg.connect(self.dsn, autocommit=True) as self.observer:
+            self.someone_waits_for_a_lock = lambda: UsersFixture.someone_waits_for_a_lock(self)
+            waited, first, second = UsersFixture.run_held(self, lambda: self.store.operator_set_admin('ana', False), lambda: self.store.operator_unlink_identities('root-user'), self.store, '_access_changed')
+        self.assertEqual((waited, first['administrator'], type(second)), (True, False, Conflict))
+
+    def test_list_shows_who_can_enter_without_the_subject(self):
+        sign_in(self.auth, 'root-user')
+        self.run_command('link-identity', '--username', 'ana', '--email', 'ana@example.com')
+        listed = self.run_command('list-identities')
+        self.assertNotIn('subject-of', json.dumps(listed))
+        ana, root = listed['users']
+        self.assertEqual((ana['username'], ana['identities'], [p['email'] for p in ana['pending']]), ('ana', [], ['ana@example.com']))
+        self.assertEqual((root['username'], root['administrator'], root['disabled'], len(root['identities']), root['pending']), ('root-user', True, False, 1, []))
+        self.assertEqual([u['username'] for u in self.run_command('list-identities', '--username', 'ana')['users']], ['ana'])
+        self.assertEqual(self.events().count('identities.listed'), 2)
+
+    def test_revoke_keys_revokes_every_key_of_the_user_and_of_nobody_else(self):
+        self.store.create_user(self.admin, {'username': 'kim', 'project_ids': ['p1'], 'scopes': ['read', 'admin']})
+        actor = sign_in(self.auth, 'kim')['actor']
+
+        def make(who):
+            return self.store.create_key(who, {'name': 'k', 'project_ids': ['p1'], 'scopes': ['read']})
+        first, other = make(actor), make(self.admin)
+        rotated = self.store.rotate_key(actor, first['id'], 3600)
+        self.assertEqual(self.run_command('revoke-keys', '--username', 'kim'), {'status': 'keys_revoked', 'username': 'kim', 'keys_revoked': 2})
+        for token in (first['token'], rotated['token']):
+            with self.assertRaises(MemoryError):
+                self.auth.authenticate_bearer(token)
+        self.assertTrue(self.auth.authenticate_bearer(other['token']))
+        self.assertEqual(self.events(), ['keys.revoked'])
 
 
 class SetKeyLimitsCommandTests(accounts.Fixture):

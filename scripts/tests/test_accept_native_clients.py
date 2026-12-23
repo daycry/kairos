@@ -7,7 +7,7 @@ import shutil
 import io
 import sys
 import unittest
-from contextlib import contextmanager
+from contextlib import closing,contextmanager
 from types import SimpleNamespace
 from unittest.mock import Mock,patch
 
@@ -648,16 +648,44 @@ class NativeAcceptanceTests(unittest.TestCase):
                     with self.assertRaises(native.AcceptanceError):request(route)
         self.assertEqual(requests[0].get_method(),'GET');self.assertEqual(requests[0].get_header('Authorization'),'Bearer synthetic-read-key');admin.assert_not_called()
 
-    def test_without_passwords_the_script_says_so_and_changes_nothing(self):
-        """T-43: a release without passwords gives a script no administrative access until T-48; with the file of 0.5.0 (410) and without it the message is the same."""
+    def test_without_a_terminal_there_is_no_way_to_ask_for_a_session(self):
+        """T-48: with the file of 0.5.0 (410) and without it the message is the same, and nothing is changed."""
         error=native.urllib.error.HTTPError('http://127.0.0.1/v1/auth/login',410,'Gone',{},io.BytesIO(b'{}'))
         for old_file in (False,True):
             opener=Mock();opener.open.side_effect=error
             if old_file:(self.secret/'bootstrap_password').write_text('synthetic-password',encoding='utf-8')
-            with self.subTest(old_file=old_file),patch.object(native.urllib.request,'build_opener',return_value=opener):
+            with self.subTest(old_file=old_file),patch.object(native.urllib.request,'build_opener',return_value=opener),patch.object(native.sys,'stdin',io.StringIO()),patch.object(native.getpass,'getpass',side_effect=AssertionError('asked')):
                 with self.assertRaisesRegex(native.AcceptanceError,'password_auth_removed'):
                     with native.administrator(self.secret):self.fail('no session')
             self.assertEqual(opener.open.call_count,int(old_file))
+
+    def session_of(self,typed,*answers):
+        """`administrator` in a terminal where the operator types `typed`; the server answers with `answers` in order."""
+        sent=[]
+        def answer(req,timeout):
+            sent.append((req.get_method(),native.urllib.parse.urlsplit(req.full_url).path,req.get_header('Cookie'),req.get_header('X-csrf-token')))
+            value=answers[len(sent)-1]
+            if isinstance(value,Exception):raise value
+            return closing(io.BytesIO(json.dumps(value).encode()))
+        opener=SimpleNamespace(open=answer);terminal=SimpleNamespace(isatty=lambda:True)
+        with patch.object(native.urllib.request,'build_opener',return_value=opener),patch.object(native.sys,'stdin',terminal),patch.object(native.getpass,'getpass',return_value=typed):
+            try:
+                with native.administrator(self.secret) as request:request('/v1/keys')
+                return sent,None
+            except native.AcceptanceError as error:return sent,str(error)
+
+    def test_the_session_of_the_browser_is_used_and_stays_open(self):
+        cookie='c'*64;me={'csrf_token':'synthetic-csrf','capabilities':{'actions':['users.manage']}}
+        sent,error=self.session_of(cookie+'\n',me,{'items':[]})
+        self.assertIsNone(error)
+        self.assertEqual(sent,[('GET','/v1/auth/me','memory_session='+cookie,None),('GET','/v1/keys','memory_session='+cookie,'synthetic-csrf')],'no logout: it is the one of the browser')
+
+    def test_a_session_that_does_not_serve_changes_nothing_and_is_not_repeated(self):
+        cookie='c'*64;closed=native.urllib.error.HTTPError('http://127.0.0.1/v1/auth/me',401,'Unauthorized',{},io.BytesIO(b'{}'))
+        for typed,answers,calls in (('',[],0),('bad value; other=1',[],0),(cookie,[closed],1),(cookie,[{'csrf_token':'x','capabilities':{'actions':['account.sessions']}}],1)):
+            with self.subTest(typed=typed[:4],calls=calls):
+                sent,error=self.session_of(typed,*answers)
+                self.assertEqual(len(sent),calls);self.assertRegex(error,'^session_required: .*Nothing was changed$');self.assertNotIn(cookie,error)
 
     def test_dispatcher_is_warmed_before_starting_native_client(self):
         self.prepare();private=self.secret/'native-acceptance'/native.latest();calls=[]
