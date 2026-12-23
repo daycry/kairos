@@ -245,6 +245,24 @@ Las versiones hasta la 0.5.0 entraban con contraseña. Si vuelves a una de ellas
 - El fichero `bootstrap_password` antiguo solo sirve para que el retroceso compruebe `/mcp/`. Con `--verify-key-file` no hace falta.
 - La API antigua vuelve a guardar en claro los nombres de los intentos de acceso.
 
+### Quitar `memory-egress` tras volver a la 0.5.0
+
+Las versiones hasta la 0.5.0 no tienen el contenedor `memory-egress`, y `--rollback` no lo quita. Cuando el retroceso haya terminado:
+
+1. Vuelve también al código de esa versión. Con el fichero Compose de la 0.6.0, cualquier `docker compose up` crea otra vez el contenedor, que se reinicia sin fin con `No module named memory_platform.egress_proxy`. Los demás servicios siguen funcionando.
+
+   ```sh
+   git checkout v0.5.0
+   ```
+
+2. Para y quita el contenedor. Usa `docker`, no `docker compose`: el fichero Compose de la 0.5.0 no conoce el servicio y contesta `no such service`.
+
+   ```sh
+   docker rm --force knowledge-graphs-memory-egress-1
+   ```
+
+No guarda datos. Cuando vuelvas a actualizar, el despliegue lo crea.
+
 ### Volver a una imagen de PostgreSQL sin pgvector
 
 `--rollback` nunca cambia la imagen de `memory-postgres`, y casi nunca hace falta. **No es un cambio simétrico:** una copia hecha después de la migración 8 contiene `CREATE EXTENSION vector` y no se puede restaurar en un PostgreSQL sin pgvector (`extension "vector" is not available`).
