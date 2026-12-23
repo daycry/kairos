@@ -26,7 +26,7 @@ and `corpus_answer_status` is the way to read the stored answer.
 `corpus_answer_status` keeps working and still reads answers stored while the
 switch was on. With the switch on, the proxy that fronts Ollama also needs
 `OLLAMA_ALLOW_CHAT=1`, otherwise `/api/chat` answers 403. See
-[configuration](configuration.md#servidor-sin-modelo-de-lenguaje).
+[configuration](configuration.md#server-without-a-language-model).
 
 ## Agent workflow
 

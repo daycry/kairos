@@ -401,7 +401,7 @@ class AuthenticatedMCP:
             _actor.reset(token)
 
 
-LEGACY_REMOVAL = '0.5.0'  # the version that removes the internal MCP (P-07)
+LEGACY_REMOVAL = '1.0.0'  # the version that removes the internal MCP (P-07)
 
 
 class LegacyNotice:

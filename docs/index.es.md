@@ -12,19 +12,19 @@
 
 | Quieres… | Documento |
 |---|---|
-| Entender la herramienta y utilizar el panel | [Manual completo](manual.md) |
+| Entender la herramienta y utilizar el panel | [Manual completo](manual.es.md) |
 | Instalar y preparar un servidor nuevo | [Servidor desde cero](server-install.es.md) |
 | Instalar el servidor en un VPS con HestiaCP | [VPS con HestiaCP](server-install-hestia.es.md) |
-| Consultar variables, modelos, puertos y políticas | [Configuración](configuration.md) |
+| Consultar variables, modelos, puertos y políticas | [Configuración](configuration.es.md) |
 | Conectar Claude Code, Codex u OpenCode | [Instalación de clientes](install.es.md) |
-| Dar de alta o baja personas y equipos, rotar claves o recuperar el acceso | [Identidad y claves](identity.md) |
-| Integrar custom-agents con una única conexión MCP | [Contrato de integración](integration.md) |
+| Dar de alta o baja personas y equipos, rotar claves o recuperar el acceso | [Identidad y claves](identity.es.md) |
+| Integrar custom-agents con una única conexión MCP | [Contrato de integración](integration.es.md) |
 | Gestionar observaciones y trabajo compartido | [Observaciones y equipo](extended-workflows.es.md) |
 | Generar respuestas citadas sobre memorias | [Consultas de corpus](corpus-generated-answers.es.md) |
-| Explorar código local de forma explícita | [Análisis local](code-analysis.md) |
+| Explorar código local de forma explícita | [Análisis local](code-analysis.es.md) |
 | Validar un cliente contra los esquemas y las herramientas | [Contratos](contracts/README.es.md) · [OAuth para clientes (borrador)](contracts/kairos-oauth-clients.es.md) |
-| Verificar el paquete del cliente y su publicación | [Entrega CLI](release-cli.md) |
-| Desplegar, comprobar trabajos o recuperar una copia | [Operación](operations.md) |
+| Verificar el paquete del cliente y su publicación | [Entrega CLI](release-cli.es.md) |
+| Desplegar, comprobar trabajos o recuperar una copia | [Operación](operations.es.md) |
 | Conocer componentes, permisos y límites implementados | [Arquitectura](architecture.es.md) |
 | Saber por qué E5 Small es el modelo local | [Elección del modelo](../packaging/standalone/EMBEDDINGS.es.md) |
 | Localizar fuentes para mantenimiento o agentes | [Índice de conocimiento](RAG-INDEX.es.md) |
@@ -32,7 +32,7 @@
 
 El manual explica el panel. La guía del servidor cubre el primer despliegue y la referencia de configuración describe sus parámetros. Instalación de clientes explica la conexión de agentes. Identidad cubre usuarios, permisos y claves. Integración define entrega y conciliación. Operación reúne mantenimiento y recuperación. Arquitectura explica cómo encajan los componentes.
 
-Los README de los componentes entran en el detalle de cada uno: [cliente](../client/README.md), [servidor MCP](../mcp/README.md) y [paquete de instalación rápida](../packaging/standalone/README.es.md).
+Los README de los componentes entran en el detalle de cada uno: [cliente](../client/README.es.md), [servidor MCP](../mcp/README.es.md) y [paquete de instalación rápida](../packaging/standalone/README.es.md).
 
 ## Estado de esta documentación
 
@@ -51,16 +51,7 @@ No hay una sección de decisiones aprobadas, porque este repositorio no tiene co
 
 ## Idiomas
 
-El inglés es el idioma por defecto (`X.md`) y la edición en español está a su lado (`X.es.md`). Estas páginas siguen en un solo idioma:
-
-| Solo en español | Solo en inglés |
-|---|---|
-| [Manual](manual.md) | [Análisis local](code-analysis.md) |
-| [Configuración](configuration.md) | [Entrega CLI](release-cli.md) |
-| [Identidad](identity.md) | [Estudio del parser](cli-parser-research.md) |
-| [Integración](integration.md) | |
-| [Operación](operations.md) | |
-| README del [cliente](../client/README.md), del [servidor MCP](../mcp/README.md) y del [paquete](../packaging/standalone/README.es.md) | |
+El inglés es el idioma por defecto (`X.md`) y la edición en español está a su lado (`X.es.md`). Todas las páginas tienen las dos.
 
 El roadmap conserva el idioma en que se escribió cada plan.
 

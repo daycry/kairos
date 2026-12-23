@@ -1,21 +1,35 @@
+**English** · [Español](cli-parser-research.es.md)
+
 # Local parser decision
+
+Why the [local source navigation](code-analysis.md) of the client uses Tree-sitter in WebAssembly. The decision was made on 2026-11-06.
 
 ## Requirement
 
-Provide bounded project-local source navigation without running project code or uploading a repository. The installed runtime must work independently of transient npx dependencies. A grammar-based AST is desirable, but cannot be claimed from lexical pattern matching.
+The client had to navigate the source of a project without running its code or uploading the repository. The installed copy had to work without the temporary dependencies of npx. And it had to use a real grammar: a list of definitions obtained with text patterns cannot be presented as a syntax tree.
+
+## Options
 
 | Candidate | Evidence | Decision |
-| --- | --- | --- |
-| Native Tree-sitter bindings | Platform-specific binaries/build chain complicate a copied standalone runtime. | Not adopted. |
-| Web Tree-sitter plus selected WASM grammars | Official binding documentation supports standalone JS/WASM, `Parser.init`, `Language.load` and syntax trees. Microsoft publishes selected JS/TS/Python/PHP grammars in an MIT package. | Adopted runtime 0.25.10 and grammar distribution 0.3.1, acquired anonymously with registry SHA-512 checks. |
-| Small in-repository lexical scanner | No dependencies, but incomplete grammar recognition and ambiguous syntax. | Rejected once verified WASM acquisition succeeded; no silent lexical fallback. |
+|---|---|---|
+| Native Tree-sitter bindings | They need a binary for each platform or a build chain, which complicates a copy that works by itself | Rejected |
+| Web Tree-sitter with chosen WASM grammars | It works with standalone JS and WASM. Microsoft publishes the JavaScript, TypeScript, Python and PHP grammars in a package with the MIT licence | **Adopted**: runtime 0.25.10 and grammars 0.3.1 |
+| A small text scanner of our own | No dependencies, but it recognises the grammar only in part and ambiguous syntax badly | Rejected. It is not kept as a silent fallback either |
 
-Primary sources inspected on 2026-11-06:
+Sources read on 2026-11-06:
 
 - [Tree-sitter v0.25.10 web binding documentation](https://github.com/tree-sitter/tree-sitter/blob/v0.25.10/lib/binding_web/README.md).
-- [Microsoft WASM package manifest](https://github.com/microsoft/vscode-tree-sitter-wasm/blob/main/package.json), observed version 0.3.1, MIT, selected grammar build dependencies.
+- [Microsoft WASM package manifest](https://github.com/microsoft/vscode-tree-sitter-wasm/blob/main/package.json), version 0.3.1, MIT.
 - [Microsoft build repository](https://github.com/microsoft/vscode-tree-sitter-wasm).
 
-Initial npm CLI/urllib acquisition was blocked and Docker acquisition was denied at the buildx lock. Anonymous direct Node HTTPS registry fetch subsequently succeeded. No npm configuration or credentials were inspected, and no scripts from downloaded dependencies ran. Only the official runtime JS/WASM and five grammar WASM binaries were extracted by explicit member allowlist, together with applicable MIT notices. `lib/vendor/tree-sitter/provenance.json` records registry distributions, SHA-512 integrity and per-file SHA-256. Microsoft uses grammar version ranges; precise grammar source revisions are not claimed from those binaries.
+## Where the files come from
 
-The stable installed runtime includes every parser/grammar/license/provenance file in `RUNTIME_FILES`; the installer hashes and validates their bytes. Tests exercise real parsing on all supported languages and TSX/Python from an installed runtime without npx `node_modules`. Parsing is isolated in a worker with a hard deadline and memory cap. The Linux Docker gate remains a separate check; a sandbox refusal to build is not a successful Linux test. Never replace accepted historical artifacts in place.
+The packages were downloaded anonymously from the npm registry, and their SHA-512 integrity was checked. None of their scripts ran. Only the official JS and WASM runtime, five grammars and their MIT notices were extracted, from an explicit list.
+
+`client/lib/vendor/tree-sitter/provenance.json` records the packages, their integrity and the SHA-256 of each file. Microsoft uses version ranges for the grammars, so the exact source revision of each one is not known.
+
+## How it is used
+
+- The installer copies all these files with the runtime (`RUNTIME_FILES`) and checks their hashes.
+- The parsing runs in a separate worker, with a limit of time and memory.
+- The tests parse all the supported languages, and also TSX and Python from an installed copy without `node_modules`.

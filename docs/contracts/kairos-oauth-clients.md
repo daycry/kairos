@@ -273,7 +273,7 @@ The IP limits of §8 answer 429 with `Retry-After` in whole seconds. A client wa
 
 ## 11. Structural predicates
 
-The facts that clients send use a closed, versioned list of structural predicates (CA-70). Version 1 is documented in [`docs/integration.md`](../integration.md#predicados-estructurales-versión-1), and `capabilities.features.fact_predicates` says which version the server knows. An unknown predicate is accepted as free text; only those on the list get their own style and filter on the Map.
+The facts that clients send use a closed, versioned list of structural predicates (CA-70). Version 1 is documented in [`docs/integration.md`](../integration.md#structural-predicates-version-1), and `capabilities.features.fact_predicates` says which version the server knows. An unknown predicate is accepted as free text; only those on the list get their own style and filter on the Map.
 
 **Versions.** A client sends only the predicates of the version it knows, even if the server announces a higher one. If the server announces a lower one, the client sends them all the same: the ones the server does not know are stored as free text. There is no negotiation.
 

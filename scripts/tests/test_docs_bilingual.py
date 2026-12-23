@@ -11,19 +11,7 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Second batch: when a page gets its `X.es.md`, remove it from here. The goal is an empty set.
-PENDING = {
-    'client/README.md',
-    'docs/cli-parser-research.md',
-    'docs/code-analysis.md',
-    'docs/configuration.md',
-    'docs/identity.md',
-    'docs/integration.md',
-    'docs/manual.md',
-    'docs/operations.md',
-    'docs/release-cli.md',
-    'mcp/README.md',
-}
+PENDING = set()  # no page left: a new page is born with its pair
 
 # Not pages of the public documentation, each with its reason.
 EXCLUDED = {

@@ -6,7 +6,7 @@ Esta variante utiliza el despliegue avanzado del repositorio. Si quieres importa
 
 Esta guía es una variante de [Instalar el servidor desde cero](server-install.es.md) para un VPS administrado con HestiaCP. En ese servidor, el nginx de Hestia ya ocupa los puertos 80 y 443 y emite los certificados de Let's Encrypt, así que hace de proxy HTTPS en lugar de Caddy. Kairos se instala igual que en la guía general, con Docker y `scripts/deploy-memory.py`. Lo que cambia es el frontal, unas cuantas precauciones de convivencia y, si el VPS lo tiene instalado, el uso de Portainer.
 
-> **Acceso restringido.** Kairos limita el ritmo y la cuota de escritura de cada credencial y bloquea los inicios de sesión fallidos repetidos ([valores](configuration.md)). Aun así, si puedes, publica el dominio solo para tus clientes: lista de IP permitidas en Hestia, VPN o Tailscale.
+> **Acceso restringido.** Kairos limita el ritmo y la cuota de escritura de cada credencial y bloquea los inicios de sesión fallidos repetidos ([valores](configuration.es.md)). Aun así, si puedes, publica el dominio solo para tus clientes: lista de IP permitidas en Hestia, VPN o Tailscale.
 
 ## Requisitos
 
@@ -138,18 +138,18 @@ curl -s -o /dev/null -w '%{http_code}\n' https://kairos.example.com/metrics     
 python3 scripts/deploy-memory.py --apply                                              # termina con «Kairos deployment verified»
 ```
 
-Entra en `https://kairos.example.com/app/` con la cuenta de Google del administrador (`--google-email` en la instalación, o `memory-admin link-identity`, como explica [Acceso inicial](server-install.es.md#acceso-inicial-y-primer-proyecto)). Después comprueba que la sesión guarda **tu** IP, y no `127.0.0.1` ni la pasarela de Docker, siguiendo [Claves y acceso](operations.md#claves-y-acceso). Esta comprobación sustituye a la de la cadena Caddy → `portal-edge` → nginx → API de la guía general: aquí la cadena es nginx de Hestia → `portal-edge` → nginx → API.
+Entra en `https://kairos.example.com/app/` con la cuenta de Google del administrador (`--google-email` en la instalación, o `memory-admin link-identity`, como explica [Acceso inicial](server-install.es.md#acceso-inicial-y-primer-proyecto)). Después comprueba que la sesión guarda **tu** IP, y no `127.0.0.1` ni la pasarela de Docker, siguiendo [Claves y acceso](operations-access.es.md#límites-de-acceso-y-ip-del-cliente). Esta comprobación sustituye a la de la cadena Caddy → `portal-edge` → nginx → API de la guía general: aquí la cadena es nginx de Hestia → `portal-edge` → nginx → API.
 
 ## Si el VPS tiene Portainer
 
 Puedes usar Portainer para consultar Kairos: contenedores, logs y estado. Kairos aparecerá como *stack* externo («limited»).
 
 - **Instala y actualiza solo por SSH**, con `deploy-memory.py`. No crees Kairos como *stack* desde la web de Portainer. El script hace más que levantar contenedores: valida el directorio de secretos, genera las claves y el usuario inicial, combina `.env` con `.private/memory-platform.env` y los overrides, construye las imágenes y termina con la verificación. El motor de Compose de Portainer puede, además, no entender `gw_priority` ni `volume.subpath`.
-- **No uses** «Recreate», «Duplicate/Edit» ni la actualización de imagen sobre los contenedores de Kairos. Esas acciones recrean el contenedor sin los ficheros de override ni las variables privadas. Para actualizar, usa `python3 scripts/deploy-memory.py --apply`, y para cualquier otra operación, [operación y recuperación](operations.md).
+- **No uses** «Recreate», «Duplicate/Edit» ni la actualización de imagen sobre los contenedores de Kairos. Esas acciones recrean el contenedor sin los ficheros de override ni las variables privadas. Para actualizar, usa `python3 scripts/deploy-memory.py --apply`, y para cualquier otra operación, [operación y recuperación](operations.es.md).
 - **Protege Portainer.** Quien entra en Portainer controla Docker entero: puede leer los volúmenes de Kairos (base de datos y secretos) y ejecutar comandos dentro de sus contenedores. No expongas sus puertos (9443, 9000 y 8000) a internet. Si lo publicas a través del nginx de Hestia, limita el acceso por IP y mantén pocos usuarios administradores.
 - Los contenedores de otros *stacks* no alcanzan `127.0.0.1:5173` salvo que usen la red del anfitrión. Revisa la comprobación del paso 1.
 
 ## Copias de seguridad y actualizaciones
 
-- Las copias de seguridad de Hestia no incluyen los volúmenes de Docker. Usa las copias cifradas de Kairos y prueba la restauración aislada, como se describe en [operación y recuperación](operations.md).
+- Las copias de seguridad de Hestia no incluyen los volúmenes de Docker. Usa las copias cifradas de Kairos y prueba la restauración aislada, como se describe en [operación y recuperación](operations-backup.es.md).
 - Al actualizar Hestia no cambia nada en Kairos, porque las plantillas con nombre propio se conservan. Al actualizar Kairos, trae el código nuevo, ejecuta `python3 scripts/deploy-memory.py --apply` y vuelve a verificar. Para pasar de 0.4.x a 0.5.0 añade `--stop-services-before-migrate`.

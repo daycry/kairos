@@ -214,7 +214,7 @@ class RedactionRouteInventoryTests(unittest.TestCase):
         self.assertEqual(exceptions, NO_TEXT_BODY_EXCEPTIONS.keys())
 
     def test_operations_table_matches_classified_text_writes(self):
-        operations = Path(__file__).resolve().parents[3] / 'docs' / 'operations.md'
+        operations = Path(__file__).resolve().parents[3] / 'docs' / 'operations-troubleshooting.es.md'
         lines = operations.read_text(encoding='utf-8').splitlines()
         start = lines.index('## Redacción en rutas de escritura') if '## Redacción en rutas de escritura' in lines else len(lines)
         section = lines[start + 1:]

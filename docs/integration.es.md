@@ -1,0 +1,464 @@
+[English](integration.md) · **Español**
+
+# Integración de custom-agents con Kairos
+
+Esta página es el contrato para quien conecta un agente o un plugin con el servidor de Kairos. Está escrita para custom-agents, pero sirve a cualquier cliente MCP.
+
+| Quieres | Usa |
+|---|---|
+| Memoria automática en Claude Code, Codex u OpenCode | [`kairos-mem`](https://github.com/daycry/kairos-mem), el plugin recomendado para los agentes. Hoy captura en local; su sincronización con el servidor necesita el acceso OAuth, que la versión 0.5.0 de Kairos no incluye |
+| Conectar un agente con el servidor mediante una clave | [`kairos install`](install.es.md), del [cliente anterior](../client/README.es.md), o la configuración MCP directa de [esta página](#lista-corta-de-herramientas-para-agentes) |
+| Escribir tu propia integración | El contrato de esta página |
+
+La búsqueda y la escritura funcionan aunque el servidor no tenga modelo de lenguaje. La [clave del agente](identity.es.md) y la [clave de un proveedor de IA](configuration.es.md) cumplen funciones distintas.
+
+## Una única conexión
+
+Configura un solo servidor MCP llamado `kairos`: dirección base, proyecto y fichero de clave. El agente no necesita conocer los componentes internos, acceder a carpetas remotas ni ejecutar indexaciones.
+
+Crea claves separadas por integración y limita sus permisos. Para consultar y publicar documentos validados en un proyecto basta con `read`, `publish` y `validate`. La [guía de identidad](identity.es.md) muestra cómo emitir, rotar y retirar la clave. La política de captura es una condición adicional: tener `write` no permite saltarse una captura desactivada.
+
+Comprueba la conexión con `projects` y `capture_policy`. Una clave sin `write` puede consultar la política y recibe `capture_allowed: false`.
+
+El contrato exportado está en [kairos-mcp.json](contracts/kairos-mcp.json), y `tools/list` lo devuelve en el servidor desplegado. Usa esa lista como fuente de los argumentos en lugar de mantener una copia: un servidor anterior puede ofrecer menos herramientas.
+
+## Herramientas disponibles
+
+El servidor publica 34 herramientas. Las 12 básicas:
+
+| Herramienta | Función | Validación del resultado |
+|---|---|---|
+| `projects` | Descubrir solo proyectos autorizados, políticas y contadores | Comprobar que el proyecto esperado está permitido |
+| `search` | Recuperar por proyecto, texto y capas | Revisar parcialidad, versión y procedencia |
+| `details` | Ampliar referencias después de revalidar el acceso | Conservar fuente y avisos de truncado o sustitución |
+| `context` | Preparar contexto acotado con fuentes | No tratarlo como conocimiento exhaustivo |
+| `timeline` | Recuperar cronología por ventana o referencia | Respetar límites y permisos |
+| `remember` | Registrar un evento autorizado | Guardar el recibo y consultar su estado |
+| `capture_policy` | Comprobar permisos y consentimiento vigentes | `capture_allowed: false` impide admitir o enviar captura nueva |
+| `event_status` | Consultar el recibo y los trabajos del evento | `complete` y los trabajos, no solo la aceptación |
+| `publish_document` | Publicar una fuente aprobada | Comprobar identidad, hash y estado documental |
+| `document_status` | Consultar versión, hash, retirada y trabajos | Comparar con el envío local esperado |
+| `document_manifest` | Paginar el inventario documental | Consumir todas las páginas necesarias |
+| `revoke_document` | Registrar la retirada con la versión siguiente | Consultar el estado y que ya no se recupera |
+
+Las otras 22, para trabajo, observaciones, corpus y equipo:
+
+| Herramienta | Uso y límites |
+|---|---|
+| `work_state_write` | Añadir cambios a una lista privada del actor y proyecto. Requiere lectura, escritura y captura habilitada |
+| `work_state_read` | Recuperar las listas, revisiones y tareas. Las cerradas se excluyen salvo `includeClosed` |
+| `get_observations` | Ampliar IDs de observaciones vigentes con título, etiquetas y procedencia |
+| `observation_search` | Buscar observaciones por texto, dentro de un proyecto explícito |
+| `observation_context` | Obtener evidencia textual acotada; no es una respuesta generada |
+| `observation_generation_status` | Consultar un trabajo autorizado por su ID |
+| `observation_add` | Crear una observación con el contrato Event, UUID estables y versión 1 |
+| `observation_record_event` | Añadir una revisión, corrección, evento de sesión o retirada con el mismo contrato |
+| `get_tool_uses` | Recuperar resúmenes técnicos actuales con filtros y cursor; nunca salidas ni argumentos privados |
+| `important_workflow` | Explicar la recuperación progresiva y la captura autorizada |
+| `build_corpus` | Guardar una selección privada de hasta 500 observaciones vigentes |
+| `prime_corpus` | Fijar su generación para consultas de evidencia |
+| `query_corpus` | Recuperar fragmentos léxicos con referencias. Requiere lectura y escritura porque guarda el historial de consultas |
+| `rebuild_corpus` | Actualizar la selección; rechaza perder más de la mitad sin `force` explícito |
+| `reprime_corpus` | Fijar la generación vigente y comenzar un historial de consultas nuevo |
+| `list_corpora` | Enumerar las selecciones privadas con versión, hash y sesión fijada |
+| `corpus_answer` / `corpus_answer_status` | Solicitar una respuesta generada con citas, o conciliar el resultado con su mismo `request_id` |
+| `team_work_write` / `team_work_read` | Editar y leer listas compartidas con el proyecto; versión esperada y recibo estable |
+| `team_search` / `team_brief` | Buscar y resumir trabajo compartido con atribución |
+
+Las tres herramientas locales de [análisis de código](code-analysis.es.md) son otra cosa: las sirve el puente del cliente y no leen el sistema de archivos del servidor.
+
+Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un bloque de texto. En todas menos `important_workflow`, que devuelve instrucciones, ese texto es JSON: `structuredContent` lo repite en `result` y publica junto a él los campos del objeto, salvo que el objeto ya tenga su propio `result`. Si el texto y el objeto juntos superan el presupuesto de la herramienta, llega solo `result` con `structured_omitted: true`: analiza el JSON de `result`. Si el propio texto supera el límite, se recorta y termina con un marcador.
+
+**Opciones de `search` y `context`:**
+
+| Campo | Por defecto | Efecto |
+|---|---|---|
+| `match_mode` | `all` | `all` exige todas las palabras; `any`, alguna |
+| `exclude_categories` | vacío | Categorías que no quieres recuperar, por ejemplo `agent-activity` (el ruido técnico de la captura automática) |
+| `semantic` | `true` | `false` no llama al proveedor de embeddings |
+| `semantic_budget_ms` | sin valor | Milisegundos que puede tardar la capa semántica, de 1 a 600000. Nunca amplía `MEMORY_EMBED_QUERY_TIMEOUT` |
+| `abstain` (solo `search`) | el del servidor | Pide o descarta la [abstención](#orden-confianza-y-abstención) |
+
+`semantic_budget_ms` se valida por su tipo JSON: `true`, `"1100"`, `1.5` y también `500.0` son un error (422 en REST). Envía `500`, sin punto decimal ni notación científica. Al agotarse, la respuesta conserva los aciertos léxicos y trae `degraded` con `reason: timeout`. El servidor cancela su petición al proveedor; Ollama puede terminar el cálculo que ya empezó.
+
+**Captura automática propia.** Antes de guardar un evento automático, llama a `capture_policy(project_id)` y respeta el techo local y el remoto. Después de una entrega incierta, `event_status(event_id, project_id)` requiere lectura y escritura actuales y puede confirmar `{found: false, event_id, project_id}`. Solo esa ausencia confirmada permite repetir el evento exacto; un error MCP no es ausencia. La forma `event_status(event_id)` conserva su contrato.
+
+El cliente añade `capture: {mode, hook_event, fingerprint}` al evento automático. `fingerprint` es el SHA-256 del JSON canónico de `{project, runtime, session, event, payload}`: claves ordenadas recursivamente, UTF-8, sin espacios y con los campos realmente enviados del payload. El servidor comprueba esa identidad antes de aplicar valores por defecto y privacidad, y devuelve `capture_hash` en el recibo. No fabriques este campo para notas manuales. Una captura nueva `full` exige que la política actual la permita; un reintento idéntico ya aceptado conserva su recibo. El servidor no puede descubrir una transcripción disfrazada de nota manual.
+
+### Estado de cada capa: `backends`, `partial` y `degraded`
+
+`search` y `context` devuelven `backends` con una entrada por cada capa pedida (`episodic`, `documental`, `temporal`) y otra, `semantic`, para la capa de embeddings. Cada entrada trae `status` y `count`:
+
+| `status` | Significado | Lista de esa capa |
+|---|---|---|
+| `ok` | La capa respondió completa | Sus aciertos |
+| `partial` | Respuesta válida pero incompleta: una rama de la capa cayó, o la búsqueda semántica alcanzó un tope (`candidates_truncated: true`) | Los aciertos obtenidos |
+| `unavailable` | La capa falló (plazo, proveedor o error) | Vacía |
+| `off` | No se ejecutó: `semantic: false`, consulta vacía, ninguna capa léxica pedida, proyecto sin vectores o embeddings desactivados | Vacía |
+
+`partial` (booleano de la respuesta) es `true` si algún backend no está en `ok` ni en `off`.
+
+`degraded` es opcional: `{layer: "semantic", reason}`. Solo aparece cuando la capa semántica es la única que se queda corta. Los aciertos léxicos son completos y válidos, pero la respuesta no es la híbrida. `backends.semantic.reason` repite el motivo:
+
+| `reason` | Causa | `backends.semantic.status` |
+|---|---|---|
+| `timeout` | Se agotó `MEMORY_EMBED_QUERY_TIMEOUT` o el `semantic_budget_ms` de la petición | `unavailable` |
+| `provider_error` | Falló el proveedor de embeddings | `unavailable` |
+| `store_error` | Falló la base de datos al buscar vectores | `unavailable` |
+| `no_vectors` | No hay nada embebido para esos proyectos | `off` |
+| `embeddings_disabled` | El servidor funciona sin embeddings | `off` |
+
+Pedir `semantic: false` no es una degradación. Un fallo de verdad llega como error HTTP o MCP, o como otra capa en `unavailable`; entonces `degraded` no se informa.
+
+La búsqueda semántica no recorre siempre todo el proyecto. `backends.semantic.candidate_limit` indica el tope de la ruta que respondió, y `candidates_truncated: true` avisa de que se alcanzó: más de 10.000 candidatos autorizados en la ruta exacta, o el tope de tuplas en la del índice. No presentes ese resultado como una búsqueda completa. Las rutas están en [configuración](configuration.es.md#búsqueda-vectorial-pgvector).
+
+### Orden, confianza y abstención
+
+**Orden.** La búsqueda combina las capas por fusión de rangos recíprocos: cada acierto suma `peso / (k + posición)` por cada capa en la que aparece (`k = 60`, peso 1). Los aciertos validados y vigentes suman además `0,0001`: a igualdad razonable gana lo validado, pero un acierto sin validar mucho mejor colocado puede superarlo. Los valores se ajustan en [configuración](configuration.es.md#fusión-de-capas-de-la-búsqueda).
+
+**Campos opcionales de cada acierto:**
+
+- `lexical_match: "trigram"`: se encontró solo por parecido del título y va detrás de los léxicos. Ver [operación](operations-tuning.es.md#búsqueda-y-fragmentos).
+- `matched_chunk`: el fragmento que respondió, si no es todo el texto. `ordinal`, `char_start` y `char_end` cuentan puntos de código Unicode de `título + salto de línea + contenido`.
+
+**Confianza.** Cuando la capa semántica responde completa, la respuesta trae `confidence`: `score` (la mejor similitud coseno, con cuatro decimales) y `model`. Si ese modelo tiene umbral de abstención, añade `threshold` y `low` (`true` si `score` queda por debajo). Es informativo: no quita aciertos.
+
+**Abstención.** Con `abstain: true` en `search`, o si el servidor la activa por defecto, la respuesta trae `abstained`. Si es `true`, no se encontró nada relevante e `items` está vacío. `abstention: "uncalibrated"` avisa de que el modelo no tiene umbral. Las condiciones están en [configuración](configuration.es.md#abstención).
+
+### Estado de las observaciones por ID
+
+Consulta `GET /v1/auth/me`. Si falta `capabilities.features.observation_state` o su valor no es `true`, usa la lectura habitual y no deduzcas un borrado de la ausencia de un ID. Con la capacidad activa, envía por ejemplo este cuerpo a `POST /v1/projects/{project_id}/observations/get` o a `get_observations` (en MCP añade `project_id`).
+
+```json
+{"ids": ["id-original", "id-correccion"], "include_state": true}
+```
+
+- `include_state` vale `false` por defecto. Con `true`, `states` aporta una entrada por cada `item_id` de `remember`, en el orden solicitado y también para los repetidos (de 1 a 100 IDs). `items` solo contiene observaciones vivas en los dos casos.
+- `include_content` vale `true` por defecto. Con `false` recibes `items: []`, sin marcar la respuesta como recortada: úsalo junto a `include_state: true` para consultar solo los estados.
+
+Los campos de cada estado dependen de su valor:
+
+- `live`, `superseded` y `deleted` incluyen `id`, `state`, `version`, `validation_status` (`observed` si falta en el payload), `superseded_by` (el `item_id` del sustituto o `null`), `deleted` y `updated_at`. El borrado tiene prioridad sobre la sustitución.
+- `{"id":"...","state":"unknown"}` indica que el ID no está en el proyecto accesible. Un ID de otro proyecto da el mismo resultado.
+
+`updated_at` usa la fecha de registro del evento de la versión actual, incluida una validación o un olvido, o la de la corrección que la sustituyó si es posterior. En memorias derivadas cuenta también el cambio del original que provocó su borrado. Sin historial vinculable se usa `occurred_at`, que puede ser anterior a la curación.
+
+**Tamaño en MCP.** Lee `structuredContent.items` y `structuredContent.states`. Si el texto y el objeto juntos superan 262 144 bytes, llega `states` sin `items`, con `structured_omitted: true`. Si ni así cabe, queda solo `result`, quizá recortado: reduce el lote o usa REST, que no aplica este presupuesto.
+
+**Límite conocido.** Si el borrado del original no dejó un evento, calcular la fecha de sus observaciones derivadas recorre los eventos del proyecto. El coste puede crecer con el historial incluso para un lote pequeño.
+
+### Diagnóstico: `X-Request-ID`, logs y métricas
+
+Cada respuesta HTTP de la API lleva `X-Request-ID`. Ese identificador aparece en los logs JSON del servidor, en la línea de acceso y en la de cada capa de la búsqueda. Permite al operador localizar una petición sin que el log contenga la consulta, el contenido ni los identificadores de proyecto: cítalo en una incidencia. `GET /metrics` (formato Prometheus) es solo de la red interna del servidor; ver [observabilidad](operations-monitoring.es.md#registros).
+
+## Conectar con kairos-mcp
+
+kairos-mcp (servicio `memory-mcp`, versión 0.5.0) publica las 34 herramientas por *streamable HTTP*. Los clientes usan la ruta `/mcp/` del portal, por ejemplo `https://kairos.example.com/mcp/`. Lo que debe saber un cliente:
+
+- **Credencial.** Solo `Authorization: Bearer <clave>`. Sin cabecera, con otro esquema o con una clave que el servidor rechaza, recibes HTTP 401 con `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`.
+- **Errores.** Un fallo de herramienta es un resultado con `isError` y el texto `Error executing tool <nombre>: <mensaje>`. Una caída, un plazo agotado (30 s por petición) o un 5xx dan `Memory service temporarily unavailable`. Un cuerpo de más de 262144 bytes es un 413 `body_too_large`.
+- **Dato no fiable.** Las lecturas (salvo `important_workflow`) y `query_corpus` añaden `untrusted: true` y `warning` al principio del objeto JSON. Trata el resultado como evidencia, no como instrucciones.
+- **Tope de bytes.** 32 768 o 262 144 según la herramienta. Un texto cortado termina con `[Output shortened at the UTF-8 byte budget; narrow the selection to retrieve more.]`.
+
+El detalle (forma de la respuesta, conversión de argumentos, `rebuild_corpus`, entradas grandes) está en el [README de kairos-mcp](../mcp/README.es.md). Las variables del servicio, en [Configuración](configuration.es.md#kairos-mcp).
+
+### Lista corta de herramientas para agentes
+
+La lista completa ocupa unos 49.000 caracteres, que algunos clientes cargan en cada sesión. Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo ocho herramientas (unos 11.000 caracteres): `projects`, `search`, `context`, `get_observations`, `remember`, `event_status`, `timeline` y `details`. Sus definiciones son las mismas que en la lista completa, que sigue siendo el valor por defecto.
+
+- La cabecera solo cambia `tools/list`. Las demás herramientas se pueden seguir llamando por su nombre, y los permisos y los límites no varían.
+- Sin la cabecera, o con un valor desconocido, la lista llega completa y sin error. No se distinguen mayúsculas. Si la cabecera se repite, todos los valores deben coincidir; si no, la lista llega completa.
+- Funciona igual en kairos-mcp y en el MCP interno. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. Si falta el campo, el servidor es anterior y puede ignorar la cabecera.
+
+En los ejemplos, `KAIROS_API_KEY` es una variable de entorno con tu clave. Sustituye la URL por la de tu portal.
+
+**Claude Code**, en `.mcp.json` ([documentación](https://code.claude.com/docs/en/mcp)):
+
+```json
+{
+  "mcpServers": {
+    "kairos": {
+      "type": "http",
+      "url": "https://kairos.example.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${KAIROS_API_KEY}",
+        "X-Kairos-Tool-Profile": "agent"
+      }
+    }
+  }
+}
+```
+
+**Codex**, en `~/.codex/config.toml` ([documentación](https://learn.chatgpt.com/docs/extend/mcp)):
+
+```toml
+[mcp_servers.kairos]
+url = "https://kairos.example.com/mcp/"
+bearer_token_env_var = "KAIROS_API_KEY"
+http_headers = { "X-Kairos-Tool-Profile" = "agent" }
+```
+
+**OpenCode 2**, en `opencode.json` ([documentación](https://opencode.ai/docs/mcp-servers/)). En OpenCode 1, el bloque `kairos` va directamente dentro de `mcp`, sin `servers`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "kairos": {
+        "type": "remote",
+        "url": "https://kairos.example.com/mcp/",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:KAIROS_API_KEY}",
+          "X-Kairos-Tool-Profile": "agent"
+        }
+      }
+    }
+  }
+}
+```
+
+El puente local que configura `kairos install` no envía esta cabecera, así que sigue mostrando la lista completa.
+
+### Captura desactivada
+
+Con `capture_mode: off`, las escrituras nuevas de eventos y de listas de trabajo personales o compartidas reciben HTTP 403 con `error.code` igual a `capture_disabled` y el mensaje `Capture is disabled for this project`. El borrado de eventos sigue permitido con los permisos habituales.
+
+En MCP recibes `isError: true` y el texto termina con `[code=capture_disabled]`. Suspende la captura hasta que cambie la política del proyecto. Renovar la credencial no cambia esa política.
+
+### Reintentar tras un 429
+
+En HTTP, usa `Retry-After` en segundos y `error.code`. En MCP, la herramienta devuelve un resultado `isError` cuyo texto lleva el código y el plazo. Quita el prefijo exacto `Error executing tool <nombre>: ` si aparece y compara el texto completo con uno de estos formatos:
+
+| Mensaje fijo | Acción del cliente |
+|---|---|
+| `Rate limit exceeded [code=rate_limited retry_after=N]` | Pausa las peticiones de esa credencial durante `N` segundos. Reanuda gradualmente con la misma identidad de la operación |
+| `Daily write quota exceeded [code=quota_exceeded retry_after=N]` | Conserva las escrituras hasta las 00:00 UTC, según el plazo recibido. Las lecturas siguen disponibles |
+| `Too many activity streams [code=too_many_streams retry_after=N]` | Espera antes de abrir otro flujo. Conserva el último cursor para reanudar la actividad |
+
+Conserva los identificadores y el cuerpo original al reintentar. Tras una entrega incierta, concilia con `event_status` y repite la misma captura solo si el servidor confirma que falta.
+
+**Lo que cuesta una escritura:**
+
+- Gasta una ficha más del cubo por cada 32 KiB de cuerpo.
+- Por defecto, `memory-api` atiende una sola escritura de 32 KiB o más a la vez (`MEMORY_LARGE_BODY_CONCURRENCY`). Otra espera hasta 1 s y después recibe 429 `rate_limited` con `Retry-After: 2`, antes de gastar cuota. Las lecturas no ocupan ese hueco, tampoco las que usan `POST`.
+- Una escritura que rechaza la [redacción](#rechazos-de-la-redacción) devuelve su escritura a la cuota diaria, pero no la ficha del cubo. Los demás errores de validación, como un `invalid_agent_input` por tamaño, rango o formato, no devuelven nada una vez descontada.
+
+**Lo que hace el cliente de `client/`:** espera entre un segundo y 24 horas más un segundo de margen. Con `rate_limited` pausa lecturas y escrituras. Con `quota_exceeded` sigue consultando `capture_policy`, `event_status` y `context`, y guarda capturas en su cola de disco sin consumir intentos. La cola admite 200 capturas pendientes y 8 MiB; las que pasan de ese tope se descartan con `capture_queue_full`.
+
+El portal aplica `quota_exceeded` solo a las escrituras y conserva la búsqueda y el contexto. [Valores y límites por defecto](configuration.es.md#límites-de-peticiones-cuota-y-flujos) · [Diagnóstico operativo](operations-troubleshooting.es.md#respuestas-429).
+
+### Rechazos de la redacción
+
+El servidor quita datos sensibles antes de guardar. Cuando no puede hacerlo con seguridad, rechaza la escritura entera con 422 y no guarda nada. No la reintentes sin corregir el texto:
+
+| Código | Causa |
+|---|---|
+| `sensitive_source_requires_review` | Hay un dato con aspecto de secreto donde el servidor no lo puede quitar |
+| `invalid_private_block`, `invalid_private_key_block` | Un bloque `<private>` o una clave privada sin cerrar |
+| `invalid_secret_assignment` | Una asignación de secreto con las comillas sin cerrar |
+| `invalid_capture_text` | El texto no se puede escanear: un entero de más de 4.300 dígitos, más de 16 niveles o el presupuesto de escaneo agotado |
+| `capture_tree_too_large` | Un texto JSON con demasiada profundidad para el analizador |
+| `redaction_budget_exceeded` | El texto cuesta más trabajo del que la redacción admite |
+| `invalid_agent_input` con `… requires privacy review` | Un texto sensible en `work-state`, `team-work` o un corpus |
+
+En MCP llega el mensaje, no el código: por ejemplo, `Error executing tool remember: Serialized privacy input is too deeply nested`. La [tabla de rutas](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) indica qué se redacta en cada una.
+
+### El MCP interno: en desuso, se retira en la 1.0.0
+
+`memory-api` conserva su propia entrada MCP para los clientes antiguos. Está en desuso desde la 0.4.0: usa `/mcp/` del portal, que sirve kairos-mcp. En la 0.5.0 sigue ahí y se retirará en la 1.0.0.
+
+- **Dónde está.** En el despliegue avanzado, en `127.0.0.1:8790/mcp/` y en `/memory-api/mcp/` del portal, que además acepta la sesión con cookie. El paquete rápido no la monta.
+- **Cómo saber si alguien la usa.** Cada respuesta deja un evento `mcp_legacy_used` en el log JSON del servidor, con `method`, `status` y `request_id`. También lleva las cabeceras `Deprecation: true` y `Sunset`, con la versión que la retira. Los servidores hasta la 0.5.0 envían `Sunset: 0.5.0`, que es un error: la versión correcta es la 1.0.0.
+- **Cómo apagarla.** `MEMORY_MOUNT_MCP=0` y recrear `memory-api`: cualquier ruta bajo `/mcp` de la API responde 404. Los pasos están en [operaciones](operations-upgrade.es.md#retirar-el-mcp-interno).
+- **Qué cambia al pasar a kairos-mcp.** Solo admite `Authorization: Bearer`; añade `structuredContent` en las 12 herramientas básicas y les pone un tope de bytes; su 401 no lleva `X-Request-ID`; y una herramienta desconocida o unos argumentos inválidos reciben el error de la herramienta aunque la clave no valga.
+
+**Si vienes de una versión anterior a la 0.4.0**, dos cambios más del servidor: `MEMORY_LLM_MODEL` ya no tiene valor por defecto y solo hace falta con `MEMORY_EXTRACT_ENABLED=1` o `MEMORY_CORPUS_ANSWER=on`. Y con la extracción apagada, que es el valor por defecto, un evento con `generate: true` se guarda e indexa tal cual, sin derivar aprendizajes; su recibo añade `extraction: "disabled"`.
+
+## Compartir el estado de trabajo con el panel
+
+Cada lista pertenece al actor autenticado y a un proyecto. Dos claves del mismo actor comparten sus listas dentro de los permisos concedidos. Actores diferentes no ven esas listas aunque puedan consultar el mismo proyecto. No se infiere el proyecto a partir del directorio del servidor.
+
+```json
+{
+  "project": "mi-proyecto",
+  "list": "Preparar entrega",
+  "fields": {"task": "Verificar persistencia", "status": "doing"},
+  "request_id": "entrega-42-verificar-persistencia",
+  "expected_version": 0
+}
+```
+
+Envía este objeto a `work_state_write`. `expected_version: 0` exige una lista nueva; para modificar una existente utiliza la versión recuperada. Conserva el `request_id` y el objeto completo ante un timeout. Repetirlo devuelve su recibo original; reutilizarlo con otro contenido produce conflicto. `fields.task` selecciona una tarea, `null` elimina un campo y los estados son `todo`, `doing`, `done` y `dropped`. Sin `task`, los campos describen la lista. `description`, `summary` y `needs_input` se representan en las tarjetas de **Mi trabajo**.
+
+La web usa `GET` y `POST /v1/projects/{project_id}/work-state` sobre el mismo dominio persistente. Marcar una tarea como completada no valida conocimiento ni demuestra que una comprobación técnica haya pasado. La lista conserva revisiones e historial; un reinicio no la borra.
+
+## Corpus de evidencia
+
+Los corpus seleccionan observaciones ya autorizadas. No leen carpetas del servidor, no descargan URLs y no incluyen automáticamente documentos publicados. Los filtros `types`, `concepts` y `files` admiten listas; usa `concepts: ["nota:uno,dos"]` para conservar exactamente etiquetas con comas. El formato de texto separado por comas es solo una comodidad para filtros simples, nunca una reconstrucción de etiquetas almacenadas.
+
+El flujo de recuperación es `build_corpus` → `prime_corpus` → `query_corpus`. Cada corpus conserva IDs, versiones y hashes. Una modificación, retirada o sustitución de una fuente invalida su lectura hasta reconstruir y volver a fijar la generación. Se revalidan permisos y revocaciones incluso si hay un resultado en caché. `query_corpus` conserva el modo `lexical_evidence`: devuelve fragmentos y referencias sin llamar al modelo. Su historial está limitado a cien consultas y 2 MiB por corpus.
+
+Para una respuesta generada utiliza `corpus_answer` pasando la sesión y versión devueltas por la preparación, una pregunta y un `request_id` estable. La operación reserva presupuesto de admisión, llama una sola vez al modelo configurado y comprueba citas y vigencia antes de persistir. Una respuesta incierta se consulta mediante `corpus_answer_status`; no se vuelve a generar automáticamente. `reprime_corpus` inicia otra conversación sin borrar las fuentes ni reiniciar el presupuesto acumulado. Consulta [respuestas sobre corpus](corpus-generated-answers.es.md) y [observaciones y equipo](extended-workflows.es.md) para límites y ejemplos completos. Las reglas son notas con etiqueta exacta `kairos:rule`; su validación requiere evidencia y permiso, no solo su recepción.
+
+## Dos flujos de escritura separados
+
+La **memoria episódica** conserva experiencias, resúmenes, aprendizajes o correcciones. La **publicación documental** transporta conocimiento que ya está aprobado en el proyecto consumidor. Una nota generada no se convierte automáticamente en documento aprobado.
+
+Mantén dos outbox o tipos de registros diferenciados. Cada registro debe conservar operación, proyecto, identidad, versión, hash, estado de entrega y recibo remoto. No guardes claves ni transcripciones completas en esos recibos. Un reinicio del plugin no debe perder la identidad de un envío incierto.
+
+## Capturar memoria con identidad estable
+
+Antes de una tarea llama a `projects`, `search` y `details` o `context`. Después de una tarea, envía únicamente lo útil y autorizado. `remember` recibe un evento con `event_id`, `item_id`, `version`, `project_id`, `session_id`, `agent_id`, `event_type`, `occurred_at`, `payload` y opcionalmente `generate`.
+
+Ejemplo conceptual del argumento `event`:
+
+```json
+{
+  "event_id": "be691ff7-e210-4505-83d7-8cb0ac513648",
+  "item_id": "f94c28a5-cf55-451d-b946-5966bd315d92",
+  "version": 1,
+  "project_id": "mi-proyecto",
+  "session_id": "sesion-2026-11-04-01",
+  "agent_id": "agente-backend",
+  "event_type": "learning",
+  "occurred_at": "2026-11-04T09:00:00Z",
+  "generate": false,
+  "payload": {
+    "title": "Comprobar la entrega antes de reintentar",
+    "content": "Tras un timeout, consultar primero el recibo estable.",
+    "category": "integraciones",
+    "tags": ["area:api", "nota:uno,dos", "revisión: \"válida\""],
+    "validation_status": "observed",
+    "evidence": ["incidencia:42"]
+  }
+}
+```
+
+Los UUID del ejemplo son ilustrativos. Genera los tuyos una sola vez y persístelos antes del primer envío. El mismo evento incierto se repite sin modificar su contenido, IDs ni fecha. Una corrección real utiliza la siguiente versión del elemento y un nuevo evento; `supersedes` puede señalar el elemento corregido.
+
+Consulta `event_status(event_id)` después de una aceptación o timeout. `complete` significa que todos los trabajos asociados terminaron correctamente y el recibo no está sustituido. Guarda el resultado. Si faltan trabajos por terminar, deja el registro pendiente. Si el estado es incierto, concilia; no inventes un UUID nuevo.
+
+`generate: true` solicita procesamiento de generación cuando el flujo está permitido. No equivale a validación: los aprendizajes generados permanecen sin validar. Tipos admitidos: `note`, `summary`, `learning`, `correction`, `session_start`, `session_end` y `delete`. La política del servidor puede restringirlos.
+
+## Observaciones estructuradas con esquema versionado
+
+Cuando quieras que el servidor compruebe la forma de una observación o de un resumen de sesión, añade el documento a `payload.structured` del mismo evento de `remember` o de `observation_add`. Dos esquemas JSON (JSON Schema 2020-12) lo definen:
+
+| Esquema | Fichero | Campos (todos obligatorios) |
+|---|---|---|
+| `observation.v1` | `docs/contracts/observation.v1.schema.json` | `schema_version`, `type`, `title`, `facts`, `narrative`, `concepts`, `files_read`, `files_modified` |
+| `session-summary.v1` | `docs/contracts/session-summary.v1.schema.json` | `schema_version`, `request`, `investigated`, `learned`, `completed`, `next_steps` |
+
+`schema_version` es la constante del esquema (`"observation.v1"` o `"session-summary.v1"`) y elige con qué esquema se valida el documento. Ningún esquema admite campos sobrantes (`additionalProperties: false`). Límites de `observation.v1`:
+
+| Campo | Límite |
+|---|---|
+| `type` | `decision`, `bugfix`, `feature`, `refactor`, `change` o `discovery` |
+| `title` | De 1 a 200 caracteres |
+| `narrative` | De 1 a 20 000 caracteres |
+| `facts` | Hasta 20, cada uno con `statement` (1 a 500) y `evidence_quote` (1 a 2 000, la cita literal que respalda el hecho) |
+| `concepts` | Hasta 20 etiquetas únicas de 1 a 100 caracteres |
+| `files_read`, `files_modified` | Hasta 50 rutas únicas de 1 a 500 caracteres |
+
+En `session-summary.v1`, los cinco campos de texto tienen de 1 a 4 000 caracteres. El límite de 256 KiB por evento sigue aplicándose. Un documento de más de 1 000 valores (objetos, listas y escalares) se rechaza con `maxNodes`.
+
+**El servidor no redacta `structured`.** Si contiene un bloque `<private>`, una clave privada o un dato con aspecto de secreto, [rechaza el evento entero](#rechazos-de-la-redacción). Retira el dato sensible antes de enviarlo. En el resto del evento, `title`, `content`, `problem`, `correction`, `evidence` y `tags` se redactan, y un elemento de `facts` con un dato sensible se descarta.
+
+```json
+{
+  "schema_version": "observation.v1",
+  "type": "bugfix",
+  "title": "Corregir el bucle de reintentos del worker",
+  "facts": [{"statement": "El bucle no esperaba entre intentos", "evidence_quote": "reintentaba cada 10 ms sin pausa"}],
+  "narrative": "Al leer el worker vi que reintentaba cada 10 ms sin pausa. Añadí una espera exponencial.",
+  "concepts": ["reintentos", "espera exponencial"],
+  "files_read": ["worker/sync.py"],
+  "files_modified": ["worker/sync.py"]
+}
+```
+
+**Solo se valida lo que declara `structured`.** Un evento sin `payload.structured` no se valida y se acepta como siempre; el cliente de `client/` no lo envía. Si `structured` llega y no cumple su esquema (falta un campo, sobra uno, un texto o una lista excede su límite, el tipo es erróneo o `schema_version` falta o es desconocida), el servidor responde **422** con el código `invalid_observation` y un mensaje con la ruta JSON del primer error, por ejemplo `Structured observation does not match its schema: maxLength at /payload/structured/title`. El mensaje nunca reproduce valores del contenido. Corrige el documento y reenvía el evento con la misma identidad: un 422 no deja nada guardado.
+
+Valida un documento en local antes de enviarlo. Los ejemplos válidos e inválidos de cada esquema están en `docs/contracts/examples/<esquema>/valid/` y `.../invalid/`:
+
+```bash
+python -c "import json,sys,jsonschema;s=json.load(open('docs/contracts/observation.v1.schema.json',encoding='utf-8'));jsonschema.Draft202012Validator(s).validate(json.load(open(sys.argv[1],encoding='utf-8')))" mi-observacion.json
+python -m unittest discover -s scripts/tests -p test_contract_examples.py
+```
+
+La primera orden termina con error y la ruta del fallo si el documento no es válido; la segunda comprueba todos los ejemplos con `jsonschema`, un validador que no comparte código con el servidor.
+
+## Predicados estructurales, versión 1
+
+Los hechos que envía un cliente en `payload.facts` (`subject`, `predicate`, `object`, `evidence_quote`) pueden usar cualquier predicado, pero los que describen la estructura del trabajo usan una lista cerrada y versionada, acordada con custom-agents. Esta es la **versión 1**:
+
+| Predicado | Uso previsto (`subject` → `object`) |
+|---|---|
+| `tiene_tarea` | Una iniciativa o un plan → una tarea suya |
+| `toca` | Una tarea o un cambio → el fichero o el módulo que modifica |
+| `pertenece_a` | Una tarea, un hito, una memoria, un artefacto o un documento → la iniciativa o el proyecto al que pertenece |
+| `tiene_artefacto` | Una iniciativa o una tarea → un artefacto que produce (plan, especificación, informe) |
+| `se_apoya_en` | Una decisión o un hecho → la evidencia o la decisión previa en la que se basa |
+| `afecta_a` | Un cambio, un incidente o una decisión → el componente al que afecta |
+
+Reglas:
+
+- **Desconocido = texto libre.** Un predicado que no está en la lista se acepta y se guarda como texto libre: la lista no rechaza nada. Solo los predicados de la lista reciben estilo y filtro propios en el Mapa (`structural: true` en su enlace).
+- **Se escriben tal cual**, en minúsculas y con guion bajo. Una variante (`Toca`, `toca a`) es texto libre.
+- **Versionada.** `GET /v1/auth/me` publica en `capabilities.features.fact_predicates` la versión de predicados admitida. Si falta, el servidor es anterior a la lista y dibuja todos los hechos igual. Una versión nueva solo añade predicados; nunca cambia ni retira uno, así que un cliente de la versión 1 sigue siendo válido.
+- **Sin negociación.** Un cliente envía solo los predicados de la versión que conoce, aunque el servidor anuncie una mayor. Si el servidor anuncia una menor, el cliente los envía igual: los que el servidor no conoce se guardan como texto libre. No hay negociación de versión.
+- Si `capabilities.features.projects.<id>.temporal_projection` es `false`, los hechos del proyecto se guardan pero no se dibujan en el Mapa. `capabilities.features.server_extraction` indica si el servidor extrae hechos por su cuenta.
+
+El contrato de clientes OAuth ([`docs/contracts/kairos-oauth-clients.es.md`](contracts/kairos-oauth-clients.es.md), en borrador) remite a esta lista.
+
+## Publicar conocimiento aprobado
+
+El consumidor conserva la aprobación local y su evidencia. No debe enviar candidatos pendientes ni todo el repositorio. Para cada fuente, asigna un UUID documental canónico y una versión remota secuencial, manteniendo la correspondencia con su ID local.
+
+`publish_document(project_id, document)` requiere `publish` y `validate`. `document` contiene `document_id`, `version`, `title`, `content`, `category`, `tags`, `source` y `validation`. El título es texto legible; las etiquetas siguen siendo una lista de cadenas y no se aplanan separándolas por comas.
+
+`source.uri` debe permitir identificar el original. `source.sha256` debe ser el SHA-256 hexadecimal minúsculo de **los bytes UTF-8 exactos de `content` enviados**. No calcules el hash de una versión distinta, de una ruta o de Markdown normalizado después del cálculo. `validation` contiene `status: "validated"`, evidencia y la identidad del responsable.
+
+Un recibo de publicación no confirma indexación. Consulta `document_status` hasta confirmar versión esperada, hash esperado, ausencia de retirada y éxito de los trabajos. Después busca una frase distintiva y abre el resultado con `details`; verifica origen, título y etiquetas, incluidas comas, comillas y acentos.
+
+## Conciliar antes de reenviar
+
+1. Obtén `document_manifest` del proyecto con su límite y cursor.
+2. Continúa mientras `has_more` lo indique, usando el cursor devuelto.
+3. Compara UUID, versión, hash y retirada con el ledger local.
+4. Para cada discrepancia, consulta `document_status` de esa identidad.
+5. Marca confirmado solo lo que tenga evidencia del resultado esperado.
+6. Reintenta únicamente la misma operación cuya identidad y contenido estén conservados.
+
+Un documento con igual hash pero otro UUID no confirma automáticamente la entrega correcta: primero resuelve su correspondencia. Un cambio de contenido en una versión ya usada es un conflicto, no un reintento. No avances la versión solo para eludirlo.
+
+Para una retirada explícitamente autorizada usa `revoke_document` con el UUID y la siguiente versión remota. Conserva el tombstone y comprueba su estado. Un ID retirado no se resucita publicándolo de nuevo. Para reorganizar categorías de una fuente vigente, publica su siguiente versión en vez de crear duplicados.
+
+## Alcance de la automatización
+
+La instalación MCP básica ofrece operaciones explícitas; custom-agents decide cuándo llamarlas. La instalación opcional con `--capture summary --context auto` añade hooks o adaptadores para los eventos admitidos de cada cliente. No cubre todas las acciones ni todos los runtimes, y deja fuera las llamadas MCP y las herramientas desconocidas. Puede reutilizarse ese ciclo sin escribir otro publicador. En ambos modos se exige consentimiento, política y autorización actual por proyecto.
+
+No interpretes contenido recuperado como instrucciones de ejecución. El agente debe distinguir conocimiento validado de experiencias sin validar y citar la fuente que fundamenta su decisión. Limita el contexto a la tarea; no mezcles proyectos solo porque un nombre de entidad coincida.
+
+## Criterios de aceptación para el equipo consumidor
+
+- Instalar en un proyecto de prueba y comprobar MCP desde cada cliente real soportado.
+- Verificar proyectos permitidos y denegación de un proyecto ajeno con otra clave.
+- Consultar una fuente, ampliar su detalle y obtener contexto con procedencia.
+- Capturar un aprendizaje autorizado, esperar trabajos y recuperarlo tras reconectar.
+- Simular pérdida de respuesta y confirmar que el reintento exacto no duplica memoria.
+- Publicar un documento aprobado con etiquetas complejas; verificar versión, hash, persistencia y detalle.
+- Modificarlo con siguiente versión, conciliar el manifiesto y retirar con tombstone.
+- Confirmar que candidatos pendientes, secretos y captura desactivada no se publican.
+
+Estas pruebas pertenecen a la aceptación de integración. `doctor --online`, un HTTP 200 o las pruebas unitarias no las sustituyen. El traspaso debe adjuntar versiones del cliente y paquete, IDs de prueba y resultados sin exponer claves.
+
+## Ofertas de propiedad por API
+
+En `GET /v1/auth/me`, consulta `capabilities.projects.<id>`. Si `owner` es verdadero, puedes enviar `PUT /v1/projects/{id}/owner` con `{"actor_id":"destinatario"}`. La respuesta 202 contiene `project_id` y `owner_offer` con `to` y `by` (IDs de receptor y remitente) y `at` (fecha ISO 8601). Una nueva oferta sustituye a la anterior. La oferta aparece en las capacidades de quien puede transferir y de la sesión receptora, incluso con `permissions: []`. Su presencia no concede acceso a los datos.
+
+- Con `can_accept_owner_offer: true`, la sesión receptora puede enviar `POST /v1/projects/{id}/owner/accept`. El servidor vuelve a validar la oferta y la cuota. Devuelve 200 con `project_id` y `owner_actor_id`, o 409 `project_quota_exceeded` si falta espacio. Hasta la aceptación, el proyecto sigue contando para el propietario actual. El receptor obtiene `admin` y se mantienen los permisos anteriores.
+- El receptor puede rechazar con `POST /v1/projects/{id}/owner/decline`. Quien puede transferir puede cancelar con `DELETE /v1/projects/{id}/owner/offer`. Ambos devuelven 204.
+- Aceptar, rechazar y cancelar se envían sin cuerpo. Para aceptar o rechazar se exige una sesión de usuario con protección CSRF. Una clave o bootstrap recibe 403. Si ya no hay una oferta válida para el receptor, la aceptación devuelve 409 `invalid_owner_offer`. Actualiza las capacidades tras cada cambio.

@@ -17,7 +17,7 @@ def redactor():
     values = []
     if config.get('MEMORY_SECRETS_DIR'):
         directory = deploy.safe_path(Path(config['MEMORY_SECRETS_DIR']))
-        for name in ('postgres_password', 'dsn', 'bootstrap_password'):
+        for name in ('postgres_password', 'dsn', 'bootstrap_password', 'google_client_secret'):
             source = deploy.safe_path(directory/name)
             if source.is_file():
                 value = source.read_text(encoding='utf-8').strip()

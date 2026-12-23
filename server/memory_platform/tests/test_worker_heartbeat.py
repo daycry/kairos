@@ -433,7 +433,7 @@ class ComposeHealthcheckTests(unittest.TestCase):
         self.assertAlmostEqual(float(self.path.read_text(encoding='utf-8'))-time.time(), 300+HEARTBEAT_MARGIN, delta=5)
 
     def test_the_documentation_gives_the_time_to_unhealthy_from_the_deadline(self):
-        text = (ROOT / 'docs/operations.md').read_text(encoding='utf-8')
+        text = (ROOT / 'docs/operations-monitoring.es.md').read_text(encoding='utf-8')
         self.assertIn(HEARTBEAT_FILE, text)
         self.assertIn('plazo del último latido', text)
         self.assertIn('interval × retries', text)

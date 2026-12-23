@@ -136,7 +136,7 @@ Son tres proyectos separados. Cada uno funciona sin los otros dos.
 |---|---|---|
 | **Kairos** (este repositorio) | El servidor, el portal, el servidor MCP y el cliente `@daycry/kairos` | — |
 | [**kairos-mem**](https://github.com/daycry/kairos-mem) 1.0.0 | Plugin de memoria para Claude Code, Codex y OpenCode. Captura las sesiones y las guarda en tu disco, sin cuenta | Puede sincronizar esa memoria local con un servidor Kairos |
-| [**custom-agents**](https://github.com/daycry/custom-agents) | Flujo de desarrollo: requisitos, plan, revisión y evidencias | Publica en Kairos el conocimiento aprobado y comparte el estado del trabajo. [Integración](docs/integration.md) |
+| [**custom-agents**](https://github.com/daycry/custom-agents) | Flujo de desarrollo: requisitos, plan, revisión y evidencias | Publica en Kairos el conocimiento aprobado y comparte el estado del trabajo. [Integración](docs/integration.es.md) |
 
 `kairos-mem login` necesita el servidor OAuth de Kairos, que **la 0.5.0 no incluye**: llega en una versión posterior. Con la 0.5.0, `kairos-mem` funciona en local y los agentes llegan al servidor con el cliente y la clave descritos arriba. El [contrato OAuth para clientes](docs/contracts/kairos-oauth-clients.es.md) sigue siendo un borrador.
 
@@ -150,10 +150,10 @@ Son tres proyectos separados. Cada uno funciona sin los otros dos.
 | Análisis local de código | Una opción del cliente | La máquina del agente |
 
 - **Proveedores externos.** Si eliges uno, recibe el texto que necesitan esas funciones. El agente que conectes también puede enviar a su propio modelo lo que encuentre.
-- **Secretos.** El cliente y el servidor redactan los formatos que reconocen, y los bloques marcados con `<private>`, antes de guardar. La redacción no detecta todos los secretos: consulta sus [límites conocidos](docs/configuration.md#límites-conocidos-de-la-redacción).
+- **Secretos.** El cliente y el servidor redactan los formatos que reconocen, y los bloques marcados con `<private>`, antes de guardar. La redacción no detecta todos los secretos: consulta sus [límites conocidos](docs/configuration.es.md#límites-conocidos-de-la-redacción).
 - **El texto recuperado es un dato.** Una fuente puede contener instrucciones erróneas o maliciosas. Los agentes no deben seguirlas.
 - **Red.** La base de datos no publica ningún puerto. El portal escucha en loopback y un origen remoto exige HTTPS. No expongas el puerto HTTP a Internet.
-- **Límites.** Cada credencial tiene un ritmo de peticiones y una cuota diaria de escritura, y los inicios de sesión fallidos repetidos se bloquean. [Valores](docs/configuration.md).
+- **Límites.** Cada credencial tiene un ritmo de peticiones y una cuota diaria de escritura, y los inicios de sesión fallidos repetidos se bloquean. [Valores](docs/configuration.es.md).
 
 ## Configuración esencial
 
@@ -167,7 +167,7 @@ La instalación rápida no necesita variables en local. Para cambiar algo, crea 
 | `KAIROS_EMBED_THREADS` | `2` | Quieres dar más o menos CPU a E5 (de 1 a 32) |
 | `KAIROS_TRUSTED_PROXIES` | El proxy web y la pasarela del stack | Hay otro proxy delante y Kairos debe ver la IP de cada cliente |
 
-El despliegue avanzado usa las variables `MEMORY_*`. Las dos modalidades están en [Configuración](docs/configuration.md).
+El despliegue avanzado usa las variables `MEMORY_*`. Las dos modalidades están en [Configuración](docs/configuration.es.md).
 
 ## Actualizar
 
@@ -178,7 +178,7 @@ python scripts/deploy-memory.py
 python scripts/deploy-memory.py --apply
 ```
 
-El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. Para pasar de 0.4.x a 0.5.0, reserva una ventana de mantenimiento y añade `--stop-services-before-migrate`. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations.md#desplegar).
+El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. Para pasar de 0.4.x a 0.5.0, reserva una ventana de mantenimiento y añade `--stop-services-before-migrate`. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations-upgrade.es.md#actualizar).
 
 **Instalación rápida.** Desde la 0.5.0, copia los volúmenes, sustituye el Compose y ejecuta tres comandos: las personas dejan de usar contraseña y entran con Google; los datos y las claves de API se conservan. [Pasos](docs/server-install.es.md#actualizar-desde-la-050).
 
@@ -187,7 +187,7 @@ Lee el [registro de cambios](CHANGELOG.es.md) antes de actualizar.
 ## Copias de seguridad
 
 - **Instalación rápida.** Para el stack con `docker compose -p kairos -f kairos-compose.yaml stop` y copia **juntos** sus seis volúmenes: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` y `kairos_identity` (la 0.5.0 no tiene el último). Contienen credenciales: protege la copia. No uses nunca `down -v`.
-- **Despliegue avanzado.** `memory-admin backup` escribe una copia con un manifiesto SHA-256. El servicio opcional `memory-backup` hace copias cifradas periódicas y las saca del servidor. [Copias y restauración](docs/operations.md#inspección-y-copia-de-base).
+- **Despliegue avanzado.** `memory-admin backup` escribe una copia con un manifiesto SHA-256. El servicio opcional `memory-backup` hace copias cifradas periódicas y las saca del servidor. [Copias y restauración](docs/operations-backup.es.md).
 
 Una copia solo sirve si se restaura. Pruébala en una base aislada.
 
@@ -217,7 +217,7 @@ cd client && npm test
 cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-La [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) ejecuta esto y las pruebas de los scripts, una [puerta de calidad de la búsqueda](docs/operations.md#medir-la-calidad-de-recuperación-retrieval-eval) y la comprobación de que los contratos exportados coinciden con el código. Falla si la suite del backend tiene menos de 2518 pruebas o se salta alguna. No ejecutes nunca las pruebas contra una base en uso.
+La [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) ejecuta esto y las pruebas de los scripts, una [puerta de calidad de la búsqueda](docs/operations-tuning.es.md#medir-la-calidad-de-recuperación-retrieval-eval) y la comprobación de que los contratos exportados coinciden con el código. Falla si la suite del backend tiene menos de 2518 pruebas o se salta alguna. No ejecutes nunca las pruebas contra una base en uso.
 
 La documentación se escribe en inglés (`X.md`) y en español (`X.es.md`). `scripts/tests/test_docs_bilingual.py` comprueba que las dos ediciones se corresponden.
 
@@ -227,15 +227,15 @@ La documentación se escribe en inglés (`X.md`) y en español (`X.es.md`). `scr
 |---|---|
 | Instalar el servidor | [Servidor](docs/server-install.es.md) · [HestiaCP](docs/server-install-hestia.es.md) · [Paquete de instalación rápida](packaging/standalone/README.es.md) |
 | Conectar un agente | [Clientes](docs/install.es.md) |
-| Usar el portal | [Manual](docs/manual.md) |
-| Gestionar personas, proyectos y claves | [Identidad](docs/identity.md) |
-| Elegir modelos, puertos y políticas | [Configuración](docs/configuration.md) |
-| Operar, copiar y restaurar | [Operación](docs/operations.md) |
-| Construir sobre Kairos | [Contratos](docs/contracts/README.es.md) · [Integración](docs/integration.md) · [Servidor MCP](mcp/README.md) |
+| Usar el portal | [Manual](docs/manual.es.md) |
+| Gestionar personas, proyectos y claves | [Identidad](docs/identity.es.md) |
+| Elegir modelos, puertos y políticas | [Configuración](docs/configuration.es.md) |
+| Operar, copiar y restaurar | [Operación](docs/operations.es.md) |
+| Construir sobre Kairos | [Contratos](docs/contracts/README.es.md) · [Integración](docs/integration.es.md) · [Servidor MCP](mcp/README.es.md) |
 | Saber cómo está hecho | [Arquitectura](docs/architecture.es.md) · [Elección del modelo de embeddings](packaging/standalone/EMBEDDINGS.es.md) |
 | Seguir el desarrollo | [Registro de cambios](CHANGELOG.es.md) · [Roadmap](docs/roadmap/README.md) |
 
-El [índice de la documentación](docs/index.es.md) las recoge todas. Algunas guías están todavía en un solo idioma.
+El [índice de la documentación](docs/index.es.md) las recoge todas.
 
 Las preguntas y los problemas van a [Issues](https://github.com/daycry/kairos/issues). Indica el cliente y las versiones que usas y sustituye el contenido privado por datos ficticios.
 

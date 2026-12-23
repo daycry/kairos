@@ -2,7 +2,7 @@
 
 # Instalar el servidor desde cero
 
-Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations.md). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
+Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
 
 | Modalidad | Para quién | Embeddings |
 |---|---|---|
@@ -45,7 +45,7 @@ Abre [el portal en el host Docker](http://127.0.0.1:5173/). En un servidor remot
 3. Copia en el asistente el ID y el secreto del cliente, y escribe tu correo de Google. Si la aplicación de Google está en modo de pruebas, añade el correo a sus usuarios de prueba.
 4. En **Memoria**, deja la generación desactivada o selecciona las funciones y el proveedor. Revisa la dirección y pulsa **Instalar Kairos**.
 
-Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Configuración** para crear tu primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.md) si el portal no vuelve a estar disponible.
+Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Configuración** para crear tu primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.es.md) si el portal no vuelve a estar disponible.
 
 ## Instalación sin conexión con el ZIP
 
@@ -65,7 +65,7 @@ Descomprime el ZIP en una carpeta nueva. Elige una de las dos rutas siguientes. 
 
 ### Docker Compose sin conexión
 
-Desde la carpeta descomprimida ejecuta los siguientes comandos. Si quieres modificar el puerto o la red, consulta primero la [configuración](configuration.md).
+Desde la carpeta descomprimida ejecuta los siguientes comandos. Si quieres modificar el puerto o la red, consulta primero la [configuración](configuration.es.md).
 
 ```sh
 docker image load -i images.tar
@@ -151,7 +151,7 @@ Copy-Item -LiteralPath .env.example -Destination .env
 
 En la raíz del repositorio están `docker-compose.yml`, `.env.example` y las carpetas `server`, `mcp`, `client`, `web`, `ollama-proxy`, `packaging`, `scripts` y `docs`.
 
-Edita `.env` según la [referencia de configuración](configuration.md). En Windows, el ejemplo utiliza `C:/docker-secrets/knowledge-memory` para los secretos, fuera del repositorio. Conserva el modelo de embeddings y el destino de Ollama si ya los tienes preparados. El valor predeterminado de esta distribución para embeddings es `nomic-embed-text`; `MEMORY_LLM_MODEL` no tiene valor por defecto (el de `.env.example` es un ejemplo) y solo se necesita si activas la extracción o las respuestas generadas. Una instalación nueva debe comprobar que su proveedor permita usarlos.
+Edita `.env` según la [referencia de configuración](configuration.es.md). En Windows, el ejemplo utiliza `C:/docker-secrets/knowledge-memory` para los secretos, fuera del repositorio. Conserva el modelo de embeddings y el destino de Ollama si ya los tienes preparados. El valor predeterminado de esta distribución para embeddings es `nomic-embed-text`; `MEMORY_LLM_MODEL` no tiene valor por defecto y solo se necesita si activas la extracción o las respuestas generadas. Una instalación nueva debe comprobar que su proveedor permita usarlos.
 
 En Linux, selecciona una ruta privada accesible para el operador y Docker, por ejemplo `/srv/kairos/secrets`, y configura esa misma ruta en `MEMORY_SECRETS_DIR`. El destino `host.docker.internal` del ejemplo está pensado para Docker Desktop: en otro entorno define un destino de Ollama que sea realmente accesible desde el contenedor.
 
@@ -159,7 +159,7 @@ Configura `MEMORY_SECRETS_DIR` antes de usar Compose. Su directorio debe quedar 
 
 No copies credenciales a `.env.example`, al README ni al repositorio. `.env` y `.private` están excluidos de Git.
 
-Kairos no tiene contraseñas: se entra en el portal con Google, y sin un cliente de Google no puede entrar nadie. Configúralo antes de instalar. Sus variables y el fichero de su secreto están en [Configuración de Google](configuration.md#configuración-de-google-en-memory-api).
+Kairos no tiene contraseñas: se entra en el portal con Google, y sin un cliente de Google no puede entrar nadie. Configúralo antes de instalar. Sus variables y el fichero de su secreto están en [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api).
 
 ## Primera instalación
 
@@ -195,11 +195,11 @@ Abre `http://127.0.0.1:5173/app/` y pulsa **Entrar con Google** con la cuenta qu
 docker compose --profile memory-admin run --rm --no-deps memory-admin link-identity --username admin --email admin@example.com
 ```
 
-En Windows restringe los permisos NTFS de la carpeta privada al operador y al acceso que necesite Docker Desktop. La [guía de identidad](identity.md) explica cómo invitar a otras personas.
+En Windows restringe los permisos NTFS de la carpeta privada al operador y al acceso que necesite Docker Desktop. La [guía de identidad](identity.es.md) explica cómo invitar a otras personas.
 
 Desde **Configuración** crea el proyecto, asigna permisos y decide su política de captura. La instalación no importa repositorios, conversaciones ni candidatos pendientes. La captura empieza desactivada en proyectos nuevos. Crea una clave limitada al proyecto y sigue [instalación de clientes](install.es.md) para conectar Claude Code, Codex u OpenCode.
 
-Prueba una memoria sintética, comprueba su recibo y procesamiento y recupérala por su proyecto y procedencia. El [manual de usuario](manual.md) explica las vistas, filtros, reglas, trabajo y consultas.
+Prueba una memoria sintética, comprueba su recibo y procesamiento y recupérala por su proyecto y procedencia. El [manual de usuario](manual.es.md) explica las vistas, filtros, reglas, trabajo y consultas.
 
 ## Instalar en un servidor remoto
 
@@ -207,7 +207,7 @@ Utiliza un nombre DNS y un proxy HTTPS. El ejemplo [Caddyfile.example](../server
 
 Configura `MEMORY_ALLOWED_ORIGINS` con el origen HTTPS exacto y `MEMORY_COOKIE_SECURE=1` antes de recrear los servicios. Un origen es el esquema y el dominio, sin rutas ni barra final. Para los clientes, la URL base será la dirección HTTPS del servidor y MCP estará en `/mcp/`; no necesitan acceso a carpetas remotas.
 
-Comprueba en el VPS la cadena Caddy → `portal-edge` → nginx → API. Cuando el verificador abre sesión, envía una IP de prueba por el puerto local y comprueba la IP guardada en la sesión. Si usas `--verify-key-file`, sigue la comprobación manual de [Claves y acceso](operations.md#claves-y-acceso).
+Comprueba en el VPS la cadena Caddy → `portal-edge` → nginx → API. Cuando el verificador abre sesión, envía una IP de prueba por el puerto local y comprueba la IP guardada en la sesión. Si usas `--verify-key-file`, sigue la comprobación manual de [Claves y acceso](operations-access.es.md#límites-de-acceso-y-ip-del-cliente).
 
 ### Cloudflare delante del servidor
 
@@ -233,10 +233,10 @@ En una instalación existente, actualiza el código y utiliza:
 python scripts/deploy-memory.py --apply
 ```
 
-El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.5.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations.md#retroceso-de-un-despliegue---rollback)). Para diagnosticar sin modificar servicios:
+El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.5.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
 
 ```powershell
 python scripts/diagnose-deployment.py
 ```
 
-El despliegue registra su resultado privado en `.private/deployment-status.json`. Para comprobar también las herramientas y los documentos, usa `--verify-key-file` con una clave existente de lectura para los proyectos necesarios. Las copias, restauraciones aisladas, recuperación de trabajos y problemas de conexión están documentados en [operación](operations.md).
+El despliegue registra su resultado privado en `.private/deployment-status.json`. Para comprobar también las herramientas y los documentos, usa `--verify-key-file` con una clave existente de lectura para los proyectos necesarios. Las copias, restauraciones aisladas, recuperación de trabajos y problemas de conexión están documentados en [operación](operations.es.md).

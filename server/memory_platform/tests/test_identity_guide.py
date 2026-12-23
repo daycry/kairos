@@ -1,6 +1,6 @@
-"""CA-27 (T-49): follow docs/identity.md, from `bootstrap` to the departure, on a fresh PostgreSQL and the in-process MCP -> API chain.
+"""CA-27 (T-49): follow docs/identity.md and docs/identity.es.md, from `bootstrap` to the departure, on a fresh PostgreSQL and the in-process MCP -> API chain.
 
-The commands are READ from the guide and run in its order: there is no copy of them here. A Python block runs in one console (one namespace); each line of an `sh` block is a command of `memory-admin`.
+The commands are READ from the guide and run in its order: there is no copy of them here. Both languages must have the same blocks in the same order, so they run once. A Python block runs in one console (one namespace); each line of an `sh` block is a command of `memory-admin`.
 Only the surroundings are simulated: the private directory, Google, and the browser where a person signs in and copies the cookie. What this file adds is what must be true after each section.
 """
 import contextlib
@@ -28,7 +28,7 @@ from memory_platform.tests.oidc_stub import GoogleStub
 from memory_platform.tests.test_chain_smoke import parsed
 from memory_platform.tests.test_store import event
 
-GUIDE = Path(__file__).resolve().parents[3] / 'docs' / 'identity.md'
+GUIDES = [Path(__file__).resolve().parents[3] / 'docs' / name for name in ('identity.md', 'identity.es.md')]
 CONSOLE = 'docker compose --profile memory-admin run --rm --no-deps memory-admin '
 
 
@@ -126,11 +126,14 @@ class IdentityGuide(accounts.Fixture):
         return {'Authorization': 'Bearer ' + self.console[name].read_text(encoding='utf-8')}
 
     def test_from_bootstrap_to_the_departure(self):
-        guide = sections(GUIDE.read_text(encoding='utf-8'))
+        english, guide = (sections(page.read_text(encoding='utf-8')) for page in GUIDES)
         after = [('Preparación', self.after_preparation), ('1. Primer administrador', self.after_bootstrap), ('2. Alta de persona', self.after_invitations), ('3. Proyecto propio y compartido', self.after_project),
                  ('4. Alta de máquina', self.after_machine), ('5. Alta de integración', self.after_integration), ('6. Rotación', self.after_rotation), ('7. Portátil perdido', self.after_lost),
                  ('8. Baja de máquina', self.after_machine_departure), ('9. Recuperación del administrador', self.after_recovery), ('10. Baja de persona', self.after_departure), ('Al terminar', self.after_all)]
         self.assertEqual([heading for heading, _ in guide], [heading for heading, _ in after], 'every section with commands is run and checked')
+        self.assertEqual([heading for heading, _ in english], ['Preparation', '1. First administrator', '2. Add a person', '3. Own and shared project', '4. Add a machine', '5. Add an integration',
+                                                               '6. Rotation', '7. Lost laptop', '8. Retire a machine', '9. Recovery of the administrator', '10. Remove a person', 'When you finish'])
+        self.assertEqual([blocks for _, blocks in english], [blocks for _, blocks in guide], 'both languages have the same commands')
         self.enterContext(patch('builtins.input', side_effect=[str(self.folder)]))
         self.enterContext(patch('getpass.getpass', side_effect=self.cookie))
         self.enterContext(patch('httpx.Client', lambda **options: TestClient(self.app, **options)))

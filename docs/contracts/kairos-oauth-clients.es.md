@@ -275,7 +275,7 @@ Los límites por IP de §8 responden 429 con `Retry-After` en segundos enteros. 
 
 ## 11. Predicados estructurales
 
-Los hechos que envían los clientes usan una lista cerrada y versionada de predicados estructurales (CA-70). La versión 1 está documentada en [`docs/integration.md`](../integration.md#predicados-estructurales-versión-1), y `capabilities.features.fact_predicates` dice qué versión conoce el servidor. Un predicado desconocido se acepta como texto libre; solo los de la lista tienen estilo y filtro propios en el Mapa.
+Los hechos que envían los clientes usan una lista cerrada y versionada de predicados estructurales (CA-70). La versión 1 está documentada en [`docs/integration.md`](../integration.es.md#predicados-estructurales-versión-1), y `capabilities.features.fact_predicates` dice qué versión conoce el servidor. Un predicado desconocido se acepta como texto libre; solo los de la lista tienen estilo y filtro propios en el Mapa.
 
 **Versiones.** Un cliente envía solo los predicados de la versión que conoce, aunque el servidor anuncie una mayor. Si el servidor anuncia una menor, el cliente los envía igualmente: los que el servidor no conoce se guardan como texto libre. No hay negociación.
 

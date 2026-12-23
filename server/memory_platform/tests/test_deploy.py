@@ -8,6 +8,7 @@ import re
 import shlex
 from pathlib import Path
 from types import SimpleNamespace
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -661,6 +662,20 @@ class McpServiceTests(unittest.TestCase):
         self.assertIn('knowledge-graphs_mcp', source)
         self.assertIn("'memory-egress'", source)
         self.assertIn('knowledge-graphs_oidc-egress', source)
+
+    def test_the_diagnosis_hides_every_secret_of_the_directory(self):
+        spec = importlib.util.spec_from_file_location('diagnose', self.root / 'scripts' / 'diagnose-deployment.py')
+        diagnose = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(diagnose)
+        with tempfile.TemporaryDirectory() as folder:
+            values = {name: f'synthetic value of {name}' for name in ('postgres_password', 'dsn', 'bootstrap_password', 'google_client_secret')}
+            for name, value in values.items():
+                (Path(folder) / name).write_text(value + '\n', encoding='utf-8')
+            with patch.object(diagnose.deploy, 'read_env', return_value={'MEMORY_SECRETS_DIR': folder}):
+                redact = diagnose.redactor()
+            for name, value in values.items():
+                with self.subTest(secret=name):
+                    self.assertNotIn(value, redact(f'log line with {value} in it'))
 
     def test_the_diagnosis_inspects_both_portal_networks(self):
         spec = importlib.util.spec_from_file_location('diagnose', self.root / 'scripts' / 'diagnose-deployment.py')

@@ -1,0 +1,334 @@
+**English** · [Español](operations-upgrade.es.md)
+
+# Update Kairos and go back
+
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). The quick package does not have a tested in-place update yet: copy its volumes first ([backups](operations-backup.md#copy-the-quick-package)) and try the new version on another machine or with another project name.
+
+| I want to… | Command |
+|---|---|
+| See what the deployment would do, without changing anything | `python scripts/deploy-memory.py` |
+| Update | `python scripts/deploy-memory.py --apply` |
+| Update with the API and the worker stopped during the migration | `python scripts/deploy-memory.py --apply --stop-services-before-migrate` |
+| Go back to the previous version without touching the data | `python scripts/deploy-memory.py --apply --rollback` |
+
+Run the commands from the root of the repository. On Linux the interpreter is usually called `python3`.
+
+## Before you update
+
+1. Read the new entries of the [CHANGELOG](../CHANGELOG.md).
+2. Check that `MEMORY_SECRETS_DIR` points to your private directory, outside the repository and any synchronized folder. An unsafe path ends with `secrets_dir_unsafe`.
+3. Check the [free space](#space-and-memory-to-migrate) and whether a pending migration [needs a window](#what-each-migration-blocks).
+4. Look at when the scheduled copy (`memory-backup`) runs. A copy in progress can make the migration fail; see [if the migration fails](#if-the-migration-fails).
+5. Prepare an API key that can read every project if you want the deployment to check `/mcp/` and the documents.
+6. If the change is large, [rehearse it](#rehearse-a-deployment) first.
+
+Migrations only add: they keep memories, documents, identities and hashes, and they do not make you send sources again. **Never use `down -v`, volume clean-ups or a restore over the database in use as part of an update.** The volumes hold all your data.
+
+The Compose file keeps the name `knowledge-graphs` for the project and its volumes. Do not change it: Docker would create an empty database next to yours.
+
+Update the server first and the clients afterwards. The local queues of the clients are kept, but they are tied to the server address and to the project: do not copy a queue to another connection.
+
+## Update
+
+First look at the plan. It changes nothing:
+
+```sh
+python scripts/deploy-memory.py
+```
+
+Then apply it:
+
+```sh
+python scripts/deploy-memory.py --apply --verify-key-file /private-path/read-key
+```
+
+Kairos has no passwords, so the script cannot open a session to check itself. With `--verify-key-file` it queries `/mcp/`, the tool catalogue, the documents and their hashes. Without that option it only checks that the services answer and writes `mcp_checked: false` in the report.
+
+Wait for the last line. `Kairos deployment verified.` means that it ended well. `Kairos deployment verified; /mcp not checked: …` means that the services answer but `/mcp/` was not checked. Any other ending is a failure: the script never announces a partial success.
+
+Then run the [functional check](operations.md#check-an-installation).
+
+### What each phase does
+
+| Phase | What it does | Time limit |
+|---|---|---|
+| `engine` | Checks Docker and the original volumes. It refuses to start an empty database in place of yours | 120 s per command |
+| `configuration` | Reads the configuration and the secrets. It never replaces an existing secret | 120 s |
+| `build` | Tags the images of the last good version and builds the new ones | 1,800 s |
+| `database` | Starts PostgreSQL with the new image | 120 s |
+| `inspect` | Reads the state and the content manifest | `--backup-timeout` (3,600 s) for the manifest |
+| `backup` | Makes the copy `/backups/kairos-before-<date>.dump` and checks its hash | `--backup-timeout` |
+| `verify_backup` | Only with `--verify-backup`: restores the copy into a temporary PostgreSQL and compares it | `--backup-timeout` |
+| `migrate` | Applies the schema in a single transaction | 3,600 s |
+| `bootstrap` | Prepares the minimum; it does not repeat the set-up of an existing installation | 120 s |
+| `backfill` | Stops `memory-worker` and queues the missing fragments | 1,800 s |
+| `start` | Recreates the services and waits until they are healthy | 90 s waiting for health |
+| `verify` | Checks health, manifest and, with a key, `/mcp/` | 120 s per command |
+
+A failure stops the phases that follow. The result and the path of the copy (`backup.path`) stay in `.private/deployment-status.json`, which Git ignores.
+
+The script does not import sources and does not change capture policies, models or ports. If the content changes while it compares it, it asks you to reconcile it instead of approving the deployment.
+
+`memory-probe` and `memory-backup` are optional. If they were running, the deployment recreates them with the new image (`probe_recreated`, `backup_recreated`). If it cannot tell which Compose files created them, it leaves them alone, records it (`probe_recreate_skipped`, `backup_recreate_skipped`) and prints the command that you must run.
+
+### Options
+
+| Option | Use |
+|---|---|
+| `--apply` | Applies the changes. Without it only the plan is printed |
+| `--secret-dir <dir>` | Private directory of the secrets, if you do not use `MEMORY_SECRETS_DIR` |
+| `--verify-key-file <file>` | Key that can read every project, to check `/mcp/` and the documents |
+| `--verify-backup` | Restores the copy into an isolated PostgreSQL before migrating. If it differs, it does not migrate. Off by default in the installation; on in a rehearsal (`--no-verify-backup` turns it off) |
+| `--stop-services-before-migrate` | Stops `memory-api` and `memory-worker` before migrating. `start` brings them back |
+| `--backup-timeout <s>` | Time limit of the copy, its manifest and its check: from 1 to 86,400 s, 3,600 by default |
+| `--rollback` | [Goes back to the previous images](#go-back-to-the-previous-version---rollback) |
+| `--break-lock` | Only for a [lock of another machine](#one-deployment-at-a-time) |
+| `--fresh`, `--google-email <address>` | Only for a [new installation](server-install.md#advanced-deployment-from-the-repository). Do not use `--fresh` to get around a problem with the volumes |
+| `--project-name`, `--api-port`, `--web-port`, `--embed-stub`, `--roundtrip` | Only for an [isolated rehearsal](#rehearse-a-deployment) |
+
+### Exit codes
+
+| Code | Meaning | What to do |
+|---|---|---|
+| 0 | It ended well | Run the functional check |
+| 1 | A phase failed | Read the phase and the message; look at `failed_phase` in the report |
+| 3 | `deployment_locked`: another deployment is running | Wait until it ends |
+| 4 | `no_previous_images`: there is no version to go back to | Read the reason in the message |
+| 5 | `already_at_previous`: you already are at the previous version | Nothing |
+| 130, 143, 129 | Interrupted by Ctrl-C, SIGTERM or SIGHUP | See [an interrupted deployment](#an-interrupted-deployment) |
+
+### If you change the Google secret
+
+The deployment creates an empty `google_client_secret` file when it is missing, because Compose needs it to exist. On Linux, when the file has content, the secrets directory must have the permissions `0700`. After you change the value, recreate the API so that it reads it:
+
+```sh
+docker compose --profile memory up -d --no-deps --force-recreate memory-api
+```
+
+The Google configuration is in [identity](identity.md).
+
+## What each migration blocks
+
+`migrate` runs the whole schema in **a single transaction**. Either all of it is applied or nothing changes. Each lock lasts until the end of the whole transaction, and the previous version keeps running during that phase: its requests wait or fail by their own time limits.
+
+See which versions you have applied:
+
+```sh
+docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT version, applied_at FROM memory.schema_versions ORDER BY version"
+```
+
+Only the missing versions affect you:
+
+| Version | What it adds | What waits while it migrates |
+|---|---|---|
+| 8 | pgvector vectors and their index | Reads and writes of `embeddings`: no semantic search and no embedding jobs |
+| 9 | Search in Spanish, English and by trigrams | Reads and writes of `documents` and `memory_items`: almost everything |
+| 10 | Fragments of long texts | Writes to `projects`; tenths of a second |
+| 11 and 12 | Indexes of the job queue | Writes to `jobs` |
+| 13, 14 and 15 | Data of keys, sessions and login attempts | Use of keys, sessions and login attempts; small tables |
+| 18 | Index of memories by session | Writes to `memory_items` |
+| 16 | Identities, invitations and four indexes | Writes to `memory_items` and `jobs`; at the end, also `api_keys` and `projects` |
+| 17 | Ownership offers of a project | `projects`, for an instant |
+
+The table follows the order in which they are applied: 18 goes before 16.
+
+Times measured on an isolated database. Take them as an order of magnitude, because they depend on the disk and the CPU:
+
+- Version 8, 768 dimensions: 54 s with 20,000 vectors and 114 s with 50,000.
+- Version 9: 87 s with 20,000 documents and 20,000 notes.
+- Version 16: 2 to 14 s per index with 1 to 2 million rows.
+- A repeated migration with no pending versions: tenths of a second.
+
+In a large installation, stop the services before migrating:
+
+```sh
+python scripts/deploy-memory.py --apply --stop-services-before-migrate
+```
+
+The portal stays open, but it returns API errors until the `start` phase. **If the deployment stops before `start`, the services stay stopped**: the final message says how to start them.
+
+### Space and memory to migrate
+
+- Version 9 leaves `documents` at about 2.5 times its size and `memory_items` at about 3 times. It rewrites `documents`, so it also needs room for a second copy of the table and for the transaction log.
+- Each fragment takes about 8.5 KB, with indexes. A text of 20,000 characters gives about 15; one of 200,000, about 150.
+- The vector index is built quickly while it fits in `maintenance_work_mem`: 256 MB by default, enough for about 65,000 rows of 768 dimensions (computed, not measured). If you have more, raise `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, for example to `1GB`.
+- You do not need to raise `shm_size`: the indexes are built without parallel processes.
+
+If you add a model or a dimension to `MEMORY_VECTOR_INDEXES`, the next migration builds another index and blocks the writes of vectors while it lasts. Searches go on.
+
+### Migration 14: user names in the copy
+
+Version 14 replaces the names stored in `login_attempts` with SHA-256 digests that cannot be reversed. The copy `kairos-before-*.dump` made just before it **keeps the names in the clear**. If you come from a version older than 14:
+
+1. Update without login traffic: `python scripts/deploy-memory.py --apply --verify-backup --stop-services-before-migrate`.
+2. Write down the exact file (`backup.path` in the report).
+3. While you want to keep it, store that dump and its manifest in an encrypted place with restricted access outside `/backups`, because local retention will delete it as new copies are made.
+4. When you no longer need it, delete the dump, its manifest and all their replicas.
+
+### If the migration fails
+
+**The migration waits at most 5 seconds for each lock.** If another session is using a table that it needs, it fails as a whole, changes nothing, and you only have to repeat it. The most common cause is a copy in progress: `pg_dump` keeps its read locks until it ends. A forgotten `psql` session with an open transaction does the same.
+
+1. See what is connected:
+
+   ```sh
+   docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT pid, application_name, state, wait_event_type, xact_start, left(query, 80) FROM pg_stat_activity WHERE datname = 'agent_memory' ORDER BY xact_start"
+   ```
+
+2. Wait until the copy ends, or close your session.
+3. Repeat `python scripts/deploy-memory.py --apply`. It makes another copy before migrating.
+
+**If `migrate` uses up its 3,600 s**, the script stops and removes its container, and PostgreSQL undoes the transaction. If Docker does not answer, the report records it in `unreaped_containers`. In that case, before you repeat, check with `docker ps` that the container is gone, and with the query above that no migration is left.
+
+**If it fails to create an extension**, the role of the connection is not allowed to run `CREATE EXTENSION vector`. The role `memory` of the Kairos image is.
+
+## Go back to the previous version (`--rollback`)
+
+```sh
+python scripts/deploy-memory.py --apply --rollback --verify-key-file /private-path/read-key
+```
+
+It goes through the phases `engine`, `configuration`, `rollback` and `verify`:
+
+1. It reads from the report the images of the last good version (`images.previous`) and checks that Docker still has them.
+2. It points the `:latest` tag at them again (`rollback.retagged`).
+3. It recreates `memory-api`, `memory-worker`, `memory-mcp` and `memory-web` if they run another image (`rollback.recreated`).
+4. It reads the `content-manifest` before and after. Both must be identical.
+
+The rollback is complete when the containers AND `:latest` point to the previous version. If a deployment failed before `start`, the containers did not change: the rollback only corrects `:latest`, so that a later `docker compose up` does not start the failed version.
+
+**The data does not change.** It does not migrate, does not restore, does not stop the database and does not delete volumes. The previous code works on the new schema because migrations only add, and what was written after the update is kept. To take the *data* back to an earlier moment you must [restore a copy](operations-backup.md#restore-from-the-external-copy).
+
+`--rollback` does not accept `--fresh`, `--stop-services-before-migrate` or `--verify-backup`.
+
+| Result | Meaning |
+|---|---|
+| `rolled_back` in the report | It ended well. The recovered version becomes the last good one |
+| `no_previous_images`, exit code **4** | There is no recorded version to go back to, one of the four service images is missing, or a tag is no longer in Docker. Nothing changed. `No release is recorded as good (images.good)` means that no deployment has ended well yet |
+| `already_at_previous`, exit code **5** | You already were at the previous version. Nothing changed |
+
+To go forward again, correct the problem and run `--apply`: it will build again.
+
+### Go back to a version with passwords
+
+Versions up to 0.5.0 used passwords to log in. If you go back to one of them:
+
+- Each old account logs in with the password it had. The current version neither uses nor changes those hashes.
+- Accounts created after the update have no password and cannot log in.
+- The old `bootstrap_password` file is only useful for the rollback to check `/mcp/`. With `--verify-key-file` you do not need it.
+- The old API again stores the names of the login attempts in the clear.
+
+### Go back to a PostgreSQL image without pgvector
+
+`--rollback` never changes the image of `memory-postgres`, and you hardly ever need to. **The change is not symmetric:** a copy made after migration 8 contains `CREATE EXTENSION vector` and cannot be restored into a PostgreSQL without pgvector (`extension "vector" is not available`).
+
+If the problem is in the PostgreSQL image itself, use the copy made **before** that migration and restore it on a new server with a new volume. **You lose everything written after that copy.** Do not restore it over the volume in use.
+
+## One deployment at a time
+
+`--apply` and `--rollback` take a lock of the project on `deployment.lock`, in the `.private/` directory. If another one is running, the second ends with `deployment_locked` and exit code **3**, without running any phase. The message says which process, host and time hold the lock.
+
+The lock belongs to the operating system (`flock` on Linux and macOS, `msvcrt.locking` on Windows). It is released by itself when the process ends, also after a power cut or a `kill -9`. That is why you **never have to delete the file** on this machine.
+
+| Message | What it means | What to do |
+|---|---|---|
+| `deployment_locked` | Another deployment is still running, or the file cannot be opened (permissions, or a disk without locks) | Wait, or correct the permission. Do not stop a process that is not yours |
+| `did not end` | The previous deployment on this machine died half way. The new one goes on and records it in `previous_run_interrupted` | Check the containers and the migration |
+| `may still be running` | Another machine wrote the file. On a shared disk the lock may not reach this one | Make sure on that machine that it has ended |
+
+- **`--break-lock`: only for a lock of another machine.** It only records that you take over a lock that is already free (`lock broken`, and `lock_broken` in the report). It does not remove an active lock and it never deletes or renames a file. If a network disk keeps the lock of a process that no longer exists, release it in the file system.
+- The file must be a regular file with a single name. The script opens it without following links (`O_NOFOLLOW`; on Windows, `FILE_FLAG_OPEN_REPARSE_POINT`): if someone replaced it with a link, it ends with `deployment_locked` and does not touch the target.
+- The PID, the host and the time in the message are printed with control characters escaped.
+
+### An interrupted deployment
+
+With Ctrl-C the exit code is **130**; with another signal, 128 plus its number. The report ends with `status: interrupted` in any phase except `engine`, which has changed nothing yet: there the previous report stays, unless it had already been saved as `in_progress`. After a `kill -9` or a power cut it stays `in_progress`.
+
+The containers that the script starts are called `kairos-deploy-<command>-<id>`. When it is interrupted, it stops and removes them. If Docker does not answer, their names stay in `unreaped_containers` and they may still be running.
+
+Before you repeat a deployment that was interrupted:
+
+1. Read `status`, `failed_phase` and `unreaped_containers` in `.private/deployment-status.json`.
+2. Look at `docker compose ps -a` and `docker ps`. If there is a `kairos-deploy-…` left, wait until it ends or remove it with `docker rm --force <name>`.
+3. Repeat `--apply`. The migration is safe to repeat. If you want to go back, use `--rollback`: it only works if there is a recorded good version, and the message tells you.
+
+## If the deployment stops in `start`
+
+`start` waits until every service is healthy. The most common case is `ollama` in `unhealthy`: the proxy does not reach your Ollama server.
+
+1. Look at the state: `docker compose ps` and `docker compose logs --tail 20 ollama`. `Connection refused` confirms that nothing listens at `OLLAMA_UPSTREAM`.
+2. Start Ollama and check `http://127.0.0.1:11434/api/version` on its machine. On Linux, also read [connect to Ollama](operations-tuning.md#connect-to-ollama).
+3. Check with `ollama list` that the model of `MEMORY_EMBEDDING_MODEL` is there. The one of `MEMORY_LLM_MODEL` is only needed if you turned on extraction or corpus answers.
+4. Repeat `python scripts/deploy-memory.py --apply`.
+
+If it is another service, read its logs with `docker compose logs --tail 50 <service>`. `python scripts/diagnose-deployment.py` gathers the state and the last lines of each one without changing anything. **Review its output before you share it.**
+
+The deployment can also find that a network range is not free. The message names the variable `MEMORY_PORTAL_*`: choose another subnet that does not overlap your Docker networks ([network of the portal](server-install.md)).
+
+## Image tags and the good version
+
+Before it builds, `--apply` tags the images of the **last version that ended well** as `kairos-<image>:<version>-<mark>`. It does this for `api`, `worker`, `mcp`, `web` and `operator`; never for `postgres`. The mark is the UTC date and time. `--rollback` uses these images.
+
+- A failed or interrupted deployment is never taken as the good version.
+- The **two** most recent marks per image are kept and, always, the target of the rollback. Only the tag of the others is removed.
+- A manual tag with another format is not touched.
+- In the first deployment with this script, the images in use are recorded at the start, before the `configuration` phase. If the container of a service is missing, nothing is recorded (a warning says so), and `--rollback` will not work until a deployment ends well.
+- An identifier in the report that is not exactly `sha256:` and 64 hexadecimal digits is ignored with a warning.
+
+See them with `docker image ls kairos-api`. In the report, `images.good` is the last good version, `images.previous` is the target of the rollback and `images.current` is what was just built. Do not edit that file.
+
+A built image is not necessarily in use. `docker inspect --format '{{.Image}}' <container>` tells you which one is.
+
+## Rehearse a deployment
+
+A rehearsal uses another Compose project, with its own volumes, networks, images, ports and secrets. Use only made-up data. This one goes through the whole chain without your Ollama:
+
+```sh
+python scripts/deploy-memory.py --apply --fresh --project-name kairos-rehearsal --api-port 18790 --web-port 15173 --secret-dir /private-path/rehearsal-secrets --embed-stub --roundtrip
+```
+
+| Option | What it does |
+|---|---|
+| `--project-name` | Name of the rehearsal. It cannot contain `knowledge-graphs` |
+| `--api-port`, `--web-port` | Ports of the rehearsal. They cannot be 8790 or 5173 |
+| `--embed-stub` | Replaces Ollama with a simulator, and fails if anything calls a language model |
+| `--roundtrip` | Needs `--embed-stub`. Writes an observation with `remember` through kairos-mcp and finds it with `search` |
+
+`--roundtrip` uses the `kairos` command of your `PATH`, which must be a client with `kairos mcp --url --key-file`. Install it first ([client](install.md)). The script revokes the temporary key and deletes its file at the end, also when it fails.
+
+When it ends well you see `PASS no language model: chat calls 0; …` and `PASS roundtrip: …`.
+
+- The configuration of the rehearsal is in `.private/rehearsal-<project>/`. The script does not read your `.env` and discards the variables `MEMORY_*`, `COMPOSE_*` and `KAIROS*` of your terminal.
+- It uses the network `10.245.238.0/28`. If it is taken, put another free `/28` in `MEMORY_REHEARSAL_PORTAL_SUBNET`, inside the `memory-platform.env` of the rehearsal.
+- To rehearse an *update*, first deploy the previous version in the same rehearsal project.
+- To rehearse the rollback, make two deployments and then `--apply --rollback` with the same `--project-name`.
+
+The script does not delete the rehearsal. To remove it, use **both** Compose files. Without the second one, the command would name networks of your installation:
+
+```sh
+docker compose -p kairos-rehearsal --env-file .private/rehearsal-kairos-rehearsal/memory-platform.env -f docker-compose.yml -f .private/rehearsal-kairos-rehearsal/compose.override.yml --profile memory --profile memory-admin config
+```
+
+Check in the output that every volume and network name starts with `kairos-rehearsal`. Only then repeat the command with `down -v` in place of `config`. **`down -v` deletes the volumes.** Then delete the images `rehearsal-kairos-rehearsal-*`, the directory `.private/rehearsal-kairos-rehearsal/` and the secrets of the rehearsal.
+
+## PostgreSQL image and pgvector
+
+Kairos builds its image, `kairos-postgres`, on the official PostgreSQL 17 one (Debian bookworm), pinned by its digest, and adds pgvector at a fixed version. A normal deployment reuses your volume without `pg_upgrade`.
+
+If the build fails because the PostgreSQL repository withdrew that version of the package:
+
+1. See the available ones with `apt-cache madison postgresql-17-pgvector` in a container of the base image, after `apt-get update`.
+2. Change `PGVECTOR_VERSION` in [`server/memory_platform/Dockerfile`](../server/memory_platform/Dockerfile).
+3. Rehearse the deployment before you apply it.
+
+Do not move to another major version of PostgreSQL by changing only the image: the volume would not be compatible.
+
+## Retire the internal MCP
+
+`memory-mcp` (kairos-mcp) serves `/mcp/` at the web entry. The API also keeps an internal MCP at `http://127.0.0.1:8790/mcp/` and at `/memory-api/mcp/` of the web entry. It is deprecated. Version 1.0.0 will remove it. You can turn it off now:
+
+1. Look for clients that still use it: `docker compose logs memory-api`, filtered by `mcp_legacy_used`.
+2. Move them to the address of the web entry ([integration](integration.md)).
+3. When none appears for a representative time, set `MEMORY_MOUNT_MCP=0` in `.env` and recreate the API with `docker compose --profile memory up -d memory-api`. Those addresses will then answer 404.
+
+To turn it on again, set `MEMORY_MOUNT_MCP=1`. The quick package already has it off.

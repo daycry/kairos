@@ -150,7 +150,7 @@ They are three separate projects. Each one works without the other two.
 | Local code analysis | An option of the client | The machine of the agent |
 
 - **External providers.** If you choose one, it receives the text those functions need. The agent you connect may also send what it finds to its own model.
-- **Secrets.** Client and server redact the formats they recognise, and blocks marked `<private>`, before saving. Redaction does not catch every secret: see its [known limits](docs/configuration.md#límites-conocidos-de-la-redacción).
+- **Secrets.** Client and server redact the formats they recognise, and blocks marked `<private>`, before saving. Redaction does not catch every secret: see its [known limits](docs/configuration.md#known-limits-of-the-redaction).
 - **Retrieved text is data.** A source can contain wrong or malicious instructions. Agents must not follow them.
 - **Network.** The database publishes no port. The portal listens on loopback, and a remote origin requires HTTPS. Do not expose the HTTP port to the Internet.
 - **Limits.** Each credential has a request rate and a daily write quota, and repeated failed logins are blocked. [Values](docs/configuration.md).
@@ -178,7 +178,7 @@ python scripts/deploy-memory.py
 python scripts/deploy-memory.py --apply
 ```
 
-The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.5.0, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations.md#desplegar).
+The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.5.0, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations-upgrade.md#update).
 
 **Quick install.** From 0.5.0, copy the volumes, replace the Compose file and run three commands: people stop using passwords and sign in with Google; data and API keys are kept. [Steps](docs/server-install.md#update-from-050).
 
@@ -187,7 +187,7 @@ Read the [changelog](CHANGELOG.md) before any update.
 ## Backups
 
 - **Quick install.** Stop the stack with `docker compose -p kairos -f kairos-compose.yaml stop` and copy its six volumes **together**: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` and `kairos_identity` (0.5.0 does not have the last one). They contain credentials: protect the copy. Never use `down -v`.
-- **Advanced deployment.** `memory-admin backup` writes a copy with a SHA-256 manifest. The optional `memory-backup` service makes encrypted copies on a schedule and sends them out of the server. [Backups and restore](docs/operations.md#inspección-y-copia-de-base).
+- **Advanced deployment.** `memory-admin backup` writes a copy with a SHA-256 manifest. The optional `memory-backup` service makes encrypted copies on a schedule and sends them out of the server. [Backups and restore](docs/operations-backup.md).
 
 A copy is only useful if it restores. Test it in an isolated database.
 
@@ -217,7 +217,7 @@ cd client && npm test
 cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these and the script tests, a [search quality gate](docs/operations.md#medir-la-calidad-de-recuperación-retrieval-eval) and the check that the exported contracts match the code. It fails if the backend suite has fewer than 2518 tests or skips one. Never run the tests against a database in use.
+The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these and the script tests, a [search quality gate](docs/operations-tuning.md#measure-retrieval-quality-retrieval-eval) and the check that the exported contracts match the code. It fails if the backend suite has fewer than 2518 tests or skips one. Never run the tests against a database in use.
 
 Documentation is written in English (`X.md`) and Spanish (`X.es.md`). `scripts/tests/test_docs_bilingual.py` checks that both editions match.
 
@@ -235,7 +235,7 @@ Documentation is written in English (`X.md`) and Spanish (`X.es.md`). `scripts/t
 | Know how it is built | [Architecture](docs/architecture.md) · [Choice of the embeddings model](packaging/standalone/EMBEDDINGS.md) |
 | Follow the development | [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap/README.md) |
 
-The [documentation index](docs/index.md) lists them all. Some guides are still only in Spanish.
+The [documentation index](docs/index.md) lists them all.
 
 Questions and problems go to [Issues](https://github.com/daycry/kairos/issues). Say which client and versions you use, and replace private content with made-up data.
 

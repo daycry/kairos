@@ -9,7 +9,7 @@ import { VERSION, RUNTIME_FILES } from '../lib/config.mjs';
 
 export function verifyArtifact(archive,sourceRoot=PACKAGE_ROOT) {
   const bytes=fs.readFileSync(archive);if(bytes.length>16*1024*1024) throw Error('artifact_too_large');
-  const tar=gunzipSync(bytes,{maxOutputLength:32*1024*1024}),allowed=new Set([...RUNTIME_FILES,'README.md','LICENSE']);
+  const tar=gunzipSync(bytes,{maxOutputLength:32*1024*1024}),allowed=new Set([...RUNTIME_FILES,'README.md','README.es.md','LICENSE']);
   const files=[],seen=new Set();let at=0;
   while(at+512<=tar.length) {
     const header=tar.subarray(at,at+512);if(header.every(value=>value===0)) break;

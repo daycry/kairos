@@ -128,7 +128,7 @@ A client that wants the server to check an observation puts the document in
 `observation_add` tool). The document carries its own `schema_version`, which selects the
 schema. A mismatch is a 422 `invalid_observation` with the JSON path of the first error
 and no content. An event without `payload.structured` is not validated. The limits are
-in the schema files (`maxLength`, `maxItems`); [integration](../integration.md#observaciones-estructuradas-con-esquema-versionado) lists them.
+in the schema files (`maxLength`, `maxItems`); [integration](../integration.md#structured-observations-with-a-versioned-schema) lists them.
 
 ## Validate a document locally
 

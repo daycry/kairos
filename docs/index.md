@@ -51,16 +51,7 @@ There is no section of approved decisions, because this repository has no approv
 
 ## Languages
 
-English is the default (`X.md`), and the Spanish edition sits next to it (`X.es.md`). These pages are still in one language:
-
-| Only in Spanish | Only in English |
-|---|---|
-| [Manual](manual.md) | [Local analysis](code-analysis.md) |
-| [Configuration](configuration.md) | [CLI release](release-cli.md) |
-| [Identity](identity.md) | [Parser research](cli-parser-research.md) |
-| [Integration](integration.md) | |
-| [Operations](operations.md) | |
-| [Client](../client/README.md), [MCP server](../mcp/README.md) and [package](../packaging/standalone/README.md) READMEs | |
+English is the default (`X.md`), and the Spanish edition sits next to it (`X.es.md`). Every page has both.
 
 The roadmap keeps the language in which each plan was written.
 

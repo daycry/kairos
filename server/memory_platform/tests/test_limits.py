@@ -471,13 +471,14 @@ class RateLimitRouteTests(unittest.TestCase):
         from memory_platform.config import LIMIT_SETTINGS, limit_settings
         root = Path(__file__).resolve().parents[3]
         environment = yaml.safe_load((root / 'docker-compose.yml').read_text(encoding='utf-8'))['services']['memory-api']['environment']
-        manual = (root / 'docs/configuration.md').read_text(encoding='utf-8').splitlines()
+        manuals = {page: (root / page).read_text(encoding='utf-8').splitlines() for page in ('docs/configuration.md', 'docs/configuration.es.md')}
         for name, (variable, default, low, high) in LIMIT_SETTINGS.items():
             with self.subTest(variable=variable):
                 self.assertEqual(environment.get(variable), '${%s:-%d}' % (variable, default))
-                row = next((line for line in manual if line.startswith('| `%s`' % variable)), None)
-                self.assertIsNotNone(row, 'docs/configuration.md has no row for ' + variable)
-                self.assertIn('`%d`' % default, row)
+                for page, manual in manuals.items():
+                    row = next((line for line in manual if line.startswith('| `%s`' % variable)), None)
+                    self.assertIsNotNone(row, page + ' has no row for ' + variable)
+                    self.assertIn('`%d`' % default, row, page)
                 # a Settings built in code has the limits off (the batch of the quota is not a limit); the service reads the environment
                 self.assertEqual(getattr(Settings('unused'), name), 0 if low == 0 else default)
                 self.assertEqual(limit_settings({})[name], default)
