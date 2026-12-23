@@ -642,12 +642,20 @@ class AccessMixin:
         revocation are those of a key. Shown once in this answer; only the hash is kept.
 
         `actor` is the user the token acts as: with its session, or as `bootstrap` when the user approved earlier and the request that issues has no session. Never a key. What it may hand
-        out is decided here and now by `_delegate`, as for a key, with the row of the user locked first (see `create_key`)."""
+        out is decided here and now, with the row of the user locked first (see `create_key`): for `ci` by `_delegate`, as for a key (`admin` on each project); for `oauth` by the
+        permissions of the level on each project, without `admin` (CA-34), because the agent a user connects shares nothing with anybody else."""
         if kind not in ('oauth', 'ci') or (kind == 'oauth' and not (client_id and resource)):
             raise ValueError('A token is `ci`, or `oauth` with its client and its resource')
         c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
         invalidate_auth(c)
-        self._delegate(c, actor, projects, scopes)
+        if kind == 'ci':
+            self._delegate(c, actor, projects, scopes)
+        elif not projects or not scopes:
+            raise Forbidden('Explicit projects and valid scopes are required')
+        else:
+            for project in projects:
+                for scope in scopes:
+                    self._require(c, actor, project, scope)
         if actor['credential_type'] == 'bearer':
             raise Forbidden('An API key cannot issue a token')
         if tuple(sorted(scopes)) not in SHARE_LEVELS.values():

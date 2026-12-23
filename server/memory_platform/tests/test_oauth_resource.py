@@ -16,6 +16,7 @@ URL = 'https://kairos.example.com'
 ACCEPT = {'Accept': 'application/json, text/event-stream'}
 CALL = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'projects', 'arguments': {}}}
 READ_WRITE = ['publish', 'read', 'validate', 'write']
+WRITE = ['publish', 'validate', 'write']
 
 
 class ResourceFixture(UsersFixture):
@@ -124,11 +125,30 @@ class IssueTests(ResourceFixture):
 
     def test_it_never_gives_more_than_who_issues_it_has(self):
         ana = sign_in(self.auth, 'ana', '198.51.100.10')['actor']
-        cases = ((Forbidden, dict(actor=ana)), (NotFound, dict(projects=['other'])), (Forbidden, dict(projects=[])))
+        cases = ((Forbidden, dict(kind='ci', actor=ana)), (Forbidden, dict(actor=ana, scopes=WRITE)), (Forbidden, dict(actor=ana, scopes=READ_WRITE)), (Forbidden, dict(actor=ana, scopes=['admin'])),
+                 (Forbidden, dict(actor=ana, scopes=[])), (NotFound, dict(projects=['other'])), (NotFound, dict(projects=['p1', 'other'])), (Forbidden, dict(projects=[])),
+                 (NotFound, dict(kind='ci', projects=['other'])), (Forbidden, dict(kind='ci', projects=[])))
         for refusal, given in cases:
             with self.subTest(given=given), self.assertRaises(refusal):
                 self.issue(**given)
         self.assertEqual(self.count("SELECT count(*) FROM memory.api_keys WHERE kind<>'legacy'"), 0)
+
+    def test_a_member_connects_an_agent_without_being_an_administrator(self):
+        # CA-34: the permissions of the level on each project are enough. What a token hands out stays with its user; a `ci` token is for a machine and needs `admin`, as a key
+        ana = sign_in(self.auth, 'ana', '198.51.100.10')['actor']
+        self.assertEqual(self.observer.execute('SELECT array_agg(permission) FROM memory.project_grants WHERE actor_id=%s', (ana['id'],)).fetchone()[0], ['read'])
+        for actor in (ana, {'id': ana['id'], 'credential_type': 'bootstrap'}):
+            with self.subTest(credential=actor['credential_type']):
+                self.assertEqual(self.statuses(self.issue(actor=actor)['token']), [200, 200, 200])
+
+    def test_a_project_it_does_not_see_is_one_that_does_not_exist(self):
+        refused = []
+        self.store.create_project(self.admin, {'id': 'hidden', 'title': 'Hidden'})
+        for project in ('hidden', 'nobody-made-it'):
+            with self.assertRaises(NotFound) as caught:
+                self.issue(projects=[project])
+            refused.append((caught.exception.code, caught.exception.message))
+        self.assertEqual(refused[0], refused[1])
 
     def test_a_key_issues_no_token(self):
         key = self.store.create_key(self.eva, {'name': 'k', 'project_ids': ['p1'], 'scopes': [*READ_WRITE, 'admin']})
