@@ -810,8 +810,9 @@ def record_failure(c, name, client_ip):
 
 
 # ---- the routes without a credential (DC-15) ----
-# class -> requests of an IP in any window of so many seconds; `client_document` is of everybody together (`oauth_clients.Clients`): each one is a request that this server sends out.
-IP_WINDOWS = {'google_start': (30, 60), 'register': (30, 3600), 'authorize': (30, 60), 'token': (60, 60), 'revoke': (60, 60), 'client_document': (30, 60)}
+# class -> requests of an IP in any window of so many seconds. `client_document` is of everybody together (`oauth_clients.Clients`): each one is a request that this server sends out.
+# `client_document_ip` is charged first, so that one IP does not spend the ones of everybody.
+IP_WINDOWS = {'google_start': (30, 60), 'register': (30, 3600), 'authorize': (30, 60), 'token': (60, 60), 'revoke': (60, 60), 'client_document': (30, 60), 'client_document_ip': (5, 60)}
 
 
 class IpWindow:

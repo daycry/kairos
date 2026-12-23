@@ -203,17 +203,41 @@ class DownloadTests(OAuthFixture):
         app = self.server(oauth_cimd_hosts=('app.example.com',))
         with patch.object(egress, 'client', side_effect=lambda size: answers(404)) as download:
             for n in range(30):
-                self.now -= 60  # `ask` moves the clock on
-                self.assert_page(self.ask(app, client_id=self.CLIENT + str(n)))
-                app.state.ip_window._entries.clear()  # as from other addresses
-            self.now -= 60
-            answer = self.ask(app, client_id=self.CLIENT)
+                self.assert_page(self.come(app, n))
+            answer = self.come(app, 30)
             self.assert_page(answer, 503)
             self.assertRegex(answer.headers['retry-after'], '^[1-9][0-9]*$')
             self.assertEqual(download.call_count, 30)
             self.assertEqual(self.ask(app).status_code, 302, 'the clients that need no download go on')
             self.assert_page(self.ask(app, client_id=self.CLIENT))
             self.assertEqual(download.call_count, 31)
+
+    def come(self, app, ip, **changed):
+        """`ask` from the address `ip`, at the same instant."""
+        self.now -= 60
+        with patch('memory_platform.app.client_address', return_value='198.51.100.%d' % ip if isinstance(ip, int) else ip):
+            return self.ask(app, **{'client_id': self.CLIENT, **changed})
+
+    def test_five_a_minute_for_each_ip_so_that_one_does_not_spend_the_ones_of_everybody(self):
+        app = self.server(oauth_cimd_hosts=('app.example.com',))
+        good = 'https://app.example.com/good.json'
+        self.store.save_client_document(oauth_clients.Client(good, 'Agent', (BACK,), ('authorization_code',), 'cimd'), 600)
+        with patch.object(egress, 'client', side_effect=lambda size: answers(404)) as download:
+            for address in ('2001:db8:1:2::%d', '198.51.100.200'):
+                for changed in ({}, {'client_id': 'kairos-mem'}, {'client_id': good}, {'client_id': 'dcr_' + 'x' * 32}, {'client_id': 'https://evil.example/client.json'}):
+                    for n in range(1, 6):
+                        answer = self.come(app, address % n if '%' in address else address, **changed)
+                        self.assertNotIn(answer.status_code, (429, 503))
+                answer = self.come(app, address % 9 if '%' in address else address)
+                self.assert_page(answer, 429)
+                self.assertEqual(answer.headers['retry-after'], '60')
+                self.assertEqual(self.come(app, address % 9 if '%' in address else address, client_id=good).status_code, 302, 'what needs no download goes on')
+                app.state.ip_window._entries.clear()
+            self.assertEqual(download.call_count, 10)
+            for n in range(20):
+                self.assert_page(self.come(app, n))  # 400: the ones that were refused spent nothing of everybody
+            self.assert_page(self.come(app, 20), 503)
+        self.assertEqual(limits.IP_WINDOWS['client_document_ip'], (5, 60))
 
     def test_a_document_that_cannot_be_downloaded_now_is_not_an_unknown_client(self):
         app = self.server(oauth_cimd_hosts=('app.example.com',))
@@ -393,7 +417,7 @@ class DecisionTests(OAuthFixture):
         self.assertEqual(self.count('SELECT status FROM memory.oauth_grants'), 'pending')
 
     def test_refusing_needs_no_download(self):
-        for hosts in (('app.example.com',), ()):  # the copy has expired, or the host left the list
+        for hosts in (('app.example.com',), ()):  # the copy is too old, or the host left the list
             request_id = self.documented()
             self.cimd(*hosts)
             with self.subTest(hosts=hosts), patch.object(egress, 'client', side_effect=AssertionError('a download')) as download:
@@ -407,6 +431,7 @@ class DecisionTests(OAuthFixture):
         self.store.save_client_document(oauth_clients.Client(DOCUMENT, 'Agent', (BACK,), ('authorization_code',), 'cimd'), 600)
         request_id = self.request(client_id=DOCUMENT)
         with patch.object(egress, 'client', side_effect=AssertionError('a download')):
+            self.observer.execute("UPDATE memory.oauth_clients SET fresh_until=clock_timestamp()-interval '1 second'")
             self.assertEqual(self.answered(self.decide(request_id, approve=False).json()['redirect_to'])['error'], 'access_denied')
 
     def test_origin_and_csrf(self):

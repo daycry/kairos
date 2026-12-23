@@ -175,25 +175,32 @@ class Clients:
         address = _DOCUMENT.fullmatch(client_id)
         return 'first_party' if client_id in FIRST_PARTY else 'cimd' if address and address['host'] in self.hosts else 'dcr' if _REGISTERED.fullmatch(client_id) else None
 
-    async def known(self, client_id):
-        """The client as this server has it, or None: nothing is downloaded."""
+    async def known(self, client_id, stale=False):
+        """The client as this server has it, or None: nothing is downloaded. `stale`: also from the copy of a document that expired, for a day since it was downloaded."""
         kind = self._kind(client_id)
         if kind == 'first_party':
             return FIRST_PARTY[client_id]
-        row = kind and await run_in_threadpool(self.store.oauth_client, client_id, kind)
+        row = kind and await run_in_threadpool(self.store.oauth_client, client_id, kind, stale)
         return Client(client_id, row['client_name'], tuple(row['redirect_uris']), tuple(row['grant_types']), kind) if row else None
 
-    async def resolve(self, client_id):
-        """The client, or 401 `invalid_client`: unknown, or its document is not good. 503 `temporarily_unavailable`: its document cannot be downloaded now, or too many were in the last minute."""
+    async def resolve(self, client_id, client_ip):
+        """The client, or 401 `invalid_client`: unknown, or its document is not good. While its document cannot be downloaded, the copy that expired is good for a day, so that who spends the
+        downloads does not leave the others out; without one, 503 `temporarily_unavailable`, or 429 `rate_limited` if it is this IP that asked for too many."""
         client = await self.known(client_id)
         if not client and self._kind(client_id) == 'cimd':
-            client = await self._download(client_id)
+            try:
+                client = await self._download(client_id, client_ip)
+            except MemoryError as exc:
+                client = await self.known(client_id, stale=True) if exc.code in ('rate_limited', 'temporarily_unavailable') else None
+                if not client:
+                    raise
         if not client:
             raise OAuthError('invalid_client', 'Unknown client, or its metadata document cannot be used', 401)
         return client
 
-    async def _download(self, url):
-        """The client, or None: its host answered and the document is not good."""
+    async def _download(self, url, client_ip):
+        """The client, or None: its host answered and the document is not good, so its copy is of no use either."""
+        self.window.charge('client_document_ip', client_ip)
         try:
             self.window.charge('client_document', '')  # of everybody: the addresses are chosen by whoever asks
         except MemoryError as exc:
@@ -210,5 +217,6 @@ class Clients:
             status = answer.status_code if answer is not None else getattr(exc, 'status', 0)
             if not status or status in (408, 429) or status >= 500:  # nobody answered, or the host has a bad moment: this says nothing of the client
                 raise MemoryError('temporarily_unavailable', 'The document of the client cannot be downloaded now; try again later', 503, retry_after=CIMD_RETRY) from None
+            await run_in_threadpool(self.store.forget_client_document, url)
             return None
         return client if await run_in_threadpool(self.store.save_client_document, client, seconds) else None

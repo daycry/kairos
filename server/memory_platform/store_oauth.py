@@ -11,9 +11,10 @@ from .errors import Forbidden, MemoryError, NotFound, Unauthorized
 from .store_auth import SHARE_LEVELS
 from .store_common import canonical
 
-# Expired copies of client documents that a new one takes away with it: whoever asks chooses the address, so the copies must not add up.
-CIMD_SWEEP = ("DELETE FROM memory.oauth_clients WHERE client_id IN (SELECT client_id FROM memory.oauth_clients WHERE kind='cimd' AND fresh_until<statement_timestamp() AND client_id<>%s "
-              'ORDER BY fresh_until LIMIT 20 FOR UPDATE SKIP LOCKED)')
+# Copies of client documents that a new one takes away with it, when they are of no use even while the document cannot be downloaded (`oauth_client`): whoever asks chooses the address, so the
+# copies must not add up.
+CIMD_SWEEP = ("DELETE FROM memory.oauth_clients WHERE client_id IN (SELECT client_id FROM memory.oauth_clients WHERE kind='cimd' AND fetched_at<statement_timestamp()-interval '24 hours' "
+              'AND client_id<>%s ORDER BY fetched_at LIMIT 20 FOR UPDATE SKIP LOCKED)')
 
 # The same rule as `prune-tables` (`admin.RETENTION_TABLES`): nobody has to run it for the table to stay small.
 UNUSED_CLIENT_SWEEP = ("DELETE FROM memory.oauth_clients WHERE client_id IN (SELECT t.client_id FROM memory.oauth_clients t WHERE t.kind='dcr' AND t.last_token_at IS NULL "
@@ -45,10 +46,11 @@ class OAuthMixin:
                              'RETURNING floor(extract(epoch FROM created_at))::bigint AS at',
                              (client.client_id, client.name, canonical(client.redirect_uris), canonical(client.grant_types), limits.ip_bucket(client_ip))).fetchone()['at']
 
-    def oauth_client(self, client_id, kind):
-        """The stored client of this identifier and kind, or None; the copy of a document (`cimd`), only while it is fresh."""
+    def oauth_client(self, client_id, kind, stale=False):
+        """The stored client of this identifier and kind, or None; the copy of a document (`cimd`), only while it is fresh or, with `stale`, for 24 hours since it was downloaded."""
         with self.transaction() as c:
-            return c.execute("SELECT client_name,redirect_uris,grant_types FROM memory.oauth_clients WHERE client_id=%s AND kind=%s AND (kind='dcr' OR fresh_until>clock_timestamp())", (client_id, kind)).fetchone()
+            return c.execute("SELECT client_name,redirect_uris,grant_types FROM memory.oauth_clients WHERE client_id=%s AND kind=%s AND (kind='dcr' OR fresh_until>clock_timestamp() "
+                             "OR (%s AND fetched_at>clock_timestamp()-interval '24 hours'))", (client_id, kind, stale)).fetchone()
 
     def create_oauth_request(self, client, redirect_uri, state, challenge, resource, scope):
         """A grant that waits for the user, with everything already checked by `oauth_routes`; its identifier. Whoever has no credential can make one, so each takes away up to twenty expired ones."""
@@ -147,6 +149,11 @@ class OAuthMixin:
             key = c.execute("SELECT id FROM memory.api_keys WHERE token_hash=%s AND kind='oauth' AND client_id=%s", (token_hash(token), client_id)).fetchone()
             if key:
                 self._revoke_token(c, key['id'], 'oauth.revoked')
+
+    def forget_client_document(self, client_id):
+        """The document is no longer good: its copy must not be used later, when it cannot be downloaded."""
+        with self.transaction() as c:
+            c.execute("DELETE FROM memory.oauth_clients WHERE client_id=%s AND kind='cimd'", (client_id,))
 
     def save_client_document(self, client, seconds):
         """Keep the document of a client for so many seconds; whether it could: the identifier of a registered client is never replaced."""

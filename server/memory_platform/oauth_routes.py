@@ -176,8 +176,9 @@ def add_client_routes(app, settings, store, client_ip):
         if not settings.public_url:
             raise NotFound()
         try:
-            app.state.ip_window.charge('authorize', client_ip(request))
-            return RedirectResponse(await authorized(one_by_one(request.query_params.multi_items())), status_code=302)
+            ip = client_ip(request)
+            app.state.ip_window.charge('authorize', ip)
+            return RedirectResponse(await authorized(one_by_one(request.query_params.multi_items()), ip), status_code=302)
         except Refused as exc:
             return page(exc.args[0], 400)
         except Exception as exc:
@@ -190,11 +191,11 @@ def add_client_routes(app, settings, store, client_ip):
             observability.log_failure('oauth_authorize_failed', exc, 'warning', request_id=getattr(request.state, 'request_id', None))
             return page('unavailable', 503, getattr(exc, 'retry_after', None))
 
-    async def authorized(asked):
+    async def authorized(asked, ip):
         """Where the browser goes: the consent page, or back to the client with its error."""
         if asked is None:
             raise Refused('invalid_request')
-        client = await app.state.oauth_clients.resolve(asked.get('client_id'))
+        client = await app.state.oauth_clients.resolve(asked.get('client_id'), ip)
         redirect_uri = asked.get('redirect_uri')
         if not client.accepts(redirect_uri, settings.oauth_redirect_hosts):
             raise Refused('invalid_redirect_uri')
@@ -263,7 +264,7 @@ def add_client_routes(app, settings, store, client_ip):
         return {}
 
 
-def add_consent_routes(app, settings, store, identity):
+def add_consent_routes(app, settings, store, identity, client_ip):
     @app.get('/v1/oauth/requests/{request_id}', operation_id='memory_oauth_request', response_model=m.OAuthRequest, responses=CONSENT_ERRORS)
     def oauth_request(request_id: str, actor=Depends(identity)):
         found = store.oauth_request(actor, request_id)
@@ -271,14 +272,14 @@ def add_consent_routes(app, settings, store, identity):
                 'ttl_days': TOKEN_DAYS, 'default_ttl_days': TOKEN_DAYS[0]}
 
     @app.post('/v1/oauth/requests/{request_id}/decision', operation_id='memory_oauth_decision', response_model=m.OAuthDecided, responses=DECISION_ERRORS)
-    async def oauth_decision(request_id: str, body: m.OAuthDecision, actor=Depends(identity)):
+    async def oauth_decision(request_id: str, body: m.OAuthDecision, request: Request, actor=Depends(identity)):
         """Refusing also goes back to the application, with `access_denied`. It always works and downloads nothing: if the application is not known any more, the browser is sent nowhere."""
         found = await run_in_threadpool(store.oauth_request, actor, request_id)
         back = False
         if found['flow'] == 'code':  # it may have changed since it asked
             clients = app.state.oauth_clients
             try:
-                client = await (clients.resolve if body.approve else clients.known)(found['client_id'])
+                client = await (clients.resolve(found['client_id'], client_ip(request)) if body.approve else clients.known(found['client_id'], stale=True))
             except oauth_clients.OAuthError:
                 raise NotFound() from None  # its 401 would close the session of the portal
             back = bool(client) and client.accepts(found['redirect_uri'], settings.oauth_redirect_hosts)

@@ -313,6 +313,11 @@
       "kind": "function",
       "signature": "(self, job_id, fence, code, retry_at=None, unknown=False)"
     },
+    "forget_client_document": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client_id)"
+    },
     "get_current_items": {
       "contextmanager": false,
       "kind": "function",
@@ -456,7 +461,7 @@
     "oauth_client": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, client_id, kind)"
+      "signature": "(self, client_id, kind, stale=False)"
     },
     "oauth_request": {
       "contextmanager": false,
