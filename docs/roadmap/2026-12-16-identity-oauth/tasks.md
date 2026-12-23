@@ -1467,7 +1467,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 - **Previsión IA**: 227 k in / 20 k out tok
 - **Dependencias**: T-54
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/errors.py`, `server/memory_platform/app.py`, `mcp/kairos_mcp/auth.py`, `mcp/kairos_mcp/config.py`, `docker-compose.yml`, `docs/contracts/memory-platform.openapi.json`, `mcp/tests/test_unauthorized.py`
+- **Archivos**: `server/memory_platform/errors.py`, `server/memory_platform/app.py`, `mcp/kairos_mcp/auth.py`, `mcp/kairos_mcp/config.py`, `docker-compose.yml`, `docs/contracts/memory-platform.openapi.json`, `mcp/tests/test_unauthorized.py`, `mcp/README.md`, `mcp/README.es.md`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `MCPT` → `OK`
@@ -1535,7 +1535,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 - **Previsión IA**: 340 k in / 30 k out tok
 - **Dependencias**: T-58
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/oauth_routes.py`, `server/memory_platform/limits.py`, `server/memory_platform/admin.py`, `server/memory_platform/config.py`, `server/memory_platform/store.py`, `server/memory_platform/app.py`, `docker-compose.yml`, `server/memory_platform/tests/test_oauth_dcr.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_prune_tables.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/configuration.md`, `docs/identity.md`, `docs/operations-tuning.md`, `docs/operations-troubleshooting.md`, `docs/contracts/kairos-oauth-clients.md`
+- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/oauth_routes.py`, `server/memory_platform/limits.py`, `server/memory_platform/admin.py`, `server/memory_platform/config.py`, `server/memory_platform/store.py`, `server/memory_platform/app.py`, `docker-compose.yml`, `server/memory_platform/tests/test_oauth_dcr.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_prune_tables.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/configuration.md`, `docs/identity.md`, `docs/operations-tuning.md`, `docs/operations-troubleshooting.md`, `docs/contracts/kairos-oauth-clients.md`, `docs/configuration.es.md`, `docs/identity.es.md`, `docs/operations-tuning.es.md`, `docs/operations-troubleshooting.es.md`, `docs/contracts/kairos-oauth-clients.es.md`, `CHANGELOG.md`, `CHANGELOG.es.md`, `server/memory_platform/tests/store_surface.json`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
@@ -1556,7 +1556,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 - **Previsión IA**: 510 k in / 44 k out tok
 - **Dependencias**: T-59
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/oauth_routes.py`, `server/memory_platform/egress.py`, `server/memory_platform/config.py`, `docker-compose.yml`, `server/memory_platform/tests/cimd_stub.py`, `server/memory_platform/tests/test_oauth_cimd.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/configuration.md`, `docs/operations-access.md`
+- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/oauth_routes.py`, `server/memory_platform/egress.py`, `server/memory_platform/config.py`, `docker-compose.yml`, `server/memory_platform/tests/cimd_stub.py`, `server/memory_platform/tests/test_oauth_cimd.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/configuration.md`, `docs/operations-access.md`, `docs/configuration.es.md`, `docs/operations-access.es.md`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
