@@ -180,17 +180,15 @@ def add_client_routes(app, settings, store, client_ip):
             return RedirectResponse(await authorized(one_by_one(request.query_params.multi_items())), status_code=302)
         except Refused as exc:
             return page(exc.args[0], 400)
-        except MemoryError as exc:
-            if exc.code == 'invalid_client':
-                return page('invalid_client', 400)
-            if exc.code == 'rate_limited':
-                observability.LIMIT_REJECTIONS.labels('exempt', exc.code).inc()
-                return page('rate_limited', 429, exc.retry_after)
-            failure = exc
         except Exception as exc:
-            failure = exc
-        observability.log_failure('oauth_authorize_failed', failure, 'warning', request_id=getattr(request.state, 'request_id', None))
-        return page('unavailable', 503, getattr(failure, 'retry_after', None))
+            code = exc.code if isinstance(exc, MemoryError) else None
+            if code == 'invalid_client':
+                return page('invalid_client', 400)
+            if code == 'rate_limited':
+                observability.LIMIT_REJECTIONS.labels('exempt', code).inc()
+                return page('rate_limited', 429, exc.retry_after)
+            observability.log_failure('oauth_authorize_failed', exc, 'warning', request_id=getattr(request.state, 'request_id', None))
+            return page('unavailable', 503, getattr(exc, 'retry_after', None))
 
     async def authorized(asked):
         """Where the browser goes: the consent page, or back to the client with its error."""
