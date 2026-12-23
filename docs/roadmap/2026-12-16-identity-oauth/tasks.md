@@ -1598,7 +1598,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ### T-62 — `/oauth/authorize` y la concesión pendiente
 
-- **Descripción**: DC-06: valida parámetros y recurso (RFC 8707), crea la concesión `pending` y redirige a `/app/connect`; `GET /v1/oauth/requests/{id}` y `…/decision` con sesión y CSRF que repiten `_delegate`.
+- **Descripción**: DC-06: valida parámetros y recurso (RFC 8707), crea la concesión `pending` y redirige a `/app/connect`; `GET /v1/oauth/requests/{id}` y `…/decision` con sesión y CSRF que comprueban los permisos del nivel (CA-34). Reglas R1, R3 a R7 y R10 a R12 de `design.md`.
 - **Estado**: borrador
 - **Tiempo humano**: est. 18h · real —
 - **Tiempo IA (ejec.)**: est. 1.85h · real —
@@ -1617,7 +1617,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ### T-63 — `/oauth/token` del código: emisión y reutilización
 
-- **Descripción**: Pasos 1 a 6 de DC-06 para el código: bloqueo, 60 s, cliente, `redirect_uri`, recurso y PKCE en tiempo constante; reutilización → `invalid_grant`, revoca y audita `oauth.code_reused`.
+- **Descripción**: Pasos 1 a 6 de DC-06 para el código: bloqueo, 60 s, cliente, `redirect_uri`, recurso y PKCE en tiempo constante; reutilización → `invalid_grant`, revoca y audita `oauth.code_reused`. Reglas R2, R6, R8, R9, R12 y R13 de `design.md`.
 - **Estado**: borrador
 - **Tiempo humano**: est. 14h · real —
 - **Tiempo IA (ejec.)**: est. 1.44h · real —
@@ -1634,7 +1634,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ### T-64 — `/oauth/revoke`, CSRF, origen, `frame-ancestors` y `state`
 
-- **Descripción**: RFC 7009 con 200 siempre; origen y CSRF en las rutas con sesión; sin incrustar la autorización; `state` de un solo uso.
+- **Descripción**: RFC 7009 con 200 siempre; origen y CSRF en las rutas con sesión; sin incrustar la autorización; `state` de un solo uso. Reglas R2 y R14 de `design.md`.
 - **Estado**: borrador
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
@@ -1649,7 +1649,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ### T-65 — Consentimiento en el portal (`/app/connect`) en los dos niveles
 
-- **Descripción**: Un componente para código y dispositivo (DC-06): cliente y host de la `redirect_uri`, nivel pedido, ningún proyecto y 90 días; solo proyectos que `_delegate` admite; sin sesión, «Entrar con Google».
+- **Descripción**: Un componente para código y dispositivo (DC-06): cliente y host de la `redirect_uri`, nivel pedido, ningún proyecto y 90 días; solo proyectos donde el usuario tiene los permisos del nivel; sin sesión, «Entrar con Google». Reglas R4, R7 y R8 de `design.md`.
 - **Estado**: borrador
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —

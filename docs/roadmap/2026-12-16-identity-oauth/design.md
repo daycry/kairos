@@ -297,7 +297,7 @@ Rutas `/v1` del portal, todas en el OpenAPI:
 
 | Ruta | Credencial | Qué hace |
 |---|---|---|
-| `GET /v1/oauth/requests/{id}` | sesión | Datos del consentimiento: cliente (nombre, tipo y host de la `redirect_uri`), flujo, nivel pedido, proyectos que se pueden ofrecer en cada nivel y validez |
+| `GET /v1/oauth/requests/{id}` | sesión; un Bearer recibe 403 (R1) | Datos del consentimiento: cliente (nombre, tipo y `redirect_uri`), flujo, nivel pedido, proyectos que se pueden ofrecer en cada nivel y validez |
 | `POST /v1/oauth/requests/{id}/decision` | sesión + CSRF | Recibe `{approve, project_ids, level, ttl_days}`. En el flujo de código devuelve `{redirect_to}` con `code`, `state` e `iss`, o con `error=access_denied`. En el de dispositivo devuelve `{status}` |
 | `POST /v1/oauth/device/verify` | sesión + CSRF; tras 5 fallos en 15 min por sesión, 429 | `{user_code}` → `{request_id}` |
 | `POST /v1/auth/google/start` | ninguna; límite por IP | Ver DC-02 |
@@ -340,7 +340,7 @@ Una `redirect_uri` de loopback (RFC 8252 §7.3) coincide si el esquema es `http`
 
 **Consentimiento (CA-34).** Es un solo componente para los dos flujos.
 
-- Muestra el nombre del cliente y el host de su `redirect_uri`.
+- Muestra el nombre del cliente, su tipo y la `redirect_uri` completa, siempre como texto (R7).
 - Preselecciona el nivel pedido, ningún proyecto y 90 días.
 - Ofrece solo los proyectos donde la sesión tiene **todos los permisos del nivel** (CA-34, un `_require` por permiso). No exige `admin`: conectar un agente propio no reparte acceso a otra persona, y un miembro con lectura y escritura debe poder hacerlo. Corrección del 2026-12-23: antes decía `_delegate`, que sí lo exige.
 - Al decidir, vuelve a comprobarlo.
@@ -361,6 +361,25 @@ Una `redirect_uri` de loopback (RFC 8252 §7.3) coincide si el esquema es `http`
 
 El token es `mpo_` seguido de 32 bytes aleatorios en base64url y se guarda con hash SHA-256, como hoy.
 
+**Reglas cerradas antes de programar la fase 17 (2026-12-23).** Salen de pasar la lente de seguridad sobre este diseño. Mandan sobre lo anterior si algo no coincide, y cada una necesita su prueba negativa.
+
+- **R1 · Aprobar exige sesión, nunca un Bearer.** `GET /v1/oauth/requests/{id}`, `…/decision` y `device/verify` responden 403 si la credencial no es una sesión (`mp_`, `mpo_` o `ci`). Sin esto, un agente con un token de lectura se aprobaría a sí mismo otro de escritura para todos los proyectos de su dueño.
+- **R2 · La revocación tiene que ocurrir de verdad.** El canje bloquea la concesión solo por `code_hash` y mira el estado después. La revocación por reutilización y su auditoría se confirman, y el error se responde fuera de la transacción. Usa un escritor propio que revoca por `key_id` sin pedir permisos de proyecto, porque `revoke_key` exige `admin` y fallaría en silencio para un miembro. Se prueba con un miembro sin `admin`, con un usuario desactivado y con dos canjes a la vez.
+- **R3 · Permisos.** El GET, la decisión y el canje comprueban un `_require` por permiso y proyecto (CA-34), no `_delegate`.
+- **R4 · La decisión es atómica.** `UPDATE … WHERE status='pending'` y sin caducar: solo la petición que gana recibe `redirect_to`. Una concesión decidida, caducada o inexistente responde el mismo 404. La página dice con qué cuenta se aprueba y pide aprobar solo si lo ha iniciado uno mismo, en los dos flujos.
+- **R5 · `oauth_grants` no crece sin límite.** `state` admite 1.024 caracteres y `scope`, 256. Cada alta borra un lote de hasta 20 concesiones caducadas y `prune-tables` incluye la tabla. Una `exchanged` se conserva 24 h, para detectar la reutilización. `client_state` se borra al decidir.
+- **R6 · Un solo plazo.** Al aprobar, `expires_at = decided_at + 60 s` en el flujo de código, y es lo único que se mira en el canje. Si el `UPDATE` de `last_token_at` de un cliente `dcr` no afecta a ninguna fila, `invalid_grant` y no se emite nada.
+- **R7 · Reconocer a un impostor.** `dcr`: «Nombre que dice la aplicación, sin verificar». `cimd`: el host de su `client_id`. `first_party` no se presenta como «verificado», porque su `client_id` es público y cualquier programa local puede usarlo.
+- **R8 · Cliente sin nombre.** `client_name` queda vacío y `api_keys.name` vale `Unnamed application`; el portal muestra «Aplicación sin nombre».
+- **R9 · Usuario desactivado o sin permisos entre aprobar y canjear.** `Unauthorized`, `Forbidden` y `NotFound` durante el canje son `invalid_grant`, 400.
+- **R10 · Orden de validación de `/oauth/authorize`.** Límite por IP, parámetros repetidos, cliente, `redirect_uri` con `Client.accepts`, y solo entonces los errores que vuelven al cliente con `state` e `iss`. Hasta la `redirect_uri`, todo error es una página, sin redirigir. Un cliente `dcr` con vuelta `https` recibe siempre la página, para que Kairos no sirva de redirector. `accepts` se repite al decidir. La redirección a `/app/connect` sale de `MEMORY_PUBLIC_URL`, nunca de `Host`.
+- **R11 · CIMD desde rutas sin credencial.** Tope global de 30 descargas por minuto. `/oauth/token` y `/oauth/revoke` nunca descargan: comparan con el `client_id` de la concesión o del token.
+- **R12 · Forma de los valores.** `code_challenge`: 43 caracteres base64url. Verificador: de 43 a 128 caracteres del RFC 7636, comparado como bytes. `resource`: se rechazan usuario, consulta y fragmento, se admite una sola `/` final y se guarda una de las dos formas canónicas. En el canje, `<url>` y `<url>/mcp` son el mismo recurso: no es un `resource` distinto, y el token conserva el de la concesión.
+- **R13 · Qué gasta el código y qué revoca.** Un verificador, cliente o `redirect_uri` incorrectos responden `invalid_grant`, pero ni gastan el código ni revocan. Un «segundo intercambio» (CA-33) es el que los trae correctos: solo ese revoca. Así, quien encuentre un código usado en un historial no puede desconectar al usuario.
+- **R14 · Límites, errores y página.** `/oauth/revoke`: 60 por minuto e IP. Todo `/oauth/*` responde los errores como `{"error": "<texto>", "error_description"}`, también 413, 429 y 503. La página de error la emite la API con su propia CSP (`frame-ancestors 'none'`), que se comprueba también a través de nginx, y no repite ningún parámetro recibido.
+
+R1, R4 y R7 valen igual para el flujo de dispositivo de la fase 18.
+
 **Dispositivo (K5):**
 
 - `device_code` y `user_code` son aleatorios, y la base solo guarda sus hashes. El `user_code` tiene 8 caracteres de un alfabeto sin vocales ni caracteres ambiguos, y se muestra como `XXXX-XXXX`.
@@ -368,7 +387,7 @@ El token es `mpo_` seguido de 32 bytes aleatorios en base64url y se guarda con h
 - La concesión vive 600 s, con un intervalo de 5 s. Un sondeo antes de `last_poll_at + interval` responde `slow_down` y suma 5 s al intervalo.
 - Las respuestas son `authorization_pending`, `access_denied`, `expired_token` y, tras aprobar, el token. El `device_code` es de un solo uso.
 
-**`/oauth/revoke`.** Busca el token por su hash. Si es `oauth` y su `client_id` coincide con el que pide, lo revoca con el escritor de siempre. Responde 200 siempre (CA-37).
+**`/oauth/revoke`.** Busca el token por su hash. Si es `oauth` y su `client_id` coincide con el que pide, lo revoca con el escritor propio de R2. Responde 200 siempre (CA-37), salvo 429 (R14).
 
 **DC-07 · `kairos-mcp`, 401 de `memory-api`, nginx y Cloudflare.**
 
@@ -896,6 +915,7 @@ Fuera de este repositorio, en `kairos-mem` (K8): manifiestos de plugin de los tr
 
 | Fecha | Cambio |
 |---|---|
+| 2026-12-23 | Reglas R1 a R14 de la autorización, escritas antes de programar la fase 17 a partir de una revisión de seguridad del diseño |
 | 2026-12-23 | Consentimiento y emisión `oauth` siguen CA-34: bastan los permisos del nivel en el proyecto, sin `admin`. Los tokens `ci` siguen exigiendo `admin` (`_delegate`) |
 | 2026-12-16 | T-04, correcciones de las sesiones custom-agents y kairos-mem: `kairos-mem` es el único cliente preregistrado (custom-agents 5.0.0 no hace OAuth; DC-06, DC-13); `redirect_uri` de loopback con ruta idéntica y puerto libre (`/callback` para `kairos-mem`); `<url>` como recurso canónico; `status` de CA-73 con `kind`, `permissions`, `features` y `checked_at`; sin `credential.json` como interfaz (DC-17) |
 | 2026-12-16 | DC-17 y DC-13 ajustados según el orquestador: cliente preregistrado `kairos-mem`; corte sin retrocompatibilidad (`kairos-mem` 1.0.0 y custom-agents 5.0.0, sin respaldo `mp_`); `kairos-it.py` como prueba de contrato del servidor; `server/VERSION` como único origen de versión; `mcp-write-tools.json` en `docs/contracts/`; eventos «golden» en JSON |
