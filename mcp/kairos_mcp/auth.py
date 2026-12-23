@@ -34,15 +34,21 @@ def bearer(headers):
     return value if kind.lower() == 'bearer' and token.strip() else None
 
 
+def is_tool_call(item):
+    params = item.get('params') if isinstance(item, dict) and item.get('method') == 'tools/call' else None
+    return isinstance(params, dict) and isinstance(params.get('name'), str) and isinstance(params.get('arguments'), dict | None)
+
+
 def needs_check(raw):
     """Whether a JSON-RPC body is something other than a tool call (`initialize`, `tools/list`, `ping`, a notification, a batch carrying any of them):
-    a tool call finds out about its credential from the `/v1` request it makes, the rest would otherwise answer to any `Bearer`."""
+    a tool call finds out about its credential from the `/v1` request it makes, the rest would otherwise answer to any `Bearer`. A tool call without the shape of one is
+    of the rest: the MCP library refuses it before any code of this server."""
     try:
         message = json.loads(raw)
     except ValueError:
         return False  # not JSON: the MCP layer refuses it as it does for any caller
     messages = message if isinstance(message, list) else [message]
-    return any(not isinstance(item, dict) or item.get('method') != 'tools/call' for item in messages)
+    return any(not is_tool_call(item) for item in messages)
 
 
 def unauthorized(public_url, refused):

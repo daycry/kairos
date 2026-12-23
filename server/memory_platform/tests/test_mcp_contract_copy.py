@@ -17,6 +17,9 @@ class ContractCopyTests(unittest.TestCase):
         self.assertTrue(COPY.is_file(), 'mcp/contract/kairos-mcp.json is missing: copy docs/contracts/kairos-mcp.json after exporting')
         self.assertEqual(COPY.read_bytes(), DOCS.read_bytes())
 
+    def test_the_copy_of_the_permissions_is_byte_for_byte_the_exported_one(self):
+        self.assertEqual(COPY.with_name('mcp-tool-permissions.json').read_bytes(), DOCS.with_name('mcp-tool-permissions.json').read_bytes(), 'copy docs/contracts/mcp-tool-permissions.json after exporting')
+
     def test_the_copy_lists_34_tools_each_with_its_endpoint(self):
         tools = json.loads(COPY.read_text(encoding='utf-8'))['tools']
         self.assertEqual(len(tools), 34)

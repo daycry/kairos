@@ -42,8 +42,6 @@ def create_app(api_url=None, timeout=None, allowed_origins=(), transport=None, c
     client = ApiClient(api_url, DEFAULT_TIMEOUT if timeout is None else timeout, transport=transport)
     contract = contract or contract_module.load()
     executor = Executor(contract, client)
-    server = build_server(contract, executor.execute, validation_threads)
-    manager = StreamableHTTPSessionManager(app=server, stateless=True, json_response=True, security_settings=security(allowed_origins))
 
     async def mcp_endpoint(scope, receive, send):
         await manager.handle_request(scope, receive, send)
@@ -55,6 +53,9 @@ def create_app(api_url=None, timeout=None, allowed_origins=(), transport=None, c
         except ToolError:
             return True
         return status != 401
+
+    server = build_server(contract, executor.execute, validation_threads, verify=verify)
+    manager = StreamableHTTPSessionManager(app=server, stateless=True, json_response=True, security_settings=security(allowed_origins))
 
     @asynccontextmanager
     async def lifespan(app):

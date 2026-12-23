@@ -68,10 +68,10 @@ class NormalizationTests(unittest.TestCase):
                         result = harness.call(name, arguments)
                         self.assertFalse(result.error, (name, result.text))
 
-    def test_an_invalid_uuid_is_refused_like_the_internal_mcp_without_a_request(self):
+    def test_an_invalid_uuid_is_refused_like_the_internal_mcp_without_a_request_of_the_tool(self):
         with Harness({}) as harness:
             result = harness.call('event_status', {'event_id': 'not-a-uuid', 'project_id': PROJECT})
-            self.assertEqual(harness.stub.requests, [])
+            self.assertEqual({(r.method, r.route) for r in harness.stub.requests}, {('GET', '/v1/auth/me')})  # whether the credential is still good, and nothing else
         self.assertTrue(result.error)
         self.assertTrue(result.text.startswith('Error executing tool event_status: 1 validation error for event_statusArguments\nevent_id\n  Input should be a valid UUID'),
                         result.text)

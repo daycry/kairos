@@ -264,7 +264,7 @@ class AliasTests(unittest.TestCase):
             missing = harness.call('list_corpora', {})
             self.assertEqual((conflict.error, conflict.text), (True, CONFLICT))
             self.assertEqual((missing.error, missing.text), (True, "Input validation error: 'project' is a required property"))
-            self.assertEqual(harness.stub.requests, [])
+            self.assertEqual({(r.method, r.route) for r in harness.stub.requests}, {('GET', '/v1/auth/me')})  # whether the credential is still good, and nothing else
 
 
 if __name__ == '__main__':

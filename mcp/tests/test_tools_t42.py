@@ -134,7 +134,7 @@ class RebuildCorpusTests(unittest.TestCase):
         with Harness({('GET', P + '/corpus'): reply}) as harness:
             result = harness.call('rebuild_corpus', {'project': PROJECT, 'name': 'c1'})
             self.assertEqual(result.text, 'Error executing tool rebuild_corpus: ' + message)
-            self.assertEqual([r.method for r in harness.stub.requests], ['GET'])  # the rebuild is never sent
+            self.assertEqual([(r.method, r.route) for r in harness.stub.requests], [('GET', P + '/corpus'), ('GET', '/v1/auth/me')])  # the rebuild is never sent; the second asks what the credential may do
 
     def test_a_read_that_finds_no_corpus_or_refuses_the_name_sends_the_rebuild_with_a_version_no_corpus_has(self):
         for status in (404, 422):
@@ -142,7 +142,7 @@ class RebuildCorpusTests(unittest.TestCase):
             with self.subTest(status=status), Harness(routes) as harness:
                 result = harness.call('rebuild_corpus', {'project': PROJECT, 'name': 'c1'})
                 self.assertEqual(result.text, 'Error executing tool rebuild_corpus: Operation not permitted')  # the answer of the rebuild endpoint, in the order of the tool
-                self.assertEqual([r.method for r in harness.stub.requests], ['GET', 'POST'])
+                self.assertEqual([(r.method, r.route) for r in harness.stub.requests], [('GET', P + '/corpus'), ('POST', P + '/corpora/c1/rebuild'), ('GET', '/v1/auth/me')])
                 self.assertEqual(harness.stub.requests[1].body, {'expected_version': 2147483646})
 
     def test_a_conflict_with_a_changed_version_is_retried_with_the_new_one(self):

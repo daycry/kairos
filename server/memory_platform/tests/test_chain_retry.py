@@ -18,6 +18,8 @@ from memory_platform.tests.test_store import create_core, event
 ACCEPT = 'application/json, text/event-stream'
 MORE_THAN_HALF = 'Rebuild would remove more than half the corpus; review and explicitly force'
 
+LACKS_WRITE = ': this key does not have the "write" permission. Use one that has it'  # what kairos-mcp adds to the refusal of the server
+
 
 class ChainRebuildTests(unittest.TestCase):
     def setUp(self):
@@ -136,8 +138,8 @@ class ChainRebuildTests(unittest.TestCase):
         for arguments in ({'name': 'c1'}, {'name': 'no-such-corpus'}, {'name': 'c1', 'expected_version': 0}, {'name': 'no-such-corpus', 'expected_version': 0}):
             with self.subTest(arguments=arguments):
                 chain, internal, sent = self.both(arguments, reader)
-                self.assertEqual(self.error(chain), (True, 'Error executing tool rebuild_corpus: Operation not permitted'))
-                self.assertEqual(self.error(chain), self.error(internal))
+                self.assertEqual(self.error(internal), (True, 'Error executing tool rebuild_corpus: Operation not permitted'))
+                self.assertEqual(self.error(chain), (True, self.error(internal)[1] + LACKS_WRITE))
                 self.assertEqual([status for method, _, status in sent if method == 'POST'], [403])  # the endpoint refuses, and nothing was rebuilt
                 self.assertEqual(self.version(), 1)
 
@@ -149,9 +151,11 @@ class ChainRebuildTests(unittest.TestCase):
                 for extra in ({}, {'expected_version': 0}, {'expected_version': 3}):
                     with self.subTest(key=kind, name=name, extra=extra):
                         chain, internal, sent = self.both({'name': name, **extra}, token)
-                        self.assertEqual(self.error(chain), self.error(internal))
                         if kind == 'read':
-                            self.assertEqual(self.error(chain), (True, 'Error executing tool rebuild_corpus: Operation not permitted'))
+                            self.assertEqual(self.error(internal), (True, 'Error executing tool rebuild_corpus: Operation not permitted'))
+                            self.assertEqual(self.error(chain), (True, self.error(internal)[1] + LACKS_WRITE))
+                        else:
+                            self.assertEqual(self.error(chain), self.error(internal))
         self.assertEqual(self.version(), 1)
 
     def test_a_key_with_read_only_reads_the_version_of_its_corpus_through_the_endpoint(self):

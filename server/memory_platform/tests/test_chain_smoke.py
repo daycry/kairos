@@ -53,7 +53,7 @@ class ChainSmokeTests(unittest.TestCase):
             direct = self.call(client.server_mcp, 'search', arguments)  # the same call on the server's own MCP
             self.assertEqual(strip_envelope(parsed(found)), strip_envelope(parsed(direct)))
 
-    def test_a_key_without_access_fails_with_the_message_of_the_internal_mcp(self):
+    def test_a_key_without_access_fails_with_the_message_of_the_internal_mcp_and_what_it_lacks(self):
         outsider = self.store.create_key(self.admin, {'name': 'reader', 'project_ids': [self.pid], 'scopes': ['read']})['token']
         headers = {**self.headers, 'Authorization': 'Bearer ' + outsider}
         item = event(self.pid, generate=False)
@@ -61,7 +61,7 @@ class ChainSmokeTests(unittest.TestCase):
             chain = self.call(client, 'remember', {'event': item}, headers)
             direct = self.call(client.server_mcp, 'remember', {'event': item}, headers)
         self.assertTrue(chain['isError'] and direct['isError'])
-        self.assertEqual(chain['content'][0]['text'], direct['content'][0]['text'])
+        self.assertEqual(chain['content'][0]['text'], direct['content'][0]['text'] + ': this key does not have the "write" permission. Use one that has it')
 
     def test_without_a_credential_the_chain_answers_401_without_reaching_the_server(self):
         with ChainClient(self.app, base_url=ORIGIN) as client:

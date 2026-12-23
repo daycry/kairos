@@ -14,7 +14,7 @@ from mcp import types
 from .budget import OBJECT, OUTPUT, PLAIN, TEXT, TRUNCATION, cut, render
 from .auth import credential_refused
 from .client import fail
-from .contract import read_only
+from .contract import PERMISSIONS, read_only
 from .errors import UNAVAILABLE, ToolError
 from .logs import log_event
 from .untrusted import wrap
@@ -189,6 +189,25 @@ def shape_result(shape, budget, value):
     return result(text, {**value, 'result': text})
 
 
+def lacking(name, identity):
+    """What to add to the refusal of a tool: the permissions that the credential does not have, and how to get them; '' when it has them all or its identity does not say. Only its own
+    permissions are looked at, never a project: the answer is the same whether the project exists or not."""
+    key = identity.get('key') if isinstance(identity, dict) else None
+    scopes = key.get('scopes') if isinstance(key, dict) else None
+    if not isinstance(scopes, list) or 'admin' in scopes:
+        return ''
+    needs = PERMISSIONS[name]
+    sure = [permission for permission in needs['requires'] if permission not in scopes]
+    missing = sure or [entry['permission'] for entry in needs['conditional'] if entry['permission'] not in scopes]
+    if not missing:
+        return ''
+    said = 'does not have the %s permission%s%s' % (' and '.join('"%s"' % permission for permission in missing), 's' if len(missing) > 1 else '', '' if sure else ', which this call may need')
+    if key.get('kind') != 'oauth':
+        return ': this key %s. Use one that has %s' % (said, 'them' if len(missing) > 1 else 'it')
+    levels = ' and '.join(level for level, given in (('reading', 'read' in missing), ('writing', any(permission != 'read' for permission in missing))) if given)
+    return ': this application %s. Connect it to Kairos again and choose an access level that includes %s' % (said, levels)
+
+
 class Executor:
     def __init__(self, contract, client):
         self.contract, self.client = contract, client
@@ -226,6 +245,17 @@ class Executor:
             raise ToolError(UNAVAILABLE) from None
         if status == 401:
             credential_refused()  # the answer to the whole MCP request is that 401; the tool error below is what is left if no response can be rewritten
+        if status == 403 and isinstance(body, dict) and isinstance(body.get('error'), dict) and body['error'].get('code') == 'forbidden':
+            # Only now: what the credential may do is asked about when it has been refused.
+            try:
+                known, identity = await call('GET', '/v1/auth/me')
+            except ToolError:
+                known, identity = None, None
+            if known == 401:
+                credential_refused()
+            message = body['error'].get('message')
+            if known == 200 and isinstance(message, str):
+                raise ToolError(message + lacking(name, identity))
         if status >= 400:
             fail(status, body)
         if not isinstance(body, dict):  # a success that is not an object (an array, nothing) is not an answer of the contract

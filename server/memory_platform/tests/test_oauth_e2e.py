@@ -183,4 +183,20 @@ class GivenTests(LiveFixture):
         self.store.set_policy(self.admin, 'p1', {'capture_mode': 'summary', 'temporal_projection': False})
         self.assertEqual(client.v1(reads, '/v1/events', 'POST', json=event('p1', generate=False)).status_code, 403)
         self.assertLess(client.v1(writes, '/v1/events', 'POST', json=event('p1', generate=False)).status_code, 300)
-        self.assertTrue(client.mcp(reads, 'observation_add', event=event('p1', generate=False)).json()['result']['isError'])
+        for tool in ('observation_add', 'remember'):
+            said = client.mcp(reads, tool, event=event('p1', generate=False)).json()['result']
+            self.assertTrue(said['isError'])
+            self.assertIn('this application does not have the "write" permission. Connect it to Kairos again', said['content'][0]['text'])
+        hidden, absent = (client.mcp(reads, 'observation_add', event=event(project, generate=False)).json()['result']['content'][0]['text'] for project in ('p3', 'nothing-here'))
+        self.assertEqual(hidden, absent, 'a project of others and one that does not exist')
+
+    def test_a_call_that_is_wrong_says_that_the_access_ended(self):
+        client, person = self.application(), self.person()
+        token = self.token(client, person)
+        self.assertEqual(client.mcp(token, 'search', q=7).status_code, 200)
+        client.revoke(token)
+        for tool, arguments in (('search', {'q': 7}), ('nothing_like_it', {}), ('event_status', {'event_id': 'x'})):
+            with self.subTest(tool=tool):
+                answer = client.mcp(token, tool, **arguments)
+                self.assertEqual(answer.status_code, 401)
+                self.assertIn('error="invalid_token"', answer.headers['www-authenticate'])
