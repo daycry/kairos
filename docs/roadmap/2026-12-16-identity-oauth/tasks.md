@@ -67,7 +67,7 @@ test-plan: test-plan.md
 | Fase 10 — Salida controlada y configuración de Google (CA-21, CA-49, DC-08) | 0 | 3 | 0% | 0 / 70.2h | 0 / 7.2h | 0 / 1.8h | 0 / 1802 k |
 | Fase 11 — Login con Google (CA-16 a CA-18, DC-01, DC-02) | 0 | 5 | 0% | 0 / 125.4h | 0 / 12.9h | 0 / 3.2h | 0 / 3219 k |
 | Fase 12 — Sin contraseñas y «Mi cuenta» (CA-19, CA-20) | 0 | 3 | 0% | 0 / 43.8h | 0 / 4.5h | 0 / 1.1h | 0 / 1124 k |
-| Fase 13 — Invitaciones, vínculos y recuperación por CLI (CA-22 a CA-27, DC-03) | 0 | 5 | 0% | 0 / 125.4h | 0 / 12.9h | 0 / 3.2h | 0 / 3219 k |
+| Fase 13 — Invitaciones, vínculos y recuperación por CLI (CA-22 a CA-27, DC-03) | 0 | 6 | 0% | 0 / 139.8h | 0 / 14.4h | 0 / 3.6h | 0 / 3663 k |
 | Fase 14 — Cierre del hito H2: identidad con Google | 0 | 3 | 0% | 0 / 15.6h | 0 / 4.1h | 0 / 1.0h | 0 / 1027 k |
 | Fase 15 — Prototipo de clientes, metadatos, 401 y recurso (CA-28, CA-29, CA-35, CA-36) | 0 | 5 | 0% | 0 / 84.6h | 0 / 11.8h | 0 / 2.9h | 0 / 2948 k |
 | Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15) | 0 | 3 | 0% | 0 / 79.8h | 0 / 8.2h | 0 / 2.0h | 0 / 2048 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **34** | **108** | **31.5%** | **0 / 2306.9h** | **0 / 265.2h** | **0 / 66.3h** | **0 / 66410 k** |
+| **TOTAL** | **34** | **109** | **31.2%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1304,24 +1304,24 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 
 **Notas · 2026-12-22**
 
-- Cada rechazo suma un fallo a la IP con el nombre fijo `oidc` y ninguno abre sesión. No cuentan los que no son culpa de quien entra: Google caído, secreto o redirección mal configurados y volver atrás en Google con un `state` bueno.
-- Una imagen o un marco de otra página (`Sec-Fetch-Dest` distinto de `document`) se rechaza antes de mirar nada y sin contar: si contara, cualquier página podría bloquear la IP de quien la visita.
+- Ningún rechazo abre sesión. Un rechazo suma un fallo a la IP, con el nombre fijo `oidc`, solo si el callback gastó un `state` iniciado en ese navegador (corregido en `T-42 fix1`: antes contaba también un `state` inventado). No cuentan los que no son culpa de quien entra: Google caído, secreto o redirección mal configurados y volver atrás en Google con un `state` bueno.
+- Una imagen o un marco de otra página (`Sec-Fetch-Dest` distinto de `document`) se rechaza antes de mirar nada y sin contar. Eso no bastaba para que una página no pudiera bloquear la IP de quien la visita: la revisión (I-1) lo consiguió con ventanas y precargas. Lo cierra `T-42 fix1`.
 - Sujeto desconocido y usuario deshabilitado: misma respuesta, byte a byte salvo el identificador de la petición y la fecha de la cookie, y ninguna fila nueva en ocho tablas.
 - Mutantes: la primera pasada dejó vivos dos. `return_to` sin validar al guardar lo tapaba la validación de salida; buscar la identidad solo por emisor lo tapaba el `UPDATE`, que la vuelve a exigir. Se añadieron la comprobación de lo guardado y `test_each_subject_opens_its_own_user`. El mutante de la cookie moría por un SQL mal formado; corregido, lo mata `test_the_link_of_an_attacker_is_good_for_nothing_in_another_browser`.
 - `test_oidc_negative` en la imagen Linux: 22 pruebas `OK`. La `SUITE` completa la pasa GitHub al subir la rama: pendiente de su resultado.
 
-- **Changelog**: Un acceso con Google rechazado no dice por qué y cuenta para el bloqueo por IP.
+- **Changelog**: Un acceso con Google rechazado no dice por qué y cuenta para el bloqueo por IP si se había iniciado en ese navegador.
 
 ### T-42 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 52,0 h de revisión + 0,5 h de cierre. Superficie: validación criptográfica, login CSRF y fijación de sesión, y amplificación de JWKS.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 52.5h · real —
 - **Tiempo IA (ejec.)**: est. 5.39h · real —
 - **Previsión IA**: 1488 k in / 129 k out tok
 - **Dependencias**: T-38, T-39, T-40, T-41
 - **Tipo**: review
-- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`
+- **Archivos**: `docs/roadmap/2026-12-16-identity-oauth/review.md`, `.github/workflows/ci.yml`, `scripts/tests/test_ci_workflow.py`, `docs/operations.md`, `README.md`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/models.py`, `server/memory_platform/oidc.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/store_identity.py`, `server/memory_platform/tests/nginx_portal_probe.py`, `server/memory_platform/tests/test_client_ip.py`, `server/memory_platform/tests/test_login_proxy.py`, `server/memory_platform/tests/test_oidc.py`, `server/memory_platform/tests/test_oidc_flow.py`, `server/memory_platform/tests/test_oidc_negative.py`, `server/memory_platform/tests/test_password_removed.py`, `web/src/entry-pages.ts`, `web/tests/entry-pages.test.mjs`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - lectura: `review.md` sin Critical ni Important abiertos
@@ -1329,6 +1329,24 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 
 **Criterios de aceptación**
 - [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+**Resultado del intento 1 · 2026-12-22** 0 Critical, 1 Important y 8 Minor. Corregidos en `T-42 fix1` (`a852ae1`), salvo M-6. Falta la revisión de ese diff.
+
+| Gap | Corrección | Prueba |
+|---|---|---|
+| I-1 · Una página podía dejar sin acceso la IP de sus visitantes con diez callbacks falsos | Solo cuenta un `state` gastado en ese navegador; una precarga se rechaza sin gastar nada | `StateTests.test_a_page_cannot_leave_its_visitors_without_a_login`, `test_a_prefetch_or_a_frame_does_not_spend_the_login_in_course` |
+| M-1 · Una clave ajena en el JWKS dejaba a todos fuera | Se saltan las entradas que no sirven; RSA de 2048 bits o más; dos claves con el mismo `kid` no valen ninguna | `test_a_key_that_is_no_use_is_skipped_and_the_good_one_still_signs` |
+| M-2 · Faltaba probar la IP real tras el proxy | Cabecera falsificada e IPv6 por /64, en el inicio y en el callback | `test_client_ip.HttpTests` |
+| M-3 · Nada fallaba al quitar `FOR SHARE` | Carrera con una baja sin confirmar | `AccountTests.test_a_disabling_that_has_not_committed_…` |
+| M-4 · Otro subdominio podía plantar la cookie | `__Host-kairos_oidc` con `Path=/` cuando hay HTTPS | `test_with_https_the_cookie_without_the_prefix_is_not_read` |
+| M-5 · `oidc_states` crecía hasta el siguiente `prune-tables` | Cada inicio borra hasta 20 filas caducadas | `test_a_login_takes_a_bounded_batch_of_expired_rows_away` |
+| M-7 · Un `return_to` largo daba 422 | El portal y el servidor van a `/app`; el contrato pierde ese `maxLength` | `test_a_return_to_of_any_length_…` |
+| M-8 · El navegador iba a cualquier host HTTPS | Solo `accounts.google.com`, en el servidor y en el portal | `test_discovery_needs_every_endpoint_over_https`, «only Google over HTTPS is opened» |
+
+- Mutantes vivos de la revisión, ya con prueba: el plazo del intercambio del código y el cargo de la ventana por IP antes de mirar `purpose`.
+- RED: 18 fallos y 8 errores en 72 pruebas con el código de `ab12c5c` · 2026-12-22. GREEN: 119 y 125 pruebas `OK` en la imagen Linux · 2026-12-23. Mutantes de `T-42 fix1`: 23, 0 vivos (el de una clave privada en el JWKS vivió hasta que la prueba usó una de verdad, `08d5758`).
+- **M-6, límite declarado:** con dos pestañas a la vez vale la última cookie; la primera recibe el rechazo genérico y no cuenta como fallo.
+- **Pendiente de quien puede escribir `spec.md`, `design.md` y `review.md`** (el implementador no puede). CA-17: cambiar «cuenta como fallo de login de la IP» por «cuenta como fallo de login de la IP si el callback gastó un `state` iniciado en ese navegador; un `state` desconocido, repetido, caducado o de otro navegador se rechaza sin contar, porque cualquier página puede provocarlo». DC-02, punto 1: la cookie es `__Host-kairos_oidc` con `Path=/` con HTTPS, y `kairos_oidc` con `Path=/oauth/google/` sin él. DC-02, punto 6: el mismo matiz de CA-17, y una precarga se rechaza sin gastar nada.
 
 ---
 
@@ -1339,37 +1357,75 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 ### T-43 — Retirada de contraseñas: 410 y `set-password` en error
 
 - **Descripción**: Login y cambio de contraseña → 410 `password_auth_removed`; alta → 410 `use_invitation`; `set-password` en error; test que falla si algo nuevo lee `password_hash`.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 10h · real —
 - **Tiempo IA (ejec.)**: est. 1.03h · real —
 - **Previsión IA**: 283 k in / 25 k out tok
 - **Dependencias**: T-42
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/auth.py`, `server/memory_platform/passwords.py`, `server/memory_platform/admin.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_password.py`, `server/memory_platform/tests/test_no_password_reads.py`
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/auth.py`, `server/memory_platform/passwords.py`, `server/memory_platform/admin.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_password.py`, `server/memory_platform/tests/test_no_password_reads.py`, `.github/workflows/ci.yml`, `docker-compose.yml`, `docs/architecture.md`, `docs/configuration.md`, `docs/identity.md`, `docs/operations.md`, `packaging/standalone/first_run.py`, `scripts/accept-native-clients.py`, `scripts/deploy-memory.py`, `scripts/measure-request-profile.py`, `scripts/measure-scrypt.py`, `scripts/memory-admin.py`, `scripts/rehearse-access-control.py`, `scripts/rehearse-identity-oauth.py`, `scripts/rehearse-reliable-operations.py`, `scripts/tests/test_accept_native_clients.py`, `scripts/tests/test_bootstrap_password_file.py`, `scripts/tests/test_ci_workflow.py`, `scripts/tests/test_deploy_access_rollback.py`, `scripts/tests/test_measure_request_profile.py`, `scripts/tests/test_measure_scrypt.py`, `scripts/tests/test_rehearsal_three_components.py`, `scripts/tests/test_rehearse_access_control.py`, `scripts/tests/test_rehearse_identity_oauth.py`, `scripts/tests/test_rehearse_reliable_operations.py`, `scripts/tests/test_standalone_first_run.py`, `server/memory_platform/config.py`, `server/memory_platform/errors.py`, `server/memory_platform/limits.py`, `server/memory_platform/models.py`, `server/memory_platform/observability.py`, `server/memory_platform/store_access.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/tests/__init__.py`, `server/memory_platform/tests/accounts.py`, `server/memory_platform/tests/e2e_fixture.py`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/measure_connections.py`, `server/memory_platform/tests/measure_vector_candidates.py`, `server/memory_platform/tests/nginx_portal_probe.py`, `server/memory_platform/tests/oidc_stub.py`, `server/memory_platform/tests/retrieval_eval/run.py`, `server/memory_platform/tests/retrieval_eval/stale_measure.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_access_keys.py`, `server/memory_platform/tests/test_access_sessions.py`, `server/memory_platform/tests/test_access_users.py`, `server/memory_platform/tests/test_admin.py`, `server/memory_platform/tests/test_api.py`, `server/memory_platform/tests/test_api_limits.py`, `server/memory_platform/tests/test_auth.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_chain_retry.py`, `server/memory_platform/tests/test_chunk_jobs.py`, `server/memory_platform/tests/test_chunk_search.py`, `server/memory_platform/tests/test_client_ip.py`, `server/memory_platform/tests/test_compose_limits.py`, `server/memory_platform/tests/test_contract_additive.py`, `server/memory_platform/tests/test_corpus_answers.py`, `server/memory_platform/tests/test_create_user.py`, `server/memory_platform/tests/test_deploy.py`, `server/memory_platform/tests/test_deploy_rollback.py`, `server/memory_platform/tests/test_deploy_secret_dir.py`, `server/memory_platform/tests/test_e2e_fixture.py`, `server/memory_platform/tests/test_identity_guide.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_limits_quota.py`, `server/memory_platform/tests/test_limits_streams.py`, `server/memory_platform/tests/test_login_limits.py`, `server/memory_platform/tests/test_login_proxy.py`, `server/memory_platform/tests/test_migrations_additive.py`, `server/memory_platform/tests/test_native.py`, `server/memory_platform/tests/test_nginx_portal.py`, `server/memory_platform/tests/test_oidc_flow.py`, `server/memory_platform/tests/test_oidc_negative.py`, `server/memory_platform/tests/test_password_removed.py`, `server/memory_platform/tests/test_passwords.py`, `server/memory_platform/tests/test_probe_provisioning.py`, `server/memory_platform/tests/test_prune_tables.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_review_regressions.py`, `server/memory_platform/tests/test_revocation_matrix.py`, `server/memory_platform/tests/test_store.py`, `server/memory_platform/tests/test_tool_endpoint_parity.py`, `server/memory_platform/tests/test_vector_index.py`, `server/memory_platform/tests/test_vector_search_paths.py`, `server/memory_platform/tests/contract_rule.py`, `server/memory_platform/tests/test_contract_rule.py`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] `password_hash` se conserva sin uso; la migración no lo toca
+- [x] `password_hash` se conserva sin uso; la migración no lo toca — `test_starting_the_service_again_leaves_the_stored_hash`, `test_no_password_reads`
+
+**Notas · 2026-12-22** Commits `9682d1d`, `852b38f`, `ab12c5c` y `6a68755` (fix2: una sola lista de textos retirados para las dos pruebas de contrato).
+
+- Login y cambio de contraseña responden 410 `password_auth_removed`; el alta, 410 `use_invitation`. Ningún 410 cuenta como fallo. `set-password` y `bootstrap --password-file` terminan con `password_auth_removed` antes de abrir la base.
+- RED: no se guardó la salida de las pruebas nuevas antes del cambio. Lo suplen los mutantes, que deshacen cada retirada y hacen fallar su prueba: 9 entre la T-43 y la T-44, 0 vivos.
+- **Primer administrador:** `bootstrap` crea `admin` sin contraseña y sin identidad. Hasta la T-48 (`bootstrap --google-email`) no hay ningún comando que lo vincule: nadie entra en el portal de una instalación nueva. El despliegue lo avisa.
+- **Actualizar desde la 0.5.0 sin Google:** el portal responde `oidc_not_configured`; las sesiones abiertas duran hasta caducar y las claves de API siguen igual. Hace falta configurar Google y vincular cada cuenta (T-48; paquete autónomo, T-109). Los hashes no se tocan: tras un retroceso cada cuenta entra con su contraseña de antes.
+- **Despliegue:** sin contraseña de bootstrap no puede abrir sesión para verificarse. Sin `--verify-key-file` marca `mcp_checked: false` y dice qué falta. El retroceso ya no repone ninguna contraseña.
+- **Asistente autónomo:** responde 501 antes de crear nada hasta la T-109 (`GOOGLE_SETUP`), para no dejar una instalación en la que no entra nadie.
+- **`accept-native-clients.py`** termina con `password_auth_removed` si necesita administrador: pendiente de la T-48.
+- **Duda para la T-48:** al irse `set-password --revoke-keys` no queda una orden del operador que revoque de golpe las claves de un usuario. Hoy: deshabilitarlo, o revocarlas una a una.
+- El mínimo de pruebas baja de 2528 a 2502 porque se van las de contraseñas.
+- No ejecutado: ensayos reales (`rehearse-*`), `deploy-memory.py` contra Docker ni el sondeo de nginx (crea redes; lo pasa la CI).
+
+**Pruebas retiradas (177) y añadidas (44) en `9682d1d` y `852b38f`**
+
+| Grupo | Motivo |
+|---|---|
+| `test_passwords`, `test_measure_scrypt`, casi todo `test_access_password`, 20 de `test_admin`, 2 de `test_standalone_first_run`, 2 de `test_identity_guide`, `test_versioned_scrypt`, resumen de contraseñas en `test_redaction_routes`, 5 de reposición en `test_deploy_access_rollback` | Solo probaban contraseñas: derivación, hueco de verificación, fichero, longitud y reposición |
+| Tope por IP, `Retry-After`, cubo IPv6 y plan del índice | Ahora en `test_login_limits.FailuresOnlyTests` y `test_oidc_negative.LimitTests` |
+| IP tras el proxy | `test_client_ip.HttpTests`, `test_login_proxy`, sondeo de nginx |
+| Deshabilitado igual que desconocido, baja durante la entrada, nada sensible guardado | `test_oidc_negative.AccountTests` y `SilenceTests`, `DisableLoginRaceTests` |
+| Permisos, conflicto y credencial revocada al crear usuarios | `test_create_user`, `test_access_authz`, `test_access_users` |
+| Carreras de cambio de contraseña y de reposición | Sin objeto: ninguna ruta cambia una contraseña |
+
+Repuestas en `ab12c5c`: un error interno no gasta los fallos de la IP, la métrica cuenta solo rechazos y la rotación frente al fin del titular. En `T-42 fix1`: baja sin confirmar, IPv6 y cabecera falsificada. Las de último administrador, revocación de sesiones y caducidad de claves nunca se quitaron.
+
+- **Changelog**: Kairos deja de usar contraseñas: al portal se entra solo con Google. Las claves de API siguen funcionando igual.
 
 ### T-44 — «Mi cuenta» sin contraseña e identidades vinculadas
 
 - **Descripción**: `GET /v1/auth/identities`; «Mi cuenta» con sesiones e identidades y sin formulario de contraseña, en los dos niveles.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
 - **Dependencias**: T-43
 - **Tipo**: frontend
-- **Archivos**: `web/src/account-panel.ts`, `web/src/memory-api.ts`, `web/src/memory-types.ts`, `server/memory_platform/routes_identity.py`, `web/tests/account-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`
+- **Archivos**: `web/src/account-panel.ts`, `web/src/memory-api.ts`, `web/src/memory-types.ts`, `server/memory_platform/routes_identity.py`, `web/tests/account-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `.github/workflows/ci.yml`, `README.md`, `docs/contracts/memory-platform.openapi.json`, `docs/identity.md`, `docs/manual.md`, `docs/operations.md`, `scripts/tests/test_ci_workflow.py`, `server/memory_platform/app.py`, `server/memory_platform/limits.py`, `server/memory_platform/models.py`, `server/memory_platform/store_identity.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_contract_additive.py`, `server/memory_platform/tests/test_identities.py`, `web/src/access-panel.ts`, `web/src/entry-pages.ts`, `web/src/memory-portal.css`, `web/src/memory-portal.ts`, `web/src/portal-ui.ts`, `web/tests/access-panel.test.mjs`, `web/tests/entry-pages.test.mjs`, `web/tests/memory-api.test.mjs`, `web/tests/memory-portal.test.mjs`, `web/tests/portal-fixture.mjs`
 - **Cubre (tests)**: E2E-01
 - **Verificación**:
   - `WEB` → `fail 0`
   - `E2E` → exit 0
 
 **Criterios de aceptación**
-- [ ] `account.password` ya no se publica y ningún control lo usa
+- [x] `account.password` ya no se publica y ningún control lo usa — `test_capabilities` y «account.password opens nothing»
+
+**Notas · 2026-12-23** Commit `00b5dfe`.
+
+- `GET /v1/auth/identities`: correo, fecha del vínculo y último acceso de las identidades propias, sin el sujeto. Solo con sesión (una clave recibe 403); nada de la petición elige el usuario.
+- «Mi cuenta» muestra identidades y sesiones. La entrada tiene un solo botón, «Entrar con Google». Se retiran del portal el cambio de contraseña y el alta de usuarios; **Usuarios** solo aparece con `users.list`. Hasta la T-46 el portal no crea cuentas.
+- El valor `account.password` sigue en el vocabulario del contrato, que solo crece.
+- RED: 11 pruebas del portal y 5 del servidor fallaron antes del cambio (404 en la ruta, «missing button») · 2026-12-23.
+- GREEN: 287 pruebas del servidor `OK` en la imagen Linux; `npm test` → 148 pruebas, `fail 0`; `typecheck` → exit 0. E2E con Chromium: 24 flujos en dos pasadas, el último tras corregir su prueba, que esperaba que un lector no viera **Proyectos y políticas** (lo ve desde la T-14).
+
+- **Changelog**: «Mi cuenta» muestra las cuentas de Google vinculadas y las sesiones abiertas; ya no hay formulario de contraseña.
 
 ### T-45 — Revisión y cierre de fase
 
@@ -1393,7 +1449,7 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 
 ## Fase 13 — Invitaciones, vínculos y recuperación por CLI (CA-22 a CA-27, DC-03)
 
-**Estado**: borrador · **Hito**: H2 · **Estimado**: 125,4h (104,5h base) · **Real**: — · **Coste est.**: 6.270 € · **Tokens est.**: 3219 k
+**Estado**: borrador · **Hito**: H2 · **Estimado**: 139,8h (116,5h base) · **Real**: — · **Coste est.**: 6.990 € · **Tokens est.**: 3663 k
 
 ### T-46 — Invitaciones del admin global: crear, listar y revocar
 
@@ -1434,6 +1490,8 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 
 **Notas**: Patrón: `server/memory_platform/tests/test_auth_race.py`.
 
+**Decisión · 2026-12-22 (coordinador)** Un sujeto ya vinculado que llega con `purpose=invitation` recibe `already_registered`, sin abrir sesión y sin consumir la invitación: DC-03 manda sobre el caso general de DC-02. El punto está marcado en `routes_identity.py`.
+
 ### T-48 — `memory-admin`: `link-identity`, `set-admin`, `unlink-identity`, `list-identities`, `bootstrap --google-email`
 
 - **Descripción**: `link-identity`, `set-admin`, `unlink-identity`, `list-identities` y `bootstrap --google-email` con los escritores de `store_access.py`; protegen al último admin y no imprimen secretos.
@@ -1468,6 +1526,26 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 
 **Notas**: Patrón: `server/memory_platform/tests/test_identity_guide.py` (access-control).
 
+### T-109 — Paquete autónomo: Google en el asistente y en una instalación ya sellada
+
+- **Descripción**: El asistente pide el cliente de Google y el correo del administrador en vez de una contraseña. Una tarea `configure-google` los añade a una instalación 0.5.0 ya sellada, que hoy no tiene forma de recibirlos. La prueba de humo de `publish-images.yml` (línea 136) deja de enviar una contraseña.
+- **Estado**: borrador
+- **Tiempo humano**: est. 12h · real —
+- **Tiempo IA (ejec.)**: est. 1.23h · real —
+- **Previsión IA**: 340 k in / 30 k out tok
+- **Dependencias**: T-48, T-49
+- **Tipo**: devops
+- **Archivos**: `packaging/standalone/first_run.py`, `packaging/standalone/setup/index.html`, `packaging/standalone/setup/setup.js`, `packaging/standalone/stack.py`, `packaging/standalone/README.md`, `.github/workflows/publish-images.yml`, `scripts/tests/test_standalone_first_run.py`, `docs/server-install.md`
+- **Verificación**:
+  - `SCRIPTS -p test_standalone_first_run.py` → `OK`
+  - lectura: `publish-images.yml` termina el asistente sin contraseña
+
+**Criterios de aceptación**
+- [ ] El asistente deja una instalación en la que entra el administrador con Google; `GOOGLE_SETUP` desaparece
+- [ ] Una instalación 0.5.0 sellada recibe el cliente de Google con `configure-google`, sin perder datos ni claves
+
+**Notas**: Sale de la T-43. Hasta entonces el asistente responde 501 y no crea nada; `main` no debe publicar imágenes con ese estado.
+
 ### T-50 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 52,0 h de revisión + 0,5 h de cierre. Superficie: carreras en la aceptación, recuperación sin dejar fuera al último admin y secretos en la salida de la CLI.
@@ -1499,7 +1577,7 @@ El usuario confirmó la CI verde en seis entornos en `daycry/kairos-mem@da92a9f`
 - **Tiempo humano**: est. 7h · real —
 - **Tiempo IA (ejec.)**: est. 0.72h · real —
 - **Previsión IA**: 198 k in / 17 k out tok
-- **Dependencias**: T-50
+- **Dependencias**: T-50, T-109
 - **Tipo**: devops
 - **Archivos**: `scripts/rehearse-identity-oauth.py`, `scripts/tests/test_rehearse_identity_oauth.py`
 - **Verificación**:
