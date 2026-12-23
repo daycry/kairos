@@ -330,6 +330,16 @@ class AnswerTests(unittest.TestCase):
         self.assertRegex(found['rate_limited'].headers['retry-after'], '^[1-9][0-9]*$')
         self.assertEqual(found['method_not_allowed'].headers['allow'], 'POST')
 
+    def test_no_answer_is_kept_not_even_the_one_of_a_failure_nobody_foresaw(self):
+        store, auth = Mock(), Mock()
+        store.register_client.side_effect = store.exchange_code.side_effect = auth.authenticate_session.side_effect = auth.authenticate_bearer.side_effect = RuntimeError('canary')
+        web = TestClient(create_app(Settings('unused', public_url=URL, mount_mcp=False), store, auth, Mock()), raise_server_exceptions=False)
+        sent = {'grant_type': 'authorization_code', 'client_id': 'kairos-mem', 'code': 'x', 'redirect_uri': 'http://127.0.0.1/callback', 'code_verifier': 'v' * 43}
+        for answer in (web.post('/oauth/register', json=SENT), web.post('/oauth/token', data=sent), web.get('/v1/projects'), web.get('/v1/auth/me', headers={'Authorization': 'Bearer mp_x'})):
+            with self.subTest(path=answer.request.url.path):
+                self.assertEqual((answer.status_code, answer.headers.get('cache-control')), (503, 'no-store'))
+                self.assertNotIn('canary', answer.text)
+
     def test_the_errors_of_the_rest_do_not_change(self):
         web = TestClient(create_app(Settings('unused', public_url=URL, mount_mcp=False), Mock(), Mock(), Mock()), raise_server_exceptions=False)
         self.assertEqual(web.get('/unknown').json(), {'detail': 'Not Found'})

@@ -348,7 +348,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     def error(request, code, message, status, retry_after=None, public_url=None):
         request_id = getattr(request.state, 'request_id', str(uuid.uuid4()))
-        headers = {'X-Request-ID': request_id}
+        headers = {'X-Request-ID': request_id, 'Cache-Control': 'no-store'}  # also here: the answer to an exception nobody foresaw does not go through `request_identity`
         body = {'code': code, 'message': message}
         if public_url:
             body['public_url'] = public_url  # `UsePublicUrl`: the one of the settings
