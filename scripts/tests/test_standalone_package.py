@@ -35,6 +35,14 @@ class StandaloneTest(unittest.TestCase):
         self.assertEqual({name for name, service in services.items() if 'oidc-egress' in service.get('networks', {})},
                          {'memory-api', 'memory-egress'})
 
+    def test_docker_stop_ends_the_proxy_at_once(self):
+        # As PID 1, python ignores the SIGTERM of `docker stop`, so every stop used up its grace period and ended with a SIGKILL.
+        source = self.stack.yaml.safe_load((ROOT/'docker-compose.yml').read_text(encoding='utf-8'))
+        for name, services in (('repository', source['services']), ('package', self.stack.stack('multilingual-e5-small', 384)['services']),
+                               ('registry', self.stack.registry_stack('multilingual-e5-small', 384)['services'])):
+            with self.subTest(stack=name):
+                self.assertIs(services['memory-egress'].get('init'), True)
+
     def test_isolated_volume_names_and_one_port(self):
         stack = self.stack.stack('multilingual-e5-small',384)
         self.assertNotIn('knowledge-graphs', str(stack))

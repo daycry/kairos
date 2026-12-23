@@ -163,6 +163,7 @@ services:
     networks:
       oidc-egress: {aliases: [oidc-listener]}
       egress: {gw_priority: 100}
+    init: true  # as in memory-admin: python as PID 1 would ignore the SIGTERM of `docker stop`
 
   memory-api:
     <<: *process
