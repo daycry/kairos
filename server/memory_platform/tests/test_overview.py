@@ -15,7 +15,7 @@ from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
 from memory_platform.config import Settings
 from memory_platform.extended_store import ExtendedStore
-from memory_platform.tests import test_passwords as pw
+from memory_platform.tests.accounts import Fixture, sign_in
 from memory_platform.tests.test_store import event
 
 NOW = datetime.now(timezone.utc)
@@ -27,7 +27,7 @@ def document(content='Synthetic source', **changes):
             'validation': {'status': 'validated', 'evidence': ['fixture://review'], 'validated_by': 'fixture'}, **changes}
 
 
-class OverviewFixture(pw.Fixture):
+class OverviewFixture(Fixture):
     """Projects p1, p2 and p3 with capture on. ana: `read` on p1. bea: the administrator of p1, `write` without `read` on p2, nothing on p3."""
     def setUp(self):
         super().setUp()
@@ -35,7 +35,7 @@ class OverviewFixture(pw.Fixture):
             self.store.create_project(self.admin, {'id': project, 'title': 'Project '+project[1]})
         for project in ('p1', 'p2', 'p3'):
             self.store.set_policy(self.admin, project, {'capture_mode': 'summary', 'temporal_projection': True})
-        self.bea = self.store.create_user(self.admin, {'username': 'bea', 'password': pw.PASSWORD, 'project_ids': ['p1'], 'scopes': ['read', 'write', 'validate', 'publish', 'admin']})['id']
+        self.bea = self.store.create_user(self.admin, {'username': 'bea', 'project_ids': ['p1'], 'scopes': ['read', 'write', 'validate', 'publish', 'admin']})['id']
         with self.store.transaction() as c:
             c.execute("INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,'p2','write')", (self.bea,))
         self.client = TestClient(create_app(Settings(self.dsn, allowed_origins=('https://memory.example',), mount_mcp=False), store=self.store))
@@ -45,7 +45,7 @@ class OverviewFixture(pw.Fixture):
 
     def actor(self, username):
         self.logins += 1
-        return self.auth.login(username, 'root-password-123' if username == 'root-user' else pw.PASSWORD, '198.51.100.%d' % self.logins)
+        return sign_in(self.auth, username, '198.51.100.%d' % self.logins)
 
     def session(self, username):
         return {'Cookie': 'memory_session='+self.actor(username)['session_token']}
