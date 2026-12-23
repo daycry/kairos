@@ -52,6 +52,23 @@ Cada fase cierra con una revisión adversarial de contexto fresco. El detalle de
 
 - **Límite declarado**: el historial del navegador puede guardar la primera visita a un enlace de invitación.
 
+### T-109 — Google en el paquete rápido
+
+- **Fecha**: 2026-12-23. Diff `ab77a82..b8b9b95`, revisión de seguridad de contexto fresco.
+- **Veredicto**: cerrada. 0 Critical, 0 Important, 6 Minor. No se logró tomar la instalación, sacar el secreto ni perder datos.
+- **Evidencia**: 39 mutaciones, 4 vivas; actualización de una 0.5.0 real con proyecto, clave y memoria; cortes, disco lleno y vuelta a la 0.5.0.
+
+| Hallazgo | Estado |
+|---|---|
+| M1 · Dos `configure-google` a la vez podían dejar la configuración sin su secreto | `T-109 fix1`: solo uno a la vez |
+| M2 · Un corte al cambiar de dirección dejaba a MCP con la anterior | Aviso en la guía del paquete: repetir antes de reiniciar |
+| M3 · Entre el cambio de cliente y el reinicio nadie entra con Google | Aviso en la guía |
+| M4 · Sin orden para PowerShell; un JSON con BOM se rechazaba | `T-109 fix1` |
+| M5 · Volver a la 0.5.0 funcionaba, pero no estaba escrito | Guía del paquete |
+| M6 · Cuatro mutaciones vivas | `T-109 fix1`: una prueba por cada una |
+
+- **Sin comprobar hasta el ensayo de H2**: Google real, las imágenes finales y el workflow en GitHub.
+
 ## Fase 21 — API aditiva del portal (T-83 a T-85)
 
 - **Fecha**: 2026-12-22 y 2026-12-23
