@@ -44,8 +44,10 @@ export function field(form: HTMLElement, label: string, options: { name: string;
   if (options.hint) { const hint = el('p', 'hint', options.hint); hint.id = `${id}-hint`; input.setAttribute('aria-describedby', hint.id); wrapper.append(hint); }
   form.append(wrapper); return input;
 }
-export function check(parent: HTMLElement, label: string, checked = false): HTMLInputElement {
-  const lab = el('label', 'check'); const input = el('input'); input.type = 'checkbox'; input.checked = checked; lab.append(input, el('span', '', label)); parent.append(lab); return input;
+export function check(parent: HTMLElement, label: string | HTMLElement[], checked = false): HTMLInputElement {
+  const lab = el('label', 'check'); const input = el('input'); input.type = 'checkbox'; input.checked = checked;
+  const text = el('span'); if (typeof label === 'string') text.textContent = label; else text.append(...label);
+  lab.append(input, text); parent.append(lab); return input;
 }
 export function submitButton(form: HTMLFormElement, label: string): HTMLButtonElement { const b = button(label); b.type = 'submit'; form.append(b); return b; }
 export function formError(form: HTMLElement): HTMLElement { const p = el('p', 'form-status'); p.setAttribute('role', 'status'); form.append(p); return p; }

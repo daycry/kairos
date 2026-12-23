@@ -789,12 +789,15 @@ def connect_flow(page, other, client):
     expect(beta).to_have_count(0)
     snapshot(page, 'E2E-03-connect-consent')
     activate(button(page, 'Permitir acceso'))
-    expect(page.get_by_role('status')).to_have_text('Elige al menos un proyecto.')
-    expect(alfa).to_be_focused()
+    projects = page.get_by_role('group', name='Proyectos', exact=True)
+    expect(projects).to_be_focused()
+    expect(projects).to_have_attribute('aria-invalid', 'true')
+    expect(projects).to_have_accessible_description('Elige al menos un proyecto.')
     tab_to(level)
     page.keyboard.press('Home')  # the first one: `read`
     expect(level).to_have_value('read')
     toggle(alfa)
+    expect(projects).not_to_have_attribute('aria-invalid', 'true')
     toggle(beta)
     tab_to(level)
     page.keyboard.press('ArrowDown')
@@ -837,13 +840,146 @@ def connect_flow(page, other, client):
     assert answered()['error'] == 'access_denied'
 
 
+def in_view(target):
+    """Whole, inside the window and with nothing on top, without scrolling: where the user looks."""
+    expect(target).to_be_visible()
+    found = target.evaluate("""async element => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const {left, top, right, bottom} = element.getBoundingClientRect();
+        const free = [[left + 2, top + 2], [(left + right) / 2, (top + bottom) / 2], [left + 2, bottom - 2]].every(point => element.contains(document.elementFromPoint(...point)));
+        return {left, top, right, bottom, free, width: innerWidth, height: innerHeight, document: document.documentElement.scrollWidth};
+    }""")
+    print('QA_BOX ' + json.dumps({'text': target.inner_text()[:60], **{name: round(value) for name, value in found.items()}}, ensure_ascii=False), flush=True)
+    assert found['free'] and found['top'] >= 0 and found['left'] >= 0 and found['bottom'] <= found['height'] and found['right'] <= found['width'], found
+    assert found['document'] <= found['width'], found
+
+
+# In CSS pixels: a computer and a phone, and with the zoom at 200 %, which halves them, the computer and one of 640 x 800.
+WINDOWS = {'computer': (1280, 900), 'phone': (375, 812), 'computer-200': (640, 450), 'narrow-200': (320, 400)}
+
+
+def connect_accounts_flow(page, _other, client):
+    """E2E-03, with two tabs of one browser (CA-34): the other one renews the session or enters with another account. Whatever goes wrong is said where it is seen, on any screen."""
+    tab = page.context.new_page()
+    tab.set_default_timeout(7000)
+    registered = client.post(BASE + '/oauth/register', data={'client_name': 'Agente', 'redirect_uris': ['http://127.0.0.1/callback'], 'token_endpoint_auth_method': 'none'})
+    alfa, allow = page.get_by_label('Proyecto Alfa (project-a)', exact=True), button(page, 'Permitir acceso')
+    notice = page.locator('.connect-notice')
+
+    def ask():
+        page.goto(BASE + '/oauth/authorize?' + urlencode({'response_type': 'code', 'client_id': registered.json()['client_id'], 'redirect_uri': 'http://127.0.0.1:53682/callback', 'code_challenge': 'c' * 43,
+                                                         'code_challenge_method': 'S256', 'state': 's', 'scope': 'read', 'resource': BASE}))
+
+    def answer(url, status, code):
+        page.route(url, lambda route: route.fulfill(status=status, json={'error': {'code': code, 'message': 'x'}}))
+
+    page.bring_to_front()
+    page.set_viewport_size({'width': 375, 'height': 812})
+    ask()
+    answer('**/v1/auth/google/start', 503, 'google_unavailable')
+    activate(button(page, 'Entrar con Google'))
+    in_view(page.get_by_text('Google no responde'))
+    page.unroute('**/v1/auth/google/start')
+    at_google(page, 'connect-user')
+    activate(button(page, 'Entrar con Google'))
+    expect(alfa).to_be_visible()
+    for screen, (width, height) in WINDOWS.items():
+        page.set_viewport_size({'width': width, 'height': height})
+        ask()
+        activate(allow)
+        in_view(page.get_by_text('Elige al menos un proyecto.', exact=True))
+        toggle(alfa)
+        answer('**/decision', 503, 'temporarily_unavailable')
+        activate(allow)
+        expect(allow).to_be_focused()
+        in_view(page.get_by_role('status'))
+        in_view(allow)
+        page.unroute('**/decision')
+        tab.goto(BASE + '/app/')  # each page of the portal renews the CSRF token
+        expect(button(tab, 'Salir')).to_be_visible()
+        page.bring_to_front()
+        activate(allow)
+        expect(notice).to_contain_text('Revisa los proyectos y vuelve a responder')
+        expect(notice).to_be_focused()
+        in_view(notice)
+        snapshot(page, 'E2E-03-connect-notice-' + screen)
+        expect(alfa).to_be_checked()
+        tab.reload()
+        expect(button(tab, 'Salir')).to_be_visible()
+        page.bring_to_front()
+        answer('**/v1/oauth/requests/*', 503, 'temporarily_unavailable')
+        activate(allow)
+        in_view(page.locator('.connect-page .field-error'))
+        in_view(button(page, 'Volver a intentar'))
+        page.unroute('**/v1/oauth/requests/*')
+        activate(button(page, 'Volver a intentar'))
+        in_view(notice)
+
+    for screen, (width, height), before, after in zip(WINDOWS, WINDOWS.values(), ('connect-user', 'fixture-admin') * 2, ('fixture-admin', 'connect-user') * 2):
+        page.set_viewport_size({'width': width, 'height': height})
+        ask()
+        expect(page.locator('.key-dates')).to_contain_text(before)
+        toggle(alfa)
+        tab.goto(BASE + '/app/')
+        button(tab, 'Salir').click()
+        at_google(tab, after)
+        button(tab, 'Entrar con Google').click()
+        expect(button(tab, 'Salir')).to_be_visible()
+        page.bring_to_front()
+        activate(allow)
+        expect(notice).to_have_text(f'Ahora estás con la cuenta {after}. Revisa la petición antes de responder.')
+        expect(notice).to_be_focused()
+        in_view(notice)
+        snapshot(page, 'E2E-03-connect-other-account-' + screen)
+        expect(page.locator('.key-dates')).to_contain_text(after)
+        expect(alfa).not_to_be_checked()
+        activate(allow)
+        in_view(page.get_by_text('Elige al menos un proyecto.', exact=True))
+        assert page.url.startswith(BASE + '/app/connect?request='), 'nothing was approved with an account nobody chose'
+
+    # What other people write neither widens the page nor covers or turns what Kairos says of it.
+    marks = 'Kai' + '\u0488\u20dd' * 58
+    asked = {'client': {'name': marks, 'kind': 'dcr', 'host': None}, 'projects': [
+        {'id': 'project-a', 'title': 'Notas \u202e)enim(', 'levels': ['read']}, {'id': 'project-b', 'title': 'Beta ' + '\u0488\u20dd' * 100, 'levels': ['read']}]}
+
+    def changed(route):
+        response = route.fetch()
+        route.fulfill(response=response, json={**response.json(), **asked})
+    page.route('**/v1/oauth/requests/*', changed)
+    for width, height in WINDOWS.values():
+        page.set_viewport_size({'width': width, 'height': height})
+        ask()
+        said = page.get_by_text('Nombre que dice la aplicación, sin verificar')
+        said.scroll_into_view_if_needed()
+        in_view(said)
+        name = page.locator('.connect-name').bounding_box()
+        assert name['y'] + name['height'] <= said.bounding_box()['y'] + 1, 'the name ends before what Kairos says of it'
+        # The id is drawn from left to right after its title: its first letter is at the left of its last one.
+        drawn = page.locator('.connect-projects bdi').nth(1).evaluate("""element => {
+            const at = index => { const range = document.createRange(); range.setStart(element.firstChild, index); range.setEnd(element.firstChild, index + 1); return range.getBoundingClientRect().left; };
+            return [element.textContent, at(0) < at(element.textContent.length - 1)];
+        }""")
+        assert drawn == ['project-a', True], drawn
+        assert page.locator('.connect-projects').evaluate('list => list.scrollWidth <= list.clientWidth'), 'nor the list'
+    page.set_viewport_size({'width': 375, 'height': 812})
+    ask()
+    page.locator('.connect-warning').scroll_into_view_if_needed()
+    snapshot(page, 'E2E-03-connect-foreign-text')
+    page.locator('.connect-projects').scroll_into_view_if_needed()
+    snapshot(page, 'E2E-03-connect-foreign-projects')
+    asked['client'] = {'name': 'Agente', 'kind': 'cimd', 'host': 'a' * 60 + '.' + 'b' * 60 + '.example.com'}
+    ask()
+    in_view(page.get_by_role('heading', name='Una aplicación de ' + asked['client']['host'], exact=False))
+    snapshot(page, 'E2E-03-connect-long-host')
+
+
 def run_access_views():
     # Keep one-time key displays out of traces, and never share cookies between actors.
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
         for name, flow in (('E2E-01-global-users', global_users_flow), ('E2E-02-my-account', account_flow),
-                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-03-connect-application', connect_flow)):
-            page = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
+                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-03-connect-application', connect_flow), ('E2E-03-connect-accounts', connect_accounts_flow)):
+            page = browser.new_context(locale='es-ES', timezone_id='Europe/Madrid').new_page()  # its own context, where a flow may open another tab
             other = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
             client = pw.request.new_context()
             try:
@@ -853,7 +989,7 @@ def run_access_views():
             finally:
                 client.dispose()
                 other.close()
-                page.close()
+                page.context.close()
         browser.close()
 
 

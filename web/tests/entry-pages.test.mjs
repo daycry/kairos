@@ -20,6 +20,27 @@ test('«Entrar con Google» asks the server for the address and goes there; it i
   assert.equal(enter.disabled, true);
 });
 
+test('back from Google with the page as it was, the button works again', async () => {
+  const app = await login();
+  const enter = await app.click('Entrar con Google');
+  const shown = persisted => app.context.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
+  shown(false);
+  assert.equal(enter.disabled, true, 'the page that is leaving is not the one that comes back');
+  for (let visits = 2; visits < 4; visits++) {
+    shown(true);
+    assert.equal(enter.disabled, false);
+    assert.doesNotMatch(app.mount.textContent, /Abriendo Google/);
+    await app.click('Entrar con Google');
+    assert.equal(app.visited.length, visits);
+  }
+});
+
+test('back on the page, a message that is not about leaving stays', async () => {
+  const app = await login({ route: '?error=access_denied' });
+  app.context.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  assert.match(app.mount.textContent, /No se pudo entrar con esa cuenta de Google/);
+});
+
 test('from a page of the portal it comes back to that page', async () => {
   const app = await login({ pathname: '/app', route: '?view=search&project=alpha' });
   await app.click('Entrar con Google');

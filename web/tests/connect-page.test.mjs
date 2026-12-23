@@ -21,7 +21,7 @@ const refusal = (status, code, headers) => () => Response.json({ error: { code, 
 async function connect({ request = asked, answers = [approved], ...given } = {}) {
   const visited = [];
   let reads = 0, sent = 0;
-  const app = await portal({ pathname: '/app/connect', route: '?request=' + id, visited, ...given, handler: path => {
+  const app = await portal({ username: 'lucia', pathname: '/app/connect', route: '?request=' + id, visited, ...given, handler: path => {
     if (path === page) return typeof request === 'function' ? request(reads++) : request;
     if (path === page + '/decision') { const next = answers[Math.min(sent++, answers.length - 1)]; return typeof next === 'function' ? next() : next; }
     return undefined;
@@ -33,7 +33,28 @@ async function connect({ request = asked, answers = [approved], ...given } = {})
     decisions: () => app.calls.filter(c => c.path === page + '/decision').map(c => c.body),
     has: label => !!all(app.mount).find(n => n.tagName === 'button' && n.textContent === label),
     status: () => app.find(n => n.attributes?.role === 'status')?.textContent,
+    heading: () => app.find(n => n.tagName === 'h2').textContent,
+    notice: () => app.find(n => n.className === 'connect-notice'),
+    group: () => app.find(n => n.tagName === 'fieldset'),
   };
+}
+/** The text of a node as a person reads it: the DOM of the tests puts a space between two elements. */
+const read = node => node.textContent.replace(/\s+/g, ' ').replace(/ ([.)])/g, '$1').replace(/\( /g, '(');
+/** `GET /v1/auth/me` of an account. */
+const session = username => ({ actor: { id: username + '-id', username, scopes: ['read'], project_ids: ['alpha'] }, csrf_token: 'csrf-' + username });
+/** The page in a browser whose account changes: `me` and `account` give, for each read (from 0), who has the session. */
+async function shared({ me, account = me, request = asked, answers = [approved] }) {
+  let sessions = 0, requests = 0, sent = 0;
+  const visited = [];
+  const app = await portal({ pathname: '/app/connect', route: '?request=' + id, visited, handler: path => {
+    if (path === '/v1/auth/me') { const who = me(sessions++); return typeof who === 'string' ? session(who) : who; }
+    if (path === page) { const who = account(requests++); return typeof who === 'string' ? { ...request, account: who } : who; }
+    if (path === page + '/decision') { const next = answers[Math.min(sent++, answers.length - 1)]; return typeof next === 'function' ? next() : next; }
+    return undefined;
+  } });
+  return { ...app, visited, text: () => read(app.mount), account: () => app.find(n => n.tagName === 'dd' && n.children[0]?.tagName === 'bdi' && !n.children[1])?.textContent,
+    notice: () => app.find(n => n.className === 'connect-notice'), chosen: () => app.boxes().filter(box => box.checked).map(box => box.value),
+    decisions: () => app.calls.filter(c => c.path === page + '/decision'), reads: () => [sessions, requests] };
 }
 
 test('it opens with the level the application asks for, no project and 90 days, and says for whom and where it goes back', async () => {
@@ -54,7 +75,7 @@ test('it opens with the level the application asks for, no project and 90 days, 
 test('only the projects that admit the level are offered, and a change of level unticks the others', async () => {
   const app = await connect({ request: { ...asked, level: 'read' } });
   assert.deepEqual(app.offered(), ['alpha', 'beta', 'gamma']);
-  assert.match(app.text(), /Proyecto Alfa \(alpha\)/);
+  assert.match(read(app.mount), /Proyecto Alfa \(alpha\)/);
   await app.check('project', 'alpha'); await app.check('project', 'beta');
   await app.choose('level', 'write');
   assert.deepEqual([app.offered(), app.chosen()], [['alpha', 'gamma'], ['alpha']]);
@@ -86,7 +107,13 @@ test('without a project nothing is approved, and it can always be refused', asyn
   const app = await connect({ answers: [denied] });
   await app.click('Permitir acceso');
   assert.deepEqual(app.decisions(), []);
-  assert.match(app.status(), /Elige al menos un proyecto/);
+  assert.match(read(app.group()), /Elige al menos un proyecto/);
+  assert.equal(app.group().getAttribute('aria-invalid'), 'true');
+  assert.equal(app.find(n => n.id === app.group().getAttribute('aria-describedby')).textContent, 'Elige al menos un proyecto.');
+  assert.equal(app.document.activeElement, app.group(), 'the focus is on what is wrong');
+  await app.check('project', 'alpha');
+  assert.equal(app.group().getAttribute('aria-invalid'), undefined);
+  assert.doesNotMatch(app.text(), /Elige al menos un proyecto/);
   await app.click('Rechazar');
   assert.deepEqual(app.decisions(), [{ approve: false }]);
   assert.deepEqual(app.visited, [denied.redirect_to]);
@@ -99,7 +126,8 @@ test('more projects than an application may have are not sent', async () => {
   for (const box of app.boxes()) box.click();
   await app.click('Permitir acceso');
   assert.deepEqual(app.decisions(), []);
-  assert.match(app.status(), /como máximo 100/);
+  assert.match(read(app.group()), /como máximo 100/);
+  assert.equal(app.group().getAttribute('aria-invalid'), 'true');
 });
 
 test('without projects it says what to do and only offers to refuse', async () => {
@@ -138,6 +166,33 @@ test('what the application and other people write is only text', async () => {
   const app = await connect({ request: { ...asked, client: { name: evil, kind: 'dcr', host: null }, projects: [{ id: 'alpha', title: evil, levels: ['read_write'] }] } });
   assert.equal(app.text().split(evil).length, 3);
   assert.equal(app.find(n => n.tagName === 'img' && n.src === 'x'), undefined);
+});
+
+test('the direction of what other people write ends with it', async () => {
+  const turned = 'Notas \u202e)enim(';
+  const app = await connect({ request: { ...asked, client: { name: turned, kind: 'dcr', host: null }, projects: [{ id: 'alpha', title: turned, levels: ['read_write'] }, asked.projects[2]] } });
+  const alone = all(app.mount).filter(n => n.textContent === turned && !n.children.length);
+  assert.deepEqual(alone.map(n => [n.tagName, n.className]), [['bdi', 'connect-name'], ['bdi', '']]);
+  const [first, second] = app.boxes().map(box => all(box.parent).filter(n => n.tagName === 'bdi').map(n => n.textContent));
+  assert.deepEqual([first, second], [[turned, 'alpha'], ['gamma']]);
+  assert.equal(all(app.mount).filter(n => n.text.includes('\u202e')).length, 2, 'nowhere else');
+});
+
+test('it says what is asked for and until when', async () => {
+  const facts = async request => { const app = await connect({ request: { ...asked, ...request } }); const list = app.find(n => n.tagName === 'dl').children; return Object.fromEntries(list.filter((_, at) => at % 2 === 0).map((name, at) => [name.textContent, list[at * 2 + 1].textContent])); };
+  const when = value => new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+  for (const [level, words] of [['read', 'Lectura'], ['write', 'Escritura'], ['read_write', 'Lectura y escritura']]) assert.equal((await facts({ level }))['Pide'], words);
+  for (const expires_at of [asked.expires_at, '2026-05-06T07:08:09Z']) assert.equal((await facts({ expires_at }))['Responde antes de'], when(expires_at));
+  assert.equal((await facts({}))['Tu cuenta'], 'lucia');
+});
+
+test('neither the request nor the answer is kept in the browser or written to its console', async () => {
+  for (const [answer, button] of [[approved, 'Permitir acceso'], [denied, 'Rechazar'], [refusal(422, 'invalid_request'), 'Permitir acceso'], [refusal(403, 'forbidden'), 'Permitir acceso'], [{ status: 'approved', redirect_to: 'https://evil.example/?code=x' }, 'Permitir acceso']]) {
+    const app = await connect({ answers: [answer] });
+    await app.check('project', 'alpha'); await app.click(button);
+    assert.equal(app.decisions().length, 1);
+    assert.deepEqual([app.kept, app.written, app.addresses], [[], [], []]);
+  }
 });
 
 test('two clicks send one decision', async () => {
@@ -195,6 +250,8 @@ for (const [status, code, message] of [[422, 'invalid_request', /no ha aceptado/
     await app.click('Permitir acceso');
     assert.match(app.status(), message);
     assert.deepEqual([app.chosen(), app.named('ttl').value, app.named('ttl').disabled], [['gamma'], '365', false]);
+    assert.equal(app.document.activeElement.textContent, 'Permitir acceso', 'the focus goes back to the button that sent it');
+    assert.ok(app.find(n => n.attributes?.role === 'status' && n.textContent).scrolled, 'and the message is in view');
     if (status === 429) await new Promise(resolve => setTimeout(resolve, 1100));
     await app.click('Permitir acceso');
     assert.deepEqual(app.visited, [approved.redirect_to]);
@@ -216,10 +273,80 @@ test('a 403 reads the session and the request again and keeps what is still poss
   await app.click('Permitir acceso');
   assert.equal(app.calls.filter(c => c.path === '/v1/auth/me').length, 2);
   assert.match(app.status(), /Revisa los proyectos y vuelve a responder/);
+  assert.deepEqual([app.document.activeElement, app.document.activeElement.parent.children[1]], [app.notice(), app.notice()], 'after the title, and with the focus');
   assert.deepEqual([app.offered(), app.chosen(), app.named('ttl').value], [['gamma'], ['gamma'], '180']);
   assert.deepEqual(app.visited, []);
   await app.click('Permitir acceso');
   assert.deepEqual(app.decisions().at(-1), { approve: true, project_ids: ['gamma'], level: 'read_write', ttl_days: 180 });
+});
+
+test('with another account nothing of what was chosen stays, and the page says whose it is now', async () => {
+  const app = await shared({ me: reads => reads ? 'marta' : 'lucia', request: { ...asked, level: 'read' }, answers: [refusal(403, 'forbidden'), approved] });
+  await app.check('project', 'alpha');
+  for (const [name, value] of [['level', 'write'], ['ttl', '365']]) { const input = app.named(name); input.value = value; input.dispatchEvent(new Event('change')); }
+  await app.click('Permitir acceso');
+  assert.deepEqual([app.account(), app.chosen(), app.named('level').value, app.named('ttl').value], ['marta', [], 'read', '90']);
+  assert.equal(read(app.notice()), 'Ahora estás con la cuenta marta. Revisa la petición antes de responder.');
+  assert.equal(app.notice().children[1].tagName, 'bdi');
+  assert.equal(app.document.activeElement, app.notice());
+  await app.click('Permitir acceso');
+  assert.equal(app.decisions().length, 1, 'another press does not approve with an account nobody chose for this');
+  await app.check('project', 'gamma'); await app.click('Permitir acceso');
+  assert.deepEqual(app.decisions()[1].body, { approve: true, project_ids: ['gamma'], level: 'read', ttl_days: 90 });
+  assert.equal(app.decisions()[1].options.headers['X-CSRF-Token'], 'csrf-marta');
+});
+
+test('an account that changes while the page cannot be read is told as well', async () => {
+  const app = await shared({ me: reads => reads ? 'marta' : 'lucia', account: reads => ['lucia', refusal(503, 'temporarily_unavailable')(), 'marta'][reads], answers: [refusal(403, 'forbidden')] });
+  await app.check('project', 'alpha'); await app.click('Permitir acceso');
+  await app.click('Volver a intentar');
+  assert.match(read(app.notice()), /Ahora estás con la cuenta marta/);
+  assert.deepEqual(app.chosen(), []);
+});
+
+test('a request read with another account than the session is never shown: both are read again', async () => {
+  const app = await shared({ me: reads => reads ? 'marta' : 'lucia', account: () => 'marta' });
+  assert.deepEqual([app.reads(), app.account(), app.notice()], [[2, 2], 'marta', undefined]);
+  await app.check('project', 'alpha'); await app.click('Permitir acceso');
+  assert.equal(app.decisions()[0].options.headers['X-CSRF-Token'], 'csrf-marta');
+});
+
+test('an account that never settles is not asked for ever, and nothing of it is shown', async () => {
+  const app = await shared({ me: () => 'lucia', account: () => 'marta' });
+  assert.deepEqual(app.reads(), [3, 3]);
+  assert.match(app.text(), /No se puede mostrar la petición.*La cuenta ha cambiado mientras se leía la petición. Vuelve a intentarlo./);
+  assert.doesNotMatch(app.text(), /lucia|marta|Permitir acceso/);
+});
+
+test('of two reads at once only the last one counts, whatever the order of their answers', async () => {
+  const waiting = [];
+  const app = await shared({ me: reads => reads ? new Promise(resolve => waiting.push(who => resolve(session(who)))) : refusal(503, 'temporarily_unavailable')(), account: () => 'marta' });
+  const retry = await app.click('Volver a intentar');
+  assert.equal(retry.disabled, true, 'a person cannot start another one');
+  await app.click('Volver a intentar');
+  waiting[1]('marta'); await new Promise(resolve => setTimeout(resolve, 20));
+  waiting[0]('lucia'); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual([app.account(), app.reads()], ['marta', [3, 1]]);
+  await app.check('project', 'alpha'); await app.click('Permitir acceso');
+  assert.equal(app.decisions()[0].options.headers['X-CSRF-Token'], 'csrf-marta', 'the token is the one of the account that is shown');
+});
+
+test('a request that arrives after the one of a newer read is not shown', async () => {
+  const waiting = [];
+  const app = await shared({ me: reads => [refusal(503, 'temporarily_unavailable')(), 'lucia', 'marta'][reads], account: () => new Promise(resolve => waiting.push(who => resolve({ ...asked, account: who }))) });
+  await app.click('Volver a intentar'); await app.click('Volver a intentar');
+  waiting[1]('marta'); await new Promise(resolve => setTimeout(resolve, 20));
+  waiting[0]('lucia'); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual([app.account(), app.notice()], ['marta', undefined]);
+});
+
+test('a read that fails after a newer one says nothing', async () => {
+  const waiting = [];
+  const app = await shared({ me: reads => reads ? new Promise(resolve => waiting.push(resolve)) : refusal(503, 'temporarily_unavailable')(), account: () => 'marta' });
+  await app.click('Volver a intentar'); await app.click('Volver a intentar');
+  waiting[1](session('marta')); await new Promise(resolve => setTimeout(resolve, 20));
+  waiting[0](refusal(401, 'unauthorized')()); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(app.account(), 'marta');
 });
 
 test('a request that cannot be read now can be asked for again', async () => {

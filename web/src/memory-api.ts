@@ -56,6 +56,7 @@ const IDENTITY_ROUTES = new Set(['/v1/auth/me', '/v1/auth/google/start']);
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
   private csrf = '';
+  private sessions = 0;
   private readonly waits = new Map<string, MemoryApiError>();
   private readonly fetcher: typeof fetch;
   private readonly base: string;
@@ -130,9 +131,11 @@ export class MemoryApi {
   }
   /** Who the session cookie belongs to. The only way to open a session is Google (`googleStart`). */
   async authenticate(): Promise<Auth> {
+    const turn = ++this.sessions;
     const result = await this.request<Auth>('/v1/auth/me');
     if (!result.actor || !Array.isArray(result.actor.scopes) || typeof result.csrf_token !== 'string') throw new MemoryApiError(502, 'invalid_response');
-    this.csrf = result.csrf_token;
+    // An answer that a newer read has left behind may be of another session: its token is not used.
+    if (turn === this.sessions) this.csrf = result.csrf_token;
     return result;
   }
   /** The address of Google where a login starts; the cookie that ties it to this browser stays with the browser. */

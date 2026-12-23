@@ -1,11 +1,12 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import type { OAuthApplication, OAuthDecided, OAuthRequest, ShareLevel } from './memory-types.ts';
 import { googleEntry } from './entry-pages.ts';
-import { button, check, date, el, field, formatError, formError } from './portal-ui.ts';
+import { button, check, date, el, field, fieldError, formatError, formError } from './portal-ui.ts';
 
 export const connectPage = '/app/connect';
 const levels: Record<ShareLevel, string> = { read: 'Lectura', write: 'Escritura', read_write: 'Lectura y escritura' };
 const maxProjects = 100; // of a decision, in the contract
+const maxReads = 3;
 const loopback = ['127.0.0.1', '[::1]', 'localhost'];
 /** Schemes that the browser itself runs or shows. Any other one that is not of the web opens an application. */
 const browserSchemes = ['javascript:', 'vbscript:', 'data:', 'blob:', 'filesystem:', 'file:', 'about:', 'view-source:', 'ftp:', 'ws:', 'wss:'];
@@ -38,7 +39,9 @@ function presented({ name, kind, host }: OAuthApplication): { title: string; typ
 export function connectEntry(api: MemoryApi, requestId: string): HTMLElement {
   const box = el('div', 'connect-page'); const view = el('div'); box.append(view);
   const status = formError(box);
-  // What the user chose stays when the request is read again.
+  // What the user chose stays when the request is read again for the same account.
+  let account: string | undefined;
+  let loads = 0;
   const chosen = new Set<string>();
   let level: ShareLevel | undefined;
   let days: number | undefined;
@@ -51,13 +54,37 @@ export function connectEntry(api: MemoryApi, requestId: string): HTMLElement {
   const notOpened = () => show('No se puede volver a la aplicación', el('p', 'muted', 'La dirección de vuelta de la aplicación no es válida y Kairos no la ha abierto. El programa no ha recibido ningún acceso: vuelve a él y empieza de nuevo.'));
   const signIn = () => show('Una aplicación quiere conectarse a Kairos', el('p', 'muted', 'Entra con tu cuenta de Google para ver qué aplicación es y decidir. Después volverás a esta petición.'), googleEntry(api));
 
+  function busy(on: boolean): void {
+    for (const tag of ['input', 'select', 'button'] as const) view.querySelectorAll(tag).forEach(control => { control.disabled = on; });
+  }
+  /** Why the page is another one now: after the title and with the focus, so it is in view wherever the user was. */
+  function notify(...content: HTMLElement[]): void {
+    const note = el('p', 'connect-notice'); note.setAttribute('role', 'status'); note.tabIndex = -1; note.append(...content);
+    view.insertBefore(note, view.children[1] ?? null); note.focus();
+  }
+
+  /** Reads the session and the request, and shows them only if they are of the same account: another tab may enter with another one at any time. Only the last call counts. */
   async function load(notice = ''): Promise<void> {
-    status.textContent = 'Comprobando la petición…';
+    const turn = ++loads;
+    busy(true); status.textContent = 'Comprobando la petición…';
     try {
-      await api.authenticate();
-      ask(await api.oauthRequest(requestId));
-      if (notice) status.textContent = notice;
+      let request: OAuthRequest | undefined;
+      for (let read = 0; !request; read++) {
+        if (read === maxReads) throw new Error('La cuenta ha cambiado mientras se leía la petición. Vuelve a intentarlo.');
+        const { actor } = await api.authenticate();
+        if (turn !== loads) return;
+        const found = await api.oauthRequest(requestId);
+        if (turn !== loads) return;
+        if (found.account === actor.username) request = found;
+      }
+      const changed = account !== undefined && account !== request.account;
+      account = request.account;
+      if (changed) { chosen.clear(); level = days = undefined; }
+      ask(request);
+      if (changed) notify(el('span', '', 'Ahora estás con la cuenta '), el('bdi', '', account), el('span', '', '. Revisa la petición antes de responder.'));
+      else if (notice) notify(el('span', '', notice));
     } catch (error) {
+      if (turn !== loads) return;
       const code = error instanceof MemoryApiError ? error.status : undefined;
       if (code === 401) signIn();
       else if (code === 404) gone();
@@ -90,7 +117,9 @@ export function connectEntry(api: MemoryApi, requestId: string): HTMLElement {
 
     const form = el('div', 'connect-choices');
     const levelField = field(form, 'Nivel de acceso', { name: 'level', value: level ??= request.level, choices: Object.entries(levels), hint: 'Lectura consulta la memoria. Escritura guarda, publica y valida. Ningún nivel da permisos de administración.' });
-    const projects = el('fieldset', 'selection'); const list = el('div', 'connect-projects'); projects.append(el('legend', '', 'Proyectos'), list); form.append(projects);
+    const projects = el('fieldset', 'selection'); projects.tabIndex = -1;
+    const list = el('div', 'connect-projects'); const wrong = el('p', 'field-error'); projects.append(el('legend', '', 'Proyectos'), wrong, list); form.append(projects);
+    const report = fieldError(projects, wrong);
     const daysField = field(form, 'Duración del acceso', { name: 'ttl', value: String(days ??= request.default_ttl_days), choices: request.ttl_days.map((n): [string, string] => [String(n), `${n} días`]) });
     const allow = button('Permitir acceso', () => void decide(true));
     actions.append(allow, refuse);
@@ -102,8 +131,8 @@ export function connectEntry(api: MemoryApi, requestId: string): HTMLElement {
       for (const id of chosen) if (!offered.some(project => project.id === id)) chosen.delete(id);
       list.replaceChildren();
       for (const { id, title } of offered) {
-        const input = check(list, title === id ? id : `${title} (${id})`, chosen.has(id)); input.name = 'project'; input.value = id;
-        input.addEventListener('change', () => { if (input.checked) chosen.add(id); else chosen.delete(id); status.textContent = ''; });
+        const input = check(list, title === id ? [el('bdi', '', id)] : [el('bdi', '', title), el('span', '', ' ('), el('bdi', '', id), el('span', '', ')')], chosen.has(id)); input.name = 'project'; input.value = id;
+        input.addEventListener('change', () => { if (input.checked) chosen.add(id); else chosen.delete(id); report(); status.textContent = ''; });
       }
       if (!offered.length) list.append(el('p', 'hint', 'Ninguno de tus proyectos admite este nivel. Elige otro, o pide permiso a quien administre el proyecto.'));
       return before - chosen.size;
@@ -117,16 +146,14 @@ export function connectEntry(api: MemoryApi, requestId: string): HTMLElement {
     offer();
     show(who.title, facts, warning, form, actions);
 
-    function busy(on: boolean): void {
-      for (const tag of ['input', 'select', 'button'] as const) view.querySelectorAll(tag).forEach(control => { control.disabled = on; });
-    }
     async function decide(approve: boolean): Promise<void> {
       if (refuse.disabled) return;
       if (approve && (!chosen.size || chosen.size > maxProjects)) {
-        status.textContent = chosen.size ? `Elige como máximo ${maxProjects} proyectos.` : 'Elige al menos un proyecto.';
-        (list.querySelector('input') ?? levelField).focus();
+        status.textContent = '';
+        report(chosen.size ? `Elige como máximo ${maxProjects} proyectos.` : 'Elige al menos un proyecto.');
         return;
       }
+      view.querySelector('.connect-notice')?.remove();
       busy(true); status.textContent = 'Enviando tu respuesta…';
       try {
         finish(await api.decideOAuthRequest(requestId, approve ? { approve, project_ids: [...chosen], level: level!, ttl_days: days! } : { approve }));
@@ -139,6 +166,7 @@ export function connectEntry(api: MemoryApi, requestId: string): HTMLElement {
         else {
           busy(false); (approve ? allow : refuse).focus();
           status.textContent = code === 422 ? 'Kairos no ha aceptado los datos. Revisa el nivel, los proyectos y la duración, y vuelve a intentarlo.' : formatError(error);
+          status.scrollIntoView({ block: 'nearest' });
         }
       }
     }

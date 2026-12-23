@@ -59,6 +59,12 @@ export function googleEntry(api: MemoryApi, error = '', invitation = ''): HTMLEl
       status.textContent = formatError(failure); enter.disabled = false;
     }
   }
+  // «Back» from Google may bring this same page, frozen when it left.
+  const back = (event: PageTransitionEvent): void => {
+    if (!enter.isConnected) window.removeEventListener('pageshow', back);
+    else if (event.persisted && enter.disabled) { enter.disabled = false; status.textContent = ''; }
+  };
+  window.addEventListener('pageshow', back);
   box.append(enter, status);
   return box;
 }

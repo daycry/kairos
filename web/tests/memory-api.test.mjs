@@ -279,6 +279,21 @@ const accessCalls = async () => {
   return calls;
 };
 
+test('of two reads of the session at once, the token of the last one asked is the one that is sent', async () => {
+  const answers = [];
+  let sent;
+  const api = new MemoryApi((url, options) => {
+    if (url.endsWith('/me')) return new Promise(resolve => answers.push(token => resolve(json({ ...auth, csrf_token: token }))));
+    sent = options.headers['X-CSRF-Token'];
+    return Promise.resolve(json({ status: 'denied', redirect_to: null }));
+  });
+  const reads = [api.authenticate(), api.authenticate()];
+  answers[1]('of-the-last'); answers[0]('of-the-first');
+  await Promise.all(reads);
+  await api.decideOAuthRequest('request-1', { approve: false });
+  assert.equal(sent, 'of-the-last');
+});
+
 test('each access method calls its /v1 route with its body and the CSRF token of the session', async () => {
   const calls = await accessCalls();
   assert.deepEqual(calls.map(c => [c.method, c.url, c.body]), [
@@ -345,6 +360,20 @@ const schemaKind = schema => {
   if (one.type === 'object' && one.additionalProperties) return `map<${schemaKind(one.additionalProperties)}>`;
   return one.type === 'integer' ? 'number' : one.type;
 };
+// The same with everything the page of the consent decides on: `null` and the values of an enumeration (sorted; `…` when others may come).
+const exactType = (types, text) => {
+  const options = text.split('|').map(option => option.trim());
+  const alias = options.length === 1 && new RegExp(`export type ${options[0]} = ([^;]*);`).exec(types);
+  if (alias) return exactType(types, alias[1]);
+  if (options.length === 1 && text.endsWith('[]')) return `array<${exactType(types, text.slice(0, -2))}>`;
+  return options.map(option => option === '(string & {})' ? '…' : option).sort().join(' | ');
+};
+const exactSchema = schema => (schema.anyOf ?? [schema]).flatMap(one => {
+  if (one.$ref) return [one.$ref.split('/').at(-1)];
+  if (one.type === 'array') return [`array<${exactSchema(one.items)}>`];
+  if (one.type === 'string' && one.enum) return [...one.enum.map(value => `'${value}'`), ...(one['x-kairos-open-enum'] ? ['…'] : [])];
+  return [one.type === 'integer' ? 'number' : one.type];
+}).sort().join(' | ');
 const typeFields = (types, name) => {
   const body = new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(types);
   assert.ok(body, `interface ${name} in memory-types.ts`);
@@ -354,6 +383,25 @@ const typeFields = (types, name) => {
   }));
 };
 const fieldsOf = schema => Object.fromEntries(Object.entries(schema.properties).map(([key, property]) => [key, { optional: !(schema.required ?? []).includes(key), type: schemaKind(property) }]));
+
+test('the types of the consent are the ones of the contract, with their nulls and values', async () => {
+  const { components: { schemas } } = JSON.parse(await readFile(new URL('../../docs/contracts/memory-platform.openapi.json', import.meta.url), 'utf8'));
+  const types = await readFile(new URL('../src/memory-types.ts', import.meta.url), 'utf8');
+  const members = text => Object.fromEntries(text.split(';').map(field => field.trim()).filter(Boolean).map(field => {
+    const [, key, optional, type] = /^(\w+)(\??):\s*(.+)$/s.exec(field);
+    return [key, (optional ? 'optional ' : '') + exactType(types, type)];
+  }));
+  const wanted = ({ properties, required }) => Object.fromEntries(Object.entries(properties).map(([key, schema]) => [key, (required.includes(key) ? '' : 'optional ') + exactSchema(schema)]));
+  for (const name of ['OAuthApplication', 'OAuthProject', 'OAuthRequest', 'OAuthDecided'])
+    assert.deepEqual(members(new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(types)[1]), wanted(schemas[name]), name);
+  // The body: to refuse is only that; to approve needs every other field, which the contract lets out (or null) because a refusal has none.
+  const { approve, ...choices } = wanted(schemas.OAuthDecision);
+  assert.equal(approve, 'boolean');
+  const decision = /export type OAuthDecision = ([^\n]*);\n/.exec(types)[1];
+  assert.deepEqual([...decision.matchAll(/\{([^}]*)\}/g)].map(arm => members(arm[1])),
+    [{ approve: 'false' }, { approve: 'true', ...Object.fromEntries(Object.entries(choices).map(([key, type]) => [key, type.replace('optional ', '').split(' | ').filter(option => option !== 'null').join(' | ')])) }]);
+  assert.equal(decision.replace(/\{[^}]*\}/g, '').trim(), '|', 'and there is no third one');
+});
 
 test('the identity types of the portal follow the exported contract', async () => {
   const contract = JSON.parse(await readFile(new URL('../../docs/contracts/memory-platform.openapi.json', import.meta.url), 'utf8'));
