@@ -1,11 +1,19 @@
-"""The clients of the authorization server (design.md DC-06): `kairos-mem`, which is a constant, and the ones that register themselves (DCR, RFC 7591). All of them are public: there is no secret.
+"""The clients of the authorization server (design.md DC-06): `kairos-mem`, which is a constant; the ones whose identifier is the address of their own document (CIMD), and the ones that register
+themselves (DCR, RFC 7591). All of them are public: there is no secret.
 
-What a client writes about itself is checked here and nowhere else: a redirect URI has one of two closed forms, and a name is short text without anything that hides. No refusal repeats it."""
+What a client writes about itself is checked here and nowhere else: a redirect URI has one of two closed forms, and a name is short text without anything that hides. No refusal repeats it.
+
+SSRF: whoever asks writes the address of a document. It is downloaded only when it has the closed form of `_DOCUMENT` and its host is on the list of the administrator, and always through
+`memory-egress`, which has the same list, refuses a name with an address of the inside and connects to the address it checked."""
+import asyncio
 from dataclasses import dataclass
 import json
 import re
 import secrets
 
+from starlette.concurrency import run_in_threadpool
+
+from . import egress, observability, oidc
 from .errors import MemoryError
 from .store_auth import _require_public_metadata
 
@@ -15,9 +23,12 @@ MAX_DOCUMENT = 16384  # bytes of a registration
 MAX_NAME = 120
 MAX_REDIRECT_URIS = 10
 MAX_REDIRECT_URI = 512
+CIMD_BYTES, CIMD_SECONDS, CIMD_DOWNLOADS = 5120, 5, 4  # of a document: its size, the time for all of it, and how many at once (Google shares the tunnels of the proxy)
 _REST = r"(?:[A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*"  # no fragment, backslash, space or control character
 _LOOPBACK = re.compile(r'http://(?P<host>127\.0\.0\.1|\[::1\]|localhost)(?::(?P<port>[1-9][0-9]{0,4}))?(?P<rest>(?:/%s)?)' % _REST)
 _HTTPS = re.compile(r'https://(?P<host>[a-z0-9.-]+)/' + _REST)
+_DOCUMENT = re.compile(r'https://(?P<host>[a-z0-9.-]+)(?:/(?!\.{1,2}(?:/|$))[A-Za-z0-9._~-]+)+')  # no user, port, query, fragment, escape or dot segment
+_REGISTERED = re.compile('dcr_[A-Za-z0-9_-]{32}')
 
 
 class OAuthError(MemoryError):
@@ -107,3 +118,53 @@ def registration(content_type, body, hosts):
     _no_secret(*uris)
     name = _name(document['client_name']) if 'client_name' in document else None
     return Client('dcr_' + secrets.token_urlsafe(24), name, tuple(uris), grants, 'dcr')
+
+
+def _from_document(url, document):
+    if not isinstance(document, dict) or document.get('client_id') != url or document.get('token_endpoint_auth_method', 'none') != 'none':
+        raise ValueError
+    uris = document['redirect_uris']
+    # One that `accepts` would refuse does no harm in the list: a client may have others for other servers.
+    if not isinstance(uris, list) or not uris or not all(isinstance(uri, str) and uri.isascii() and uri.isprintable() for uri in uris):
+        raise ValueError
+    _no_secret(*uris)
+    return Client(url, _name(document['client_name']), tuple(uris), _grant_types(document), 'cimd')
+
+
+def _life(cache_control):
+    """Seconds a document is kept: what its host says, between five minutes and a day."""
+    return oidc.MIN_TTL if re.search(r'\bno-(?:store|cache)\b', cache_control, re.I) else oidc._ttl(cache_control)
+
+
+class Clients:
+    """Who a `client_id` is. One per application."""
+
+    def __init__(self, store, settings):
+        self.store, self.hosts = store, settings.oauth_cimd_hosts
+        self.downloads = asyncio.Semaphore(CIMD_DOWNLOADS)
+
+    async def resolve(self, client_id):
+        """The client, or 401 `invalid_client`: unknown, or its document cannot be used. A document of a host that is not on the list is neither downloaded nor read from the copies."""
+        if isinstance(client_id, str) and len(client_id) <= MAX_REDIRECT_URI:
+            if client_id in FIRST_PARTY:
+                return FIRST_PARTY[client_id]
+            address = _DOCUMENT.fullmatch(client_id)
+            kind = 'cimd' if address and address['host'] in self.hosts else 'dcr' if _REGISTERED.fullmatch(client_id) else None
+            row = kind and await run_in_threadpool(self.store.oauth_client, client_id, kind)
+            if row:
+                return Client(client_id, row['client_name'], tuple(row['redirect_uris']), tuple(row['grant_types']), kind)
+            if kind == 'cimd' and (client := await self._download(client_id)):
+                return client
+        raise OAuthError('invalid_client', 'Unknown client, or its metadata document cannot be used', 401)
+
+    async def _download(self, url):
+        try:
+            async with asyncio.timeout(CIMD_SECONDS), self.downloads, egress.client(CIMD_BYTES) as http:
+                answer = await http.get(url, headers={'Accept': 'application/json'})
+            if answer.status_code != 200:  # a redirect is not followed
+                raise ValueError
+            client, seconds = _from_document(url, answer.json()), _life(answer.headers.get('cache-control', ''))
+        except Exception as exc:  # only its type is told: the address and the document are text of the client
+            observability.log_failure('oauth_client_document_failed', exc, 'warning')
+            return None
+        return client if await run_in_threadpool(self.store.save_client_document, client, seconds) else None

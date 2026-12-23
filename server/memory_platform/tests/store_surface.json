@@ -538,6 +538,11 @@
       "kind": "function",
       "signature": "(self, actor, key_id, grace_seconds=None)"
     },
+    "save_client_document": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client, seconds)"
+    },
     "save_oidc_state": {
       "contextmanager": false,
       "kind": "function",

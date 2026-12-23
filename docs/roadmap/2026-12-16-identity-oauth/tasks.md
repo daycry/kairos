@@ -1550,18 +1550,23 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-60 — CIMD por la salida controlada, sin SSRF
 
 - **Descripción**: DC-06: solo hosts permitidos (vacío por defecto), por `egress.client()`, sin redirecciones, ≤ 5 KB y 5 s, `client_id` idéntico y caché acotada; servidor HTTPS simulado.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 18h · real —
 - **Tiempo IA (ejec.)**: est. 1.85h · real —
 - **Previsión IA**: 510 k in / 44 k out tok
 - **Dependencias**: T-59
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/tests/cimd_stub.py`, `server/memory_platform/tests/test_oauth_cimd.py`
+- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/oauth_routes.py`, `server/memory_platform/egress.py`, `server/memory_platform/config.py`, `docker-compose.yml`, `server/memory_platform/tests/cimd_stub.py`, `server/memory_platform/tests/test_oauth_cimd.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/configuration.md`, `docs/operations-access.md`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Casos de redirección, tamaño, `client_id` distinto, dirección privada y loopback, e intento de SSRF
-- [ ] Un host fuera de la lista no se descarga nunca
+- [x] Casos de redirección, tamaño, `client_id` distinto, dirección privada y loopback, e intento de SSRF — `test_oauth_cimd`, con el proxy `egress_proxy.Proxy` real y un servidor TLS simulado: `test_only_a_200_and_no_redirect`, `test_five_kilobytes`, `test_five_seconds_for_everything`, `test_a_document_that_is_not_the_one_of_its_address` y `test_a_host_of_the_list_with_an_address_of_the_inside_is_not_connected_to` (12 direcciones, solas y junto a una pública)
+- [x] Un host fuera de la lista no se descarga nunca — `test_a_host_that_is_not_on_the_list_is_never_asked_for` y `test_an_address_in_another_form_is_never_asked_for`: `egress.client` no llega a llamarse
+- RED: `test_oauth_cimd` falló con `ImportError: cannot import name 'Clients' from 'memory_platform.oauth_clients'`; con el código, un fallo de 23 (`test_a_stored_client_of_one_kind_is_never_the_other`: el documento valía aunque no se hubiera guardado), corregido · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: 12 módulos o clases, 214 pruebas OK; `scripts/tests`: paquete rápido, documentación bilingüe, seguridad de Compose y ensayo de identidad, OK. Nueve mutantes (lista de hosts, `client_id`, tamaño, tiempo, descargas a la vez, estado 200, redirecciones, caducidad y dirección privada en el proxy) hacen fallar alguna prueba. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Con los hosts de `MEMORY_OAUTH_CIMD_HOSTS`, una aplicación OAuth puede identificarse con un documento propio (CIMD) en vez de registrarse. Apagado por defecto.
+
+**Notas**: Decisiones: (1) la dirección del documento tiene una forma cerrada: `https`, host en minúsculas, ruta, y sin puerto, consulta, fragmento, usuario, escapes ni segmentos `.` o `..`. (2) La API comprueba la lista antes de leer la copia: quitar un host de la lista deja fuera a sus clientes en cuanto se reinicia. (3) Una descarga fallida no recurre a la copia caducada. Tampoco se recuerda el fallo: cada intento vuelve a descargar, con 4 descargas a la vez como máximo, porque el proxy comparte sus túneles con Google. (4) `no-store` y `no-cache` se tratan como 5 minutos, el mínimo del diseño. (5) Una `redirect_uri` del documento que este servidor no admite no invalida el documento, pero nunca se acepta. (6) El registro de eventos guarda solo el tipo del error, no la dirección ni el host. (7) Cada copia nueva borra hasta 20 caducadas. **Para T-62**: ninguna ruta usa todavía `app.state.oauth_clients.resolve()`; `/oauth/authorize` tiene que pasar por su límite por IP antes de llamarlo, y comprobar la vuelta con `Client.accepts(uri, settings.oauth_redirect_hosts)`. No comprobado: una descarga real de `claude.ai` o `chatgpt.com` (CA-55).
 
 ### T-61 — Revisión y cierre de fase
 

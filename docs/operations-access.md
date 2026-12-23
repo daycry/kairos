@@ -158,7 +158,7 @@ A program on the host itself that connects to `127.0.0.1:5173` can make up the h
 
 ## Way out to Google
 
-The API reaches Google through `memory-egress`, a proxy that only accepts HTTPS connections to `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`. `MEMORY_OAUTH_CIMD_HOSTS` adds other exact names, separated by commas; it is empty by default.
+The API reaches Google through `memory-egress`, a proxy that only accepts HTTPS connections to `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`. `MEMORY_OAUTH_CIMD_HOSTS` adds other exact names, separated by commas, for the [documents of OAuth applications](configuration.md#oauth-applications); it is empty by default. After a change, recreate `memory-api` and `memory-egress`: both read it.
 
 If nobody can enter and the portal says that Google is not available:
 

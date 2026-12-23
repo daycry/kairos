@@ -5,7 +5,12 @@ import os
 import httpx
 
 
+MAX_BODY = 65536
+
+
 class _Transport(httpx.AsyncHTTPTransport):
+    limit = MAX_BODY
+
     async def handle_async_request(self, request):
         if request.url.scheme != 'https' or request.url.port not in (None, 443):
             raise ValueError('HTTPS on port 443 required')
@@ -18,7 +23,7 @@ class _Transport(httpx.AsyncHTTPTransport):
                     raise ValueError('unexpected content encoding')
                 body = bytearray()
                 async for chunk in response.aiter_raw():
-                    if len(body) + len(chunk) > 65536:
+                    if len(body) + len(chunk) > self.limit:
                         raise ValueError('egress response too large')
                     body.extend(chunk)
                 return httpx.Response(response.status_code, headers=response.headers, content=bytes(body),
@@ -27,7 +32,10 @@ class _Transport(httpx.AsyncHTTPTransport):
                 await response.aclose()
 
 
-def client():
+def client(limit=MAX_BODY):
+    """`limit`: the bytes of the longest answer."""
     proxy = os.environ.get('MEMORY_EGRESS_PROXY', 'http://memory-egress:3128')
-    return httpx.AsyncClient(transport=_Transport(proxy=proxy, trust_env=False), trust_env=False,
+    transport = _Transport(proxy=proxy, trust_env=False)
+    transport.limit = limit
+    return httpx.AsyncClient(transport=transport, trust_env=False,
                              follow_redirects=False, timeout=httpx.Timeout(30, connect=5))

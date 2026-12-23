@@ -66,11 +66,13 @@ def add_metadata_routes(app, settings):
             'token_endpoint_auth_methods_supported': ['none'],
             'scopes_supported': SCOPES,
             'authorization_response_iss_parameter_supported': True,
-            'client_id_metadata_document_supported': False,
+            'client_id_metadata_document_supported': bool(settings.oauth_cimd_hosts),
         }
 
 
 def add_client_routes(app, settings, store, client_ip):
+    app.state.oauth_clients = oauth_clients.Clients(store, settings)
+
     @app.exception_handler(oauth_clients.OAuthError)
     async def refused(request, exc):
         """The errors of `/oauth/` have the form of the RFCs, not the envelope of the API."""

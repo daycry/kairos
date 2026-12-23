@@ -12,6 +12,7 @@ El servidor y kairos-mcp están en la versión 0.6.0. El CLI `@daycry/kairos` si
 - **Cada 401 dice dónde entrar.** Los 401 de `/v1` y `/mcp/` llevan `WWW-Authenticate` con la dirección de los metadatos, y `error="invalid_token"` cuando llegó un token. El cuerpo no cambia.
 - **Tokens ligados al servidor.** El servidor solo acepta tokens OAuth (`mpo_`) emitidos para su propia dirección, con los mismos límites, auditoría y revocación que una clave. Las claves `mp_` funcionan como antes. Todavía no hay forma de obtener uno. `GET /v1/auth/me` dice el `kind` de la clave y su `client_name`.
 - **Registro de aplicaciones.** Una aplicación OAuth puede registrarse sola en `POST /oauth/register`, hasta 30 veces por hora e IP. Solo puede devolver el navegador al equipo del usuario o a los hosts de `MEMORY_OAUTH_REDIRECT_HOSTS`. `MEMORY_OAUTH_DCR=0` lo cierra, y `prune-tables` borra a los 30 días las que nunca obtuvieron un token. Registrarse no da ningún acceso. [Configuración](docs/configuration.es.md#aplicaciones-oauth).
+- **Aplicaciones con documento propio (CIMD).** Apagado por defecto. Con los hosts de `MEMORY_OAUTH_CIMD_HOSTS`, el servidor admite como identificador la dirección de un documento de la aplicación y lo descarga a través de `memory-egress`: solo de esos hosts, sin redirecciones ni direcciones privadas, y con un máximo de 5 KB y 5 segundos.
 
 ### Corregido
 

@@ -569,6 +569,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('store_identity.py', 'save_oidc_state'): 'a login that starts: no actor yet (T-40)', ('store_identity.py', 'consume_oidc_state'): 'a login in course: no actor yet (T-40)',
         ('store_identity.py', 'open_invitation'): 'the token of an invitation is the credential: whether it is good, no actor yet (T-47)',
         ('store_oauth.py', 'register_client'): 'a client that registers itself: no actor (T-59)', ('store_oauth.py', 'oauth_client'): 'the public data of a client by its identifier: no actor (T-59)',
+        ('store_oauth.py', 'save_client_document'): 'the copy of the public document of a client: no actor (T-60)',
         ('store_identity.py', 'record_google_failure'): 'a refused login: no actor (T-40)',
         ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
         ('observability.py', '_read'): 'metrics read, no actor', ('store.py', 'transaction'): 'the provider of the transaction', ('auth_scope.py', 'savepoint'): 'a savepoint, not a transaction',

@@ -771,6 +771,7 @@ class Settings:
     oidc_google_client_secret_file: str = ''
     oidc_allowed_domains: tuple[str, ...] = ()  # MEMORY_OIDC_ALLOWED_DOMAINS: Google Workspace domains (`hd`) that may enter; empty = any
     oauth_dcr: bool = True  # MEMORY_OAUTH_DCR: OAuth clients may register themselves (RFC 7591)
+    oauth_cimd_hosts: tuple[str, ...] = ()  # MEMORY_OAUTH_CIMD_HOSTS: hosts whose client documents (CIMD) the API may download; empty = none
     oauth_redirect_hosts: tuple[str, ...] = ()  # MEMORY_OAUTH_REDIRECT_HOSTS: hosts, besides the loopback, that a client may be sent back to
 
     def require_google_oidc(self) -> str:
@@ -842,7 +843,7 @@ class Settings:
             oidc_google_client_id=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_ID', '').strip(),
             oidc_allowed_domains=allowed_domains_from_env(),
             oauth_dcr=switch_from_env('MEMORY_OAUTH_DCR', ('1',), ('0',), '1'),
-            oauth_redirect_hosts=hosts_from_env('MEMORY_OAUTH_REDIRECT_HOSTS'),
+            oauth_redirect_hosts=hosts_from_env('MEMORY_OAUTH_REDIRECT_HOSTS'), oauth_cimd_hosts=hosts_from_env('MEMORY_OAUTH_CIMD_HOSTS'),
             oidc_google_client_secret_file=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE', '').strip(),
             dsn=secret('MEMORY_DSN', required=True), allowed_origins=origins,
             cookie_secure=secure, session_ttl=int(os.environ.get('MEMORY_SESSION_TTL', '43200')),

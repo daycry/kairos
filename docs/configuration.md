@@ -95,16 +95,19 @@ A token issued by OAuth (`mpo_`) is only valid at the address it was issued for:
 
 ### OAuth applications
 
-An application needs an identifier before it asks a user for access. `kairos-mem` has a fixed one. The others register themselves at `POST /oauth/register` (RFC 7591), without a credential. Registering gives no access.
+An application needs an identifier before it asks a user for access. `kairos-mem` has a fixed one. The others register themselves at `POST /oauth/register` (RFC 7591), without a credential, or use the address of a document that they publish (CIMD). Neither gives any access.
 
 | Variable | Default | Use |
 |---|---|---|
 | `MEMORY_OAUTH_DCR` | `1` | `0` closes the registration: the route answers 404 and the metadata do not announce it. The applications already registered stay |
+| `MEMORY_OAUTH_CIMD_HOSTS` | Empty | Hosts whose documents the server may download, separated by commas and with exact names. Empty: none, and the metadata say so. An invalid value stops the start |
 | `MEMORY_OAUTH_REDIRECT_HOSTS` | Empty | Hosts that an application may send the browser back to, separated by commas, for example `app.example.com`. Exact names, with HTTPS on its usual port. Empty: only the computer of the user (`http://127.0.0.1`, `http://[::1]` and `http://localhost`, any port). An invalid value stops the start |
 
 - **What is accepted.** Only public applications (`token_endpoint_auth_method: none`), up to 10 return addresses and a name of up to 120 characters. The rest gets 400 `invalid_redirect_uri` or `invalid_client_metadata`. Of the `grant_types`, the server keeps the ones it gives and ignores the rest, such as `refresh_token`.
 - **Limit.** 30 registrations per hour and IP; then 429 with `Retry-After`. OpenCode spends two per sign-in.
 - **Cleaning.** [`prune-tables`](operations-tuning.md) deletes the ones that never got a token after 30 days.
+- **Documents (CIMD).** The server downloads `https://<host>/<path>` only if the host is on the list, through [`memory-egress`](operations-access.md#way-out-to-google), which refuses private addresses. It follows no redirects and takes at most 5 KB and 5 seconds. The `client_id` of the document must be its own address. The copy lasts as long as its host says, between 5 minutes and 24 hours. A document that cannot be used leaves its application out: there is no old copy to fall back on.
+- **Before you fill in `MEMORY_OAUTH_CIMD_HOSTS`.** The announcement is for everyone: Claude Code and Codex then use their document, and the one whose host is missing stays out. Put the hosts of both, and leave `MEMORY_OAUTH_DCR` on for OpenCode, which only registers.
 
 ## Options in `.env`
 
