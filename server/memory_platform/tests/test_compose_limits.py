@@ -11,7 +11,10 @@ ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = ROOT / 'docker-compose.yml'
 RCLONE_OVERRIDE = ROOT / 'docker-compose.backup-rclone.yml'
 CONFIGURATION = ROOT / 'docs/configuration.md'
-OPERATIONS = ROOT / 'docs/operations.md'
+ACCESS = ROOT / 'docs/operations-access.es.md'
+BACKUP = ROOT / 'docs/operations-backup.es.md'
+MONITORING = ROOT / 'docs/operations-monitoring.es.md'
+TUNING = ROOT / 'docs/operations-tuning.es.md'
 LIMIT = re.compile(r'^\$\{(?P<name>MEMORY_[A-Z]+_(?:MEM_LIMIT|CPUS)):-(?P<default>[0-9][0-9.]*[mg]?)\}$')
 
 
@@ -152,7 +155,7 @@ class BackupEgressTests(unittest.TestCase):
         self.assertIn('egress', compose()['networks'])
 
     def test_the_documentation_explains_the_choice(self):
-        for path in (CONFIGURATION, OPERATIONS):
+        for path in (CONFIGURATION, BACKUP):
             self.assertIn('docker-compose.backup-rclone.yml', path.read_text(encoding='utf-8'), path.name)
 
 
@@ -178,7 +181,7 @@ class LoggingAndHostsTests(unittest.TestCase):
         self.assertEqual(names, ['ollama'])
 
     def test_the_documentation_explains_the_linux_case(self):
-        text = OPERATIONS.read_text(encoding='utf-8')
+        text = TUNING.read_text(encoding='utf-8')
         self.assertIn('host-gateway', text)
         self.assertIn('extra_hosts', text)
 
@@ -186,8 +189,8 @@ class LoggingAndHostsTests(unittest.TestCase):
         """An Ollama without authentication is reachable from every bridge network through the INPUT chain of the host, whatever host IP it listens on (`host-gateway` is the
         gateway of docker0, not of `egress`, and DOCKER-USER only filters FORWARD): `/api/pull` and `/api/delete` would skip the allow list of the proxy. The manual must give
         the INPUT rule (iptables and ufw) that admits only loopback and the subnet of `egress`, how to read that subnet and that it must be persisted and re-applied."""
-        text = OPERATIONS.read_text(encoding='utf-8')
-        section = text.split('**Linux (el VPS).**', 1)[1].split(chr(10)+chr(10), 1)[0]
+        text = TUNING.read_text(encoding='utf-8')
+        section = text.split('### Ollama en un equipo Linux', 1)[1].split(chr(10)+'## ', 1)[0]
         self.assertNotIn('OLLAMA_HOST=0.0.0.0', section)
         self.assertNotIn('Haz que escuche solo en la IP de la pasarela', section)
         self.assertNotIn('pasarela de `egress` (la que usa `host-gateway`)', section)
@@ -225,7 +228,7 @@ class WebHealthcheckTests(unittest.TestCase):
 
 
 def healthcheck_section():
-    text = OPERATIONS.read_text(encoding='utf-8')
+    text = MONITORING.read_text(encoding='utf-8')
     return text.split('## Healthchecks de los servicios', 1)[1].split(chr(10) + '## ', 1)[0]
 
 
@@ -238,7 +241,7 @@ class DocumentedHealthchecksTests(unittest.TestCase):
             if not check:
                 continue
             checked += 1
-            self.assertIn(name, rows, f'docs/operations.md has no row for {name}')
+            self.assertIn(name, rows, f'docs/operations-monitoring.es.md has no row for {name}')
             cells = [c.strip() for c in rows[name].split('|')]
             self.assertIn(str(check['interval']).replace('s', ' s'), cells[1:], (name, 'interval'))
             self.assertIn(str(check['timeout']).replace('s', ' s'), cells[1:], (name, 'timeout'))
@@ -270,7 +273,7 @@ class ProbeServiceTests(unittest.TestCase):
         self.assertEqual([name for name, service in self.services.items() if 'probe' in service.get('profiles', [])], ['memory-probe'])
         for key in ('read_only', 'cap_drop', 'security_opt', 'tmpfs', 'logging', 'restart', 'init', 'stop_grace_period', 'healthcheck'):
             self.assertIn(key, self.probe, key)
-        self.assertEqual(self.probe['stop_grace_period'], '15s')  # the retirement after a signal has 8 s (docs/operations.md)
+        self.assertEqual(self.probe['stop_grace_period'], '15s')  # the retirement after a signal has 8 s (docs/operations-monitoring.md)
         self.assertEqual(self.probe['command'], ['probe', '--loop'])
         self.assertEqual(self.probe['environment']['MEMORY_PROBE_INTERVAL'], '${MEMORY_PROBE_INTERVAL:-300}')
         self.assertEqual(self.probe['environment']['MEMORY_QUEUE_STUCK_SECONDS'], '${MEMORY_QUEUE_STUCK_SECONDS:-900}')
@@ -378,6 +381,6 @@ class ProbeServiceTests(unittest.TestCase):
             self.assertIn(f'`{default}`', row, name)
 
     def test_the_manual_explains_shared_login_buckets(self):
-        text = OPERATIONS.read_text(encoding='utf-8')
+        text = ACCESS.read_text(encoding='utf-8')
         self.assertTrue(all(term in text for term in ('NAT, CGNAT', '/64 IPv6', 'se bloquea entera')),
                         'document the full shared bucket block')

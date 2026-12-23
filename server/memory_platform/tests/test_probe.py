@@ -1320,10 +1320,10 @@ class DocumentationTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.operations = (ROOT / 'docs' / 'operations.md').read_text(encoding='utf-8')
+        cls.operations = (ROOT / 'docs' / 'operations-monitoring.es.md').read_text(encoding='utf-8')
         cls.configuration = (ROOT / 'docs' / 'configuration.md').read_text(encoding='utf-8')
         cls.section = cls.operations[cls.operations.index('## Sonda de ida y vuelta'):]
-        cls.section = cls.section[:cls.section.index('\n## ', 5)]
+        cls.section = cls.section.split('\n## ', 1)[0]
 
     def test_configuration_lists_every_variable_with_the_default_of_the_code(self):
         defaults = {'MEMORY_PROBE_TIMEOUT': '`%d`' % probe.DEFAULT_TIMEOUT, 'MEMORY_PROBE_URL': '`%s`' % probe.DEFAULT_URL,
@@ -1386,7 +1386,7 @@ class DocumentationTests(unittest.TestCase):
         only its subdirectory, and the deployment recreates it."""
         for text in ('el periodo real es la duración de la ejecución más el intervalo', '`probe_interrupted` (salida 1) en **cualquier punto del ciclo**', 'conserva el resultado ya escrito', 'latido del bucle',
                      '`kairos-probe.heartbeat`', '`MEMORY_PROBE_HEARTBEAT_FILE`', '`--heartbeat-file`', 'python -m memory_platform.probe health', 'subdirectorio `probe` del volumen `memory-backups`',
-                     '`volume.subpath`', 'Sobre `memory_dsn`', '`probe_recreated`', '--force-recreate', 'migración desde la Fase 11'):
+                     '`volume.subpath`', 'Sobre `memory_dsn`', '`probe_recreated`', '--force-recreate', 'son de una versión antigua: ejecuta `probe-provision`'):
             with self.subTest(text=text):
                 self.assertIn(text, self.section)
         self.assertIn('`MEMORY_PROBE_HEARTBEAT_FILE`', self.configuration)

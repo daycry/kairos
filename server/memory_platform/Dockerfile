@@ -73,7 +73,7 @@ COPY --chown=postgres:postgres scripts/export-contracts.py /app/scripts/export-c
 COPY --chown=postgres:postgres docker-compose.yml /app/docker-compose.yml
 COPY --chown=postgres:postgres docker-compose.backup-rclone.yml /app/docker-compose.backup-rclone.yml
 # The manuals are read as text by the compose tests (variables, healthchecks and the Linux case must match the compose file).
-COPY --chown=postgres:postgres docs/configuration.md docs/operations.md /app/docs/
+COPY --chown=postgres:postgres docs/configuration.md docs/operations*.md /app/docs/
 COPY --chown=postgres:postgres docs/identity.md /app/docs/identity.md
 # The example alerting rules are read as text by the metrics tests (every metric they name must exist).
 COPY --chown=postgres:postgres docs/examples/prometheus-rules.yml /app/docs/examples/prometheus-rules.yml

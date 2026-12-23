@@ -20,7 +20,6 @@ PENDING = {
     'docs/identity.md',
     'docs/integration.md',
     'docs/manual.md',
-    'docs/operations.md',
     'docs/release-cli.md',
     'mcp/README.md',
     'packaging/standalone/README.md',
