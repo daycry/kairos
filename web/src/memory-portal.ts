@@ -125,18 +125,10 @@ function showLogin(error?: unknown): void {
   const story = el('section', 'login-story'); story.append(brand(), el('span', 'eyebrow', 'CONTINUIDAD PARA TU TRABAJO'),
     el('h1', '', 'El siguiente paso empieza con lo aprendido.'), el('p', '', 'Memoria de agentes, fuentes documentales e historia. Un lugar para recuperar contexto, revisar evidencia y evitar repetir errores.'));
   const layers = el('div', 'login-layers'); for (const [name, desc] of [['01 · Memoria', 'Decisiones y aprendizajes'], ['02 · Documentos', 'Conocimiento con fuentes'], ['03 · Historia', 'Cambios y vigencia']]) { const row = el('div'); row.append(el('strong', '', name), el('span', '', desc)); layers.append(row); } story.append(layers);
-  const box = el('section', 'login-box'); box.append(el('span', 'eyebrow', 'ESPACIO PRIVADO'), el('h2', '', 'Entra a tu memoria'), el('p', 'muted', 'Usa el acceso que te ha facilitado el administrador.'));
-  const form = el('form'); const username = field(form, 'Usuario', { name: 'username', required: true, max: 128 }) as HTMLInputElement;
-  username.autocomplete = 'username'; const password = field(form, 'Contraseña', { name: 'password', type: 'password', required: true, max: 1024 }) as HTMLInputElement; password.autocomplete = 'current-password';
-  const status = formError(form); const send = submitButton(form, 'Entrar');
-  if (error) status.textContent = formatError(error);
-  form.addEventListener('submit', async e => { e.preventDefault(); send.disabled = true; status.textContent = 'Entrando…';
-    try { await api.authenticate(username.value, password.value); password.value = ''; await loadIdentity(); await loadProjects(); shell(); }
-    catch (err) { status.textContent = formatError(err); }
-    finally { send.disabled = false; }
-  });
-  box.append(googleEntry(api, takeLoginError()), form, el('p', 'hint', 'Tu sesión se conserva de forma segura en este navegador. Las claves para agentes se gestionan dentro del portal.'));
-  screen.append(story, box); mount.append(screen); username.focus(); document.title = 'Entrar · Kairos';
+  const box = el('section', 'login-box'); box.append(el('span', 'eyebrow', 'ESPACIO PRIVADO'), el('h2', '', 'Entra a tu memoria'), el('p', 'muted', 'Entra con la cuenta de Google vinculada a tu usuario. Si no tienes acceso, pídelo al administrador.'));
+  const entry = googleEntry(api, takeLoginError() || (error ? formatError(error) : ''));
+  box.append(entry, el('p', 'hint', 'Tu sesión se conserva de forma segura en este navegador. Las claves para agentes se gestionan dentro del portal.'));
+  screen.append(story, box); mount.append(screen); entry.querySelector('button')?.focus(); document.title = 'Entrar · Kairos';
 }
 
 function shell(): void {

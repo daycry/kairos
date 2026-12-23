@@ -1,7 +1,7 @@
 export type Scope = 'read' | 'write' | 'admin' | 'publish' | 'validate';
 export type Layer = 'episodic' | 'documental' | 'temporal';
 export interface Actor { id: string; username?: string | null; scopes: Scope[]; project_ids: string[] }
-export type Action = 'account.password' | 'account.sessions' | 'projects.create' | 'users.list' | 'users.manage'
+export type Action = 'account.sessions' | 'projects.create' | 'users.list' | 'users.manage'
   | 'apps.manage' | 'invites.manage' | 'tokens.ci' | (string & {});
 export interface Features { observation_state: boolean }
 export interface ProjectQuota { used: number; limit: number }
@@ -11,7 +11,7 @@ export interface ProjectCapabilities {
   owner?: boolean;
 }
 /** What the credential may do, computed by the server (`GET /v1/auth/me`): the portal shows controls from it; each route still decides.
- *  `delegate` per project for a new user, `delegate_keys` for a new key (an expiring key issues keys, never users). */
+ *  `delegate` per project for the grants of a user, `delegate_keys` for a new key (an expiring key issues keys). */
 export interface Capabilities {
   actions: Action[];
   delegate: Record<string, Scope[]>;
@@ -21,14 +21,15 @@ export interface Capabilities {
   projects?: Record<string, ProjectCapabilities>;
 }
 export function canOpenAccount({ actions }: Capabilities): boolean {
-  return actions.includes('account.sessions') || actions.includes('account.password');
+  return actions.includes('account.sessions');
 }
 /** The key a bearer request was made with; never the token. */
 export interface KeyIdentity { id: string; name: string; prefix: string; expires_at?: string | null; project_ids?: string[]; scopes?: Scope[] }
 export interface Auth { actor: Actor; csrf_token: string; capabilities?: Capabilities | null; key?: KeyIdentity | null }
 export interface WebSession { id: string; created_at?: string | null; expires_at: string; client_ip?: string | null; current: boolean }
+/** An account of Google that opens the portal for the user. */
+export interface Identity { email?: string | null; created_at: string; last_login_at?: string | null }
 export interface ProjectGrant { project_id: string; permissions: Scope[] }
-export interface UserInput { username: string; password: string; project_ids: string[]; scopes: Scope[] }
 export interface User { id: string; username: string; project_ids: string[]; scopes: Scope[] }
 export interface ListedUser extends User { disabled: boolean; grants: ProjectGrant[] }
 export interface UserState { id: string; username: string; disabled: boolean; sessions_revoked: number }

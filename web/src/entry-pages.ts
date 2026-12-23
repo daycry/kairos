@@ -25,7 +25,7 @@ const maxReturnTo = 512; // MAX_RETURN_TO of the server, which goes to /app for 
 export function googleEntry(api: MemoryApi, error = ''): HTMLElement {
   const box = el('div', 'google-entry');
   const status = el('p', 'form-status', error); status.setAttribute('role', 'status');
-  const enter = button('Entrar con Google', () => void start(), 'button secondary');
+  const enter = button('Entrar con Google', () => void start());
   async function start(): Promise<void> {
     enter.disabled = true; status.textContent = 'Abriendo Google…';
     try {

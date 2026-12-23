@@ -1,5 +1,5 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
-import type { ApiKey, Capabilities, IssuedKey, ListedUser, Project, ProjectGrant, Scope, User } from './memory-types.ts';
+import type { ApiKey, Capabilities, IssuedKey, ListedUser, Project, ProjectGrant, Scope } from './memory-types.ts';
 import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, panel, panelDialog, sessionRows, submitButton } from './portal-ui.ts';
 
 interface AccessPanel {
@@ -28,7 +28,7 @@ export function mountAccessPanel(options: AccessPanel): void {
   const policies = options.projects.filter(project => capabilities.delegate_keys[project.id]?.includes('admin'));
   if (canCreate || policies.length) sections.push(['projects', 'Proyectos y políticas']);
   if (Object.keys(capabilities.delegate_keys).length) sections.push(['keys', 'Claves para agentes']);
-  if (capabilities.actions.includes('users.list') || Object.keys(capabilities.delegate).length) sections.push(['users', 'Usuarios']);
+  if (capabilities.actions.includes('users.list')) sections.push(['users', 'Usuarios']);
   const initial = sections[0]?.[0];
   if (!initial) target.append(panel('Configuración administrada', 'Pide a un administrador los cambios de política o acceso.'));
   // Losing the last project does not remove a person's existing inventory.
@@ -46,8 +46,6 @@ export function mountAccessPanel(options: AccessPanel): void {
     area.setAttribute('aria-busy', String(busy));
     progress.textContent = busy ? 'Emitiendo la clave. Espera a guardarla antes de cambiar de vista.' : '';
   }
-  // A visit spans the settings tabs. Keep only the public rows, never form values.
-  const createdHere = el('div');
   let visit: AbortController;
   signal.addEventListener('abort', () => visit?.abort(), { once: true });
   function show(section: Section) {
@@ -56,7 +54,7 @@ export function mountAccessPanel(options: AccessPanel): void {
     area.replaceChildren(); area.dataset.current = section;
     for (const child of tabs.querySelectorAll('button')) child.setAttribute('aria-current', child.dataset.section === section ? 'page' : 'false');
     if (section === 'projects') projectSettings(area, policies, canCreate);
-    else mountDirectory({ ...options, target: area, signal: visit.signal, setIssuing }, section, createdHere);
+    else mountDirectory({ ...options, target: area, signal: visit.signal, setIssuing }, section);
   }
   for (const [id, title] of sections) {
     const tab = button(title, () => show(id), 'button secondary'); tab.dataset.section = id; tabs.append(tab);
@@ -122,19 +120,19 @@ interface DirectoryOptions extends AccessPanel {
   setIssuing: (busy: boolean) => void;
 }
 
-function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users', createdHere: HTMLElement) {
+function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
   const { api, target, signal, capabilities } = options;
   const keys = section === 'keys';
-  const delegate = keys ? capabilities.delegate_keys : capabilities.delegate;
-  const directory = keys || capabilities.actions.includes('users.list');
-  if (keys && Object.keys(delegate).length) target.append(gatewayPanel());
+  const delegate = capabilities.delegate_keys;
+  const creates = keys && Object.keys(delegate).length > 0;
+  if (creates) target.append(gatewayPanel());
   const grid = el('div', 'settings-grid access-grid'); target.append(grid);
-  const listing = panel(keys ? 'Claves emitidas' : directory ? 'Usuarios de la instancia' : 'Altas de esta visita');
-  const list = directory ? el('div') : createdHere; const status = formError(listing);
+  const listing = panel(keys ? 'Claves emitidas' : 'Usuarios de la instancia');
+  const list = el('div'); const status = formError(listing);
   const directoryView = { options, status, refresh };
   let generation = 0;
   async function refresh() {
-    if (signal.aborted || !directory) return;
+    if (signal.aborted) return;
     const id = ++generation;
     try {
       const items = keys ? await api.keys() : await api.users();
@@ -146,64 +144,42 @@ function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users', cr
       if (!signal.aborted && generation === id) list.replaceChildren(el('p', 'field-error', formatError(error)));
     }
   }
-  if (directory) {
-    listing.append(button('Actualizar lista', () => void refresh(), 'button secondary'));
-    void refresh();
-  } else listing.append(el('p', 'hint', 'Solo el administrador general ve la lista completa. La lista se vacía al salir de Configuración o recargar.'));
-  listing.append(list);
-  if (Object.keys(delegate).length) {
-    const create = panel(keys ? 'Crear clave para un agente' : 'Crear usuario', keys
-      ? 'La clave se muestra una sola vez. Limita los proyectos y permisos a lo que necesita el agente.'
-      : 'Cada persona entra con contraseña. Selecciona los proyectos y los permisos que compartirá en todos ellos.');
+  listing.append(button('Actualizar lista', () => void refresh(), 'button secondary'), list);
+  void refresh();
+  if (creates) {
+    const create = panel('Crear clave para un agente', 'La clave se muestra una sola vez. Limita los proyectos y permisos a lo que necesita el agente.');
     grid.append(create);
-    const form = el('form'); form.id = keys ? 'create-key' : 'create-user'; create.append(form);
-    const name = field(form, keys ? 'Nombre de la clave' : 'Nombre de usuario', { name: keys ? 'name' : 'username', required: true, max: 128 });
-    const extra = field(form, keys ? 'Caducidad (hora local)' : 'Contraseña inicial', keys
-      ? { name: 'expires_at', type: 'datetime-local', hint: 'Opcional. En blanco, sin caducidad.' }
-      : { name: 'password', type: 'password', required: true, max: 1024, hint: 'Entre 12 y 1024 caracteres.' }) as HTMLInputElement;
-    if (!keys) {
-      extra.autocomplete = 'new-password';
-      signal.addEventListener('abort', () => { extra.value = ''; }, { once: true });
-    }
+    const form = el('form'); form.id = 'create-key'; create.append(form);
+    const name = field(form, 'Nombre de la clave', { name: 'name', required: true, max: 128 });
+    const expiry = field(form, 'Caducidad (hora local)', { name: 'expires_at', type: 'datetime-local', hint: 'Opcional. En blanco, sin caducidad.' }) as HTMLInputElement;
     const selection = grantSelection(form, options, delegate);
     const feedback = formError(form);
-    const reports = [name, extra, selection.projectSet, selection.scopeSet].map(input => fieldError(input, feedback));
-    const send = submitButton(form, keys ? 'Crear clave' : 'Crear usuario');
+    const reports = [name, expiry, selection.projectSet, selection.scopeSet].map(input => fieldError(input, feedback));
+    const send = submitButton(form, 'Crear clave');
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (send.disabled || target.inert) return;
       reports.forEach(clear => clear());
       const project_ids = selection.selected(); const scopes = selection.scopes();
-      const value = extra.value;
-      if (!keys) extra.value = '';
       if (!project_ids.length || !scopes.length) {
         reports[project_ids.length ? 3 : 2]('Selecciona al menos un proyecto y un permiso.');
         return;
       }
       send.disabled = true;
       try {
-        if (keys) {
-          options.setIssuing(true);
-          const issued = await api.createKey({ name: name.value, project_ids, scopes, ...(value ? { expires_at: new Date(value).toISOString() } : {}) });
-          if (signal.aborted) return;
-          await showKey(signal, issued);
-          if (signal.aborted) return;
-          feedback.textContent = 'Clave creada.';
-        } else {
-          const created = await api.createUser({ username: name.value, password: value, project_ids, scopes });
-          if (signal.aborted) return;
-          feedback.textContent = 'Usuario creado.';
-          if (!directory) list.prepend(summary(created.username, created));
-        }
-        name.value = ''; extra.value = ''; await refresh();
+        options.setIssuing(true);
+        const issued = await api.createKey({ name: name.value, project_ids, scopes, ...(expiry.value ? { expires_at: new Date(expiry.value).toISOString() } : {}) });
+        if (signal.aborted) return;
+        await showKey(signal, issued);
+        if (signal.aborted) return;
+        feedback.textContent = 'Clave creada.';
+        name.value = ''; expiry.value = ''; await refresh();
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof MemoryApiError && error.code === 'invalid_password') reports[1]('La contraseña debe tener entre 12 y 1024 caracteres.');
-        else if (error instanceof MemoryApiError && error.code === 'invalid_key_expiry') reports[1]('Selecciona una fecha futura admitida.');
-        else if (!keys && error instanceof MemoryApiError && error.status === 409) reports[0]('Ese nombre de usuario ya existe.');
-        else feedback.textContent = formatError(error) + (keys ? ' Si se perdió la respuesta, revisa la lista antes de crear otra clave.' : '');
+        if (error instanceof MemoryApiError && error.code === 'invalid_key_expiry') reports[1]('Selecciona una fecha futura admitida.');
+        else feedback.textContent = formatError(error) + ' Si se perdió la respuesta, revisa la lista antes de crear otra clave.';
       } finally {
-        if (keys && !signal.aborted) options.setIssuing(false);
+        if (!signal.aborted) options.setIssuing(false);
         send.disabled = false;
       }
     });
@@ -217,7 +193,7 @@ interface Directory {
   refresh: () => Promise<void>;
 }
 
-function summary(name: string, item: User | ApiKey) {
+function summary(name: string, item: ApiKey) {
   const row = el('article', 'access-row');
   row.append(el('h3', '', name), el('p', 'hint', 'Proyectos: ' + item.project_ids.join(', ') + ' · Permisos: ' + item.scopes.join(', ')));
   return row;

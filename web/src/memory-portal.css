@@ -211,8 +211,8 @@ input:disabled, textarea:disabled, select:disabled { opacity: .75; }
 .access-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
 .access-actions .field { flex: 1 1 100%; margin: 0; }
 .access-actions .button { font-size: 12px; padding: 8px 12px; }
-.session-row { padding: 16px 0; border-top: 1px solid var(--line); margin-top: 14px; }
-.session-row h3, .session-row p, .access-row p.hint { margin: 4px 0; }
+.session-row, .identity-row { padding: 16px 0; border-top: 1px solid var(--line); margin-top: 14px; }
+.session-row h3, .session-row p, .identity-row h3, .identity-row p, .access-row p.hint { margin: 4px 0; }
 .key-dates { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; font-size: 13px; }
 .key-dates dt { color: var(--muted); }
 .key-dates dd { margin: 0; }
@@ -250,7 +250,6 @@ input:disabled, textarea:disabled, select:disabled { opacity: .75; }
 .login-box { width: 100%; max-width: 470px; margin: auto; padding: 50px; }
 .login-box h2 { font-size: 27px; letter-spacing: -.035em; }
 .login-box > .muted { font-size: 13px; margin-bottom: 30px; }
-.login-box form > .button { width: 100%; margin: 10px 0 18px; }
 .google-entry { margin-bottom: 24px; }
 .google-entry > .button { width: 100%; }
 .login-box > .hint { font-size: 11px; }

@@ -485,6 +485,11 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # The sessions of the user signed in (a key gets 403): creation, expiry, client address and which one is this; no token and no hash.
         return {'items': store.list_own_sessions(actor)}
 
+    @app.get('/v1/auth/identities', operation_id='memory_own_identities', response_model=m.LinkedIdentities, responses=ACCESS_ERRORS)
+    def identities(actor=Depends(identity)):
+        # The Google accounts linked to the user signed in (a key gets 403): e-mail, when it was linked and its last login; not the subject.
+        return {'items': store.list_own_identities(actor)}
+
     @app.post('/v1/auth/sessions/revoke-others', operation_id='memory_revoke_other_sessions', response_model=m.SessionsRevoked, responses=ACCESS_ERRORS)
     def revoke_other_sessions(actor=Depends(identity)):
         # Session and CSRF only: every other session of the user gets 401 on its next request, this one stays.

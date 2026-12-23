@@ -85,48 +85,23 @@ test('administration is never inferred from actor flags or scopes', async () => 
   assert.equal(app.calls.some(c => ['/v1/keys', '/v1/users', '/v1/users/directory'].includes(c.path)), false);
 });
 
-test('a delegated creator sees only permitted projects and the intersection of their permissions', async () => {
-  const app = await open('Usuarios', undefined, delegated);
+test('nobody creates a user from the portal: without users.list there is no Usuarios tab, with it only the directory', async () => {
+  const app = await open(null, undefined, { ...delegated, delegate_keys: grants });
+  assert.equal(app.find(n => n.dataset.section === 'users'), undefined);
+  assert.equal(app.calls.some(c => c.path.startsWith('/v1/users')), false);
+  const administrator = await open('Usuarios');
+  assert.match(administrator.mount.textContent, /Usuarios de la instancia/);
+  assert.equal(administrator.named('username'), undefined);
+  assert.equal(administrator.find(n => n.type === 'password'), undefined);
+  assert.doesNotMatch(administrator.mount.textContent, /Crear usuario|contraseña/i);
+});
+
+test('the key form offers only permitted projects and the intersection of their permissions', async () => {
+  const app = await open('Claves para agentes', undefined, { ...delegated, delegate_keys: grants });
   const values = name => app.boxes().filter(b => b.name === name).map(b => b.value);
   assert.deepEqual(values('project_ids'), ['alpha', 'beta']); assert.deepEqual(values('scopes'), ['read', 'write']);
   await app.check('scopes', 'write'); await app.check('project_ids', 'beta');
   assert.deepEqual(values('scopes'), ['read']);
-  assert.doesNotMatch(app.mount.textContent, /Usuarios de la instancia|Deshabilitar|Cerrar sesiones|Editar permisos|Crear proyecto|Claves para agentes/);
-  assert.equal(app.calls.some(c => c.path.startsWith('/v1/users')), false);
-});
-
-test('a delegated creation stays in this visit only, without any directory read', async () => {
-  const app = await open('Usuarios', path => path === '/v1/users' ? user : undefined, { ...delegated, delegate_keys: grants });
-  await app.fill('username', 'Mateo'); await app.fill('password', 'example-fixture'); await app.click('Crear usuario');
-  assert.deepEqual(writes(app), [['POST', '/v1/users', { username: 'Mateo', password: 'example-fixture', project_ids: ['alpha'], scopes: ['read'] }]]);
-  assert.equal(app.named('password').value, '');
-  assert.match(app.mount.textContent, /Usuario creado/); assert.match(app.mount.textContent, /Mateo/);
-  await app.click('Claves para agentes'); await app.click('Usuarios');
-  assert.match(app.mount.textContent, /Mateo/);
-  assert.doesNotMatch(app.mount.textContent, /example-fixture/);
-  await app.click('Mi cuenta'); await app.click('⚙ Configuración');
-  await app.click('Usuarios');
-  assert.doesNotMatch(app.mount.textContent, /Mateo/);
-  assert.equal(app.calls.filter(c => c.path.startsWith('/v1/users')).length, 1);
-});
-
-test('denied creation clears the initial password and reports the error', async () => {
-  const app = await open('Usuarios', path => path === '/v1/users' ? error(403) : undefined, delegated);
-  await app.fill('username', 'Mateo'); await app.fill('password', 'fixture-previous'); await app.click('Crear usuario');
-  assert.equal(app.named('password').value, ''); assert.match(app.mount.textContent, /Tu acceso/);
-  assert.doesNotMatch(app.mount.textContent, /Usuario creado/);
-});
-
-test('global creation refreshes directory without page reload', async () => {
-  let created = false;
-  const app = await open('Usuarios', (path, body) => {
-    if (path !== '/v1/users') return;
-    if (body) { created = true; return user; }
-    return { items: created ? [user] : [] };
-  });
-  await app.fill('username', 'Mateo'); await app.fill('password', 'fixture-previous'); await app.click('Crear usuario');
-  assert.match(app.mount.querySelector('.access-row').textContent, /Mateo/);
-  assert.ok(app.calls.some(c => c.path === '/v1/users/directory'));
 });
 
 test('global administrator cannot disable own account', async () => {
@@ -217,7 +192,8 @@ test('a late key response cannot reopen a dialog after logout', async () => {
   await app.fill('name', 'Robot'); await app.click('Crear clave');
   await app.click('Salir');
   finish({ token: 'fixture-late' });
-  await app.fill('username', 'otro');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.match(app.mount.textContent, /Entra a tu memoria/);
   assert.equal(app.named('new-key'), undefined);
   assert.equal(app.dialog(), undefined);
 });
@@ -240,15 +216,13 @@ test('closing every session of the administrator signs out the current browser',
   assert.equal(app.find(n => n.dataset.section), undefined);
 });
 
-test('user and key creation disambiguate equal project names by ID', async () => {
+test('key creation disambiguates equal project names by ID', async () => {
   const app = await portal({ route: '?view=settings', capabilities: { ...delegated, delegate_keys: grants }, handler: path => {
     if (path === '/v1/projects') return { projects: Object.keys(grants).map(id => ({ id, title: 'Equipo' })) };
   } });
-  for (const tab of ['Claves para agentes', 'Usuarios']) {
-    await app.click(tab);
-    assert.deepEqual(app.boxes().filter(input => input.name === 'project_ids').map(input => input.parent.textContent.trim()),
-      ['Equipo (alpha)', 'Equipo (beta)']);
-  }
+  await app.click('Claves para agentes');
+  assert.deepEqual(app.boxes().filter(input => input.name === 'project_ids').map(input => input.parent.textContent.trim()),
+    ['Equipo (alpha)', 'Equipo (beta)']);
 });
 
 for (const rotate of [false, true]) test('settings wait for the one-time token during ' + (rotate ? 'rotation' : 'creation'), async () => {
@@ -261,7 +235,7 @@ for (const rotate of [false, true]) test('settings wait for the one-time token d
   assert.equal(tab.disabled, true);
   assert.match(app.mount.textContent, /Espera a guardarla/);
   await app.click('Usuarios');
-  assert.equal(app.named('username'), undefined);
+  assert.doesNotMatch(app.mount.textContent, /Usuarios de la instancia/);
   const original = app.context.location.search;
   await app.click('Mi cuenta');
   await app.click('Todos los proyectos autorizados');
@@ -275,7 +249,7 @@ for (const rotate of [false, true]) test('settings wait for the one-time token d
   await app.confirm('Cerrar');
   assert.equal(tab.disabled, false);
   await app.click('Usuarios');
-  assert.ok(app.named('username'));
+  assert.match(app.mount.textContent, /Usuarios de la instancia/);
 });
 
 test('own inventory is available on request when the last delegation is gone', async () => {
@@ -336,7 +310,8 @@ test('a late rotation response cannot open the key dialog after logout', async (
   await app.fill('grace_seconds', '3600'); await app.click('Rotar');
   await app.click('Salir');
   finish({ token: 'fixture-late-rotated' });
-  await app.fill('username', 'otro');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.match(app.mount.textContent, /Entra a tu memoria/);
   assert.equal(app.named('new-key'), undefined);
   assert.equal(app.dialog(), undefined);
 });
@@ -357,13 +332,6 @@ for (const [kind, grant] of [['project', { project_id: 'gamma', permissions: ['r
 test('project policies list only the projects with admin among their key delegations', async () => {
   const app = await open('Proyectos y políticas', undefined, { ...session, delegate_keys: { alpha: ['admin', 'read'], beta: ['read'] } });
   assert.deepEqual(app.named('policy-project').children.map(option => option.value), ['alpha']);
-});
-
-test('leaving the users tab clears a typed initial password', async () => {
-  const app = await open('Usuarios');
-  const password = await app.fill('password', 'fixture-initial-password');
-  await app.click('Claves para agentes');
-  assert.equal(password.value, '');
 });
 
 test('an expired key offers revocation but not rotation', async () => {

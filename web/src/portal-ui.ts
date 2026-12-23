@@ -1,5 +1,5 @@
 import { MemoryApiError } from './memory-api.ts';
-import type { WebSession } from './memory-types.ts';
+import type { Identity, WebSession } from './memory-types.ts';
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -82,6 +82,17 @@ export function confirmAction(signal: AbortSignal, title: string, description: s
   body.append(button('Confirmar', () => { d.close(); if (!signal.aborted) action(); }, 'button danger'));
 }
 
+export function identityRows(target: HTMLElement, identities: Identity[]): void {
+  target.replaceChildren();
+  if (!identities.length) target.append(el('p', 'hint', 'Sin identidades vinculadas.'));
+  for (const identity of identities) {
+    const row = el('article', 'identity-row');
+    row.append(el('h3', '', identity.email || 'Correo no disponible'),
+      el('p', 'hint', 'Vinculada: ' + date(identity.created_at)),
+      el('p', 'hint', 'Último acceso: ' + (identity.last_login_at ? date(identity.last_login_at) : 'Sin accesos')));
+    target.append(row);
+  }
+}
 export function sessionRows(target: HTMLElement, sessions: WebSession[]): void {
   target.replaceChildren();
   if (!sessions.length) target.append(el('p', 'hint', 'Sin sesiones activas.'));

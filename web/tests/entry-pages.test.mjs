@@ -10,9 +10,9 @@ async function login({ pathname = '/login', route = '', answer = { authorize_url
   return { ...app, visited, started: () => app.calls.filter(c => c.path === '/v1/auth/google/start') };
 }
 
-test('«Entrar con Google» asks the server for the address and goes there; the password form stays', async () => {
+test('«Entrar con Google» asks the server for the address and goes there; it is the only way in', async () => {
   const app = await login();
-  assert.ok(app.named('password'));
+  assert.equal(app.find(n => n.tagName === 'input'), undefined);
   const enter = await app.click('Entrar con Google');
   assert.deepEqual(app.started().map(c => [c.options.method, c.body]), [['POST', { purpose: 'login', return_to: '/app' }]]);
   assert.deepEqual(app.visited, [google]);

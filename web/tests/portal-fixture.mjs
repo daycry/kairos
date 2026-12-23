@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto';
 import { activityFixture } from './activity-fixture.mjs';
 import { createDom, moduleLoader, fixtureApi } from './boundary-dom.mjs';
 
-export const session = { actions: ['account.password', 'account.sessions'], delegate: {}, delegate_keys: {} };
+export const session = { actions: ['account.sessions'], delegate: {}, delegate_keys: {} };
 const allowed = { alpha: ['read', 'write', 'publish', 'validate', 'admin'] };
 export const admin = { actions: [...session.actions, 'projects.create', 'users.list', 'users.manage'], delegate: allowed, delegate_keys: allowed };
 
@@ -19,8 +19,7 @@ export async function portal({ loggedIn = true, scopes = ['read', 'write', 'admi
     if (path.startsWith('/v1/activity?')) {
       const source = activityFixture(url, options); streams.push(source); return source.response;
     }
-    if (path === '/v1/auth/login') loggedIn = true;
-    if (path === '/v1/auth/me' || path === '/v1/auth/login') return new Response(JSON.stringify(loggedIn || path.endsWith('login') ? { actor, csrf_token: 'csrf', capabilities: path.endsWith('login') ? undefined : capabilities } : { error: { code: 'unauthorized' } }), { status: loggedIn || path.endsWith('login') ? 200 : 401 });
+    if (path === '/v1/auth/me') return new Response(JSON.stringify(loggedIn ? { actor, csrf_token: 'csrf', capabilities } : { error: { code: 'unauthorized' } }), { status: loggedIn ? 200 : 401 });
     if (path === '/v1/projects') return new Response(JSON.stringify({ projects: [{ id: 'alpha', title: 'Proyecto Ágil 🚀', categories: ['Diseño / API'], capture_mode: 'summary' }] }));
     if (path.endsWith('/policy')) return new Response(JSON.stringify({ capture_mode: 'summary', temporal_projection: false }));
     return new Response(JSON.stringify({ items: [] }));

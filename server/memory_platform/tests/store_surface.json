@@ -338,6 +338,11 @@
       "kind": "function",
       "signature": "(self, actor, project_id, limit=20, cursor=None)"
     },
+    "list_own_identities": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor)"
+    },
     "list_own_sessions": {
       "contextmanager": false,
       "kind": "function",

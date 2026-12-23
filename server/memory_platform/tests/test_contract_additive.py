@@ -247,7 +247,7 @@ class ContractAdditiveTests(unittest.TestCase):
         schemas = self.exported['memory-platform.openapi.json']['components']['schemas']
         routes = {('/v1/auth/password', 'post'): 'PasswordChange', ('/v1/users/{user_id}', 'patch'): 'UserUpdate', ('/v1/users/{user_id}/grants', 'put'): 'GrantsInput',
                   ('/v1/auth/sessions', 'get'): None, ('/v1/auth/sessions/revoke-others', 'post'): None, ('/v1/users/{user_id}/sessions/revoke', 'post'): None,
-                  ('/v1/users/{user_id}/sessions', 'get'): None}
+                  ('/v1/users/{user_id}/sessions', 'get'): None, ('/v1/auth/identities', 'get'): None}
         for (path, method), body in routes.items():
             with self.subTest(route=(method, path)):
                 self.assertIn(method, paths.get(path, {}))
@@ -258,7 +258,7 @@ class ContractAdditiveTests(unittest.TestCase):
                 else:
                     self.assertNotIn('requestBody', operation)
         # fix1 of the review of phase 3 (gap 9): the session routes publish their 401 and 403, with the error envelope (they had no 4xx at all)
-        for path, method in (('/v1/auth/sessions', 'get'), ('/v1/auth/sessions/revoke-others', 'post'), ('/v1/users/{user_id}/sessions', 'get')):
+        for path, method in (('/v1/auth/identities', 'get'), ('/v1/auth/sessions', 'get'), ('/v1/auth/sessions/revoke-others', 'post'), ('/v1/users/{user_id}/sessions', 'get')):
             for status in ('401', '403'):
                 with self.subTest(route=(method, path), status=status):
                     self.assertEqual(paths[path][method]['responses'][status]['content']['application/json']['schema'], {'$ref': '#/components/schemas/Error'})

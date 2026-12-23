@@ -25,9 +25,9 @@ El flujo habitual es consultar antes de actuar, trabajar sobre el proyecto, guar
 
 Abre `http://127.0.0.1:5173/` para la web pública. El panel privado está en `/app/` y la documentación publicada en `/docs/`. En una instalación remota usa la dirección HTTPS que facilite su administrador; `127.0.0.1` siempre se refiere a tu propio equipo.
 
-Introduce el usuario y contraseña que haya preparado el administrador. Este manual no incluye credenciales universales. Si no recuerdas la contraseña, solicita al operador el procedimiento de acceso de esa instalación; no compartas la contraseña de bootstrap en incidencias o conversaciones.
+Pulsa **Entrar con Google** y elige la cuenta que el administrador ha vinculado a tu usuario. Kairos no tiene contraseñas. Si la cuenta no está vinculada, el portal responde «No se pudo entrar con esa cuenta de Google»: pide acceso al administrador.
 
-Después del acceso, Kairos carga los proyectos autorizados. No ver un proyecto puede significar que tu cuenta no tiene permiso o que todavía no se ha creado. Una clave de agente y una contraseña de usuario tienen usos diferentes: la clave sirve para integrar un cliente, no para rellenar el formulario de acceso.
+Después del acceso, Kairos carga los proyectos autorizados. No ver un proyecto puede significar que tu cuenta no tiene permiso o que todavía no se ha creado. Una clave de agente sirve para integrar un cliente, no para entrar al portal.
 
 ## Orientarse en el panel
 
@@ -50,9 +50,9 @@ Algunas acciones no aparecen si tu cuenta carece de su permiso. No intentes solv
 
 ## Mi cuenta
 
-Cualquier persona que entre al portal con usuario y contraseña puede abrir **Mi cuenta** junto a **Salir**, incluso sin proyectos asignados. Escribe la contraseña actual y la nueva, de 12 a 1024 caracteres, y pulsa **Cambiar contraseña**. Ambos campos se vacían tras enviar. Si hay un error, revisa el aviso bajo el campo correspondiente y vuelve a rellenar los dos.
+Cualquier persona que entre al portal puede abrir **Mi cuenta** junto a **Salir**, incluso sin proyectos asignados. **Identidades vinculadas** muestra las cuentas de Google con las que entras: correo, fecha del vínculo y último acceso. Solo ves las tuyas.
 
-En **Sesiones del portal** aparecen la IP, la fecha de inicio y la caducidad de cada sesión activa. **Sesión actual** identifica este navegador. Al cambiar la contraseña se cierran las demás sesiones. Para hacerlo sin cambiarla, pulsa **Cerrar las demás sesiones** y **Confirmar**. **Actualizar lista** permite comprobar los cambios.
+En **Sesiones del portal** aparecen la IP, la fecha de inicio y la caducidad de cada sesión activa. **Sesión actual** identifica este navegador. Para cerrar las demás, pulsa **Cerrar las demás sesiones** y **Confirmar**. **Actualizar lista** permite comprobar los cambios.
 
 Puedes recorrer los controles con el tabulador y volver con Mayús + Tab. Usa la barra espaciadora para marcar casillas, Intro para activar un botón y Esc o **Cerrar** para salir de un diálogo sin confirmar.
 
@@ -264,9 +264,7 @@ Para sustituir una clave, indica la **Gracia en segundos** y pulsa **Rotar**. El
 
 ### Usuarios
 
-En **Configuración → Usuarios**, un administrador de proyecto puede **Crear usuario** con nombre, contraseña inicial y los permisos comunes a los proyectos seleccionados. Solo puede delegar los que le ofrece el formulario. **Altas de esta visita** conserva los nombres al cambiar de pestaña dentro de **Configuración**. La lista se vacía al salir de esa vista o recargar la página. Las cuentas creadas se conservan.
-
-El administrador general también ve **Usuarios de la instancia** y el estado de cada cuenta.
+El portal no crea cuentas con contraseña. **Configuración → Usuarios** aparece solo para el administrador general, con la lista **Usuarios de la instancia** y el estado de cada cuenta:
 
 - **Editar permisos** muestra las casillas de cada proyecto. **Guardar permisos** sustituye toda la asignación del usuario. Desmarcar todas las casillas de un proyecto retira su acceso. **Cerrar** descarta los cambios pendientes.
 - **Ver sesiones** muestra las sesiones activas. **Cerrar sesiones** y **Confirmar** obligan a iniciar sesión de nuevo en todos los navegadores, incluido el actual si seleccionas tu propia cuenta.

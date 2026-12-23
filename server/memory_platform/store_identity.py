@@ -41,6 +41,15 @@ class IdentityMixin:
         with self.transaction() as c:
             limits.record_failure(c, login_name_digest('oidc'), limits.ip_bucket(client_ip))
 
+    def list_own_identities(self, actor):
+        """`GET /v1/auth/identities` (T-44, CA-20): the external accounts linked to the user who asks, the oldest first; never those of another user, and without the subject.
+        Only a session may ask (a key is a credential of a machine: 403)."""
+        with self.transaction() as c:
+            self._active(c, actor)
+            if actor.get('credential_type') != 'session':
+                raise Forbidden('Only a signed-in session may list the linked identities')
+            return c.execute('SELECT email,created_at,last_login_at FROM memory.actor_identities WHERE actor_id=%s ORDER BY created_at,subject', (actor['id'],)).fetchall()
+
     def lookup_user(self, actor, q):
         """`GET /v1/users/lookup?q=` (T-16, CA-13, DC-04): the ONE user whose e-mail (in `actor_identities`, without distinguishing case) or username is exactly `q`, as `{actor_id, username}`.
         There is no way to ask for more than one: no prefix, no pattern, no list. A session only (a key, whatever it carries, is 403), for any user, and a limit per user (`limits.check_lookups`,

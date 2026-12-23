@@ -53,7 +53,7 @@ ROUTE_CLASSES = {
     'memory_identity': 'identity',
     'memory_activity': 'stream',
     # reads (some of them POST: a query in a body)
-    'memory_own_sessions': 'read', 'memory_projects': 'read', 'memory_get_policy': 'read', 'kairos_capture_policy': 'read', 'memory_keys': 'read',
+    'memory_own_sessions': 'read', 'memory_own_identities': 'read', 'memory_projects': 'read', 'memory_get_policy': 'read', 'kairos_capture_policy': 'read', 'memory_keys': 'read',
     'kairos_work_state_read': 'read', 'kairos_team_work_read': 'read', 'kairos_team_search': 'read', 'kairos_team_brief': 'read', 'kairos_get_observations': 'read',
     'kairos_observation_search': 'read', 'kairos_observation_context': 'read', 'kairos_tool_uses': 'read', 'kairos_corpora': 'read', 'kairos_corpus': 'read',
     'kairos_query_corpus': 'read', 'kairos_corpus_answer_status': 'read', 'memory_users': 'read', 'memory_user_directory': 'read', 'memory_user_sessions': 'read', 'memory_project_members': 'read', 'memory_user_lookup': 'read', 'memory_event_receipt': 'read',

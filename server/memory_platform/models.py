@@ -277,6 +277,15 @@ class WebSession(Model):
     client_ip: str | None = None
     current: bool
 
+class LinkedIdentity(Model):
+    """One Google account linked to the user, as `GET /v1/auth/identities` shows it. `email` is the one of the last login; it identifies nobody."""
+    email: str | None = None
+    created_at: AwareDatetime
+    last_login_at: AwareDatetime | None = None
+
+class LinkedIdentities(Model):
+    items: list[LinkedIdentity]
+
 class WebSessions(Model):
     items: list[WebSession]
 

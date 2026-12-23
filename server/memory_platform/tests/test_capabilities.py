@@ -41,7 +41,7 @@ ACTION_ROUTES = {
     'users.list': [('GET', '/v1/users'), ('GET', '/v1/users/directory')],
     'users.manage': [('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/users/{user_id}/sessions'), ('POST', '/v1/users/{user_id}/sessions/revoke')],
     'projects.create': [('POST', '/v1/projects')],
-    'account.sessions': [('GET', '/v1/auth/sessions'), ('POST', '/v1/auth/sessions/revoke-others')],
+    'account.sessions': [('GET', '/v1/auth/identities'), ('GET', '/v1/auth/sessions'), ('POST', '/v1/auth/sessions/revoke-others')],
 }
 # The routes that issue a credential for a project: allowed only with each permission asked under `delegate[project]`.
 DELEGATE_ROUTES = [('POST', '/v1/keys')]

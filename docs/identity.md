@@ -176,15 +176,13 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 
 | Acción | Operación de la API | Capacidad o condición | Comando de consola |
 |---|---|---|---|
-| Entrar con contraseña (retirada) | `POST /v1/auth/login` | Ninguna: responde 410 `password_auth_removed` | — |
 | Entrar con Google | `POST /v1/auth/google/start` | Cuenta activa con su identidad de Google vinculada | — |
 | Consultar la cuenta y sus capacidades | `GET /v1/auth/me` | Sesión | — |
 | Salir | `POST /v1/auth/logout` | Sesión | — |
-| Cambiar la contraseña propia (retirada) | `POST /v1/auth/password` | Ninguna: responde 410 `password_auth_removed` | — |
+| Ver mis identidades vinculadas | `GET /v1/auth/identities` | `account.sessions` | — |
 | Ver mis sesiones | `GET /v1/auth/sessions` | `account.sessions` | — |
 | Cerrar las demás sesiones | `POST /v1/auth/sessions/revoke-others` | `account.sessions` | — |
 | Listar usuarios | `GET /v1/users/directory` | `users.list` | — |
-| Crear usuario con contraseña (retirada) | `POST /v1/users` | Ninguna: responde 410 `use_invitation` | — |
 | Deshabilitar o rehabilitar | `PATCH /v1/users/{user_id}` | `users.manage` | `admin disable-user` / `admin enable-user` |
 | Sustituir permisos | `PUT /v1/users/{user_id}/grants` | `users.manage` | — |
 | Ver sesiones de un usuario | `GET /v1/users/{user_id}/sessions` | `users.manage` | — |

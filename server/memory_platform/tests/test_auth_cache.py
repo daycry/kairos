@@ -2009,7 +2009,7 @@ def store_calls(store, actor, pid, other, key_id):
         'decline_project': lambda: store.decline_project(actor, pid),
         'withdraw_project_offer': lambda: store.withdraw_project_offer(actor, pid),
         'list_members': lambda: store.list_members(actor, pid), 'set_member': lambda: store.set_member(actor, pid, 'nobody', 'read'), 'remove_member': lambda: store.remove_member(actor, pid, 'nobody'),
-        'lookup_user': lambda: store.lookup_user(actor, 'nobody'),
+        'lookup_user': lambda: store.lookup_user(actor, 'nobody'), 'list_own_identities': lambda: store.list_own_identities(actor),
         'timeline': lambda: store.timeline(actor, {'project_ids': [pid]}),
     }
 
@@ -2102,7 +2102,7 @@ class RouteTableTests(Fixture):
 # the eight that were there before is here (`GET /v1/users/{user_id}/sessions`: fix1 of the review of phase 3, gap 10, CA-42).
 ACCESS_ROUTES = (('GET', '/v1/users/directory'), ('POST', '/v1/auth/password'), ('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/auth/sessions'),
                  ('POST', '/v1/auth/sessions/revoke-others'), ('POST', '/v1/users/{user_id}/sessions/revoke'), ('GET', '/v1/users/{user_id}/sessions'),
-                 ('POST', '/v1/keys/{key_id}/rotate'), ('GET', '/v1/users/lookup'))
+                 ('POST', '/v1/keys/{key_id}/rotate'), ('GET', '/v1/users/lookup'), ('GET', '/v1/auth/identities'))
 EARLIER_ACCOUNT_ROUTES = {('POST', '/v1/auth/login'), ('POST', '/v1/auth/google/start'), ('GET', '/v1/auth/me'), ('POST', '/v1/auth/logout'), ('GET', '/v1/users'), ('POST', '/v1/users'),
                           ('GET', '/v1/keys'), ('POST', '/v1/keys'), ('DELETE', '/v1/keys/{key_id}')}
 ORIGIN = 'http://127.0.0.1:5173'
