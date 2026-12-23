@@ -216,7 +216,7 @@ class PortalVerificationTests(unittest.TestCase):
             with patch.object(deploy.Portal, 'exchange', exchange):
                 return deploy.verify_runtime({'projects': []}, root, key if key_file else None)
 
-    def runtime_without_password(self, answers, *, file):
+    def runtime_without_password(self, answers, *, file, **options):
         with workspace() as directory:
             if file:
                 (Path(directory) / 'bootstrap_password').write_text('only-a-test-password', encoding='utf-8')
@@ -227,7 +227,7 @@ class PortalVerificationTests(unittest.TestCase):
                 return answers[path]
 
             with patch.object(deploy.Portal, 'exchange', exchange):
-                return deploy.verify_runtime({'projects': [{'id': 'p1'}], 'documents': []}, Path(directory)), paths
+                return deploy.verify_runtime({'projects': [{'id': 'p1'}], 'documents': []}, Path(directory), **options), paths
 
     def test_an_update_neither_needs_nor_asks_for_a_bootstrap_password(self):
         """T-43: with the file of 0.5.0 (the new release answers 410) and without it, the check ends well and says that `/mcp` was not checked and what to pass."""
@@ -246,6 +246,24 @@ class PortalVerificationTests(unittest.TestCase):
     def test_a_password_that_an_older_release_refuses_is_a_failure(self):
         with self.assertRaises(deploy.DeploymentError):
             self.runtime_without_password({'/v1/auth/login': (401, b'{}')}, file=True)
+
+    def test_a_rollback_is_not_a_failure_for_a_password_changed_since_the_file_was_written(self):
+        """T-45 fix1: the service answers; only the old file is wrong. A service that is down, or that fails, is still a failure."""
+        refused = {'/v1/auth/login': (401, b'{}'), '/health/ready': (200, b'{}')}
+        report, paths = self.runtime_without_password(refused, file=True, check_client_ip=False, rollback=True)
+        self.assertEqual((paths, report['mcp_checked'], report['reason']), (['/v1/auth/login', '/health/ready'], False, deploy.STALE_PASSWORD))
+        for name, answers in (('not ready', {**refused, '/health/ready': (503, b'')}), ('login fails', {**refused, '/v1/auth/login': (500, b'')}), ('login blocked', {**refused, '/v1/auth/login': (403, b'')})):
+            with self.subTest(name), self.assertRaises(deploy.DeploymentError):
+                self.runtime_without_password(answers, file=True, check_client_ip=False, rollback=True)
+
+    def test_a_rollback_with_a_key_file_still_checks_mcp(self):
+        with workspace() as root:
+            (root / 'bootstrap_password').write_text('only-a-test-password', encoding='utf-8')
+            (root / 'verify-key').write_text('only-a-test-key', encoding='utf-8')
+            paths = []
+            with patch.object(deploy.Portal, 'exchange', lambda portal, path, *args, **kwargs: paths.append(path) or (401, b'{}')), self.assertRaises(deploy.DeploymentError):
+                deploy.verify_runtime({'projects': []}, root, root / 'verify-key', check_client_ip=False, rollback=True)
+        self.assertEqual(paths, ['/mcp/'])
 
     def test_a_rehearsal_session_is_refused_for_the_installed_project(self):
         for compose in (['docker', 'compose', '-p', deploy.DEFAULT_PROJECT], ['docker', 'compose']):

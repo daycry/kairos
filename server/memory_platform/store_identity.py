@@ -18,6 +18,9 @@ NOT_FOUND = ('user_not_found', 'User not found', 404)  # the one answer of every
 
 OIDC_STATE_TTL = 600  # seconds between `google/start` and its callback: the row and the cookie of the flow
 OIDC_STATE_SWEEP = 20  # expired rows that a new login takes away with it: more than it adds, and few enough to cost nothing
+# `statement_timestamp()` and not `clock_timestamp()`: a volatile bound is no index condition, and with nothing expired every login would read all the live rows.
+OIDC_SWEEP = ('DELETE FROM memory.oidc_states WHERE id IN (SELECT id FROM memory.oidc_states WHERE expires_at<statement_timestamp() ORDER BY expires_at LIMIT %s '
+              'FOR UPDATE SKIP LOCKED)')
 
 EMAIL_MAX_LENGTH = 254
 EMAIL = re.compile('[!-?A-~]+@[!-?A-~]+')  # printable ASCII, one @ and no space: no letter that only looks like another one
@@ -44,8 +47,7 @@ class IdentityMixin:
         It takes some expired rows away: nobody has to run `prune-tables` for the table to stay small."""
         with self.transaction() as c:
             limits.check_ip(c, limits.ip_bucket(client_ip))
-            c.execute('DELETE FROM memory.oidc_states WHERE id IN (SELECT id FROM memory.oidc_states WHERE expires_at<clock_timestamp() ORDER BY expires_at LIMIT %s FOR UPDATE SKIP LOCKED)',
-                      (OIDC_STATE_SWEEP,))
+            c.execute(OIDC_SWEEP, (OIDC_STATE_SWEEP,))
             c.execute("INSERT INTO memory.oidc_states(id,state_hash,binding_hash,nonce,code_verifier,purpose,return_to,client_ip,invitation_id,expires_at) "
                       "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+(%s * interval '1 second'))",
                       (new_id(), token_hash(state), token_hash(binding), nonce, verifier, 'login' if invitation_id is None else 'invitation', return_to, client_ip, invitation_id, OIDC_STATE_TTL))

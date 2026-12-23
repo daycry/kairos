@@ -18,6 +18,7 @@ from memory_platform.auth import token_hash
 from memory_platform.config import RETENTION_DEFAULTS, Settings
 from memory_platform.errors import MemoryError
 from memory_platform.routes_identity import safe_return_to
+from memory_platform.store_identity import OIDC_SWEEP
 from memory_platform.tests import accounts
 from memory_platform.tests.oidc_stub import GoogleStub
 
@@ -246,6 +247,16 @@ class StartTests(GoogleFixture):
         for length, stored in ((512, 512), (513, 4), (5000, 4)):
             self.start(return_to='/app?view=' + 'a' * (length - 10))
             self.assertEqual(self.one('SELECT length(return_to) FROM memory.oidc_states ORDER BY created_at DESC LIMIT 1'), stored)
+
+    def test_the_sweep_uses_the_time_bound_as_an_index_condition(self):
+        # With a volatile bound (`clock_timestamp()`) and nothing expired, every start would read all the live rows.
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute("INSERT INTO memory.oidc_states(id,state_hash,binding_hash,nonce,code_verifier,purpose,return_to,client_ip,expires_at) "
+                      "SELECT 'live'||g,'s'||g,'b','n','v','login','/app','192.0.2.9',clock_timestamp()+interval '9 minutes' FROM generate_series(1,20000) g")
+            c.execute('ANALYZE memory.oidc_states')
+            plan = '\n'.join(row[0] for row in c.execute('EXPLAIN ' + OIDC_SWEEP, (20,)).fetchall())
+        self.assertRegex(plan, r'Index Scan[^\n]*oidc_states_expiry')
+        self.assertRegex(plan, r'Index Cond: [^\n]*expires_at <')
 
     def test_a_login_takes_a_bounded_batch_of_expired_rows_away(self):
         self.sql("INSERT INTO memory.oidc_states(id,state_hash,binding_hash,nonce,code_verifier,purpose,return_to,client_ip,expires_at) "

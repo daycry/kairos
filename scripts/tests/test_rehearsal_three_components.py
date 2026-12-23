@@ -120,7 +120,7 @@ class FakePortal:
         self.calls, self.headers = [], {}
         FakePortal.instances.append(self)
 
-    def login(self, password):
+    def login(self, password, *, refused_ok=False):
         self.calls.append(('login', None))
         self.client_ip = self.headers.get('X-Forwarded-For')
         return True

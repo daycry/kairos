@@ -1,5 +1,7 @@
 """A rollback touches no credential, and keeps the newer operator for its manifest and for a retry (T-43)."""
+import contextlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import unittest
@@ -45,6 +47,20 @@ class RollbackCredentialTests(unittest.TestCase):
         self.instance.operator.assert_not_called()
         self.assertFalse(any('set-password' in call.args[0] for call in self.instance.run.call_args_list))
         self.assertFalse({'admin_password_reset', 'incompatible_users', 'warning'} & set(self.instance.report['rollback']))
+
+    def test_a_password_file_that_the_previous_release_refuses_is_a_warning_of_a_rollback_that_ends_well(self):
+        """T-45 fix1: 401 of the login with an old `bootstrap_password`. Any other failure of the check still reaches the caller."""
+        obj = self.instance
+        obj.verify_deployed_runtime.return_value = {'mcp_checked': False, 'reason': deploy.STALE_PASSWORD}
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            obj.rollback()
+        self.assertEqual((obj.report['status'], obj.report['verification']['mcp_checked']), ('rolled_back', False))
+        self.assertIs(obj.verify_deployed_runtime.call_args.kwargs['rollback'], True)
+        obj.promote_images.assert_called_once()
+        self.assertIn('--verify-key-file', said.getvalue())
+        obj.verify_deployed_runtime.side_effect = deploy.DeploymentError('down')
+        with self.assertRaises(deploy.DeploymentError):
+            obj.rollback()
 
     def test_retry_uses_the_saved_new_operator_after_latest_has_been_retagged(self):
         obj = self.instance

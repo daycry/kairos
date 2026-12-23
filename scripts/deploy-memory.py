@@ -1479,13 +1479,13 @@ class Deployment:
         if mounted and re.fullmatch(r'[0-9a-f]{64}', mounted) and mounted != hashlib.sha256(secret.encode()).hexdigest():
             self.warn('Google client secret changed. Run Compose with up -d --no-deps --force-recreate memory-api to refresh the mount.')
 
-    def verify_deployed_runtime(self, manifest, *, check_client_ip=True):
+    def verify_deployed_runtime(self, manifest, *, check_client_ip=True, rollback=False):
         origin = f'http://127.0.0.1:{self.web_port}'
         allowed = self.verification_origins
         login_origin = origin if not allowed or origin in allowed else allowed[0]
         return verify_runtime(manifest, self.secret_dir, self.args.verify_key_file, origin,
                               self.report.setdefault('warnings', []), login_origin=login_origin,
-                              check_client_ip=check_client_ip)
+                              check_client_ip=check_client_ip, rollback=rollback)
 
     def invalid_previous(self, previous):
         """What is wrong with `images.previous`: a key that is not one of IMAGE_NAMES (never `postgres`), or a tag that is not exactly `<image_repo(key)>:<version>-<mark>`."""
@@ -1570,7 +1570,9 @@ class Deployment:
         final = self.long_operator('content-manifest')
         compare_content(before, final)
         # A previous image may predate the sessions endpoint or the portal ingress check.
-        self.report['verification'] = self.verify_deployed_runtime(final, check_client_ip=False)
+        self.report['verification'] = self.verify_deployed_runtime(final, check_client_ip=False, rollback=True)
+        if self.report['verification'].get('reason') == STALE_PASSWORD:
+            self.warn('/mcp was not checked: ' + STALE_PASSWORD)
         if self.roundtrip:
             self.step('roundtrip')
             self.report['roundtrip'] = self.run_roundtrip()
@@ -1726,12 +1728,14 @@ class Portal:
         except Exception:
             raise DeploymentError('Runtime verification failed; check access and service status without resending data') from None
 
-    def login(self, password):
-        """The session of `admin` in a release with passwords (up to 0.5.0); False in one that has none."""
+    def login(self, password, *, refused_ok=False):
+        """The session of `admin` in a release with passwords (up to 0.5.0); False in one that has none and, with `refused_ok`, None when it answers that the password is not that one (401)."""
         body = {'username': 'admin', 'password': password}
         status, content = self.exchange('/v1/auth/login', body)
         if status == 410:
             return False
+        if status == 401 and refused_ok:
+            return None
         if status >= 400:
             raise DeploymentError('Runtime verification failed; check access and service status without resending data')
         self.headers['X-CSRF-Token'] = decode_json(content)['csrf_token']
@@ -1787,6 +1791,8 @@ def verified_message(verification):
 
 
 NO_PASSWORD = 'Kairos has no passwords to log in with. To check the tools, the documents and their hashes, pass --verify-key-file with a read key for every project'
+STALE_PASSWORD = ('the previous release answers, but it refuses the password of the file bootstrap_password: it was changed in the portal. '
+                  'To check the tools, the documents and their hashes, pass --verify-key-file with a read key for every project')
 MAX_KEY_PROJECTS = 100  # `KeyInput.project_ids` of the server
 
 
@@ -1805,12 +1811,13 @@ def revoke_key(portal, key_id, name, warnings):
 
 
 def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1:5173', warnings=None,
-                   *, login_origin=None, check_client_ip=True):
+                   *, login_origin=None, check_client_ip=True, rollback=False):
     """Read actual MCP tools, projects and complete paginated document manifests.
 
     `/mcp/` of the web entry is kairos-mcp, which takes a Bearer and never the portal cookie: with a session login the check first creates a read key
     for the projects of the manifest (at most 100, what a key can name; the rest is reported as not checked) and revokes it at the end, also when the check fails.
     Only the releases up to 0.5.0 have a password to log in with. Without one, and without `key_file`, the check says what it could not read and does not fail.
+    With `rollback`, neither does a password that the previous release refuses: the file may be older than the last change, and the service that says so works.
     """
     portal = Portal(origin, login_origin=login_origin)
     request = portal.request
@@ -1821,13 +1828,15 @@ def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1
         if check_client_ip:
             portal.headers['X-Forwarded-For'] = PORTAL_PROBE_IP
         password = safe_path(secret_dir / 'bootstrap_password')
+        entered = False
         try:
-            entered = password.is_file() and portal.login(bootstrap_password(password))
+            if password.is_file():
+                entered = portal.login(bootstrap_password(password), refused_ok=rollback)
         finally:
             portal.headers.pop('X-Forwarded-For', None)
         if not entered:
             request('/health/ready')  # through the web entry, like the rest of the check
-            return {'transport': 'MCP HTTP', 'tools': [], 'projects': 0, 'documents_verified': 0, 'mcp_checked': False, 'reason': NO_PASSWORD}
+            return {'transport': 'MCP HTTP', 'tools': [], 'projects': 0, 'documents_verified': 0, 'mcp_checked': False, 'reason': STALE_PASSWORD if entered is None else NO_PASSWORD}
     try:
         if not key_file:
             if check_client_ip:
