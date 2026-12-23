@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
 
@@ -15,7 +16,7 @@ from memory_platform.admin import prune_tables
 from memory_platform.app import create_app
 from memory_platform.auth import Auth, token_hash
 from memory_platform.config import RETENTION_DEFAULTS, Settings
-from memory_platform.errors import StoreBusy
+from memory_platform.errors import StoreBusy, Unauthorized
 from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 
@@ -380,6 +381,31 @@ class DecisionTests(OAuthFixture):
         self.assertTrue(waited)
         self.assertEqual((type(second).__name__, bool(first['code'])), ('NotFound', True))
         self.assertEqual(self.count('SELECT actor_id FROM memory.oauth_grants'), one['id'])
+
+    def test_a_session_closed_while_the_decision_waits_decides_nothing(self):
+        # the decision has checked its session and waits for the row, which another transaction holds; the session ends meanwhile
+        for approve in (True, False):
+            with self.subTest(approve=approve):
+                request_id, out = self.request(), []
+                actor = sign_in(self.auth, 'leo', '198.51.100.40')['actor']
+
+                def decide():
+                    try:
+                        out.append(self.store.decide_oauth_request(actor, request_id, approve, ['p1'], 'read', 90))
+                    except Exception as exc:  # what the assertions look at
+                        out.append(exc)
+                thread = threading.Thread(target=decide)
+                with self.psycopg.connect(self.dsn) as holder:
+                    holder.execute('SELECT 1 FROM memory.oauth_grants WHERE id=%s FOR UPDATE', (request_id,))
+                    thread.start()
+                    deadline = time.monotonic() + 60
+                    while thread.is_alive() and not self.someone_waits_for_a_lock() and time.monotonic() < deadline:
+                        pass  # each pass is a round trip to the database
+                    self.assertTrue(self.someone_waits_for_a_lock())
+                    self.observer.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE id=%s', (actor['session_id'],))
+                thread.join(60)
+                self.assertIsInstance(out[0], Unauthorized)
+                self.assertEqual(self.observer.execute('SELECT status,actor_id,code_hash,client_state FROM memory.oauth_grants WHERE id=%s', (request_id,)).fetchone(), ('pending', None, None, 'st-1'))
 
     def test_a_client_or_an_address_that_is_no_longer_good_is_not_answered(self):
         back = 'https://app.example.com/callback'
