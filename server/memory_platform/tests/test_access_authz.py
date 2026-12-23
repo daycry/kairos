@@ -12,9 +12,11 @@ from fastapi.testclient import TestClient
 
 from memory_platform import config, limits
 from memory_platform.app import create_app
+from memory_platform.config import Settings
 from memory_platform.errors import Forbidden, NotFound
 from memory_platform.store import Store
 from memory_platform.tests.accounts import sign_in
+from memory_platform.tests.test_access_users import ORIGIN
 from memory_platform.tests.test_capabilities import ALL_SCOPES, CapabilitiesFixture, access_routes, application
 
 # The administration routes of CA-42, with a body that would change something if it were admitted.
@@ -82,8 +84,32 @@ class CsrfTests(AccessAuthzFixture):
     """Every state-changing access route, with the session of the global administrator (who may call all of them): no token, a wrong token or an origin that is not
     allowed is 403 before anything changes."""
 
+    # The routes that take no session, one by one: whatever is not here has to refuse a session without its CSRF token.
+    NO_SESSION = {
+        ('POST', '/v1/auth/login'): 'answers 410 to everybody',
+        ('POST', '/v1/auth/google/start'): 'there is no session yet; it checks the origin by itself',
+        ('POST', '/oauth/register'): 'a program registers itself, without a browser; it gives no access',
+    }
+
     def state_changing_routes(self):
-        return sorted((method, path) for method, path in access_routes(self.app) if method not in ('GET', 'HEAD', 'OPTIONS') and path not in ('/v1/auth/login', '/v1/auth/google/start'))
+        return sorted((method, path) for method, path in access_routes(self.app) if method not in ('GET', 'HEAD', 'OPTIONS') and (method, path) not in self.NO_SESSION)
+
+    def test_the_oauth_routes_without_a_session_ignore_its_cookie(self):
+        app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False, public_url='https://kairos.example.com'), store=self.store, auth=self.auth)
+        good = {'client_name': 'Fixture', 'redirect_uris': ['http://127.0.0.1/callback'], 'token_endpoint_auth_method': 'none'}
+        requests = {('POST', '/oauth/register'): (({'json': good}, 201), ({'json': {}}, 400))}
+        self.assertEqual(set(requests), {route for route in self.NO_SESSION if route[1].startswith('/oauth/')}, 'the request of a new route goes here')
+        bare = TestClient(app)
+        signed, headers = TestClient(app), {'Origin': 'https://attacker.example'}
+        signed.cookies.set('memory_session', sign_in(self.auth, 'root-user', '198.51.100.202')['session_token'])
+        self.assertEqual(signed.get('/v1/auth/me').status_code, 200, 'the session is good')
+        for (method, path), cases in requests.items():
+            for sent, status in cases:
+                with self.subTest(path=path, status=status):
+                    answers = [client.request(method, path, headers=headers, **sent) for client in (bare, signed)]
+                    self.assertEqual([answer.status_code for answer in answers], [status] * 2, answers[1].text)
+                    self.assertEqual(*({name: value for name, value in answer.json().items() if name not in ('client_id', 'client_id_issued_at')} for answer in answers))
+                    self.assertNotIn('set-cookie', answers[1].headers)
 
     def test_the_walk_covers_the_administration_account_key_and_project_routes(self):
         self.assertLessEqual({('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('POST', '/v1/users/{user_id}/sessions/revoke'), ('POST', '/v1/users'),

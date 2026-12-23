@@ -8,10 +8,12 @@ import ipaddress
 import time
 import uuid
 from fastapi import FastAPI, Request, Depends, Query
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
 from psycopg import errors as pg_errors
 from . import models as m
 from . import oauth_routes
@@ -213,7 +215,8 @@ class BodyLimit:
                 return
             incoming = event.get('body', b'')
             if len(body)+len(incoming) > self.maximum:
-                response = JSONResponse({'error': {'code': 'body_too_large', 'message': 'Request body exceeds limit'}, 'request_id': str(uuid.uuid4())}, status_code=413)
+                code, message = 'body_too_large', 'Request body exceeds limit'
+                response = JSONResponse(oauth_routes.error_body(scope['path'], code, message) or {'error': {'code': code, 'message': message}, 'request_id': str(uuid.uuid4())}, status_code=413)
                 return await response(scope, receive, send)
             body.extend(incoming)
             if not event.get('more_body'):
@@ -355,7 +358,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
             headers['Retry-After'] = str(body['retry_after'])
         if status == 401 and request.url.path.startswith('/v1/'):
             headers['WWW-Authenticate'] = oauth_routes.challenge(settings.public_url, request.headers.get('authorization'))
-        return JSONResponse({'error': body, 'request_id': request_id}, status_code=status, headers=headers)
+        return JSONResponse(oauth_routes.error_body(request.url.path, code, message) or {'error': body, 'request_id': request_id}, status_code=status, headers=headers)
 
     @app.exception_handler(MemoryError)
     async def domain_error(request, exc):
@@ -382,6 +385,12 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
                 app.state.limits.quota.refund(*charged)  # nothing was stored, as in a refusal of the redaction
             return error(request, 'invalid_request', 'Request does not match the API contract', 422)
         raise exc
+
+    @app.exception_handler(HTTPException)
+    async def no_route(request, exc):
+        # What the router answers by itself: a path or a method that nothing serves
+        body = oauth_routes.error_body(request.url.path, {404: 'not_found', 405: 'method_not_allowed'}.get(exc.status_code, 'invalid_request'), str(exc.detail))
+        return JSONResponse(body, status_code=exc.status_code, headers=exc.headers) if body else await http_exception_handler(request, exc)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):

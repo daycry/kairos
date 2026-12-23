@@ -10,6 +10,8 @@ from dataclasses import dataclass
 import json
 import re
 import secrets
+import unicodedata
+from urllib.parse import parse_qsl, urlsplit
 
 from starlette.concurrency import run_in_threadpool
 
@@ -23,6 +25,11 @@ MAX_DOCUMENT = 16384  # bytes of a registration
 MAX_NAME = 120
 MAX_REDIRECT_URIS = 10
 MAX_REDIRECT_URI = 512
+MAX_REDIRECT_URIS_SIZE = 2048  # characters of all the ones a client registers
+ANSWER_PARAMETERS = frozenset({'code', 'state', 'iss', 'error', 'error_description', 'error_uri'})  # what the answer of the authorization adds to a redirect URI (RFC 6749, RFC 9207)
+# Characters that show nothing: Default_Ignorable_Code_Point of the Unicode Character Database (DerivedCoreProperties.txt, 16.0), which `unicodedata` does not have, and U+2800, the empty braille cell.
+_INVISIBLE = re.compile('[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8'
+                        '\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]')
 CIMD_BYTES, CIMD_SECONDS, CIMD_DOWNLOADS = 5120, 5, 4  # of a document: its size, the time for all of it, and how many at once (Google shares the tunnels of the proxy)
 _REST = r"(?:[A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*"  # no fragment, backslash, space or control character
 _LOOPBACK = re.compile(r'http://(?P<host>127\.0\.0\.1|\[::1\]|localhost)(?::(?P<port>[1-9][0-9]{0,4}))?(?P<rest>(?:/%s)?)' % _REST)
@@ -42,11 +49,14 @@ def _loopback(uri):
 
 
 def redirect_allowed(uri, hosts):
-    """Whether a client may use this redirect URI at all: the loopback with `http`, or `https` on the default port of one of `hosts` (MEMORY_OAUTH_REDIRECT_HOSTS)."""
+    """Whether a client may use this redirect URI at all: the loopback with `http`, or `https` on the default port of one of `hosts` (MEMORY_OAUTH_REDIRECT_HOSTS); and none that already has a
+    parameter of our answer, which the client could read instead of ours."""
     if not isinstance(uri, str) or len(uri) > MAX_REDIRECT_URI:
         return False
     found = _HTTPS.fullmatch(uri)
-    return bool(_loopback(uri) or (found and found['host'] in hosts))
+    if not (_loopback(uri) or (found and found['host'] in hosts)):
+        return False
+    return ANSWER_PARAMETERS.isdisjoint(name for name, _ in parse_qsl(urlsplit(uri).query, keep_blank_values=True))
 
 
 @dataclass(frozen=True)
@@ -81,8 +91,9 @@ def _no_secret(*texts):
 
 
 def _name(value):
-    if not isinstance(value, str) or not value.strip() or len(value) > MAX_NAME or not value.isprintable():
-        raise _metadata_error('client_name must be 1 to %d printable characters' % MAX_NAME)
+    if (not isinstance(value, str) or len(value) > MAX_NAME or not value.isprintable() or _INVISIBLE.search(value)
+            or not any(unicodedata.category(char)[0] in 'LN' for char in value)):
+        raise _metadata_error('client_name must be 1 to %d printable characters, with a letter or a digit' % MAX_NAME)
     _no_secret(value)
     return value
 
@@ -115,6 +126,8 @@ def registration(content_type, body, hosts):
     uris = document.get('redirect_uris')
     if not isinstance(uris, list) or not 1 <= len(uris) <= MAX_REDIRECT_URIS or not all(redirect_allowed(uri, hosts) for uri in uris):
         raise OAuthError('invalid_redirect_uri', 'redirect_uris must be 1 to %d addresses: http on the loopback, or https on a host that this server allows' % MAX_REDIRECT_URIS, 400)
+    if sum(map(len, uris)) > MAX_REDIRECT_URIS_SIZE:
+        raise OAuthError('invalid_redirect_uri', 'redirect_uris must have at most %d characters in total' % MAX_REDIRECT_URIS_SIZE, 400)
     _no_secret(*uris)
     name = _name(document['client_name']) if 'client_name' in document else None
     return Client('dcr_' + secrets.token_urlsafe(24), name, tuple(uris), grants, 'dcr')
