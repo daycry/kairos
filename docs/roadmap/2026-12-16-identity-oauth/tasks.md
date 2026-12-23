@@ -1689,7 +1689,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-66 — Cliente OAuth de pruebas y pruebas estáticas
 
 - **Descripción**: Cliente que recorre DCR, CIMD, código, dispositivo y revocación; `test_auth_cache.py` con los módulos nuevos; prueba de que ningún token sale a un host externo.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 20h · real —
 - **Tiempo IA (ejec.)**: est. 2.05h · real —
 - **Previsión IA**: 567 k in / 49 k out tok
@@ -1699,8 +1699,13 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Cada excepción nueva del resolvedor con su justificación
-- [ ] Un envío de token a un host externo deja la prueba en rojo (mutante)
+- [x] Cada excepción nueva del resolvedor con su justificación — `test_the_exceptions_of_the_authorization_server_are_these_and_each_says_why`: lista cerrada de los módulos de OAuth
+- [x] Un envío de token a un host externo deja la prueba en rojo (mutante) — `test_a_leak_is_seen` (13 fugas), `test_a_token_that_kairos_mcp_gives_to_somebody_else_is_seen` y `test_another_request_is_red`
+- RED: las pruebas comprueban lo ya hecho en T-55 a T-64, así que el rojo son mutantes del servidor. En `test_oauth_e2e`: dar todos los proyectos visibles del usuario, no admitir la barra final de `resource` y no revocar. En `test_no_token_egress`: escribir el verificador en un log y añadir una cabecera a la descarga de CIMD. Los cinco, detectados · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: `test_oauth_e2e` 8 OK, `test_no_token_egress` 5 OK y `test_auth_cache` OK; en total, 22 módulos (OAuth, permisos, nginx, recorrido de rutas, `test_observability` y la guía de identidad), 407 pruebas, 0 fallos, errores y omitidas. `SUITE` completa: pendiente de la CI.
+- **Changelog**: n/a: pruebas.
+
+**Notas**: `test_oauth_e2e` usa sockets reales de loopback: la API y kairos-mcp en una dirección, como tras nginx, y el documento CIMD por el proxy `memory-egress` real. nginx no está en ese recorrido (lo cubren `test_nginx_routes` y `test_nginx_portal`). `ask_token` admite cualquier concesión: T-68 añade ahí el dispositivo, sin pruebas omitidas ahora. `test_no_token_egress` mira lo que envían los dos servidores, las direcciones pedidas y redirigidas y los registros antes de la redacción. Quedan fuera del recorrido vivo las rutas que no ejecuta, que cubre la lista estática de salidas.
 
 ### T-67 — Revisión y cierre de fase
 
