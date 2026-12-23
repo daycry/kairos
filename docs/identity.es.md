@@ -268,6 +268,8 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Ver mis identidades vinculadas | `GET /v1/auth/identities` | `account.sessions` | — |
 | Ver mis sesiones | `GET /v1/auth/sessions` | `account.sessions` | — |
 | Cerrar las demás sesiones | `POST /v1/auth/sessions/revoke-others` | `account.sessions` | — |
+| Ver qué pide una aplicación | `GET /v1/oauth/requests/{request_id}` | Sesión | — |
+| Permitir o rechazar su acceso | `POST /v1/oauth/requests/{request_id}/decision` | Sesión, y todos los permisos del nivel en cada proyecto elegido | — |
 | Listar usuarios | `GET /v1/users/directory` | `users.list` | — |
 | Deshabilitar o rehabilitar | `PATCH /v1/users/{user_id}` | `users.manage` | `admin disable-user` / `admin enable-user` |
 | Sustituir permisos | `PUT /v1/users/{user_id}/grants` | `users.manage` | — |

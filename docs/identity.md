@@ -274,6 +274,8 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | See my linked identities | `GET /v1/auth/identities` | `account.sessions` | — |
 | See my sessions | `GET /v1/auth/sessions` | `account.sessions` | — |
 | Close the other sessions | `POST /v1/auth/sessions/revoke-others` | `account.sessions` | — |
+| See what an application asks for | `GET /v1/oauth/requests/{request_id}` | Session | — |
+| Allow or refuse its access | `POST /v1/oauth/requests/{request_id}/decision` | Session, and every permission of the level in each chosen project | — |
 | List users | `GET /v1/users/directory` | `users.list` | — |
 | Disable or enable | `PATCH /v1/users/{user_id}` | `users.manage` | `admin disable-user` / `admin enable-user` |
 | Replace permissions | `PUT /v1/users/{user_id}/grants` | `users.manage` | — |
