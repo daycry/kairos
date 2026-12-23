@@ -27,13 +27,15 @@ BODIES = {
 }
 QUERIES = {'kairos_observation_search': {'query': 'q'}, 'kairos_corpus': {'name': 'c'}, 'memory_delete_document': {'version': 1}, 'kairos_session_summary': {'project_id': 'p1'}, 'kairos_note_versions': {'project_id': 'p1'}}
 
+NOT_STORED = 'well_known_unknown'  # the operation_id of the 404 of any other `/.well-known` path: public, and it never reaches the store, so a NUL there is one more unknown path
+
 
 class PathTextTests(UsersFixture):
     def test_a_nul_in_any_parameter_of_a_path(self):
         root, headers = self.root()
         walked = 0
         for route in self.app.routes:
-            names = re.findall(r'\{(\w+)', route.path) if isinstance(route, APIRoute) else []
+            names = re.findall(r'\{(\w+)', route.path) if isinstance(route, APIRoute) and route.operation_id != NOT_STORED else []
             for spoiled in names:
                 url = route.path
                 for name in names:
@@ -48,6 +50,15 @@ class PathTextTests(UsersFixture):
                     self.assertNotIn(self.client().request(method, url, params=QUERIES.get(route.operation_id), json=BODIES.get(route.operation_id), headers={'Origin': headers['Origin']}).status_code, (200, 422, 503), 'the credential goes first')
                 walked += 1
         self.assertGreaterEqual(walked, 45)
+
+    def test_a_nul_in_an_unknown_well_known_path_is_a_404(self):
+        self.assertIn(NOT_STORED, [route.operation_id for route in self.app.routes if isinstance(route, APIRoute)], 'the exception of the walk names a route that exists')
+        root, headers = self.root()
+        for path in ('/.well-known/a%00b', '/.well-known/oauth-protected-resource%00', '/.well-known%00'):
+            for who, client, sent in (('nobody', self.client(), {}), ('a session', root, headers), ('a key', self.client(), {'Authorization': 'Bearer ' + self.key_of()})):
+                with self.subTest(path=path, who=who):
+                    answer = client.get(path, headers=sent)
+                    self.assertEqual((answer.status_code, answer.json()['error']['code']), (404, 'not_found'), answer.text)
 
 
 class DataErrorTests(UsersFixture):

@@ -27,8 +27,10 @@ export interface Capabilities {
 export function canOpenAccount({ actions }: Capabilities): boolean {
   return actions.includes('account.sessions');
 }
+/** How a key was issued; a newer server may send others. */
+export type KeyKind = 'legacy' | 'oauth' | 'ci' | 'service' | (string & {});
 /** The key a bearer request was made with; never the token. */
-export interface KeyIdentity { id: string; name: string; prefix: string; expires_at?: string | null; project_ids?: string[]; scopes?: Scope[] }
+export interface KeyIdentity { id: string; name: string; prefix: string; expires_at?: string | null; project_ids?: string[]; scopes?: Scope[]; kind?: KeyKind; client_name?: string | null }
 export interface Auth { actor: Actor; csrf_token: string; capabilities?: Capabilities | null; key?: KeyIdentity | null }
 export interface WebSession { id: string; created_at?: string | null; expires_at: string; client_ip?: string | null; current: boolean }
 /** An account of Google that opens the portal for the user. */
