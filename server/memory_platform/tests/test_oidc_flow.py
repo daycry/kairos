@@ -244,6 +244,18 @@ class StartTests(GoogleFixture):
         self.assertEqual((self.one('SELECT count(*) FROM memory.oidc_states'), self.failures()), (0, 0))
         self.start(browser)
 
+    def test_the_other_name_of_this_machine_is_told_the_public_address(self):
+        """T-51: the quick package allows only the address of its setup. Opened as `localhost` instead of `127.0.0.1` (or the other way round) it answered 403 and the button led nowhere."""
+        for public, other in (('http://127.0.0.1:5173', 'http://localhost:5173'), ('http://localhost:5173', 'http://127.0.0.1:5173')):
+            browser = self.client(self.application(public_url=public, allowed_origins=(public,), cookie_secure=False))
+            answer = self.ask(browser, headers={'Origin': other})
+            self.assertEqual((answer.status_code, answer.json()['error'].get('public_url')), (409, public), answer.text)
+            for origin in (other + '1', other.replace('http:', 'https:'), other + '.example.com', other + '/', 'http://localhost', 'http://[', 'null', ''):
+                self.assertEqual(self.ask(browser, headers={'Origin': origin}).status_code, 403, origin)
+        browser = self.client(self.application())
+        self.assertEqual(self.ask(browser, headers={'Origin': 'http://localhost:5173'}).status_code, 403, 'a public server says nothing to it')
+        self.assertFalse(self.stub.calls)
+
     def test_another_port_of_the_public_host_shares_the_cookie_and_enters(self):
         origin = 'http://127.0.0.1:5173'
         browser = self.client(self.application(public_url='http://127.0.0.1:8791', allowed_origins=(origin,), cookie_secure=False))

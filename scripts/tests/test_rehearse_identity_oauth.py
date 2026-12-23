@@ -1,13 +1,18 @@
-"""H1 with a fake deployment and independent session and key transports."""
+"""H1 and H2 with a fake deployment and independent session and key transports."""
+import base64
 from contextlib import redirect_stderr
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import StringIO
+from ipaddress import ip_address, ip_network
 import json
 from pathlib import Path
 import runpy
 import tempfile
+from threading import Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -242,6 +247,258 @@ class H1Tests(unittest.TestCase):
                     report, f = self.exercise((state, route), Error)
                     self.assertIs(report['share_revoked_next_request'], False)
                     self.assertEqual(f.reads[-1], (state, route))
+
+
+H2_PROJECT = 'kairos-oauth-h2'
+WEB = 'http://127.0.0.1:18081'
+
+
+class H2Fixture:
+    """The deployed stack as `h2` sees it: accounts, links, invitations and sessions in memory, and the answers of the proxy."""
+
+    def __init__(self, root, fault=None):
+        self.root, self.fault = root, fault
+        self.private = root / '.private' / ('rehearsal-' + H2_PROJECT)
+        self.commands, self.environments = [], []
+        self.subjects, self.links = {}, {'admin@example.com': 'admin'}
+        self.addresses = {}  # the last one Google gave for each subject, as the server keeps it
+        self.invitations, self.flows, self.sessions = {}, {}, {}
+        self.google, self.sensitive, self.image = False, [], ''
+
+    def run(self, cmd, timeout, environment):
+        self.commands.append(cmd)
+        if Path(cmd[1]).name == 'deploy-memory.py':
+            assert cmd[2:6] == ['--apply', '--fresh', '--project-name', H2_PROJECT]
+            assert '--embed-stub' in cmd and cmd[-2:] == ['--google-email', 'admin@example.com']
+            secrets = Path(cmd[cmd.index('--secret-dir') + 1])
+            secrets.mkdir()
+            (secrets / 'google_client_secret').touch()
+            (self.private / 'memory-platform.env').touch()
+            (self.private / 'compose.override.yml').write_text(SCRIPT['deployment'].isolation_override(H2_PROJECT, 18080, 18081, embed_stub=True), encoding='utf-8')
+            self.image = f'rehearsal-{H2_PROJECT}-api:latest'
+            return int(self.fault == 'deploy'), '', ''
+        assert cmd[0] == 'docker'
+        if cmd[1] == 'run':
+            assert cmd[2:5] == ['--rm', '--network', 'none'] and cmd[-2:] == ['memory_platform.tests.google_server', 'certificates']
+            return 0, json.dumps({'ca': 'CA', 'server': 'SERVER', 'ca_file': '/site/certifi/cacert.pem'}), ''
+        if cmd[1] == 'compose':
+            assert cmd[2:4] == ['-p', H2_PROJECT]
+            return self.compose(cmd, environment)
+        if cmd[1:3] == ['image', 'rm']:
+            self.image = ''
+            return 0, '', ''
+        if cmd[1:3] == ['network', 'ls'] and '--quiet' in cmd:
+            return 0, 'n1', ''
+        if cmd[1:3] == ['network', 'inspect']:
+            subnet = '192.88.99.0/24' if self.fault == 'subnet' else '172.17.0.0/16'
+            return 0, json.dumps([{'Name': 'other', 'IPAM': {'Config': [{'Subnet': subnet}, {'Subnet': 'fd00::/64'}]}}]), ''
+        return 0, self.image if cmd[1:3] == ['image', 'ls'] else '', ''
+
+    def compose(self, cmd, environment):
+        if 'down' in cmd:
+            if self.google:  # without the second file its network would stay
+                assert any(part.endswith('compose.google.yml') for part in cmd)
+            return 0, '', ''
+        files = [Path(cmd[i + 1]) for i, part in enumerate(cmd) if part == '-f']
+        assert files[-1].name == 'compose.google.yml'
+        if 'up' in cmd:
+            assert cmd[-3:] == ['google', 'memory-egress', 'memory-api'] and '--no-deps' in cmd
+            text = files[-1].read_text(encoding='utf-8')
+            secret = (files[-1].parents[1] / 'secrets/google_client_secret').read_text(encoding='utf-8').strip()
+            assert secret and secret not in text and environment['REHEARSAL_GOOGLE_SECRET'] == secret and environment['MEMORY_PUBLIC_URL'] == WEB
+            self.google, self.secret = True, secret
+            return 0, '', ''
+        if 'logs' in cmd:
+            hosts = [h for h in SCRIPT['GOOGLE_HOSTS'] if h != self.fault]
+            leak = {'leak-secret': self.secret, 'leak-code': self.sensitive[-1], 'leak-invitation': 'kinv_synthetic'}.get(self.fault, '')
+            return 0, '\n'.join(f'host={h} result=200' for h in hosts) + '\n' + leak, ''
+        if 'run' in cmd:
+            assert cmd[cmd.index('run'):][:5] == ['run', '--rm', '--no-deps', '-T', 'memory-admin']
+            return self.admin(cmd[cmd.index('run') + 5:])
+        if 'psql' in cmd:
+            return 0, '!external' + ('\nscrypt$old' if self.fault == 'old-hash' else ''), ''
+        if cmd[-3:] == [SCRIPT['RESOLVE'], 'outside.example.com', 'private.example.com']:
+            return 0, json.dumps({'outside.example.com': '192.88.99.2', 'private.example.com': '' if self.fault == 'no-dns' else '10.0.0.1'}), ''
+        assert cmd[-2] == SCRIPT['EGRESS_PROBE']
+        want = json.loads(cmd[-1])
+        allowed = tuple(f'CONNECT {h}:443' for h in SCRIPT['GOOGLE_HOSTS']) + ({'open': ('CONNECT outside',), 'private': ('CONNECT private',)}.get(self.fault, ()))
+        return 0, json.dumps({'lines': {line: 200 if line.startswith(allowed) else 403 for line in want['lines']},
+                              'urls': {url: 404 if url.endswith('googleapis.com/') else 200 for url in want['urls']}}), ''
+
+    def admin(self, arguments):
+        if self.fault == 'refused' and arguments[0] == 'unlink-identity':
+            return 1, '', 'Container Created\nunlink_identity_failed: last_administrator ' + self.secret + '\n'
+        if arguments[0] == 'set-password':
+            return (0, '', '') if self.fault == 'set-password' else (1, '', 'password_auth_removed: Kairos has no passwords')
+        assert arguments[1:3] == ['--username', 'admin'] and arguments[3] == '--email'
+        if arguments[0] == 'link-identity':
+            self.links[arguments[4]] = 'admin'
+        else:
+            assert arguments[0] == 'unlink-identity'
+            subject = next((k for k, v in self.addresses.items() if v == arguments[4] and k in self.subjects), None)
+            if not subject:
+                return 1, '', 'unlink_identity_failed: not_found'
+            if self.fault != 'unlink':
+                self.subjects.pop(subject)
+            self.sessions = {k: v for k, v in self.sessions.items() if v != 'admin'}
+        return 0, '{}', ''
+
+    def portal(self, origin):
+        assert origin == WEB
+        return H2Browser(self)
+
+
+class H2Browser:
+    def __init__(self, fixture):
+        self.f, self.headers = fixture, {}
+
+    def exchange(self, path, value=None, method=None):
+        f, user = self.f, self.f.sessions.get(id(self))
+        gone = lambda code: (410, json.dumps({'error': {'code': code}}))
+        if path == '/v1/auth/google/start':
+            token = value.get('invitation_token')
+            if token and f.invitations.get(token) != 'pending' and f.fault != 'reuse':
+                return 403, json.dumps({'error': {'code': 'invitation_invalid'}})
+            state = f'state-{len(f.flows)}-synthetic'
+            f.flows[state] = [self, token, value.get('return_to', '/app')]
+            query = {'client_id': SCRIPT['GOOGLE_CLIENT_ID'], 'redirect_uri': WEB + '/oauth/google/callback', 'state': state, 'nonce': 'n', 'code_challenge': 'c',
+                     'code_challenge_method': 'plain' if f.fault == 'no-pkce' else 'S256'}
+            return 200, json.dumps({'authorize_url': 'https://accounts.google.com/o/oauth2/v2/auth?' + urlencode(query)})
+        if path == '/v1/auth/me':
+            return (200, json.dumps({'actor': {'username': user}, 'csrf_token': 't', 'capabilities': {'actions': ['invites.manage'] if user == 'admin' else []}})) if user else (401, '{}')
+        if path == '/v1/auth/login':
+            return (200, '{}') if f.fault == 'password' else gone('password_auth_removed')
+        if path == '/v1/auth/password':
+            assert user == 'person@example.com'
+            return gone('password_auth_removed')
+        if path == '/v1/users':
+            assert user == 'admin'
+            return gone('use_invitation')
+        if path == '/v1/projects':
+            return 200, json.dumps({'projects': [{'id': 'h2-shared'}, {'id': 'personal-0'}][:1 if f.fault == 'grants' else 2]} if value is None else {})
+        assert path == '/v1/invitations' and user == 'admin' and value == {'email': 'person@example.com', 'grants': [{'project_id': 'h2-shared', 'level': 'read'}]}
+        f.invitations['kinv_synthetic'] = 'pending'
+        return 201, json.dumps({'url': WEB + '/app/invite#kinv_synthetic'})
+
+    def request(self, path, value=None, method=None):
+        status, body = self.exchange(path, value, method)
+        assert status < 400, (path, status)
+        return json.loads(body)
+
+    def exchange_response(self, path):
+        f, query = self.f, dict(parse_qsl(urlsplit(path).query))
+        claims = json.loads(base64.urlsafe_b64decode(query['code']))['claims']
+        f.sensitive.append(query['code'])
+        flow = f.flows.get(query['state'])
+        if not flow or (flow[0] is not self and f.fault != 'any-browser'):
+            return self.go('/login?error=access_denied')
+        del f.flows[query['state']]
+        if flow[1] and claims['email'] != 'person@example.com':
+            return self.go('/login?error=invitation_other_account')
+        user = f.subjects.get(claims['sub']) or f.links.pop(claims['email'], None)
+        if flow[1]:
+            f.invitations[flow[1]], user = 'used', claims['email']
+        if not user and f.fault == 'stranger':
+            user = 'admin'
+        if not user:
+            return self.go('/login?error=access_denied')
+        f.subjects[claims['sub']] = f.sessions[id(self)] = user
+        f.addresses[claims['sub']] = claims['email']
+        return self.go(flow[2])
+
+    @staticmethod
+    def go(address):
+        return 303, b'', {'Location': address}
+
+
+class H2Tests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.args = SimpleNamespace(project_name=H2_PROJECT, stage='h2', embed_stub=True)
+
+    def exercise(self, fault=None):
+        fixture = H2Fixture(self.root, fault)
+        runner = SCRIPT['GoogleRehearsal'](self.args, self.root, fixture.run, fixture.portal)
+        fixture.kept = []  # browsers stay alive: their id is their cookie jar
+        runner.portal_factory = lambda origin: fixture.kept.append(fixture.portal(origin)) or fixture.kept[-1]
+        with patch.object(runner, 'select_ports', return_value=(18080, 18081)), redirect_stderr(StringIO()):
+            if fault:
+                with self.assertRaises(Error) as raised:
+                    runner.apply()
+                self.assertNotIn(runner.google_secret, str(raised.exception))
+            else:
+                runner.apply()
+        if fault != 'subnet':
+            self.assertEqual(sum('down' in c for c in fixture.commands), 1)
+            self.assertEqual(runner.report['cleanup'], 'complete')
+            self.assertFalse(runner.private.exists() or runner.work.exists())
+        self.assertNotIn(runner.google_secret, json.dumps(runner.report))
+        self.assertFalse(any(runner.google_secret in part for command in fixture.commands for part in command))
+        return runner.report
+
+    def test_h2(self):
+        report = self.exercise()
+        self.assertEqual({mark: report[mark] for mark in SCRIPT['H2_MARKS']}, dict.fromkeys(SCRIPT['H2_MARKS'], True))
+        self.assertEqual(set(report['egress']['lines'].values()), {200, 403})
+
+    def test_bad_evidence_keeps_the_mark_false(self):
+        for fault, mark in [('any-browser', 'google_login'), ('stranger', 'google_login'), ('no-pkce', 'google_login'), ('oauth2.googleapis.com', 'google_login'),
+                            ('grants', 'invitation_accepted'), ('reuse', 'invitation_accepted'), ('unlink', 'cli_recovery'),
+                            ('password', 'no_passwords'), ('set-password', 'no_passwords'), ('old-hash', 'no_passwords'),
+                            ('open', 'egress_allowlist'), ('private', 'egress_allowlist'), ('no-dns', 'egress_allowlist'),
+                            ('leak-secret', 'egress_allowlist'), ('leak-code', 'egress_allowlist'), ('leak-invitation', 'egress_allowlist')]:
+            with self.subTest(fault=fault):
+                report = self.exercise(fault)
+                marks = SCRIPT['H2_MARKS']
+                self.assertEqual([m for m in marks if report[m]], list(marks[:marks.index(mark)]))
+
+    def test_a_refused_operator_command_says_which_and_why(self):
+        fixture = H2Fixture(self.root, 'refused')
+        runner = SCRIPT['GoogleRehearsal'](self.args, self.root, fixture.run, fixture.portal)
+        runner.google_secret = fixture.secret = 'synthetic-secret'
+        runner.web_origin, runner.web_port, runner.google_file = WEB, 18081, Path('compose.google.yml')
+        with self.assertRaisesRegex(Error, r'^unlink-identity exited 1: unlink_identity_failed: last_administrator \*\*\*$'):
+            runner.operator('unlink-identity', '--username', 'admin', '--email', 'admin@example.com')
+
+    def test_stops_before_or_after_the_deployment(self):
+        self.assertEqual(self.exercise('subnet')['steps'], ['preflight'])
+        self.exercise('deploy')
+
+    def test_only_the_simulated_google_is_reachable(self):
+        """The one way out of the proxy is an internal network whose addresses the proxy of production takes for global; the installed networks and hosts are not touched."""
+        text = SCRIPT['google_override'](H2_PROJECT, Path('/work'), '/site/certifi/cacert.pem')
+        egress = text[text.index('  memory-egress:'):text.index('  memory-api:')]
+        self.assertIn('networks: !override\n      oidc-egress: {aliases: [oidc-listener]}\n      google: {}\n', egress)
+        self.assertNotIn('image', egress)
+        self.assertIn('networks:\n  google:\n    internal: true\n', text)
+        for host in SCRIPT['GOOGLE_HOSTS']:
+            self.assertIn(host, (ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))
+        address = ip_address(SCRIPT['GOOGLE_IP'])
+        self.assertTrue(address.is_global and address in ip_network(SCRIPT['GOOGLE_SUBNET']))
+        self.assertNotIn('knowledge-graphs', text)
+
+    def test_browser_shows_redirections(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(303)
+                self.send_header('Location', '/seen')
+                self.send_header('Set-Cookie', 'memory_session=synthetic; Path=/')
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+        server = HTTPServer(('127.0.0.1', 0), Handler)
+        self.addCleanup(server.server_close)
+        thread = Thread(target=server.handle_request)
+        thread.start()
+        browser = SCRIPT['Browser'](f'http://127.0.0.1:{server.server_port}')
+        status, _, headers = browser.exchange_response('/oauth/google/callback')
+        thread.join()
+        self.assertEqual((status, headers['Location']), (303, '/seen'))
+        jar = next(handler.cookiejar for handler in browser.client.handlers if hasattr(handler, 'cookiejar'))
+        self.assertEqual([cookie.name for cookie in jar], ['memory_session'])
 
 
 if __name__ == '__main__':
