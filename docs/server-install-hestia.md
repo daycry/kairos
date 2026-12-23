@@ -138,7 +138,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://kairos.example.com/metrics     
 python3 scripts/deploy-memory.py --apply                                              # ends with "Kairos deployment verified"
 ```
 
-Open `https://kairos.example.com/app/` with the Google account of the administrator (`--google-email` in the installation, or `memory-admin link-identity`, as in [First access](server-install.md#first-access-and-first-project)). Then check that the session stores **your** IP, and not `127.0.0.1` or the Docker gateway, as described in [Keys and access](operations.md#claves-y-acceso). This check replaces the one of the chain Caddy → `portal-edge` → nginx → API in the general guide: here the chain is Hestia nginx → `portal-edge` → nginx → API.
+Open `https://kairos.example.com/app/` with the Google account of the administrator (`--google-email` in the installation, or `memory-admin link-identity`, as in [First access](server-install.md#first-access-and-first-project)). Then check that the session stores **your** IP, and not `127.0.0.1` or the Docker gateway, as described in [Keys and access](operations-access.md#login-limits-and-the-client-address). This check replaces the one of the chain Caddy → `portal-edge` → nginx → API in the general guide: here the chain is Hestia nginx → `portal-edge` → nginx → API.
 
 ## If the VPS has Portainer
 
@@ -151,5 +151,5 @@ You can use Portainer to look at Kairos: containers, logs and state. Kairos appe
 
 ## Backups and updates
 
-- Hestia backups do not include Docker volumes. Use the encrypted copies of Kairos and test the isolated restore, as described in [operations and recovery](operations.md).
+- Hestia backups do not include Docker volumes. Use the encrypted copies of Kairos and test the isolated restore, as described in [operations and recovery](operations-backup.md).
 - Updating Hestia changes nothing in Kairos, because templates with a name of their own are kept. To update Kairos, fetch the new code, run `python3 scripts/deploy-memory.py --apply` and verify again. To go from 0.4.x to 0.5.0, add `--stop-services-before-migrate`.

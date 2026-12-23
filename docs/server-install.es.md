@@ -2,7 +2,7 @@
 
 # Instalar el servidor desde cero
 
-Esta guía instala una instancia nueva. Para actualizar una instalación con datos utiliza [operación y recuperación](operations.md). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
+Esta guía instala una instancia nueva. Para actualizar una instalación con datos utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
 
 | Modalidad | Para quién | Embeddings |
 |---|---|---|
@@ -82,7 +82,7 @@ Si la API aún está arrancando, espera unos segundos y repite el último comand
 <!-- H2: login -->
 Abre [el portal local](http://127.0.0.1:5173/) o la dirección HTTPS definitiva. En remoto configura antes un proxy que conserve Host y el origen del navegador. HTTP solo se admite en local.
 
-Introduce el código temporal y elige una contraseña de al menos 12 caracteres para `admin`. En **Memoria**, deja la generación desactivada o selecciona las funciones y el proveedor. Confirma la dirección, espera al reinicio y entra en **Configuración** para crear el primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.md) si el portal no vuelve a estar disponible.
+Introduce el código temporal y elige una contraseña de al menos 12 caracteres para `admin`. En **Memoria**, deja la generación desactivada o selecciona las funciones y el proveedor. Confirma la dirección, espera al reinicio y entra en **Configuración** para crear el primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.es.md) si el portal no vuelve a estar disponible.
 
 ### Opcional · Construir el ZIP desde el código fuente
 
@@ -179,7 +179,7 @@ Utiliza un nombre DNS y un proxy HTTPS. El ejemplo [Caddyfile.example](../server
 
 Configura `MEMORY_ALLOWED_ORIGINS` con el origen HTTPS exacto y `MEMORY_COOKIE_SECURE=1` antes de recrear los servicios. Un origen es el esquema y el dominio, sin rutas ni barra final. Para los clientes, la URL base será la dirección HTTPS del servidor y MCP estará en `/mcp/`; no necesitan acceso a carpetas remotas.
 
-Comprueba en el VPS la cadena Caddy → `portal-edge` → nginx → API. Cuando el verificador abre sesión, envía una IP de prueba por el puerto local y comprueba la IP guardada en la sesión. Si usas `--verify-key-file`, sigue la comprobación manual de [Claves y acceso](operations.md#claves-y-acceso).
+Comprueba en el VPS la cadena Caddy → `portal-edge` → nginx → API. Cuando el verificador abre sesión, envía una IP de prueba por el puerto local y comprueba la IP guardada en la sesión. Si usas `--verify-key-file`, sigue la comprobación manual de [Claves y acceso](operations-access.es.md#límites-de-acceso-y-ip-del-cliente).
 
 ### Cloudflare delante del servidor
 
@@ -205,10 +205,10 @@ En una instalación existente, actualiza el código y utiliza:
 python scripts/deploy-memory.py --apply
 ```
 
-El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.5.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations.md#retroceso-de-un-despliegue---rollback)). Para diagnosticar sin modificar servicios:
+El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.5.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
 
 ```powershell
 python scripts/diagnose-deployment.py
 ```
 
-El despliegue registra su resultado privado en `.private/deployment-status.json`. Para comprobar también las herramientas y los documentos, usa `--verify-key-file` con una clave existente de lectura para los proyectos necesarios. Las copias, restauraciones aisladas, recuperación de trabajos y problemas de conexión están documentados en [operación](operations.md).
+El despliegue registra su resultado privado en `.private/deployment-status.json`. Para comprobar también las herramientas y los documentos, usa `--verify-key-file` con una clave existente de lectura para los proyectos necesarios. Las copias, restauraciones aisladas, recuperación de trabajos y problemas de conexión están documentados en [operación](operations.es.md).

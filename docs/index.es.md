@@ -24,7 +24,7 @@
 | Explorar código local de forma explícita | [Análisis local](code-analysis.md) |
 | Validar un cliente contra los esquemas y las herramientas | [Contratos](contracts/README.es.md) · [OAuth para clientes (borrador)](contracts/kairos-oauth-clients.es.md) |
 | Verificar el paquete del cliente y su publicación | [Entrega CLI](release-cli.md) |
-| Desplegar, comprobar trabajos o recuperar una copia | [Operación](operations.md) |
+| Desplegar, comprobar trabajos o recuperar una copia | [Operación](operations.es.md) |
 | Conocer componentes, permisos y límites implementados | [Arquitectura](architecture.es.md) |
 | Saber por qué E5 Small es el modelo local | [Elección del modelo](../packaging/standalone/EMBEDDINGS.es.md) |
 | Localizar fuentes para mantenimiento o agentes | [Índice de conocimiento](RAG-INDEX.es.md) |
@@ -59,7 +59,7 @@ El inglés es el idioma por defecto (`X.md`) y la edición en español está a s
 | [Configuración](configuration.md) | [Entrega CLI](release-cli.md) |
 | [Identidad](identity.md) | [Estudio del parser](cli-parser-research.md) |
 | [Integración](integration.md) | |
-| [Operación](operations.md) | |
+| [Operación](operations.es.md) | |
 | README del [cliente](../client/README.md), del [servidor MCP](../mcp/README.md) y del [paquete](../packaging/standalone/README.md) | |
 
 El roadmap conserva el idioma en que se escribió cada plan.

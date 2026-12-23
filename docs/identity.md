@@ -169,7 +169,7 @@ _ = titular.post("/v1/auth/sessions/revoke-others").raise_for_status()
 equipo_id, equipo_ruta = emitir(titular, "lucia-portatil-nuevo", ["read", "write"])
 ```
 
-Si también se perdió el acceso a la cuenta de Google, recupérala con Google y revisa el inventario completo. Consulta los [procedimientos de operación](operations.md#claves-y-acceso) para comprobar las emisiones vinculadas a la clave.
+Si también se perdió el acceso a la cuenta de Google, recupérala con Google y revisa el inventario completo. Consulta los [procedimientos de operación](operations-access.es.md#una-clave-filtrada-o-un-equipo-perdido) para comprobar las emisiones vinculadas a la clave.
 
 ## 8. Baja de máquina
 

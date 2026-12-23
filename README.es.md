@@ -180,7 +180,7 @@ python scripts/deploy-memory.py
 python scripts/deploy-memory.py --apply
 ```
 
-El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. Para pasar de 0.4.x a 0.5.0, reserva una ventana de mantenimiento y añade `--stop-services-before-migrate`. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations.md#desplegar).
+El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. Para pasar de 0.4.x a 0.5.0, reserva una ventana de mantenimiento y añade `--stop-services-before-migrate`. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations-upgrade.es.md#actualizar).
 
 **Instalación rápida.** La 0.5.0 está pensada para instalaciones nuevas y no hay un procedimiento probado para actualizar una existente. No sustituyas su Compose sin una copia de los cinco volúmenes.
 
@@ -189,7 +189,7 @@ Lee el [registro de cambios](CHANGELOG.es.md) antes de actualizar.
 ## Copias de seguridad
 
 - **Instalación rápida.** Para el stack con `docker compose -p kairos -f kairos-compose.yaml stop` y copia **juntos** sus cinco volúmenes: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings` y `kairos_provider`. Contienen credenciales: protege la copia. No uses nunca `down -v`.
-- **Despliegue avanzado.** `memory-admin backup` escribe una copia con un manifiesto SHA-256. El servicio opcional `memory-backup` hace copias cifradas periódicas y las saca del servidor. [Copias y restauración](docs/operations.md#inspección-y-copia-de-base).
+- **Despliegue avanzado.** `memory-admin backup` escribe una copia con un manifiesto SHA-256. El servicio opcional `memory-backup` hace copias cifradas periódicas y las saca del servidor. [Copias y restauración](docs/operations-backup.es.md).
 
 Una copia solo sirve si se restaura. Pruébala en una base aislada.
 
@@ -219,7 +219,7 @@ cd client && npm test
 cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-La [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) ejecuta esto y las pruebas de los scripts, una [puerta de calidad de la búsqueda](docs/operations.md#medir-la-calidad-de-recuperación-retrieval-eval) y la comprobación de que los contratos exportados coinciden con el código. Falla si la suite del backend tiene menos de 2518 pruebas o se salta alguna. No ejecutes nunca las pruebas contra una base en uso.
+La [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) ejecuta esto y las pruebas de los scripts, una [puerta de calidad de la búsqueda](docs/operations-tuning.es.md#medir-la-calidad-de-recuperación-retrieval-eval) y la comprobación de que los contratos exportados coinciden con el código. Falla si la suite del backend tiene menos de 2518 pruebas o se salta alguna. No ejecutes nunca las pruebas contra una base en uso.
 
 La documentación se escribe en inglés (`X.md`) y en español (`X.es.md`). `scripts/tests/test_docs_bilingual.py` comprueba que las dos ediciones se corresponden.
 
@@ -232,7 +232,7 @@ La documentación se escribe en inglés (`X.md`) y en español (`X.es.md`). `scr
 | Usar el portal | [Manual](docs/manual.md) |
 | Gestionar personas, proyectos y claves | [Identidad](docs/identity.md) |
 | Elegir modelos, puertos y políticas | [Configuración](docs/configuration.md) |
-| Operar, copiar y restaurar | [Operación](docs/operations.md) |
+| Operar, copiar y restaurar | [Operación](docs/operations.es.md) |
 | Construir sobre Kairos | [Contratos](docs/contracts/README.es.md) · [Integración](docs/integration.md) · [Servidor MCP](mcp/README.md) |
 | Saber cómo está hecho | [Arquitectura](docs/architecture.es.md) · [Elección del modelo de embeddings](packaging/standalone/EMBEDDINGS.es.md) |
 | Seguir el desarrollo | [Registro de cambios](CHANGELOG.es.md) · [Roadmap](docs/roadmap/README.md) |
