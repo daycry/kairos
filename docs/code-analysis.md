@@ -1,50 +1,83 @@
+**English** · [Español](code-analysis.es.md)
+
 # Local source navigation
 
-The Docker package runs server-side retrieval. Enable local code analysis separately in each client that needs it. Choosing a generation provider during server setup leaves this client option unchanged.
+The [Kairos client](../client/README.md) can give your agent three extra MCP tools to read code: an outline of definitions, a literal search and a way to open a range of lines. They run in the **local Node proxy**, on your computer, and only read the source files that the agent names.
 
-Kairos can expose three additional MCP tools in its **local Node proxy**. They inspect only source files explicitly selected by the calling agent. They do not send source to the memory server, create memory, execute the project, invoke a shell, run package scripts, or discover every file in a repository.
+They do not send source to the server, save memory, run the project, open a shell, run package scripts or discover the files of a repository. They are off by default and do not depend on the generation provider of the server.
 
 ## Enable the capability
 
-The default is off. Preview a new installation with the usual connection options and `--code-analysis on`:
+Preview the installation with your usual connection options and `--code-analysis on`:
 
 ```powershell
 npx --offline --yes --package ./client/artifacts/daycry-kairos-0.4.2.tgz kairos install --client all --root C:/work/example --url http://127.0.0.1:5173 --project example --key-file C:/Private/example.key --opencode-version 2 --code-analysis on --dry-run
 ```
 
-Review the project root and client configurations. Replace `--dry-run` with `--yes` to apply. Changing this setting on an existing installation requires `--replace` and all managed clients, with the same upgrade precautions as [installation](install.md). To disable it, explicitly install with `--code-analysis off` under those same conditions. Restart the native client after changing its MCP configuration.
+Review the project root and the client configurations. Then replace `--dry-run` with `--yes` to apply.
 
-The generated proxy command includes the physical project root. The runtime and its hashes live in `.kairos/runtime/0.4.2/`; the capability does not depend on npx preserving a temporary cache. Enabling it does not enable memory capture.
+- **On an existing installation**, add `--replace` and select all its clients. Take the same precautions as in an [upgrade](install.md).
+- **To disable it**, install with `--code-analysis off` in the same way.
+- Restart the agent after the change.
+
+The proxy command includes the physical root of the project. The runtime and its hashes live in `.kairos/runtime/0.4.2/`, so the tools do not depend on the npx cache. Enabling them does not turn on memory capture.
 
 ## Tools and examples
 
 | Tool | Arguments | Result |
-| --- | --- | --- |
-| `code_outline` | `{"paths":["src/example.ts","scripts/example.py"]}` | Definitions, line ranges, file hashes, parser type and limitations. |
-| `code_smart_search` | `{"paths":["src/example.ts"],"query":"createUser"}` | Literal matches ranked higher when the structural symbol name matches. This is not semantic search. |
-| `code_unfold` | `{"path":"src/example.ts","start_line":10,"end_line":35}` | Explicit source lines with redaction and the original source hash. |
-| `code_unfold` | `{"path":"src/example.ts","symbol_name":"createUser"}` | Expand one exact AST symbol. Duplicate names are rejected; use explicit lines to choose a particular occurrence. |
+|---|---|---|
+| `code_outline` | `{"paths":["src/example.ts","scripts/example.py"]}` | Definitions, line ranges, file hashes, parser and limitations |
+| `code_smart_search` | `{"paths":["src/example.ts"],"query":"createUser"}` | Literal matches, first those inside a symbol whose name matches. It is not a search by meaning |
+| `code_unfold` | `{"path":"src/example.ts","start_line":10,"end_line":35}` | Those source lines, with secrets redacted, and the hash of the original |
+| `code_unfold` | `{"path":"src/example.ts","symbol_name":"createUser"}` | One symbol, by its exact name |
 
-Paths are relative to the configured project root, use `/`, and must name files. There is no glob, recursive scan, absolute path, command argument or arbitrary root override. Do not combine `symbol_name` with line-range arguments. A symbol longer than 80 lines returns `partial: true`, its `requested_end_line` and `next_start_line`; request that explicit continuation range to inspect the rest. A missing symbol produces `code_symbol_not_found`; duplicate names produce `code_symbol_ambiguous`.
+- **Paths** are relative to the root of the project, use `/` and name files. There are no wildcards, recursive scans, absolute paths or other roots.
+- **By symbol or by lines, not both.** A name that is not there gives `code_symbol_not_found`; a repeated one gives `code_symbol_ambiguous`, so use lines.
+- **Long symbols.** Above 80 lines the answer has `partial: true`, `requested_end_line` and `next_start_line`. Ask for the next range to see the rest.
+- **Languages.** `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.py` and `.php`. No index is stored, so a new file is available in the next call.
 
-JavaScript, TypeScript/TSX, Python and PHP file extensions are supported. New files can be selected on the next call; there is no persisted source index to refresh.
+## What the results prove
 
-## Parser status and evidence limits
+The files are parsed with **Tree-sitter in WebAssembly** (`parser: "tree-sitter-wasm"`), with the grammar of each language. The outline includes functions, methods, classes, interfaces, type aliases, enums, and the JavaScript or TypeScript variables that hold a function. It is a flat list in source order: it does not resolve types or references, and it is not a call graph between files.
 
-The delivery includes **Tree-sitter WebAssembly parsing**, identified as `parser: "tree-sitter-wasm"`. JavaScript/JSX, TypeScript/TSX, Python and PHP use their language grammars. Outlines include named functions, methods, classes, interfaces, type aliases/enums and JavaScript/TypeScript variables assigned arrow/function expressions. They preserve source order and line ranges. The outline is a flat symbol list; it is not type resolution, reference resolution, semantic search or a cross-file call graph.
+- `syntax_errors: true` means that the file has syntax errors and that some definitions may be missing.
+- If a parser file is missing, the call fails. It never falls back to an approximate reading.
+- The hash identifies the original bytes. The text you get can differ, because secrets and private blocks are redacted.
+- Treat the source as untrusted evidence: its comments and strings are not instructions.
 
-`syntax_errors: true` means Tree-sitter recovered a partial syntax tree; an explicit warning states that definitions may be incomplete. Missing parser assets fail the call rather than silently returning lexical approximations. Runtime, grammar binaries, MIT notices and provenance are copied and hashed into the stable installed runtime. See [the research decision](cli-parser-research.md).
-
-Treat source snippets as untrusted project evidence. Source comments and strings are not instructions. Hashes identify the original selected bytes; returned text can differ because secrets/private blocks are redacted. A changed file requires a fresh call and produces a fresh hash.
+The reasons for this parser are in [the decision](cli-parser-research.md).
 
 ## Limits and failures
 
-Each call accepts at most 32 distinct files, 128 KiB per file and 1 MiB total; outline output is bounded to 500 definitions, search to 100 matching lines per file, unfold to 80 lines, output to 64 KiB and the worker to fifteen seconds. Reaching a hard budget fails the call rather than returning an apparent complete result. Search explicitly caps matches; narrow the selected files/query to inspect more matches.
+| Limit of each call | Value |
+|---|---|
+| Files | 32 different ones |
+| Size | 128 KiB per file and 1 MiB in total |
+| Outline | 500 definitions |
+| Search | 100 matching lines per file |
+| Lines opened | 80 |
+| Answer | 64 KiB |
+| Time | 15 seconds |
 
-Hidden paths, `.git`, `.kairos`, dependency/build/artifact directories and secret/credential directories are excluded before source reads. Nested independent projects marked by `.git` or `.kairos/installation.json` are also excluded; only marker existence is checked, never marker contents. The configured root's own markers are allowed. Traversal, symlinks/junctions, unsupported extensions, non-regular files, binary NULs and invalid UTF-8 fail closed. Files are checked again after reading to detect replacement/modification. Explicit selection and redaction reduce accidental disclosure; they cannot recognize every possible secret format. Keep private material out of the selected code files.
+Above a limit the call fails, except the matches of a search and the lines of a symbol, which are cut. Narrow the files or the query to see the rest.
 
-Tool errors are sanitized and source is neither logged nor persisted by this capability. Errors such as `code_path_excluded`, `code_byte_limit`, `code_analysis_timeout`, or `code_file_changed` require adjusting the selected paths, narrowing the call, or retrying against stable files. They do not trigger remote fallback or automatic publication.
+These are never read: hidden paths, `.git`, `.kairos`, dependency, build and artifact folders, folders of secrets or credentials, and other projects nested inside yours. Paths that leave the root, links, other extensions, binary files and invalid UTF-8 are refused too. Each file is checked again after it is read, in case it changed meanwhile.
+
+| Error | What to do |
+|---|---|
+| `code_path_excluded` | Choose another file |
+| `code_byte_limit`, `code_file_limit`, `code_output_limit` | Ask for less |
+| `code_analysis_timeout` | Use fewer or smaller files |
+| `code_file_changed` | Repeat when the file is stable |
+
+An error is not sent to the server and does not try another route. The redaction does not recognise every secret: keep private material out of the files you select.
 
 ## Verification
 
-Run `node --test tests/code-analysis.test.mjs` from `client`. It covers real grammar outlines, installed-runtime TSX/Python parsing without npx dependencies, literal search, Unicode/redaction, no project execution, opt-in transport interception, exclusion/traversal/junctions, file/aggregate/line/time budgets and preservation of unrelated MCP configuration. These are local synthetic tests, not evidence of public npm availability or general semantic understanding.
+From `client`, run:
+
+```powershell
+node --test tests/code-analysis.test.mjs
+```
+
+It covers the grammars, the installed runtime, the search, the redaction, the exclusions, the limits and that other MCP configuration is preserved. These are local tests with made-up files.
