@@ -1494,7 +1494,7 @@ Repuestas en `ab12c5c`: un error interno no gasta los fallos de la IP, la métri
 
 ### T-48 — `memory-admin`: `link-identity`, `set-admin`, `unlink-identity`, `list-identities`, `bootstrap --google-email`
 
-- **Descripción**: `link-identity`, `set-admin`, `unlink-identity`, `list-identities` y `bootstrap --google-email` con los escritores de `store_access.py`; protegen al último admin y no imprimen secretos.
+- **Descripción**: `link-identity`, `set-admin`, `unlink-identity`, `list-identities` y `bootstrap --google-email` con los escritores de `store_access.py`; protegen al último admin y no imprimen secretos. Además `revoke-keys --username U`, que revoca todas las claves de un usuario y sustituye a `set-password --revoke-keys` (retirado en la T-43).
 - **Estado**: borrador
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
