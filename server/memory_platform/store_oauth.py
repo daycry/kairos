@@ -16,11 +16,14 @@ from .store_common import canonical
 CIMD_SWEEP = ("DELETE FROM memory.oauth_clients WHERE client_id IN (SELECT client_id FROM memory.oauth_clients WHERE kind='cimd' AND fetched_at<statement_timestamp()-interval '24 hours' "
               'AND client_id<>%s ORDER BY fetched_at LIMIT 20 FOR UPDATE SKIP LOCKED)')
 
-# The same rule as `prune-tables` (`admin.RETENTION_TABLES`): nobody has to run it for the table to stay small.
+# Registered clients that never got a token and are not getting one now, the oldest first: `most` of those with `days` or more, of the IP `ip` or of all.
 UNUSED_CLIENT_SWEEP = ("DELETE FROM memory.oauth_clients WHERE client_id IN (SELECT t.client_id FROM memory.oauth_clients t WHERE t.kind='dcr' AND t.last_token_at IS NULL "
-                       "AND t.created_at<statement_timestamp()-interval '30 days' "
-                       'AND NOT EXISTS (SELECT 1 FROM memory.oauth_grants g WHERE g.client_id=t.client_id AND g.expires_at>statement_timestamp()) ORDER BY t.created_at LIMIT 20 FOR UPDATE SKIP LOCKED)')
-UNUSED_CLIENTS_MAX = 10_000  # registered clients that never got a token: nobody has to be anybody to add one
+                       "AND t.created_at<statement_timestamp()-%(days)s*interval '1 day' AND (%(ip)s::text IS NULL OR t.registered_ip=%(ip)s) "
+                       'AND NOT EXISTS (SELECT 1 FROM memory.oauth_grants g WHERE g.client_id=t.client_id AND g.expires_at>statement_timestamp()) ORDER BY t.created_at LIMIT %(most)s FOR UPDATE SKIP LOCKED)')
+# How many of those there may be, in total and of each IP (`limits.ip_bucket`): nobody has to be anybody to add one. `prune-tables` takes away only the ones of thirty days, so it does not
+# make room: a new registration does, with the oldest ones of more than a day.
+UNUSED_CLIENTS_MAX, UNUSED_CLIENTS_PER_IP = 10_000, 100
+REGISTER_RETRY = 3600  # seconds, for whoever finds no room
 
 GRANT_SWEEP = 'DELETE FROM memory.oauth_grants WHERE id IN (SELECT id FROM memory.oauth_grants WHERE expires_at<statement_timestamp() ORDER BY expires_at LIMIT 20 FOR UPDATE SKIP LOCKED)'
 REQUEST_SECONDS, CODE_SECONDS = 600, 60  # for the user to decide, and for the client to exchange its code
@@ -35,16 +38,28 @@ def level_of(scope):
 
 class OAuthMixin:
     def register_client(self, client, client_ip):
-        """Store a client that registered itself; the instant of its registration, in whole seconds. `prune-tables`, or a later registration, takes it away if it never gets a token.
-        503 while there are UNUSED_CLIENTS_MAX of those."""
+        """Store a client that registered itself; the instant of its registration, in whole seconds. If it never gets a token, it goes after thirty days (`prune-tables`, or any later
+        registration), or after one day if its room is needed. Without room, 429 for an IP that has UNUSED_CLIENTS_PER_IP of those, and 503 when there are UNUSED_CLIENTS_MAX in total."""
+        ip = limits.ip_bucket(client_ip)
         with self.transaction() as c:
-            c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('oauth-register',))  # the count below is exact
-            c.execute(UNUSED_CLIENT_SWEEP)
-            if c.execute("SELECT count(*) AS n FROM memory.oauth_clients WHERE kind='dcr' AND last_token_at IS NULL").fetchone()['n'] >= UNUSED_CLIENTS_MAX:
-                raise MemoryError('temporarily_unavailable', 'Too many applications are registered and not used; try again later', 503, retry_after=3600)
+            c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('oauth-register',))  # the counts below are exact
+            c.execute(UNUSED_CLIENT_SWEEP, {'days': 30, 'ip': None, 'most': 20})
+            count = c.execute("SELECT count(*) AS total,count(*) FILTER (WHERE registered_ip=%s) AS own FROM memory.oauth_clients WHERE kind='dcr' AND last_token_at IS NULL", (ip,)).fetchone()
+            freed = self._make_room(c, count['own'] - UNUSED_CLIENTS_PER_IP + 1, ip, limits.too_many('rate_limited', REGISTER_RETRY))
+            self._make_room(c, count['total'] - freed - UNUSED_CLIENTS_MAX + 1, None,
+                            MemoryError('temporarily_unavailable', 'Too many applications are registered and not used; try again later', 503, retry_after=REGISTER_RETRY))
             return c.execute("INSERT INTO memory.oauth_clients(client_id,kind,client_name,redirect_uris,grant_types,registered_ip) VALUES(%s,'dcr',%s,%s::jsonb,%s::jsonb,%s) "
                              'RETURNING floor(extract(epoch FROM created_at))::bigint AS at',
-                             (client.client_id, client.name, canonical(client.redirect_uris), canonical(client.grant_types), limits.ip_bucket(client_ip))).fetchone()['at']
+                             (client.client_id, client.name, canonical(client.redirect_uris), canonical(client.grant_types), ip)).fetchone()['at']
+
+    @staticmethod
+    def _make_room(c, most, ip, refusal):
+        """Delete that many clients without a token, of more than a day; how many it deleted. With fewer, the refusal, and the transaction leaves everything as it was."""
+        if most <= 0:
+            return 0
+        if c.execute(UNUSED_CLIENT_SWEEP, {'days': 1, 'ip': ip, 'most': most}).rowcount < most:
+            raise refusal
+        return most
 
     def oauth_client(self, client_id, kind, stale=False):
         """The stored client of this identifier and kind, or None; the copy of a document (`cimd`), only while it is fresh or, with `stale`, for 24 hours since it was downloaded."""

@@ -134,7 +134,7 @@ Then run it without `--dry-run`. **The deletion is final**: make a [copy](operat
 | `web_sessions` | Expired or revoked sessions; never a live one | 30 days | `MEMORY_RETENTION_WEB_SESSIONS_DAYS` |
 | `audit_events` | Audit | 365 days | `MEMORY_RETENTION_AUDIT_EVENTS_DAYS` |
 | `oidc_states` | Google logins already used or expired | On every run | — |
-| `oauth_clients` | OAuth applications that registered and never got a token | 30 days, fixed | — |
+| `oauth_clients` | OAuth applications that registered and never got a token. The registrations clean this table too: [limits](configuration.md#oauth-applications) | 30 days, fixed | — |
 | `oauth_grants` | Sign-ins of OAuth applications that are over: never finished, or 24 hours after they gave a token | On every run | — |
 | `events` | Received captures | **Not deleted** unless you ask | `MEMORY_RETENTION_EVENTS_DAYS` |
 | `jobs` | Failed jobs that no client can query any more | 90 days | `MEMORY_RETENTION_JOBS_FAILED_DAYS` |

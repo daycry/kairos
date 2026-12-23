@@ -241,6 +241,63 @@ class RegisterTests(UsersFixture):
             self.observer.execute("UPDATE memory.oauth_clients SET last_token_at=clock_timestamp() WHERE client_id=(SELECT client_id FROM memory.oauth_clients WHERE client_id LIKE 'dcr%%' LIMIT 1)")
             self.assertEqual(self.register().status_code, 201, 'one that got a token does not count')
 
+    def seed(self, **clients):
+        """Registered clients: identifier -> (hours since then, IP)."""
+        for name, (hours, ip) in clients.items():
+            self.observer.execute("INSERT INTO memory.oauth_clients(client_id,kind,created_at,registered_ip) VALUES(%s,'dcr',clock_timestamp()-%s*interval '1 hour',%s)", (name, hours, ip))
+
+    def come(self, ip):
+        with patch('memory_platform.app.client_address', return_value=ip):
+            return self.register()
+
+    def left(self):
+        return {row[0] for row in self.observer.execute("SELECT client_id FROM memory.oauth_clients WHERE client_id NOT LIKE 'dcr!_%' ESCAPE '!'").fetchall()}
+
+    def test_with_the_maximum_the_oldest_one_makes_room_after_a_day(self):
+        self.seed(older=(26, 'a'), old=(25, 'b'), signing_in=(30, 'c'), used=(500, 'd'), new=(23, 'e'))
+        self.observer.execute("INSERT INTO memory.oauth_grants(id,flow,client_id,expires_at) VALUES('g1','code','signing_in',clock_timestamp()+interval '5 minutes')")
+        self.observer.execute("UPDATE memory.oauth_clients SET last_token_at=created_at WHERE client_id='used'")
+        self.observer.execute("INSERT INTO memory.oauth_clients(client_id,kind,created_at,fetched_at) VALUES('document','cimd',clock_timestamp()-interval '40 hours',clock_timestamp())")
+        with patch.object(store_oauth, 'UNUSED_CLIENTS_MAX', 4):
+            for gone in ('older', 'old'):
+                before = self.left()
+                self.assertEqual(self.come('198.51.100.1').status_code, 201)
+                self.assertEqual(before - self.left(), {gone})
+            answer = self.come('198.51.100.1')
+            self.assertEqual((answer.status_code, answer.json()['error'], answer.headers['retry-after']), (503, 'temporarily_unavailable', '3600'))
+            self.assertEqual(self.left(), {'signing_in', 'used', 'new', 'document'})
+            self.assertEqual(self.count("SELECT count(*) FROM memory.oauth_clients WHERE kind='dcr' AND last_token_at IS NULL"), 4)
+
+    def test_a_hundred_without_a_token_for_each_ip(self):
+        self.assertEqual(store_oauth.UNUSED_CLIENTS_PER_IP, 100)
+        for ip, network, other in (('198.51.100.1', '198.51.100.1', '198.51.100.2'), ('2001:db8:1:2::7', '2001:db8:1:2::/64', '2001:db8:1:3::7')):
+            with self.subTest(ip=ip):
+                self.observer.execute('DELETE FROM memory.oauth_clients')
+                self.observer.execute("INSERT INTO memory.oauth_clients(client_id,kind,registered_ip) SELECT 'n'||n,'dcr',%s FROM generate_series(1,99) n", (network,))
+                self.assertEqual(self.come(ip).status_code, 201)
+                answer = self.come(ip)
+                self.assertEqual((answer.status_code, set(answer.json()), answer.json()['error'], answer.headers['retry-after']), (429, {'error', 'error_description'}, 'rate_limited', '3600'))
+                self.assertEqual(self.count('SELECT count(*) FROM memory.oauth_clients'), 100)
+                self.assertEqual(self.come(other).status_code, 201, 'another IP registers')
+                self.observer.execute("UPDATE memory.oauth_clients SET created_at=clock_timestamp()-interval '25 hours' WHERE client_id IN ('n7','n8')")
+                self.seed(elsewhere=(90, 'x'))
+                self.assertEqual(self.come(ip).status_code, 201, 'one of its own, of more than a day, makes room')
+                self.assertEqual((len(self.left() & {'n7', 'n8'}), 'elsewhere' in self.left()), (1, True))
+                self.observer.execute("UPDATE memory.oauth_clients SET last_token_at=clock_timestamp() WHERE client_id='n9'")
+                self.assertEqual([self.come(ip).status_code for _ in range(3)], [201, 201, 429], 'one that got a token does not count')
+
+    def test_of_two_registrations_at_once_the_second_counts_the_first(self):
+        for name, limit in (('UNUSED_CLIENTS_MAX', 1), ('UNUSED_CLIENTS_PER_IP', 1)):
+            with self.subTest(name=name), patch.object(store_oauth, name, limit):
+                self.observer.execute('DELETE FROM memory.oauth_clients')
+                one, two = (Client('dcr_' + letter * 32, None, ('http://127.0.0.1/callback',), ('authorization_code',), 'dcr') for letter in 'ab')
+                # the first stops with its transaction open, about to insert (`canonical`), and the second is seen waiting
+                waited, first, second = self.run_held(lambda: self.store.register_client(one, '198.51.100.1'), lambda: self.store.register_client(two, '198.51.100.1'), store_oauth, 'canonical')
+                self.assertTrue(waited)
+                self.assertIsInstance(first, int)
+                self.assertEqual(getattr(second, 'code', second), 'temporarily_unavailable' if name == 'UNUSED_CLIENTS_MAX' else 'rate_limited')
+                self.assertEqual(self.count('SELECT count(*) FROM memory.oauth_clients'), 1)
+
     def test_the_redirect_uris_have_a_size_for_all_of_them(self):
         def uris(total):
             return ['http://127.0.0.1/%d' % n + 'a' * (400 - 18) for n in range(5)] + ['http://127.0.0.1/' + 'b' * (total - 5 * 400 - 17)]

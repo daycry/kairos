@@ -113,6 +113,11 @@
       "kind": "function",
       "signature": "(self, c, actor, project_id)"
     },
+    "_make_room": {
+      "contextmanager": false,
+      "kind": "staticmethod",
+      "signature": "(c, most, ip, refusal)"
+    },
     "_materialize_extract": {
       "contextmanager": false,
       "kind": "function",
