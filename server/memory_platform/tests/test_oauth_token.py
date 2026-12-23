@@ -192,7 +192,7 @@ class RequestTests(TokenFixture):
     def test_what_a_request_must_have(self):
         for changed, code, status in (({'grant_type': ...}, 'invalid_request', 400), ({'grant_type': ''}, 'invalid_request', 400), ({'client_id': ...}, 'invalid_request', 400), ({'code': ...}, 'invalid_request', 400), ({'code': ''}, 'invalid_request', 400),
                                       ({'redirect_uri': ...}, 'invalid_request', 400), ({'code_verifier': ...}, 'invalid_request', 400), ({'client_id': ['kairos-mem', 'kairos-mem']}, 'invalid_request', 400), ({'code': ['a', 'b']}, 'invalid_request', 400),
-                                      ({'grant_type': 'refresh_token'}, 'unsupported_grant_type', 400), ({'grant_type': 'password'}, 'unsupported_grant_type', 400), ({'grant_type': oauth_clients.DEVICE}, 'unsupported_grant_type', 400),
+                                      ({'grant_type': 'refresh_token'}, 'unsupported_grant_type', 400), ({'grant_type': 'password'}, 'unsupported_grant_type', 400), ({'grant_type': oauth_clients.DEVICE}, 'invalid_request', 400),
                                       ({'client_id': 'custom-agents'}, 'invalid_client', 401), ({'client_id': 'x\x00'}, 'invalid_client', 401), ({'client_id': 'https://evil.example/client.json?x'}, 'invalid_client', 401)):
             with self.subTest(changed=changed):
                 self.refused(self.exchange('x' * 43, **changed), code, status)

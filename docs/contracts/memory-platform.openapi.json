@@ -2383,6 +2383,36 @@
         "title": "OAuthDecision",
         "type": "object"
       },
+      "OAuthDeviceCode": {
+        "additionalProperties": false,
+        "description": "`POST /v1/oauth/device/verify`: the code that the program shows, as the user writes it (small letters, spaces and hyphens do not matter).",
+        "properties": {
+          "user_code": {
+            "title": "User Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_code"
+        ],
+        "title": "OAuthDeviceCode",
+        "type": "object"
+      },
+      "OAuthDeviceRequest": {
+        "additionalProperties": false,
+        "description": "The request that waits with that code, for `GET /v1/oauth/requests/{id}` and its decision. Only the last user that wrote the code sees it and decides it.",
+        "properties": {
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "OAuthDeviceRequest",
+        "type": "object"
+      },
       "OAuthProject": {
         "additionalProperties": false,
         "properties": {
@@ -6954,6 +6984,101 @@
         "summary": "Get Note Versions"
       }
     },
+    "/v1/oauth/device/verify": {
+      "post": {
+        "operationId": "memory_oauth_device_verify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthDeviceCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthDeviceRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Authentication required",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "forbidden: only a session may do it (never a key), or the request fails the origin or CSRF check"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "not_found: no request waits with this code (it is wrong, it expired or its request was already decided)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "too_many_codes: the user wrote 5 wrong codes in 15 minutes, in any of its sessions; nothing else of it stops. rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Oauth Device Verify"
+      }
+    },
     "/v1/oauth/requests/{request_id}": {
       "get": {
         "operationId": "memory_oauth_request",
@@ -7015,7 +7140,7 @@
                 }
               }
             },
-            "description": "not_found: the request does not exist, expired or was already decided; the application has to start again"
+            "description": "not_found: the request does not exist, expired or was already decided, or it is of a device whose code this user did not write; the application has to start again"
           },
           "422": {
             "content": {
@@ -7122,7 +7247,7 @@
                 }
               }
             },
-            "description": "not_found: the request does not exist, expired or was already decided, or its application is no longer allowed; the application has to start again"
+            "description": "not_found: the request does not exist, expired or was already decided, its application is no longer allowed, or it is of a device whose code this user did not write; the application has to start again"
           },
           "422": {
             "content": {

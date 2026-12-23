@@ -151,6 +151,15 @@ Para comprobar la conexión MCP, llama a `projects` con `{}` y después a `captu
 
 **Aplicaciones que entran solas.** Un agente con OAuth no necesita clave: [se registra, pide acceso y obtiene un token](configuration.es.md#aplicaciones-oauth). Para ello abre una página del portal en el navegador. Entra, comprueba qué aplicación lo pide y a dónde vuelve, elige **Nivel de acceso**, **Proyectos** y **Duración del acceso**, y pulsa **Permitir acceso** o **Rechazar**. Permítelo solo si acabas de iniciar tú esa conexión. Una aplicación que se ha registrado ella misma aparece como no verificada, aunque se llame Kairos. La petición vale 10 minutos; si caduca, vuelve a conectar desde el programa.
 
+**Un equipo sin navegador.** En un servidor, o por SSH, `kairos-mem` entra con un código:
+
+1. En ese equipo, ejecuta `kairos-mem login --device`. Muestra una dirección (`/app/device` de tu Kairos) y un código de 8 letras, como `BCDF-GHJK`.
+2. Abre la dirección en el navegador de cualquier otro dispositivo, como tu móvil, y entra con Google.
+3. Escribe el código y pulsa **Continuar**. Si has abierto el enlace completo, el código ya está puesto.
+4. Comprueba que el código de la página es el que muestra el programa. Elige el nivel, los proyectos y la duración, y pulsa **Permitir acceso**. El programa sigue solo en unos segundos.
+
+Escribe solo un código que te haya dado un programa que acabas de iniciar tú. Si alguien te ha enviado el enlace o el código, recházalo: con tu aprobación, su equipo entraría con tu cuenta. El código vale 10 minutos. Tras cinco códigos erróneos hay que esperar hasta 15 minutos para escribir otro; el resto del portal sigue funcionando. Solo `kairos-mem` puede conectarse así.
+
 ## 6. Rotación
 
 **Portal.** En **Claves para agentes**, localiza la clave por nombre y prefijo. Ajusta **Gracia en segundos** antes de pulsar **Rotar**. Para un corte inmediato indica 0 y pulsa **Confirmar** cuando se solicite. Guarda la nueva clave y sustituye el fichero configurado en el cliente.
@@ -270,6 +279,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Cerrar las demás sesiones | `POST /v1/auth/sessions/revoke-others` | `account.sessions` | — |
 | Ver qué pide una aplicación | `GET /v1/oauth/requests/{request_id}` | Sesión | — |
 | Permitir o rechazar su acceso | `POST /v1/oauth/requests/{request_id}/decision` | Sesión, y todos los permisos del nivel en cada proyecto elegido | — |
+| Escribir el código de un equipo sin navegador | `POST /v1/oauth/device/verify` | Sesión | — |
 | Listar usuarios | `GET /v1/users/directory` | `users.list` | — |
 | Deshabilitar o rehabilitar | `PATCH /v1/users/{user_id}` | `users.manage` | `admin disable-user` / `admin enable-user` |
 | Sustituir permisos | `PUT /v1/users/{user_id}/grants` | `users.manage` | — |

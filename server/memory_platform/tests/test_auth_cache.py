@@ -570,6 +570,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('store_identity.py', 'open_invitation'): 'the token of an invitation is the credential: whether it is good, no actor yet (T-47)',
         ('store_oauth.py', 'register_client'): 'a client that registers itself: no actor (T-59)', ('store_oauth.py', 'oauth_client'): 'the public data of a client by its identifier: no actor (T-59)',
         ('store_oauth.py', 'save_client_document'): 'the copy of the public document of a client: no actor (T-60)', ('store_oauth.py', 'forget_client_document'): 'the same copy, deleted: no actor (T-60)', ('store_oauth.py', 'create_oauth_request'): 'a client that asks: no actor until a user decides (T-62)',
+        ('store_oauth.py', 'create_device_request'): 'a device that asks: no actor until a user writes its code (T-68)', ('store_oauth.py', 'poll_device'): 'the code of the device is the credential; `issue_token` resolves what its user may do (T-68)',
         ('store_oauth.py', 'revoke_oauth_token'): 'the token is the credential, and it only ends (T-64)',
         ('store_oauth.py', 'exchange_code'): 'the code and its verifier are the credential; `issue_token` resolves what its user may do (T-63)',
         ('store_identity.py', 'record_google_failure'): 'a refused login: no actor (T-40)',
@@ -605,11 +606,11 @@ class EveryTransactionTests(unittest.TestCase):
         self.assertEqual(stale, [], 'on the reviewed list but it now resolves permissions (or no longer exists): remove it from the list')
 
     def test_the_exceptions_of_the_authorization_server_are_these_and_each_says_why(self):
-        """T-66 (CA-39): the only functions of the OAuth modules that act without resolving an actor or that read a permission table. Consenting (`oauth_request`, `decide_oauth_request`) is never one."""
+        """T-66 (CA-39): the only functions of the OAuth modules that act without resolving an actor or that read a permission table. Consenting (`verify_device_code`, `oauth_request`, `decide_oauth_request`) is never one."""
         modules = {'store_oauth.py', 'oauth_clients.py', 'oauth_routes.py', 'oidc.py', 'store_identity.py', 'routes_identity.py'}
         paths = {key: why for key, why in self.NOT_REQUEST_PATHS.items() if key[0] in modules}
         reads = {key: why for key, (_, _, why) in READ_EXCEPTIONS.items() if key[0] in modules or key[1] == 'AccessMixin._revoke_token'}
-        self.assertEqual({name for _, name in paths}, {'register_client', 'oauth_client', 'save_client_document', 'forget_client_document', 'create_oauth_request', 'revoke_oauth_token', 'exchange_code',
+        self.assertEqual({name for _, name in paths}, {'register_client', 'oauth_client', 'save_client_document', 'forget_client_document', 'create_oauth_request', 'revoke_oauth_token', 'exchange_code', 'create_device_request', 'poll_device',
                                                        'save_oidc_state', 'consume_oidc_state', 'open_invitation', 'record_google_failure'})
         self.assertEqual({name for _, name in reads}, {'OAuthMixin.revoke_oauth_token', 'AccessMixin._revoke_token', 'IdentityMixin.list_invitations'})
         for key, why in {**paths, **reads}.items():
@@ -2035,6 +2036,7 @@ def store_calls(store, actor, pid, other, key_id):
         'create_invitation': lambda: store.create_invitation(actor), 'list_invitations': lambda: store.list_invitations(actor), 'revoke_invitation': lambda: store.revoke_invitation(actor, 'nothing'),
         'transfer_project': lambda: store.transfer_project(actor, pid),
         'oauth_request': lambda: store.oauth_request(actor, 'nothing'), 'decide_oauth_request': lambda: store.decide_oauth_request(actor, 'nothing', False),
+        'verify_device_code': lambda: store.verify_device_code(actor, 'BBBB-BBBB'),
         'decline_project': lambda: store.decline_project(actor, pid),
         'withdraw_project_offer': lambda: store.withdraw_project_offer(actor, pid),
         'list_members': lambda: store.list_members(actor, pid), 'set_member': lambda: store.set_member(actor, pid, 'nobody', 'read'), 'remove_member': lambda: store.remove_member(actor, pid, 'nobody'),

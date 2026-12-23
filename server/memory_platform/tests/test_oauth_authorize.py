@@ -170,7 +170,8 @@ class AuthorizeTests(OAuthFixture):
         self.request(client_id=registered, redirect_uri=back)
 
     def test_a_client_that_did_not_register_for_the_code(self):
-        registered = self.register(grant_types=[oauth_clients.DEVICE])
+        registered = 'dcr_' + 'd' * 32  # no registration gives this any more
+        self.store.register_client(oauth_clients.Client(registered, 'Agent', ('http://localhost/callback',), (oauth_clients.DEVICE,), 'dcr'), '198.51.100.1')
         self.assertEqual(self.answered(self.ask(client_id=registered, redirect_uri='http://localhost:9/callback').headers['location'], 'http://localhost:9/callback')['error'], 'unauthorized_client')
 
     def test_thirty_a_minute_for_each_ip_before_anything_is_looked_up(self):

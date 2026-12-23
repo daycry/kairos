@@ -264,6 +264,9 @@ input:disabled, textarea:disabled, select:disabled { opacity: .75; }
 .connect-name { font-weight: 640; }
 .connect-warning { border-left: 3px solid var(--accent); padding-left: 14px; }
 .connect-choices { margin-top: 22px; }
+.connect-page h2 { scroll-margin: 16px; }
+.device-code { font-family: ui-monospace, monospace; font-size: 18px; letter-spacing: .12em; }
+input.device-code { text-transform: uppercase; }
 .connect-choices .selection { display: block; margin-top: 18px; }
 .connect-projects .check > span { min-width: 0; }
 .connect-projects { padding: 4px 6px; display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; overflow-wrap: anywhere; }

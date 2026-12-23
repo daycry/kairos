@@ -155,6 +155,15 @@ To check the MCP connection, call `projects` with `{}` and then `capture_policy`
 
 **Applications that sign in by themselves.** An agent with OAuth needs no key: it [registers, asks for access and gets a token](configuration.md#oauth-applications). It opens a page of the portal in the browser. Sign in there, check which application asks and where it goes back to, choose **Nivel de acceso** (Access level), **Proyectos** (Projects) and **Duración del acceso** (Duration), and press **Permitir acceso** (Allow access) or **Rechazar** (Refuse). Allow it only if you have just started that connection. An application that registered itself is shown as not verified, even if it calls itself Kairos. The request is good for 10 minutes; if it expires, connect again from the program.
 
+**A computer without a browser.** On a server, or over SSH, `kairos-mem` signs in with a code:
+
+1. On that computer, run `kairos-mem login --device`. It shows an address (`/app/device` of your Kairos) and a code of 8 letters, such as `BCDF-GHJK`.
+2. Open the address in the browser of any other device, such as your phone, and sign in with Google.
+3. Write the code and press **Continuar** (Continue). If you opened the complete link, the code is already there.
+4. Check that the code on the page is the one that the program shows. Choose the level, the projects and the duration, and press **Permitir acceso** (Allow access). The program goes on by itself in a few seconds.
+
+Only write a code that a program you have just started gave you. If somebody sent you the link or the code, refuse it: with your approval, their computer would enter with your account. The code is good for 10 minutes. After five wrong codes you have to wait up to 15 minutes to write another one; the rest of the portal goes on working. Only `kairos-mem` can connect this way.
+
 ## 6. Rotation
 
 **Portal.** In **Claves para agentes**, find the key by name and prefix. Set **Gracia en segundos** (Grace in seconds) before you press **Rotar** (Rotate). For an immediate cut, type 0 and press **Confirmar** (Confirm) when asked. Save the new key and replace the file that the client uses.
@@ -276,6 +285,7 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Close the other sessions | `POST /v1/auth/sessions/revoke-others` | `account.sessions` | — |
 | See what an application asks for | `GET /v1/oauth/requests/{request_id}` | Session | — |
 | Allow or refuse its access | `POST /v1/oauth/requests/{request_id}/decision` | Session, and every permission of the level in each chosen project | — |
+| Write the code of a computer without a browser | `POST /v1/oauth/device/verify` | Session | — |
 | List users | `GET /v1/users/directory` | `users.list` | — |
 | Disable or enable | `PATCH /v1/users/{user_id}` | `users.manage` | `admin disable-user` / `admin enable-user` |
 | Replace permissions | `PUT /v1/users/{user_id}/grants` | `users.manage` | — |

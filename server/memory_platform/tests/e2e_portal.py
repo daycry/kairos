@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -973,12 +974,116 @@ def connect_accounts_flow(page, _other, client):
     snapshot(page, 'E2E-03-connect-long-host')
 
 
+def device_flow(page, other, client):
+    """E2E-04 of the identity-oauth test plan (CA-40, CA-41): a program without a browser shows a code, and the user writes it here and answers. The warnings are in view on any screen."""
+    grant = {'grant_type': 'urn:ietf:params:oauth:grant-type:device_code', 'client_id': 'kairos-mem'}
+    warned = page.get_by_text('Lo pide un programa que dice ser Kairos Mem, quizá en otro equipo. Si alguien te ha enviado este enlace o este código, recházalo.', exact=True)
+    own = page.get_by_text('Escribe solo un código que te haya dado un programa que acabas de iniciar tú.', exact=False)
+    field, follow = page.get_by_label('Código', exact=True), button(page, 'Continuar')
+    asked = heading_of(page, 'Un programa que dice ser Kairos Mem pide acceso a tu memoria')
+    sent = []
+    page.on('request', lambda request: sent.append(urlsplit(request.url).path) if request.method == 'POST' else None)
+
+    def start():
+        answer = client.post(BASE + '/oauth/device_authorization', form={'client_id': 'kairos-mem', 'scope': 'read write', 'resource': BASE})
+        assert answer.status == 200, answer.text()
+        return answer.json()
+
+    def poll(device):
+        answer = client.post(BASE + '/oauth/token', form={**grant, 'device_code': device['device_code']})
+        return answer.json().get('error') or answer.json()
+
+    # The link with the code already in it: without a session only Google, and at the return the code is there and nothing was sent.
+    device = start()
+    assert poll(device) == 'authorization_pending'
+    page.goto(device['verification_uri_complete'])
+    expect(button(page, 'Entrar con Google')).to_be_visible()
+    expect(field).to_have_count(0)
+    snapshot(page, 'E2E-04-device-sign-in')
+    at_google(page, 'connect-user')
+    activate(button(page, 'Entrar con Google'))
+    expect(field).to_have_value(device['user_code'])
+    assert page.url == device['verification_uri_complete'], page.url
+    sent.clear()
+    for screen, (width, height) in WINDOWS.items():
+        page.set_viewport_size({'width': width, 'height': height})
+        page.reload()
+        expect(heading_of(page, 'Conectar un equipo sin navegador')).to_be_focused()
+        expect(field).to_have_value(device['user_code'])
+        in_view(own)
+        snapshot(page, 'E2E-04-device-code-' + screen)
+        assert not sent, sent
+        activate(follow)
+        expect(asked).to_be_focused()
+        in_view(asked)
+        in_view(warned)
+        snapshot(page, 'E2E-04-device-consent-' + screen)
+        expect(page.locator('.key-dates')).to_contain_text(device['user_code'])
+        expect(page.locator('body')).not_to_contain_text('Cualquier programa de tu equipo puede presentarse así')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        sent.clear()
+    page.set_viewport_size({'width': 1280, 'height': 900})
+
+    # Another user has no way to it, not even with its identifier; at the address of the applications it is not shown to its own user either.
+    login(other, 'fixture-admin', keyboard=True)
+    headers = {'Origin': BASE, 'X-CSRF-Token': page.request.get(API + '/auth/me').json()['csrf_token']}
+    request_id = page.request.post(API + '/oauth/device/verify', data={'user_code': device['user_code']}, headers=headers).json()['request_id']
+    assert other.request.get(API + '/oauth/requests/' + request_id).status == 404
+    page.goto(BASE + '/app/connect?request=' + request_id)
+    expect(heading_of(page, 'Falta el código del programa')).to_be_visible()
+    expect(button(page, 'Permitir acceso')).to_have_count(0)
+    activate(page.get_by_role('link', name='Escribir el código', exact=True))
+    type_field(field, device['user_code'].lower().replace('-', ' '))
+    page.keyboard.press('Enter')
+    expect(asked).to_be_focused()
+    toggle(page.get_by_label('Proyecto Alfa (project-a)', exact=True))
+    activate(button(page, 'Permitir acceso'))
+    expect(heading_of(page, 'Acceso permitido')).to_be_visible()
+    assert page.url == BASE + '/app/device', 'the code is not in the address any more'
+    snapshot(page, 'E2E-04-device-approved')
+    issued = poll(device)
+    assert (issued['token_type'], issued['scope']) == ('Bearer', 'read write'), 'the next question has the token'
+    bearer = {'Authorization': 'Bearer ' + issued['access_token']}
+    assert client.get(API + '/auth/me', headers=bearer).json()['key']['project_ids'] == ['project-a']
+
+    # Refused.
+    device = start()
+    page.goto(device['verification_uri_complete'])
+    activate(follow)
+    expect(asked).to_be_focused()
+    activate(button(page, 'Rechazar'))
+    expect(heading_of(page, 'Acceso rechazado')).to_be_visible()
+    assert poll(device) == 'access_denied'
+
+    # Five wrong codes: the sixth is not looked for, also if it is good, and the rest of the portal goes on.
+    device = start()
+    page.goto(device['verification_uri'])
+    for letter in 'BCDFG':
+        type_field(field, letter * 8)
+        page.keyboard.press('Enter')
+        expect(field).to_have_accessible_description(re.compile('Este código no sirve'))
+    snapshot(page, 'E2E-04-device-wrong')
+    type_field(field, device['user_code'])
+    page.keyboard.press('Enter')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    expect(page.get_by_role('status')).to_contain_text('Has escrito demasiados códigos que no sirven. Podrás volver a intentarlo en 15 minutos.')
+    page.get_by_role('status').scroll_into_view_if_needed()
+    snapshot(page, 'E2E-04-device-too-many')
+    page.goto(BASE + '/app/')
+    expect(button(page, 'Salir')).to_be_visible()
+    assert poll(device) == 'authorization_pending'
+
+
+def heading_of(page, name):
+    return page.get_by_role('heading', name=name, exact=True)
+
+
 def run_access_views():
     # Keep one-time key displays out of traces, and never share cookies between actors.
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
         for name, flow in (('E2E-01-global-users', global_users_flow), ('E2E-02-my-account', account_flow),
-                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-03-connect-application', connect_flow), ('E2E-03-connect-accounts', connect_accounts_flow)):
+                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-03-connect-application', connect_flow), ('E2E-03-connect-accounts', connect_accounts_flow), ('E2E-04-device-code', device_flow)):
             page = browser.new_context(locale='es-ES', timezone_id='Europe/Madrid').new_page()  # its own context, where a flow may open another tab
             other = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
             client = pw.request.new_context()

@@ -20,7 +20,7 @@ from .errors import MemoryError
 from .store_auth import _require_public_metadata
 
 DEVICE = 'urn:ietf:params:oauth:grant-type:device_code'
-GRANT_TYPES = ('authorization_code', DEVICE)
+GRANT_TYPES = ('authorization_code', DEVICE)  # of this server; only a client of FIRST_PARTY gets the second one (R15)
 MAX_DOCUMENT = 16384  # bytes of a registration
 MAX_NAME = 120
 MAX_REDIRECT_URIS = 10
@@ -84,6 +84,11 @@ def well_formed(client_id):
     return client_id in FIRST_PARTY or (len(client_id) <= MAX_REDIRECT_URI and bool(_REGISTERED.fullmatch(client_id) or _DOCUMENT.fullmatch(client_id)))
 
 
+def may_use_a_device(client_id):
+    """Whether it is one of ours with that grant: the only ones that get a token without the browser of the user in between (R15)."""
+    return client_id in FIRST_PARTY and DEVICE in FIRST_PARTY[client_id].grant_types
+
+
 def shown(client_id, name):
     """Who asks, for the page of the consent: its name is what it says of itself, so the page also gets what it cannot choose. `host` is the one of a document."""
     kind = 'first_party' if client_id in FIRST_PARTY else 'cimd' if client_id.startswith('https://') else 'dcr'
@@ -111,12 +116,12 @@ def _name(value):
 
 
 def _grant_types(document):
-    """The ones this server gives, of those the client asks for: the clients ask for `refresh_token` too, and a refusal would leave them all out (T-54)."""
+    """The one this server gives to a client that is not ours, which must be among those it asks for: the clients ask for `refresh_token` too, and a refusal would leave them all out (T-54).
+    Never the device code: with a browser, an application nobody checked gets its answer on the computer of the user or on a host of the list; a device may be any machine."""
     asked = document.get('grant_types', ['authorization_code'])
-    found = tuple(grant for grant in GRANT_TYPES if grant in asked) if isinstance(asked, list) else ()
-    if not found:
-        raise _metadata_error('grant_types must include authorization_code or the device code')
-    return found
+    if not isinstance(asked, list) or 'authorization_code' not in asked:
+        raise _metadata_error('grant_types must include authorization_code')
+    return ('authorization_code',)
 
 
 def registration(content_type, body, hosts):

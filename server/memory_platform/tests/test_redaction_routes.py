@@ -106,6 +106,8 @@ NO_TEXT_WRITES = {
     ('POST', '/v1/oauth/requests/{request_id}/decision'),
     ('POST', '/oauth/token'),
     ('POST', '/oauth/revoke'),
+    ('POST', '/oauth/device_authorization'),
+    ('POST', '/v1/oauth/device/verify'),
     ('PATCH', '/v1/users/{user_id}'),
     ('PUT', '/v1/users/{user_id}/grants'),
     ('POST', '/v1/users/{user_id}/sessions/revoke'),
@@ -122,6 +124,7 @@ NO_TEXT_WRITES = {
 FORMS = {
     ('POST', '/oauth/token'): 'It stores nothing that it receives: the name of the token is the one of the grant, checked when the client registered.',
     ('POST', '/oauth/revoke'): 'It stores nothing that it receives.',
+    ('POST', '/oauth/device_authorization'): 'It stores nothing that it receives: the client, the resource and the scope are the ones of the server, once recognised.',
 }
 # Expected free strings in otherwise non-persisting request bodies.
 # Exact field lists force a decision when any of these models grows.
@@ -133,6 +136,7 @@ NO_TEXT_BODY_EXCEPTIONS = {
     ('POST', '/v1/auth/login'): ({'username', 'password'}, 'Answers 410 and reads nothing (T-43).'),
     ('POST', '/v1/invitations'): ({'email', 'grants[].project_id'}, 'The id of a project that exists or 404, and an e-mail address or 422 (`normal_email`: one @, no space) that only the global administrator lists; no search reads it (T-46).'),
     ('POST', '/v1/oauth/requests/{request_id}/decision'): ({'project_ids[]'}, 'Existing project references.'),
+    ('POST', '/v1/oauth/device/verify'): ({'user_code'}, 'It is only compared, by its hash, with the codes that this server made; a wrong one is counted and not kept (T-68).'),
     ('POST', '/v1/users'): ({'username', 'password', 'project_ids[]'}, 'Answers 410 and reads nothing (T-43).'),
     ('POST', PROJECT + '/observations/get'): ({'ids[]'}, 'Existing observation references.'),
     ('PUT', '/v1/users/{user_id}/grants'): ({'grants[].project_id'}, 'Existing project references.'),

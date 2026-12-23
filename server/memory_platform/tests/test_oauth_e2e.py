@@ -101,6 +101,43 @@ class JourneyTests(LiveFixture):
         self.assertEqual(client.exchange(code).json()['error'], 'invalid_grant')
         self.assertEqual([client.v1(token).status_code, client.mcp(token).status_code], [401, 401])
 
+    def test_a_program_without_a_browser_gets_in_and_out(self):
+        client, person = self.application('kairos-mem'), self.person()
+        answer = client.device_code()
+        self.assertEqual((answer.status_code, answer.headers['cache-control']), (200, 'no-store'), answer.text)
+        device = answer.json()
+        self.assertEqual((device['verification_uri'], device['verification_uri_complete']), (self.url + '/app/device', self.url + '/app/device?user_code=' + device['user_code']))
+        self.assertEqual([client.poll(device).json()['error'] for _ in range(2)], ['authorization_pending', 'slow_down'])
+        request_id = person.request_of(device['user_code'].lower())
+        asked = person.asked(request_id)
+        self.assertEqual((asked['flow'], asked['client'], asked['redirect_uri'], asked['level']), ('device', {'name': 'Kairos Mem', 'kind': 'first_party', 'host': None}, None, 'read_write'))
+        self.assertEqual(self.person('root-user').asked(request_id)['error']['code'], 'not_found', 'nobody else sees it')
+        decided = person.decide(request_id, approve=True, project_ids=['p1'], level='read_write', ttl_days=365)
+        self.assertEqual((decided.status_code, decided.json()), (200, {'status': 'approved', 'redirect_to': None}))
+        body = client.poll(device).json()
+        token = body.pop('access_token')
+        self.assertEqual(body, {'token_type': 'Bearer', 'expires_in': 365 * 86400, 'scope': 'read write'})
+        self.assertEqual([row['id'] for row in client.v1(token).json()['projects']], ['p1'])
+        self.assertEqual([row['id'] for row in tool_data(client.mcp(token).json()['result'])['projects']], ['p1'])
+        self.assertEqual((client.revoke(token).status_code, client.v1(token).status_code, client.mcp(token).status_code), (200, 401, 401))
+
+    def test_a_device_that_is_refused_or_whose_code_somebody_copied(self):
+        client, person = self.application('kairos-mem'), self.person()
+        refused, copied = client.device_code().json(), client.device_code().json()
+        self.assertEqual(person.decide(person.request_of(refused['user_code']), approve=False).json(), {'status': 'denied', 'redirect_to': None})
+        self.assertEqual(client.poll(refused).json()['error'], 'access_denied')
+        person.decide(person.request_of(copied['user_code']), approve=True, project_ids=['p1'], level='read', ttl_days=90)
+        token = client.poll(copied).json()['access_token']
+        self.assertEqual(client.v1(token).status_code, 200)
+        self.assertEqual(client.poll(copied).json()['error'], 'invalid_grant')
+        self.assertEqual([client.v1(token).status_code, client.mcp(token).status_code], [401, 401])
+
+    def test_no_other_client_may_use_a_device(self):
+        for client in (self.application(), self.application(DOCUMENT_CLIENT)):
+            with self.subTest(client=client.client_id):
+                self.assertEqual((client.device_code().status_code, client.device_code().json()['error']), (401, 'invalid_client'))
+                self.assertEqual((client.poll({'device_code': 'x'}).status_code, client.poll({'device_code': 'x'}).json()['error']), (401, 'invalid_client'))
+
     def test_another_client_cannot_end_the_token(self):
         client, person = self.application(), self.person()
         token = self.token(client, person)

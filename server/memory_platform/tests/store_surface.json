@@ -78,6 +78,11 @@
       "kind": "staticmethod",
       "signature": "(quota, owner, receiver)"
     },
+    "_issue_grant": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, grant)"
+    },
     "_issue_users": {
       "contextmanager": false,
       "kind": "function",
@@ -257,6 +262,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, state, binding, client_ip)"
+    },
+    "create_device_request": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client, resource, scope)"
     },
     "create_invitation": {
       "contextmanager": false,
@@ -513,6 +523,11 @@
       "kind": "function",
       "signature": "(self, username, email=None)"
     },
+    "poll_device": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, device_code, client_id)"
+    },
     "publish_document": {
       "contextmanager": false,
       "kind": "function",
@@ -657,6 +672,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id)"
+    },
+    "verify_device_code": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, typed)"
     },
     "withdraw_project_offer": {
       "contextmanager": false,

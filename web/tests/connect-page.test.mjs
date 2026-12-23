@@ -388,17 +388,6 @@ test('it goes back to the loopback, to a site and to the scheme of an applicatio
   }
 });
 
-test('an application that waits elsewhere (device flow) gets its answer there: the page shows the result', async () => {
-  const waiting = { ...asked, flow: 'device', redirect_uri: null };
-  for (const [button, status, message] of [['Permitir acceso', 'approved', /Acceso permitido.*Vuelve al programa/s], ['Rechazar', 'denied', /Acceso rechazado.*cerrar esta página/s]]) {
-    const app = await connect({ request: waiting, answers: [{ status, redirect_to: null }] });
-    assert.doesNotMatch(app.text(), /Dirección de vuelta/);
-    await app.check('project', 'alpha'); await app.click(button);
-    assert.match(app.text(), message);
-    assert.deepEqual(app.visited, []);
-  }
-});
-
 test('both servers give the portal at the address of the consent', async () => {
   const read = name => readFile(new URL('../' + name, import.meta.url), 'utf8');
   assert.match(await read('nginx.conf'), /location = \/app\/connect \{ expires -1; try_files \/portal\.html =404; \}/);

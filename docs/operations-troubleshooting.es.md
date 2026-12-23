@@ -50,6 +50,7 @@ Todas llevan `Retry-After` con los segundos de espera. El cliente de Kairos espe
 |---|---|---|
 | `rate_limited` | Demasiadas peticiones, demasiados accesos o una escritura grande cuando ya hay otra (`Retry-After: 2`) | Reduce el ritmo. Si el registro tiene `quota_save_deferred`, mira PostgreSQL |
 | `quota_exceeded` | La clave gastó sus escrituras del día. Las lecturas siguen | Espera a las 00:00 UTC o da a la clave [límites propios](operations-access.es.md#dar-límites-propios-a-una-clave) |
+| `too_many_codes` | Cinco códigos erróneos de un equipo sin navegador en 15 minutos | Espera lo que dice la página, 15 minutos como mucho. No se detiene nada más |
 | `too_many_streams` | Demasiadas pestañas o flujos de actividad abiertos | Cierra los que sobren. Cada uno libera su sitio en 30 s |
 
 El registro anota cada rechazo como `limit_rejected`, con el `key_id` o el `user_id`, como mucho una vez por minuto. La métrica es `kairos_limit_rejections_total`.

@@ -1,5 +1,6 @@
 """The authorization server (design.md DC-06): its metadata (RFC 9728 and RFC 8414), which clients read before they have a credential, their registration (RFC 7591), the authorization (RFC 6749
-and 7636), the consent of the user, which the portal shows and answers for it with its session (`/v1/oauth/requests/{id}`, in the OpenAPI), the exchange of the code for a token, and its revocation (RFC 7009).
+and 7636), the consent of the user, which the portal shows and answers for it with its session (`/v1/oauth/requests/{id}`, in the OpenAPI), the exchange of the code for a token, its revocation
+(RFC 7009), and the device flow (RFC 8628) for our own client where there is no browser.
 
 Every address comes from MEMORY_PUBLIC_URL and none from the request (`Host` and the headers of a proxy are written by whoever asks). Without a public URL there is nothing true to say: 404.
 Every 401 of `/v1` sends a client to them (`challenge`, RFC 6750).
@@ -16,16 +17,19 @@ from starlette.concurrency import run_in_threadpool
 from . import limits, models as m, oauth_clients, observability
 from .errors import MemoryError, NotFound
 from .store_access import TOKEN_DAYS
+from .store_oauth import DEVICE_INTERVAL, REQUEST_SECONDS
 
 PROTECTED_RESOURCE = '/.well-known/oauth-protected-resource'
 AUTHORIZATION_SERVER = '/.well-known/oauth-authorization-server'
 PREFIX = '/oauth/'
-REGISTER, AUTHORIZE, TOKEN, REVOKE = (PREFIX + name for name in ('register', 'authorize', 'token', 'revoke'))
+REGISTER, AUTHORIZE, TOKEN, REVOKE, DEVICE_AUTHORIZATION = (PREFIX + name for name in ('register', 'authorize', 'token', 'revoke', 'device_authorization'))
 CONNECT = '/app/connect'  # the page of the portal that shows the consent
+DEVICE_PAGE = '/app/device'  # the one where the user writes the code of a device
 MCP = '/mcp'  # the second name of the same resource: a client of the MCP names the address it calls
 SCOPES = ['read', 'write']
 CHALLENGE = {'WWW-Authenticate': {'description': 'Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error="invalid_token"`', 'schema': {'type': 'string'}}}
 MAX_STATE, MAX_SCOPE = 1024, 256
+BAD_SCOPE = 'scope must include read or write'
 _STATE = re.compile('[ -~]{1,%d}' % MAX_STATE)
 _CHALLENGE = re.compile('[A-Za-z0-9_-]{43}')  # a SHA-256 in base64url
 _VERIFIER = re.compile('[A-Za-z0-9._~-]{43,128}')  # RFC 7636 section 4.1
@@ -34,13 +38,25 @@ _RESOURCE = re.compile(r'(https?)://(\[[0-9a-f:]+\]|[a-z0-9.-]+)(?::([0-9]+))?(/
 CONSENT_ERRORS = {
     401: {'model': m.Error, 'headers': CHALLENGE, 'description': 'Authentication required'},
     403: {'model': m.Error, 'description': 'forbidden: only a session may ask (never a key, whoever owns it)'},
-    404: {'model': m.Error, 'description': 'not_found: the request does not exist, expired or was already decided; the application has to start again'},
+    404: {'model': m.Error, 'description': 'not_found: the request does not exist, expired or was already decided, or it is of a device whose code this user did not write; the application has to start again'},
 }
 DECISION_ERRORS = {
     **CONSENT_ERRORS,
     403: {'model': m.Error, 'description': 'forbidden: only a session may decide (never a key), the request fails the origin or CSRF check, or the user cannot give that level in one of the projects (the request is still pending)'},
-    404: {'model': m.Error, 'description': 'not_found: the request does not exist, expired or was already decided, or its application is no longer allowed; the application has to start again'},
+    404: {'model': m.Error, 'description': 'not_found: the request does not exist, expired or was already decided, its application is no longer allowed, or it is of a device whose code this user did not write; the application has to start again'},
     503: {'model': m.Error, 'description': 'temporarily_unavailable: the document of the application cannot be downloaded now; try again after `Retry-After`'},
+}
+VERIFY_ERRORS = {
+    401: CONSENT_ERRORS[401],
+    403: {'model': m.Error, 'description': 'forbidden: only a session may do it (never a key), or the request fails the origin or CSRF check'},
+    404: {'model': m.Error, 'description': 'not_found: no request waits with this code (it is wrong, it expired or its request was already decided)'},
+    429: {'model': m.Error, 'description': 'too_many_codes: the user wrote 5 wrong codes in 15 minutes, in any of its sessions; nothing else of it stops. ' + '. '.join(limits.LIMIT_CODES[code] for code in limits.CLASS_CODES['write']),
+          'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}}},
+}
+# What the device is told while there is no token (RFC 8628 section 3.5).
+DEVICE_ERRORS = {
+    'authorization_pending': 'The user has not decided yet', 'slow_down': 'Too soon: wait 5 seconds more between two requests', 'access_denied': 'The user refused',
+    'expired_token': 'The time of the code ended; ask for another one', 'invalid_grant': 'The device_code is unknown or used, or it does not belong to this client',
 }
 # What the browser shows when there is nowhere safe to send it back to: (Spanish, English). Fixed text: nothing of the request is repeated.
 PAGES = {
@@ -94,6 +110,12 @@ def canonical_resource(value, public_url):
     return resource if resource in resources(public_url) else None
 
 
+def asked_scopes(scope):
+    """The scopes of this server that a request names, in one order, None without any; False for a `scope` that is not valid."""
+    known = [name for name in SCOPES if name in scope.split(' ')]
+    return False if len(scope) > MAX_SCOPE or (scope and not known) else ' '.join(known) or None
+
+
 def client_redirect(uri, issuer, state, **answer):
     """The address that takes the answer of the authorization back to the client, with who answers (RFC 9207)."""
     return uri + ('&' if '?' in uri else '?') + urlencode({**answer, **({'state': state} if state else {}), 'iss': issuer})
@@ -145,7 +167,7 @@ def add_metadata_routes(app, settings):
             'token_endpoint': url + TOKEN,
             **({'registration_endpoint': url + REGISTER} if settings.oauth_dcr else {}),
             'revocation_endpoint': url + REVOKE,
-            'device_authorization_endpoint': url + '/oauth/device_authorization',
+            'device_authorization_endpoint': url + DEVICE_AUTHORIZATION,
             'response_types_supported': ['code'],
             'grant_types_supported': list(oauth_clients.GRANT_TYPES),
             'code_challenge_methods_supported': ['S256'],
@@ -203,8 +225,7 @@ def add_client_routes(app, settings, store, client_ip):
         if not _STATE.fullmatch(state):
             state = None
         resource = canonical_resource(asked.get('resource', ''), settings.public_url)
-        scope = asked.get('scope', '')
-        known = [name for name in SCOPES if name in scope.split(' ')]
+        scope = asked_scopes(asked.get('scope', ''))
         refused = None
         if state is None:
             refused = 'invalid_request', 'state is required: 1 to %d printable ASCII characters' % MAX_STATE
@@ -220,28 +241,31 @@ def add_client_routes(app, settings, store, client_ip):
             refused = 'invalid_request', 'resource is required'
         elif resource is None:
             refused = 'invalid_target', 'resource is not the one of this server'
-        elif len(scope) > MAX_SCOPE or (scope and not known):
-            refused = 'invalid_scope', 'scope must include read or write'
+        elif scope is False:
+            refused = 'invalid_scope', BAD_SCOPE
         if refused:
             if client.kind == 'dcr' and redirect_uri.startswith('https://'):
                 raise Refused('invalid_request')  # anybody registers: Kairos would send whoever follows a link to an address of theirs, without a decision of the user
             return client_redirect(redirect_uri, settings.public_url, state, error=refused[0], error_description=refused[1])
-        request_id = await run_in_threadpool(store.create_oauth_request, client, redirect_uri, state, asked['code_challenge'], resource, ' '.join(known) or None)
+        request_id = await run_in_threadpool(store.create_oauth_request, client, redirect_uri, state, asked['code_challenge'], resource, scope)
         return settings.public_url + CONNECT + '?' + urlencode({'request': request_id})
 
     @app.post(TOKEN, operation_id='oauth_token', include_in_schema=False)
     async def token(request: Request):
-        """No document is downloaded here (R11): the identifier of the client is compared with the one of the grant."""
+        """No document is downloaded here (R11): the identifier of the client is compared with the one of the grant. A device asks again and again, so its limit is another one (R23)."""
         if not settings.public_url:
             raise NotFound()
-        app.state.ip_window.charge('token', client_ip(request))
         sent = await form(request) or {}
+        device = sent.get('grant_type') == oauth_clients.DEVICE
+        app.state.ip_window.charge('device_poll' if device else 'token', client_ip(request))
         if not sent.get('grant_type') or not sent.get('client_id'):
             raise oauth_clients.OAuthError('invalid_request', 'A form with grant_type and client_id, each once, is required', 400)
-        if not oauth_clients.well_formed(sent['client_id']):
+        if not (oauth_clients.may_use_a_device(sent['client_id']) if device else oauth_clients.well_formed(sent['client_id'])):
             raise oauth_clients.OAuthError('invalid_client', 'Unknown client', 401)
+        if device:
+            return issued_token(await polled(sent))
         if sent['grant_type'] != 'authorization_code':
-            raise oauth_clients.OAuthError('unsupported_grant_type', 'grant_type must be authorization_code', 400)
+            raise oauth_clients.OAuthError('unsupported_grant_type', 'grant_type must be authorization_code or the one of a device code', 400)
         if not all(sent.get(name) for name in ('code', 'redirect_uri', 'code_verifier')):
             raise oauth_clients.OAuthError('invalid_request', 'code, redirect_uri and code_verifier are required', 400)
         # The two names of this server are the same resource; without one, it is the one of the grant (R12).
@@ -249,8 +273,43 @@ def add_client_routes(app, settings, store, client_ip):
         issued = good and await run_in_threadpool(store.exchange_code, sent['code'], sent['client_id'], sent['redirect_uri'], sent['code_verifier'])
         if not issued:
             raise oauth_clients.OAuthError('invalid_grant', 'The code is unknown, used or expired, or it does not belong to this request', 400)
+        return issued_token(issued)
+
+    async def polled(sent):
+        """The token of the device, or the error that says what it has to do now."""
+        if not sent.get('device_code'):
+            raise oauth_clients.OAuthError('invalid_request', 'device_code is required', 400)
+        issued, error = None, 'invalid_grant'
+        if 'resource' not in sent or canonical_resource(sent['resource'], settings.public_url):
+            issued, error = await run_in_threadpool(store.poll_device, sent['device_code'], sent['client_id'])
+        if error:
+            raise oauth_clients.OAuthError(error, DEVICE_ERRORS[error], 400)
+        return issued
+
+    def issued_token(issued):
         return JSONResponse({'access_token': issued['token'], 'token_type': 'Bearer', 'expires_in': issued['ttl_days'] * 86400, 'scope': ' '.join(name for name in SCOPES if name in issued['scopes'])},
                             headers={'Pragma': 'no-cache'})
+
+    @app.post(DEVICE_AUTHORIZATION, operation_id='oauth_device_authorization', include_in_schema=False)
+    async def device_authorization(request: Request):
+        """Only for a client of ours, which is known without asking the database (R15)."""
+        if not settings.public_url:
+            raise NotFound()
+        app.state.ip_window.charge('device_authorization', client_ip(request))
+        sent = await form(request) or {}
+        if not sent.get('client_id'):
+            raise oauth_clients.OAuthError('invalid_request', 'A form with client_id, and each parameter once, is required', 400)
+        if not oauth_clients.may_use_a_device(sent['client_id']):
+            raise oauth_clients.OAuthError('invalid_client', 'Only the client of Kairos may use a device code', 401)
+        resource, scope = canonical_resource(sent.get('resource', settings.public_url), settings.public_url), asked_scopes(sent.get('scope', ''))
+        if resource is None:
+            raise oauth_clients.OAuthError('invalid_target', 'resource is not the one of this server', 400)
+        if scope is False:
+            raise oauth_clients.OAuthError('invalid_scope', BAD_SCOPE, 400)
+        device_code, user_code = await run_in_threadpool(store.create_device_request, oauth_clients.FIRST_PARTY[sent['client_id']], resource, scope)
+        page, user_code = settings.public_url + DEVICE_PAGE, user_code[:4] + '-' + user_code[4:]
+        return JSONResponse({'device_code': device_code, 'user_code': user_code, 'verification_uri': page, 'verification_uri_complete': page + '?' + urlencode({'user_code': user_code}),
+                             'expires_in': REQUEST_SECONDS, 'interval': DEVICE_INTERVAL}, headers={'Pragma': 'no-cache'})
 
     @app.post(REVOKE, operation_id='oauth_revoke', include_in_schema=False)
     async def revoke(request: Request):
@@ -270,6 +329,10 @@ def add_consent_routes(app, settings, store, identity, client_ip):
         found = store.oauth_request(actor, request_id)
         return {**{name: found[name] for name in ('id', 'flow', 'redirect_uri', 'level', 'projects', 'account', 'expires_at')}, 'client': oauth_clients.shown(found['client_id'], found['client_name']),
                 'ttl_days': TOKEN_DAYS, 'default_ttl_days': TOKEN_DAYS[0]}
+
+    @app.post('/v1/oauth/device/verify', operation_id='memory_oauth_device_verify', response_model=m.OAuthDeviceRequest, responses=VERIFY_ERRORS)
+    def oauth_device_verify(body: m.OAuthDeviceCode, actor=Depends(identity)):
+        return {'request_id': store.verify_device_code(actor, body.user_code)}
 
     @app.post('/v1/oauth/requests/{request_id}/decision', operation_id='memory_oauth_decision', response_model=m.OAuthDecided, responses=DECISION_ERRORS)
     async def oauth_decision(request_id: str, body: m.OAuthDecision, request: Request, actor=Depends(identity)):

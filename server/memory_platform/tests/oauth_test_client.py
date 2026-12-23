@@ -1,7 +1,7 @@
 """An OAuth client of Kairos for the tests (T-66), and the server it talks to: real HTTP on the loopback, with the API and kairos-mcp behind one address, as nginx serves them.
 
 `OAuthTestClient` knows nothing of the server but the address of its MCP: it finds the rest as Claude Code, Codex or OpenCode do. `Person` is who has the browser: the routes of the consent page,
-with a session. `ask_token` sends any grant, so the device flow (phase 18) only adds its request and its poll."""
+with a session. In the device flow the application shows a code (`device_code`), the person writes it (`request_of`) and the application asks until there is an answer (`poll`)."""
 import base64
 from contextlib import AsyncExitStack, asynccontextmanager
 import hashlib
@@ -18,6 +18,7 @@ from memory_platform.app import SERVER_OPTIONS, create_app
 from memory_platform.tests.chain_harness import MCP_ROOT  # importing it puts `mcp/` on the path
 
 ACCEPT = 'application/json, text/event-stream'
+DEVICE = 'urn:ietf:params:oauth:grant-type:device_code'
 BACK = 'http://127.0.0.1:53682/callback'  # nobody listens: the tests read the address the browser would open
 
 
@@ -99,6 +100,16 @@ class Person:
             raise AssertionError('no consent page: %d %s' % (answer.status_code, page))
         return request_id
 
+    def write(self, user_code):
+        return self.http.post('/v1/oauth/device/verify', json={'user_code': user_code})
+
+    def request_of(self, user_code):
+        """The identifier of the request that waits with this code, once the person has written it."""
+        answer = self.write(user_code)
+        if answer.status_code != 200:
+            raise AssertionError(answer.text)
+        return answer.json()['request_id']
+
     def asked(self, request_id):
         return self.http.get('/v1/oauth/requests/' + request_id).json()
 
@@ -153,6 +164,14 @@ class OAuthTestClient:
         if (found['state'], found['iss']) != (self.state, self.metadata['issuer']):
             raise AssertionError('the answer is not the one of this request')
         return found['code']
+
+    def device_code(self, **changed):
+        """RFC 8628 section 3.1, as `kairos-mem` asks for it."""
+        return self.http.post(self.metadata['device_authorization_endpoint'], data={'client_id': self.client_id, 'scope': 'read write', 'resource': self.protected['resource'], **changed})
+
+    def poll(self, device):
+        """One question, with only what the RFC names: `kairos-mem` sends no `resource` here."""
+        return self.ask_token(DEVICE, device_code=device['device_code'])
 
     def ask_token(self, grant_type, **fields):
         """`POST /oauth/token` of any grant, as it answers."""

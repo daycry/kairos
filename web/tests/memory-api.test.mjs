@@ -44,6 +44,16 @@ test('write quota waits across write routes while reads and authentication reach
   assert.ok(calls.every(url => !url.endsWith('/policy')));
 });
 
+test('too many wrong codes of a device are an error without a wait: nothing else of the portal stops', async t => {
+  t.mock.method(Date, 'now', () => 10_000);
+  const calls = [];
+  const api = new MemoryApi(async url => { calls.push(url); return url.endsWith('/device/verify') ? limited('too_many_codes', '900') : json({}); });
+  for (let turn = 0; turn < 2; turn++) await assert.rejects(api.verifyDeviceCode('BCDF-GHJK'), { status: 429, code: 'too_many_codes', retryAt: 910_000 });
+  await api.request('/v1/projects');
+  await api.request('/v1/events', 'POST', {});
+  assert.equal(calls.length, 4);
+});
+
 test('stream saturation confines the wait to activity', async t => {
   t.mock.method(Date, 'now', () => 10_000);
   const calls = [];
@@ -276,6 +286,7 @@ const accessCalls = async () => {
   await api.oauthRequest('request/1');
   await api.decideOAuthRequest('request/1', { approve: true, project_ids: ['alpha'], level: 'read', ttl_days: 90 });
   await api.decideOAuthRequest('request/1', { approve: false });
+  await api.verifyDeviceCode('BCDF-GHJK');
   return calls;
 };
 
@@ -314,6 +325,7 @@ test('each access method calls its /v1 route with its body and the CSRF token of
     ['GET', '/v1/oauth/requests/request%2F1', undefined],
     ['POST', '/v1/oauth/requests/request%2F1/decision', { approve: true, project_ids: ['alpha'], level: 'read', ttl_days: 90 }],
     ['POST', '/v1/oauth/requests/request%2F1/decision', { approve: false }],
+    ['POST', '/v1/oauth/device/verify', { user_code: 'BCDF-GHJK' }],
   ]);
   for (const call of calls) assert.equal(call.csrf, call.method === 'GET' ? undefined : auth.csrf_token, `${call.method} ${call.url}`);
 });

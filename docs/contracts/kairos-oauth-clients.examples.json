@@ -344,7 +344,7 @@
           "interval": 5
         },
         "variable": ["body.device_code", "body.user_code", "body.verification_uri_complete"],
-        "match": {"body.user_code": "^[A-Z0-9]{4}-[A-Z0-9]{4}$"}
+        "match": {"body.user_code": "^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$"}
       }
     },
     {

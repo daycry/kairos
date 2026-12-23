@@ -335,6 +335,14 @@ class OAuthDecided(Model):
     status: Literal['approved', 'denied']
     redirect_to: str | None
 
+class OAuthDeviceCode(Model):
+    """`POST /v1/oauth/device/verify`: the code that the program shows, as the user writes it (small letters, spaces and hyphens do not matter)."""
+    user_code: str
+
+class OAuthDeviceRequest(Model):
+    """The request that waits with that code, for `GET /v1/oauth/requests/{id}` and its decision. Only the last user that wrote the code sees it and decides it."""
+    request_id: str
+
 class WebSession(Model):
     """One session of the user, as `GET /v1/auth/sessions` shows it, without its token, CSRF token or hashes. For sessions opened before version 13, `created_at` records migration time and `client_ip` is null."""
     id: str

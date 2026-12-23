@@ -50,6 +50,7 @@ All of them have `Retry-After` with the seconds to wait. The Kairos client waits
 |---|---|---|
 | `rate_limited` | Too many requests, too many logins, or a large write while there is another one (`Retry-After: 2`) | Slow down. If the log has `quota_save_deferred`, look at PostgreSQL |
 | `quota_exceeded` | The key used up its writes of the day. Reads go on | Wait until 00:00 UTC or give the key [its own limits](operations-access.md#give-a-key-its-own-limits) |
+| `too_many_codes` | Five wrong codes of a computer without a browser in 15 minutes | Wait what the page says, up to 15 minutes. Nothing else stops |
 | `too_many_streams` | Too many tabs or activity streams open | Close the ones you do not need. Each one frees its place within 30 s |
 
 The log records each refusal as `limit_rejected`, with the `key_id` or the `user_id`, at most once a minute. The metric is `kairos_limit_rejections_total`.

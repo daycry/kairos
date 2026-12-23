@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import re
 import secrets
 
 from . import limits
@@ -25,8 +26,13 @@ UNUSED_CLIENT_SWEEP = ("DELETE FROM memory.oauth_clients WHERE client_id IN (SEL
 UNUSED_CLIENTS_MAX, UNUSED_CLIENTS_PER_IP = 10_000, 100
 REGISTER_RETRY = 3600  # seconds, for whoever finds no room
 
-GRANT_SWEEP = 'DELETE FROM memory.oauth_grants WHERE id IN (SELECT id FROM memory.oauth_grants WHERE expires_at<statement_timestamp() ORDER BY expires_at LIMIT 20 FOR UPDATE SKIP LOCKED)'
-REQUEST_SECONDS, CODE_SECONDS = 600, 60  # for the user to decide, and for the client to exchange its code
+# Grants that are over. A device asks by itself what became of its request, so the ones of that flow stay ten minutes more (R24; the same in `admin.RETENTION_TABLES`).
+GRANT_SWEEP = ("DELETE FROM memory.oauth_grants WHERE id IN (SELECT id FROM memory.oauth_grants WHERE expires_at<statement_timestamp() "
+               "AND (flow='code' OR expires_at<statement_timestamp()-interval '10 minutes') ORDER BY expires_at LIMIT 20 FOR UPDATE SKIP LOCKED)")
+REQUEST_SECONDS, CODE_SECONDS = 600, 60  # for the user to decide, and for the client to come for its token once it did
+DEVICE_INTERVAL, DEVICE_SLOWER, DEVICE_INTERVAL_MAX = 5, 5, 30  # seconds between two questions of a device, how much each one that comes too early adds, and up to how much
+USER_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ'  # RFC 8628 section 6.1: no vowels, so no words, and nothing that looks like something else
+_USER_CODE = re.compile('[%s]{8}' % USER_ALPHABET)
 UNNAMED = 'Unnamed application'  # the name of the token of a client that gave none
 
 
@@ -34,6 +40,16 @@ def level_of(scope):
     """The sharing level (`SHARE_LEVELS`) of a requested scope; without one, the least."""
     asked = set((scope or '').split())
     return 'read_write' if {'read', 'write'} <= asked else 'write' if 'write' in asked else 'read'
+
+
+def new_user_code():
+    return ''.join(secrets.choice(USER_ALPHABET) for _ in range(8))
+
+
+def typed_user_code(typed):
+    """The code that somebody wrote, without what people add to it (small letters, hyphens, spaces), or None: it cannot be one."""
+    code = ''.join(typed.upper().replace('-', '').split())
+    return code if _USER_CODE.fullmatch(code) else None
 
 
 class OAuthMixin:
@@ -77,6 +93,39 @@ class OAuthMixin:
                       (request_id, client.client_id, client.name, redirect_uri, state, challenge, resource, scope, REQUEST_SECONDS))
         return request_id
 
+    def create_device_request(self, client, resource, scope):
+        """The grant of a program without a browser, with everything already checked by `oauth_routes`: `(device_code, user_code)`, of which only the hashes are kept. A code for people that
+        another request has is made again, three times at most."""
+        device_code = secrets.token_urlsafe(32)
+        with self.transaction() as c:
+            c.execute(GRANT_SWEEP)
+            for _ in range(4):
+                user_code = new_user_code()
+                if c.execute('INSERT INTO memory.oauth_grants(id,flow,client_id,client_name,resource,requested_scope,device_code_hash,user_code_hash,interval_seconds,expires_at) '
+                             "VALUES(%s,'device',%s,%s,%s,%s,%s,%s,%s,now()+(%s * interval '1 second')) ON CONFLICT (user_code_hash) DO NOTHING",
+                             (secrets.token_urlsafe(32), client.client_id, client.name, resource, scope, token_hash(device_code), token_hash(user_code), DEVICE_INTERVAL, REQUEST_SECONDS)).rowcount:
+                    return device_code, user_code
+        raise MemoryError('temporarily_unavailable', 'No code is free now; try again later', 503, retry_after=DEVICE_INTERVAL)
+
+    def verify_device_code(self, actor, typed):
+        """The request that waits with this code, which from now on is of this user: only it sees it and decides it (R20). The same 404 for whatever is wrong with the code. Five that could be
+        one and are not stop the user for a while (`limits.check_device_codes`): the count is stored in this transaction, and the 404 is said once it has ended."""
+        code, found = typed_user_code(typed), None
+        with self.transaction() as c:
+            self._consenting(c, actor)
+            if code:
+                c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (limits.code_key(actor['id']),))
+                invalidate_auth(c)
+                self._active(c, actor)  # the session may have been closed while this waited
+                limits.check_device_codes(c, actor['id'])
+                found = c.execute("UPDATE memory.oauth_grants SET actor_id=%s WHERE user_code_hash=%s AND flow='device' AND status='pending' AND expires_at>clock_timestamp() RETURNING id",
+                                  (actor['id'], token_hash(code))).fetchone()
+                if not found:
+                    limits.record_device_code(c, actor['id'])
+        if not found:
+            raise NotFound()
+        return found['id']
+
     def _consenting(self, c, actor):
         """The row of a user with its session (R1). Never a key: an agent would give itself another one with everything its owner has."""
         row, key = self._active(c, actor)
@@ -93,11 +142,12 @@ class OAuthMixin:
         return True
 
     def oauth_request(self, actor, request_id):
-        """The pending grant and what this user may give it: each project with the levels whose every permission it has there. 404 the same for one that never was, expired or was decided."""
+        """The pending grant and what this user may give it: each project with the levels whose every permission it has there. 404 the same for one that never was, expired or was decided, and
+        for the one of a device whose code this user did not write."""
         with self.transaction() as c:
             account = self._consenting(c, actor)['username']
             grant = c.execute('SELECT id,flow,client_id,client_name,redirect_uri,requested_scope,expires_at FROM memory.oauth_grants '
-                              "WHERE id=%s AND status='pending' AND expires_at>clock_timestamp()", (request_id,)).fetchone()
+                              "WHERE id=%s AND status='pending' AND expires_at>clock_timestamp() AND (flow='code' OR actor_id=%s)", (request_id, actor['id'])).fetchone()
             if not grant:
                 raise NotFound()
             projects = [{'id': project['id'], 'title': project['title'], 'levels': [level for level, scopes in SHARE_LEVELS.items() if self._has(c, actor, project['id'], scopes)]}
@@ -109,7 +159,8 @@ class OAuthMixin:
         403 for a project or a level it does not have, also for a project that does not exist: 404 is only the grant that is gone. What is given here is checked again when it is exchanged."""
         with self.transaction() as c:
             self._consenting(c, actor)
-            grant = c.execute("SELECT flow,redirect_uri,client_state FROM memory.oauth_grants WHERE id=%s AND status='pending' AND expires_at>clock_timestamp() FOR UPDATE", (request_id,)).fetchone()
+            grant = c.execute("SELECT flow,redirect_uri,client_state FROM memory.oauth_grants WHERE id=%s AND status='pending' AND expires_at>clock_timestamp() AND (flow='code' OR actor_id=%s) FOR UPDATE",
+                              (request_id, actor['id'])).fetchone()
             if not grant:
                 raise NotFound()
             invalidate_auth(c)  # it may have waited for the row
@@ -122,12 +173,22 @@ class OAuthMixin:
                 if grant['flow'] == 'code':
                     code = secrets.token_urlsafe(32)
                 c.execute("UPDATE memory.oauth_grants SET status='approved',actor_id=%s,project_ids=%s::jsonb,scopes=%s::jsonb,ttl_days=%s,code_hash=%s,client_state=NULL,decided_at=statement_timestamp(),"
-                          "expires_at=CASE WHEN flow='code' THEN statement_timestamp()+(%s * interval '1 second') ELSE expires_at END WHERE id=%s",
+                          "expires_at=statement_timestamp()+(%s * interval '1 second') WHERE id=%s",
                           (actor['id'], canonical(project_ids), canonical(scopes), ttl_days, code and token_hash(code), CODE_SECONDS, request_id))
             else:
                 c.execute("UPDATE memory.oauth_grants SET status='denied',actor_id=%s,client_state=NULL,decided_at=statement_timestamp() WHERE id=%s", (actor['id'], request_id))
             self._audit(c, actor, 'oauth.approved' if approve else 'oauth.denied', resource_id=request_id)
         return {'flow': grant['flow'], 'redirect_uri': grant['redirect_uri'], 'state': grant['client_state'], 'code': code}
+
+    def _issue_grant(self, c, grant):
+        """The token of an approved grant that is locked, which is `exchanged` from now on. The user decided with its session; the permissions are the ones it has now."""
+        client_id = grant['client_id']
+        issued = self.issue_token(c, {'id': grant['actor_id'], 'credential_type': 'bootstrap'}, 'oauth', grant['client_name'] or UNNAMED, grant['project_ids'], grant['scopes'], grant['ttl_days'],
+                                  client_id=client_id, client_name=grant['client_name'], resource=grant['resource'], grant_id=grant['id'])
+        if client_id.startswith('dcr_') and not c.execute("UPDATE memory.oauth_clients SET last_token_at=statement_timestamp() WHERE client_id=%s AND kind='dcr'", (client_id,)).rowcount:
+            raise NotFound()  # it was deleted meanwhile: nothing of this is kept
+        c.execute("UPDATE memory.oauth_grants SET status='exchanged',key_id=%s,exchanged_at=statement_timestamp(),expires_at=statement_timestamp()+interval '24 hours' WHERE id=%s", (issued['id'], grant['id']))
+        return {'token': issued['token'], 'scopes': grant['scopes'], 'ttl_days': grant['ttl_days']}
 
     def exchange_code(self, code, client_id, redirect_uri, verifier):
         """The token of an approved grant, or None: `invalid_grant`, and the caller says it once this transaction has ended, because it may have revoked something (R2).
@@ -148,15 +209,34 @@ class OAuthMixin:
                     return None
                 if grant['status'] != 'approved' or not grant['live']:
                     return None
-                # The user decided with its session; the permissions are the ones it has now.
-                issued = self.issue_token(c, {'id': grant['actor_id'], 'credential_type': 'bootstrap'}, 'oauth', grant['client_name'] or UNNAMED, grant['project_ids'], grant['scopes'], grant['ttl_days'],
-                                          client_id=client_id, client_name=grant['client_name'], resource=grant['resource'], grant_id=grant['id'])
-                if client_id.startswith('dcr_') and not c.execute("UPDATE memory.oauth_clients SET last_token_at=statement_timestamp() WHERE client_id=%s AND kind='dcr'", (client_id,)).rowcount:
-                    raise NotFound()  # it was deleted meanwhile: nothing of this is kept
-                c.execute("UPDATE memory.oauth_grants SET status='exchanged',key_id=%s,exchanged_at=statement_timestamp(),expires_at=statement_timestamp()+interval '24 hours' WHERE id=%s", (issued['id'], grant['id']))
-                return {'token': issued['token'], 'scopes': grant['scopes'], 'ttl_days': grant['ttl_days']}
+                return self._issue_grant(c, grant)
         except (Unauthorized, Forbidden, NotFound):  # the user was disabled or lost a permission after it decided (R9)
             return None
+
+    def poll_device(self, device_code, client_id):
+        """What became of the request of a device: `(token, None)`, or `(None, error)` with the error of RFC 8628, said by the caller once this transaction has ended, because it may have revoked
+        something (R2). The order is the one of R22. The row is locked first, so of two questions at the same time the second sees what the first did. One that waits costs one UPDATE."""
+        try:
+            with self.transaction() as c:
+                grant = c.execute('SELECT id,client_id,client_name,resource,status,actor_id,project_ids,scopes,ttl_days,key_id,interval_seconds,expires_at>clock_timestamp() AS live,'
+                                  "last_poll_at+interval_seconds*interval '1 second'>clock_timestamp() AS early FROM memory.oauth_grants WHERE device_code_hash=%s AND flow='device' FOR UPDATE",
+                                  (token_hash(device_code),)).fetchone()
+                if not grant or grant['client_id'] != client_id:
+                    return None, 'invalid_grant'
+                if grant['status'] == 'exchanged':  # whoever asks now has a copy of the code
+                    self._revoke_token(c, grant['key_id'], 'oauth.code_reused')
+                    return None, 'invalid_grant'
+                if grant['status'] == 'denied':
+                    return None, 'access_denied'
+                if not grant['live']:
+                    return None, 'expired_token'
+                if grant['status'] == 'approved':
+                    return self._issue_grant(c, grant), None
+                interval = min(grant['interval_seconds'] + DEVICE_SLOWER, DEVICE_INTERVAL_MAX) if grant['early'] else grant['interval_seconds']
+                c.execute('UPDATE memory.oauth_grants SET last_poll_at=clock_timestamp(),interval_seconds=%s WHERE id=%s', (interval, grant['id']))
+                return None, 'slow_down' if grant['early'] else 'authorization_pending'
+        except (Unauthorized, Forbidden, NotFound):  # as in `exchange_code`
+            return None, 'invalid_grant'
 
     def revoke_oauth_token(self, token, client_id):
         """Revoke a token of this client (RFC 7009). Whoever has the token may: nothing says whether there was one."""

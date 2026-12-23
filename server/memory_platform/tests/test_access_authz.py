@@ -91,6 +91,7 @@ class CsrfTests(AccessAuthzFixture):
         ('POST', '/oauth/register'): 'a program registers itself, without a browser; it gives no access',
         ('POST', '/oauth/token'): 'a program exchanges its code; the code and its verifier are the credential',
         ('POST', '/oauth/revoke'): 'a program ends its own token; the token is the credential',
+        ('POST', '/oauth/device_authorization'): 'a program without a browser asks for a code; it gives no access',
     }
 
     def state_changing_routes(self):
@@ -101,8 +102,10 @@ class CsrfTests(AccessAuthzFixture):
         good = {'client_name': 'Fixture', 'redirect_uris': ['http://127.0.0.1/callback'], 'token_endpoint_auth_method': 'none'}
         requests = {('POST', '/oauth/register'): (({'json': good}, 201), ({'json': {}}, 400)),
                     ('POST', '/oauth/token'): (({'data': {'grant_type': 'authorization_code', 'client_id': 'kairos-mem', 'code': 'x', 'redirect_uri': 'http://127.0.0.1/callback', 'code_verifier': 'v' * 43}}, 400), ({'data': {}}, 400)),  # one that is good: test_oauth_token
-                    ('POST', '/oauth/revoke'): (({'data': {'token': 'x', 'client_id': 'kairos-mem'}}, 200), ({'data': {}}, 200))}
+                    ('POST', '/oauth/revoke'): (({'data': {'token': 'x', 'client_id': 'kairos-mem'}}, 200), ({'data': {}}, 200)),
+                    ('POST', '/oauth/device_authorization'): (({'data': {'client_id': 'kairos-mem'}}, 200), ({'data': {}}, 400))}
         self.assertEqual(set(requests), {route for route in self.NO_SESSION if route[1].startswith('/oauth/')}, 'the request of a new route goes here')
+        made = 'client_id', 'client_id_issued_at', 'device_code', 'user_code', 'verification_uri_complete'  # another one each time
         bare = TestClient(app)
         signed, headers = TestClient(app), {'Origin': 'https://attacker.example'}
         signed.cookies.set('memory_session', sign_in(self.auth, 'root-user', '198.51.100.202')['session_token'])
@@ -112,7 +115,7 @@ class CsrfTests(AccessAuthzFixture):
                 with self.subTest(path=path, status=status):
                     answers = [client.request(method, path, headers=headers, **sent) for client in (bare, signed)]
                     self.assertEqual([answer.status_code for answer in answers], [status] * 2, answers[1].text)
-                    self.assertEqual(*({name: value for name, value in answer.json().items() if name not in ('client_id', 'client_id_issued_at')} for answer in answers))
+                    self.assertEqual(*({name: value for name, value in answer.json().items() if name not in made} for answer in answers))
                     self.assertNotIn('set-cookie', answers[1].headers)
 
     def test_the_walk_covers_the_administration_account_key_and_project_routes(self):

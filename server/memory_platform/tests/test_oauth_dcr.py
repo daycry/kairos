@@ -133,8 +133,8 @@ class RegisterTests(UsersFixture):
         self.assertNotEqual(self.register().json()['client_id'], answer.json()['client_id'])
 
     def test_it_is_found_again_by_its_id(self):
-        made = self.register(grant_types=[DEVICE, 'authorization_code'], redirect_uris=['http://127.0.0.1/callback', 'https://app.example.com/callback']).json()
-        self.assertEqual(made['grant_types'], ['authorization_code', DEVICE])
+        made = self.register(redirect_uris=['http://127.0.0.1/callback', 'https://app.example.com/callback']).json()
+        self.assertEqual(made['grant_types'], ['authorization_code'])
         self.assertEqual(self.store.oauth_client(made['client_id'], 'dcr'),
                          {'client_name': SENT['client_name'], 'redirect_uris': made['redirect_uris'], 'grant_types': made['grant_types']})
         self.assertIsNone(self.store.oauth_client('dcr_unknown', 'dcr'))
@@ -153,7 +153,7 @@ class RegisterTests(UsersFixture):
 
     def test_a_client_that_is_not_public_or_asks_for_nothing_we_give(self):
         for name, values in (('token_endpoint_auth_method', ('client_secret_basic', 'client_secret_post', 'private_key_jwt', ..., None, ['none'])),
-                             ('grant_types', ([], ['refresh_token'], ['client_credentials', 'password', 'implicit'], 'authorization_code', [['authorization_code']], None, {})),
+                             ('grant_types', ([], ['refresh_token'], [DEVICE], ['client_credentials', 'password', 'implicit'], 'authorization_code', [['authorization_code']], None, {})),
                              ('response_types', (['token'], 'code', [{}], []))):
             for value in values:
                 with self.subTest(name=name, value=value):

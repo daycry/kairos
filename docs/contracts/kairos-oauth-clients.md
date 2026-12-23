@@ -137,14 +137,14 @@ To refuse, `{"approve": false}` is enough. It answers 200 with `{"status": "appr
 |---|---|---|
 | 401 | `unauthorized` | There is no session |
 | 403 | `forbidden` | The credential is not a session, the origin or the CSRF token is wrong, or the user cannot give that level in one of the projects. The request is still pending |
-| 404 | `not_found` | The request does not exist, expired (10 min) or was already decided, or the user approves an application that is no longer allowed. The application has to start again |
+| 404 | `not_found` | The request does not exist, expired (10 min) or was already decided, or the user approves an application that is no longer allowed. The application has to start again. Also for the request of a device whose code this user was not the last one to write (section 5) |
 | 422 | `invalid_request` | The body is wrong: something is missing to approve, a project is repeated, or `ttl_days` is not 90, 180 or 365 |
 | 429 | `rate_limited`, `quota_exceeded` | As in the rest of `/v1`, with `Retry-After` |
 | 503 | `temporarily_unavailable` | Only when approving: the document of the application cannot be downloaded now, with `Retry-After`. The request is still pending |
 
 ## 5. Device flow (`--device`, RFC 8628)
 
-For a client without a browser on the same machine.
+For a client without a browser on the same machine. Only `kairos-mem` may use it: any other client, also one of DCR or CIMD, gets 401 `invalid_client` here and when it polls, and a registration that asks only for this grant is `invalid_client_metadata`. With a browser, an application that nobody checked can only get its answer on the computer of the user or on an allowed host; with a device, the token would go to any machine.
 
 1. Request:
 
@@ -155,9 +155,9 @@ For a client without a browser on the same machine.
    client_id=kairos-mem&scope=read%20write&resource=<url>
    ```
 
-2. Answer: `{device_code, user_code, verification_uri, verification_uri_complete, expires_in: 600, interval: 5}`. `user_code` has the form `XXXX-XXXX`, from an alphabet without vowels or ambiguous characters (CA-40). `verification_uri` is `<url>/app/device`, and `verification_uri_complete` adds `?user_code=<user_code>`.
-3. The client shows `verification_uri` and `user_code` (or `verification_uri_complete`). The user signs in with Google, types the code and approves the same consent as in the loopback flow. The approval page warns to approve only a code the person started, and shows the client name (CA-41).
-4. The client polls:
+2. Answer: `{device_code, user_code, verification_uri, verification_uri_complete, expires_in: 600, interval: 5}`. `user_code` has the form `XXXX-XXXX`, with 8 letters of `BCDFGHJKLMNPQRSTVWXZ`: no vowels or ambiguous characters (CA-40). When the user writes it, small letters, spaces and hyphens do not matter. `verification_uri` is `<url>/app/device`, and `verification_uri_complete` adds `?user_code=<user_code>`.
+3. The client shows `verification_uri` and `user_code` (or `verification_uri_complete`). The user signs in with Google, types the code and approves the same consent as in the loopback flow. With `verification_uri_complete` the code is already in the field, but nothing is sent until the user presses the button. The approval page warns to approve only a code the person started, and shows the client name and the code, to compare it with the one of the client (CA-41).
+4. The client polls. A `resource` here is optional; one that is not this instance is `invalid_grant`:
 
    ```
    POST <url>/oauth/token
@@ -170,13 +170,26 @@ For a client without a browser on the same machine.
    |---|---|---|
    | 200 with the token | Approved | Stores it; stops polling |
    | 400 `authorization_pending` | Not approved yet | Waits `interval` seconds and polls again |
-   | 400 `slow_down` | It polled before the interval | Adds 5 s to its interval for this and every later poll (RFC 8628 §3.5) |
-   | 400 `expired_token` | 600 s have passed | Stops; starts again from step 1 |
+   | 400 `slow_down` | It polled before the interval | Adds 5 s to its interval for this and every later poll (RFC 8628 §3.5). The server does the same, up to 30 s |
+   | 400 `expired_token` | 600 s have passed without an answer, or 60 s since the user approved | Stops; starts again from step 1 |
    | 400 `access_denied` | The user declined | Stops |
-   | 400 `invalid_grant` | The `device_code` was already used or is unknown | Stops |
+   | 400 `invalid_grant` | The `device_code` was already used, is unknown or is of another client, or the user lost a permission after approving | Stops |
+   | 429 `rate_limited`, 503 | The limit of the IP, or the server cannot answer now | Waits what `Retry-After` says and polls again |
 
-- The `device_code` is single use (CA-41).
-- After five wrong user codes in 15 min, the session that types them gets 429 (CA-41).
+- The `device_code` is single use (CA-41). A poll after the one that gave the token revokes that token, because somebody else has the code. A client whose answer was lost starts again from step 1.
+- Once approved, the next poll gets the token, also if it comes before the interval. The client has 60 s to ask.
+- The server remembers a request that ended for 10 min more. After that, its `device_code` is unknown: `invalid_grant`.
+- After five wrong user codes in 15 min, the user that typed them gets 429 in all its sessions, also with a good code (CA-41).
+
+The portal sends the code to `POST /v1/oauth/device/verify`, with the session, its origin and its CSRF token: `{"user_code": "BCDF-GHJK"}`. It answers 200 with `{"request_id": "…"}`, for the consent of section 4. From then on, only that user sees the request and decides it; if another user writes the code later, the request becomes theirs.
+
+| Status | `error.code` | When |
+|---|---|---|
+| 401 | `unauthorized` | There is no session |
+| 403 | `forbidden` | The credential is not a session, or the origin or the CSRF token is wrong |
+| 404 | `not_found` | No request waits with this code. The answer is the same for a code that is malformed, unknown, expired or already answered; the malformed one does not count as an attempt |
+| 429 | `too_many_codes` | Five wrong codes in 15 min, with `Retry-After`. It stops nothing else of the user |
+| 429 | `rate_limited`, `quota_exceeded` | As in the rest of `/v1`, with `Retry-After` |
 
 ## 6. Token
 
@@ -230,8 +243,8 @@ The clients of this contract only hold `oauth` tokens. They may still meet the o
 | `GET /.well-known/oauth-protected-resource/mcp` | none | Resource metadata of the MCP | — |
 | `GET /oauth/authorize` | none (the consent page `/app/connect` needs a session) | Authorization; redirects to the consent | 30/min |
 | `POST /oauth/device_authorization` | none | Starts the device flow | 30/min |
-| `GET /app/device` (`verification_uri`) | browser session (Google) | The user types and approves the code | 5 wrong codes in 15 min per session: 429 |
-| `POST /oauth/token` | none (public client) | Code and device code exchange | 60/min |
+| `GET /app/device` (`verification_uri`) | browser session (Google) | The user types and approves the code | 5 wrong codes in 15 min per user: 429 |
+| `POST /oauth/token` | none (public client) | Code and device code exchange | 60/min; the polls of a device apart, 300/min |
 | `POST /oauth/revoke` | none (public client) | Revocation (RFC 7009) | 60/min |
 | `POST /oauth/register` (`registration_endpoint`, only if DCR is on) | none | DCR (RFC 7591), for third-party clients only | 30/h |
 | `GET /v1/auth/me` | Bearer | Identity, key and capabilities | identity bucket per credential |
@@ -310,7 +323,7 @@ Body: `{"error": "<code>", "error_description": "…"}`, with `Cache-Control: no
 | `unsupported_grant_type` | 400 | Another `grant_type`, such as `refresh_token`: there is none |
 | `authorization_pending` | 400 | Device flow: not approved yet |
 | `slow_down` | 400 | Device flow: polled before the interval |
-| `expired_token` | 400 | Device flow: the `device_code` is older than 600 s |
+| `expired_token` | 400 | Device flow: 600 s passed without an answer, or 60 s since the approval |
 | `access_denied` | 400 | Device flow: the user declined |
 
 The whole of `/oauth/` answers its errors in this form, also `rate_limited` (429), `body_too_large` (413), and `store_busy`, `store_timeout` or `service_unavailable` (503). A 503 says nothing about the code: the client may try again within its 60 s.

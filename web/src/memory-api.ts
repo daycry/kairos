@@ -18,6 +18,7 @@ const messages: Record<string, string> = {
   rate_limited: 'Se alcanzó el límite de peticiones.',
   quota_exceeded: 'Se agotó la cuota diaria de escrituras.',
   too_many_streams: 'Se alcanzó el límite de flujos de actividad abiertos.',
+  too_many_codes: 'Has escrito demasiados códigos que no sirven.',
 };
 
 export class MemoryApiError extends Error {
@@ -163,6 +164,8 @@ export class MemoryApi {
   /** What an application asks for (`/app/connect`), and the answer of the user: `redirect_to` carries it back. */
   oauthRequest(id: string): Promise<OAuthRequest> { return this.request(`/v1/oauth/requests/${encodeURIComponent(id)}`); }
   decideOAuthRequest(id: string, decision: OAuthDecision): Promise<OAuthDecided> { return this.request(`/v1/oauth/requests/${encodeURIComponent(id)}/decision`, 'POST', decision); }
+  /** The request that waits with the code of a device (`/app/device`): from now on only this user sees it and answers it. */
+  async verifyDeviceCode(userCode: string): Promise<string> { return (await this.request<{ request_id: string }>('/v1/oauth/device/verify', 'POST', { user_code: userCode })).request_id; }
   async keys(): Promise<ApiKey[]> { return (await this.request<{ items: ApiKey[] }>('/v1/keys')).items; }
   createKey(key: KeyInput): Promise<IssuedKey> { return this.request('/v1/keys', 'POST', key); }
   /** Without `graceSeconds` the old key keeps working for the server's grace (24 h); 0 stops it at once. */

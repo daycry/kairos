@@ -70,7 +70,7 @@ def start(dsn):
     class PublicPages(StaticFiles):
         async def get_response(self, path, scope):
             # Static aliases do not wrap private SSE in BaseHTTPMiddleware.
-            aliases = {'app': 'portal.html', 'app/': 'portal.html', 'login': 'portal.html', 'app/invite': 'portal.html', 'app/connect': 'portal.html', 'docs': 'docs.html', 'docs/': 'docs.html'}
+            aliases = {'app': 'portal.html', 'app/': 'portal.html', 'login': 'portal.html', 'app/invite': 'portal.html', 'app/connect': 'portal.html', 'app/device': 'portal.html', 'docs': 'docs.html', 'docs/': 'docs.html'}
             return await super().get_response(aliases.get(path, path), scope)
     # Generated corpus answers are off by default (MEMORY_CORPUS_ANSWER=off, D-4); the portal flow asks one, so the fixture opts in. The provider is
     # the synthetic patch below; the model name is synthetic and the Ollama URL does not resolve, so nothing reaches a model.
