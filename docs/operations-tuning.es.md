@@ -136,6 +136,7 @@ Después ejecútalo sin `--dry-run`. **El borrado es definitivo**: haz antes una
 | `oidc_states` | Accesos con Google ya usados o caducados | En cada ejecución | — |
 | `events` | Capturas recibidas | **No se borran** salvo que lo pidas | `MEMORY_RETENTION_EVENTS_DAYS` |
 | `jobs` | Trabajos fallidos que ningún cliente puede consultar ya | 90 días | `MEMORY_RETENTION_JOBS_FAILED_DAYS` |
+| `invitations`, `pending_links` | Nada: **guardan el correo** de la persona, también cuando ya se han usado, revocado o caducado | **No se borran nunca**, tampoco con esta orden | — |
 
 Cada variable acepta de 1 a 36500 días. Pásalas en la orden, porque `memory-admin` no las toma de `.env`:
 

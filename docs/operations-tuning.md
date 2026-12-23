@@ -136,6 +136,7 @@ Then run it without `--dry-run`. **The deletion is final**: make a [copy](operat
 | `oidc_states` | Google logins already used or expired | On every run | — |
 | `events` | Received captures | **Not deleted** unless you ask | `MEMORY_RETENTION_EVENTS_DAYS` |
 | `jobs` | Failed jobs that no client can query any more | 90 days | `MEMORY_RETENTION_JOBS_FAILED_DAYS` |
+| `invitations`, `pending_links` | Nothing: **they keep the e-mail** of the person, also once used, revoked or expired | **Never deleted**, not even by this command | — |
 
 Each variable accepts from 1 to 36500 days. Pass them in the command, because `memory-admin` does not take them from `.env`:
 
