@@ -2,7 +2,7 @@
 
 # Install the server from scratch
 
-This guide installs a new instance. To update an installation that already has data, use [operations and recovery](operations.md). To connect an agent to a server that already works, use [client installation](install.md).
+This guide installs a new instance. To update an installation that already has data, use [operations and recovery](operations-upgrade.md#update). To connect an agent to a server that already works, use [client installation](install.md).
 
 | Kind | For whom | Embeddings |
 |---|---|---|
@@ -179,7 +179,7 @@ Use a DNS name and an HTTPS proxy. The example [Caddyfile.example](../server/mem
 
 Set `MEMORY_ALLOWED_ORIGINS` to the exact HTTPS origin and `MEMORY_COOKIE_SECURE=1` before you recreate the services. An origin is the scheme and the domain, without paths or a final slash. For the clients, the base URL is the HTTPS address of the server, and MCP is at `/mcp/`; they need no access to remote folders.
 
-On the VPS, check the chain Caddy → `portal-edge` → nginx → API. When the verifier opens a session, it sends a test IP through the local port and checks the IP stored in the session. If you use `--verify-key-file`, follow the manual check in [Keys and access](operations.md#claves-y-acceso).
+On the VPS, check the chain Caddy → `portal-edge` → nginx → API. When the verifier opens a session, it sends a test IP through the local port and checks the IP stored in the session. If you use `--verify-key-file`, follow the manual check in [Keys and access](operations-access.md#login-limits-and-the-client-address).
 
 ### Cloudflare in front of the server
 
@@ -205,7 +205,7 @@ On an existing installation, update the code and use:
 python scripts/deploy-memory.py --apply
 ```
 
-The procedure keeps configuration, secrets, models and volumes; it does not change the capture policy or send sources again. To go from 0.4.x to 0.5.0, add `--stop-services-before-migrate` and plan a maintenance window. `--rollback` returns to the previous images ([rollback](operations.md#retroceso-de-un-despliegue---rollback)). To diagnose without changing services:
+The procedure keeps configuration, secrets, models and volumes; it does not change the capture policy or send sources again. To go from 0.4.x to 0.5.0, add `--stop-services-before-migrate` and plan a maintenance window. `--rollback` returns to the previous images ([rollback](operations-upgrade.md#go-back-to-the-previous-version---rollback)). To diagnose without changing services:
 
 ```powershell
 python scripts/diagnose-deployment.py

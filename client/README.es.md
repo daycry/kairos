@@ -97,7 +97,7 @@ Los de la clave caducada y la cola atascada dejan el estado en `degraded`, y el 
 
 | Aviso | Qué pasa | Qué hacer |
 |---|---|---|
-| `key_expires_soon` | A la clave le quedan menos de 14 días | Rótala en el portal o con `POST /v1/keys/{id}/rotate` y sustituye el archivo. Ver [operaciones](../docs/operations.md#claves-y-acceso) |
+| `key_expires_soon` | A la clave le quedan menos de 14 días | Rótala en el portal o con `POST /v1/keys/{id}/rotate` y sustituye el archivo. Ver [operaciones](../docs/operations-access.es.md#claves-de-los-agentes) |
 | `key_expired` | La clave ya venció | Crea o rota otra y sustituye el archivo |
 | `key_file_synced` | El archivo de la clave está en una carpeta sincronizada (OneDrive, Dropbox, Google Drive, iCloud Drive) | Muévelo a una carpeta que no se sincronice |
 | `key_file_acl_open` | En Windows, los permisos del archivo dan acceso a un grupo amplio (Todos, Usuarios, Invitados, Red…), no hay DACL, está vacía o no se puede interpretar | Deja acceso solo a tu usuario |

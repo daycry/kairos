@@ -1584,7 +1584,7 @@ class DocumentationTests(unittest.TestCase):
     """T-65: the operations manual says what the script does, with the names and codes of the script itself."""
 
     def test_the_manual_names_the_codes_flags_phases_tags_and_exit_codes_of_the_script(self):
-        text = (Path(__file__).parents[3] / 'docs/operations.md').read_text(encoding='utf-8')
+        text = (Path(__file__).parents[3] / 'docs/operations-upgrade.es.md').read_text(encoding='utf-8')
         for name in (deploy.DeploymentLocked.code, deploy.NoPreviousImages.code, deploy.AlreadyAtPrevious.code, deploy.LOCK_FILE, '--break-lock', '--rollback', 'kairos-<imagen>:<versión>-<marca>', 'images.previous', 'content-manifest', 'lock broken',
                      f'código de salida **{deploy.EXIT_LOCKED}**', f'código de salida **{deploy.EXIT_NO_PREVIOUS_IMAGES}**', f'código de salida **{deploy.EXIT_ALREADY_AT_PREVIOUS}**'):
             self.assertIn(name, text)
@@ -1594,7 +1594,10 @@ class DocumentationTests(unittest.TestCase):
             self.assertIn(f'`{image}`', text)
         self.assertEqual(deploy.TAGS_KEPT, 2)
         self.assertIn('**dos**', text)
-        for name in ('images.good', 'flock', 'msvcrt.locking', 'State.Health.Log', 'failed_probe_seconds', '`--break-lock`: solo para un bloqueo de otro equipo'):
+        monitoring = (Path(__file__).parents[3] / 'docs/operations-monitoring.es.md').read_text(encoding='utf-8')
+        for name in ('State.Health.Log', 'failed_probe_seconds'):
+            self.assertIn(name, monitoring)
+        for name in ('images.good', 'flock', 'msvcrt.locking', '`--break-lock`: solo para un bloqueo de otro equipo'):
             self.assertIn(name, text)
         for stale in ('el primer intento tras un despliegue que falló y nunca sirvió su versión', 'son las que `:latest` ya tiene en todos los servicios', 'lo renombra y comprueba que sigue siendo el que leyó',
                       'Bloqueo de un proceso muerto.** Si el dueño es de este equipo'):
@@ -1629,7 +1632,7 @@ class DocumentationTests(unittest.TestCase):
 
     def test_fix5_the_manual_and_the_plan_say_what_engine_saves_and_when_the_running_release_is_recorded(self):
         """Attempt 5, gaps 4 and 5: in `engine` the report is not saved, except the `in_progress` of the record of the running release; the record is made after the engine check, not before any phase."""
-        text = (Path(__file__).parents[3] / 'docs/operations.md').read_text(encoding='utf-8')
+        text = (Path(__file__).parents[3] / 'docs/operations-upgrade.es.md').read_text(encoding='utf-8')
         self.assertIn('salvo que ya se hubiera guardado como `in_progress`', text)
         self.assertIn('no se registra nada (un aviso lo dice)', text)
         plan = Path(__file__).parents[3] / 'docs/roadmap/2026-11-15-reliable-operations/improvement-plan.md'

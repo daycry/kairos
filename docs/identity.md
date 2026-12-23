@@ -180,7 +180,7 @@ _ = titular.post("/v1/auth/sessions/revoke-others").raise_for_status()
 equipo_id, equipo_ruta = emitir(titular, "lucia-portatil-nuevo", ["read", "write"])
 ```
 
-If the access to the Google account was lost too, recover it with Google and review the whole inventory. The [operating procedures](operations.md#claves-y-acceso) explain how to check what was issued with the key.
+If the access to the Google account was lost too, recover it with Google and review the whole inventory. The [operating procedures](operations-access.md#keys-of-the-agents) explain how to check what was issued with the key.
 
 ## 8. Retire a machine
 

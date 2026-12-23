@@ -1,7 +1,7 @@
 # Example Prometheus alerting rules for Kairos (the channel of an alert in this release is a metric, a log event and an exit code; sending it to a person is yours).
 # Load it with `rule_files:` in prometheus.yml and adjust the thresholds and `for:` to your installation. Nothing here is read by Kairos.
 #
-# - kairos_probe_*              the textfile written by `admin probe` (service `memory-probe`, see docs/operations.md, "Sonda de ida y vuelta"): scrape it with node_exporter's textfile collector.
+# - kairos_probe_*              the textfile written by `admin probe` (service `memory-probe`, see docs/operations-monitoring.md, "Round-trip probe and queue"): scrape it with node_exporter's textfile collector.
 # - kairos_jobs_*               `/metrics` of memory-api (internal network or an administrator's bearer token).
 groups:
   - name: kairos-probe

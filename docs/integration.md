@@ -120,7 +120,7 @@ The semantic search does not always go through the whole project. `backends.sema
 
 **Optional fields of each hit:**
 
-- `lexical_match: "trigram"`: it was found only by a similar title, and goes after the lexical ones. See [operation](operations.md#búsqueda-léxica-por-idioma-y-trigramas).
+- `lexical_match: "trigram"`: it was found only by a similar title, and goes after the lexical ones. See [operation](operations-tuning.md#search-and-fragments).
 - `matched_chunk`: the fragment that answered, if it is not the whole text. `ordinal`, `char_start` and `char_end` count Unicode code points of `title + newline + content`.
 
 **Confidence.** When the semantic layer answers completely, the answer brings `confidence`: `score` (the best cosine similarity, with four decimals) and `model`. If that model has an abstention threshold, it adds `threshold` and `low` (`true` when `score` is below it). It is only information: it removes no hit.
@@ -151,7 +151,7 @@ The fields of each state depend on its value:
 
 ### Diagnosis: `X-Request-ID`, logs and metrics
 
-Every HTTP answer of the API carries `X-Request-ID`. That identifier appears in the JSON logs of the server, in the access line and in the line of each search layer. It lets the operator find a request although the log never contains the query, the content or the project identifiers: quote it in an incident. `GET /metrics` (Prometheus format) is only for the internal network of the server; see [observability](operations.md#observabilidad-logs-y-métricas).
+Every HTTP answer of the API carries `X-Request-ID`. That identifier appears in the JSON logs of the server, in the access line and in the line of each search layer. It lets the operator find a request although the log never contains the query, the content or the project identifiers: quote it in an incident. `GET /metrics` (Prometheus format) is only for the internal network of the server; see [observability](operations-monitoring.md#logs).
 
 <a id="conectar-con-kairos-mcp"></a>
 
@@ -255,7 +255,7 @@ Keep the identifiers and the original body when you retry. After an uncertain de
 
 **What the client in `client/` does:** it waits between one second and 24 hours plus one second of margin. With `rate_limited` it pauses reads and writes. With `quota_exceeded` it keeps calling `capture_policy`, `event_status` and `context`, and stores captures in its disk queue without spending attempts. The queue holds 200 pending captures and 8 MiB; the ones past that limit are dropped with `capture_queue_full`.
 
-The portal applies `quota_exceeded` only to writes, and keeps search and context working. [Default values and limits](configuration.md#limits-of-requests-quota-and-streams) · [Diagnosis for the operator](operations.md#diagnosticar-los-429-de-trabajo).
+The portal applies `quota_exceeded` only to writes, and keeps search and context working. [Default values and limits](configuration.md#limits-of-requests-quota-and-streams) · [Diagnosis for the operator](operations-troubleshooting.md#429-answers).
 
 ### What the redaction refuses
 
@@ -271,17 +271,17 @@ The server removes sensitive data before it stores anything. When it cannot do s
 | `redaction_budget_exceeded` | The text costs more work than the redaction accepts |
 | `invalid_agent_input` with `… requires privacy review` | A sensitive text in `work-state`, `team-work` or a corpus |
 
-In MCP you get the message, not the code: for example, `Error executing tool remember: Serialized privacy input is too deeply nested`. The [table of routes](operations.md#redacción-en-rutas-de-escritura) says what is redacted in each one.
+In MCP you get the message, not the code: for example, `Error executing tool remember: Serialized privacy input is too deeply nested`. The [table of routes](operations-troubleshooting.md#redaction-on-write-routes) says what is redacted in each one.
 
 <a id="migración-el-mcp-interno-queda-en-desuso-y-se-retira-en-la-050"></a>
 
-### The internal MCP, deprecated
+### The internal MCP: deprecated, removed in 1.0.0
 
-`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. In 0.5.0 it is still there, and a later version will remove it; there is no date.
+`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.5.0 and will be removed in 1.0.0.
 
 - **Where it is.** In the advanced deployment, at `127.0.0.1:8790/mcp/` and at `/memory-api/mcp/` of the portal, which also accepts the cookie session. The quick package does not mount it.
-- **How to know whether someone uses it.** Each answer leaves an `mcp_legacy_used` event in the JSON log of the server, with `method`, `status` and `request_id`. It also carries the headers `Deprecation: true` and `Sunset: 0.5.0`. That value is the version that was going to remove it, and it is out of date: do not read it as a date, or as proof that the entry is gone.
-- **How to turn it off.** Set `MEMORY_MOUNT_MCP=0` and recreate `memory-api`: any path under `/mcp` of the API answers 404. The steps are in [operations](operations.md#retirada-del-mcp-interno).
+- **How to know whether someone uses it.** Each answer leaves an `mcp_legacy_used` event in the JSON log of the server, with `method`, `status` and `request_id`. It also carries the headers `Deprecation: true` and `Sunset`, with the version that removes it. Servers up to 0.5.0 send `Sunset: 0.5.0`, which is wrong: the right version is 1.0.0.
+- **How to turn it off.** Set `MEMORY_MOUNT_MCP=0` and recreate `memory-api`: any path under `/mcp` of the API answers 404. The steps are in [operations](operations-upgrade.md#retire-the-internal-mcp).
 - **What changes when you move to kairos-mcp.** It only accepts `Authorization: Bearer`; it adds `structuredContent` to the 12 basic tools and gives them a byte limit; its 401 has no `X-Request-ID`; and an unknown tool or invalid arguments get the error of the tool even if the key is not valid.
 
 **If you come from a version before 0.4.0**, the server has two more changes. `MEMORY_LLM_MODEL` has no default any more, and you only need it with `MEMORY_EXTRACT_ENABLED=1` or `MEMORY_CORPUS_ANSWER=on`. And with extraction off, which is the default, an event with `generate: true` is stored and indexed as it is, without derived learnings; its receipt adds `extraction: "disabled"`.

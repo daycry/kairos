@@ -12,9 +12,9 @@ Last updated: 2026-12-22.
 | Environment files, models, timeouts and advanced parameters | [configuration.md](configuration.md) | [configuration](../server/memory_platform/config.py), [Compose](../docker-compose.yml) |
 | Panel, categories, counters, colours and entries | [manual.md](manual.md) | [portal](../web/src/memory-portal.ts), [map](../web/src/memory-map.ts) |
 | Permissions, policies, data models | [architecture.md](architecture.md) | [models](../server/memory_platform/models.py), [storage](../server/memory_platform/store.py) |
-| Request rate, write quota and streams | [configuration.md](configuration.md) and [operations.md](operations.md) | [limits](../server/memory_platform/limits.py) |
+| Request rate, write quota and streams | [configuration.md](configuration.md) and [operations-access.md](operations-access.md#request-limits-and-quota) | [limits](../server/memory_platform/limits.py) |
 | People, machines, integrations, rotation, removal and administrator recovery | [identity.md](identity.md) | [access](../server/memory_platform/store_access.py), [permissions](../server/memory_platform/store_auth.py), [test of the guide](../server/memory_platform/tests/test_identity_guide.py) |
-| Signing in with Google and the outgoing proxy | [configuration.md](configuration.md) and [operations.md](operations.md) | [routes](../server/memory_platform/routes_identity.py), [OIDC](../server/memory_platform/oidc.py), [proxy](../server/memory_platform/egress_proxy.py) |
+| Signing in with Google and the outgoing proxy | [configuration.md](configuration.md) and [operations-access.md](operations-access.md#way-out-to-google) | [routes](../server/memory_platform/routes_identity.py), [OIDC](../server/memory_platform/oidc.py), [proxy](../server/memory_platform/egress_proxy.py) |
 | MCP tools, IDs, versions and receipts | [integration.md](integration.md) | [kairos-mcp](../mcp/README.md), [internal MCP](../server/memory_platform/mcp.py), [models](../server/memory_platform/models.py) |
 | Exported contracts, schemas and reference events | [contracts/README.md](contracts/README.md) | [exporter](../scripts/export-contracts.py), [external check](../scripts/kairos-it.py) |
 | OAuth for `kairos-mem` (draft) | [kairos-oauth-clients.md](contracts/kairos-oauth-clients.md) | [examples](contracts/kairos-oauth-clients.examples.json) |

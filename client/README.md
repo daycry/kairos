@@ -99,7 +99,7 @@ Those of the expired key and the stuck queue leave the status in `degraded`, and
 
 | Warning | What happens | What to do |
 |---|---|---|
-| `key_expires_soon` | The key has less than 14 days left | Rotate it in the portal or with `POST /v1/keys/{id}/rotate`, and replace the file. See [operations](../docs/operations.md#claves-y-acceso) |
+| `key_expires_soon` | The key has less than 14 days left | Rotate it in the portal or with `POST /v1/keys/{id}/rotate`, and replace the file. See [operations](../docs/operations-access.md#keys-of-the-agents) |
 | `key_expired` | The key has expired | Create or rotate another one, and replace the file |
 | `key_file_synced` | The key file is in a synchronised folder (OneDrive, Dropbox, Google Drive, iCloud Drive) | Move it to a folder that is not synchronised |
 | `key_file_acl_open` | On Windows, the permissions of the file give access to a wide group (Everyone, Users, Guests, Network…), or there is no DACL, or it is empty or cannot be read | Leave access only to your user |

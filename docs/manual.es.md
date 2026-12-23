@@ -321,7 +321,7 @@ No envíes cada mensaje como una nota. Deduplica experiencias repetidas y versio
 | No se puede entrar con Google | Usar la cuenta vinculada y una sola pestaña; ver la [guía de identidad](identity.es.md) |
 | Una clave ya no funciona | Revocación o caducidad, ruta del fichero, permisos y dirección configurada |
 
-Para soporte comunica fecha, proyecto, acción, código de error e identificadores del elemento, recibo o trabajo. No incluyas claves, cookies ni contenido sensible. Los procedimientos técnicos están en [operación](operations.md).
+Para soporte comunica fecha, proyecto, acción, código de error e identificadores del elemento, recibo o trabajo. No incluyas claves, cookies ni contenido sensible. Los procedimientos técnicos están en [operación](operations.es.md).
 
 ## Límites que debes conocer
 

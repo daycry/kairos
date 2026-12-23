@@ -180,7 +180,7 @@ python scripts/deploy-memory.py
 python scripts/deploy-memory.py --apply
 ```
 
-The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.5.0, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations.md#desplegar).
+The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.5.0, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations-upgrade.md#update).
 
 **Quick install.** Release 0.5.0 is meant for new installations, and there is no tested procedure to update one in place. Do not replace its Compose file without a copy of the five volumes.
 
@@ -189,7 +189,7 @@ Read the [changelog](CHANGELOG.md) before any update.
 ## Backups
 
 - **Quick install.** Stop the stack with `docker compose -p kairos -f kairos-compose.yaml stop` and copy its five volumes **together**: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings` and `kairos_provider`. They contain credentials: protect the copy. Never use `down -v`.
-- **Advanced deployment.** `memory-admin backup` writes a copy with a SHA-256 manifest. The optional `memory-backup` service makes encrypted copies on a schedule and sends them out of the server. [Backups and restore](docs/operations.md#inspección-y-copia-de-base).
+- **Advanced deployment.** `memory-admin backup` writes a copy with a SHA-256 manifest. The optional `memory-backup` service makes encrypted copies on a schedule and sends them out of the server. [Backups and restore](docs/operations-backup.md).
 
 A copy is only useful if it restores. Test it in an isolated database.
 
@@ -219,7 +219,7 @@ cd client && npm test
 cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these and the script tests, a [search quality gate](docs/operations.md#medir-la-calidad-de-recuperación-retrieval-eval) and the check that the exported contracts match the code. It fails if the backend suite has fewer than 2518 tests or skips one. Never run the tests against a database in use.
+The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these and the script tests, a [search quality gate](docs/operations-tuning.md#measure-retrieval-quality-retrieval-eval) and the check that the exported contracts match the code. It fails if the backend suite has fewer than 2518 tests or skips one. Never run the tests against a database in use.
 
 Documentation is written in English (`X.md`) and Spanish (`X.es.md`). `scripts/tests/test_docs_bilingual.py` checks that both editions match.
 

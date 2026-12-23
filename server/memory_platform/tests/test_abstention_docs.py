@@ -33,7 +33,7 @@ class AbstentionDocsTests(unittest.TestCase):
         self.assertEqual(thresholds['models'], {})  # uncalibrated: no model has a threshold, as the manual says
 
     def test_operations_explains_the_gate_metrics_and_how_to_calibrate_a_real_model(self):
-        operations = read('docs/operations.md')
+        operations = read('docs/operations-tuning.es.md')
         for text in ('abstención correcta', 'falsa', 'measure_abstention', '`abstention_false`', 'nunca el Ollama del equipo'):
             self.assertIn(text, operations)
 

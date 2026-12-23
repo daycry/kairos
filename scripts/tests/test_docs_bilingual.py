@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[2]
 PENDING = {
     'docs/cli-parser-research.md',
     'docs/code-analysis.md',
-    'docs/operations.md',
     'docs/release-cli.md',
     'packaging/standalone/README.md',
 }

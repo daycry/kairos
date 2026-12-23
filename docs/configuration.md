@@ -81,7 +81,7 @@ Put `MEMORY_PUBLIC_URL` and `MEMORY_OIDC_GOOGLE_CLIENT_ID` in `.env`. In the Goo
 
 **Without Google nobody enters the portal.** The API still starts, but if the origin, the identifier or a valid secret is missing, **Entrar con Google** (Sign in with Google) answers 503 `oidc_not_configured`. Open sessions last until they expire, and API keys keep working.
 
-**Way out to the Internet.** `memory-api` does not go out directly: it talks to Google through `memory-egress`, a proxy that only accepts `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`. Compose sets it up by itself; see [operations](operations.md#salida-oidc-de-memory-egress).
+**Way out to the Internet.** `memory-api` does not go out directly: it talks to Google through `memory-egress`, a proxy that only accepts `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`. Compose sets it up by itself; see [operations](operations-access.md#way-out-to-google).
 
 ## Options in `.env`
 
@@ -98,7 +98,7 @@ These are the options people change most. Compose reads them from `.env`: after 
 | `MEMORY_LLM_MODEL` | No value | Language model for extraction and generated answers |
 | `MEMORY_EXTRACT_ENABLED` | `0` | Extraction of learnings in the server (`0` or `1`) |
 | `MEMORY_CORPUS_ANSWER` | `off` | Generated answers over a corpus (`on` or `off`) |
-| `MEMORY_MOUNT_MCP` | `1` | The [deprecated internal MCP](integration.md#the-internal-mcp-deprecated) of `memory-api`. With `0` it is not mounted and `/mcp` of the API answers 404. It does not affect `/mcp/` of the portal, which kairos-mcp serves |
+| `MEMORY_MOUNT_MCP` | `1` | The [deprecated internal MCP](integration.md#the-internal-mcp-deprecated-removed-in-100) of `memory-api`. Deprecated since 0.4.0, it will be removed in 1.0.0. With `0` it is not mounted and `/mcp` of the API answers 404. It does not affect `/mcp/` of the portal, which kairos-mcp serves |
 
 Changing the embeddings model does not convert the vectors already stored: plan and check an index migration first. The Ollama proxy does not sign in or download models; the provider must have them ready.
 
@@ -149,7 +149,7 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 
 ### Jobs of the worker
 
-What happens when the database goes down is in [operations](operations.md#el-worker-sin-base-de-datos-y-los-trabajos-agotados).
+What happens when the database goes down is in [operations](operations-tuning.md#the-worker-and-its-retries).
 
 | Variable | Default | Use |
 |---|---|---|
@@ -160,7 +160,7 @@ What happens when the database goes down is in [operations](operations.md#el-wor
 
 ### Connections and deadlines of the database
 
-API and worker have one pool each; `admin` connects without a pool. How each failure is classified is in [operations](operations.md#pool-de-conexiones-y-plazos-de-la-base).
+API and worker have one pool each; `admin` connects without a pool. How each failure is classified is in [operations](operations-tuning.md#database-connections-and-time-limits).
 
 | Variable | Default | Use |
 |---|---|---|
@@ -186,7 +186,7 @@ API and worker have one pool each; `admin` connects without a pool. How each fai
 
 ### Limits of requests, quota and streams
 
-They protect the server from a client that insists too much. What the client must do is in [Retry after a 429](integration.md#retry-after-a-429); how to diagnose them, in [operations](operations.md#diagnosticar-los-429-de-trabajo).
+They protect the server from a client that insists too much. What the client must do is in [Retry after a 429](integration.md#retry-after-a-429); how to diagnose them, in [operations](operations-troubleshooting.md#429-answers).
 
 - **Who shares a limit.** Each portal session has its own. A key shares it with the keys it issues and with its successors after a rotation.
 - **Tokens.** Each credential has a bucket of tokens in the memory of `memory-api`. Every request spends one, and tokens come back with time. Without tokens, 429 `rate_limited`.
@@ -201,7 +201,7 @@ They protect the server from a client that insists too much. What the client mus
 | `MEMORY_RATE_LIMIT_AUTH_ME_BURST` | `12` (0 to 1000000; `0` turns it off) | Size of that bucket |
 | `MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES` | `32768` bytes (0 to 1048576; `0` turns it off) | A write spends one more token for each whole block of this size (one of 262,144 bytes spends 9), never more than the burst. Reads spend one |
 | `MEMORY_LARGE_BODY_CONCURRENCY` | `1` (0 to 1000; `0` turns it off) | Writes of 32 KiB or more that the API serves at once, over all credentials. Another one waits up to 1 second and then gets 429 `rate_limited` with `Retry-After: 2`. Do not raise it to gain speed: the redaction of large texts uses all the CPU of the process, and one more slot delays the reads of everyone else |
-| `MEMORY_WRITE_QUOTA_PER_DAY` | `9000` (0 to 2147483647; `0` turns it off) | Writes of a key per UTC day. It does not apply to portal sessions. When it is spent, 429 `quota_exceeded` until 00:00 UTC; reads go on. See [quota during a rotation](operations.md#cuota-durante-la-rotación) |
+| `MEMORY_WRITE_QUOTA_PER_DAY` | `9000` (0 to 2147483647; `0` turns it off) | Writes of a key per UTC day. It does not apply to portal sessions. When it is spent, 429 `quota_exceeded` until 00:00 UTC; reads go on. See [quota during a rotation](operations-access.md#keys-that-share-a-limit) |
 | `MEMORY_WRITE_QUOTA_BATCH` | `32` (1 to 10000) | How many writes pass before the count is saved in the database. It is also saved when the quota is spent, every minute and in an orderly stop. After a sudden crash, up to the writes of one batch can be lost |
 | `MEMORY_STREAMS_PER_CREDENTIAL` | `4` (0 to 10000; `0` turns it off) | Activity streams that a credential has open at once. The portal opens one for each tab with the activity view. Above it, 429 `too_many_streams` |
 | `MEMORY_STREAMS_MAX` | `50` (0 to 100000; `0` turns it off) | Simultaneous streams in total |
@@ -228,7 +228,7 @@ If they overlap another network of Docker or of the server, choose free segments
 
 ### Embeddings and fragments
 
-How long texts are split is in [operations](operations.md#troceado-de-documentos-y-notas-largas).
+How long texts are split is in [operations](operations-tuning.md#search-and-fragments).
 
 | Variable | Default | Use |
 |---|---|---|
@@ -254,11 +254,11 @@ The quick package uses its own values: E5 Small with 384 dimensions, batches of 
 | `MEMORY_METRICS` | `internal` | Who can read `GET /metrics`. `internal`: only requests that do not come through a proxy. `admin`: an administrator credential. `off`: nobody. nginx never publishes it |
 | `MEMORY_LOG_LEVEL` | `INFO` | Level of Kairos's own JSON logs (`DEBUG`, `INFO`, `WARNING` or `ERROR`; any other value means `INFO`). Libraries never go below `INFO`, because at `DEBUG` one of them would write the queries |
 
-See [observability](operations.md#observabilidad-logs-y-métricas).
+See [observability](operations-monitoring.md#logs).
 
 ### Retention of tables
 
-Nothing is deleted by itself: these variables count when you run `admin prune-tables` or `backup-cycle --prune-tables`. They accept 1 to 36500 days. An invalid value stops the command with code 2 and deletes nothing; the API and the worker still start. Read [operations](operations.md#poda-de-tablas-prune-tables) before you use them.
+Nothing is deleted by itself: these variables count when you run `admin prune-tables` or `backup-cycle --prune-tables`. They accept 1 to 36500 days. An invalid value stops the command with code 2 and deletes nothing; the API and the worker still start. Read [operations](operations-tuning.md#delete-old-data-prune-tables) before you use them.
 
 | Variable | Default | What it deletes |
 |---|---|---|
@@ -270,7 +270,7 @@ Nothing is deleted by itself: these variables count when you run `admin prune-ta
 
 ### Backups
 
-`backup`, `verify-backup` and `backup-cycle` read them. The commands and the restore are in [operations](operations.md#inspección-y-copia-de-base).
+`backup`, `verify-backup` and `backup-cycle` read them. The commands and the restore are in [operations](operations-backup.md#make-a-copy-now).
 
 | Variable | Default | Use |
 |---|---|---|
@@ -316,7 +316,7 @@ The directory is read-only, so a remote that renews its token by rewriting the f
 
 ### Round-trip probe (`admin probe`)
 
-It writes a test note, waits until it is indexed, searches for it and retires it. The `memory-probe` service (profile `probe`) repeats it and gets the first four variables from `.env`. In `memory-admin` pass them with `-e` or with the options of the command. The stages, the codes and the setup of its key are in [operations](operations.md#sonda-de-ida-y-vuelta-admin-probe).
+It writes a test note, waits until it is indexed, searches for it and retires it. The `memory-probe` service (profile `probe`) repeats it and gets the first four variables from `.env`. In `memory-admin` pass them with `-e` or with the options of the command. The stages, the codes and the setup of its key are in [operations](operations-monitoring.md#round-trip-probe-and-queue).
 
 | Variable | Default | Use |
 |---|---|---|
@@ -375,7 +375,7 @@ The VPS column is a proposal for 4 GB of memory and 2 vCPUs. An installation tha
 
 **Memory of `memory-api`.** The largest possible answer (200 observations of about 300 KB) is a JSON of about 120 MB, with a peak of about 360 MB while it is built. The limit stands about 14 of those answers at once with `2g` and about 5 with `1g`, plenty for normal use. **The connection pool does not bound that count**: the connection is released before the answer is built. To bound it, limit the simultaneous requests per client in your proxy.
 
-The healthchecks, the rotation of logs (3 files of 10 MB per service) and the case of `host.docker.internal` on Linux are in [operations](operations.md#healthchecks-de-los-servicios).
+The healthchecks, the rotation of logs (3 files of 10 MB per service) and the case of `host.docker.internal` on Linux are in [operations](operations-monitoring.md#healthchecks-of-the-services).
 
 ## kairos-mcp
 
@@ -403,7 +403,7 @@ The semantic search compares vectors by cosine distance with the pgvector extens
 
 **If the index returns fewer hits than requested**, the exact route runs once over the authorised vectors that match the filters, because an approximate index may not reach heavily repeated vectors. Up to 10,000 candidates, that result replaces the one of the index. Above that, or if it spends `MEMORY_VECTOR_EXACT_FALLBACK_MS`, the rows of the index are returned with `candidates_truncated: true` and `backends.semantic` in `partial`. `candidate_limit` gives the limit of the route used.
 
-**Changing the indexes.** Run `admin migrate` to create the new ones, and remove by hand those you no longer need. Building one blocks the writes of embeddings while it lasts. Above about 65,000 rows of 768 dimensions, raise `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`: the index no longer fits in 256 MB and takes much longer. See [operations](operations.md#imagen-postgresql).
+**Changing the indexes.** Run `admin migrate` to create the new ones, and remove by hand those you no longer need. Building one blocks the writes of embeddings while it lasts. Above about 65,000 rows of 768 dimensions, raise `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`: the index no longer fits in 256 MB and takes much longer. See [operations](operations-upgrade.md#postgresql-image-and-pgvector).
 
 <a id="fusión-de-capas-de-la-búsqueda"></a>
 <a id="fusion-de-capas-de-la-busqueda"></a>
@@ -418,7 +418,7 @@ The search combines the layers by reciprocal rank fusion: each hit adds `weight 
 | `MEMORY_FUSION_K` | `60` (1 to 1000) | Constant `k` |
 | `MEMORY_FUSION_WEIGHTS` | Empty: weight 1 in all | Weights `layer=weight,...`, with the layers `episodic`, `documental`, `temporal` and `semantic` and weights above 0 and up to 10 |
 
-The values come from `server/memory_platform/tests/retrieval_eval/fusion-tuning.json`. Check any change with the [`retrieval-eval`](operations.md#medir-la-calidad-de-recuperación-retrieval-eval) gate, which requires recall@5 ≥ 0.80, MRR ≥ 0.60 and that no subset loses more than 2 points of recall@5.
+The values come from `server/memory_platform/tests/retrieval_eval/fusion-tuning.json`. Check any change with the [`retrieval-eval`](operations-tuning.md#measure-retrieval-quality-retrieval-eval) gate, which requires recall@5 ≥ 0.80, MRR ≥ 0.60 and that no subset loses more than 2 points of recall@5.
 
 <a id="abstención"></a>
 
@@ -458,7 +458,7 @@ You manage them from **Configuración** (Settings) in the portal, with the admin
 - **Capture policy.** `off` accepts no new captures, `summary` accepts summaries, and `full` requires explicit consent for the full content. Changing it does not delete records or pending queues.
 - **Permissions.** `read`, `write`, `publish`, `validate` and `admin`, limited to the projects of the key. Use one key per integration with the fewest permissions. An agent key does not open the portal.
 - **Revocation.** It counts from the next operation on the database of any request. See [architecture](architecture.md#permissions-per-transaction).
-- **Expiry of a key.** There is no environment variable: a key does not expire unless you ask for it when you create it (`expires_at`). When you rotate it, the old one is valid for 24 more hours, or for the grace you give (0 to 7 days). See [keys and access](operations.md#claves-y-acceso).
+- **Expiry of a key.** There is no environment variable: a key does not expire unless you ask for it when you create it (`expires_at`). When you rotate it, the old one is valid for 24 more hours, or for the grace you give (0 to 7 days). See [keys and access](operations-access.md#keys-of-the-agents).
 - **Categories and tags.** They come from the metadata of the content; keep the names consistent. Rules are notes with the exact tag `kairos:rule`: they are not executable instructions, and they do not validate themselves.
 
 ## Client configuration
@@ -475,7 +475,7 @@ You manage them from **Configuración** (Settings) in the portal, with the admin
 
 ## Redaction of secrets
 
-Kairos looks for data that looks like a secret and replaces it with a marker before it stores anything. The client does it before it queues a capture; the server, when it receives it. Approved documents and work fields with sensitive data are not changed: they are refused. What happens on each route is in [operations](operations.md#redacción-en-rutas-de-escritura), and the codes of refusal are in [Integration](integration.md#what-the-redaction-refuses).
+Kairos looks for data that looks like a secret and replaces it with a marker before it stores anything. The client does it before it queues a capture; the server, when it receives it. Approved documents and work fields with sensitive data are not changed: they are refused. What happens on each route is in [operations](operations-troubleshooting.md#redaction-on-write-routes), and the codes of refusal are in [Integration](integration.md#what-the-redaction-refuses).
 
 **It is a safety net, not a guarantee.** Do not put secrets in the memory. The test cases that client and server share are in `docs/contracts/redaction-cases.json`.
 

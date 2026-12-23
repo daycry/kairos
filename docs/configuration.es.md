@@ -77,7 +77,7 @@ Pon `MEMORY_PUBLIC_URL` y `MEMORY_OIDC_GOOGLE_CLIENT_ID` en `.env`. En la consol
 
 **Sin Google nadie entra en el portal.** La API arranca igual, pero si falta el origen, el identificador o un secreto válido, **Entrar con Google** responde 503 `oidc_not_configured`. Las sesiones abiertas duran hasta su caducidad y las claves de API siguen funcionando.
 
-**Salida a Internet.** `memory-api` no sale directamente: habla con Google a través de `memory-egress`, un proxy que solo admite `accounts.google.com`, `oauth2.googleapis.com` y `www.googleapis.com`. El Compose lo configura solo; ver [operaciones](operations.md#salida-oidc-de-memory-egress).
+**Salida a Internet.** `memory-api` no sale directamente: habla con Google a través de `memory-egress`, un proxy que solo admite `accounts.google.com`, `oauth2.googleapis.com` y `www.googleapis.com`. El Compose lo configura solo; ver [operaciones](operations-access.es.md#salida-hacia-google).
 
 ## Opciones disponibles en `.env`
 
@@ -94,7 +94,7 @@ Son las opciones que más se cambian. El Compose las lee de `.env`: después de 
 | `MEMORY_LLM_MODEL` | Sin valor | Modelo de lenguaje para extracción y respuestas generadas |
 | `MEMORY_EXTRACT_ENABLED` | `0` | Extracción de aprendizajes en el servidor (`0` o `1`) |
 | `MEMORY_CORPUS_ANSWER` | `off` | Respuestas generadas de corpus (`on` u `off`) |
-| `MEMORY_MOUNT_MCP` | `1` | El [MCP interno en desuso](integration.es.md#el-mcp-interno-en-desuso) de `memory-api`. Con `0` no se monta y `/mcp` de la API responde 404. No afecta a `/mcp/` del portal, que sirve kairos-mcp |
+| `MEMORY_MOUNT_MCP` | `1` | El [MCP interno en desuso](integration.es.md#el-mcp-interno-en-desuso-se-retira-en-la-100) de `memory-api`. Está en desuso desde la 0.4.0 y se retirará en la 1.0.0. Con `0` no se monta y `/mcp` de la API responde 404. No afecta a `/mcp/` del portal, que sirve kairos-mcp |
 
 Cambiar el modelo de embeddings no convierte los vectores ya guardados: planifica y comprueba una migración del índice antes de hacerlo. El proxy de Ollama no inicia sesión ni descarga modelos; el proveedor debe tenerlos preparados.
 
@@ -143,7 +143,7 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 
 ### Trabajos del worker
 
-Lo que ocurre cuando la base cae está en [operaciones](operations.md#el-worker-sin-base-de-datos-y-los-trabajos-agotados).
+Lo que ocurre cuando la base cae está en [operaciones](operations-tuning.es.md#el-trabajador-y-sus-reintentos).
 
 | Variable | Por defecto | Uso |
 |---|---|---|
@@ -154,7 +154,7 @@ Lo que ocurre cuando la base cae está en [operaciones](operations.md#el-worker-
 
 ### Conexiones y plazos de la base
 
-API y worker tienen un pool cada uno; `admin` conecta sin pool. Cómo se clasifica cada fallo está en [operaciones](operations.md#pool-de-conexiones-y-plazos-de-la-base).
+API y worker tienen un pool cada uno; `admin` conecta sin pool. Cómo se clasifica cada fallo está en [operaciones](operations-tuning.es.md#conexiones-y-plazos-de-la-base).
 
 | Variable | Por defecto | Uso |
 |---|---|---|
@@ -180,7 +180,7 @@ API y worker tienen un pool cada uno; `admin` conecta sin pool. Cómo se clasifi
 
 ### Límites de peticiones, cuota y flujos
 
-Protegen el servidor de un cliente que insiste demasiado. Qué debe hacer el cliente está en [Reintentar tras un 429](integration.es.md#reintentar-tras-un-429); cómo diagnosticarlos, en [operaciones](operations.md#diagnosticar-los-429-de-trabajo).
+Protegen el servidor de un cliente que insiste demasiado. Qué debe hacer el cliente está en [Reintentar tras un 429](integration.es.md#reintentar-tras-un-429); cómo diagnosticarlos, en [operaciones](operations-troubleshooting.es.md#respuestas-429).
 
 - **Quién comparte límite.** Cada sesión del portal tiene el suyo. Una clave lo comparte con las claves que emite y con sus sucesoras de rotación.
 - **Fichas.** Cada credencial tiene un cubo de fichas en la memoria de `memory-api`. Cada petición gasta una y las fichas se reponen con el tiempo. Sin fichas, 429 `rate_limited`.
@@ -195,7 +195,7 @@ Protegen el servidor de un cliente que insiste demasiado. Qué debe hacer el cli
 | `MEMORY_RATE_LIMIT_AUTH_ME_BURST` | `12` (0 a 1000000; `0` lo desactiva) | Tamaño de ese cubo |
 | `MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES` | `32768` bytes (0 a 1048576; `0` lo desactiva) | Una escritura gasta una ficha más por cada bloque entero de este tamaño (una de 262.144 bytes gasta 9), sin pasar de la ráfaga. Las lecturas gastan una |
 | `MEMORY_LARGE_BODY_CONCURRENCY` | `1` (0 a 1000; `0` lo desactiva) | Escrituras de 32 KiB o más que la API atiende a la vez, entre todas las credenciales. Otra espera hasta 1 segundo y después recibe 429 `rate_limited` con `Retry-After: 2`. No lo subas para ganar rendimiento: la redacción de textos grandes usa toda la CPU del proceso, y un hueco más retrasa las lecturas de los demás |
-| `MEMORY_WRITE_QUOTA_PER_DAY` | `9000` (0 a 2147483647; `0` la desactiva) | Escrituras de una clave por día UTC. No se aplica a las sesiones del portal. Agotada, 429 `quota_exceeded` hasta las 00:00 UTC; las lecturas siguen. Ver [cuota durante la rotación](operations.md#cuota-durante-la-rotación) |
+| `MEMORY_WRITE_QUOTA_PER_DAY` | `9000` (0 a 2147483647; `0` la desactiva) | Escrituras de una clave por día UTC. No se aplica a las sesiones del portal. Agotada, 429 `quota_exceeded` hasta las 00:00 UTC; las lecturas siguen. Ver [cuota durante la rotación](operations-access.es.md#claves-que-comparten-límite) |
 | `MEMORY_WRITE_QUOTA_BATCH` | `32` (1 a 10000) | Cada cuántas escrituras se guarda la cuenta en la base. También se guarda al agotarse la cuota, cada minuto y en una parada ordenada. Tras una caída brusca pueden perderse hasta las escrituras de un lote |
 | `MEMORY_STREAMS_PER_CREDENTIAL` | `4` (0 a 10000; `0` lo desactiva) | Flujos de actividad abiertos a la vez por una credencial. El portal abre uno por pestaña con la vista de actividad. Por encima, 429 `too_many_streams` |
 | `MEMORY_STREAMS_MAX` | `50` (0 a 100000; `0` lo desactiva) | Flujos simultáneos en total |
@@ -222,7 +222,7 @@ Si se solapan con otra red de Docker o del servidor, elige segmentos libres y fi
 
 ### Embeddings y fragmentos
 
-Cómo se parten los textos largos está en [operaciones](operations.md#troceado-de-documentos-y-notas-largas).
+Cómo se parten los textos largos está en [operaciones](operations-tuning.es.md#búsqueda-y-fragmentos).
 
 | Variable | Por defecto | Uso |
 |---|---|---|
@@ -248,11 +248,11 @@ El paquete rápido usa sus propios valores: E5 Small de 384 dimensiones, lotes d
 | `MEMORY_METRICS` | `internal` | Quién puede leer `GET /metrics`. `internal`: solo peticiones que no llegan por un proxy. `admin`: una credencial de administrador. `off`: nadie. nginx nunca lo publica |
 | `MEMORY_LOG_LEVEL` | `INFO` | Nivel de los logs JSON propios (`DEBUG`, `INFO`, `WARNING` o `ERROR`; otro valor equivale a `INFO`). Las librerías nunca bajan de `INFO`, porque en `DEBUG` una de ellas escribiría las consultas |
 
-Ver [observabilidad](operations.md#observabilidad-logs-y-métricas).
+Ver [observabilidad](operations-monitoring.es.md#registros).
 
 ### Retención de tablas
 
-Nada se borra solo: estas variables valen cuando ejecutas `admin prune-tables` o `backup-cycle --prune-tables`. Admiten de 1 a 36500 días. Un valor inválido detiene la orden con código 2 sin borrar nada; la API y el worker siguen arrancando. Lee [operaciones](operations.md#poda-de-tablas-prune-tables) antes de usarlas.
+Nada se borra solo: estas variables valen cuando ejecutas `admin prune-tables` o `backup-cycle --prune-tables`. Admiten de 1 a 36500 días. Un valor inválido detiene la orden con código 2 sin borrar nada; la API y el worker siguen arrancando. Lee [operaciones](operations-tuning.es.md#borrar-datos-antiguos-prune-tables) antes de usarlas.
 
 | Variable | Por defecto | Qué borra |
 |---|---|---|
@@ -264,7 +264,7 @@ Nada se borra solo: estas variables valen cuando ejecutas `admin prune-tables` o
 
 ### Copias
 
-Las leen `backup`, `verify-backup` y `backup-cycle`. Los comandos y la restauración están en [operaciones](operations.md#inspección-y-copia-de-base).
+Las leen `backup`, `verify-backup` y `backup-cycle`. Los comandos y la restauración están en [operaciones](operations-backup.es.md#hacer-una-copia-ahora).
 
 | Variable | Por defecto | Uso |
 |---|---|---|
@@ -310,7 +310,7 @@ El directorio es de solo lectura, así que no sirve un remoto que renueve su tok
 
 ### Sonda de ida y vuelta (`admin probe`)
 
-Escribe una nota de prueba, espera a que se indexe, la busca y la retira. El servicio `memory-probe` (perfil `probe`) la repite y recibe de `.env` las cuatro primeras variables. En `memory-admin` pásalas con `-e` o con las opciones de la orden. Las etapas, los códigos y el alta de su clave están en [operaciones](operations.md#sonda-de-ida-y-vuelta-admin-probe).
+Escribe una nota de prueba, espera a que se indexe, la busca y la retira. El servicio `memory-probe` (perfil `probe`) la repite y recibe de `.env` las cuatro primeras variables. En `memory-admin` pásalas con `-e` o con las opciones de la orden. Las etapas, los códigos y el alta de su clave están en [operaciones](operations-monitoring.es.md#sonda-de-ida-y-vuelta-y-cola).
 
 | Variable | Por defecto | Uso |
 |---|---|---|
@@ -367,7 +367,7 @@ La columna del VPS es una propuesta para 4 GB de memoria y 2 vCPU. Una instalaci
 
 **Memoria de `memory-api`.** La respuesta más grande posible (200 observaciones de unos 300 KB) es un JSON de unos 120 MB, con un pico de unos 360 MB mientras se construye. El límite tolera unas 14 de esas respuestas a la vez con `2g` y unas 5 con `1g`, de sobra para un uso normal. **El pool de conexiones no acota esa cuenta**: la conexión se suelta antes de construir la respuesta. Para acotarla, limita en tu proxy las peticiones simultáneas por cliente.
 
-Los healthchecks, la rotación de logs (3 ficheros de 10 MB por servicio) y el caso de `host.docker.internal` en Linux están en [operación](operations.md#healthchecks-de-los-servicios).
+Los healthchecks, la rotación de logs (3 ficheros de 10 MB por servicio) y el caso de `host.docker.internal` en Linux están en [operación](operations-monitoring.es.md#healthchecks-de-los-servicios).
 
 ## kairos-mcp
 
@@ -392,7 +392,7 @@ La búsqueda semántica compara vectores por su distancia coseno con la extensi�
 
 **Si el índice devuelve menos aciertos de los pedidos**, se recorre una vez la ruta exacta sobre los vectores autorizados que cumplen los filtros, porque un índice aproximado puede no alcanzar vectores muy repetidos. Hasta 10.000 candidatos, ese resultado sustituye al del índice. Por encima, o si agota `MEMORY_VECTOR_EXACT_FALLBACK_MS`, se devuelven las filas del índice con `candidates_truncated: true` y `backends.semantic` en `partial`. `candidate_limit` indica el tope de la ruta usada.
 
-**Cambiar los índices.** Ejecuta `admin migrate` para crear los nuevos y elimina a mano los que sobren. Construir uno bloquea las escrituras de embeddings mientras dura. Por encima de unas 65.000 filas de 768 dimensiones, sube `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`: el índice deja de caber en 256 MB y tarda mucho más. Ver [operación](operations.md#imagen-postgresql).
+**Cambiar los índices.** Ejecuta `admin migrate` para crear los nuevos y elimina a mano los que sobren. Construir uno bloquea las escrituras de embeddings mientras dura. Por encima de unas 65.000 filas de 768 dimensiones, sube `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`: el índice deja de caber en 256 MB y tarda mucho más. Ver [operación](operations-upgrade.es.md#imagen-de-postgresql-y-pgvector).
 
 ## Fusión de capas de la búsqueda
 
@@ -404,7 +404,7 @@ La búsqueda combina las capas por fusión de rangos recíprocos: cada acierto s
 | `MEMORY_FUSION_K` | `60` (1 a 1000) | Constante `k` |
 | `MEMORY_FUSION_WEIGHTS` | Vacío: peso 1 en todas | Pesos `capa=peso,...`, con las capas `episodic`, `documental`, `temporal` y `semantic` y pesos mayores que 0 y hasta 10 |
 
-Los valores salen de `server/memory_platform/tests/retrieval_eval/fusion-tuning.json`. Comprueba cualquier cambio con la puerta [`retrieval-eval`](operations.md#medir-la-calidad-de-recuperación-retrieval-eval), que exige recall@5 ≥ 0,80, MRR ≥ 0,60 y que ningún subconjunto pierda más de 2 puntos de recall@5.
+Los valores salen de `server/memory_platform/tests/retrieval_eval/fusion-tuning.json`. Comprueba cualquier cambio con la puerta [`retrieval-eval`](operations-tuning.es.md#medir-la-calidad-de-recuperación-retrieval-eval), que exige recall@5 ≥ 0,80, MRR ≥ 0,60 y que ningún subconjunto pierda más de 2 puntos de recall@5.
 
 ### Abstención
 
@@ -440,7 +440,7 @@ Se gestionan desde **Configuración** en el portal, con permiso de administraci�
 - **Política de captura.** `off` no admite capturas nuevas, `summary` admite resúmenes y `full` exige consentimiento explícito para el contenido completo. Cambiarla no borra registros ni colas pendientes.
 - **Permisos.** `read`, `write`, `publish`, `validate` y `admin`, limitados a los proyectos de la clave. Usa una clave por integración con los permisos mínimos. Una clave de agente no abre el portal.
 - **Revocación.** Vale desde la siguiente operación con la base de cualquier petición. Ver [arquitectura](architecture.es.md#permisos-por-transacción).
-- **Caducidad de una clave.** No hay variable de entorno: no caduca salvo que lo pidas al crearla (`expires_at`). Al rotarla, la antigua vale 24 horas más, o la gracia que indiques (de 0 a 7 días). Ver [claves y acceso](operations.md#claves-y-acceso).
+- **Caducidad de una clave.** No hay variable de entorno: no caduca salvo que lo pidas al crearla (`expires_at`). Al rotarla, la antigua vale 24 horas más, o la gracia que indiques (de 0 a 7 días). Ver [claves y acceso](operations-access.es.md#claves-de-los-agentes).
 - **Categorías y etiquetas.** Proceden de los metadatos del contenido; mantén nombres consistentes. Las reglas son notas con la etiqueta exacta `kairos:rule`: no son instrucciones ejecutables ni se validan solas.
 
 ## Configuración de clientes
@@ -457,7 +457,7 @@ Se gestionan desde **Configuración** en el portal, con permiso de administraci�
 
 ## Redacción de secretos
 
-Kairos busca datos con aspecto de secreto y los sustituye por un marcador antes de guardar. El cliente lo hace antes de encolar una captura; el servidor, al recibirla. Los documentos aprobados y los campos de trabajo con datos sensibles no se modifican: se rechazan. Qué se hace en cada ruta está en [operaciones](operations.md#redacción-en-rutas-de-escritura) y los códigos de rechazo en [Integración](integration.es.md#rechazos-de-la-redacción).
+Kairos busca datos con aspecto de secreto y los sustituye por un marcador antes de guardar. El cliente lo hace antes de encolar una captura; el servidor, al recibirla. Los documentos aprobados y los campos de trabajo con datos sensibles no se modifican: se rechazan. Qué se hace en cada ruta está en [operaciones](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) y los códigos de rechazo en [Integración](integration.es.md#rechazos-de-la-redacción).
 
 **Es una red de seguridad, no una garantía.** No pongas secretos en la memoria. Los casos de prueba compartidos por cliente y servidor están en `docs/contracts/redaction-cases.json`.
 
@@ -574,4 +574,4 @@ Cada línea del log pasa por las mismas reglas, también los nombres de propieda
 3. Aplica con `python scripts/deploy-memory.py --apply`.
 4. Comprueba el resultado final, la lista de herramientas MCP y una búsqueda conocida. El estado de salud solo confirma que los servicios responden.
 
-No ejecutes `down -v` para cambiar la configuración: borra los volúmenes. Las copias, la restauración y el diagnóstico están en [operación](operations.md).
+No ejecutes `down -v` para cambiar la configuración: borra los volúmenes. Las copias, la restauración y el diagnóstico están en [operación](operations.es.md).

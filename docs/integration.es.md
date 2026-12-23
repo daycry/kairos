@@ -118,7 +118,7 @@ La búsqueda semántica no recorre siempre todo el proyecto. `backends.semantic.
 
 **Campos opcionales de cada acierto:**
 
-- `lexical_match: "trigram"`: se encontró solo por parecido del título y va detrás de los léxicos. Ver [operación](operations.md#búsqueda-léxica-por-idioma-y-trigramas).
+- `lexical_match: "trigram"`: se encontró solo por parecido del título y va detrás de los léxicos. Ver [operación](operations-tuning.es.md#búsqueda-y-fragmentos).
 - `matched_chunk`: el fragmento que respondió, si no es todo el texto. `ordinal`, `char_start` y `char_end` cuentan puntos de código Unicode de `título + salto de línea + contenido`.
 
 **Confianza.** Cuando la capa semántica responde completa, la respuesta trae `confidence`: `score` (la mejor similitud coseno, con cuatro decimales) y `model`. Si ese modelo tiene umbral de abstención, añade `threshold` y `low` (`true` si `score` queda por debajo). Es informativo: no quita aciertos.
@@ -149,7 +149,7 @@ Los campos de cada estado dependen de su valor:
 
 ### Diagnóstico: `X-Request-ID`, logs y métricas
 
-Cada respuesta HTTP de la API lleva `X-Request-ID`. Ese identificador aparece en los logs JSON del servidor, en la línea de acceso y en la de cada capa de la búsqueda. Permite al operador localizar una petición sin que el log contenga la consulta, el contenido ni los identificadores de proyecto: cítalo en una incidencia. `GET /metrics` (formato Prometheus) es solo de la red interna del servidor; ver [observabilidad](operations.md#observabilidad-logs-y-métricas).
+Cada respuesta HTTP de la API lleva `X-Request-ID`. Ese identificador aparece en los logs JSON del servidor, en la línea de acceso y en la de cada capa de la búsqueda. Permite al operador localizar una petición sin que el log contenga la consulta, el contenido ni los identificadores de proyecto: cítalo en una incidencia. `GET /metrics` (formato Prometheus) es solo de la red interna del servidor; ver [observabilidad](operations-monitoring.es.md#registros).
 
 ## Conectar con kairos-mcp
 
@@ -247,7 +247,7 @@ Conserva los identificadores y el cuerpo original al reintentar. Tras una entreg
 
 **Lo que hace el cliente de `client/`:** espera entre un segundo y 24 horas más un segundo de margen. Con `rate_limited` pausa lecturas y escrituras. Con `quota_exceeded` sigue consultando `capture_policy`, `event_status` y `context`, y guarda capturas en su cola de disco sin consumir intentos. La cola admite 200 capturas pendientes y 8 MiB; las que pasan de ese tope se descartan con `capture_queue_full`.
 
-El portal aplica `quota_exceeded` solo a las escrituras y conserva la búsqueda y el contexto. [Valores y límites por defecto](configuration.es.md#límites-de-peticiones-cuota-y-flujos) · [Diagnóstico operativo](operations.md#diagnosticar-los-429-de-trabajo).
+El portal aplica `quota_exceeded` solo a las escrituras y conserva la búsqueda y el contexto. [Valores y límites por defecto](configuration.es.md#límites-de-peticiones-cuota-y-flujos) · [Diagnóstico operativo](operations-troubleshooting.es.md#respuestas-429).
 
 ### Rechazos de la redacción
 
@@ -263,15 +263,15 @@ El servidor quita datos sensibles antes de guardar. Cuando no puede hacerlo con 
 | `redaction_budget_exceeded` | El texto cuesta más trabajo del que la redacción admite |
 | `invalid_agent_input` con `… requires privacy review` | Un texto sensible en `work-state`, `team-work` o un corpus |
 
-En MCP llega el mensaje, no el código: por ejemplo, `Error executing tool remember: Serialized privacy input is too deeply nested`. La [tabla de rutas](operations.md#redacción-en-rutas-de-escritura) indica qué se redacta en cada una.
+En MCP llega el mensaje, no el código: por ejemplo, `Error executing tool remember: Serialized privacy input is too deeply nested`. La [tabla de rutas](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) indica qué se redacta en cada una.
 
-### El MCP interno, en desuso
+### El MCP interno: en desuso, se retira en la 1.0.0
 
-`memory-api` conserva su propia entrada MCP para los clientes antiguos. Está en desuso desde la 0.4.0: usa `/mcp/` del portal, que sirve kairos-mcp. En la 0.5.0 sigue ahí y una versión posterior la retirará; no hay fecha.
+`memory-api` conserva su propia entrada MCP para los clientes antiguos. Está en desuso desde la 0.4.0: usa `/mcp/` del portal, que sirve kairos-mcp. En la 0.5.0 sigue ahí y se retirará en la 1.0.0.
 
 - **Dónde está.** En el despliegue avanzado, en `127.0.0.1:8790/mcp/` y en `/memory-api/mcp/` del portal, que además acepta la sesión con cookie. El paquete rápido no la monta.
-- **Cómo saber si alguien la usa.** Cada respuesta deja un evento `mcp_legacy_used` en el log JSON del servidor, con `method`, `status` y `request_id`. También lleva las cabeceras `Deprecation: true` y `Sunset: 0.5.0`. Ese valor es la versión que iba a retirarla y se quedó atrás: no lo leas como una fecha ni como prueba de que ya no exista.
-- **Cómo apagarla.** `MEMORY_MOUNT_MCP=0` y recrear `memory-api`: cualquier ruta bajo `/mcp` de la API responde 404. Los pasos están en [operaciones](operations.md#retirada-del-mcp-interno).
+- **Cómo saber si alguien la usa.** Cada respuesta deja un evento `mcp_legacy_used` en el log JSON del servidor, con `method`, `status` y `request_id`. También lleva las cabeceras `Deprecation: true` y `Sunset`, con la versión que la retira. Los servidores hasta la 0.5.0 envían `Sunset: 0.5.0`, que es un error: la versión correcta es la 1.0.0.
+- **Cómo apagarla.** `MEMORY_MOUNT_MCP=0` y recrear `memory-api`: cualquier ruta bajo `/mcp` de la API responde 404. Los pasos están en [operaciones](operations-upgrade.es.md#retirar-el-mcp-interno).
 - **Qué cambia al pasar a kairos-mcp.** Solo admite `Authorization: Bearer`; añade `structuredContent` en las 12 herramientas básicas y les pone un tope de bytes; su 401 no lleva `X-Request-ID`; y una herramienta desconocida o unos argumentos inválidos reciben el error de la herramienta aunque la clave no valga.
 
 **Si vienes de una versión anterior a la 0.4.0**, dos cambios más del servidor: `MEMORY_LLM_MODEL` ya no tiene valor por defecto y solo hace falta con `MEMORY_EXTRACT_ENABLED=1` o `MEMORY_CORPUS_ANSWER=on`. Y con la extracción apagada, que es el valor por defecto, un evento con `generate: true` se guarda e indexa tal cual, sin derivar aprendizajes; su recibo añade `extraction: "disabled"`.
