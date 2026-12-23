@@ -54,6 +54,16 @@ def allowed_domains_from_env() -> tuple:
     return domains
 
 
+def hosts_from_env(name: str) -> tuple:
+    """Exact host names, separated by commas; empty by default. As strict as `memory-egress` with its own list: a value that one takes is good for the other."""
+    value = os.environ.get(name, '').strip().lower()
+    hosts = tuple(host.strip() for host in value.split(',')) if value else ()
+    label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+    if not all(len(host) <= 253 and re.fullmatch(rf'{label}(?:\.{label})+', host) and not host.split('.')[-1].isdigit() for host in hosts):
+        raise ValueError(f'{name} must be a comma-separated list of host names, for example app.example.com')
+    return hosts
+
+
 def secret(name: str, *, required: bool = False) -> str:
     filename = os.environ.get(name + '_FILE')
     value = Path(filename).read_text(encoding='utf-8').strip() if filename else os.environ.get(name, '').strip()
@@ -760,6 +770,8 @@ class Settings:
     oidc_google_client_id: str = ''
     oidc_google_client_secret_file: str = ''
     oidc_allowed_domains: tuple[str, ...] = ()  # MEMORY_OIDC_ALLOWED_DOMAINS: Google Workspace domains (`hd`) that may enter; empty = any
+    oauth_dcr: bool = True  # MEMORY_OAUTH_DCR: OAuth clients may register themselves (RFC 7591)
+    oauth_redirect_hosts: tuple[str, ...] = ()  # MEMORY_OAUTH_REDIRECT_HOSTS: hosts, besides the loopback, that a client may be sent back to
 
     def require_google_oidc(self) -> str:
         """Gate Google routes and read the secret only when needed, never from a plain variable."""
@@ -829,6 +841,8 @@ class Settings:
             public_url=public_url_from_env(),
             oidc_google_client_id=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_ID', '').strip(),
             oidc_allowed_domains=allowed_domains_from_env(),
+            oauth_dcr=switch_from_env('MEMORY_OAUTH_DCR', ('1',), ('0',), '1'),
+            oauth_redirect_hosts=hosts_from_env('MEMORY_OAUTH_REDIRECT_HOSTS'),
             oidc_google_client_secret_file=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE', '').strip(),
             dsn=secret('MEMORY_DSN', required=True), allowed_origins=origins,
             cookie_secure=secure, session_ttl=int(os.environ.get('MEMORY_SESSION_TTL', '43200')),

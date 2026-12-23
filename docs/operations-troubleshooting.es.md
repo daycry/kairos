@@ -114,6 +114,7 @@ Antes de guardar, Kairos busca secretos en el texto. En las capturas los oculta;
 | `POST` | `/v1/projects/{project_id}/corpora/{name:path}/answers` | `question`, `request_id`, respuesta y citas generadas | Rechaza entrada (422 `invalid_agent_input`; JSON que no se puede escanear en `question`, como en `query`), respuesta (`corpus_answer_invalid`) o cita (`corpus_answer_citation_invalid`). Una respuesta o cita que no se puede escanear cuenta como sensible. |
 | `POST` | `/v1/projects` | `id`, `title` | Rechaza (422 `invalid_request`), también si el JSON no se puede escanear. |
 | `POST` | `/v1/keys` | `name` | Rechaza (422 `invalid_request`), también si el JSON no se puede escanear. |
+| `POST` | `/oauth/register` | `client_name`, `redirect_uris` | Rechaza (400 `invalid_client_metadata`), también si el JSON no se puede escanear. |
 
 ## Textos rechazados por privacidad
 

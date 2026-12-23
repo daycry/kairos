@@ -65,6 +65,7 @@ TEXT_WRITES = {
         'Una respuesta o cita que no se puede escanear cuenta como sensible.'),
     ('POST', '/v1/projects'): ('`id`, `title`', ADMIN_POLICY),
     ('POST', '/v1/keys'): ('`name`', ADMIN_POLICY),
+    ('POST', '/oauth/register'): ('`client_name`, `redirect_uris`', 'Rechaza (400 `invalid_client_metadata`), también si el JSON no se puede escanear.'),
 }
 FAMILY_TESTS = {
     ('POST', '/v1/events'): 'test_events_redact_capture',
@@ -78,6 +79,7 @@ FAMILY_TESTS = {
     ('POST', CORPUS + '/answers'): 'test_corpus_answers_reject_sensitive_questions_and_generated_answers',
     ('POST', '/v1/projects'): 'test_admin_writes_reject_secrets_in_names',
     ('POST', '/v1/keys'): 'test_admin_writes_reject_secrets_in_names',
+    ('POST', '/oauth/register'): 'test_a_registration_rejects_secrets',
 }
 # The remaining operations persist no caller-provided free text.
 NO_TEXT_WRITES = {
@@ -526,6 +528,16 @@ class RedactionRouteTests(unittest.TestCase):
         target = {'project_ids': [self.project], 'scopes': ['read']}
         self.assert_rejected('/v1/keys', dict(target, name=self.secret), 'invalid_request')
 
+    def test_a_registration_rejects_secrets(self):
+        good = {'client_name': 'Fixture', 'redirect_uris': ['http://127.0.0.1/callback'], 'token_endpoint_auth_method': 'none'}
+        with TestClient(self.tracked_app(Settings(self.store.dsn, mount_mcp=False, public_url='https://kairos.example.com'))) as web:
+            for changed in ({'client_name': 'Fixture ' + self.secret}, {'redirect_uris': ['http://127.0.0.1/callback?token=' + self.secret]}):
+                with self.subTest(changed=list(changed)):
+                    response = web.post('/oauth/register', json={**good, **changed})
+                    self.assertEqual((response.status_code, response.json()['error']), (400, 'invalid_client_metadata'), response.text)
+                    self.assertNotIn(self.secret, response.text)
+                    self.assert_secret_absent()
+            self.assertEqual(web.post('/oauth/register', json=good).status_code, 201)
 
     def test_embedded_token_keys_are_redacted_before_persistence(self):
         content = json.dumps({self.secret: 1, 'note': REDACTED}).replace('m', r'\u006d', 1)

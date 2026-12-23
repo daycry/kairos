@@ -93,6 +93,19 @@ Every 401 of `/v1` and `/mcp/` carries the header `WWW-Authenticate: Bearer reso
 
 A token issued by OAuth (`mpo_`) is only valid at the address it was issued for: `MEMORY_PUBLIC_URL` or that address plus `/mcp`. Anywhere else it is an unknown token. If you change the address, every application has to connect again. The `mp_` keys do not depend on it.
 
+### OAuth applications
+
+An application needs an identifier before it asks a user for access. `kairos-mem` has a fixed one. The others register themselves at `POST /oauth/register` (RFC 7591), without a credential. Registering gives no access.
+
+| Variable | Default | Use |
+|---|---|---|
+| `MEMORY_OAUTH_DCR` | `1` | `0` closes the registration: the route answers 404 and the metadata do not announce it. The applications already registered stay |
+| `MEMORY_OAUTH_REDIRECT_HOSTS` | Empty | Hosts that an application may send the browser back to, separated by commas, for example `app.example.com`. Exact names, with HTTPS on its usual port. Empty: only the computer of the user (`http://127.0.0.1`, `http://[::1]` and `http://localhost`, any port). An invalid value stops the start |
+
+- **What is accepted.** Only public applications (`token_endpoint_auth_method: none`), up to 10 return addresses and a name of up to 120 characters. The rest gets 400 `invalid_redirect_uri` or `invalid_client_metadata`. Of the `grant_types`, the server keeps the ones it gives and ignores the rest, such as `refresh_token`.
+- **Limit.** 30 registrations per hour and IP; then 429 with `Retry-After`. OpenCode spends two per sign-in.
+- **Cleaning.** [`prune-tables`](operations-tuning.md) deletes the ones that never got a token after 30 days.
+
 ## Options in `.env`
 
 These are the options people change most. Compose reads them from `.env`: after a change, deploy the services again; reloading the browser is not enough.

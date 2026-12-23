@@ -1524,25 +1524,28 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ## Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15)
 
-**Estado**: borrador · **Hito**: H3 · **Estimado**: 79,8h (66,5h base) · **Real**: — · **Coste est.**: 3.990 € · **Tokens est.**: 2048 k
+**Estado**: en-progreso · **Hito**: H3 · **Estimado**: 79,8h (66,5h base) · **Real**: — · **Coste est.**: 3.990 € · **Tokens est.**: 2048 k
 
 ### T-59 — Clientes propios, DCR y límites por IP
 
-- **Descripción**: Constantes `kairos-mem` y `custom-agents`; DCR solo de clientes públicos con loopback o hosts permitidos; `IpWindow` de DC-15; purga de los que no obtienen token.
-- **Estado**: borrador
+- **Descripción**: Constante `kairos-mem`; DCR solo de clientes públicos con loopback o hosts permitidos; `IpWindow` de DC-15; purga de los que no obtienen token.
+- **Estado**: en-revision
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
 - **Previsión IA**: 340 k in / 30 k out tok
 - **Dependencias**: T-58
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/oauth_routes.py`, `server/memory_platform/limits.py`, `server/memory_platform/admin.py`, `server/memory_platform/tests/test_oauth_dcr.py`
+- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/oauth_routes.py`, `server/memory_platform/limits.py`, `server/memory_platform/admin.py`, `server/memory_platform/config.py`, `server/memory_platform/store.py`, `server/memory_platform/app.py`, `docker-compose.yml`, `server/memory_platform/tests/test_oauth_dcr.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_prune_tables.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/configuration.md`, `docs/identity.md`, `docs/operations-tuning.md`, `docs/operations-troubleshooting.md`, `docs/contracts/kairos-oauth-clients.md`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Errores del RFC 7591 y 429 con `Retry-After`
-- [ ] Coincidencia de loopback según RFC 8252 (el puerto no cuenta)
+- [x] Errores del RFC 7591 y 429 con `Retry-After` — `test_a_redirect_uri_that_is_not_allowed` (51 direcciones y 7 listas), `test_a_client_that_is_not_public_or_asks_for_nothing_we_give` y `test_thirty_an_hour_for_each_ip`
+- [x] Coincidencia de loopback según RFC 8252 (el puerto no cuenta) — `test_only_the_port_of_the_loopback_is_free`: puerto libre, y host, ruta y consulta idénticos
+- RED: con `oauth_clients.py` escrito y sin ruta, límite ni purga, `test_oauth_dcr` falló con 404 donde se espera 201 o 400, y con `KeyError: 'register'` (11 fallos y 104 errores en 17 pruebas) · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: primera pasada de 16 módulos, 352 pruebas y 9 fallos, todos en `test_prune_tables` y `test_auth_cache` (expectativas de tablas, lista de transacciones y la consulta a `api_keys`); corregido, `test_oauth_dcr`, `test_prune_tables`, `EveryTransactionTests` y `ResolverBoundaryTests`: 76 OK. `scripts/tests`: paquete rápido, documentación bilingüe, seguridad de Compose y ejemplos del contrato, OK. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Una aplicación OAuth puede registrarse sola en `POST /oauth/register`, con límite por IP. Solo puede devolver el navegador al equipo del usuario o a los hosts que permitas. Registrarse no da ningún acceso.
 
-**Notas**: Patrón: `server/memory_platform/limits.py:142` (`RateLimiter`).
+**Notas**: Patrón: `server/memory_platform/limits.py:142` (`RateLimiter`). La descripción nombraba también `custom-agents`; el diseño vigente (DC-06) y CA-48 lo excluyen, así que es un cliente desconocido. Decisiones: (1) sin `token_endpoint_auth_method` se rechaza, porque el RFC lo entiende como `client_secret_basic`; los tres clientes medidos envían `none`. (2) El cuerpo tiene que ser `application/json` y de 16 KB como máximo. (3) El host de loopback cuenta: `localhost` no vale por `127.0.0.1`. (4) Un host de `MEMORY_OAUTH_REDIRECT_HOSTS` solo vale en el puerto 443 y se vuelve a comprobar en cada uso. (5) Sin `MEMORY_PUBLIC_URL` o con `MEMORY_OAUTH_DCR=0`, la ruta responde 404. (6) Para `prune-tables`, «sin token» es `last_token_at` vacío, como en el diseño; además respeta un cliente con una concesión viva. No mira `api_keys`: la guarda del resolvedor de permisos no deja leerla desde `admin.py`. (7) El límite cuenta peticiones, también las rechazadas. El contrato de clientes decía 10 registros por hora; ahora dice 30, como la spec. **Para T-65**: un cliente registrado puede llamarse «Kairos Mem»; el consentimiento tiene que mostrar `Client.kind`. **Para T-63**: al emitir, poner `last_token_at` **en la misma transacción**: es lo único que salva a un cliente en uso de la limpieza de los 30 días.
 
 ### T-60 — CIMD por la salida controlada, sin SSRF
 

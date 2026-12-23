@@ -56,6 +56,7 @@ NO_CAPABILITY = {
     ('POST', '/v1/users'): '410 `use_invitation`, for any credential (T-43); `delegate` is checked against `store.create_user`',
     ('POST', '/v1/auth/google/start'): 'starts a login with Google; no credential yet (T-40)',
     ('GET', '/oauth/google/callback'): 'ends a login with Google; no credential yet (T-40)',
+    ('POST', '/oauth/register'): 'an OAuth client registers itself; it gives no access: a user still has to approve it (T-59)',
     ('GET', '/.well-known/oauth-protected-resource'): 'public metadata, the same for everybody (T-55)',
     ('GET', '/.well-known/oauth-protected-resource/mcp'): 'public metadata, the same for everybody (T-55)',
     ('GET', '/.well-known/oauth-authorization-server'): 'public metadata, the same for everybody (T-55)',

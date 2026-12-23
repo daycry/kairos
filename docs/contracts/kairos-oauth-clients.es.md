@@ -192,7 +192,7 @@ Los clientes de este contrato solo tienen tokens `oauth`. Aun así pueden encont
 | `GET /app/device` (`verification_uri`) | sesión del navegador (Google) | El usuario escribe y aprueba el código | 5 códigos erróneos en 15 min por sesión: 429 |
 | `POST /oauth/token` | ninguna (cliente público) | Canje del código y del código de dispositivo | 60/min |
 | `POST /oauth/revoke` | ninguna (cliente público) | Revocación (RFC 7009) | — |
-| `POST /oauth/register` (`registration_endpoint`, solo si DCR está activado) | ninguna | DCR (RFC 7591), solo para clientes de terceros | 10/h |
+| `POST /oauth/register` (`registration_endpoint`, solo si DCR está activado) | ninguna | DCR (RFC 7591), solo para clientes de terceros | 30/h |
 | `GET /v1/auth/me` | Bearer | Identidad, clave y capacidades | cubo de identidad por credencial |
 | `/mcp` | Bearer | El servidor MCP (`kairos-mcp`) | como cualquier llamada a una herramienta |
 

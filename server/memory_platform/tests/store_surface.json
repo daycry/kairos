@@ -423,6 +423,11 @@
       "kind": "function",
       "signature": "(self, actor, project_id, limit=20, cursor=None)"
     },
+    "oauth_client": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client_id, kind)"
+    },
     "offer_project": {
       "contextmanager": false,
       "kind": "function",
@@ -477,6 +482,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, client_ip)"
+    },
+    "register_client": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client, client_ip)"
     },
     "remove_member": {
       "contextmanager": false,

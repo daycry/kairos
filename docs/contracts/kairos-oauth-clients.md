@@ -190,7 +190,7 @@ The clients of this contract only hold `oauth` tokens. They may still meet the o
 | `GET /app/device` (`verification_uri`) | browser session (Google) | The user types and approves the code | 5 wrong codes in 15 min per session: 429 |
 | `POST /oauth/token` | none (public client) | Code and device code exchange | 60/min |
 | `POST /oauth/revoke` | none (public client) | Revocation (RFC 7009) | — |
-| `POST /oauth/register` (`registration_endpoint`, only if DCR is on) | none | DCR (RFC 7591), for third-party clients only | 10/h |
+| `POST /oauth/register` (`registration_endpoint`, only if DCR is on) | none | DCR (RFC 7591), for third-party clients only | 30/h |
 | `GET /v1/auth/me` | Bearer | Identity, key and capabilities | identity bucket per credential |
 | `/mcp` | Bearer | The MCP server (`kairos-mcp`) | as any tool call |
 

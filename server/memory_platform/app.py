@@ -476,6 +476,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     routes_identity.add_google_routes(app, settings, store, auth, client_ip, set_session)
     oauth_routes.add_metadata_routes(app, settings)
+    oauth_routes.add_client_routes(app, settings, store, client_ip)
 
     @app.get('/v1/auth/me', operation_id='memory_identity', responses={200: {'model': m.Identity}})
     def me(actor=Depends(identity)):

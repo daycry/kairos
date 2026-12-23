@@ -11,6 +11,7 @@ The server and kairos-mcp are at version 0.6.0. The `@daycry/kairos` CLI stays a
 - **OAuth metadata.** The server publishes the documents that let a client find out where to sign in (`/.well-known/oauth-protected-resource`, the same for `/mcp`, and `/.well-known/oauth-authorization-server`). Their addresses come from `MEMORY_PUBLIC_URL`; without it they answer 404. [Configuration](docs/configuration.md#oauth-metadata).
 - **Every 401 says where to sign in.** The 401 of `/v1` and `/mcp/` carry `WWW-Authenticate` with the address of the metadata, and `error="invalid_token"` when a token came. The body does not change.
 - **Tokens bound to the server.** The server accepts OAuth tokens (`mpo_`) only if they were issued for its own address, with the same limits, audit and revocation as a key. `mp_` keys work as before. There is no way to obtain one yet. `GET /v1/auth/me` says the `kind` of the key and its `client_name`.
+- **Registration of applications.** An OAuth application can register itself at `POST /oauth/register`, up to 30 times per hour and IP. It can only send the browser back to the computer of the user or to the hosts of `MEMORY_OAUTH_REDIRECT_HOSTS`. `MEMORY_OAUTH_DCR=0` closes it, and `prune-tables` deletes after 30 days the ones that never got a token. Registering gives no access. [Configuration](docs/configuration.md#oauth-applications).
 
 ### Fixed
 

@@ -114,6 +114,7 @@ Before it stores the text, Kairos looks for secrets in it. In captures it hides 
 | `POST` | `/v1/projects/{project_id}/corpora/{name:path}/answers` | `question`, `request_id`, generated answer and citations | Refuses the input (422 `invalid_agent_input`; JSON that cannot be scanned in `question`, as in `query`), the answer (`corpus_answer_invalid`) or a citation (`corpus_answer_citation_invalid`). An answer or citation that cannot be scanned counts as sensitive. |
 | `POST` | `/v1/projects` | `id`, `title` | Refuses (422 `invalid_request`), also if the JSON cannot be scanned. |
 | `POST` | `/v1/keys` | `name` | Refuses (422 `invalid_request`), also if the JSON cannot be scanned. |
+| `POST` | `/oauth/register` | `client_name`, `redirect_uris` | Refuses (400 `invalid_client_metadata`), also if the JSON cannot be scanned. |
 
 ## Texts refused for privacy
 
