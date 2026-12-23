@@ -1449,59 +1449,75 @@ Repuestas en `ab12c5c`: un error interno no gasta los fallos de la IP, la métri
 
 ## Fase 13 — Invitaciones, vínculos y recuperación por CLI (CA-22 a CA-27, DC-03)
 
-**Estado**: borrador · **Hito**: H2 · **Estimado**: 139,8h (116,5h base) · **Real**: — · **Coste est.**: 6.990 € · **Tokens est.**: 3663 k
+**Estado**: en-progreso · **Hito**: H2 · **Estimado**: 139,8h (116,5h base) · **Real**: — · **Coste est.**: 6.990 € · **Tokens est.**: 3663 k
 
 ### T-46 — Invitaciones del admin global: crear, listar y revocar
 
 - **Descripción**: `/v1/invitations` (crear, listar, revocar) según DC-03: `kinv_` con solo su hash, enlace con fragmento mostrado una vez, accesos por `_delegate`, sin correo.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 10h · real —
 - **Tiempo IA (ejec.)**: est. 1.03h · real —
 - **Previsión IA**: 283 k in / 25 k out tok
 - **Dependencias**: T-45
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/store_identity.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_invitations.py`
+- **Archivos**: `server/memory_platform/store_identity.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_invitations.py`, `docker-compose.yml`, `docs/configuration.md`, `docs/operations.md`, `server/memory_platform/app.py`, `server/memory_platform/config.py`, `server/memory_platform/models.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_redaction_routes.py`
 - **Cubre (tests)**: E2E-02
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] Quien no es admin global recibe 403
+- [x] Quien no es admin global recibe 403 — `CreateTests.test_only_a_session_of_the_global_administrator`
+
+**Notas · 2026-12-23** Commit `ac60cf8`. Sin migración: basta la v16. `Archivos` ampliado: ajuste, contrato e inventarios.
+
+- RED: test_invitations falló con 404 != 201 y sin `invites.manage` (8 fallos, 14 errores) · 2026-12-23.
+- GREEN: test_invitations 10 y los inventarios del encargo, `OK` en Linux. OpenAPI solo gana; `kairos-mcp.json` idéntico.
+
+- **Changelog**: El administrador general puede invitar a personas con un enlace de un solo uso, ver sus invitaciones y revocarlas.
 
 ### T-47 — Aceptación atómica y vínculos pendientes
 
 - **Descripción**: DC-03: `UPDATE … RETURNING` en la misma transacción que usuario, identidad, proyecto personal y accesos; errores sin consumir; choque de nombre → `invitation_invalid` (decisión del plan); vínculos pendientes de 72 h consumidos en el callback.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 22h · real —
 - **Tiempo IA (ejec.)**: est. 2.26h · real —
 - **Previsión IA**: 623 k in / 54 k out tok
 - **Dependencias**: T-46
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/store_identity.py`, `server/memory_platform/routes_identity.py`, `web/src/entry-pages.ts`, `web/nginx.conf`, `server/memory_platform/tests/test_invitations.py`, `server/memory_platform/tests/test_pending_links.py`
+- **Archivos**: `server/memory_platform/store_access.py`, `server/memory_platform/store_identity.py`, `server/memory_platform/routes_identity.py`, `web/src/entry-pages.ts`, `web/nginx.conf`, `server/memory_platform/tests/test_invitations.py`, `server/memory_platform/tests/test_pending_links.py`, `server/memory_platform/auth.py`, `docs/contracts/memory-platform.openapi.json`, `docs/identity.md`, `docs/operations.md`, `server/memory_platform/tests/e2e_fixture.py`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_oidc_flow.py`, `server/memory_platform/tests/test_oidc_negative.py`, `web/src/access-panel.ts`, `web/src/invitations-panel.ts`, `web/src/memory-api.ts`, `web/src/memory-portal.ts`, `web/src/memory-types.ts`, `web/vite.config.ts`, `web/tests/entry-pages.test.mjs`, `web/tests/invitations-panel.test.mjs`, `web/tests/portal-fixture.mjs`
 - **Cubre (tests)**: E2E-02
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `WEB` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Dos aceptaciones simultáneas crean como mucho un usuario (test de concurrencia)
-- [ ] Pasadas 72 h no sirve (reloj inyectado)
+- [x] Dos aceptaciones simultáneas crean como mucho un usuario (test de concurrencia) — `AcceptRaceTests`
+- [x] Pasadas 72 h no sirve (reloj inyectado) — `expires_at` vencido en la base, cuyo reloj decide; la vigencia de 72 h se comprueba al crear
 
 **Notas**: Patrón: `server/memory_platform/tests/test_auth_race.py`.
 
 **Decisión · 2026-12-22 (coordinador)** Un sujeto ya vinculado que llega con `purpose=invitation` recibe `already_registered`, sin abrir sesión y sin consumir la invitación: DC-03 manda sobre el caso general de DC-02. El punto está marcado en `routes_identity.py`.
 
+**Notas · 2026-12-23** Commits `bc91623` y `b742532`. `Archivos` ampliado: portal, E2E e inventarios.
+
+- RED: test_invitations y test_pending_links fallaron con 403 `access_denied` (37 fallos, 3 errores) · 2026-12-23. Las pruebas del portal no tienen RED.
+- GREEN: 27 + 8 pruebas y el resto de módulos tocados `OK`; `npm test` 161, `fail 0`; E2E 25 de 25. Mutantes de T-46 y T-47: 23 de 24 muertos; el otro es equivalente y muere al quitar también el segundo control.
+- Decisión: si quien invitó ya no es administrador activo, la invitación entera es `invitation_invalid`, más estricto que DC-03. Los rechazos de una invitación no cuentan contra la IP.
+- Límite: el historial global del navegador puede guardar la primera visita al enlace.
+
+- **Changelog**: Un enlace de invitación crea la cuenta con Google, con un proyecto personal y los accesos ofrecidos.
+
 ### T-48 — `memory-admin`: `link-identity`, `set-admin`, `unlink-identity`, `list-identities`, `bootstrap --google-email`
 
 - **Descripción**: `link-identity`, `set-admin`, `unlink-identity`, `list-identities` y `bootstrap --google-email` con los escritores de `store_access.py`; protegen al último admin y no imprimen secretos. Además `revoke-keys --username U`, que revoca todas las claves de un usuario y sustituye a `set-password --revoke-keys` (retirado en la T-43).
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
 - **Previsión IA**: 340 k in / 30 k out tok
 - **Dependencias**: T-47
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_admin.py`
+- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_admin.py`, `server/memory_platform/store_auth.py`, `scripts/deploy-memory.py`, `scripts/accept-native-clients.py`, `scripts/tests/test_accept_native_clients.py`, `scripts/tests/test_deploy_access_rollback.py`, `scripts/tests/test_rehearsal_three_components.py`, `server/memory_platform/store_identity.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_deploy.py`, `server/memory_platform/tests/test_deploy_isolation.py`, `server/memory_platform/tests/test_oidc_flow.py`, `server/memory_platform/tests/test_password_removed.py`, `client/README.md`, `docs/operations.md`, `docs/server-install.md`, `docs/server-install-hestia.md`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
@@ -1509,22 +1525,37 @@ Repuestas en `ab12c5c`: un error interno no gasta los fallos de la IP, la métri
 
 **Notas**: Patrón: `server/memory_platform/admin.py:368-397`.
 
+**Notas · 2026-12-23** Commit `bf03e9f`. `T-45 fix1` en `11e1f9b`: m-1 (índice en la purga) y m-2 (401 en un retroceso); sus ficheros están en este `Archivos`.
+
+- RED: test_admin y otros cuatro módulos fallaron con «invalid choice: link-identity» (18 fallos, 14 errores) · 2026-12-23.
+- GREEN: los módulos tocados `OK`; `AdminPostgresTests` en una base limpia, porque la compartida arrastraba documentos de otros módulos. Mutantes: 17 de 17 muertos, con los de `T-45 fix1`.
+- Decisión: `set-admin --off` y `unlink-identity` exigen que quede otro administrador activo con cuenta vinculada; `disable-user` conserva su regla. El criterio lo cierra la T-50.
+
+- **Changelog**: El operador puede vincular cuentas de Google, nombrar administradores y revocar las claves de un usuario desde la consola.
+
 ### T-49 — Guía de identidad probada de extremo a extremo
 
 - **Descripción**: `docs/identity.md` actualizado y un test que lo sigue de `bootstrap` a la baja; tras la baja, sesión y tokens reciben 401.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
 - **Dependencias**: T-48
 - **Tipo**: test
-- **Archivos**: `docs/identity.md`, `server/memory_platform/tests/test_identity_guide.py`
+- **Archivos**: `docs/identity.md`, `server/memory_platform/tests/test_identity_guide.py`, `docs/manual.md`, `docs/server-install.md`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] El test lee los comandos de la guía, no una copia
+- [x] El test lee los comandos de la guía, no una copia — cinco cambios en la guía la hacen fallar
 
 **Notas**: Patrón: `server/memory_platform/tests/test_identity_guide.py` (access-control).
+
+**Notas · 2026-12-23** Commit `f5ffd1e`.
+
+- RED: test_identity_guide falló con «every section with commands is run and checked» contra la guía anterior · 2026-12-23.
+- GREEN: 1 prueba, 12 secciones, `OK`; tras la baja, sesión y claves reciben 401, también al rehabilitar la cuenta.
+
+- **Changelog**: La guía de identidad cubre desde el primer administrador hasta la baja, con la recuperación desde la consola.
 
 ### T-109 — Paquete autónomo: Google en el asistente y en una instalación ya sellada
 
