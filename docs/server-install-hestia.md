@@ -1,108 +1,110 @@
-# Instalar el servidor en un VPS con HestiaCP
+**English** · [Español](server-install-hestia.es.md)
 
-Esta variante utiliza el despliegue avanzado del repositorio. Si quieres importar las imágenes desde Portainer en una instalación nueva, sigue la [ruta del paquete rápido](server-install.md). En ambos casos conserva el origen público y la cabecera Host al configurar el proxy HTTPS.
+# Install the server on a VPS with HestiaCP
 
-Esta guía es una variante de [Instalar el servidor desde cero](server-install.md) para un VPS administrado con HestiaCP. En ese servidor, el nginx de Hestia ya ocupa los puertos 80 y 443 y emite los certificados de Let's Encrypt, así que hace de proxy HTTPS en lugar de Caddy. Kairos se instala igual que en la guía general, con Docker y `scripts/deploy-memory.py`. Lo que cambia es el frontal, unas cuantas precauciones de convivencia y, si el VPS lo tiene instalado, el uso de Portainer.
+This variant uses the advanced deployment from the repository. To import the images from Portainer into a new installation, follow the [quick install](server-install.md). In both cases, keep the public origin and the Host header when you configure the HTTPS proxy.
 
-> **Acceso restringido.** Esta versión aún no limita la tasa ni la cuota por credencial. Publica el dominio solo para tus clientes: lista de IP permitidas en Hestia, VPN o Tailscale. No lo abras a todo internet.
+This guide is a variant of [Install the server from scratch](server-install.md) for a VPS managed with HestiaCP. On that server, the nginx of Hestia already holds ports 80 and 443 and issues the Let's Encrypt certificates, so it acts as the HTTPS proxy instead of Caddy. Kairos is installed as in the general guide, with Docker and `scripts/deploy-memory.py`. What changes is the front end, some precautions to share the server and, if the VPS has it, the use of Portainer.
 
-## Requisitos
+> **Restricted access.** Kairos limits the rate and the write quota of each credential and blocks repeated failed logins ([values](configuration.md)). Even so, if you can, publish the domain only to your clients: a list of allowed IPs in Hestia, a VPN or Tailscale.
 
-- **Sistema y panel.** HestiaCP sobre Debian o Ubuntu, con nginx como servidor web (solo nginx con PHP-FPM, o nginx delante de Apache). Necesitas acceso de administrador por SSH.
-- **Docker.** Docker Engine 28 o posterior y el plugin Compose 2.33.1 o posterior, instalados desde el repositorio oficial de Docker. El paquete `docker.io` de la distribución suele quedarse atrás. Si el VPS tiene Portainer, la versión que cuenta es la del sistema, no la de Portainer.
-- **Python.** Python 3.11 o posterior, para los scripts del operador.
-- **Memoria.** Unos 8 GB de RAM. Hestia completo ya consume una parte importante: correo, ClamAV, SpamAssassin, base de datos y PHP-FPM; solo ClamAV ronda 1 GB. Kairos suma PostgreSQL, la API (cada inicio de sesión usa 128 MB durante la derivación scrypt) y el servidor Ollama. Si el VPS no necesita correo, instala Hestia sin él, sin ClamAV y sin SpamAssassin.
-- **Ollama.** Un servidor Ollama con los modelos configurados. En este VPS o en otra máquina; consulta [Ollama en el anfitrión](#ollama-en-el-anfitrión).
-- **DNS.** Un nombre DNS que apunte al VPS, por ejemplo `memoria.tudominio.es`.
+## Requirements
 
-## 1. Comprobaciones previas
+- **System and panel.** HestiaCP on Debian or Ubuntu, with nginx as the web server (only nginx with PHP-FPM, or nginx in front of Apache). You need administrator access over SSH.
+- **Docker.** Docker Engine 28 or later and the Compose plugin 2.33.1 or later, installed from the official Docker repository. The `docker.io` package of the distribution usually lags behind. If the VPS has Portainer, the version that counts is the one of the system, not the one of Portainer.
+- **Python.** Python 3.11 or later, for the operator scripts.
+- **Memory.** About 8 GB of RAM. A full Hestia already takes a good part: mail, ClamAV, SpamAssassin, database and PHP-FPM; ClamAV alone takes about 1 GB. Kairos adds PostgreSQL, the API and the Ollama server. If the VPS does not need mail, install Hestia without it, without ClamAV and without SpamAssassin.
+- **Ollama.** An Ollama server with the configured models, on this VPS or on another machine; see [Ollama on the host](#2-ollama-on-the-host).
+- **DNS.** A DNS name that points to the VPS, for example `kairos.example.com`.
 
-Ejecútalas como root antes de instalar:
+## 1. Previous checks
+
+Run them as root before you install:
 
 ```sh
-docker version --format '{{.Server.Version}}'        # 28 o posterior
-docker compose version --short                       # 2.33.1 o posterior
-ss -ltnp | grep -E ':(5173|8790)\b' || echo libres   # puertos de Kairos sin usar
+docker version --format '{{.Server.Version}}'        # 28 or later
+docker compose version --short                       # 2.33.1 or later
+ss -ltnp | grep -E ':(5173|8790)\b' || echo free     # ports of Kairos not in use
 docker network inspect $(docker network ls -q) \
   --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'
 docker ps -q | xargs -r docker inspect \
-  --format '{{.Name}} {{.HostConfig.NetworkMode}}' | grep ' host$' || echo ninguno
+  --format '{{.Name}} {{.HostConfig.NetworkMode}}' | grep ' host$' || echo none
 ```
 
-- **Subred.** Ninguna red de Docker, ni del proveedor del VPS, debe solaparse con `10.245.237.8/29`, la subred que usa Kairos para la pasarela de entrada. Si alguna se solapa, define en `.env` `MEMORY_PORTAL_EDGE_SUBNET` y `MEMORY_PORTAL_EDGE_GATEWAY` con otra subred /29 libre. Con eso, `MEMORY_TRUSTED_PROXIES` toma la nueva pasarela.
-- **Contenedores en la red del anfitrión.** Ningún contenedor debería usar `network_mode: host`. Un contenedor así, igual que cualquier proceso del VPS, alcanza `127.0.0.1:5173`. El paso 5 limita ese acceso.
+- **Subnets.** No Docker network, and no network of the VPS provider, may overlap `10.245.237.0/29` (between the web proxy and the API) or `10.245.237.8/29` (the ingress gateway). If one overlaps the second, set `MEMORY_PORTAL_EDGE_SUBNET` and `MEMORY_PORTAL_EDGE_GATEWAY` in `.env` to another free /29 subnet; `MEMORY_TRUSTED_PROXIES` then takes the new gateway. If it overlaps the first, change `MEMORY_PORTAL_SUBNET`, `MEMORY_PORTAL_GATEWAY`, `MEMORY_PORTAL_WEB_IP` and `MEMORY_PORTAL_API_IP` together.
+- **Containers on the host network.** No container should use `network_mode: host`. Such a container, like any process of the VPS, reaches `127.0.0.1:5173`. Step 5 limits that access.
 
-## 2. Ollama en el anfitrión
+## 2. Ollama on the host
 
-El servicio `ollama` de Kairos es un proxy que reenvía a `OLLAMA_UPSTREAM`. Por defecto es `host.docker.internal:11434`, que en Linux apunta al anfitrión. En Linux, Ollama escucha por defecto solo en `127.0.0.1`, y desde los contenedores no se le alcanza en esa dirección.
+The `ollama` service of Kairos is a proxy that forwards to `OLLAMA_UPSTREAM`. By default it is `host.docker.internal:11434`, which on Linux points to the host. On Linux, Ollama listens by default only on `127.0.0.1`, and containers cannot reach it there.
 
-- Haz que Ollama escuche en la pasarela de Docker o en todas las interfaces, por ejemplo con `OLLAMA_HOST=0.0.0.0` en su servicio de systemd.
-- Comprueba que el cortafuegos de Hestia **no** abre el puerto 11434 al exterior. Por defecto Hestia solo abre los puertos que tiene en su lista.
-- Si Ollama está en otra máquina, apunta `OLLAMA_UPSTREAM` a ella, con acceso privado.
+- Make Ollama listen on the Docker gateway or on every interface, for example with `OLLAMA_HOST=0.0.0.0` in its systemd service.
+- Check that the Hestia firewall does **not** open port 11434 to the outside. By default Hestia opens only the ports in its list.
+- If Ollama is on another machine, point `OLLAMA_UPSTREAM` to it, over private access.
 
-## 3. Instalar Kairos
+## 3. Install Kairos
 
-Instálalo **fuera** del árbol web de Hestia (`/home/<usuario>/web/...`), por ejemplo en `/opt/kairos`, con los secretos en un directorio propio:
+Install it **outside** the web tree of Hestia (`/home/<user>/web/...`), for example in `/opt/kairos`, with the secrets in a directory of their own:
 
 ```sh
-git clone <url-del-repositorio> /opt/kairos
+git clone https://github.com/daycry/kairos.git /opt/kairos
 cd /opt/kairos
 cp .env.example .env
 ```
 
-En `.env`:
+In `.env`:
 
-- `MEMORY_SECRETS_DIR=/srv/kairos/secrets`: una ruta absoluta fuera del checkout y fuera de carpetas sincronizadas. El script la valida y rechaza las rutas inseguras.
-- `MEMORY_ALLOWED_ORIGINS=https://memoria.tudominio.es`: el origen exacto, sin barra final.
+- `MEMORY_SECRETS_DIR=/srv/kairos/secrets`: an absolute path outside the checkout and outside synchronized folders. The script validates it and rejects unsafe paths.
+- `MEMORY_ALLOWED_ORIGINS=https://kairos.example.com`: the exact origin, without a final slash.
 - `MEMORY_COOKIE_SECURE=1`.
 
-Despliega igual que en la guía general:
+Deploy as in the general guide:
 
 ```sh
 python3 scripts/deploy-memory.py
-python3 scripts/deploy-memory.py --apply --fresh --secret-dir /srv/kairos/secrets
+python3 scripts/deploy-memory.py --apply --fresh --secret-dir /srv/kairos/secrets --google-email admin@example.com
 ```
 
-La salida debe terminar con `Kairos deployment verified`. Los puertos `5173` (web) y `8790` (API) quedan enlazados a `127.0.0.1`. No los publiques en otra interfaz ni abras PostgreSQL.
+The output must end with `Kairos deployment verified`. Ports `5173` (web) and `8790` (API) stay bound to `127.0.0.1`. Do not publish them on another interface, and do not open PostgreSQL.
 
-## 4. Dominio, plantilla y certificado en Hestia
+## 4. Domain, template and certificate in Hestia
 
-El repositorio incluye dos plantillas de nginx para Hestia:
+The repository includes two nginx templates for Hestia:
 
-- [`kairos.tpl`](../server/memory_platform/hestia/kairos.tpl) para HTTP;
-- [`kairos.stpl`](../server/memory_platform/hestia/kairos.stpl) para HTTPS.
+- [`kairos.tpl`](../server/memory_platform/hestia/kairos.tpl) for HTTP;
+- [`kairos.stpl`](../server/memory_platform/hestia/kairos.stpl) for HTTPS.
 
-Las dos envían todo a `127.0.0.1:5173` y fijan estas condiciones:
+Both send everything to `127.0.0.1:5173` and set these conditions:
 
-- **Sin servir estáticos ni usar caché.** Las plantillas de Hestia por defecto sirven desde `public_html` los `.js`, `.css` e imágenes, y eso rompe el portal. La plantilla `caching` activa `proxy_cache`.
-- **Respuestas incrementales.** `proxy_buffering off` y un plazo de lectura de 90 s, porque MCP (`/mcp/`) y los flujos de actividad responden por partes.
-- **Cabecera de la IP del cliente.** `X-Forwarded-For` lleva solo la IP que ve el nginx de Hestia: la sobrescribe, no la añade. Si delante hay Cloudflare u otro CDN, configura antes en Hestia `real_ip` con sus rangos. Si no, todas las sesiones quedarán con la IP del CDN.
-- **`/metrics` cerrado.** `/metrics` y `/memory-api/metrics` devuelven 404, igual que en el `Caddyfile.example`.
+- **No static files and no cache.** The default Hestia templates serve `.js`, `.css` and images from `public_html`, which breaks the portal. The `caching` template enables `proxy_cache`.
+- **Incremental answers.** `proxy_buffering off` and a read timeout of 90 s, because MCP (`/mcp/`) and the activity streams answer in parts.
+- **Header with the IP of the client.** `X-Forwarded-For` carries only the IP that the Hestia nginx sees: it overwrites the header, it does not append to it. If Cloudflare or another CDN sits in front, first configure `real_ip` in Hestia with its ranges. Otherwise every session is stored with the IP of the CDN.
+- **`/metrics` closed.** `/metrics` and `/memory-api/metrics` return 404, as in `Caddyfile.example`.
 
-Pasos:
+Steps:
 
-1. Crea el dominio web en el panel, con el usuario de Hestia que prefieras.
-2. Copia las plantillas según cómo esté instalado el servidor web:
+1. Create the web domain in the panel, with the Hestia user you prefer.
+2. Copy the templates according to how the web server is installed:
 
    ```sh
-   # Solo nginx (PHP-FPM): son plantillas web.
+   # Only nginx (PHP-FPM): they are web templates.
    cp server/memory_platform/hestia/kairos.tpl  /usr/local/hestia/data/templates/web/nginx/php-fpm/kairos.tpl
    cp server/memory_platform/hestia/kairos.stpl /usr/local/hestia/data/templates/web/nginx/php-fpm/kairos.stpl
-   v-change-web-domain-tpl <usuario> memoria.tudominio.es kairos yes
+   v-change-web-domain-tpl <user> kairos.example.com kairos yes
 
-   # nginx delante de Apache: son plantillas de proxy.
+   # nginx in front of Apache: they are proxy templates.
    cp server/memory_platform/hestia/kairos.tpl  /usr/local/hestia/data/templates/web/nginx/kairos.tpl
    cp server/memory_platform/hestia/kairos.stpl /usr/local/hestia/data/templates/web/nginx/kairos.stpl
-   v-change-web-domain-proxy-tpl <usuario> memoria.tudominio.es kairos '' yes
+   v-change-web-domain-proxy-tpl <user> kairos.example.com kairos '' yes
    ```
 
-   También puedes elegir la plantilla `kairos` en el panel, al editar el dominio. Usa copias con nombre propio: Hestia sobrescribe sus plantillas por defecto al actualizarse.
-3. Activa en el dominio SSL con Let's Encrypt, «Force SSL» y HSTS.
-4. Si cambias una plantilla ya aplicada, regenera la configuración con `v-rebuild-web-domain <usuario> memoria.tudominio.es`.
+   You can also choose the `kairos` template in the panel, when you edit the domain. Use copies with a name of their own: Hestia overwrites its default templates when it updates.
+3. In the domain, enable SSL with Let's Encrypt, "Force SSL" and HSTS.
+4. If you change a template that is already applied, regenerate the configuration with `v-rebuild-web-domain <user> kairos.example.com`.
 
-## 5. Limitar quién llega al puerto local
+## 5. Limit who reaches the local port
 
-La API confía en la pasarela de entrada de Docker (`10.245.237.9`, o la que hayas definido). Todo lo que conecta a `127.0.0.1:5173` entra por esa pasarela, así que cualquier proceso del VPS podría enviar un `X-Forwarded-For` falso, elegir la IP registrada y esquivar el tope de inicios de sesión por IP. Si el VPS tiene otros usuarios de Hestia, otras webs o contenedores de Portainer, restringe los puertos locales al usuario de nginx y a root (el verificador de despliegue se ejecuta como root):
+The API trusts the Docker ingress gateway (`10.245.237.9`, or the one you set). Everything that connects to `127.0.0.1:5173` enters through that gateway, so any process of the VPS could send a false `X-Forwarded-For`, choose the recorded IP and dodge the login limit per IP. If the VPS has other Hestia users, other sites or Portainer containers, restrict the local ports to the nginx user and to root (the deployment verifier runs as root):
 
 ```sh
 NGINX_USER=$(ps -o user= -C nginx | grep -v '^root$' | sort -u | head -n1)
@@ -113,41 +115,41 @@ for port in 5173 8790; do
 done
 ```
 
-Estas reglas dan por hecho el `userland-proxy` de Docker, que viene activado por defecto. Para que sobrevivan a un reinicio, ponlas en un script lanzado por una unidad de systemd con `After=docker.service`.
+These rules assume the Docker `userland-proxy`, which is on by default. To keep them after a restart, put them in a script started by a systemd unit with `After=docker.service`.
 
-Hestia regenera sus reglas de iptables cada vez que cambias el cortafuegos o fail2ban desde el panel. Después de un cambio así:
+Hestia regenerates its iptables rules every time you change the firewall or fail2ban from the panel. After such a change:
 
-1. Vuelve a aplicar estas reglas.
-2. Reinicia Docker (`systemctl restart docker`): la regeneración puede borrar las cadenas que Docker necesita, y los contenedores se quedan sin red.
-3. Ejecuta `python3 scripts/deploy-memory.py --apply`: en una instalación existente conserva los datos y termina con la verificación (`Kairos deployment verified`).
+1. Apply these rules again.
+2. Restart Docker (`systemctl restart docker`): the regeneration can delete the chains Docker needs, and the containers lose their network.
+3. Run `python3 scripts/deploy-memory.py --apply`: on an existing installation it keeps the data and ends with the check (`Kairos deployment verified`).
 
-Comprueba la restricción:
+Check the restriction:
 
 ```sh
-sudo -u nobody curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5173/   # 000: rechazado
+sudo -u nobody curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5173/   # 000: rejected
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5173/                    # 200
 ```
 
-## 6. Verificar
+## 6. Verify
 
 ```sh
-curl -sI https://memoria.tudominio.es/ | head -n1                                      # HTTP/2 200
-curl -s -o /dev/null -w '%{http_code}\n' https://memoria.tudominio.es/metrics          # 404
-python3 scripts/deploy-memory.py --apply                                              # termina con «Kairos deployment verified»
+curl -sI https://kairos.example.com/ | head -n1                                      # HTTP/2 200
+curl -s -o /dev/null -w '%{http_code}\n' https://kairos.example.com/metrics          # 404
+python3 scripts/deploy-memory.py --apply                                              # ends with "Kairos deployment verified"
 ```
 
-Entra en `https://memoria.tudominio.es/app/` con la cuenta de Google del administrador (`--google-email` en la instalación, o `memory-admin link-identity`, como explica [Acceso inicial](server-install.md#acceso-inicial-y-primer-proyecto)). Después comprueba que la sesión guarda **tu** IP, y no `127.0.0.1` ni la pasarela de Docker, siguiendo [Claves y acceso](operations.md#claves-y-acceso). Esta comprobación sustituye a la de la cadena Caddy → `portal-edge` → nginx → API de la guía general: aquí la cadena es nginx de Hestia → `portal-edge` → nginx → API.
+Open `https://kairos.example.com/app/` with the Google account of the administrator (`--google-email` in the installation, or `memory-admin link-identity`, as in [First access](server-install.md#first-access-and-first-project)). Then check that the session stores **your** IP, and not `127.0.0.1` or the Docker gateway, as described in [Keys and access](operations.md#claves-y-acceso). This check replaces the one of the chain Caddy → `portal-edge` → nginx → API in the general guide: here the chain is Hestia nginx → `portal-edge` → nginx → API.
 
-## Si el VPS tiene Portainer
+## If the VPS has Portainer
 
-Puedes usar Portainer para consultar Kairos: contenedores, logs y estado. Kairos aparecerá como *stack* externo («limited»).
+You can use Portainer to look at Kairos: containers, logs and state. Kairos appears as an external stack ("limited").
 
-- **Instala y actualiza solo por SSH**, con `deploy-memory.py`. No crees Kairos como *stack* desde la web de Portainer. El script hace más que levantar contenedores: valida el directorio de secretos, genera las claves y el usuario inicial, combina `.env` con `.private/memory-platform.env` y los overrides, construye las imágenes y termina con la verificación. El motor de Compose de Portainer puede, además, no entender `gw_priority` ni `volume.subpath`.
-- **No uses** «Recreate», «Duplicate/Edit» ni la actualización de imagen sobre los contenedores de Kairos. Esas acciones recrean el contenedor sin los ficheros de override ni las variables privadas. Para actualizar, usa `python3 scripts/deploy-memory.py --apply`, y para cualquier otra operación, [operación y recuperación](operations.md).
-- **Protege Portainer.** Quien entra en Portainer controla Docker entero: puede leer los volúmenes de Kairos (base de datos y secretos) y ejecutar comandos dentro de sus contenedores. No expongas sus puertos (9443, 9000 y 8000) a internet. Si lo publicas a través del nginx de Hestia, limita el acceso por IP y mantén pocos usuarios administradores.
-- Los contenedores de otros *stacks* no alcanzan `127.0.0.1:5173` salvo que usen la red del anfitrión. Revisa la comprobación del paso 1.
+- **Install and update only over SSH**, with `deploy-memory.py`. Do not create Kairos as a stack from the Portainer web. The script does more than start containers: it validates the secrets directory, generates the keys and the initial user, combines `.env` with `.private/memory-platform.env` and the overrides, builds the images and ends with the check. Besides, the Compose engine of Portainer may not understand `gw_priority` or `volume.subpath`.
+- **Do not use** "Recreate", "Duplicate/Edit" or the image update on the Kairos containers. Those actions recreate the container without the override files or the private variables. To update, use `python3 scripts/deploy-memory.py --apply`, and for any other operation, [operations and recovery](operations.md).
+- **Protect Portainer.** Whoever enters Portainer controls all of Docker: they can read the Kairos volumes (database and secrets) and run commands inside its containers. Do not expose its ports (9443, 9000 and 8000) to the Internet. If you publish it through the Hestia nginx, limit the access by IP and keep few administrators.
+- The containers of other stacks do not reach `127.0.0.1:5173` unless they use the host network. Review the check of step 1.
 
-## Copias de seguridad y actualizaciones
+## Backups and updates
 
-- Las copias de seguridad de Hestia no incluyen los volúmenes de Docker. Usa las copias cifradas de Kairos y prueba la restauración aislada, como se describe en [operación y recuperación](operations.md).
-- Al actualizar Hestia no cambia nada en Kairos, porque las plantillas con nombre propio se conservan. Al actualizar Kairos, ejecuta `python3 scripts/deploy-memory.py --apply` y vuelve a verificar.
+- Hestia backups do not include Docker volumes. Use the encrypted copies of Kairos and test the isolated restore, as described in [operations and recovery](operations.md).
+- Updating Hestia changes nothing in Kairos, because templates with a name of their own are kept. To update Kairos, fetch the new code, run `python3 scripts/deploy-memory.py --apply` and verify again. To go from 0.4.x to 0.5.0, add `--stop-services-before-migrate`.

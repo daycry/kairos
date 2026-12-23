@@ -23,6 +23,7 @@ from .config import Settings, trusted_proxies
 from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure
 from .store import Store
 from .store_pool import attach_pool, close_pool, ready_probe
+from .tool_profiles import TOOL_PROFILES
 
 COOKIE = 'memory_session'
 # Headers a reverse proxy adds: a request that carries any of them did not come from inside the internal network.
@@ -367,6 +368,14 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     app.add_exception_handler(StoreBusy, store_failure)
     app.add_exception_handler(pg_errors.QueryCanceled, store_failure)
 
+    @app.exception_handler(pg_errors.DataError)
+    async def refused_text(request, exc):
+        # A NUL in any text of a request (a filter, an id of the path, a field of a body): PostgreSQL holds none, so it is the request that is wrong. The driver says it before sending a text parameter
+        # (no SQLSTATE) and the server for an escaped one inside a jsonb. Any other data error is a failure of the service, as before.
+        if exc.sqlstate == '22P05' or (exc.sqlstate is None and 'NUL (0x00)' in str(exc)):
+            return error(request, 'invalid_request', 'Request does not match the API contract', 422)
+        raise exc
+
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
         return error(request, 'invalid_request', 'Request does not match the API contract', 422)
@@ -464,8 +473,9 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def me(actor=Depends(identity)):
         # A key also says which one it is and when it expires (DC-7: `kairos doctor` keeps it, without the key): `key: {id, name, prefix, expires_at}`; a session has no `key`.
         # `capabilities` (T-72): what the credential may do, computed by the resolver (`store.capabilities`); the portal shows controls from it, each route still decides.
+        may = store.capabilities(actor)
         found = {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else '',
-                 'capabilities': {**store.capabilities(actor), 'features': {'observation_state': True}}}
+                 'capabilities': {**may, 'features': {'observation_state': True, 'tool_profiles': list(TOOL_PROFILES), **may.get('features', {})}}}
         if actor.get('credential_type') == 'bearer' and actor.get('key'):
             found['key'] = actor['key']
         return found
@@ -794,12 +804,14 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     def listing(kind, method):
         from .activity import page_anchor, page_cursor
+        from .routes_overview import collection_filters
         def endpoint(project_id: str, limit: int = Query(default=50, ge=1, le=100), cursor: str | None = Query(default=None, max_length=4000),
                      category: str = Query(default='', max_length=200), session_id: str = Query(default='', max_length=200),
-                     q: str = Query(default='', max_length=4000), actor=Depends(identity)):
-            if kind in ('observations', 'rules', 'activity-log') or (kind in ('notes', 'sessions', 'jobs', 'history') and (category or session_id or q)):
+                     q: str = Query(default='', max_length=4000), actor=Depends(identity), added=Depends(collection_filters(kind))):
+            added = {name: value for name, value in added.items() if value is not None}  # A2 and A3 (DC-11): only what was sent
+            if added or kind in ('observations', 'rules', 'activity-log') or (kind in ('notes', 'sessions', 'jobs', 'history') and (category or session_id or q)):
                 from .portal_store import PortalStore
-                return PortalStore(store).page(actor, project_id, kind, category=category, session_id=session_id, query=q, limit=limit, cursor=cursor)
+                return PortalStore(store).page(actor, project_id, kind, category=category, session_id=session_id, query=q, limit=limit, cursor=cursor, **added)
             if category or session_id or q:
                 raise MemoryError('unsupported_filter', 'This collection does not support content filters', 422)
             anchor = page_anchor(cursor, kind, project_id)
@@ -817,6 +829,9 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         app.add_api_route('/v1/'+name, listing(name, method), methods=['GET'], operation_id='memory_'+name)
     for name in ('observations', 'rules', 'activity-log'):
         app.add_api_route('/v1/'+name, listing(name, None), methods=['GET'], operation_id='kairos_'+name.replace('-', '_'))
+
+    from .routes_overview import add_overview_routes
+    add_overview_routes(app, store, identity)  # A1, A4, A5, A6 and A9 (DC-11)
 
     @app.get('/v1/activity', operation_id='memory_activity')
     async def activity(request: Request, project_id: str, cursor: str | None = Query(default=None, max_length=4000), actor=Depends(identity)):

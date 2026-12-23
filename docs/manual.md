@@ -124,7 +124,7 @@ Los números responden a preguntas distintas. No tienen por qué coincidir entre
 | Tarjetas de Buscar | Totales de memorias, documentos gestionados, sesiones y operaciones de los proyectos seleccionados | Coincidencias del texto ni total después de la categoría |
 | Encabezado de resultados | Resultados recibidos en esa consulta | Todo el contenido existente o todas las páginas |
 | Lista: visibles / cargados | Coincidencias del filtro local y filas descargadas | Total global de la base de datos |
-| Mapa: memorias, documentos, entidades, relaciones | Elementos de la instantánea actual y sus conexiones válidas | Inventario completo de todos los proyectos |
+| Mapa: memorias, documentos, entidades, relaciones | Elementos de la instantánea actual y sus conexiones válidas. Las sesiones, iniciativas y artefactos que enlazan memorias se dibujan, pero no tienen contador | Inventario completo de todos los proyectos |
 
 Por ejemplo, «8 visibles · 50 cargados · hay más páginas» quiere decir que el navegador descargó 50 filas, el filtro local muestra ocho y aún puede pedir más. «20 resultados recibidos» puede deberse al límite de la consulta. Que el mapa tenga más bolitas que documentos es normal: también representa memorias y entidades.
 
@@ -215,6 +215,20 @@ Las listas ofrecen actualización y paginación. Un fallo al cargar más no elim
 ![Mapa con la lista de elementos y relaciones navegable por teclado](assets/screenshots/mapa.jpg)
 
 El mapa representa memorias, documentos y entidades, con relaciones conservadas por el servidor. Selecciona proyectos y categorías; usa el campo de búsqueda y **Aplicar al mapa** para solicitar otra instantánea. **Actualizar mapa** repite la carga y **Centrar mapa** ajusta el encuadre.
+
+Las líneas salen de los datos con los que se guardó cada memoria, sin modelo de lenguaje:
+
+| Relación | Qué une | De dónde sale |
+|---|---|---|
+| Sustituye a | Una memoria y la anterior a la que corrige | La corrección |
+| Se apoya en un documento | Una memoria y un documento publicado | Las referencias `documental:` de su evidencia |
+| Menciona | Una memoria y las entidades de sus hechos | Los hechos de la memoria |
+| Trabajo | Dos entidades, con un predicado de la [lista cerrada](integration.md#predicados-estructurales-versión-1) (`toca`, `tiene_tarea`…) | Los hechos de la memoria |
+| Hechos | Dos entidades, con cualquier otro predicado | Los hechos de la memoria |
+| Sesión | Una memoria y la sesión en que se guardó | La sesión |
+| Iniciativa y Artefacto | Una memoria y lo que nombran sus etiquetas | Las etiquetas `iniciativa:` y `artefacto:` |
+
+En **Relaciones que se muestran** puedes ocultar y recuperar cada tipo sin volver a cargar el mapa. **Menciona**, **Trabajo** y **Hechos** solo aparecen en proyectos con la proyección de hechos activada; sin ella, los hechos se guardan pero no se dibujan. Si el mapa avisa de que hay más relaciones de las que caben, acota por proyecto, categoría o texto.
 
 Las categorías de cada proyecto reciben colores calculados para distinguir grupos. El color es una ayuda de orientación, no indica calidad, riesgo ni validación. Consulta el nombre del proyecto y categoría en la etiqueta o ficha: no dependas sólo del color. Con muchas categorías una paleta puede tener colores cercanos.
 

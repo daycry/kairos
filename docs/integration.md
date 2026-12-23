@@ -128,6 +128,65 @@ kairos-mcp (`memory-mcp`, versión 0.4.2) publica las mismas 34 herramientas por
 
 Configuración del servicio en [Configuración](configuration.md#kairos-mcp); pruebas en [mcp/README.md](../mcp/README.md).
 
+### Lista corta de herramientas para agentes
+
+La lista completa ocupa unos 49.000 caracteres, que algunos clientes cargan en cada sesión. Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo ocho herramientas (unos 11.000 caracteres): `projects`, `search`, `context`, `get_observations`, `remember`, `event_status`, `timeline` y `details`. Sus definiciones son las mismas que en la lista completa.
+
+- La cabecera solo cambia `tools/list`. Las demás herramientas se pueden seguir llamando por su nombre, y los permisos y los límites no varían.
+- Sin la cabecera, o con un valor desconocido, la lista llega completa y sin error. No se distinguen mayúsculas. Si la cabecera se repite, todos los valores deben coincidir; si no, la lista llega completa.
+- Funciona igual en kairos-mcp y en el MCP interno. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. Si falta el campo, el servidor es anterior y puede ignorar la cabecera.
+
+En los ejemplos, `KAIROS_API_KEY` es una variable de entorno con tu clave. Sustituye la URL por la de tu portal.
+
+**Claude Code**, en `.mcp.json` ([documentación](https://code.claude.com/docs/en/mcp)):
+
+```json
+{
+  "mcpServers": {
+    "kairos": {
+      "type": "http",
+      "url": "https://kairos.example.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${KAIROS_API_KEY}",
+        "X-Kairos-Tool-Profile": "agent"
+      }
+    }
+  }
+}
+```
+
+**Codex**, en `~/.codex/config.toml` ([documentación](https://learn.chatgpt.com/docs/extend/mcp)):
+
+```toml
+[mcp_servers.kairos]
+url = "https://kairos.example.com/mcp/"
+bearer_token_env_var = "KAIROS_API_KEY"
+http_headers = { "X-Kairos-Tool-Profile" = "agent" }
+```
+
+**OpenCode 2**, en `opencode.json` ([documentación](https://opencode.ai/docs/mcp-servers/)). En OpenCode 1, el bloque `kairos` va directamente dentro de `mcp`, sin `servers`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "kairos": {
+        "type": "remote",
+        "url": "https://kairos.example.com/mcp/",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:KAIROS_API_KEY}",
+          "X-Kairos-Tool-Profile": "agent"
+        }
+      }
+    }
+  }
+}
+```
+
+El puente local que configura `kairos install` no envía esta cabecera, así que sigue mostrando la lista completa.
+
 ### Captura desactivada
 
 Con `capture_mode: off`, las escrituras nuevas de eventos y de listas de trabajo personales o compartidas reciben HTTP 403 con `error.code` igual a `capture_disabled` y el mensaje `Capture is disabled for this project`. El borrado de eventos sigue permitido con los permisos habituales.
@@ -280,9 +339,9 @@ Reglas:
 
 - **Desconocido = texto libre.** Un predicado que no está en la lista se acepta y se guarda como texto libre, igual que hoy: la lista no rechaza nada. Solo los predicados de la lista reciben estilo y filtro propios en el Mapa (`structural: true` en su enlace).
 - **Se escriben tal cual**, en minúsculas y con guion bajo. Una variante (`Toca`, `toca a`) es texto libre.
-- **Versionada.** En una versión futura, `GET /v1/auth/me` publicará en `capabilities.features.fact_predicates` la versión de predicados admitida. Este campo aún no está disponible. Una versión nueva solo añade predicados; nunca cambia ni retira uno, así que un cliente de la versión 1 sigue siendo válido.
+- **Versionada.** `GET /v1/auth/me` publica en `capabilities.features.fact_predicates` la versión de predicados admitida. Si falta, el servidor es anterior a la lista y dibuja todos los hechos igual. Una versión nueva solo añade predicados; nunca cambia ni retira uno, así que un cliente de la versión 1 sigue siendo válido.
 - **Sin negociación.** Un cliente envía solo los predicados de la versión que conoce, aunque el servidor anuncie una mayor. Si el servidor anuncia una menor, el cliente los envía igual: los que el servidor no conoce se guardan como texto libre. No hay negociación de versión.
-- Si `capabilities.features.projects.<id>.temporal_projection` es `false`, los hechos del proyecto se guardan pero no se dibujan en el Mapa (CA-71).
+- Si `capabilities.features.projects.<id>.temporal_projection` es `false`, los hechos del proyecto se guardan pero no se dibujan en el Mapa (CA-71). `capabilities.features.server_extraction` indica si el servidor extrae hechos por su cuenta.
 
 El contrato de clientes OAuth ([`docs/contracts/kairos-oauth-clients.md`](contracts/kairos-oauth-clients.md), en borrador) remite a esta lista.
 

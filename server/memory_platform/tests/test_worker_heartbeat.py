@@ -438,3 +438,27 @@ class ComposeHealthcheckTests(unittest.TestCase):
         self.assertIn('plazo del último latido', text)
         self.assertIn('interval × retries', text)
         self.assertNotIn('270 s', text)
+
+
+class QueueHealthTests(unittest.TestCase):
+    """A9 (identity-oauth T-84, CA-65): `GET /v1/queue` sees a worker through the lease of the job it runs. The heartbeat above is a file of its container, so an idle worker is not seen, and the answer says it."""
+
+    def test_a_worker_is_in_the_queue_while_it_holds_a_lease_and_an_idle_one_is_declared_invisible(self):
+        from memory_platform.routes_overview import queue_health
+        from memory_platform.tests.test_store import create_core, event
+        store, admin, project = create_core(extraction=True)
+        name = 'worker-'+project
+
+        def seen():
+            health = queue_health(store, admin)
+            self.assertIs(health['idle_workers_visible'], False)
+            return [worker for worker in health['workers'] if worker['worker_id'] == name]
+        self.assertEqual(seen(), [])
+        store.ingest_event(admin, event(project))
+        with store.transaction() as c:  # the database is shared with other tests: this job goes first
+            c.execute('UPDATE memory.jobs SET priority=-1 WHERE project_id=%s', (project,))
+        job = store.claim_job(name, 60)
+        self.assertEqual(job['project_id'], project)
+        self.assertEqual([(worker['running'], worker['lease_expired']) for worker in seen()], [(1, False)])
+        store.fail_job(job['id'], job['fence'], 'fixture')
+        self.assertEqual(seen(), [])

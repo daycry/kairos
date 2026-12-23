@@ -1,3 +1,5 @@
+**English** · [Español](README.es.md)
+
 # Contracts
 
 The standalone Docker stack exposes the same MCP and REST contracts through the portal. The first-run wizard handles installation only. Its temporary setup endpoint is not a client integration API.
@@ -71,9 +73,19 @@ isolated volumes instead. Never vendor credentials.
 
 ### Reference events and server coverage
 
+The four events are synthetic and come from fixed inputs. Their identifiers are deterministic.
+
+| File | What it is |
+|---|---|
+| `session-summary.remember.json` | A finished session: `event_type: summary`, `category: agent-session`, `structured` with `session-summary.v1` |
+| `session-changed.remember.json` | The same session after a local change: the same `item_id`, `version: 2` and a new `event_id` |
+| `milestone.remember.json` | A custom-agents milestone saved with `memory save`: `category`, a tag for the initiative and a `fact` that quotes the `content` literally |
+| `forget.remember.json` | The removal of the session already sent: `event_type: delete`, the same `item_id`, the next version and no text |
+
 `daycry/kairos-mem` owns `contracts/events/v1/`. The server vendors its README and
 four original `{tool, arguments: {event}}` files under `fixtures/kairos-mem/`.
-The adjacent index records the source commit and SHA-256 of each raw file.
+The adjacent index records the source commit and SHA-256 of each raw file, so
+that README is kept as it came, only in Spanish.
 When updating, extract the blobs from that commit without newline conversion.
 From `docs/contracts/` verify the copies with the following code.
 
@@ -116,7 +128,7 @@ A client that wants the server to check an observation puts the document in
 `observation_add` tool). The document carries its own `schema_version`, which selects the
 schema. A mismatch is a 422 `invalid_observation` with the JSON path of the first error
 and no content. An event without `payload.structured` is not validated. The limits are
-in the schema files (`maxLength`, `maxItems`); `docs/integration.md` lists them.
+in the schema files (`maxLength`, `maxItems`); [integration](../integration.md#observaciones-estructuradas-con-esquema-versionado) lists them.
 
 ## Validate a document locally
 

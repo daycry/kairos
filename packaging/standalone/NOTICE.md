@@ -1,6 +1,8 @@
-# Kairos · Componentes del paquete
+**English** · [Español](NOTICE.es.md)
 
-El motor local incluye [Multilingual E5 Small](https://huggingface.co/intfloat/multilingual-e5-small), versión ONNX cuantizada de [Xenova](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78), y su tokenizador. El paquete utiliza los pesos distribuidos por el repositorio indicado, sin entrenamiento adicional. Consulta los identificadores de imágenes en `images.json` y las licencias de las dependencias en cada imagen.
+# Kairos · Components of the package
+
+The local engine includes [Multilingual E5 Small](https://huggingface.co/intfloat/multilingual-e5-small), in the quantized ONNX version of [Xenova](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78), and its tokenizer. The package uses the weights distributed by that repository, without further training. See the identifiers of the images in `images.json`, and the licenses of the dependencies inside each image.
 
 ## MIT License · Multilingual E5
 

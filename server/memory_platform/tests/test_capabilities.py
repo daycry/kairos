@@ -79,7 +79,8 @@ NOT_ACCESS = {
         'memory_job', 'memory_notes', 'kairos_observations', 'memory_projects', 'kairos_capture_policy', 'kairos_corpora', 'kairos_corpus_answer_status',
         'kairos_query_corpus', 'kairos_corpus', 'memory_document_status', 'kairos_event_status', 'memory_document_manifest', 'kairos_observation_context',
         'kairos_get_observations', 'kairos_observation_search', 'memory_get_policy', 'kairos_team_brief', 'kairos_team_search', 'kairos_team_work_read',
-        'kairos_work_state_read', 'kairos_rules', 'memory_search', 'memory_sessions', 'memory_stats', 'memory_timeline', 'kairos_tool_uses'),
+        'kairos_work_state_read', 'kairos_rules', 'memory_search', 'memory_sessions', 'memory_stats', 'memory_timeline', 'kairos_tool_uses',
+        'kairos_overview', 'kairos_session_summary', 'kairos_note_versions', 'kairos_queue'),
     'the writes of memory and of the capture policy of a project, decided per project by the resolver (`_require`); they change no access': (
         'memory_ingest_event', 'memory_retry_job', 'kairos_observation_add', 'kairos_observation_event', 'kairos_build_corpus', 'kairos_corpus_answer',
         'kairos_prime_corpus', 'kairos_rebuild_corpus', 'memory_publish_document', 'memory_delete_document', 'memory_put_policy', 'kairos_extraction_reprocess', 'kairos_team_work_write',
@@ -240,6 +241,8 @@ PROJECTS = {
 }
 QUOTA = {'project administrator': {'used': 0, 'limit': 10}, 'user': {'used': 0, 'limit': 10}}  # the administrator has no quota and a key creates no project
 
+FEATURES = {'observation_state': True, 'tool_profiles': ['agent'], 'version': 1, 'server_extraction': False, 'fact_predicates': 1}  # T-86 (CA-71): the same for everyone; `projects` only has the ones of the credential
+
 
 class CapabilitiesTests(CapabilitiesFixture):
     def test_each_profile_receives_its_capabilities_and_a_key_never_users_or_account(self):
@@ -248,7 +251,7 @@ class CapabilitiesTests(CapabilitiesFixture):
                 client, headers, username = self.profile(name)
                 capabilities = self.me(client, headers, username)['capabilities']
                 actions, delegate, delegate_keys = EXPECTED[name]
-                self.assertEqual(capabilities, {'features': {'observation_state': True}, 'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys, 'projects': PROJECTS[name],
+                self.assertEqual(capabilities, {'features': {**FEATURES, 'projects': {project: {'temporal_projection': False} for project in PROJECTS[name]}}, 'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys, 'projects': PROJECTS[name],
                                                 **({'project_quota': QUOTA[name]} if name in QUOTA else {})})
                 self.assertFalse({'apps.manage', 'tokens.ci'} & set(capabilities['actions']), 'retired or not yet published')
                 if username is None:
@@ -458,6 +461,17 @@ class ProjectCapabilitiesTests(CapabilitiesFixture):
         self.assertEqual(self.projects(client, headers, 'ana')['p1']['permissions'], ['read'])
         self.store.replace_grants(self.admin, self.ids('ana'), [])
         self.assertEqual(self.projects(client, headers, 'ana'), {})
+
+    def test_the_features_say_the_projection_of_the_projects_of_the_credential_and_only_of_those(self):
+        """T-86 (CA-71): the figure of a project the credential does not see is a leak, however small."""
+        self.store.set_policy(self.admin, 'p1', {'capture_mode': 'summary', 'temporal_projection': True})
+        client, headers = self.session('ana')  # `read` on p1 only
+        self.assertEqual(self.me(client, headers, 'ana')['capabilities']['features']['projects'], {'p1': {'temporal_projection': True}})
+        self.store.replace_grants(self.admin, self.ids('ana'), [])
+        features = self.me(client, headers, 'ana')['capabilities']['features']
+        self.assertEqual(features, {**FEATURES, 'projects': {}})
+        self.store.extraction_enabled = True
+        self.assertTrue(self.me(client, headers, 'ana')['capabilities']['features']['server_extraction'])
 
     def test_the_quota_is_the_projects_owned_without_the_personal_one_and_only_a_user_with_a_session_has_it(self):
         self.store.projects_per_user = 3

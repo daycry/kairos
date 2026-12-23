@@ -30,3 +30,21 @@ export function categoryColors(groups: CategoryGroup[]): Map<string, string> {
   }
   return colors;
 }
+
+export interface LinkStyle { label: string; color: string; width: number }
+
+/** One style per kind of relation of `/v1/graph`; `structural` are the facts with a predicate of the closed list (what the work is made of). The order is the one of the filter. */
+export const linkStyles: Record<string, LinkStyle> = {
+  supersedes: { label: 'Sustituye a', color: '#f59e8b', width: 2 },
+  evidence: { label: 'Se apoya en un documento', color: '#8fd694', width: 1.6 },
+  mentions: { label: 'Menciona', color: '#7cc4f0', width: .9 },
+  structural: { label: 'Trabajo: tareas, artefactos y ficheros', color: '#f2cf63', width: 1.6 },
+  fact: { label: 'Hechos', color: '#91a8b8', width: .9 },
+  session: { label: 'Sesión', color: '#5d6f86', width: .5 },
+  initiative: { label: 'Iniciativa', color: '#c9a2f2', width: .9 },
+  artifact: { label: 'Artefacto', color: '#ec9fcb', width: .9 },
+  other: { label: 'Otras relaciones', color: '#d5dce4', width: .7 },
+};
+
+/** The nodes that only exist to join memories have the colour of their relation, not one of a category. */
+export const anchorColors: Record<string, string> = { session: '#8295ad', initiative: '#c9a2f2', artifact: '#ec9fcb' };

@@ -535,8 +535,10 @@ Topes:
 
 Reparto de las aristas en dos pasadas:
 
-1. Cada memoria recibe una arista: la de más prioridad que tenga. El orden es `supersedes`, `evidence`, `mentions`, `session`, `initiative`, `artifact`.
+1. Cada memoria recibe una arista: la que lleva a lo que más memorias comparten. A igualdad, la de más prioridad: `supersedes`, `evidence`, `mentions`, `session`, `initiative`, `artifact`. Una entidad que solo menciona esa memoria queda la última: se usa si la memoria no tiene otra relación.
 2. Después se rellena por prioridad hasta llegar al tope.
+
+Un documento citado o una entidad que ya no caben en los nodos pedidos ocupan un sitio entre las anclas si unen algo. `truncated.links` se marca también cuando hay más de 100 hechos, más memorias sustituidas que enlaces, o un hecho cuya entidad no cupo.
 
 Así ninguna memoria con alguna relación queda aislada mientras haya sitio para sus anclas. Con 100 memorias, la primera pasada usa como mucho 100 enlaces y 100 anclas.
 

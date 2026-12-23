@@ -11,6 +11,7 @@ from .privacy import has_sensitive
 from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
 from .auth_scope import _cached, _identity, invalidate_auth
 from .store_common import as_dict, canonical, new_id, clean
+from .store_graph import STRUCTURAL_PREDICATES_VERSION
 
 # The closed vocabulary of the instance actions `capabilities` publishes (T-72, design.md O2). Each one names the routes it opens (the table of
 # `tests/test_capabilities.py`): `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `invites.manage` the invitations; `projects.create`
@@ -63,6 +64,24 @@ def audit_issuance_credential(audit, c, actor, action, resource_id):
         audit(c, actor, 'access.credential', resource_id=canonical({
             'action': action, 'resource_id': resource_id, 'credential_type': kind, 'credential_id': credential_id,
         }))
+
+
+def key_alerts(store, actor, key_ids):
+    """`(rotated, rotatable)` among these keys, that `list_keys` already showed to the caller (A4). `rotated`: they have a successor (`rotate_key`), so the end of their grace is not an expiry anyone
+    has to act on. `rotatable`: the caller may rotate them, by the rule of `rotate_key` (the owner or the global administrator, with a credential that may issue the key)."""
+    with store.transaction() as c:
+        store._visible_projects(c, actor)  # leaves in the cache of the transaction what `_delegate` would read project by project
+        keys = c.execute('SELECT id,actor_id,project_ids,scopes,COALESCE(quota_root_id,id) AS family,replaced_by FROM memory.api_keys WHERE id=ANY(%s)', (list(key_ids),)).fetchall()
+        rotatable = set()
+        for key in keys:
+            try:
+                if key['actor_id'] != actor['id']:
+                    store._global_admin(c, actor)
+                store._delegate(c, actor, key['project_ids'], key['scopes'], family=key['family'])
+            except (Forbidden, NotFound):
+                continue
+            rotatable.add(key['id'])
+    return {key['id'] for key in keys if key['replaced_by']}, rotatable
 
 
 class AuthMixin:
@@ -145,11 +164,22 @@ class AuthMixin:
         """The project rows the caller sees (before the page limit): all of them for an administrator without key, the key's for an administrator's key, else the granted ones."""
         row, key = self._active(c, actor)
         if row['is_admin'] and not key:
-            return c.execute('SELECT * FROM memory.projects ORDER BY id').fetchall()
+            rows = c.execute('SELECT * FROM memory.projects ORDER BY id').fetchall()
+            for project in rows:
+                _cached(c, ('exists', project['id']), lambda: True)
+            return rows
         if row['is_admin']:
-            return c.execute('SELECT * FROM memory.projects WHERE id=ANY(%s) ORDER BY id', (key['project_ids'],)).fetchall()
-        rows = c.execute('SELECT DISTINCT p.* FROM memory.projects p JOIN memory.project_grants g ON g.project_id=p.id WHERE g.actor_id=%s ORDER BY p.id', (actor['id'],)).fetchall()
-        return [r for r in rows if r['id'] in key['project_ids']] if key else rows
+            rows = c.execute('SELECT * FROM memory.projects WHERE id=ANY(%s) ORDER BY id', (key['project_ids'],)).fetchall()
+        else:
+            rows = c.execute('SELECT DISTINCT p.* FROM memory.projects p JOIN memory.project_grants g ON g.project_id=p.id WHERE g.actor_id=%s ORDER BY p.id', (actor['id'],)).fetchall()
+            rows = [r for r in rows if r['id'] in key['project_ids']] if key else rows
+        # What `_require` would read project by project, in one statement: whoever walks these projects asks the resolver without a query for each (T-84).
+        grants = {}
+        for grant in c.execute('SELECT project_id,permission FROM memory.project_grants WHERE actor_id=%s', (actor['id'],)):
+            grants.setdefault(grant['project_id'], set()).add(grant['permission'])
+        for project in rows:
+            _cached(c, ('grants', actor['id'], project['id']), lambda: frozenset(grants.get(project['id'], ())))
+        return rows
 
     def _admin_somewhere(self, c, actor):
         """Resolve key inventory access. Sessions may always inspect their own inventory."""
@@ -205,7 +235,7 @@ class AuthMixin:
             actions.update(SESSION_ACTIONS)
         if not key and actor.get('credential_type') in ('session', 'bootstrap'):
             actions.add('projects.create')  # the check of `create_project`: any session or the bootstrap, never a key
-        delegate, shown = {}, {}
+        delegate, shown, projection = {}, {}, {}
         for project in self._visible_projects(c, actor):
             entry = {'permissions': []}
             for permission in CHECKED_PERMISSIONS:
@@ -223,6 +253,7 @@ class AuthMixin:
                     entry['owner_offer'] = self._offer_info(project)
             if entry['permissions']:
                 shown[project['id']] = entry
+                projection[project['id']] = {'temporal_projection': bool(project['policy'].get('temporal_projection'))}
             allowed = []
             for scope in sorted(SCOPES):
                 try:
@@ -247,7 +278,9 @@ class AuthMixin:
                 entry['owner_offer'] = self._offer_info(offer)
                 if self._has_owner_room(quota, offer['owner_actor_id'], actor['id']):
                     entry['can_accept_owner_offer'] = True
-        found = {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate, 'projects': shown}
+        found = {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate, 'projects': shown,
+                 # T-86 (CA-71): whether the facts a client sends are drawn, in the projects where this credential may do something, and whether the server extracts them itself
+                 'features': {'version': 1, 'server_extraction': bool(getattr(self, 'extraction_enabled', False)), 'fact_predicates': STRUCTURAL_PREDICATES_VERSION, 'projects': projection}}
         if quota:
             found['project_quota'] = quota
         return found

@@ -11,7 +11,7 @@ from mcp import types
 from mcp.server.lowlevel import Server
 from pydantic import ValidationError, create_model
 
-from . import __version__
+from . import __version__, tool_profiles
 from .auth import current_authorization
 from .errors import UNAVAILABLE, ToolError
 from .logs import log_event
@@ -222,6 +222,7 @@ def build_server(contract, executor, validation_threads=1, queue_seconds=QUEUE_S
     @server.list_tools()
     async def list_tools():
         return tools
+    tool_profiles.install(server)
 
     @server.call_tool(validate_input=False)  # the precompiled `checks` validate; the SDK would compile the schema again on every call
     async def call_tool(name, arguments):

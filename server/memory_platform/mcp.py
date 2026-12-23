@@ -13,6 +13,7 @@ from .observability import LIMIT_REJECTIONS, enforce_logging, log_event, log_fai
 from . import limits
 from . import mcp_aliases
 from . import models as m
+from . import tool_profiles
 from .agent_tools import DETAIL_BYTES, NORMAL_BYTES, TRUNCATION, render, untrusted
 
 _actor = ContextVar('memory_mcp_actor', default=None)
@@ -202,6 +203,7 @@ def create_mcp(retrieval, allowed_origins=(), store=None, settings=None):
     install_aliases(server)
     structured_objects(server, normal_tools if store is not None else ())
     publish_output_fields(server)
+    tool_profiles.install(server._mcp_server)
     return server
 
 
