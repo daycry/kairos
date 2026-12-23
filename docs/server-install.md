@@ -200,4 +200,4 @@ El procedimiento conserva configuración, secretos, modelos y volúmenes; no cam
 python scripts/diagnose-deployment.py
 ```
 
-El despliegue registra su resultado privado en `.private/deployment-status.json`. Si cambiaste la contraseña de administrador, el verificador puede usar `--verify-key-file` con una clave existente de lectura para los proyectos necesarios. Las copias, restauraciones aisladas, recuperación de trabajos y problemas de conexión están documentados en [operación](operations.md).
+El despliegue registra su resultado privado en `.private/deployment-status.json`. Para comprobar también las herramientas y los documentos, usa `--verify-key-file` con una clave existente de lectura para los proyectos necesarios. Las copias, restauraciones aisladas, recuperación de trabajos y problemas de conexión están documentados en [operación](operations.md).

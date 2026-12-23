@@ -1,37 +1,43 @@
-"""Run the identity guide on a fresh PostgreSQL fixture and the in-process MCP -> API chain."""
+"""CA-27 (T-49): follow docs/identity.md, from `bootstrap` to the departure, on a fresh PostgreSQL and the in-process MCP -> API chain.
+
+The commands are READ from the guide and run in its order: there is no copy of them here. A Python block runs in one console (one namespace); each line of an `sh` block is a command of `memory-admin`.
+Only the surroundings are simulated: the private directory, Google, and the browser where a person signs in and copies the cookie. What this file adds is what must be true after each section.
+"""
+import contextlib
 import hashlib
+import io
+import json
+import os
 from pathlib import Path
 import re
+import shlex
 import tempfile
-import textwrap
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 import uuid
 
 from fastapi.testclient import TestClient
 
+from memory_platform import admin, egress, oidc
 from memory_platform.app import create_app
 from memory_platform.config import Settings
 from memory_platform.tests import accounts
-from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.chain_harness import ChainClient
+from memory_platform.tests.oidc_stub import GoogleStub
 from memory_platform.tests.test_chain_smoke import parsed
 from memory_platform.tests.test_store import event
 
 GUIDE = Path(__file__).resolve().parents[3] / 'docs' / 'identity.md'
+CONSOLE = 'docker compose --profile memory-admin run --rm --no-deps memory-admin '
 
 
-class GuideExamples(unittest.TestCase):
-    def test_commands_match_the_executed_examples(self):
-        # The examples are real Python below. Compare both ways without executing arbitrary Markdown.
-        manual = GUIDE.read_text(encoding='utf-8').split('<!-- portal-parity -->')[0]
-        source = Path(__file__).read_text(encoding='utf-8')
-        blocks = re.findall(r'^        # guide (\d+)\n(.*?)\n        # end guide$', source, re.M | re.S)
-        self.assertEqual(sorted(int(n) for n, _ in blocks), [0, 1, 2, 3, 4, 5, 6, 7, 9])  # by section: the eighth, the recovery of the administrator, has no code
-        expected = [textwrap.dedent(body) for _, body in sorted(blocks)]
-        self.assertEqual(re.findall(r'^```python\n(.*?)\n```$', manual, re.M | re.S), expected)
-        self.assertEqual(re.findall(r'^```sh\n(.*?)\n```$', manual, re.M | re.S), [])
-        self.assertNotIn('--password-file', manual)
+def sections(text):
+    """`[(heading, [(language, body)])]` of the sections of the workflow that have commands, in order."""
+    workflow = text.replace('\r\n', '\n').split('<!-- portal-parity -->')[0]
+    parts = re.split(r'^## (.+)$', workflow, flags=re.M)
+    found = [(heading, re.findall(r'^```(\w*)\n(.*?)\n```$', body, re.M | re.S)) for heading, body in zip(parts[1::2], parts[2::2])]
+    return [(heading, blocks) for heading, blocks in found if blocks]
 
 
 def health(test, api, headers, project):
@@ -52,135 +58,184 @@ def health(test, api, headers, project):
 
 
 class IdentityGuide(accounts.Fixture):
-    def test_person_machine_integration_rotation_and_departure(self):
-        # The guide uses an existing project with capture enabled. New projects start off.
-        self.store.set_policy(self.admin, 'p1', {'capture_mode': 'summary', 'temporal_projection': False})
-        self.store.create_project(self.admin, {'id': 'p2', 'title': 'Other project'})
-        settings = Settings(self.dsn, allowed_origins=('http://127.0.0.1:5173',), mount_mcp=False)
-        app = create_app(settings, store=self.store)
-        api = self.enterContext(ChainClient(app))
-        folder = self.enterContext(tempfile.TemporaryDirectory())
-        # Only the console, the private directory and transport differ from the documented workflow.
-        self.store.create_user(self.admin, {'username': 'lucia', 'project_ids': ['p1'], 'scopes': ['admin', 'read', 'write', 'publish', 'validate']})
-        self.enterContext(patch('builtins.input', side_effect=[folder]))
-        self.enterContext(patch('getpass.getpass', side_effect=lambda text: sign_in(self.auth, 'lucia' if 'lucia' in text else 'root-user')['session_token']))
-        self.enterContext(patch('httpx.Client', lambda **kwargs: TestClient(app, **kwargs)))
+    def setUp(self):
+        super().setUp()
+        with self.store.transaction() as c:  # the guide starts with an empty database
+            c.execute('TRUNCATE memory.actors CASCADE')
+        self.google = GoogleStub(lambda: 1700000000)
+        self.enterContext(patch.object(egress, 'client', self.google.client))
+        self.enterContext(patch.object(oidc, '_cache', oidc._Cache(lambda: 1700000000)))
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        secret = self.folder / 'google-secret'
+        secret.write_text('synthetic-client-secret')
+        self.console = {}  # the variables of the console
+        self.accounts = {}  # whose browser -> the address of its Google account
+        self.printed = []
+        self.secret = secret
 
-        # guide 0
-        import os
-        from datetime import datetime, timedelta, timezone
-        from getpass import getpass
-        from pathlib import Path
-        from httpx import Client
+    def serve(self, origin):
+        settings = Settings(self.dsn, public_url=origin, allowed_origins=(origin,), cookie_secure=False, mount_mcp=False, oidc_google_client_id='test-client',
+                            oidc_google_client_secret_file=str(self.secret))
+        self.origin, self.app = origin, create_app(settings, store=self.store)
+        self.api = self.enterContext(ChainClient(self.app))
 
-        origen = "http://127.0.0.1:5173"
-        directorio = Path(input("Directorio privado existente: ")).expanduser().resolve(strict=True)
-        proyecto = "p1"
+    def browser(self, person, invitation=None):
+        """What a person does with Google in a browser of its own: where it ends, and its cookie."""
+        browser = TestClient(self.app, base_url=self.origin, follow_redirects=False)
+        body = {'purpose': 'invitation', 'invitation_token': invitation} if invitation else {'purpose': 'login'}
+        started = browser.post('/v1/auth/google/start', json=body, headers={'Origin': self.origin})
+        self.assertEqual(started.status_code, 200, started.text)
+        query = {name: value for name, [value] in parse_qs(urlsplit(started.json()['authorize_url']).query).items()}
+        address = self.accounts[person]
+        self.google.claims.update(sub='google-of-' + address, email=address, nonce=query['nonce'])
+        answer = browser.get(query['redirect_uri'], params={'state': query['state'], 'code': 'synthetic-code'})
+        return answer.headers['location'], browser.cookies.get('memory_session')
 
-        def entrar(titular):
-            cliente = Client(base_url=origen, headers={"Origin": origen})
-            cliente.cookies.set("memory_session", getpass("Cookie memory_session de " + titular + ": "))
-            acceso = cliente.get("/v1/auth/me").raise_for_status().json()
-            cliente.headers["X-CSRF-Token"] = acceso["csrf_token"]
-            return cliente
+    def cookie(self, prompt):
+        person = re.fullmatch('Cookie memory_session de (.+): ', prompt)[1]
+        place, session = self.browser(person)
+        self.assertEqual(place, '/app', person)
+        return session
 
-        def guardar(respuesta):
-            clave = respuesta.raise_for_status().json()
-            ruta = directorio / (clave["id"] + ".key")
-            with open(ruta, "x", opener=lambda ruta, flags: os.open(ruta, flags, 0o600)) as fichero:
-                fichero.write(clave["token"])
-            return clave["id"], ruta
+    def accept(self, person):
+        link = self.console['enlace_' + person].read_text(encoding='utf-8')
+        self.assertRegex(link, '^' + re.escape(self.origin) + '/app/invite#kinv_')
+        with self.store.transaction() as c:
+            self.accounts[person] = c.execute('SELECT email FROM memory.invitations WHERE id=%s', (self.console['invitacion_' + person],)).fetchone()['email']
+        self.assertEqual(self.browser(person, link.partition('#')[2])[0], '/app')
+        self.assertEqual(self.browser(person, None)[0], '/app', 'from now on without the link')
 
-        def emitir(cliente, nombre, permisos):
-            vence = datetime.now(timezone.utc) + timedelta(days=30)
-            datos = {"name": nombre, "project_ids": [proyecto], "scopes": permisos,
-                     "expires_at": vence.isoformat()}
-            return guardar(cliente.post("/v1/keys", json=datos))
-        # end guide
+    def command(self, line):
+        """One line of an `sh` block, with the `memory-admin` of this code on the database of the test."""
+        self.assertTrue(line.startswith(CONSOLE), line)
+        argv = shlex.split(line[len(CONSOLE):])
+        output = io.StringIO()
+        with patch.dict('os.environ', {'MEMORY_DSN': self.dsn}), contextlib.redirect_stdout(output):
+            admin.main(argv)
+        self.printed.append(output.getvalue())
+        result = json.loads(output.getvalue())
+        address = argv[argv.index('--google-email') + 1] if '--google-email' in argv else argv[argv.index('--email') + 1] if argv[0] == 'link-identity' else None
+        if address:
+            self.accounts['administrador general'] = address
+        return argv[0], result
 
-        # guide 1
-        general = entrar("administrador general")
-        usuarios = general.get("/v1/users").raise_for_status().json()["items"]
-        usuario_id = next(u["id"] for u in usuarios if u["username"] == "lucia")
-        # end guide
+    def status(self, headers):
+        return self.api.get('/v1/projects', headers=headers).status_code
 
-        # guide 2
-        titular = entrar("lucia")
-        equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["read", "write"])
-        # end guide
+    def bearer(self, name):
+        return {'Authorization': 'Bearer ' + self.console[name].read_text(encoding='utf-8')}
 
-        # guide 3
-        integracion_id, integracion_ruta = emitir(titular, "custom-agents", ["read", "publish", "validate"])
-        # end guide
+    def test_from_bootstrap_to_the_departure(self):
+        guide = sections(GUIDE.read_text(encoding='utf-8'))
+        after = [('Preparación', self.after_preparation), ('1. Primer administrador', self.after_bootstrap), ('2. Alta de persona', self.after_invitations), ('3. Proyecto propio y compartido', self.after_project),
+                 ('4. Alta de máquina', self.after_machine), ('5. Alta de integración', self.after_integration), ('6. Rotación', self.after_rotation), ('7. Portátil perdido', self.after_lost),
+                 ('8. Baja de máquina', self.after_machine_departure), ('9. Recuperación del administrador', self.after_recovery), ('10. Baja de persona', self.after_departure), ('Al terminar', self.after_all)]
+        self.assertEqual([heading for heading, _ in guide], [heading for heading, _ in after], 'every section with commands is run and checked')
+        self.enterContext(patch('builtins.input', side_effect=[str(self.folder)]))
+        self.enterContext(patch('getpass.getpass', side_effect=self.cookie))
+        self.enterContext(patch('httpx.Client', lambda **options: TestClient(self.app, **options)))
+        self.commands, self.dead = [], {}
+        for (heading, blocks), (_, check) in zip(guide, after):
+            with self.subTest(heading):
+                for number, (language, body) in enumerate(blocks):
+                    self.assertIn(language, ('python', 'sh'))
+                    if language == 'python':
+                        exec(compile(body, f'{heading}, block {number}', 'exec'), self.console)
+                    else:
+                        self.commands += [self.command(line) for line in body.splitlines()]
+                check()
+        self.assertEqual([name for name, _ in self.commands], ['bootstrap', 'list-identities', 'link-identity', 'unlink-identity', 'revoke-keys'])
+        self.assertEqual([r for name in ('kinv_', 'mp_', 'google-of-') for r in self.printed if name in r], [], 'the console shows no secret and no subject')
 
-        def bearer(path):
-            return {'Authorization': 'Bearer ' + path.read_text(encoding='utf-8')}
+    def after_preparation(self):
+        self.serve(self.console['origen'])
 
-        def status(headers):
-            return api.get('/v1/projects', headers=headers).status_code
+    def after_bootstrap(self):
+        self.assertEqual(self.commands[-1][1]['login'], 'google_link_pending')
+        me = self.console['general'].get('/v1/auth/me').json()
+        self.assertEqual(me['actor']['username'], 'admin')
+        self.assertIn('invites.manage', me['capabilities']['actions'])
+        self.console['general'].headers['X-CSRF-Token'] = me['csrf_token']
 
-        machine, integration = bearer(equipo_ruta), bearer(integracion_ruta)
-        health(self, api, integration, proyecto)
-        for headers in (machine, integration):
-            self.assertEqual(api.get('/v1/projects/p2/capture-policy', headers=headers).status_code, 404)
-        self.assertEqual(api.post('/v1/events', json=event(proyecto), headers=machine).status_code, 202)
-        self.assertEqual(api.post('/v1/events', json=event(proyecto), headers=integration).status_code, 403)
+    def after_invitations(self):
+        self.accept('lucia')
+        self.accept('marta')
+
+    def after_project(self):
+        self.project = self.console['proyecto']
+        _, session = self.browser('marta')
+        marta = TestClient(self.app, base_url=self.origin, cookies={'memory_session': session})
+        self.assertEqual(marta.get(f'/v1/projects/{self.project}/policy').status_code, 200)
+        capabilities = marta.get('/v1/auth/me').json()['capabilities']['projects'][self.project]
+        self.assertFalse(capabilities.get('administer'), 'she only reads')
+        with self.store.transaction() as c:
+            c.execute("INSERT INTO memory.projects(id,title,policy) VALUES('another','Another','{}'::jsonb)")
+
+    def after_machine(self):
+        self.machine = self.bearer('equipo_ruta')
+        self.dead['the first key of the machine'] = self.machine
+        self.assertEqual(self.api.post('/v1/events', json=event(self.project), headers=self.machine).status_code, 202)
+
+    def after_integration(self):
+        self.integration = self.bearer('integracion_ruta')
+        self.dead['the integration'] = self.integration
+        health(self, self.api, self.integration, self.project)
+        for headers in (self.machine, self.integration):
+            self.assertEqual(self.api.get('/v1/projects/another/capture-policy', headers=headers).status_code, 404)
+        self.assertEqual(self.api.post('/v1/events', json=event(self.project), headers=self.integration).status_code, 403)
         document = {'document_id': str(uuid.uuid4()), 'version': 1, 'title': 'Guide', 'content': 'Fixture',
                     'source': {'uri': 'fixture://guide', 'sha256': hashlib.sha256(b'Fixture').hexdigest()},
                     'validation': {'status': 'validated', 'evidence': ['Synthetic source'], 'validated_by': 'test'}}
-        endpoint = '/v1/projects/p1/documents'
-        self.assertEqual(api.post(endpoint, json=document, headers=machine).status_code, 403)
-        self.assertEqual(api.post(endpoint, json=document, headers=integration).status_code, 202)
-        self.assertEqual(api.get(endpoint + '/' + document['document_id'], headers=machine).status_code, 200)
+        endpoint = f'/v1/projects/{self.project}/documents'
+        self.assertEqual(self.api.post(endpoint, json=document, headers=self.machine).status_code, 403)
+        self.assertEqual(self.api.post(endpoint, json=document, headers=self.integration).status_code, 202)
+        self.assertEqual(self.api.get(endpoint + '/' + document['document_id'], headers=self.machine).status_code, 200)
+        self.configured = self.console['equipo_ruta']
 
-        configured_path = equipo_ruta
-        # guide 4
-        anterior_id = equipo_id
-        equipo_id, nueva_ruta = guardar(titular.post(f"/v1/keys/{anterior_id}/rotate",
-                                                     json={"grace_seconds": 0}))
-        equipo_ruta = nueva_ruta.replace(equipo_ruta)
-        # end guide
-        self.assertEqual(status(machine), 401)
-        self.assertEqual(equipo_ruta, configured_path)
-        self.assertFalse(nueva_ruta.exists())
-        successor = bearer(configured_path)
-        self.assertEqual(status(successor), 200)
+    def after_rotation(self):
+        self.assertEqual(self.status(self.machine), 401)
+        self.assertEqual(self.console['equipo_ruta'], self.configured)
+        self.assertFalse(self.console['nueva_ruta'].exists())
+        self.machine = self.dead['the rotated key'] = self.bearer('equipo_ruta')
+        self.assertEqual(self.status(self.machine), 200)
+        self.other_session = {'Cookie': 'memory_session=' + self.browser('lucia')[1]}
+        self.assertEqual(self.status(self.other_session), 200)
 
-        # A separate laptop is lost. The owner ends the other browser session and retains this one.
-        other = entrar("lucia")
-        self.addCleanup(other.close)
-        rotated_id = equipo_id
-        equipo_id, lost_file = emitir(titular, "otro-portatil", ["read", "write"])
-        lost = bearer(lost_file)
-        self.assertEqual(status(lost), 200)
-        # guide 7
-        _ = titular.delete(f"/v1/keys/{equipo_id}").raise_for_status()
-        _ = titular.post("/v1/auth/sessions/revoke-others").raise_for_status()
-        # end guide
-        self.assertEqual(status(lost), 401)
-        self.assertEqual(other.get('/v1/projects').status_code, 401)
-        self.assertEqual(titular.get('/v1/projects').status_code, 200)
+    def after_lost(self):
+        self.assertEqual((self.status(self.machine), self.status(self.other_session)), (401, 401))
+        self.assertEqual(self.console['titular'].get('/v1/projects').status_code, 200, 'the session that does it stays')
+        self.machine = self.dead['the key of the new machine'] = self.bearer('equipo_ruta')
+        self.assertEqual((self.status(self.machine), self.status(self.integration)), (200, 200))
 
-        equipo_id = rotated_id
-        # guide 5
-        _ = titular.delete(f"/v1/keys/{equipo_id}").raise_for_status()
-        # end guide
-        self.assertEqual(status(successor), 401)
-        self.assertEqual(status(integration), 200)
+    def after_machine_departure(self):
+        self.assertEqual((self.status(self.machine), self.status(self.integration)), (401, 200))
+        # One more, alive until the departure.
+        _, path = self.console['emitir'](self.console['titular'], 'last', ['read'])
+        self.last = self.dead['the last key'] = {'Authorization': 'Bearer ' + path.read_text(encoding='utf-8')}
+        self.assertEqual(self.status(self.last), 200)
 
-        # guide 6
-        _ = general.patch(f"/v1/users/{usuario_id}", json={"disabled": True}).raise_for_status()
-        _ = general.delete(f"/v1/keys/{integracion_id}").raise_for_status()
-        # end guide
-        self.assertEqual(titular.get('/v1/projects').status_code, 401)
-        for headers in (machine, successor, lost, integration):
-            self.assertEqual(status(headers), 401)
+    def after_recovery(self):
+        by_name = dict(self.commands)
+        self.assertEqual([user['username'] for user in by_name['list-identities']['users']], ['admin', 'lucia@example.com', 'marta@example.com'])
+        self.assertEqual((by_name['unlink-identity']['identities_removed'], self.console['general'].get('/v1/auth/me').status_code), (1, 401), 'every session of the administrator is closed')
+        new, self.accounts['administrador general'] = self.accounts['administrador general'], 'admin@example.com'
+        self.assertEqual(self.browser('administrador general')[0], '/login?error=access_denied', 'the lost account')
+        self.accounts['administrador general'] = new
 
-        # guide 9
-        _ = general.post("/v1/auth/logout").raise_for_status()
-        general.close()
-        titular.close()
-        # end guide
+    def after_departure(self):
+        # The integration, the last one, and the key that the rotation without grace left expired and not revoked.
+        self.assertEqual(self.commands[-1], ('revoke-keys', {'status': 'keys_revoked', 'username': 'lucia@example.com', 'keys_revoked': 3}))
+        everything = {**self.dead, 'the session': {'Cookie': 'memory_session=' + self.console['titular'].cookies.get('memory_session')}}
+        self.assertEqual({name: self.status(headers) for name, headers in everything.items()}, dict.fromkeys(everything, 401))
+        self.assertEqual(self.browser('lucia')[0], '/login?error=access_denied')
+        self.command(CONSOLE + 'enable-user --username lucia@example.com')
+        self.assertEqual({name: self.status(headers) for name, headers in everything.items()}, dict.fromkeys(everything, 401), 'nothing comes back with the account')
+        self.command(CONSOLE + 'disable-user --username lucia@example.com')
+
+    def after_all(self):
+        with self.store.transaction() as c:
+            left = c.execute("SELECT a.username FROM memory.web_sessions s JOIN memory.actors a ON a.id=s.actor_id WHERE s.revoked_at IS NULL AND a.username<>'marta@example.com'").fetchall()
+        self.assertEqual(left, [], 'no session is left open')
 
 
 if __name__ == '__main__':

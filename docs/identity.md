@@ -12,7 +12,7 @@ Crea **un usuario por persona, una clave por máquina y otra por integración**.
 
 La política de captura puede restringir aún más la escritura automática. `admin` permite administrar el proyecto y delegar permisos. La administración general de la instancia requiere una sesión de administrador general. Una clave permanece vinculada al usuario que la emitió, incluso si la rota otra persona. El servidor aplica la intersección entre permisos del titular y de la clave. Registra explícitamente en la cuenta los permisos que usarán sus claves.
 
-En este ejemplo **Lucía administra el proyecto** `p1` y se responsabiliza también de la integración. Al darle de baja se detendrán ambas conexiones. Si la integración debe sobrevivir a su salida, su nuevo responsable debe emitir una clave propia y verificar la conexión antes de la baja. Para un usuario que solo consulta, marca únicamente `read`. Reserva la emisión de claves a los responsables autorizados del proyecto.
+En este ejemplo **Lucía es la propietaria del proyecto** `equipo-datos`, lo comparte con Marta y se responsabiliza también de la integración. Al darle de baja se detendrán ambas conexiones. Si la integración debe sobrevivir a su salida, su nuevo responsable debe emitir una clave propia y verificar la conexión antes de la baja. Reserva la emisión de claves a los responsables autorizados del proyecto.
 
 ## Miembros de un proyecto
 
@@ -22,7 +22,7 @@ Al cambiar el nivel de acceso de un miembro con `PUT`, se conserva el permiso `a
 
 ## Preparación
 
-Elige una vía. En el portal abre **Configuración**. En la API usa una consola privada de Python 3 con `httpx` instalado y conserva las variables entre bloques. Parte del [primer acceso](server-install.md) y un proyecto existente. El ejemplo usa `p1` con captura de resúmenes para que la máquina pueda guardar una nota. En un proyecto nuevo la captura está desactivada. Revisa su política antes de habilitarla. Sustituye el origen local por el origen HTTPS admitido por tu instalación si es remota. Indica un directorio ya creado, fuera del repositorio y accesible solo por tu cuenta. En Windows comprueba sus permisos de acceso antes de continuar.
+Elige una vía. En el portal abre **Configuración**. En la API usa una consola privada de Python 3 con `httpx` instalado y conserva las variables entre bloques. Parte de un [servidor instalado](server-install.md) con el [cliente de Google configurado](configuration.md). Los comandos de consola se ejecutan en el servidor, desde la carpeta de Kairos. Cambia las direcciones `example.com` por las reales. Sustituye el origen local por el origen HTTPS admitido por tu instalación si es remota. Indica un directorio ya creado, fuera del repositorio y accesible solo por tu cuenta. En Windows comprueba sus permisos de acceso antes de continuar.
 
 ```python
 import os
@@ -33,7 +33,7 @@ from httpx import Client
 
 origen = "http://127.0.0.1:5173"
 directorio = Path(input("Directorio privado existente: ")).expanduser().resolve(strict=True)
-proyecto = "p1"
+proyecto = "equipo-datos"
 
 def entrar(titular):
     cliente = Client(base_url=origen, headers={"Origin": origen})
@@ -42,12 +42,12 @@ def entrar(titular):
     cliente.headers["X-CSRF-Token"] = acceso["csrf_token"]
     return cliente
 
-def guardar(respuesta):
-    clave = respuesta.raise_for_status().json()
-    ruta = directorio / (clave["id"] + ".key")
+def guardar(respuesta, campo="token"):
+    dato = respuesta.raise_for_status().json()
+    ruta = directorio / (dato["id"] + ".key")
     with open(ruta, "x", opener=lambda ruta, flags: os.open(ruta, flags, 0o600)) as fichero:
-        fichero.write(clave["token"])
-    return clave["id"], ruta
+        fichero.write(dato[campo])
+    return dato["id"], ruta
 
 def emitir(cliente, nombre, permisos):
     vence = datetime.now(timezone.utc) + timedelta(days=30)
@@ -58,38 +58,79 @@ def emitir(cliente, nombre, permisos):
 
 Para usar la API como persona, entra antes en el portal con Google y copia el valor de la cookie `memory_session` desde las herramientas del navegador. Es una credencial: escríbela solo en tu consola privada y cierra la sesión al terminar. Al leerla, la consola recibe un `X-CSRF-Token` nuevo, así que recarga la pestaña del portal antes de seguir usándola.
 
-Cada cliente conserva su propia cookie y cabecera CSRF. Si vuelves a consultar `GET /v1/auth/me` con una sesión, actualiza `X-CSRF-Token` con el nuevo `csrf_token`. Las claves se muestran solo al crearlas o rotarlas. Si se pierde la respuesta o falla la escritura del fichero, revisa el inventario y revoca la emisión sin guardar antes de repetir. No imprimas las respuestas de creación.
+Cada cliente conserva su propia cookie y cabecera CSRF. Si vuelves a consultar `GET /v1/auth/me` con una sesión, actualiza `X-CSRF-Token` con el nuevo `csrf_token`. Las claves y los enlaces de invitación se muestran solo al crearlos. Si se pierde la respuesta o falla la escritura del fichero, revisa el inventario y revoca la emisión sin guardar antes de repetir. No imprimas las respuestas de creación.
 
-## 1. Alta de persona
+## 1. Primer administrador
 
-Las altas con contraseña se retiraron: `POST /v1/users` responde 410 `use_invitation`. Lucía necesita una cuenta con su identidad de Google vinculada y, en el proyecto `p1`, los permisos **Administrar**, **Consultar**, **Capturar memoria**, **Publicar documentos** y **Validar aprendizajes**. Las cuentas que ya existían conservan sus permisos y sus claves.
+`bootstrap` crea la primera cuenta, `admin`, en una base vacía. Con `--google-email`, la cuenta de Google que tenga esa dirección verificada entra como `admin` la primera vez que inicie sesión, dentro de las 72 horas siguientes (`MEMORY_INVITE_TTL`). Desde entonces la cuenta queda vinculada por su identificador de Google y la dirección deja de contar. Si instalaste con `deploy-memory.py --apply --fresh --google-email`, este paso ya está hecho.
 
-**Portal.** El administrador general cambia los permisos por proyecto con **Editar permisos** y **Guardar permisos**.
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin bootstrap --google-email admin@example.com
+```
 
-**API.** Abre la sesión del administrador general y busca el identificador de Lucía.
+**Si actualizas desde la 0.5.0**, no ejecutes `bootstrap`: las cuentas ya existen y conservan permisos y claves, pero ninguna puede entrar en el portal hasta que tenga una cuenta de Google. Vincula primero la del administrador y después las demás con `link-identity`, como en el [paso 9](#9-recuperación-del-administrador). Las claves de los agentes siguen funcionando mientras tanto.
+
+Entra en el portal con esa cuenta de Google y pulsa **Entrar con Google**. Para seguir por API, abre la sesión en la consola.
 
 ```python
 general = entrar("administrador general")
-usuarios = general.get("/v1/users").raise_for_status().json()["items"]
-usuario_id = next(u["id"] for u in usuarios if u["username"] == "lucia")
 ```
+
+## 2. Alta de persona
+
+Nadie se da de alta por su cuenta: el administrador general crea un enlace de un solo uso y se lo envía por un canal privado. Kairos no manda correos. Con una dirección, solo sirve a la cuenta de Google que la tenga verificada; sin ella, sirve a quien reciba el enlace. Caduca a las 72 horas y se puede revocar mientras nadie lo acepte. Las altas con contraseña se retiraron: `POST /v1/users` responde 410 `use_invitation`.
+
+**Portal.** Abre **Usuarios → Invitar a una persona**, indica el **Correo de Google**, elige los accesos a proyectos existentes, pulsa **Crear invitación** y copia el enlace.
+
+**API.** Cada enlace queda en un fichero privado. Si la persona debe entrar ya con acceso a un proyecto, añade `"grants": [{"project_id": "id", "level": "read"}]` con el nivel `read`, `write` o `read_write`. Envía a cada una su enlace y borra después los dos ficheros.
+
+```python
+def invitar(correo):
+    return guardar(general.post("/v1/invitations", json={"email": correo}), "url")
+
+invitacion_lucia, enlace_lucia = invitar("lucia@example.com")
+invitacion_marta, enlace_marta = invitar("marta@example.com")
+```
+
+Quien recibe el enlace lo abre y pulsa **Aceptar con Google**. Su usuario es la dirección de esa cuenta y recibe un proyecto personal, además de los accesos ofrecidos que quien invitó aún pueda dar.
+
+| Aviso al aceptar | Motivo |
+|---|---|
+| «La invitación ya no sirve» | Está usada, revocada o caducada, quien la creó ya no es administrador general, o ya existe un usuario con ese nombre |
+| «La invitación es para otra cuenta de Google» | La dirección de la cuenta de Google no es la de la invitación. El enlace sigue sirviendo |
+| «Esa cuenta de Google ya tiene un usuario en Kairos» | Esa cuenta de Google ya está vinculada. Entra con **Entrar con Google**; el enlace no se gasta |
+
+Un usuario que ya existe no necesita invitación: el operador le vincula su cuenta de Google con `link-identity`.
 
 A partir de aquí, cada titular usa su propia sesión en su terminal. Si usáis consolas separadas, repetid la preparación en cada una y compartid solo los identificadores necesarios.
 
-## 2. Alta de máquina
+## 3. Proyecto propio y compartido
 
-**Portal.** Como Lucía, abre **Claves para agentes**, pon `lucia-portatil`, elige `p1` y marca solo **Consultar** y **Capturar memoria**. Fija **Caducidad (hora local)** a 30 días. Pulsa **Crear clave**, guarda el valor en el equipo y pulsa **Cerrar**. Anota el nombre y el prefijo que aparecen bajo **Claves emitidas**. Si necesitas el identificador para operar por API, busca esa combinación en `GET /v1/keys`.
+**Portal.** Como Lucía, crea el proyecto en **Configuración**. El portal todavía no tiene una pantalla para compartirlo con otra persona: usa la API.
+
+**API.** Quien crea un proyecto es su propietario y tiene todos los permisos. La captura nace desactivada; el ejemplo la abre a resúmenes para que la máquina pueda guardar una nota. Marta debe haber aceptado su invitación.
+
+```python
+titular = entrar("lucia")
+_ = titular.post("/v1/projects", json={"id": proyecto, "title": "Equipo de datos"}).raise_for_status()
+_ = titular.put(f"/v1/projects/{proyecto}/policy", json={"capture_mode": "summary", "temporal_projection": False}).raise_for_status()
+marta = titular.get("/v1/users/lookup", params={"q": "marta@example.com"}).raise_for_status().json()["actor_id"]
+_ = titular.put(f"/v1/projects/{proyecto}/members/{marta}", json={"level": "read"}).raise_for_status()
+```
+
+## 4. Alta de máquina
+
+**Portal.** Como Lucía, abre **Claves para agentes**, pon `lucia-portatil`, elige `equipo-datos` y marca solo **Consultar** y **Capturar memoria**. Fija **Caducidad (hora local)** a 30 días. Pulsa **Crear clave**, guarda el valor en el equipo y pulsa **Cerrar**. Anota el nombre y el prefijo que aparecen bajo **Claves emitidas**. Si necesitas el identificador para operar por API, busca esa combinación en `GET /v1/keys`.
 
 **API.** Este ejemplo y el siguiente solicitan 30 días de vigencia. Sin `expires_at` la clave carece de caducidad. Configura el [cliente](install.md) con el fichero indicado por `equipo_ruta`. El nombre del fichero corresponde al identificador de la clave.
 
 ```python
-titular = entrar("lucia")
 equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["read", "write"])
 ```
 
-## 3. Alta de integración
+## 5. Alta de integración
 
-**Portal.** En **Claves para agentes**, elige `custom-agents` y `p1`. Marca solo **Consultar**, **Publicar documentos** y **Validar aprendizajes**. Fija la caducidad, pulsa **Crear clave** y guarda el valor en el almacén de la integración.
+**Portal.** En **Claves para agentes**, pon `custom-agents` y elige `equipo-datos`. Marca solo **Consultar**, **Publicar documentos** y **Validar aprendizajes**. Fija la caducidad, pulsa **Crear clave** y guarda el valor en el almacén de la integración.
 
 **API.** Entrega el fichero de `integracion_ruta` únicamente a la integración.
 
@@ -97,9 +138,9 @@ equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["read", "write"])
 integracion_id, integracion_ruta = emitir(titular, "custom-agents", ["read", "publish", "validate"])
 ```
 
-Para comprobar la conexión MCP, llama a `projects` con `{}` y después a `capture_policy` con `{"project_id":"p1"}`. El proyecto debe figurar en la lista y la política debe devolver `capture_allowed: false` porque la clave de publicación carece de `write`. Consulta el [contrato de integración](integration.md) para probar la publicación.
+Para comprobar la conexión MCP, llama a `projects` con `{}` y después a `capture_policy` con `{"project_id":"equipo-datos"}`. El proyecto debe figurar en la lista y la política debe devolver `capture_allowed: false` porque la clave de publicación carece de `write`. Consulta el [contrato de integración](integration.md) para probar la publicación.
 
-## 4. Rotación
+## 6. Rotación
 
 **Portal.** En **Claves para agentes**, localiza la clave por nombre y prefijo. Ajusta **Gracia en segundos** antes de pulsar **Rotar**. Para un corte inmediato indica 0 y pulsa **Confirmar** cuando se solicite. Guarda la nueva clave y sustituye el fichero configurado en el cliente.
 
@@ -112,9 +153,25 @@ equipo_id, nueva_ruta = guardar(titular.post(f"/v1/keys/{anterior_id}/rotate",
 equipo_ruta = nueva_ruta.replace(equipo_ruta)
 ```
 
-La última línea sustituye el fichero del paso 2 en el mismo directorio privado. Conserva la ruta configurada en el cliente para mantener su cola local. Si la sustitución falla, conserva el fichero nuevo y completa el cambio antes de continuar. Comprueba la conexión desde el cliente instalado. Si concediste gracia, revoca el identificador anterior cuando termine el cambio. Conserva los dos identificadores mientras ambos estén activos.
+La última línea sustituye el fichero del paso 4 en el mismo directorio privado. Conserva la ruta configurada en el cliente para mantener su cola local. Si la sustitución falla, conserva el fichero nuevo y completa el cambio antes de continuar. Comprueba la conexión desde el cliente instalado. Si concediste gracia, revoca el identificador anterior cuando termine el cambio. Conserva los dos identificadores mientras ambos estén activos.
 
-## 5. Baja de máquina
+## 7. Portátil perdido
+
+Desde otro equipo de confianza, usa una sesión del titular y el identificador del portátil perdido. Incluye cualquier clave anterior aún en gracia.
+
+**Portal.** Pulsa **Revocar** en **Claves para agentes** y confirma. En **Mi cuenta**, pulsa **Cerrar las demás sesiones**. Si Lucía no puede entrar, el administrador general puede revocar la clave y pulsar **Cerrar sesiones** en **Usuarios**. Si el alcance de la pérdida es incierto, deshabilita temporalmente la cuenta.
+
+**API.** Con el titular conectado desde el equipo de confianza, sustituye `equipo_id` por el identificador registrado y ejecuta los tres pasos: el último emite la clave del equipo nuevo. No hace falta recuperar el fichero perdido.
+
+```python
+_ = titular.delete(f"/v1/keys/{equipo_id}").raise_for_status()
+_ = titular.post("/v1/auth/sessions/revoke-others").raise_for_status()
+equipo_id, equipo_ruta = emitir(titular, "lucia-portatil-nuevo", ["read", "write"])
+```
+
+Si también se perdió el acceso a la cuenta de Google, recupérala con Google y revisa el inventario completo. Consulta los [procedimientos de operación](operations.md#claves-y-acceso) para comprobar las emisiones vinculadas a la clave.
+
+## 8. Baja de máquina
 
 **Portal.** En **Claves para agentes**, selecciona la clave del equipo, pulsa **Revocar** y confirma. Repite con las anteriores que aún estén en gracia.
 
@@ -124,43 +181,57 @@ La última línea sustituye el fichero del paso 2 en el mismo directorio privado
 _ = titular.delete(f"/v1/keys/{equipo_id}").raise_for_status()
 ```
 
-## 6. Baja de persona
+## 9. Recuperación del administrador
 
-**Portal.** Como administrador general, abre **Usuarios → Usuarios de la instancia**, localiza a Lucía, pulsa **Deshabilitar** y confirma. En **Claves para agentes**, revoca las claves restantes de su inventario si la baja es definitiva.
+Kairos no guarda contraseñas que recuperar. Si el administrador pierde su cuenta de Google y no puede recuperarla con Google, el operador le vincula otra desde la consola del servidor. Los mismos comandos sirven para cualquier usuario. No necesitan sesión ni clave, no muestran secretos y cada uno deja su evento en la auditoría, sin actor.
 
-**API.** Deshabilitar cierra todas las sesiones e interrumpe el uso de todas las claves del titular. El ejemplo revoca además la clave de integración para impedir que vuelva a funcionar al rehabilitar la cuenta.
+Mira primero quién puede entrar y prepara el vínculo. Dura 72 horas (`MEMORY_INVITE_TTL`), se gasta con el primer inicio de sesión de una cuenta de Google nueva que tenga esa dirección verificada y sustituye a los vínculos pendientes de ese usuario y de esa dirección. Comprueba bien la dirección: quien la tenga entrará como administrador.
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin list-identities
+docker compose --profile memory-admin run --rm --no-deps memory-admin link-identity --username admin --email admin-nueva@example.com
+```
+
+Entra en el portal con la cuenta nueva. Una cuenta de Google que ya pertenece a otro usuario entra siempre como ese usuario y no gasta el vínculo.
 
 ```python
+general = entrar("administrador general")
+```
+
+Retira después la cuenta perdida. El comando cierra todas las sesiones del usuario, también la nueva: vuelve a entrar. Con `--all` en lugar de `--email` se retiran todas. Sus claves siguen activas hasta que las revoques.
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin unlink-identity --username admin --email admin@example.com
+```
+
+`set-admin --username U` convierte a otra persona en administradora general y `set-admin --username U --off` le retira la función. Ni ese comando ni `unlink-identity` dejan la instancia sin un administrador activo que pueda entrar: terminan con `conflict` y no cambian nada. Ten siempre dos administradores generales.
+
+Si la cuenta está deshabilitada, otro administrador general pulsa **Rehabilitar** en **Usuarios**, o el operador usa `enable-user`, antes de vincularla. `POST /v1/auth/password` y `admin set-password` se retiraron: responden `password_auth_removed`, sin cambiar nada.
+
+## 10. Baja de persona
+
+**Portal.** Como administrador general, abre **Usuarios → Usuarios de la instancia**, localiza a Lucía, pulsa **Deshabilitar** y confirma. En **Claves para agentes**, revoca las claves restantes de su inventario si la baja es definitiva. Sus proyectos siguen siendo suyos: [transfiérelos](#transferir-la-propiedad-de-un-proyecto) si alguien debe continuar con ellos.
+
+**API.** Deshabilitar cierra todas las sesiones e interrumpe el uso de todas las claves del titular.
+
+```python
+general = entrar("administrador general")
+usuarios = general.get("/v1/users").raise_for_status().json()["items"]
+usuario_id = next(u["id"] for u in usuarios if u["username"] == "lucia@example.com")
 _ = general.patch(f"/v1/users/{usuario_id}", json={"disabled": True}).raise_for_status()
-_ = general.delete(f"/v1/keys/{integracion_id}").raise_for_status()
+```
+
+**Consola.** En una baja definitiva revoca además todas sus claves, para que no vuelvan a funcionar si algún día se rehabilita la cuenta.
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-keys --username lucia@example.com
 ```
 
 **Rehabilitar** devuelve el acceso a las claves vigentes que no se hayan revocado. Las sesiones cerradas permanecen cerradas. Para una suspensión temporal omite las revocaciones definitivas.
 
-## 7. Portátil perdido
-
-Este procedimiento es una alternativa a la baja normal. Desde otro equipo de confianza, usa una sesión del titular y el identificador del portátil perdido. Incluye cualquier clave anterior aún en gracia.
-
-**Portal.** Pulsa **Revocar** en **Claves para agentes** y confirma. En **Mi cuenta**, pulsa **Cerrar las demás sesiones**. Si Lucía no puede entrar, el administrador general puede revocar la clave y pulsar **Cerrar sesiones** en **Usuarios**. Si el alcance de la pérdida es incierto, deshabilita temporalmente la cuenta.
-
-**API.** Con el titular conectado desde el equipo de confianza, sustituye `equipo_id` por el identificador registrado y ejecuta ambos pasos. No hace falta recuperar el fichero perdido.
-
-```python
-_ = titular.delete(f"/v1/keys/{equipo_id}").raise_for_status()
-_ = titular.post("/v1/auth/sessions/revoke-others").raise_for_status()
-```
-
-Si también se perdió el acceso a la cuenta de Google, recupérala con Google y revisa el inventario completo. Consulta los [procedimientos de operación](operations.md#claves-y-acceso) para comprobar las emisiones vinculadas a la clave.
-
-## 8. Recuperación del administrador
-
-Kairos no guarda contraseñas que recuperar. La cuenta de administrador se recupera recuperando la cuenta de Google vinculada a ella. `POST /v1/auth/password` responde 410 `password_auth_removed` y el comando `admin set-password` termina con ese mismo código, sin cambiar nada.
-
-Si la cuenta estaba deshabilitada, otro administrador general debe pulsar **Rehabilitar** en **Usuarios**, o el operador puede usar `enable-user` como indica [Operación](operations.md#claves-y-acceso). El bootstrap se reserva para el alta inicial.
-
 ## Al terminar
 
-Para la secuencia de los pasos 1 a 6, cierra la sesión general y ambos clientes. La sesión de Lucía ya se cerró en la baja. Si detenéis el ejemplo antes, usad también `POST /v1/auth/logout` con cada sesión que siga activa.
+Cierra la sesión general y ambos clientes. La sesión de Lucía ya se cerró en la baja. Si detenéis el ejemplo antes, usad también `POST /v1/auth/logout` con cada sesión que siga activa.
 
 ```python
 _ = general.post("/v1/auth/logout").raise_for_status()
@@ -227,7 +298,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 
 El portal pide `GET /v1/users/directory` para mostrar el estado y los permisos exactos de cada proyecto. La ruta `GET /v1/users` conserva el resumen anterior. El alta delegada funciona sin consultar ese listado.
 
-**Excepción de consola.** `admin set-key-limits` ajusta los límites individuales de una clave. Esta operación solo está disponible para el operador en consola.
+**Solo en consola.** `admin set-key-limits` ajusta los límites individuales de una clave. `admin link-identity`, `admin unlink-identity`, `admin list-identities` y `admin set-admin` gestionan las cuentas de Google y la función de administrador general, y `admin revoke-keys` revoca de una vez todas las claves de un usuario. Solo están disponibles para el operador.
 
 ## Transferir la propiedad de un proyecto
 

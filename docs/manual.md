@@ -27,6 +27,8 @@ Abre `http://127.0.0.1:5173/` para la web pública. El panel privado está en `/
 
 Pulsa **Entrar con Google** y elige la cuenta que el administrador ha vinculado a tu usuario. Kairos no tiene contraseñas. Si la cuenta no está vinculada, el portal responde «No se pudo entrar con esa cuenta de Google»: pide acceso al administrador.
 
+Si has recibido una invitación, abre el enlace y pulsa **Aceptar con Google**. La primera vez crea tu usuario y un proyecto personal. El enlace vale una sola vez y caduca; si el portal dice que ya no sirve, pide otro.
+
 Después del acceso, Kairos carga los proyectos autorizados. No ver un proyecto puede significar que tu cuenta no tiene permiso o que todavía no se ha creado. Una clave de agente sirve para integrar un cliente, no para entrar al portal.
 
 ## Orientarse en el panel
@@ -264,7 +266,7 @@ Para sustituir una clave, indica la **Gracia en segundos** y pulsa **Rotar**. El
 
 ### Usuarios
 
-El portal no crea cuentas con contraseña. **Configuración → Usuarios** aparece solo para el administrador general, con la lista **Usuarios de la instancia** y el estado de cada cuenta:
+El portal no crea cuentas con contraseña. **Configuración → Usuarios** aparece solo para el administrador general. **Invitar a una persona** crea un enlace de un solo uso, que se muestra una vez y que envías tú, e **Invitaciones** muestra el estado de cada una y permite **Revocar** las pendientes. Debajo está la lista **Usuarios de la instancia** y el estado de cada cuenta:
 
 - **Editar permisos** muestra las casillas de cada proyecto. **Guardar permisos** sustituye toda la asignación del usuario. Desmarcar todas las casillas de un proyecto retira su acceso. **Cerrar** descarta los cambios pendientes.
 - **Ver sesiones** muestra las sesiones activas. **Cerrar sesiones** y **Confirmar** obligan a iniciar sesión de nuevo en todos los navegadores, incluido el actual si seleccionas tu propia cuenta.
