@@ -501,6 +501,81 @@ class BackfillPhaseTests(unittest.TestCase):
         self.assertEqual(type(raised.exception).__name__, 'DeploymentError')
 
 
+class PortalAccessWarningTests(unittest.TestCase):
+    """A deployment that ends well but leaves nobody able to sign in with Google says so at the end: a warning, never an error, because a server only for agents is valid."""
+    CLIENT, SECRET = 'synthetic-client.apps.googleusercontent.com', 'synthetic-google-secret'
+    LOCAL, REMOTE = 'http://127.0.0.1:5173', 'https://kairos.example.com'
+
+    def deploy(self, public_url=REMOTE, client_id=CLIENT, secret=SECRET, origins=REMOTE):
+        """`--apply` over an installed project, with a fake Docker: (exit code, stdout, stderr, report)."""
+        with workspace() as work:
+            root, directory = work / 'checkout', work / 'secrets'
+            root.mkdir()
+            directory.mkdir(mode=0o700)
+            for name in ('postgres_password', 'dsn'):
+                (directory / name).write_text('synthetic-only', encoding='utf-8')
+            (directory / 'google_client_secret').write_text(secret, encoding='utf-8')
+            environment = {'MEMORY_PUBLIC_URL': public_url, 'MEMORY_OIDC_GOOGLE_CLIENT_ID': client_id, 'MEMORY_ALLOWED_ORIGINS': origins}
+            effective = {'secrets': {'memory_postgres': {'file': str(directory / 'postgres_password')}}, 'services': {'memory-api': {'environment': environment}},
+                         'volumes': {name: {'name': name} for name in deploy.VOLUMES}}
+            answers = {'inspect': '{"tables":{"actors":1}}', 'content-manifest': '{"sha256":"s","documents":[],"projects":[]}', 'migrate': '{"status":"migrated"}',
+                       'backup': '{"status":"backed_up","path":"/backups/x.dump","bytes":1}', 'backfill-chunks': '{"status":"backfilled","enqueued":0}'}
+
+            def run(instance, command, **options):
+                if command[-3:] == ['config', '--format', 'json']:
+                    return json.dumps(effective)
+                verb = next((part for part in command if part in answers), None) if 'memory-admin' in command else None
+                return answers[verb] if verb else ''
+            verification = {'mcp_checked': False, 'reason': deploy.NO_PASSWORD}
+            with patch.object(deploy.Deployment, 'run', run), patch.object(deploy, 'verify_runtime', return_value=verification), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                code = deploy.main(['--apply', '--secret-dir', str(directory)], root)
+            return code, out.getvalue(), err.getvalue(), json.loads((root / '.private/deployment-status.json').read_text(encoding='utf-8'))
+
+    def warning(self, **changes):
+        code, out, err, report = self.deploy(**changes)
+        self.assertEqual((code, report['status']), (0, 'complete'), err)
+        self.assertIn('Kairos deployment verified', out.splitlines()[-1])
+        for value in (self.SECRET, self.CLIENT, self.LOCAL, self.REMOTE, 'example.com'):
+            self.assertNotIn(value, err + json.dumps(report.get('warnings', [])), 'it names the settings, never their values')
+        found = [text for text in report.get('warnings', []) if 'sign in' in text]
+        self.assertEqual([line for line in err.splitlines() if 'sign in' in line], ['WARNING: ' + text for text in found], 'the report and the console say the same')
+        return found
+
+    def test_a_complete_configuration_has_no_warning(self):
+        self.assertEqual(self.warning(), [])
+        self.assertEqual(self.warning(public_url=self.REMOTE + '/', origins=self.LOCAL + ', ' + self.REMOTE), [])
+        self.assertEqual(self.warning(public_url='https://KAIROS.example.com:443'), [], 'the server reads it as the same origin')
+
+    def test_each_missing_setting_is_named_with_the_page_that_explains_it(self):
+        names = {'public_url': 'MEMORY_PUBLIC_URL', 'client_id': 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'secret': 'google_client_secret'}
+        for setting, name in names.items():
+            for empty in ('', '  '):
+                with self.subTest(setting=setting, empty=empty):
+                    [text] = self.warning(**{setting: empty})
+                    self.assertEqual([other for other in names.values() if other in text], [name])
+                    self.assertIn('docs/configuration.md', text)
+        [text] = self.warning(public_url='', client_id='', secret='')
+        for name in names.values():
+            self.assertIn(name, text)
+        self.assertIn('API keys', text, 'a server only for agents is valid')
+
+    def test_a_public_address_outside_the_allowed_origins_is_named(self):
+        for public_url, origins in ((self.LOCAL, self.REMOTE), (self.REMOTE, self.LOCAL), (self.REMOTE, self.REMOTE + '.evil.test')):
+            with self.subTest(public_url=public_url, origins=origins):
+                [text] = self.warning(public_url=public_url, origins=origins)
+                self.assertIn('MEMORY_PUBLIC_URL is not one of MEMORY_ALLOWED_ORIGINS', text)
+                self.assertNotIn('google_client_secret', text)
+                self.assertIn('docs/configuration.md', text)
+
+    def test_it_is_the_last_thing_the_deployment_says(self):
+        said = []
+        with patch.object(deploy, 'print', lambda *values, **options: said.append(values[0]), create=True):
+            self.deploy(client_id='')
+        self.assertIn('Kairos deployment verified', said[-2])
+        self.assertTrue(said[-1].startswith('WARNING: '), said[-1])
+
+
 class BackupTimeoutTests(unittest.TestCase):
     """O-03 / CA-04: `content-manifest`, `backup` (and `verify-backup`) get `--backup-timeout` (3,600 s by default) instead of the 120 s of `operator()`; the other phases keep theirs."""
     LONG = ('content-manifest', 'backup', 'verify-backup')

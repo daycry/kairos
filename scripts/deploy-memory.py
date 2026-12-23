@@ -757,6 +757,29 @@ def prepare_google_secret(directory, warn=lambda text: print('WARNING: ' + text,
         raise DeploymentError('Cannot prepare Google client secret file') from None
 
 
+def portal_access_problem(environment, google_secret):
+    """Why nobody could sign in to the portal with what Compose gives `memory-api` and the secret file, or None. It names the settings and never says a value."""
+    public_url = (environment.get('MEMORY_PUBLIC_URL') or '').strip()
+    allowed = [origin.strip() for origin in (environment.get('MEMORY_ALLOWED_ORIGINS') or '').split(',')]
+    missing = [name for name, value in (('MEMORY_PUBLIC_URL in .env', public_url),
+                                        ('MEMORY_OIDC_GOOGLE_CLIENT_ID in .env', (environment.get('MEMORY_OIDC_GOOGLE_CLIENT_ID') or '').strip()),
+                                        ('the client secret in the file google_client_secret of MEMORY_SECRETS_DIR', google_secret)) if not value]
+    problems = ['Missing: ' + '; '.join(missing)] if missing else []
+    if public_url:
+        try:
+            address = urlsplit(public_url)
+            default = address.port == {'https': 443, 'http': 80}.get(address.scheme)
+            origin = f'{address.scheme}://{address.hostname}' + ('' if default or address.port is None else f':{address.port}')
+        except ValueError:
+            origin = None  # the API does not start with it either
+        if origin not in allowed:
+            problems.append('MEMORY_PUBLIC_URL is not one of MEMORY_ALLOWED_ORIGINS')
+    if not problems:
+        return None
+    return ('nobody can sign in to the portal with Google yet. ' + '. '.join(problems)
+            + '. Agents with API keys are not affected. How to set it up: docs/configuration.md, "Google setup in memory-api"; then deploy again')
+
+
 def bootstrap_password(path):
     """The password of `secrets/bootstrap_password`, for the releases up to 0.5.0 that this script may still verify (a rollback): the text minus ONE final line break (LF or CR LF) and nothing
     else; a file that is not UTF-8 or that starts with a UTF-8 byte order mark is `password_file_invalid` without a byte of it (`password_from_file` of those releases)."""
@@ -1465,6 +1488,7 @@ class Deployment:
             raise DeploymentError('Compose resolves different data volumes')
         environment = effective.get('services', {}).get('memory-api', {}).get('environment', {})
         self.warn_stale_google_mount(google_secret)
+        self.portal_problem = None if self.isolated else portal_access_problem(environment, google_secret)  # nobody signs in with Google to a rehearsal
         self.verification_origins = [origin.strip() for origin in (environment.get('MEMORY_ALLOWED_ORIGINS') or '').split(',')
                                      if origin.strip()]
         return effective
@@ -1682,8 +1706,12 @@ class Deployment:
         self.promote_images(self.report['images']['current'], self.report['images']['current_versions'])  # ended well: these are the images the next rollback goes back to
         self.report.update(status='complete', content_sha256=final['sha256'],
                            documents=len(final['documents']), projects=len(final['projects']))
+        if self.portal_problem:
+            self.report.setdefault('warnings', []).append(self.portal_problem)
         self.save_report()
-        print(verified_message(self.report['verification']) + ' Report: ' + ('.private/rehearsal-' + self.project + '/' if self.isolated else '.private/') + 'deployment-status.json')
+        print(verified_message(self.report['verification']) + ' Report: ' + ('.private/rehearsal-' + self.project + '/' if self.isolated else '.private/') + 'deployment-status.json', flush=True)
+        if self.portal_problem:  # last, so it is not lost among the phases; the exit code stays 0, because a server only for agents is valid
+            print('WARNING: ' + self.portal_problem, file=sys.stderr, flush=True)
 
 
 class Portal:
