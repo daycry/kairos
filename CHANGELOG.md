@@ -17,6 +17,7 @@ The server and kairos-mcp are at version 0.6.0. The `@daycry/kairos` CLI stays a
 
 ### Fixed
 
+- **A key of whoever administers a project works.** `admin` on a project counts as every permission, for a key or a token as it already did for a session. Before, whoever accepted the ownership of a project had only `admin`, and its keys and tokens got 403 when they read or wrote. A key still has only the projects and the permissions it was given.
 - **Redaction of `mpo_` tokens and of a private key glued to a token.** An OAuth token is hidden like a key. A private key block without its end, right after a token, is now refused as it is alone: before, the text of the key stayed in sight.
 - **`/mcp` without a final slash.** The MCP answers at `/mcp` as it does at `/mcp/`. It used to redirect to an `http://` address: behind HTTPS, the client lost its credential on the way and never connected. The API does not redirect for a final slash either: an address with one slash too many answers 404.
 

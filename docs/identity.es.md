@@ -17,7 +17,7 @@ Reglas que conviene saber:
 - La política de captura del proyecto puede restringir aún más lo que guarda una clave con `write`.
 - `admin` permite administrar el proyecto y delegar permisos. Administrar la instancia entera requiere la sesión de un administrador general.
 - Una clave pertenece siempre al usuario que la emitió, aunque la rote otra persona.
-- Una clave nunca puede más que su titular: el servidor aplica la intersección de los permisos de ambos. Da a la cuenta los permisos que vayan a usar sus claves.
+- Una clave nunca puede más que su titular: el servidor aplica la intersección de los permisos de ambos. `admin` en un proyecto equivale a todos ellos, pero la clave solo tiene los que se le dieron, y nunca `admin` si no lo lleva. Da a la cuenta los permisos que vayan a usar sus claves.
 
 En este ejemplo **Lucía es la propietaria del proyecto** `equipo-datos`, lo comparte con Marta y se responsabiliza también de la integración. Al darle de baja se detendrán ambas conexiones. Si la integración debe sobrevivir a su salida, su nuevo responsable debe emitir una clave propia y verificar la conexión antes de la baja. Reserva la emisión de claves a los responsables autorizados del proyecto.
 

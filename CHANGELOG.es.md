@@ -17,6 +17,7 @@ El servidor y kairos-mcp están en la versión 0.6.0. El CLI `@daycry/kairos` si
 
 ### Corregido
 
+- **La clave de quien administra un proyecto funciona.** `admin` en un proyecto equivale a todos los permisos, para una clave o un token igual que ya lo era para una sesión. Antes, quien aceptaba la propiedad de un proyecto solo tenía `admin`, y sus claves y tokens recibían 403 al leer o escribir. Una clave sigue teniendo solo los proyectos y los permisos que se le dieron.
 - **Redacción de los tokens `mpo_` y de una clave privada pegada a un token.** Un token OAuth se oculta igual que una clave. Un bloque de clave privada sin final, justo detrás de un token, se rechaza ahora como cuando va solo: antes, el texto de la clave quedaba a la vista.
 - **`/mcp` sin barra final.** El MCP responde en `/mcp` igual que en `/mcp/`. Antes redirigía a una dirección `http://`: detrás de HTTPS, el cliente perdía la credencial por el camino y no llegaba a conectar. La API tampoco redirige ya por una barra final: una dirección con una barra de más responde 404.
 
