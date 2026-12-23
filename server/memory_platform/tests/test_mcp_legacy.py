@@ -43,14 +43,14 @@ class LegacyHeadersTests(unittest.TestCase):
         self.assertEqual(denied.status_code, 401)
         for response in (ok, denied, bad, other):
             self.assertEqual(response.headers.get('deprecation'), 'true', response.status_code)
-            self.assertIn('0.5.0', response.headers.get('sunset', ''), response.status_code)
+            self.assertIn('1.0.0', response.headers.get('sunset', ''), response.status_code)
 
     def test_streaming_responses_carry_the_headers(self):
         with TestClient(build(), base_url='http://localhost:8790') as client:
             with client.stream('POST', '/mcp/', headers={**HEADERS, 'Accept': 'text/event-stream, application/json'}, json=INIT) as response:
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.headers.get('deprecation'), 'true')
-                self.assertIn('0.5.0', response.headers.get('sunset', ''))
+                self.assertIn('1.0.0', response.headers.get('sunset', ''))
                 response.read()
 
     def test_the_rest_of_the_api_is_not_marked(self):
