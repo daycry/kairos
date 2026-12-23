@@ -43,6 +43,11 @@
       "kind": "function",
       "signature": "(self, c, actor)"
     },
+    "_consenting": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor)"
+    },
     "_current_job": {
       "contextmanager": false,
       "kind": "function",
@@ -62,6 +67,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, actor)"
+    },
+    "_has": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id, scopes)"
     },
     "_has_owner_room": {
       "contextmanager": false,
@@ -248,6 +258,11 @@
       "kind": "function",
       "signature": "(self, actor, key)"
     },
+    "create_oauth_request": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client, redirect_uri, state, challenge, resource, scope)"
+    },
     "create_project": {
       "contextmanager": false,
       "kind": "function",
@@ -257,6 +272,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, user)"
+    },
+    "decide_oauth_request": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, request_id, approve, project_ids=None, level=None, ttl_days=None)"
     },
     "decline_project": {
       "contextmanager": false,
@@ -427,6 +447,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, client_id, kind)"
+    },
+    "oauth_request": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, request_id)"
     },
     "offer_project": {
       "contextmanager": false,

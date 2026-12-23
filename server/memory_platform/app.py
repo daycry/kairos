@@ -520,6 +520,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         return {'items': store.list_own_identities(actor)}
 
     routes_identity.add_invitation_routes(app, settings, store, identity)
+    oauth_routes.add_consent_routes(app, settings, store, identity)
 
     @app.post('/v1/auth/sessions/revoke-others', operation_id='memory_revoke_other_sessions', response_model=m.SessionsRevoked, responses=ACCESS_ERRORS)
     def revoke_other_sessions(actor=Depends(identity)):

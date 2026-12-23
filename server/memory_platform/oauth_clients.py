@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from starlette.concurrency import run_in_threadpool
 
-from . import egress, observability, oidc
+from . import egress, limits, observability, oidc
 from .errors import MemoryError
 from .store_auth import _require_public_metadata
 
@@ -76,6 +76,12 @@ class Client:
 
 
 FIRST_PARTY = {'kairos-mem': Client('kairos-mem', 'Kairos Mem', ('http://127.0.0.1/callback', 'http://[::1]/callback'), GRANT_TYPES, 'first_party')}
+
+
+def shown(client_id, name):
+    """Who asks, for the page of the consent: its name is what it says of itself, so the page also gets what it cannot choose. `host` is the one of a document."""
+    kind = 'first_party' if client_id in FIRST_PARTY else 'cimd' if client_id.startswith('https://') else 'dcr'
+    return {'name': name, 'kind': kind, 'host': urlsplit(client_id).hostname if kind == 'cimd' else None}
 
 
 def _metadata_error(message):
@@ -154,10 +160,11 @@ class Clients:
 
     def __init__(self, store, settings):
         self.store, self.hosts = store, settings.oauth_cimd_hosts
-        self.downloads = asyncio.Semaphore(CIMD_DOWNLOADS)
+        self.downloads, self.window = asyncio.Semaphore(CIMD_DOWNLOADS), limits.IpWindow()
 
     async def resolve(self, client_id):
-        """The client, or 401 `invalid_client`: unknown, or its document cannot be used. A document of a host that is not on the list is neither downloaded nor read from the copies."""
+        """The client, or 401 `invalid_client`: unknown, or its document cannot be used. A document of a host that is not on the list is neither downloaded nor read from the copies.
+        503 `temporarily_unavailable` when a document would have to be downloaded and there were too many in the last minute."""
         if isinstance(client_id, str) and len(client_id) <= MAX_REDIRECT_URI:
             if client_id in FIRST_PARTY:
                 return FIRST_PARTY[client_id]
@@ -171,6 +178,10 @@ class Clients:
         raise OAuthError('invalid_client', 'Unknown client, or its metadata document cannot be used', 401)
 
     async def _download(self, url):
+        try:
+            self.window.charge('client_document', '')  # of everybody: the addresses are chosen by whoever asks
+        except MemoryError as exc:
+            raise MemoryError('temporarily_unavailable', 'Too many client documents were asked for; try again later', 503, retry_after=exc.retry_after) from None
         try:
             async with asyncio.timeout(CIMD_SECONDS), self.downloads, egress.client(CIMD_BYTES) as http:
                 answer = await http.get(url, headers={'Accept': 'application/json'})

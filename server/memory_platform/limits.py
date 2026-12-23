@@ -49,12 +49,13 @@ LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams')
 CLASSES = ('exempt', 'identity', 'read', 'write', 'stream')
 ROUTE_CLASSES = {
     'memory_liveness': 'exempt', 'memory_readiness': 'exempt', 'memory_metrics': 'exempt', 'memory_login': 'exempt', 'memory_logout': 'exempt',
-    'oauth_register': 'exempt',  # no credential: `IpWindow`
+    'oauth_register': 'exempt', 'oauth_authorize': 'exempt',  # no credential: `IpWindow`
     'memory_google_start': 'exempt', 'memory_google_callback': 'exempt',  # no credential yet: `IpWindow` and the block by IP of the login
     'oauth_protected_resource': 'exempt', 'oauth_protected_resource_mcp': 'exempt', 'oauth_authorization_server': 'exempt',  # fixed text of the settings, read before there is a credential
     'memory_identity': 'identity',
     'memory_activity': 'stream',
     # reads (some of them POST: a query in a body)
+    'memory_oauth_request': 'read',
     'memory_own_sessions': 'read', 'memory_own_identities': 'read', 'memory_projects': 'read', 'memory_get_policy': 'read', 'kairos_capture_policy': 'read', 'memory_keys': 'read',
     'kairos_work_state_read': 'read', 'kairos_team_work_read': 'read', 'kairos_team_search': 'read', 'kairos_team_brief': 'read', 'kairos_get_observations': 'read',
     'kairos_observation_search': 'read', 'kairos_observation_context': 'read', 'kairos_tool_uses': 'read', 'kairos_corpora': 'read', 'kairos_corpus': 'read',
@@ -64,6 +65,7 @@ ROUTE_CLASSES = {
     'kairos_observations': 'read', 'kairos_rules': 'read', 'kairos_activity_log': 'read', 'memory_stats': 'read',
     'kairos_overview': 'read', 'kairos_session_summary': 'read', 'kairos_note_versions': 'read', 'kairos_queue': 'read',
     # writes: they store something (memory, documents, work, corpora, jobs) or change who may do what
+    'memory_oauth_decision': 'write',
     'memory_ingest_event': 'write', 'kairos_observation_add': 'write', 'kairos_observation_event': 'write', 'memory_publish_document': 'write', 'memory_delete_document': 'write',
     'kairos_work_state_write': 'write', 'kairos_team_work_write': 'write', 'kairos_build_corpus': 'write', 'kairos_prime_corpus': 'write', 'kairos_rebuild_corpus': 'write',
     'kairos_corpus_answer': 'write', 'memory_retry_job': 'write', 'memory_create_project': 'write', 'memory_put_policy': 'write', 'kairos_extraction_reprocess': 'write', 'memory_create_key': 'write',
@@ -808,7 +810,8 @@ def record_failure(c, name, client_ip):
 
 
 # ---- the routes without a credential (DC-15) ----
-IP_WINDOWS = {'google_start': (30, 60), 'register': (30, 3600)}  # class -> requests of an IP in any window of so many seconds
+# class -> requests of an IP in any window of so many seconds; `client_document` is of everybody together (`oauth_clients.Clients`): each one is a request that this server sends out.
+IP_WINDOWS = {'google_start': (30, 60), 'register': (30, 3600), 'authorize': (30, 60), 'client_document': (30, 60)}
 
 
 class IpWindow:

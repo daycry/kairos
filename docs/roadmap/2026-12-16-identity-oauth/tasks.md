@@ -1594,26 +1594,31 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ## Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39)
 
-**Estado**: borrador · **Hito**: H3 · **Estimado**: 190,7h (158,9h base) · **Real**: — · **Coste est.**: 9.534 € · **Tokens est.**: 4894 k
+**Estado**: en-progreso · **Hito**: H3 · **Estimado**: 190,7h (158,9h base) · **Real**: — · **Coste est.**: 9.534 € · **Tokens est.**: 4894 k
 
 ### T-62 — `/oauth/authorize` y la concesión pendiente
 
 - **Descripción**: DC-06: valida parámetros y recurso (RFC 8707), crea la concesión `pending` y redirige a `/app/connect`; `GET /v1/oauth/requests/{id}` y `…/decision` con sesión y CSRF que comprueban los permisos del nivel (CA-34). Reglas R1, R3 a R7 y R10 a R12 de `design.md`.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 18h · real —
 - **Tiempo IA (ejec.)**: est. 1.85h · real —
 - **Previsión IA**: 510 k in / 44 k out tok
 - **Dependencias**: T-61
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/models.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_oauth_authorize.py`
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/models.py`, `server/memory_platform/limits.py`, `server/memory_platform/oauth_clients.py`, `server/memory_platform/admin.py`, `server/memory_platform/app.py`, `docs/contracts/memory-platform.openapi.json`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.es.md`, `docs/configuration.md`, `docs/configuration.es.md`, `docs/operations-tuning.md`, `docs/operations-tuning.es.md`, `server/memory_platform/tests/test_oauth_authorize.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_path_text.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_oauth_metadata.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_prune_tables.py`, `server/memory_platform/tests/store_surface.json`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] Admite `resource=<url>/mcp/` con barra final y lo guarda normalizado; límite por IP antes de `resolve()`, porque un fallo de descarga de CIMD no se recuerda
-- [ ] `plain`, desafío ausente y `resource` ausente o ajeno se rechazan
-- [ ] Con `redirect_uri` inválida, página de error sin redirigir
+- [x] Admite `resource=<url>/mcp/` con barra final y lo guarda normalizado; límite por IP antes de `resolve()`, porque un fallo de descarga de CIMD no se recuerda — `test_the_resource_is_kept_in_one_of_its_two_forms`, `test_thirty_a_minute_for_each_ip_before_anything_is_looked_up` y `test_thirty_downloads_a_minute_for_everybody`
+- [x] `plain`, desafío ausente y `resource` ausente o ajeno se rechazan — `test_the_errors_go_back_to_the_client_with_its_state_and_who_answers`
+- [x] Con `redirect_uri` inválida, página de error sin redirigir — `test_an_unknown_client_or_address_is_a_page_and_never_a_redirect`
+- RED: `test_oauth_authorize`, 33 errores de 33 (`AttributeError: 'Clients' object has no attribute 'window'`), y 16 fallos en las tablas de rutas (`test_limits`, `test_capabilities`, `test_path_text`, `test_redaction_routes`, `test_oauth_metadata`, `test_store_surface`, `test_prune_tables`, `test_auth_cache`) hasta anotar las tres rutas · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: `test_oauth_authorize` 33 OK; las pruebas que recorren rutas, 306 de 308 y las dos restantes (`test_prune_tables`, `EveryTransactionTests`) OK tras corregirlas. 27 mutantes de R1 a R14, todos detectados. OpenAPI regenerado en `python:3.13`: solo añade 477 líneas; `kairos-mcp.json`, igual. `web/tests/memory-api.test.mjs`: 22 OK sin tocar `web/`. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Una aplicación OAuth puede pedir acceso: el usuario decide con su sesión qué proyectos, qué nivel y durante cuánto tiempo. Una clave nunca puede aprobar.
+
+**Notas**: Sin migración: bastan las columnas del esquema 16. Decisiones: (1) el bloqueo de la decisión es `SELECT … WHERE status='pending' AND expires_at>… FOR UPDATE` y después el `UPDATE`, porque hay que leer `client_state` antes de borrarlo; el efecto es el de R4. (2) Un proyecto que no existe al decidir es 403, no 404: así 404 significa siempre «la petición ya no está». (3) Si el cliente ya no vale al decidir es 404, nunca su 401, que cerraría la sesión del portal. (4) Un parámetro vacío cuenta como ausente; un `scope` desconocido se ignora y solo es error si no queda ninguno. (5) Agotado el tope de descargas CIMD, 503 y no «cliente desconocido». (6) `redirect_to` viene siempre, y es `null` en el flujo de dispositivo. Límite aceptado: un cliente DCR sin token de más de 30 días puede borrarse entre la autorización y el canje; recibe `invalid_grant` y vuelve a registrarse.
 
 ### T-63 — `/oauth/token` del código: emisión y reutilización
 

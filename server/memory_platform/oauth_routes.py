@@ -1,21 +1,89 @@
-"""The authorization server (design.md DC-06): its metadata (RFC 9728 and RFC 8414), which clients read before they have a credential, and their registration (RFC 7591).
+"""The authorization server (design.md DC-06): its metadata (RFC 9728 and RFC 8414), which clients read before they have a credential, their registration (RFC 7591), the authorization (RFC 6749
+and 7636) and the consent of the user, which the portal shows and answers for it with its session (`/v1/oauth/requests/{id}`, in the OpenAPI).
 
 Every address comes from MEMORY_PUBLIC_URL and none from the request (`Host` and the headers of a proxy are written by whoever asks). Without a public URL there is nothing true to say: 404.
 Every 401 of `/v1` sends a client to them (`challenge`, RFC 6750).
-Like the callback of Google, these routes are not in the OpenAPI: their form is the one of the RFCs and of `docs/contracts/kairos-oauth-clients.md`."""
-from fastapi import Request
+Like the callback of Google, the rest of these routes are not in the OpenAPI: their form is the one of the RFCs and of `docs/contracts/kairos-oauth-clients.md`."""
+import base64
+import hashlib
+import re
+from urllib.parse import urlencode
+
+from fastapi import Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import oauth_clients
-from .errors import NotFound
+from . import limits, models as m, oauth_clients, observability
+from .errors import MemoryError, NotFound
+from .store_access import TOKEN_DAYS
 
 PROTECTED_RESOURCE = '/.well-known/oauth-protected-resource'
 AUTHORIZATION_SERVER = '/.well-known/oauth-authorization-server'
 PREFIX = '/oauth/'
-REGISTER = PREFIX + 'register'
+REGISTER, AUTHORIZE = PREFIX + 'register', PREFIX + 'authorize'
+CONNECT = '/app/connect'  # the page of the portal that shows the consent
 MCP = '/mcp'  # the second name of the same resource: a client of the MCP names the address it calls
 SCOPES = ['read', 'write']
 CHALLENGE = {'WWW-Authenticate': {'description': 'Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error="invalid_token"`', 'schema': {'type': 'string'}}}
+MAX_STATE, MAX_SCOPE = 1024, 256
+_STATE = re.compile('[ -~]{1,%d}' % MAX_STATE)
+_CHALLENGE = re.compile('[A-Za-z0-9_-]{43}')  # a SHA-256 in base64url
+_RESOURCE = re.compile(r'(https?)://(\[[0-9a-f:]+\]|[a-z0-9.-]+)(?::([0-9]+))?(/mcp)?/?', re.I)
+CONSENT_ERRORS = {
+    401: {'model': m.Error, 'headers': CHALLENGE, 'description': 'Authentication required'},
+    403: {'model': m.Error, 'description': 'forbidden: only a session may ask (never a key, whoever owns it)'},
+    404: {'model': m.Error, 'description': 'not_found: the request does not exist, expired or was already decided; the application has to start again'},
+}
+DECISION_ERRORS = {
+    **CONSENT_ERRORS,
+    403: {'model': m.Error, 'description': 'forbidden: only a session may decide (never a key), the request fails the origin or CSRF check, or the user cannot give that level in one of the projects (the request is still pending)'},
+    404: {'model': m.Error, 'description': 'not_found: the request does not exist, expired or was already decided, or its application is no longer allowed; the application has to start again'},
+    503: {'model': m.Error, 'description': 'temporarily_unavailable: the document of the application cannot be downloaded now; try again after `Retry-After`'},
+}
+# What the browser shows when there is nowhere safe to send it back to: (Spanish, English). Fixed text: nothing of the request is repeated.
+PAGES = {
+    'invalid_client': ('Kairos no conoce esta aplicaci\u00f3n. En el programa que la abri\u00f3, cierra la sesi\u00f3n del servidor MCP de Kairos y vuelve a conectarlo.',
+                       'Kairos does not know this application. In the program that opened this page, sign out of the Kairos MCP server and connect it again.'),
+    'invalid_redirect_uri': ('La direcci\u00f3n de vuelta de la aplicaci\u00f3n no est\u00e1 permitida. Actualiza el programa o pregunta a quien administra este servidor.',
+                             'The return address of the application is not allowed. Update the program, or ask whoever runs this server.'),
+    'invalid_request': ('El programa ha hecho una petici\u00f3n que no es v\u00e1lida. Vuelve a \u00e9l e int\u00e9ntalo otra vez.', 'The program made a request that is not valid. Go back to it and try again.'),
+    'rate_limited': ('Demasiados intentos. Espera un minuto y vuelve a conectar desde el programa.', 'Too many attempts. Wait a minute and connect again from the program.'),
+    'unavailable': ('Kairos no puede responder ahora. Espera un minuto y vuelve a conectar desde el programa.', 'Kairos cannot answer now. Wait a minute and connect again from the program.'),
+}
+_STYLE = 'body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#1c1c1c;background:#fff}'
+_HEAD = '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Kairos</title><style>' + _STYLE + '</style></head>'
+_BODY = '<body><h1>No se ha podido conectar</h1><p>%s</p><div lang="en"><h2>Could not connect</h2><p>%s</p></div></body></html>'
+PAGE_POLICY = ("default-src 'none'; style-src 'sha256-" + base64.b64encode(hashlib.sha256(_STYLE.encode()).digest()).decode() + "'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+class Refused(Exception):
+    """An authorization that is answered with a page (`PAGES`), never with a redirect."""
+
+
+def page(name, status, retry_after=None):
+    headers = {'Content-Security-Policy': PAGE_POLICY, 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', **({'Retry-After': str(int(retry_after))} if retry_after else {})}
+    return HTMLResponse(_HEAD + _BODY % PAGES[name], status_code=status, headers=headers)
+
+
+def one_by_one(pairs):
+    """The parameters as a dict, those without a value left out (RFC 6749 section 3.1); None if one comes twice."""
+    names = [name for name, _ in pairs]
+    return {name: value for name, value in pairs if value} if len(set(names)) == len(names) else None
+
+
+def canonical_resource(value, public_url):
+    """The resource of this server that `value` names (`resources`), or None. A client may write it with one final slash, capitals in the host or the port that the scheme has anyway (RFC 3986)."""
+    found = _RESOURCE.fullmatch(value)
+    if not found:
+        return None
+    scheme, host, port, path = found[1].lower(), found[2].lower(), found[3], found[4] or ''
+    resource = scheme + '://' + host + (':' + port if port and (scheme, port) not in (('https', '443'), ('http', '80')) else '') + path
+    return resource if resource in resources(public_url) else None
+
+
+def client_redirect(uri, issuer, state, **answer):
+    """The address that takes the answer of the authorization back to the client, with who answers (RFC 9207)."""
+    return uri + ('&' if '?' in uri else '?') + urlencode({**answer, **({'state': state} if state else {}), 'iss': issuer})
 
 
 def resources(public_url):
@@ -60,7 +128,7 @@ def add_metadata_routes(app, settings):
         url = issuer()
         return {
             'issuer': url,
-            'authorization_endpoint': url + '/oauth/authorize',
+            'authorization_endpoint': url + AUTHORIZE,
             'token_endpoint': url + '/oauth/token',
             **({'registration_endpoint': url + REGISTER} if settings.oauth_dcr else {}),
             'revocation_endpoint': url + '/oauth/revoke',
@@ -88,3 +156,87 @@ def add_client_routes(app, settings, store, client_ip):
         issued_at = await run_in_threadpool(store.register_client, client, ip)
         return {'client_id': client.client_id, 'client_id_issued_at': issued_at, **({'client_name': client.name} if client.name else {}), 'redirect_uris': client.redirect_uris,
                 'grant_types': client.grant_types, 'response_types': ['code'], 'token_endpoint_auth_method': 'none'}
+
+    @app.get(AUTHORIZE, operation_id='oauth_authorize', include_in_schema=False)
+    async def authorize(request: Request):
+        """The order is the one of R10: until the client and its address are known to be good, nobody is sent anywhere."""
+        if not settings.public_url:
+            raise NotFound()
+        try:
+            app.state.ip_window.charge('authorize', client_ip(request))
+            return RedirectResponse(await authorized(one_by_one(request.query_params.multi_items())), status_code=302)
+        except Refused as exc:
+            return page(exc.args[0], 400)
+        except MemoryError as exc:
+            if exc.code == 'invalid_client':
+                return page('invalid_client', 400)
+            if exc.code == 'rate_limited':
+                observability.LIMIT_REJECTIONS.labels('exempt', exc.code).inc()
+                return page('rate_limited', 429, exc.retry_after)
+            failure = exc
+        except Exception as exc:
+            failure = exc
+        observability.log_failure('oauth_authorize_failed', failure, 'warning', request_id=getattr(request.state, 'request_id', None))
+        return page('unavailable', 503, getattr(failure, 'retry_after', None))
+
+    async def authorized(asked):
+        """Where the browser goes: the consent page, or back to the client with its error."""
+        if asked is None:
+            raise Refused('invalid_request')
+        client = await app.state.oauth_clients.resolve(asked.get('client_id'))
+        redirect_uri = asked.get('redirect_uri')
+        if not client.accepts(redirect_uri, settings.oauth_redirect_hosts):
+            raise Refused('invalid_redirect_uri')
+        state = asked.get('state', '')
+        if not _STATE.fullmatch(state):
+            state = None
+        resource = canonical_resource(asked.get('resource', ''), settings.public_url)
+        scope = asked.get('scope', '')
+        known = [name for name in SCOPES if name in scope.split(' ')]
+        refused = None
+        if state is None:
+            refused = 'invalid_request', 'state is required: 1 to %d printable ASCII characters' % MAX_STATE
+        elif 'response_type' not in asked:
+            refused = 'invalid_request', 'response_type is required'
+        elif asked['response_type'] != 'code':
+            refused = 'unsupported_response_type', 'response_type must be code'
+        elif 'authorization_code' not in client.grant_types:
+            refused = 'unauthorized_client', 'The client did not register for authorization_code'
+        elif asked.get('code_challenge_method') != 'S256' or not _CHALLENGE.fullmatch(asked.get('code_challenge', '')):
+            refused = 'invalid_request', 'PKCE is required: code_challenge, with code_challenge_method S256'
+        elif 'resource' not in asked:
+            refused = 'invalid_request', 'resource is required'
+        elif resource is None:
+            refused = 'invalid_target', 'resource is not the one of this server'
+        elif len(scope) > MAX_SCOPE or (scope and not known):
+            refused = 'invalid_scope', 'scope must include read or write'
+        if refused:
+            if client.kind == 'dcr' and redirect_uri.startswith('https://'):
+                raise Refused('invalid_request')  # anybody registers: Kairos would send whoever follows a link to an address of theirs, without a decision of the user
+            return client_redirect(redirect_uri, settings.public_url, state, error=refused[0], error_description=refused[1])
+        request_id = await run_in_threadpool(store.create_oauth_request, client, redirect_uri, state, asked['code_challenge'], resource, ' '.join(known) or None)
+        return settings.public_url + CONNECT + '?' + urlencode({'request': request_id})
+
+
+def add_consent_routes(app, settings, store, identity):
+    @app.get('/v1/oauth/requests/{request_id}', operation_id='memory_oauth_request', response_model=m.OAuthRequest, responses=CONSENT_ERRORS)
+    def oauth_request(request_id: str, actor=Depends(identity)):
+        found = store.oauth_request(actor, request_id)
+        return {**{name: found[name] for name in ('id', 'flow', 'redirect_uri', 'level', 'projects', 'account', 'expires_at')}, 'client': oauth_clients.shown(found['client_id'], found['client_name']),
+                'ttl_days': TOKEN_DAYS, 'default_ttl_days': TOKEN_DAYS[0]}
+
+    @app.post('/v1/oauth/requests/{request_id}/decision', operation_id='memory_oauth_decision', response_model=m.OAuthDecided, responses=DECISION_ERRORS)
+    async def oauth_decision(request_id: str, body: m.OAuthDecision, actor=Depends(identity)):
+        """Refusing also goes back to the application, with `access_denied`."""
+        found = await run_in_threadpool(store.oauth_request, actor, request_id)
+        if found['flow'] == 'code':  # it may have changed since it asked
+            try:
+                client = await app.state.oauth_clients.resolve(found['client_id'])
+            except oauth_clients.OAuthError:
+                raise NotFound() from None  # its 401 would close the session of the portal
+            if not client.accepts(found['redirect_uri'], settings.oauth_redirect_hosts):
+                raise NotFound()
+        decided = await run_in_threadpool(store.decide_oauth_request, actor, request_id, body.approve, body.project_ids, body.level, body.ttl_days)
+        answer = {'code': decided['code']} if body.approve else {'error': 'access_denied', 'error_description': 'The user refused'}
+        return {'status': 'approved' if body.approve else 'denied',
+                'redirect_to': client_redirect(decided['redirect_uri'], settings.public_url, decided['state'], **answer) if decided['flow'] == 'code' else None}

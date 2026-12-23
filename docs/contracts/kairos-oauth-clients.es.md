@@ -100,6 +100,49 @@ Reglas del servidor (CA-33):
 - El código es de un solo uso y dura 60 s. Un segundo canje responde `invalid_grant` y revoca el token emitido con el primero.
 - Un verificador erróneo, otro cliente, otra `redirect_uri` u otro `resource` responden `invalid_grant`.
 - Si el usuario rechaza, el navegador vuelve con `error=access_denied`, `state` e `iss` (RFC 6749 §4.1.2.1).
+- `state` es obligatorio: de 1 a 1.024 caracteres ASCII imprimibles. `scope` tiene como máximo 256, y el servidor ignora los que no conoce. Un parámetro sin valor cuenta como ausente, y uno repetido recibe la página de error.
+- `resource` puede acabar en una sola `/`. Un cliente que se registró solo (DCR) con una dirección de vuelta `https` recibe siempre la página de error, y no un error en su dirección.
+
+### Consentimiento del usuario
+
+El portal muestra la petición y responde por el usuario. Las dos rutas necesitan sesión: cualquier token Bearer recibe 403, sea de quien sea. Están en el [OpenAPI](memory-platform.openapi.json) con todos sus campos.
+
+`GET /v1/oauth/requests/{request_id}` responde 200:
+
+```json
+{
+  "id": "synthetic-request-0001",
+  "flow": "code",
+  "client": {"name": "Kairos Mem", "kind": "first_party", "host": null},
+  "redirect_uri": "http://127.0.0.1:53682/callback",
+  "level": "read_write",
+  "projects": [{"id": "demo", "title": "Demo", "levels": ["read", "write", "read_write"]}],
+  "ttl_days": [90, 180, 365],
+  "default_ttl_days": 90,
+  "account": "lucia",
+  "expires_at": "2026-01-01T00:10:00Z"
+}
+```
+
+- `client.name` es lo que la aplicación dice de sí misma, o `null`. `client.kind` dice cuánto fiarse: `first_party` (`kairos-mem`; su identificador es público, así que lo puede usar cualquier programa), `cimd` (`host` publica su documento) o `dcr` (nadie lo ha comprobado).
+- `projects` solo trae los proyectos en los que el usuario puede dar algo, con los niveles que puede dar en cada uno. Puede estar vacío. `level` es lo que pide la aplicación.
+
+`POST /v1/oauth/requests/{request_id}/decision` necesita el origen y el token CSRF de la sesión:
+
+```json
+{"approve": true, "project_ids": ["demo"], "level": "read", "ttl_days": 90}
+```
+
+Para rechazar basta con `{"approve": false}`. Responde 200 con `{"status": "approved", "redirect_to": "http://127.0.0.1:53682/callback?code=…&state=…&iss=…"}`, o con `"status": "denied"` y la dirección con `error=access_denied`. El navegador va allí enseguida. `redirect_to` es `null` en el flujo de dispositivo.
+
+| Estado | `error.code` | Cuándo |
+|---|---|---|
+| 401 | `unauthorized` | No hay sesión |
+| 403 | `forbidden` | La credencial no es una sesión, el origen o el token CSRF no son correctos, o el usuario no puede dar ese nivel en alguno de los proyectos. La petición sigue pendiente |
+| 404 | `not_found` | La petición no existe, caducó (10 min) o ya se decidió, o su aplicación ya no está permitida. La aplicación tiene que empezar de nuevo |
+| 422 | `invalid_request` | El cuerpo no es correcto: falta algo para aprobar, hay un proyecto repetido o `ttl_days` no es 90, 180 ni 365 |
+| 429 | `rate_limited`, `quota_exceeded` | Como en el resto de `/v1`, con `Retry-After` |
+| 503 | `temporarily_unavailable` | El documento de la aplicación no se puede descargar ahora, con `Retry-After` |
 
 ## 5. Flujo de dispositivo (`--device`, RFC 8628)
 

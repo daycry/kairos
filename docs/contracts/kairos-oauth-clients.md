@@ -98,6 +98,49 @@ Rules of the server (CA-33):
 - The code is single use and lives 60 s. A second exchange answers `invalid_grant` and revokes the token issued with the first one.
 - A wrong verifier, another client, another `redirect_uri` or another `resource` answer `invalid_grant`.
 - If the user declines, the browser comes back with `error=access_denied`, `state` and `iss` (RFC 6749 §4.1.2.1).
+- `state` is required: 1 to 1,024 printable ASCII characters. `scope` has at most 256, and the server ignores the ones it does not know. A parameter without a value counts as missing, and a repeated one gets the error page.
+- `resource` may end with one `/`. A client that registered itself (DCR) with an `https` return address always gets the error page instead of an error in its address.
+
+### Consent of the user
+
+The portal shows the request and answers for the user. Both routes need a session: any Bearer token gets 403, whoever owns it. They are in the [OpenAPI](memory-platform.openapi.json) with every field.
+
+`GET /v1/oauth/requests/{request_id}` answers 200:
+
+```json
+{
+  "id": "synthetic-request-0001",
+  "flow": "code",
+  "client": {"name": "Kairos Mem", "kind": "first_party", "host": null},
+  "redirect_uri": "http://127.0.0.1:53682/callback",
+  "level": "read_write",
+  "projects": [{"id": "demo", "title": "Demo", "levels": ["read", "write", "read_write"]}],
+  "ttl_days": [90, 180, 365],
+  "default_ttl_days": 90,
+  "account": "lucia",
+  "expires_at": "2026-01-01T00:10:00Z"
+}
+```
+
+- `client.name` is what the application says of itself, or `null`. `client.kind` says how far to trust it: `first_party` (`kairos-mem`; its identifier is public, so any program can use it), `cimd` (`host` publishes its document) or `dcr` (nobody checked it).
+- `projects` only has the ones where the user can give something, with the levels it can give in each. It may be empty. `level` is what the application asks for.
+
+`POST /v1/oauth/requests/{request_id}/decision` needs the origin and the CSRF token of the session:
+
+```json
+{"approve": true, "project_ids": ["demo"], "level": "read", "ttl_days": 90}
+```
+
+To refuse, `{"approve": false}` is enough. It answers 200 with `{"status": "approved", "redirect_to": "http://127.0.0.1:53682/callback?code=…&state=…&iss=…"}`, or with `"status": "denied"` and the address with `error=access_denied`. The browser goes there at once. `redirect_to` is `null` in the device flow.
+
+| Status | `error.code` | When |
+|---|---|---|
+| 401 | `unauthorized` | There is no session |
+| 403 | `forbidden` | The credential is not a session, the origin or the CSRF token is wrong, or the user cannot give that level in one of the projects. The request is still pending |
+| 404 | `not_found` | The request does not exist, expired (10 min) or was already decided, or its application is no longer allowed. The application has to start again |
+| 422 | `invalid_request` | The body is wrong: something is missing to approve, a project is repeated, or `ttl_days` is not 90, 180 or 365 |
+| 429 | `rate_limited`, `quota_exceeded` | As in the rest of `/v1`, with `Retry-After` |
+| 503 | `temporarily_unavailable` | The document of the application cannot be downloaded now, with `Retry-After` |
 
 ## 5. Device flow (`--device`, RFC 8628)
 

@@ -1,12 +1,13 @@
 """Strict request and response types matching the reviewed API contract."""
 from typing import Any, Annotated, Literal
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field, AwareDatetime
+from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, model_validator
 from .config import LOGIN_USERNAME_MAX_LENGTH
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 PERMISSION = Literal['read', 'write', 'admin', 'publish', 'validate']
+OPEN = {'x-kairos-open-enum': True}  # an output enum that may grow (DC-09, G5): ignore the values you do not know
 
 class ErrorBody(BaseModel):
     # The envelope every refusal of the API answers with (`app.error`): a stable code and a fixed message; `retry_after`, whole seconds, when the answer carries `Retry-After`
@@ -290,6 +291,50 @@ class KeyRotated(Model):
     previous_id: str
     previous_expires_at: AwareDatetime
 
+class OAuthApplication(Model):
+    """Who asks for access. The name is what the application says of itself (null: it gave none), so show `kind` and `host` next to it."""
+    name: str | None
+    kind: Literal['first_party', 'dcr', 'cimd'] = Field(description='`first_party`: the plugin kairos-mem. `dcr`: it registered itself, and nobody checked its name. `cimd`: it is identified by the document that `host` publishes.', json_schema_extra=OPEN)
+    host: str | None = Field(description='Only with `cimd`.')
+
+class OAuthProject(Model):
+    id: str
+    title: str
+    levels: list[Literal['read', 'write', 'read_write']] = Field(description='The levels the user may give here: it has every permission of each.')
+
+class OAuthRequest(Model):
+    """`GET /v1/oauth/requests/{id}`: what the consent page shows. With no `projects`, the user can only refuse."""
+    id: str
+    flow: Literal['code', 'device'] = Field(description='`code`: the answer goes back to the application through the browser. `device`: the application waits elsewhere.', json_schema_extra=OPEN)
+    client: OAuthApplication
+    redirect_uri: str | None = Field(description='Where the browser goes back to. Null with `device`.')
+    level: Literal['read', 'write', 'read_write'] = Field(description='What the application asks for: the default choice. The user may give another one.')
+    projects: list[OAuthProject]
+    ttl_days: list[int] = Field(description='The durations a token may have, in days.')
+    default_ttl_days: int
+    account: str = Field(description='The username of the session: the application will act as this user.')
+    expires_at: AwareDatetime = Field(description='When the request stops being good, if nobody decides.')
+
+class OAuthDecision(Model):
+    """`POST /v1/oauth/requests/{id}/decision`. Approving needs the other three fields; they are ignored when refusing."""
+    approve: Annotated[bool, Field(strict=True)]
+    project_ids: Annotated[list[Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]], Field(min_length=1, max_length=100)] | None = None
+    level: Literal['read', 'write', 'read_write'] | None = None
+    ttl_days: Literal[90, 180, 365] | None = None
+
+    @model_validator(mode='after')
+    def _complete(self):
+        if self.approve and None in (self.project_ids, self.level, self.ttl_days):
+            raise ValueError('approving needs project_ids, level and ttl_days')
+        if self.project_ids and len(set(self.project_ids)) < len(self.project_ids):
+            raise ValueError('a project is named more than once')
+        return self
+
+class OAuthDecided(Model):
+    """Go to `redirect_to` at once: it carries the answer for the application, which is good for 60 seconds. Null with the `device` flow: the application finds out by itself."""
+    status: Literal['approved', 'denied']
+    redirect_to: str | None
+
 class WebSession(Model):
     """One session of the user, as `GET /v1/auth/sessions` shows it, without its token, CSRF token or hashes. For sessions opened before version 13, `created_at` records migration time and `client_ip` is null."""
     id: str
@@ -508,7 +553,6 @@ class Timeline(Model):
 
 # ---- the portal reads of DC-11 (T-84): `routes_overview.py` ----
 COUNT = Annotated[int, Field(ge=0)]
-OPEN = {'x-kairos-open-enum': True}  # an output enum that may grow (DC-09, G5): ignore the values you do not know
 
 class OverviewJobs(Model):
     """`counts`: jobs per state, as `GET /v1/jobs?state=` lists them. A state in `capped` has that many jobs or more: the count stops there."""
