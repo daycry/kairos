@@ -208,6 +208,8 @@ class Features(Model):
     server_extraction: bool | None = None
     fact_predicates: int | None = None
     projects: dict[str, ProjectFeatures] | None = None
+    tool_profiles: Annotated[list[str], Field(default_factory=list, description='Values of the `X-Kairos-Tool-Profile` header that shorten the '
+                             '`tools/list` of the MCP; absent in older servers. Ignore the values you do not know.')]
 
 class Capabilities(Model):
     """`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);

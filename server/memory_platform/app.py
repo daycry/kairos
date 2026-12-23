@@ -23,6 +23,7 @@ from .config import Settings, trusted_proxies
 from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure
 from .store import Store
 from .store_pool import attach_pool, close_pool, ready_probe
+from .tool_profiles import TOOL_PROFILES
 
 COOKIE = 'memory_session'
 # Headers a reverse proxy adds: a request that carries any of them did not come from inside the internal network.
@@ -480,7 +481,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         # `capabilities` (T-72): what the credential may do, computed by the resolver (`store.capabilities`); the portal shows controls from it, each route still decides.
         may = store.capabilities(actor)
         found = {'actor': public_actor(actor), 'csrf_token': auth.refresh_csrf(actor) if actor.get('credential_type') == 'session' else '',
-                 'capabilities': {**may, 'features': {'observation_state': True, **may.get('features', {})}}}
+                 'capabilities': {**may, 'features': {'observation_state': True, 'tool_profiles': list(TOOL_PROFILES), **may.get('features', {})}}}
         if actor.get('credential_type') == 'bearer' and actor.get('key'):
             found['key'] = actor['key']
         return found

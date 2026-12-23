@@ -6,6 +6,10 @@ El servidor y kairos-mcp preparan la versión 0.5.0. El CLI `@daycry/kairos` sig
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Lista corta de herramientas para agentes.** Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo las ocho herramientas que usa un agente, con cerca de un 78 % menos de caracteres. Sin ella no cambia nada, y las demás herramientas se pueden seguir llamando por su nombre. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. [Configuración en Claude Code, Codex y OpenCode](docs/integration.md#lista-corta-de-herramientas-para-agentes).
+
 ## [0.5.0] - 2026-12-21
 
 - **Instalación desde el registro (PR #13, fusionado después de la etiqueta `v0.4.2`).** `kairos-compose.yaml` instala el stack en un host Docker o Portainer con las imágenes de `ghcr.io/daycry/kairos`, que publica el workflow `publish-images.yml`. Las cinco imágenes `0.4.2-*` ya están publicadas con él, pero la release v0.4.2 no incluye este código. [Instalación del servidor](docs/server-install.md).

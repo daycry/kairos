@@ -54,6 +54,19 @@ Solo `Authorization: Bearer <clave>`; el esquema puede ir en cualquier combinaci
 - `important_workflow` es local: devuelve su texto fijo y solo consulta la API para comprobar la credencial.
 - Una respuesta de `/v1` con estado de éxito cuyo cuerpo no es un objeto JSON (una lista, vacío) es un fallo de la llamada (`Memory service temporarily unavailable`), no un éxito.
 
+### Lista corta (`X-Kairos-Tool-Profile`)
+
+Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo `projects`, `search`, `context`, `get_observations`, `remember`, `event_status`, `timeline` y `details`, con las mismas definiciones. Sin la cabecera, con un valor desconocido o con valores repetidos que no coinciden, la lista llega completa. Las demás herramientas se pueden seguir llamando por su nombre. Los perfiles están en `kairos_mcp/tool_profiles.py`; un test del servidor comprueba que coinciden con los del MCP interno.
+
+Claude Code:
+
+```bash
+claude mcp add --transport http kairos https://kairos.example.com/mcp/ \
+  --header "Authorization: Bearer <clave>" --header "X-Kairos-Tool-Profile: agent"
+```
+
+En Codex, añade `http_headers = { "X-Kairos-Tool-Profile" = "agent" }` a `[mcp_servers.kairos]`. En OpenCode, añade `"X-Kairos-Tool-Profile": "agent"` a los `headers` del servidor. Los ejemplos completos están en [Integración](../docs/integration.md#lista-corta-de-herramientas-para-agentes).
+
 ### Forma de la respuesta
 
 Como con el MCP interno, con dos diferencias (siguen siendo texto JSON compatible): kairos-mcp añade `structuredContent` también en las 12 herramientas del grupo básico, donde el MCP interno solo envía el texto, y su 401 lleva el mismo cuerpo (`request_id` vacío) pero no la cabecera `X-Request-ID`. Las 12 herramientas del grupo básico devuelven el objeto JSON como contenido estructurado y como texto con sangría; las demás devuelven texto JSON compacto y el contenido estructurado `{"result": "<texto>"}`. Los fallos son un resultado con `isError` y el texto `Error executing tool <nombre>: <mensaje>`.

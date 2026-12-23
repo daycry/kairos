@@ -1200,6 +1200,14 @@
             ],
             "title": "Server Extraction"
           },
+          "tool_profiles": {
+            "description": "Values of the `X-Kairos-Tool-Profile` header that shorten the `tools/list` of the MCP; absent in older servers. Ignore the values you do not know.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tool Profiles",
+            "type": "array"
+          },
           "version": {
             "anyOf": [
               {

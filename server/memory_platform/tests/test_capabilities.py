@@ -235,7 +235,7 @@ PROJECTS = {
 }
 QUOTA = {'project administrator': {'used': 0, 'limit': 10}, 'user': {'used': 0, 'limit': 10}}  # the administrator has no quota and a key creates no project
 
-FEATURES = {'observation_state': True, 'version': 1, 'server_extraction': False, 'fact_predicates': 1}  # T-86 (CA-71): the same for everyone; `projects` only has the ones of the credential
+FEATURES = {'observation_state': True, 'tool_profiles': ['agent'], 'version': 1, 'server_extraction': False, 'fact_predicates': 1}  # T-86 (CA-71): the same for everyone; `projects` only has the ones of the credential
 
 
 class CapabilitiesTests(CapabilitiesFixture):
