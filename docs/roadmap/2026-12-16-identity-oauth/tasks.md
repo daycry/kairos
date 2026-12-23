@@ -1410,12 +1410,12 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ## Fase 15 — Prototipo de clientes, metadatos, 401 y recurso (CA-28, CA-29, CA-35, CA-36)
 
-**Estado**: borrador · **Hito**: H3 · **Estimado**: 84,6h (70,5h base) · **Real**: — · **Coste est.**: 4.230 € · **Tokens est.**: 2948 k
+**Estado**: en-progreso · **Hito**: H3 · **Estimado**: 84,6h (70,5h base) · **Real**: — · **Coste est.**: 4.230 € · **Tokens est.**: 2948 k
 
 ### T-54 — Prototipo con Claude Code, Codex y OpenCode contra un servidor simulado
 
 - **Descripción**: Cada cliente real recorre descubrimiento, registro, código con PKCE y `/mcp` contra un servidor simulado; anota versión, URL de CIMD (P-21) y si pide `openid-configuration`.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 3h · real —
 - **Previsión IA**: 828 k in / 72 k out tok
@@ -1425,7 +1425,9 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 - **Verificación**: lectura: «Valores medidos» con una fila por cliente y su resultado
 
 **Criterios de aceptación**
-- [ ] Si un cliente necesita `openid-configuration`, se añade como crecimiento aditivo en T-55
+- [x] Si un cliente necesita `openid-configuration`, se añade como crecimiento aditivo en T-55 — ninguno la necesita: los tres completan el flujo con 404 en esa ruta, y T-55 no la añade
+
+**Notas**: medido el 2026-12-23 con Claude Code 2.1.357, Codex CLI 0.180.0 y OpenCode 1.19.6 en un contenedor desechable; una fila por cliente y las consecuencias C1 a C8 en «Valores medidos» de `improvement-plan.md`. P-21: `https://claude.ai/oauth/claude-code-client-metadata` y `https://chatgpt.com/oauth/codex/client.json`; OpenCode solo usa DCR. **Contradicción con DC-06 por decidir antes de T-59 (C1)**: los tres registran `grant_types` con `refresh_token`, y rechazarlo los deja fuera. Sin comprobar: el 401 con una sesión ya abierta (se midió al conectar) y `codex mcp logout`, que falla sin llavero en el contenedor.
 
 ### T-55 — Metadatos RFC 9728 y RFC 8414 y rutas de nginx
 
