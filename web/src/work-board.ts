@@ -5,7 +5,7 @@ import type { Project } from './memory-types.ts';
 type Scalar = string | number | boolean | null;
 interface WorkState { fields: Record<string, Scalar>; tasks: Record<string, Record<string, Scalar>> }
 interface WorkList { list: string; version: number; hash: string; state: WorkState; updated_at: string; updated_by_username?: string; updated_with?: { kind: string; name?: string | null } | null; archived_at?: string | null }
-interface WorkResponse { project: string; lists: WorkList[] }
+interface WorkResponse { project: string; lists: WorkList[]; truncated?: boolean }
 interface Entry { project: Project; list: WorkList }
 
 function text(value: Scalar | undefined): string { return value == null ? '' : String(value); }
@@ -50,6 +50,7 @@ export function mountWorkBoard(options: {
   const { target, api, projects, signal, writable, announce, visibility } = options; const team = visibility === 'team';
   const asked = options.filter ?? ''; const wanted = asked.startsWith('list:') ? asked.slice(5) : '';
   let entries: Entry[] = []; let filter = Object.hasOwn(labels, asked) ? asked : 'all'; let query = searchText(wanted); let generation = 0;
+  let unread = false; // the choice of «Archivadas» has changed and its answer is not here: what is loaded says nothing about it
   const toolbar = element('section', 'work-toolbar'); toolbar.setAttribute('aria-label', 'Filtrar trabajo');
   const search = element('input'); search.type = 'search'; search.value = wanted; search.placeholder = 'Buscar una tarea o lista…'; search.setAttribute('aria-label', 'Buscar trabajo');
   const choose = element('select'); choose.setAttribute('aria-label', 'Estado del trabajo');
@@ -123,6 +124,7 @@ export function mountWorkBoard(options: {
   }
 
   function render(): void {
+    if (unread) return;
     cards.replaceChildren(); const old = filter === 'archived'; const present = entries.filter(entry => !!entry.list.archived_at === old);
     const categorized = present.filter(entry => !options.category || entry.list.state.fields.category === options.category || Object.values(entry.list.state.tasks).some(task => task.category === options.category));
     const shown = categorized.filter(entry => (old || filter === 'all' || inState(entry.list, filter)) &&
@@ -177,7 +179,7 @@ export function mountWorkBoard(options: {
   }
 
   async function reload(): Promise<void> {
-    const current = ++generation; const endpoint = team ? 'team-work' : 'work-state'; refresh.disabled = true; errors.replaceChildren(); cards.setAttribute('aria-busy', 'true');
+    const current = ++generation; const archived = filter === 'archived'; const endpoint = team ? 'team-work' : 'work-state'; refresh.disabled = true; errors.replaceChildren(); cards.setAttribute('aria-busy', 'true');
     summary.textContent = 'Cargando trabajo guardado…';
     if (projects.length > 20) {
       summary.textContent = 'Selecciona un proyecto para acotar el trabajo.'; refresh.disabled = false; cards.setAttribute('aria-busy', 'false'); return;
@@ -187,8 +189,9 @@ export function mountWorkBoard(options: {
       while (next < projects.length && !signal.aborted && current === generation) {
         const index = next++; const project = projects[index];
         try {
-          const result = await api.request<WorkResponse>(`/v1/projects/${encodeURIComponent(project.id)}/${endpoint}?include_closed=true&include_archived=true`, 'GET', undefined, signal);
+          const result = await api.request<WorkResponse>(`/v1/projects/${encodeURIComponent(project.id)}/${endpoint}?include_closed=true${archived ? '&include_archived=true' : ''}`, 'GET', undefined, signal);
           if (!Array.isArray(result.lists) || result.project !== project.id) throw new MemoryApiError(502, 'invalid_response');
+          if (result.truncated) errors.append(element('p', 'callout', `${project.title}: no caben todas las listas${archived ? ' archivadas' : ''} y faltan algunas.${archived ? '' : ' Archiva las que ya no uses.'}`));
           results[index] = result.lists.filter(list => list.state && list.state.fields && list.state.tasks).map(list => ({ project, list }));
         } catch (error) {
           if (signal.aborted || current !== generation) return;
@@ -204,7 +207,7 @@ export function mountWorkBoard(options: {
         confirmations.delete(key);
       }
     }
-    render(); refresh.disabled = false; cards.setAttribute('aria-busy', 'false');
+    unread = false; render(); refresh.disabled = false; cards.setAttribute('aria-busy', 'false');
   }
   const accepting = projects.filter(p => writable(p.id) && p.capture_mode !== 'off');
   if (accepting.length) {
@@ -227,18 +230,30 @@ export function mountWorkBoard(options: {
     form.append(fields, element('p', 'hint', (team ? 'La verá el equipo del proyecto.' : 'Solo la verás tú.') + ' Una lista nueva empieza en versión 1; una lista existente exige su versión actual.'), send, state);
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (busy || signal.aborted || (!pending && (!name.value.trim() || !task.value.trim()))) return;
-      pending ??= {path: `/v1/projects/${encodeURIComponent(project.value)}/${team ? 'team-work' : 'work-state'}`,
-        body: {list: name.value.trim(), fields: {task: task.value.trim(), status: 'todo', description: description.value, assignee: owner.value, ...(options.category ? {category: options.category} : {})},
-          expected_version: entries.find(e => e.project.id === project.value && e.list.list === name.value.trim())?.list.version ?? 0, request_id: crypto.randomUUID()}};
       busy = true; fields.disabled = true; options.hold?.(true); send.disabled = true; state.textContent = 'Guardando la misma operación…';
-      try { await api.request(pending.path, 'POST', pending.body, signal); if (signal.aborted) return;
+      try {
+        if (!pending) {
+          const path = `/v1/projects/${encodeURIComponent(project.value)}/${team ? 'team-work' : 'work-state'}`; const list = name.value.trim();
+          // One that is not on the board may exist: archived, and the task brings it back, or left out because it did not fit.
+          const known = entries.find(e => e.project.id === project.value && e.list.list === list)?.list
+            ?? (await api.request<WorkResponse>(`${path}?include_closed=true&list=${encodeURIComponent(list)}`, 'GET', undefined, signal)).lists.find(found => found.list === list);
+          if (signal.aborted) return;
+          pending = {path, body: {list, fields: {task: task.value.trim(), status: 'todo', description: description.value, assignee: owner.value, ...(options.category ? {category: options.category} : {})},
+            expected_version: known?.version ?? 0, request_id: crypto.randomUUID()}};
+        }
+        await api.request(pending.path, 'POST', pending.body, signal); if (signal.aborted) return;
         pending = undefined; fields.disabled = false; options.hold?.(false); send.textContent = 'Guardar tarea'; state.textContent = 'Tarea guardada.'; task.value = ''; await reload();
-      } catch (error) { if (!signal.aborted) { send.textContent = 'Reintentar la misma tarea'; state.textContent = `${error instanceof MemoryApiError ? error.message : 'No se pudo confirmar.'} Se conserva la operación. Actualiza y revisa la lista antes de iniciar otro intento distinto.`; } }
+      } catch (error) {
+        if (!signal.aborted && !pending) { fields.disabled = false; options.hold?.(false); state.textContent = `${error instanceof MemoryApiError ? error.message : 'No se pudo leer la lista.'} No se ha guardado nada.`; }
+        else if (!signal.aborted) { send.textContent = 'Reintentar la misma tarea'; state.textContent = `${error instanceof MemoryApiError ? error.message : 'No se pudo confirmar.'} Se conserva la operación. Actualiza y revisa la lista antes de iniciar otro intento distinto.`; } }
       finally { busy = false; send.disabled = false; }
     });
     details.append(form); target.append(details);
   }
   search.addEventListener('input', () => { query = searchText(search.value); render(); });
-  choose.addEventListener('change', () => { filter = choose.value; render(); });
+  choose.addEventListener('change', () => {
+    const crossed = (filter === 'archived') !== (choose.value === 'archived'); filter = choose.value;
+    if (crossed) { unread = true; cards.replaceChildren(); void reload(); } else render();
+  });
   refresh.addEventListener('click', () => void reload()); void reload();
 }
