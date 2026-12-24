@@ -762,7 +762,8 @@ class ChainedNote(Model):
     ref: str
 
 class DerivedNotes(Model):
-    """The live memories extracted from one: a new version with another text, or its removal, withdraws them; a version that says the same keeps them."""
+    """The live memories extracted from one, without the ones another replaced. A new version keeps them if the only changes are its validation, its category, and more evidence or tags; any other change,
+    or its removal, withdraws them."""
     total: COUNT
     validated: COUNT
 

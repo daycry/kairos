@@ -5,7 +5,7 @@ from .auth_scope import invalidate_auth
 from .config import CHUNK_MAX_LIMIT
 from .errors import Conflict, MemoryError, NotFound
 from .store_common import canonical, digest, clean
-from .store_ingest import _prepare_extract
+from .store_ingest import _prepare_extract, keeps_extracted
 
 CHUNK_INSERT_BATCH = 50  # fragments per `executemany` of `complete_job` (each one is its own wait, so its own client-side plazo)
 DEFAULT_MAX_ATTEMPTS = 3  # the cap of `claim_job` when nobody told the store otherwise; the worker passes MEMORY_MAX_ATTEMPTS (`store.max_attempts`)
@@ -117,19 +117,22 @@ def reprocess_extraction(store,actor,project_id):
         return {'project_id':project_id,'reprocessed':len(rows)}
 
 
-# How many of the versions after the one a job read say the same four texts (`store_ingest.EXTRACTED_TEXT`) and asked for no extraction of their own. Primary key of `item_versions`.
-SAME_TEXT_SINCE = """SELECT count(*) AS n FROM memory.item_versions r JOIN memory.item_versions v ON v.project_id=r.project_id AND v.item_id=r.item_id AND v.version>r.version AND v.version<=%s
-    WHERE r.project_id=%s AND r.item_id=%s AND r.version=%s AND r.canonical_hash=%s AND COALESCE(v.body->>'generate','false')='false'
-    AND COALESCE(v.body->'payload'->>'title','')=COALESCE(r.body->'payload'->>'title','') AND COALESCE(v.body->'payload'->>'content','')=COALESCE(r.body->'payload'->>'content','')
-    AND COALESCE(v.body->'payload'->>'problem','')=COALESCE(r.body->'payload'->>'problem','') AND COALESCE(v.body->'payload'->>'correction','')=COALESCE(r.body->'payload'->>'correction','')"""
+CARRIED_VERSIONS = 50  # the versions after the one of the job that are read, whole, to know whether it still serves; with more of them it does not
+# The version of a job and the ones after it. Primary key of `item_versions`.
+VERSIONS_SINCE = """SELECT version,canonical_hash,body->'payload' AS payload,COALESCE(body->>'generate','false')<>'false' AS generate FROM memory.item_versions
+    WHERE project_id=%s AND item_id=%s AND version BETWEEN %s AND %s ORDER BY version"""
 
 
 def carried_extraction(c,row,current):
-    """Whether an `extract` job of an earlier version still serves the current one: every version since then says the same and none asked for an extraction (T-90). Validating a memory
-    must not lose the extraction that was waiting or running, as it does not withdraw one that had ended. A module function, not a Store method: `store_surface.json` does not change."""
+    """Whether an `extract` job of an earlier version still serves the current one (T-90): no version since then asked for an extraction, and each one keeps what was extracted from the one
+    before (`keeps_extracted`), because the model read the version that was current when the job was claimed, which may be any of them. Validating a memory must not lose the extraction that was
+    waiting or running, as it does not withdraw one that had ended. A module function, not a Store method: `store_surface.json` does not change."""
     later=current['version']-row['version']
-    return row['destination']=='extract' and row['resource_type']!='document' and later>0 and c.execute(
-        SAME_TEXT_SINCE,(current['version'],row['project_id'],row['item_id'],row['version'],row['canonical_hash'])).fetchone()['n']==later
+    if row['destination']!='extract' or row['resource_type']=='document' or not 0<later<=CARRIED_VERSIONS:
+        return False
+    versions=c.execute(VERSIONS_SINCE,(row['project_id'],row['item_id'],row['version'],current['version'])).fetchall()
+    return len(versions)==later+1 and versions[0]['canonical_hash']==row['canonical_hash'] and all(
+        not after['generate'] and keeps_extracted(before['payload'],after['payload']) for before,after in zip(versions,versions[1:]))
 
 
 class JobsMixin:

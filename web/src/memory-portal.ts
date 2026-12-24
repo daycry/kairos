@@ -3,7 +3,7 @@ import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, creat
 import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, offering, paragraph, payload, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { mountMemory } from './memory-panel.ts';
-import { extractedNote, memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
+import { extractedNote, keepsExtracted, memoryOf, memoryRow, openMemory, typeName, withoutCapture, type MemoryTools } from './memory-card.ts';
 import { entries, menu, routeOf, tabsOf, type View } from './portal-routes.ts';
 import { connectEntry, connectPage, devicePage, requestInAddress } from './connect-page.ts';
 import { deviceEntry } from './device-page.ts';
@@ -503,60 +503,97 @@ function removeDocumentDialog(hit: Hit): void {
 }
 
 function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
-  const editing = !!existing; const old = existing ? payload(existing) : undefined;
+  const editing = !!existing; const opened = existing ? payload(existing) : undefined;
+  /** The version that this form follows: the one that was opened or, if somebody wrote another one meanwhile, that one. */
+  let base = opened;
   const { dialog: d, body, status } = dialog(editing ? 'Corregir memoria' : rule ? 'Nueva regla del proyecto' : 'Nueva memoria', rule ? 'Guarda una guía con procedencia. Su validación exige permiso y evidencia; el texto no se ejecuta como una instrucción.' : 'Guarda una experiencia con su origen. El registro de una nota no la convierte en conocimiento aprobado.');
   const form = el('form', 'memory-form'); const fields = el('fieldset'); fields.className = 'form-fields';
   const allowed = projects.filter(p => may(p.id, 'write'));
   const project = field(fields, 'Proyecto', { name: 'project', required: true, value: text(existing?.project_id, projectId || allowed[0]?.id), choices: allowed.map(p => [p.id, p.title]) });
   if (editing) project.disabled = true;
-  const type = field(fields, 'Tipo de memoria', { name: 'event_type', required: true, value: text(old?.event_type, 'note'), choices: [['note', 'Nota'], ['learning', 'Aprendizaje'], ['correction', 'Corrección'], ['summary', 'Resumen de sesión']] });
-  const title = field(fields, 'Título', { name: 'title', required: true, value: text(old?.title), max: 500 });
-  const contentField = field(fields, 'Contenido y contexto aplicable', { name: 'content', required: true, multiline: true, value: text(old?.content), max: 100000 });
+  const type = field(fields, 'Tipo de memoria', { name: 'event_type', required: true, value: text(opened?.event_type, 'note'), choices: [['note', 'Nota'], ['learning', 'Aprendizaje'], ['correction', 'Corrección'], ['summary', 'Resumen de sesión']] });
+  const title = field(fields, 'Título', { name: 'title', required: true, value: text(opened?.title), max: 500 });
+  const contentField = field(fields, 'Contenido y contexto aplicable', { name: 'content', required: true, multiline: true, value: text(opened?.content), max: 100000 });
   fields.append(el('p', 'hint', 'Puedes marcar fragmentos como <private>…</private>. El servidor oculta esos fragmentos y aplica sus reglas de detección antes de guardar o procesar; revisa siempre el texto porque no identifica todos los datos sensibles. El formulario permanece en la memoria de esta página hasta el envío.'));
-  const row = el('div', 'field-grid'); const session = field(row, 'Sesión de origen', { name: 'session_id', required: true, max: 200, value: text(existing?.session_id) });
-  const agent = field(row, 'Agente o autor', { name: 'agent_id', required: true, max: 200, value: text(existing?.agent_id, actor?.username ?? actor?.id) }); fields.append(row);
-  const problem = field(fields, 'Problema observado', { name: 'problem', multiline: true, max: 10000, value: text(old?.problem) });
-  const correction = field(fields, 'Corrección o decisión', { name: 'correction', multiline: true, max: 10000, value: text(old?.correction) });
-  const evidence = field(fields, 'Evidencia', { name: 'evidence', multiline: true, value: list(old?.evidence).join('\n'), hint: 'Una referencia por línea: prueba, incidencia o fuente que permite comprobar el aprendizaje.' });
+  const row = el('div', 'field-grid'); const session = field(row, 'Sesión de origen', { name: 'session_id', required: true, max: 200, value: text(opened?.session_id) });
+  const agent = field(row, 'Agente o autor', { name: 'agent_id', required: true, max: 200, value: text(opened?.agent_id, actor?.username ?? actor?.id) }); fields.append(row);
+  const problem = field(fields, 'Problema observado', { name: 'problem', multiline: true, max: 10000, value: text(opened?.problem) });
+  const correction = field(fields, 'Corrección o decisión', { name: 'correction', multiline: true, max: 10000, value: text(opened?.correction) });
+  const evidence = field(fields, 'Evidencia', { name: 'evidence', multiline: true, value: list(opened?.evidence).join('\n'), hint: 'Una referencia por línea: prueba, incidencia o fuente que permite comprobar el aprendizaje.' });
   const validation = field(fields, 'Estado de validación', { name: 'validation_status', choices: [] });
   const offerStates = () => {
-    const chosen = validation.value || text(old?.validation_status, 'unverified'); const states = ['unverified', 'observed', ...(may(project.value, 'validate') ? ['validated'] : [])];
+    const chosen = validation.value || text(base?.validation_status, 'unverified'); const states = ['unverified', 'observed', ...(may(project.value, 'validate') ? ['validated'] : [])];
     validation.replaceChildren(...states.map(state => { const option = el('option', '', statusName(state)); option.value = state; return option; }));
     validation.value = states.includes(chosen) ? chosen : 'unverified';
   };
   project.addEventListener('change', offerStates); offerStates();
-  const cat = field(fields, 'Categoría', { name: 'category', max: 200, value: text(old?.category, category) });
-  const tags = field(fields, 'Etiquetas', { name: 'tags', multiline: true, value: withoutCapture(list(old?.tags)).join('\n'), hint: 'Una etiqueta por línea. Conserva comas, comillas y acentos.' });
-  const origin = old?.source && typeof old.source === 'object' ? old.source as Row : {};
-  const uri = field(fields, 'Referencia de origen', { name: 'source_uri', max: 2000, value: text(origin.uri), hint: 'URL o identificador de la fuente. No se ejecuta ni se interpreta como una instrucción.' });
-  const supersedes = field(fields, 'Elemento que corrige (opcional)', { name: 'supersedes', value: text(old?.supersedes), hint: 'Identificador del aprendizaje anterior que esta corrección sustituye.' });
+  const cat = field(fields, 'Categoría', { name: 'category', max: 200, value: editing ? text(opened?.category) : category });
+  const tags = field(fields, 'Etiquetas', { name: 'tags', multiline: true, value: withoutCapture(list(opened?.tags)).join('\n'), hint: 'Una etiqueta por línea. Conserva comas, comillas y acentos.' });
+  const sourceOf = (memory?: Row) => memory?.source && typeof memory.source === 'object' ? memory.source as Row : {};
+  const uri = field(fields, 'Referencia de origen', { name: 'source_uri', max: 2000, value: text(sourceOf(opened).uri), hint: 'URL o identificador de la fuente. No se ejecuta ni se interpreta como una instrucción.' });
+  const supersedes = field(fields, 'Elemento que corrige (opcional)', { name: 'supersedes', value: text(opened?.supersedes), hint: 'Identificador del aprendizaje anterior que esta corrección sustituye.' });
   let number = Number(existing?.version); const place = el('p', 'callout'); const placed = () => { place.textContent = `Elemento ${text(existing?.item_id)} · Versión actual ${number} → nueva versión ${number + 1}`; }; if (editing) { placed(); fields.append(place); }
   const policy = el('p', 'hint'); const policyText = () => { const p = projects.find(p => p.id === project.value); policy.textContent = p?.capture_mode === 'off' ? 'Captura desactivada en este proyecto. Un administrador debe activarla en Proyecto › Captura antes de guardar.' : 'La política del servidor decide qué captura admite este proyecto.'; }; project.addEventListener('change', policyText); policyText(); fields.append(policy);
   // The browser gives back the line breaks of a field in its own way: that is not a change of the text.
-  const plain = (value: string, input: unknown) => input === title ? value.replace(/[\r\n]/g, '') : value.replace(/\r\n?/g, '\n');
-  const same = (input: { value: string }, key: string) => editing && plain(input.value, input) === plain(text(old?.[key]), input);
-  const written = (input: { value: string }, key: string) => same(input, key) ? text(old?.[key]) : input.value;
-  const texts = [[title, 'title'], [contentField, 'content'], [problem, 'problem'], [correction, 'correction']] as const; const sameText = () => texts.every(([input, key]) => same(input, key));
+  const plain = (value: string, input: unknown) => input instanceof HTMLInputElement ? value.replace(/[\r\n]/g, '') : value.replace(/\r\n?/g, '\n');
+  /** Each field, with its name and what it says of a version. `clash`: the person and somebody else changed it. */
+  const shown: { input: typeof title; name: string; of: (memory: Row) => string; say?: (value: string) => string; clash?: boolean }[] = [
+    { input: type, name: 'Tipo de memoria', of: memory => text(memory.event_type, 'note'), say: typeName }, { input: title, name: 'Título', of: memory => text(memory.title) }, { input: contentField, name: 'Contenido', of: memory => text(memory.content) },
+    { input: session, name: 'Sesión de origen', of: memory => text(memory.session_id) }, { input: agent, name: 'Agente o autor', of: memory => text(memory.agent_id) },
+    { input: problem, name: 'Problema observado', of: memory => text(memory.problem) }, { input: correction, name: 'Corrección o decisión', of: memory => text(memory.correction) },
+    { input: evidence, name: 'Evidencia', of: memory => list(memory.evidence).join('\n') }, { input: validation, name: 'Estado de validación', of: memory => text(memory.validation_status, 'unverified'), say: statusName },
+    { input: cat, name: 'Categoría', of: memory => text(memory.category) }, { input: tags, name: 'Etiquetas', of: memory => withoutCapture(list(memory.tags)).join('\n') },
+    { input: uri, name: 'Referencia de origen', of: memory => text(sourceOf(memory).uri) }, { input: supersedes, name: 'Elemento que corrige', of: memory => text(memory.supersedes) }];
+  const untouched = (input: typeof title) => !!base && plain(input.value, input) === plain(shown.find(item => item.input === input)!.of(base), input);
+  const sameText = () => [title, contentField, problem, correction].every(untouched);
+  /** What would be sent now. A field nobody touched goes as it was stored, not as the browser gives it back. */
+  const draft = (): Payload => {
+    const written = (input: typeof title, key: string) => untouched(input) ? text(base?.[key]) : input.value; const entries = (input: typeof title, stored: string[]) => untouched(input) ? stored : lines(input.value);
+    const p: Payload = { title: written(title, 'title'), content: written(contentField, 'content'), category: cat.value, tags: [...new Set([...entries(tags, withoutCapture(list(base?.tags))), ...(rule ? ['kairos:rule'] : [])])], validation_status: validation.value,
+      problem: written(problem, 'problem'), correction: written(correction, 'correction'), evidence: entries(evidence, list(base?.evidence)) };
+    if (uri.value) p.source = untouched(uri) ? sourceOf(base) as unknown as Payload['source'] : { uri: uri.value }; // its label and its mark are of that source
+    if (base?.structured && sameText()) p.structured = base.structured as Payload['structured'];
+    if (supersedes.value) p.supersedes = supersedes.value;
+    // A fact quotes the text it comes from: the ones the new text no longer says are left behind.
+    const kept = (Array.isArray(base?.facts) ? base.facts as Row[] : []).filter(fact => text(fact.evidence_quote) && [p.content, p.problem, p.correction].join('\n').includes(text(fact.evidence_quote)));
+    if (kept.length) p.facts = kept;
+    return p;
+  };
   let derived = existing?.derived as Parameters<typeof extractedNote>[1]; const theirs = el('div', 'their-version'); const change = el('p', 'callout text-change'); change.setAttribute('role', 'status');
   const label = () => {
-    const gone = editing && !sameText() ? extractedNote('Al cambiar el texto', derived) : ''; const said = [gone, editing && old?.structured && !sameText() ? 'Su ficha estructurada describe el texto anterior: no pasa a la versión nueva.' : ''].filter(Boolean).join(' ');
+    const gone = base && !keepsExtracted(base, draft()) ? extractedNote(sameText() ? 'Con este cambio' : 'Al cambiar el texto', derived) : ''; const said = [gone, base?.structured && !sameText() ? 'Su ficha estructurada describe el texto anterior: no pasa a la versión nueva.' : ''].filter(Boolean).join(' ');
     if (change.textContent !== said) change.textContent = said; send.textContent = !editing ? 'Guardar memoria' : gone && derived ? 'Guardar y retirar lo extraído' : 'Guardar siguiente versión';
   };
-  form.append(fields, theirs, change); const send = submitButton(form, ''); label(); for (const [input] of texts) input.addEventListener('input', label);
+  form.append(fields, theirs, change); const send = submitButton(form, ''); label(); for (const { input } of shown) input.addEventListener('input', label);
   const abandon = button('Descartar intento y cerrar', () => { if (confirm('Se descartará este formulario. Si se perdió una respuesta, comprueba la memoria antes de crear otro registro.')) d.close(); }, 'button quiet'); abandon.hidden = true; form.append(abandon); body.append(form);
   let submission = new EventSubmission(); let busy = false;
-  /** Somebody wrote the next version first: read it, and leave what was written here ready to be the one after. */
+  /** Somebody wrote the next version first: read it, and leave this form ready to be the one after. What the person did not touch takes the value of the new version, so that saving does not undo
+   * what somebody else did; what both changed stays as the person wrote it, and is named with its new value. */
   async function overtaken(): Promise<string> {
     const id = text(existing?.item_id); const at = project.value;
     const [history, whole] = await Promise.allSettled([api.request<NoteVersions>(`/v1/notes/${encodeURIComponent(id)}/versions?${new URLSearchParams({ project_id: at })}`),
       api.request<{ items: Row[] }>(`/v1/projects/${encodeURIComponent(at)}/observations/get`, 'POST', { ids: [id], include_state: true })]);
     if (history.status === 'rejected') return history.reason instanceof MemoryApiError && history.reason.status === 404 ? 'Alguien ha retirado esta memoria. Copia lo que quieras conservar.' : `La memoria cambió mientras escribías y no se pudo leer la versión nueva. ${formatError(history.reason)}`;
-    const latest = history.value.versions[0]; if (!latest || latest.version <= number) return '';
-    number = latest.version; derived = history.value.derived; placed(); label(); const now = whole.status === 'fulfilled' ? whole.value.items[0] : undefined;
-    const box = el('div', 'memory-text memory-theirs'); box.hidden = true; box.append(el('h3', '', text(now?.title ?? latest.title, 'Sin título')));
-    for (const [key, name] of [['problem', 'Problema'], ['correction', 'Corrección'], ['content', 'Contenido']] as const) { const said = text(now?.[key] ?? (key === 'content' ? latest.content : '')); if (said) box.append(el('h3', '', name), el('pre', 'prose', said)); }
+    if (whole.status === 'rejected') return `La memoria cambió mientras escribías y no se pudo leer la versión nueva. ${formatError(whole.reason)}`;
+    const now = whole.value.items[0]; if (!now) return 'Alguien ha retirado o sustituido esta memoria. Copia lo que quieras conservar.';
+    if (!(Number(now.version) > number)) return '';
+    number = Number(now.version); derived = history.value.derived; placed();
+    const { versions } = history.value; const before = base!; const touched = new Set(shown.filter(({ input }) => !untouched(input)));
+    base = { ...now, event_type: now.type, agent_id: (versions.find(version => version.version === number) ?? versions[0])?.agent_id ?? before.agent_id };
+    const taken: string[] = []; const values = el('dl', 'key-dates their-values');
+    for (const item of shown) {
+      const value = item.of(base); const moved = plain(value, item.input) !== plain(item.of(before), item.input); const said = item.say?.(value) ?? value;
+      if (!touched.has(item)) { if (moved) { item.input.value = value; taken.push(item.say ? `${item.name} (${said})` : item.name); } continue; }
+      item.clash = !untouched(item.input) && (moved || item.clash);
+      if (item.clash) values.append(el('dt', '', item.name), el('dd', '', said || 'Sin valor'));
+    }
+    offerStates(); label();
+    const box = el('div', 'memory-text memory-theirs'); box.hidden = true; box.append(el('h3', '', text(now.title, 'Sin título')));
+    for (const [key, name] of [['problem', 'Problema'], ['correction', 'Corrección'], ['content', 'Contenido']] as const) { const said = text(now[key]); if (said) box.append(el('h3', '', name), el('pre', 'prose', said)); }
     const see = button('Ver la versión nueva', () => { box.hidden = !box.hidden; see.textContent = box.hidden ? 'Ver la versión nueva' : 'Ocultar la versión nueva'; see.setAttribute('aria-expanded', String(!box.hidden)); }, 'button secondary'); see.setAttribute('aria-expanded', 'false');
-    theirs.replaceChildren(see, box); return `Se guardó la versión ${number} mientras escribías. Lo tuyo sigue aquí: si guardas, será la ${number + 1}.`;
+    theirs.replaceChildren(...(values.childNodes.length ? [el('p', '', 'Alguien cambió también estos campos. Si guardas, queda lo tuyo. En la versión nueva dicen:'), values] : []), see, box);
+    return [`Se guardó la versión ${number} mientras escribías. Lo tuyo sigue aquí: si guardas, será la ${number + 1}.`, taken.length ? `Lo que no habías tocado se ha puesto al día: ${taken.join(', ')}.` : '',
+      values.childNodes.length ? 'Antes de guardar, mira los campos que cambiasteis los dos.' : ''].filter(Boolean).join(' ');
   }
   d.addEventListener('cancel', e => { if (busy || (submission.pending && !send.hidden && !confirm('El envío aún no está confirmado. Cerrar descarta el intento conservado en esta página. Comprueba la memoria antes de crear otro registro.'))) e.preventDefault(); });
   form.addEventListener('submit', async e => { e.preventDefault(); send.disabled = true; busy = true; status.textContent = 'Enviando memoria…';
@@ -565,15 +602,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
         if (projects.find(p => p.id === project.value)?.capture_mode === 'off') throw new Error('La captura está desactivada en este proyecto. Un administrador debe activarla en Proyecto › Captura antes de guardar memoria.');
         if ((type.value === 'learning' || type.value === 'correction') && (!problem.value.trim() || !correction.value.trim())) throw new Error('Indica el problema observado y su corrección para guardar un aprendizaje.');
         if (validation.value === 'validated' && !lines(evidence.value).length) throw new Error('Un aprendizaje validado necesita evidencia.');
-        const p: Payload = { title: written(title, 'title'), content: written(contentField, 'content'), category: cat.value, tags: [...new Set([...lines(tags.value), ...(rule ? ['kairos:rule'] : [])])], validation_status: validation.value,
-          problem: written(problem, 'problem'), correction: written(correction, 'correction'), evidence: lines(evidence.value) };
-        if (uri.value) p.source = uri.value === text(origin.uri) ? { ...origin, uri: uri.value } : { uri: uri.value }; // its label and its mark are of that source
-        if (old?.structured && sameText()) p.structured = old.structured as Payload['structured'];
-        if (supersedes.value) p.supersedes = supersedes.value;
-        // A fact quotes the text it comes from: the ones the new text no longer says are left behind.
-        const kept = (Array.isArray(old?.facts) ? old.facts as Row[] : []).filter(fact => text(fact.evidence_quote) && [p.content, p.problem, p.correction].join('\n').includes(text(fact.evidence_quote)));
-        if (kept.length) p.facts = kept;
-        return createEvent({ projectId: project.value, sessionId: session.value, agentId: agent.value, type: type.value, payload: p,
+        return createEvent({ projectId: project.value, sessionId: session.value, agentId: agent.value, type: type.value, payload: draft(),
           itemId: editing ? text(existing?.item_id) : undefined, version: editing ? number + 1 : 1 });
       });
       // From the card, the card itself shows the new version; only what was hidden needs saying here.

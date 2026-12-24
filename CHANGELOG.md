@@ -18,13 +18,13 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 - **Inicio tells you what to do.** The portal opens there: the notices with their button, what waits for your answer, what each agent left in 24 hours or 7 days, and the tasks in progress. Each number opens the filtered list. If your project is empty, it tells you where to start.
 - **One card for each memory.** It is the same from Memoria, Buscar, Sesiones, the map and Inicio. It shows its state, its origin and its versions. From it you can validate, correct or retire, as your permissions allow. Validating no longer makes you fill in the form: it only asks for evidence if there is none.
 - **Review what is pending in a row.** «Revisar una a una» (Review one by one) opens the first memory that is not validated. When you validate, correct, retire or pass it, the next one opens, and it says how many are left.
-- **If somebody changes the memory while you correct it, you do not lose what you wrote.** You see the new version and decide. Correcting also keeps the label of the source.
+- **If somebody changes the memory while you correct it, you do not lose what you wrote.** You see the new version and decide. What you had not touched takes the new values, and the portal names the fields that you both changed. Correcting also keeps the label of the source.
 - **Memoria has a Documentos (Documents) tab**, and the memories and the rules are filtered by their validation. `GET /v1/projects/{id}/manifest` also gives the title and the category of each document in force.
 - **Sources are no longer links.** The address a memory keeps is shown as text: copy it if you trust it.
 - **What changes for the rest.** Whoever is not a global administrator no longer sees the operations or the history of events in the portal. If they can write, from Inicio they see why the jobs failed, retry them and reconcile the ones without a result. The API answers them as before.
 - **Sesiones says what each one was about and what it did.** You recognise it by its title, its initiative and its date; `GET /v1/sessions` gives `title` and `initiatives`. Its memory, its tools, its tasks and its deliveries open when you ask for them.
 - **The notice of failed jobs only counts the ones that trying again can fix.** The ones of versions already replaced are still in Diagnóstico. `GET /v1/jobs` accepts `retryable=true`. The schema moves to version 19, which only adds an index.
-- **«Ver sesiones» (See sessions) looks for all the ones of that agent**, not only among the loaded. `GET /v1/sessions` accepts `agent_id`.
+- **«Ver sesiones» (See sessions) looks for all the ones that agent worked in**, also the ones another agent opened, and not only among the loaded. `GET /v1/sessions` accepts `agent_id`.
 - **Share a project from the portal.** Proyecto → Compartir (Project → Share) shows who may enter and what each person can do. You give access with an exact email or username, change the level or remove it, and it tells you what each person loses before you confirm. Anybody who is not the owner can leave.
 - **Hand a project on.** You offer it to somebody with access, and nothing changes until they accept. They see the offer, and who makes it, in Inicio, also without access to the project yet. `owner_offer` has `by_username`, and `capabilities.projects.<id>` has `leave`.
 - **Captura explains each choice**, asks you to confirm the consent only for full content, and warns you when the server does not extract facts. If something was left without extracting, a button does it now. Whoever only reads sees what is saved and their own access. With a project chosen in the menu, the page is always about that one.
@@ -37,7 +37,7 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 
 ### Fixed
 
-- **Validating a memory no longer deletes what Kairos extracted from it.** If the new version says the same, what was extracted stays, with its validation. If you change the text or retire it, it is retired as before, and the portal tells you before saving. `GET /v1/notes/{id}/versions` says how many there are in `derived`.
+- **Validating a memory no longer deletes what Kairos extracted from it.** What was extracted stays, with its validation, if you only change the validation or the category, or add evidence or tags. If you change or remove anything else, or retire the memory, it is retired as before, and the portal tells you before saving. `GET /v1/notes/{id}/versions` says how many there are in `derived`.
 
 ### Security
 

@@ -1,7 +1,9 @@
 // T-89 (CA-61, E2E-09): the only card of a memory. The whole portal runs, so each case opens it the way a person does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { all } from './boundary-dom.mjs';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { all, createDom, moduleLoader, tick } from './boundary-dom.mjs';
 import { portal, session } from './portal-fixture.mjs';
 
 const id = '11111111-1111-4111-8111-111111111111';
@@ -146,7 +148,7 @@ test('what was extracted from a memory is said before it goes: in Retirar, and i
   assert.doesNotMatch((await opened({ total: 0, validated: 0 }, 'Retirar')).dialog().textContent, /extrajo/); assert.doesNotMatch((await opened(undefined, 'Retirar')).dialog().textContent, /extrajo/, 'an older server does not say');
   assert.doesNotMatch((await opened({ total: 1, validated: 1 }, 'Validar')).dialog().textContent, /extrajo/, 'the same text keeps them');
   const app = await opened({ total: 1, validated: 1 }, 'Corregir'); const warning = () => app.mount.parent.querySelector('.text-change'); assert.equal(warning().textContent, '');
-  await app.fill('evidence', 'otra'); assert.equal(warning().textContent, '');
+  await app.fill('evidence', 'PR 12\notra'); assert.equal(warning().textContent, '');
   await app.fill('content', 'Otro texto'); assert.match(warning().textContent, /Al cambiar el texto se retira la memoria que Kairos extrajo de ella, que ya está validada/); assert.equal(warning().getAttribute('role'), 'status');
   await app.fill('content', stored.content); assert.equal(warning().textContent, '');
 });
@@ -161,9 +163,74 @@ test('Corregir keeps what the form does not show', async () => {
   [sent] = await save(app => app.fill('content', 'uno\ndos'), { content: 'uno\r\ndos' }); assert.equal(sent.content, 'uno\r\ndos'); assert.deepEqual(sent.structured, structured);
 });
 
+// T-90, second review: the notice and the server follow one rule.
+const rule = JSON.parse(readFileSync(new URL('../../docs/contracts/fixtures/extracted-memory.json', import.meta.url), 'utf8'));
+test('the portal answers the shared cases as the server: what goes away with each field', async () => {
+  const load = moduleLoader(vm.createContext({ document: createDom().document, crypto: globalThis.crypto })); const card = await load(new URL('../src/memory-card.ts', import.meta.url)); await card.evaluate();
+  for (const { name, change = {}, drop = [], kept } of rule.cases) {
+    const after = { ...rule.before, ...change }; for (const field of drop) delete after[field];
+    assert.equal(card.namespace.keepsExtracted({ ...rule.before, id, version: 3, provenance: {} }, after), kept, name);
+  }
+});
+
+test('Corregir says that what was extracted goes away for anything that is removed, and not for what is added', async () => {
+  const structured = { schema_version: 'observation.v1', title: 'x' }; const app = await openFrom('?view=memory', memory({ derived: { total: 1, validated: 0 }, item: { structured, evidence: ['PR 12', ' con  espacios '] } })); await app.confirm('Corregir');
+  const warning = () => app.mount.parent.querySelector('.text-change').textContent; assert.equal(warning(), '', 'nothing was touched, however it is written');
+  for (const [name, same, removed] of [['evidence', 'PR 12\ncon  espacios\nPrueba 9', 'PR 12'], ['tags', 'uno,dos\nnueva', 'nueva'], ['source_uri', stored.source.uri, 'https://example.com/otra'], ['supersedes', '', '22222222-2222-4222-8222-222222222222']]) {
+    if (name !== 'evidence') { await app.fill(name, same); assert.equal(warning(), '', name); }
+    await app.fill(name, removed); assert.match(warning(), /Con este cambio se retira la memoria que Kairos extrajo de ella/, name); assert.ok(app.find(n => n.textContent === 'Guardar y retirar lo extraído'));
+    await app.fill(name, name === 'evidence' ? 'PR 12\n con  espacios ' : same); assert.equal(warning(), '', name);
+  }
+  await app.fill('category', 'Otra'); assert.equal(warning(), '');
+});
+
+test('Validar keeps what was extracted: it sends all there was, and says it when it cannot', async () => {
+  const structured = { schema_version: 'observation.v1', nested: { b: 1, a: [2] } }; const item = { structured, supersedes: '22222222-2222-4222-8222-222222222222' }; const older = [{ item_id: item.supersedes, title: 'La vieja', relation: 'older', distance: 1, version: 1, validation_status: 'observed' }];
+  const load = moduleLoader(vm.createContext({ document: createDom().document, crypto: globalThis.crypto })); const card = await load(new URL('../src/memory-card.ts', import.meta.url)); await card.evaluate();
+  let server = memory({ item, chain: older, derived: { total: 1, validated: 1 } }); let app = await openFrom('?view=memory', server); await app.confirm('Validar'); assert.doesNotMatch(app.dialog().textContent, /extrajo/);
+  await app.fill('evidence', 'Prueba 9'); await app.confirm('Confirmar validación'); assert.equal(card.namespace.keepsExtracted({ ...stored, ...item }, server.sent[0].payload), true);
+  // The memory it replaced is gone, and the server refuses to name it: the new version is another one.
+  server = memory({ item, derived: { total: 1, validated: 1 } }); app = await openFrom('?view=memory', server); await app.confirm('Validar'); assert.match(app.dialog().textContent, /También se retira la memoria que Kairos extrajo de ella/);
+});
+
+const overtaken = more => { const server = memory({ derived: { total: 1, validated: 0 }, item: { evidence: ['PR 12'], ...more.item }, reply: (_, times) => times === 1 ? (server.overtake(more.theirs), conflict()) : undefined }); return server; };
+test('over a newer version, what the person did not touch takes the new value', async () => {
+  const theirs = { validation_status: 'validated', evidence: ['PR 12', 'Prueba 9'], category: 'Datos', tags: ['uno,dos', 'nueva'], title: 'Título de ella', source: { uri: 'https://example.com/pr/12', label: 'PR' }, facts: [{ ...facts[0], object: 'fencing' }], structured: { schema_version: 'observation.v1', title: 'suya' } };
+  const server = overtaken({ theirs }); const app = await openFrom('?view=memory', server); await app.confirm('Corregir'); await app.fill('problem', 'Lo mío'); await app.submit('title');
+  const form = app.body.querySelectorAll('dialog').at(-1);
+  assert.deepEqual(['title', 'validation_status', 'evidence', 'category', 'tags', 'problem'].map(name => app.named(name).value), ['Título de ella', 'validated', 'PR 12\nPrueba 9', 'Datos', 'uno,dos\nnueva', 'Lo mío']);
+  assert.match(words(form), /puesto al día: Título, Evidencia, Estado de validación \(Validado\), Categoría, Etiquetas/); assert.equal(form.querySelector('.their-values'), null, 'nobody wrote the same field');
+  await app.submit('title'); const sent = server.sent[1].payload; assert.equal(server.sent[1].version, 5); assert.equal(sent.problem, 'Lo mío');
+  for (const key of ['validation_status', 'evidence', 'category', 'tags', 'title', 'source', 'facts']) assert.deepEqual(sent[key], theirs[key], key);
+  assert.equal(sent.structured, undefined, 'it described the text of before');
+});
+
+test('over a newer version, what both changed is named with its new value before saving', async () => {
+  const server = overtaken({ theirs: { evidence: ['PR 12', '<b>Prueba</b> 9'], category: 'Datos', correction: '', tags: ['mía'], validation_status: 'validated' } }); const app = await openFrom('?view=memory', server); await app.confirm('Corregir');
+  await app.fill('evidence', 'PR 13'); await app.fill('correction', 'Otra'); await app.fill('tags', 'mía'); await app.fill('validation_status', 'observed'); await app.submit('title');
+  const form = app.body.querySelectorAll('dialog').at(-1); const values = form.querySelector('.their-values'); const pairs = values.children.map(n => n.textContent);
+  assert.deepEqual(pairs, ['Corrección o decisión', 'Sin valor', 'Evidencia', 'PR 12\n<b>Prueba</b> 9', 'Estado de validación', 'Validado'], 'the same tags on both sides are no conflict'); assert.equal(all(values).some(n => n.tagName === 'b'), false);
+  assert.match(words(form.querySelector('.their-version')), /también.*Si guardas, queda lo tuyo/i); assert.equal(app.named('evidence').value, 'PR 13'); assert.equal(server.sent.length, 1);
+  await app.submit('title'); assert.deepEqual([server.sent[1].version, server.sent[1].payload.evidence, server.sent[1].payload.validation_status, server.sent[1].payload.category], [5, ['PR 13'], 'observed', 'Datos']);
+});
+
+test('a newer version that cannot be read is not written over', async () => {
+  let down = false; const server = overtaken({ theirs: { content: 'Ajeno' } }); const app = await portal({ route: '?view=memory', handler: async (path, ...rest) => down && path.endsWith('/observations/get') ? new Response('{}', { status: 503 }) : server.handler(path, ...rest) });
+  await app.click(stored.title); await app.confirm('Corregir'); await app.fill('problem', 'Lo mío'); down = true; await app.submit('title');
+  assert.match(app.body.querySelectorAll('dialog').at(-1).textContent, /no se pudo leer la versión nueva/); assert.match(app.body.textContent, /Versión actual 3/); assert.equal(app.named('content').value, stored.content);
+});
+
+test('after a conflict, the notice compares with the version that was just read', async () => {
+  const warning = app => app.mount.parent.querySelector('.text-change').textContent;
+  let server = overtaken({ theirs: { evidence: ['PR 12', 'Prueba 9'] } }); let app = await openFrom('?view=memory', server); await app.confirm('Corregir'); await app.fill('evidence', 'PR 12\nLa mía'); assert.equal(warning(app), ''); await app.submit('title');
+  assert.match(warning(app), /Con este cambio se retira/, 'what I wrote drops the evidence that somebody else has just added'); await app.fill('evidence', 'PR 12\nLa mía\nPrueba 9'); assert.equal(warning(app), '');
+  server = overtaken({ theirs: { content: 'Siempre usa leases' } }); app = await openFrom('?view=memory', server); await app.confirm('Corregir'); await app.fill('content', 'Siempre usa leases'); assert.match(warning(app), /Al cambiar el texto se retira/); await app.submit('title');
+  assert.equal(warning(app), '', 'both wrote the same text');
+});
+
 test('a write that fails after the card is closed is said in the page', async () => {
   let free; const wait = new Promise(resolve => { free = resolve; }); const server = memory({ reply: async () => { await wait; return new Response('{}', { status: 503 }); } }); const app = await openFrom('?view=memory', server);
-  await app.confirm('Validar'); app.find(n => n.tagName === 'button' && n.textContent === 'Confirmar validación').dispatchEvent(new Event('click')); app.dialog().close(); free(); await app.fill('list-filter', '');
+  await app.confirm('Validar'); app.find(n => n.tagName === 'button' && n.textContent === 'Confirmar validación').dispatchEvent(new Event('click')); app.dialog().close(); await tick(); free(); await app.fill('list-filter', '');
   assert.match(app.mount.querySelector('.live-status').textContent, /«La cola usa leases».*no está disponible/);
 });
 
@@ -173,6 +240,12 @@ test('the focus is never left on something that is gone', async () => {
   app.find(n => n.textContent === 'La vieja').focus(); await app.confirm('La vieja'); assert.equal(app.document.activeElement, heading(), 'another memory of the chain');
   app = await openFrom('?view=memory', memory()); app.find(n => n.textContent === 'Corregir').focus(); await app.confirm('Corregir'); await app.fill('content', 'Otro'); await app.submit('title');
   assert.equal(app.body.querySelectorAll('dialog').length, 1, 'saved: the form closes'); assert.equal(app.document.activeElement, heading()); assert.match(app.dialog().textContent, /Corrección guardada/);
+});
+
+test('after Corregir the focus is in the card, also when the network is slower than the closing of the form', async () => {
+  const server = memory(); const app = await portal({ route: '?view=memory', handler: async (path, ...rest) => { if (server.sent.length && path !== '/v1/events') await tick(3); return server.handler(path, ...rest); } });
+  await app.click(stored.title); app.find(n => n.textContent === 'Corregir').focus(); await app.confirm('Corregir'); await app.fill('content', 'Otro'); await app.submit('title'); await tick(20);
+  assert.match(app.dialog().textContent, /Corrección guardada/); assert.match(app.dialog().textContent, /Versión 4/); assert.equal(app.document.activeElement, app.body.querySelectorAll('.memory-title').at(-1));
 });
 
 test('each action is offered only to whoever may do it', async () => {

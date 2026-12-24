@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, Field
 from . import models as m
 from .errors import Forbidden, NotFound
 from .oauth_routes import CHALLENGE
-from .portal_store import JOB_STATES, RETRYABLE, VALIDATION_STATUSES
+from .portal_store import AGENT_EVENTS, JOB_STATES, RETRYABLE, VALIDATION_STATUSES
 from .store_auth import key_alerts
 from .store_graph import DOCUMENT_REF
 
@@ -39,7 +39,7 @@ async def note_filters(validation: dict = Depends(validation_filter), recent: di
     return {**validation, **recent}
 
 
-async def session_filters(agent_id: Annotated[str | None, Query(max_length=200, description='Only the sessions of this agent, filtered in the server before the page.')] = None, recent: dict = Depends(recent_filters)):
+async def session_filters(agent_id: Annotated[str | None, Query(max_length=200, description='Only the sessions this agent opened, and the ones it worked in according to the newest events of the project, as many as `GET /v1/overview` counts. Filtered in the server before the page.')] = None, recent: dict = Depends(recent_filters)):
     return {'agent_id': agent_id or None, **recent}
 
 
@@ -61,7 +61,7 @@ OVERVIEW_PROJECTS = 100  # as many as `GET /v1/projects` lists
 JOBS_CAP = 500  # jobs counted per project and state; from here on the count means «this many or more»
 MEMORY_WINDOW, MEMORY_BUDGET = 5000, 20_000  # the newest live memories counted per project, and in the whole answer (shared among its projects)
 FACTS_SCAN = 10_000  # memories older than the ones counted that are looked at, in the whole answer, for facts nobody draws
-EVENT_WINDOW, EVENT_BUDGET = 2000, 10_000  # the same for the events since `since`
+EVENT_WINDOW, EVENT_BUDGET = AGENT_EVENTS, 10_000  # the same for the events since `since`; `GET /v1/sessions?agent_id=` looks at no fewer
 WORK_LISTS, WORK_BUDGET = 50, 500  # the newest lists read per project (of the team, and of the caller), and in the whole answer: one list may hold 128 KB
 WORK_ITEMS = 10  # entries of work shown per project (the counts are of all of them)
 OVERVIEW_AGENTS = 20  # agents shown per project
@@ -332,7 +332,7 @@ def note_versions(store, actor, project_id, item_id, limit=20, before=None):
         rows = c.execute('SELECT version,canonical_hash,body FROM memory.item_versions WHERE project_id=%s AND item_id=%s AND version<%s ORDER BY version DESC LIMIT %s',
                          (project_id, item_id, before or 2147483647, limit+1)).fetchall()
         # index `memory_item_parent`
-        derived = c.execute("SELECT count(*) AS total,count(*) FILTER (WHERE payload->>'validation_status'='validated') AS validated FROM memory.memory_items WHERE project_id=%s AND parent_item_id=%s AND NOT deleted",
+        derived = c.execute("SELECT count(*) AS total,count(*) FILTER (WHERE payload->>'validation_status'='validated') AS validated FROM memory.memory_items WHERE project_id=%s AND parent_item_id=%s AND NOT deleted AND superseded_by IS NULL",
                             (project_id, item_id)).fetchone()
         chain = c.execute(CHAIN_SQL, {'project': project_id, 'item': item_id, 'depth': CHAIN_DEPTH, 'items': CHAIN_ITEMS}).fetchall()
     versions, size = [], 0

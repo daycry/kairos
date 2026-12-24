@@ -18,13 +18,13 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 - **Inicio te dice qué hacer.** El portal se abre ahí: los avisos con su botón, lo que espera tu respuesta, lo que ha dejado cada agente en 24 horas o 7 días y las tareas en curso. Cada cifra abre la lista filtrada. Si tu proyecto está vacío, te dice por dónde empezar.
 - **Una sola ficha para cada memoria.** Es la misma desde Memoria, Buscar, Sesiones, el mapa e Inicio. Enseña su estado, su origen y sus versiones. Desde ella puedes validar, corregir o retirar, según tus permisos. Validar ya no te hace rellenar el formulario: solo pide evidencia si no la hay.
 - **Revisa lo pendiente en cadena.** «Revisar una a una» abre la primera memoria sin validar. Al validarla, corregirla, retirarla o pasarla se abre la siguiente, y te dice cuántas quedan.
-- **Si alguien cambia la memoria mientras la corriges, no pierdes lo escrito.** Ves la versión nueva y decides. Corregir conserva también la etiqueta de la fuente.
+- **Si alguien cambia la memoria mientras la corriges, no pierdes lo escrito.** Ves la versión nueva y decides. Lo que no habías tocado toma los valores nuevos, y el portal nombra los campos que habéis cambiado los dos. Corregir conserva también la etiqueta de la fuente.
 - **Memoria tiene la pestaña Documentos**, y las memorias y las reglas se filtran por su validación. `GET /v1/projects/{id}/manifest` devuelve además el título y la categoría de cada documento vigente.
 - **Las fuentes ya no son enlaces.** La dirección que guarda una memoria se enseña como texto: cópiala si te fías de ella.
 - **Qué cambia para los demás.** Quien no es administrador global ya no ve en el portal las operaciones ni el historial de eventos. Si puede escribir, desde Inicio ve la causa de los trabajos fallidos, los reintenta y concilia los que no tienen resultado. La API les responde igual que antes.
 - **Sesiones cuenta de qué iba cada una y qué hizo.** La reconoces por su título, su iniciativa y su fecha; `GET /v1/sessions` da `title` e `initiatives`. Su memoria, sus herramientas, sus tareas y sus entregas se abren cuando las pides.
 - **El aviso de trabajos fallidos solo cuenta los que se arreglan reintentando.** Los de versiones ya sustituidas siguen en Diagnóstico. `GET /v1/jobs` admite `retryable=true`. El esquema pasa a la versión 19, que solo añade un índice.
-- **«Ver sesiones» busca todas las de ese agente**, no solo entre las cargadas. `GET /v1/sessions` admite `agent_id`.
+- **«Ver sesiones» busca todas las sesiones en las que trabajó ese agente**, también las que abrió otro, y no solo entre las cargadas. `GET /v1/sessions` admite `agent_id`.
 - **Comparte un proyecto desde el portal.** Proyecto → Compartir enseña quién puede entrar y qué puede hacer cada persona. Das acceso con un correo o usuario exacto, cambias el nivel o lo quitas, y te dice qué pierde cada persona antes de confirmar. Cualquiera que no sea la persona propietaria puede salir.
 - **Pasa un proyecto a otra persona.** Se lo ofreces a alguien con acceso y nada cambia hasta que acepta. Verá la oferta, y quién se la hace, en Inicio, aunque todavía no pueda entrar en el proyecto. `owner_offer` lleva `by_username`, y `capabilities.projects.<id>` lleva `leave`.
 - **Captura explica cada opción**, pide confirmar el consentimiento solo con el contenido completo y te avisa cuando el servidor no extrae hechos. Si algo se quedó sin extraer, un botón lo hace ahora. Quien solo lee ve qué se guarda y qué acceso tiene. Con un proyecto elegido en el menú, la página trata siempre de ese.
@@ -37,7 +37,7 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 
 ### Corregido
 
-- **Validar una memoria ya no borra lo que Kairos extrajo de ella.** Si la versión nueva dice lo mismo, lo extraído sigue vivo, con su validación. Si cambias el texto o la retiras, se retira como antes, y el portal te avisa antes de guardar. `GET /v1/notes/{id}/versions` dice cuántas son en `derived`.
+- **Validar una memoria ya no borra lo que Kairos extrajo de ella.** Lo extraído sigue vivo, con su validación, si solo cambias la validación o la categoría, o añades evidencia o etiquetas. Si cambias o quitas cualquier otra cosa, o retiras la memoria, se retira como antes, y el portal te avisa antes de guardar. `GET /v1/notes/{id}/versions` dice cuántas son en `derived`.
 
 ### Seguridad
 

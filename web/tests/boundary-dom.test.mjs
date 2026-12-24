@@ -66,6 +66,15 @@ test('a confirmation dialog is answered only by a button inside it and closing i
   assert.equal(app.dialog(), undefined);
 });
 
+test('a dialog says close later, as a browser does, and the focus is never on something that is gone', async () => {
+  const { document, body } = createDom(); const make = tag => { const node = document.createElement(tag); body.append(node); return node; };
+  const trigger = make('button'); const dialog = make('dialog'); const other = make('button'); const said = [];
+  dialog.addEventListener('close', () => said.push('close')); trigger.focus(); dialog.showModal(); assert.equal(document.activeElement, dialog);
+  dialog.close(); said.push('after'); assert.equal(document.activeElement, trigger, 'the focus comes back at once'); dialog.close();
+  await new Promise(resolve => setImmediate(resolve)); assert.deepEqual(said, ['after', 'close'], 'once, and after what closed it');
+  other.focus(); other.disabled = true; assert.equal(document.activeElement, body); other.disabled = false; other.focus(); other.remove(); assert.equal(document.activeElement, body); other.focus(); assert.equal(document.activeElement, body);
+});
+
 test('a submit button of a form inside the dialog sends that form, and a radio stays checked on a second click', async () => {
   const { document, body } = createDom();
   const app = fixtureApi(body);

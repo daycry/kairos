@@ -151,6 +151,17 @@ class OverviewTests(OverviewFixture):
                          {'claude': (3, 2, {'note': 3}), 'codex': (4, 1, {'correction': 1, 'note': 3})})
         self.assertFalse(project['jobs']['capped'] or project['memories']['truncated'] or project['activity']['truncated'])
 
+    def test_the_sessions_an_agent_worked_in_are_the_ones_its_figure_leads_to(self):
+        self.fill('p1')
+        self.ingest('p1', agent_id='reviewer', session_id='s1')  # a session that another agent opened
+        self.ingest('p1', agent_id='reviewer', session_id='s3')
+        headers = self.bearer()
+        agents = self.get('/v1/overview', headers, since=SINCE)['projects'][0]['activity']['agents']
+        self.assertEqual({agent['agent_id']: agent['sessions'] for agent in agents}, {'claude': 2, 'codex': 1, 'reviewer': 2})
+        for agent in agents:
+            with self.subTest(agent=agent['agent_id']):
+                self.assertEqual(len(self.listed('/v1/sessions', headers, 'p1', order='recent', agent_id=agent['agent_id'])), agent['sessions'])
+
     def test_the_open_work_is_the_one_of_the_team_and_of_the_caller_as_the_boards_show_it(self):
         self.fill('p1')
         headers = self.session('root-user')
@@ -570,14 +581,14 @@ class NoteVersionTests(OverviewFixture):
         self.assertEqual(([row['version'] for row in cut['versions']], cut['has_more']), ([3], True))
         self.assertEqual(self.get(path.replace(item['item_id'], item['item_id'].upper()), self.bearer(), project_id='p1')['item_id'], item['item_id'])
 
-    def test_the_answer_counts_the_live_memories_extracted_from_it(self):
+    def test_the_answer_counts_the_live_memories_extracted_from_it_and_not_the_ones_another_replaced(self):
         item = self.ingest()
         path = f"/v1/notes/{item['item_id']}/versions"
         self.assertEqual(self.get(path, self.bearer(), project_id='p1')['derived'], {'total': 0, 'validated': 0})
-        for status, deleted in (('unverified', False), ('validated', False), ('validated', True)):
+        for status, deleted, replaced in (('unverified', False, None), ('validated', False, None), ('validated', True, None), ('validated', False, 'another')):
             child = self.ingest(payload={'validation_status': status, 'evidence': ['fixture://review']})
             with self.store.transaction() as c:
-                c.execute('UPDATE memory.memory_items SET parent_item_id=%s,parent_version=1,deleted=%s WHERE project_id=%s AND id=%s', (item['item_id'], deleted, 'p1', child['item_id']))
+                c.execute('UPDATE memory.memory_items SET parent_item_id=%s,parent_version=1,deleted=%s,superseded_by=%s WHERE project_id=%s AND id=%s', (item['item_id'], deleted, replaced, 'p1', child['item_id']))
         self.assertEqual(self.get(path, self.bearer(), project_id='p1')['derived'], {'total': 2, 'validated': 1})
 
     def test_the_chain_goes_both_ways_and_a_cycle_ends(self):

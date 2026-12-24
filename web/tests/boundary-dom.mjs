@@ -23,7 +23,10 @@ export function matches(node, selector) {
 
 /** A document with `body` and the element classes the modules create (`HTMLElement`, `HTMLInputElement`, …). Captured text can only become text: `innerHTML` throws. */
 export function createDom() {
-  const document = Object.assign(new EventTarget(), { activeElement: null });
+  const document = new EventTarget(); let active;
+  // An element that leaves the page, or is disabled or hidden, does not keep the focus: it is on `body`, where a person with a keyboard starts again.
+  const focusable = node => { if (!node.isConnected || node.disabled) return false; for (let at = node; at; at = at.parent) if (at.hidden || at.tagName === 'dialog' && !at.open) return false; return true; };
+  Object.defineProperty(document, 'activeElement', { get: () => active && focusable(active) ? active : document.body });
   class Element extends EventTarget {
     constructor(tag = 'div') {
       super(); this.tagName = tag; this.children = []; this.dataset = {}; this.style = {}; this.attributes = {}; this.value = ''; this.text = ''; this.checked = false;
@@ -36,7 +39,7 @@ export function createDom() {
       };
     }
     set innerHTML(_) { throw new Error('Captured HTML must never be inserted'); }
-    set textContent(value) { this.text = String(value); this.children = []; }
+    set textContent(value) { this.children.forEach(n => n.parent = undefined); this.text = String(value); this.children = []; }
     get textContent() { return this.text + this.children.map(c => c.textContent).join(' '); }
     get childNodes() { return this.children; }
     get firstElementChild() { return this.children[0]; }
@@ -48,12 +51,13 @@ export function createDom() {
     setAttribute(name, value) { this.attributes[name] = value; }
     getAttribute(name) { return this.attributes[name]; }
     removeAttribute(name) { delete this.attributes[name]; }
-    focus(options) { this.focused = true; this.focusOptions = options; document.activeElement = this; }
-    blur() { this.focused = false; if (document.activeElement === this) document.activeElement = null; }
+    focus(options) { if (!focusable(this)) return; this.focused = true; this.focusOptions = options; active = this; }
+    blur() { this.focused = false; if (active === this) active = undefined; }
     select() { this.focus(); }
     scrollIntoView(options) { this.scrolled = true; this.scrollOptions = options; }
-    showModal() { this.open = true; this.focus(); }
-    close(value) { if (value !== undefined) this.returnValue = value; this.open = false; this.dispatchEvent(new Event('close')); }
+    // As in a browser: `close()` gives the focus back at once to what had it before, and says `close` LATER, when the code that closed it has gone on.
+    showModal() { this.before = document.activeElement; this.open = true; this.focus(); }
+    close(value) { if (!this.open) return; if (value !== undefined) this.returnValue = value; this.open = false; this.before?.focus(); setImmediate(() => this.dispatchEvent(new Event('close'))); }
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); this.parent = undefined; }
     reportValidity() { return true; }
     requestSubmit() { this.dispatchEvent(new Event('submit', { cancelable: true })); }
