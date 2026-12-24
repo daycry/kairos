@@ -336,7 +336,7 @@ Each list belongs to the authenticated actor and to one project. Two keys of the
 }
 ```
 
-Send this object to `work_state_write`. `expected_version: 0` requires a new list; to change an existing one use the version you retrieved. Keep the `request_id` and the whole object after a timeout. Repeating it returns its original receipt; using it again with other content is a conflict. `fields.task` selects a task, `null` removes a field, and the states are `todo`, `doing`, `done` and `dropped`. Without `task`, the fields describe the list. The cards of **Mi trabajo** (My work) show `description`, `summary` and `needs_input`.
+Send this object to `work_state_write`. `expected_version: 0` requires a new list; to change an existing one use the version you retrieved. Keep the `request_id` and the whole object after a timeout. Repeating it returns its original receipt; using it again with other content is a conflict. `fields.task` selects a task, `null` removes a field, and the states are `todo`, `doing`, `done` and `dropped`. Without `task`, the fields describe the list. The cards of **Trabajo → Mías** (Work → Mine) show `description`, `summary` and `needs_input`.
 
 The web uses `GET` and `POST /v1/projects/{project_id}/work-state` over the same stored data. Marking a task as done does not validate knowledge or prove that a technical check has passed. The list keeps revisions and history; a restart does not delete it.
 
@@ -455,7 +455,7 @@ The facts that a client sends in `payload.facts` (`subject`, `predicate`, `objec
 
 Rules:
 
-- **Unknown = free text.** A predicate that is not in the list is accepted and stored as free text: the list refuses nothing. Only the predicates of the list get their own style and filter in the **Mapa** (Map), with `structural: true` in their link.
+- **Unknown = free text.** A predicate that is not in the list is accepted and stored as free text: the list refuses nothing. Only the predicates of the list get their own style and filter in **Buscar → Ver como mapa** (Search → See as a map), with `structural: true` in their link.
 - **Written exactly like this**, in lower case and with an underscore. A variant (`Toca`, `toca a`) is free text.
 - **Versioned.** `GET /v1/auth/me` publishes the supported version in `capabilities.features.fact_predicates`. If it is missing, the server is earlier than the list and draws every fact the same way. A new version only adds predicates; it never changes or removes one, so a client of version 1 stays valid.
 - **No negotiation.** A client only sends the predicates of the version it knows, even if the server announces a higher one. If the server announces a lower one, the client sends them anyway: the ones the server does not know are stored as free text.

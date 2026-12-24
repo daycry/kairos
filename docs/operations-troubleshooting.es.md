@@ -21,7 +21,7 @@ La última orden es solo para el despliegue avanzado. Reúne el estado y los úl
 | Una persona no puede entrar | No tiene usuario, está deshabilitada o su cuenta no está vinculada | `list-identities`, y después `link-identity` o una invitación ([identidad](identity.es.md)) |
 | Lo guardado no aparece en la búsqueda | El trabajador no avanza | [Cola atascada](operations-monitoring.es.md#cola-atascada) |
 | La búsqueda encuentra palabras pero no significados | Ollama no responde o falta el modelo | [Conectar con Ollama](operations-tuning.es.md#conectar-con-ollama) |
-| Un agente no guarda nada | Captura desactivada en el proyecto, o cola en el equipo | Política del proyecto en **Configuración**, y `kairos doctor --online` en el equipo |
+| Un agente no guarda nada | Captura desactivada en el proyecto, o cola en el equipo | Política del proyecto en **Proyecto → Captura**, y `kairos doctor --online` en el equipo |
 | `memory-worker` en `unhealthy` | No llega a la base o el bucle se paró | [Healthchecks](operations-monitoring.es.md#healthchecks-de-los-servicios) |
 | Todos reciben 429 | La API ve la IP del proxy | [IP del cliente](operations-access.es.md#si-todos-reciben-429-a-la-vez) |
 | `migrate` falla a los 5 s | Otra sesión o una copia usa las tablas | [Si la migración falla](operations-upgrade.es.md#si-la-migración-falla) |
@@ -73,7 +73,7 @@ Una búsqueda en la que solo falla una capa responde 200 con `partial`. No es un
 
 ## Trabajos fallidos
 
-Cada escritura deja trabajos que el servidor hace después. Míralos en el portal, en **Operaciones**. Las memorias están guardadas aunque su trabajo falle: solo falta indexarlas.
+Cada escritura deja trabajos que el servidor hace después. El administrador global los ve en el portal, en **Diagnóstico → Operaciones**. Quien no lo es, y tiene `write` en el proyecto, ve la causa en **Inicio → Avisos**, con **Ver la causa**, y reintenta desde ahí. Las memorias están guardadas aunque su trabajo falle: solo falta indexarlas.
 
 | Código | Qué significa | Qué hacer |
 |---|---|---|
@@ -88,7 +88,7 @@ Cada escritura deja trabajos que el servidor hace después. Míralos en el porta
 | `store_error` | La base dio un error al guardar | Registros de `memory-worker` y de `memory-postgres` |
 | `destination_retired`, `unsupported_destination` | Trabajo de una versión antigua | Nada |
 
-Corrige primero la causa. Después reintenta: **Reintentar pendientes** en la tarjeta de la operación, o `POST /v1/jobs/{id}/retry`. Para muchos documentos a la vez usa [`backfill-chunks --retry-failed`](operations-tuning.es.md#rellenar-los-fragmentos-que-faltan).
+Corrige primero la causa. Después reintenta: **Reintentar pendientes** en la tarjeta de la operación, **Reintentar** en el aviso de Inicio, o `POST /v1/jobs/{id}/retry`. Para muchos documentos a la vez usa [`backfill-chunks --retry-failed`](operations-tuning.es.md#rellenar-los-fragmentos-que-faltan).
 
 **«Por conciliar» no es lo mismo que «Fallido».** El destino puede haber recibido el contenido. Pulsa **Conciliar resultado**, que lo comprueba antes de volver a enviar.
 

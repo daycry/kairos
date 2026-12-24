@@ -360,7 +360,7 @@ The portal calls `GET /v1/users/directory` to show the exact state and permissio
 
 ## Transfer the ownership of a project
 
-**Portal.** In **Proyecto → Compartir** (Project → Share), choose one of the people with access and press **Ofrecer el proyecto** (Offer the project). They see the offer in **Inicio** (Home) and accept or decline it. Until then nothing changes, and you can press **Retirar la oferta** (Withdraw the offer). Removing the access of a person from the portal also withdraws an offer made to them; with the API these are two separate calls.
+**Portal.** In **Proyecto → Compartir** (Project → Share), choose one of the people with access and press **Ofrecer el proyecto** (Offer the project). They see the offer in **Inicio** (Home) and accept or decline it. Until then nothing changes, and you can press **Retirar la oferta** (Withdraw the offer). Removing the access of a person also withdraws an offer made to them, from the portal and with the API.
 
 The owner or the general administrator can offer a non-personal project with `PUT /v1/projects/{id}/owner` and the body `{"actor_id":"id-of-the-receiver"}`. If the receiver already owns it, the server answers 409 `offer_to_owner`, keeps the earlier offer and records no event. If it accepts the offer, it answers 202 and replaces the earlier one. Until the receiver accepts, the project keeps its owner, its permissions and its place in the quota.
 

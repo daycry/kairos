@@ -352,7 +352,7 @@ El portal pide `GET /v1/users/directory` para mostrar el estado y los permisos e
 
 ## Transferir la propiedad de un proyecto
 
-**Portal.** En **Proyecto → Compartir**, elige a una de las personas con acceso y pulsa **Ofrecer el proyecto**. Verá la oferta en **Inicio** y podrá aceptarla o rechazarla. Hasta entonces no cambia nada, y puedes pulsar **Retirar la oferta**. Quitar el acceso a una persona desde el portal retira también la oferta que tuviera; con la API son dos llamadas distintas.
+**Portal.** En **Proyecto → Compartir**, elige a una de las personas con acceso y pulsa **Ofrecer el proyecto**. Verá la oferta en **Inicio** y podrá aceptarla o rechazarla. Hasta entonces no cambia nada, y puedes pulsar **Retirar la oferta**. Quitar el acceso a una persona retira también la oferta que tuviera, desde el portal y con la API.
 
 El propietario o el administrador general puede ofrecer un proyecto no personal con `PUT /v1/projects/{id}/owner` y el cuerpo `{"actor_id":"id-del-receptor"}`. Si el receptor ya es el propietario, el servidor responde 409 `offer_to_owner` y conserva la oferta anterior sin registrar ningún evento. Si admite la oferta, responde 202 y reemplaza la anterior. Hasta que el receptor acepte, el proyecto conserva su propietario, sus permisos y su cómputo de cuota.
 

@@ -75,7 +75,7 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api cat /tmp/kairos-
 
 Si la API está arrancando, espera unos segundos y repite únicamente el segundo comando. En Git Bash de Windows, pon `MSYS_NO_PATHCONV=1` delante de ese comando o usa PowerShell.
 
-Abre [http://127.0.0.1:5173/](http://127.0.0.1:5173/) y escribe el código temporal. A Kairos se entra con Google, así que el asistente pide un cliente de Google tuyo (gratuito): muestra la dirección exacta que debes registrar y tú copias el ID, el secreto y tu correo de Google. Al terminar, pulsa **Entrar con Google**, abre **Configuración** y crea tu primer proyecto. [Paso a paso](docs/server-install.es.md#primer-acceso).
+Abre [http://127.0.0.1:5173/](http://127.0.0.1:5173/) y escribe el código temporal. A Kairos se entra con Google, así que el asistente pide un cliente de Google tuyo (gratuito): muestra la dirección exacta que debes registrar y tú copias el ID, el secreto y tu correo de Google. Al terminar, pulsa **Entrar con Google**, abre **Proyecto → Captura** y crea tu primer proyecto. [Paso a paso](docs/server-install.es.md#primer-acceso).
 
 El Compose fija sus cinco imágenes por digest, las descarga de `ghcr.io/daycry/kairos` y publica un solo puerto, en el propio host. En un servidor remoto prepara un proxy HTTPS **antes** del primer acceso: el asistente guarda el origen exacto de tu navegador.
 
@@ -98,7 +98,7 @@ El navegador abre Kairos. Elige los proyectos, los permisos y durante cuánto ti
 
 **Con una clave y el instalador.** Su puente sirve también para programas que no saben iniciar sesión.
 
-1. En **Configuración → Tokens y claves**, crea un token para tu proyecto con los permisos que necesite el agente. Guárdalo en un fichero privado fuera del repositorio.
+1. En **Proyecto → Claves**, crea un token para tu proyecto con los permisos que necesite el agente. Guárdalo en un fichero privado fuera del repositorio.
 2. Sigue la [guía del cliente](docs/install.es.md). Necesita Node 20.12 o posterior y un comando, que primero te enseña lo que va a escribir. El cliente `@daycry/kairos` está en la 0.4.2, funciona con el servidor 0.7.0 y no está en npm: su paquete se genera desde un clon.
 3. En tu proyecto, comprueba la conexión:
 
@@ -114,7 +114,7 @@ El navegador abre Kairos. Elige los proyectos, los permisos y durante cuánto ti
 
 ### Prueba el relevo
 
-Antes, en **Configuración → Proyectos y políticas**, pon **Memoria que se puede capturar** en **Resúmenes y aprendizajes** y pulsa **Guardar política**. Hasta entonces, un proyecto nuevo no acepta ninguna memoria, tampoco las que pides tú.
+Antes, en **Proyecto → Captura**, pon **Memoria que se puede capturar** en **Resúmenes y aprendizajes** y pulsa **Guardar política**. Hasta entonces, un proyecto nuevo no acepta ninguna memoria, tampoco las que pides tú.
 
 El viernes acuerdas con Claude Code cómo evitar cobros duplicados. El lunes abres Codex en otra máquina.
 
@@ -126,7 +126,7 @@ El viernes acuerdas con Claude Code cómo evitar cobros duplicados. El lunes abr
 
 > Busca en Kairos qué acordamos sobre los cobros duplicados. Explica el motivo, enlaza la entrada original y dime si ya se ha validado.
 
-Abre **Memoria y aprendizajes** en el portal para revisar el texto guardado y su origen. Si la entrada aún se está procesando, el agente puede consultar el recibo con `event_status`.
+Abre **Memoria → Memorias** en el portal para revisar el texto guardado y su origen. Si la entrada aún se está procesando, el agente puede consultar el recibo con `event_status`.
 
 ## Herramientas MCP
 

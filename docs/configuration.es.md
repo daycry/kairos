@@ -58,7 +58,7 @@ El script lee `.env` y después `.private/memory-platform.env`. Si el directorio
 
 ### Acceso desde el portal
 
-La [guía de identidad](identity.es.md) explica cómo gestionar personas, proyectos y claves. El portal obtiene de `GET /v1/auth/me` las acciones disponibles y los permisos que puedes delegar. Para configurar una clave en un cliente externo, usa el origen que copia **Tokens y claves**. La entrada web dirige `/mcp/` a kairos-mcp y `/v1/` a la API.
+La [guía de identidad](identity.es.md) explica cómo gestionar personas, proyectos y claves. El portal obtiene de `GET /v1/auth/me` las acciones disponibles y los permisos que puedes delegar. Para configurar una clave en un cliente externo, usa el origen que copia **Proyecto → Conectar agente**. La entrada web dirige `/mcp/` a kairos-mcp y `/v1/` a la API.
 
 ## Configuración de Google en `memory-api`
 
@@ -472,7 +472,7 @@ Ningún umbral cumple las dos metas (correcta ≥ 70 % y falsa ≤ 5 %), así qu
 
 ## Proyectos, categorías y permisos
 
-Se gestionan desde **Configuración** en el portal, con permiso de administración.
+Quien tiene `admin` en un proyecto lo gestiona en **Proyecto**: **Captura** y **Compartir**. Las categorías salen del contenido.
 
 - **Política de captura.** `off` no admite capturas nuevas, `summary` admite resúmenes y `full` exige consentimiento explícito para el contenido completo. Cambiarla no borra registros ni colas pendientes.
 - **Permisos.** `read`, `write`, `publish`, `validate` y `admin`, limitados a los proyectos de la clave. Usa una clave por integración con los permisos mínimos. Una clave de agente no abre el portal.
