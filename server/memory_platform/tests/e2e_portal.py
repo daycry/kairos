@@ -653,7 +653,7 @@ def run_feature_views(store, admin):
             page.reload()
             expect(page.get_by_role('heading', name='Asterion team', exact=True)).to_be_visible()
             page.get_by_text('Ver tareas y detalles', exact=True).last.click()
-            expect(page.get_by_text('assignee: Inés', exact=True)).to_be_visible()
+            expect(page.get_by_text('Responsable: Inés', exact=True)).to_be_visible()
         check('A06-manual-team-work-persistence', team, page)
         context.tracing.stop(path=str(OUT/'A06-feature-trace.zip')); browser.close()
 
