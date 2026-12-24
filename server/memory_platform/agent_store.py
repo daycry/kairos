@@ -440,8 +440,9 @@ def _resolve_state_dates(c, project, rows):
             continue
         invalidated = row['deleted'] and row['event_type'] != 'delete'
         if row['event_at'] is None or invalidated:
-            generation = generation_event_id(project, parent, row['parent_version']) if row['event_at'] is None else None
-            children.append((row['id'], generation, parent if invalidated else None, row['event_at']))
+            # The event of the extraction is named after the version it read; `parent_version` is the version the link follows, which a validation of the parent moves on (T-90).
+            generation = generation_event_id(project, parent, row.get('extracted_from') or row['parent_version']) if row['event_at'] is None else None
+            children.append((row['id'], generation, parent if invalidated else None, row['event_at'], row['parent_version']))
 
     dates = {}
     if children:
@@ -461,6 +462,7 @@ SELECT i.id, i.version, i.canonical_hash, i.event_type, i.session_id, i.occurred
        CASE WHEN %s AND NOT i.deleted AND i.superseded_by IS NULL THEN i.payload END AS payload,
        i.payload->>'validation_status' AS validation_status, i.deleted, i.superseded_by,
        i.parent_item_id, i.parent_version, e.created_at AS event_at,
+       CASE WHEN jsonb_typeof(i.payload->'provenance'->'parent_version')='number' THEN i.payload->'provenance'->'parent_version' END AS extracted_from,
        GREATEST(e.created_at, correction.changed_at) AS updated_at
 FROM memory.memory_items i
 LEFT JOIN memory.item_versions v ON v.project_id=i.project_id AND v.item_id=i.id AND v.version=i.version
@@ -475,17 +477,18 @@ ORDER BY i.occurred_at DESC,i.id
 """
 
 # A later correction can replace the parent's superseded_by. Find its first change
-# after the child's event in activity index order, only for implicit deletions.
+# after the child's event in activity index order, only for implicit deletions. The versions
+# the link followed (they said the same) deleted nothing: only one after them did.
 CHILD_DATES = """
 SELECT child.id, GREATEST(g.created_at, (
     SELECT p.created_at FROM memory.events p
     WHERE child.invalidated_parent IS NOT NULL AND p.project_id=%s
       AND p.created_at > COALESCE(child.event_at, g.created_at)
-      AND (p.receipt->>'item_id'=child.invalidated_parent
+      AND ((p.receipt->>'item_id'=child.invalidated_parent AND COALESCE((p.receipt->>'version')::int > child.parent_version, true))
            OR p.body->'payload'->>'supersedes'=child.invalidated_parent)
     ORDER BY p.created_at LIMIT 1
 )) AS updated_at
-FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[])
-     AS child(id, generation_id, invalidated_parent, event_at)
+FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[], %s::int[])
+     AS child(id, generation_id, invalidated_parent, event_at, parent_version)
 LEFT JOIN memory.events g ON g.project_id=%s AND g.id=child.generation_id
 """

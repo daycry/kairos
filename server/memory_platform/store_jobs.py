@@ -117,6 +117,21 @@ def reprocess_extraction(store,actor,project_id):
         return {'project_id':project_id,'reprocessed':len(rows)}
 
 
+# How many of the versions after the one a job read say the same four texts (`store_ingest.EXTRACTED_TEXT`) and asked for no extraction of their own. Primary key of `item_versions`.
+SAME_TEXT_SINCE = """SELECT count(*) AS n FROM memory.item_versions r JOIN memory.item_versions v ON v.project_id=r.project_id AND v.item_id=r.item_id AND v.version>r.version AND v.version<=%s
+    WHERE r.project_id=%s AND r.item_id=%s AND r.version=%s AND r.canonical_hash=%s AND COALESCE(v.body->>'generate','false')='false'
+    AND COALESCE(v.body->'payload'->>'title','')=COALESCE(r.body->'payload'->>'title','') AND COALESCE(v.body->'payload'->>'content','')=COALESCE(r.body->'payload'->>'content','')
+    AND COALESCE(v.body->'payload'->>'problem','')=COALESCE(r.body->'payload'->>'problem','') AND COALESCE(v.body->'payload'->>'correction','')=COALESCE(r.body->'payload'->>'correction','')"""
+
+
+def carried_extraction(c,row,current):
+    """Whether an `extract` job of an earlier version still serves the current one: every version since then says the same and none asked for an extraction (T-90). Validating a memory
+    must not lose the extraction that was waiting or running, as it does not withdraw one that had ended. A module function, not a Store method: `store_surface.json` does not change."""
+    later=current['version']-row['version']
+    return row['destination']=='extract' and row['resource_type']!='document' and later>0 and c.execute(
+        SAME_TEXT_SINCE,(current['version'],row['project_id'],row['item_id'],row['version'],row['canonical_hash'])).fetchone()['n']==later
+
+
 class JobsMixin:
     def retry_job(self,actor,job_id):
         with self.transaction() as c:
@@ -166,7 +181,8 @@ class JobsMixin:
                 table='memory.documents' if row['resource_type']=='document' else 'memory.memory_items'
                 extra=',NULL::text AS superseded_by' if row['resource_type']=='document' else ',superseded_by'
                 current=c.execute('SELECT version,canonical_hash,deleted'+extra+' FROM '+table+' WHERE project_id=%s AND id=%s',(row['project_id'],row['item_id'])).fetchone()
-                if current and current['version']==row['version'] and current['canonical_hash']==row['canonical_hash'] and not current['superseded_by'] and (not current['deleted'] or row['operation']=='delete'):
+                if current and not current['superseded_by'] and (not current['deleted'] or row['operation']=='delete') and (
+                        (current['version']==row['version'] and current['canonical_hash']==row['canonical_hash']) or carried_extraction(c,row,current)):
                     break
                 c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded',lease_until=NULL WHERE id=%s",(row['id'],))
             needs_reconciliation=row['state']=='unknown' or row['state']=='running' or row['attempts']>0
@@ -189,7 +205,7 @@ class JobsMixin:
         if live and current.get('parent_item_id'):
             parent=c.execute('SELECT version,canonical_hash,deleted,superseded_by FROM memory.memory_items WHERE project_id=%s AND id=%s',(row['project_id'],current['parent_item_id'])).fetchone()
             live=bool(parent and not parent['deleted'] and not parent['superseded_by'] and parent['version']==current['parent_version'] and parent['canonical_hash']==current['parent_hash'])
-        if not live or current['version']!=row['version'] or current['canonical_hash']!=row['canonical_hash']:
+        if not live or ((current['version']!=row['version'] or current['canonical_hash']!=row['canonical_hash']) and not carried_extraction(c,row,current)):
             c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded',lease_until=NULL WHERE id=%s",(job_id,))
             return None
         return row

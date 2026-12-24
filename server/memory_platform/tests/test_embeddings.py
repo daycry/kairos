@@ -124,6 +124,8 @@ class EmbeddingTests(unittest.TestCase):
         childjob=self._job({'jobs':[job['id'] for job in jobs]})
         self.assertTrue(self._complete(childjob))
         self.assertEqual(self.store.search_vectors(self.actor,[self.pid],[1,0],MODEL)[0]['item_id'],derived['item_id'])
-        self.store.ingest_event(self.actor,dict(original,event_id=str(uuid.uuid4()),version=2,generate=False))
+        self.store.ingest_event(self.actor,dict(original,event_id=str(uuid.uuid4()),version=2,generate=False))  # the same text: the derived memory follows it
+        self.assertEqual([hit['item_id'] for hit in self.store.search_vectors(self.actor,[self.pid],[1,0],MODEL)],[derived['item_id']])
+        self.store.ingest_event(self.actor,dict(original,event_id=str(uuid.uuid4()),version=3,generate=False,payload=dict(original['payload'],content='Use leases before projection')))
         self.assertEqual(self.store.search_vectors(self.actor,[self.pid],[1,0],MODEL),[])
         self.assertFalse(self.store.has_vectors(self.actor,[self.pid],MODEL))

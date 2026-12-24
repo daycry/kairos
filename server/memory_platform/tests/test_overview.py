@@ -549,6 +549,16 @@ class NoteVersionTests(OverviewFixture):
         self.assertEqual(([row['version'] for row in cut['versions']], cut['has_more']), ([3], True))
         self.assertEqual(self.get(path.replace(item['item_id'], item['item_id'].upper()), self.bearer(), project_id='p1')['item_id'], item['item_id'])
 
+    def test_the_answer_counts_the_live_memories_extracted_from_it(self):
+        item = self.ingest()
+        path = f"/v1/notes/{item['item_id']}/versions"
+        self.assertEqual(self.get(path, self.bearer(), project_id='p1')['derived'], {'total': 0, 'validated': 0})
+        for status, deleted in (('unverified', False), ('validated', False), ('validated', True)):
+            child = self.ingest(payload={'validation_status': status, 'evidence': ['fixture://review']})
+            with self.store.transaction() as c:
+                c.execute('UPDATE memory.memory_items SET parent_item_id=%s,parent_version=1,deleted=%s WHERE project_id=%s AND id=%s', (item['item_id'], deleted, 'p1', child['item_id']))
+        self.assertEqual(self.get(path, self.bearer(), project_id='p1')['derived'], {'total': 2, 'validated': 1})
+
     def test_the_chain_goes_both_ways_and_a_cycle_ends(self):
         oldest = self.ingest(payload={'title': 'Oldest'})
         middle = self.ingest(event_type='correction', payload={'title': 'Middle', 'supersedes': oldest['item_id']})

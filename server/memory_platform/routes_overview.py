@@ -321,6 +321,9 @@ def note_versions(store, actor, project_id, item_id, limit=20, before=None):
             raise NotFound()
         rows = c.execute('SELECT version,canonical_hash,body FROM memory.item_versions WHERE project_id=%s AND item_id=%s AND version<%s ORDER BY version DESC LIMIT %s',
                          (project_id, item_id, before or 2147483647, limit+1)).fetchall()
+        # index `memory_item_parent`
+        derived = c.execute("SELECT count(*) AS total,count(*) FILTER (WHERE payload->>'validation_status'='validated') AS validated FROM memory.memory_items WHERE project_id=%s AND parent_item_id=%s AND NOT deleted",
+                            (project_id, item_id)).fetchone()
         chain = c.execute(CHAIN_SQL, {'project': project_id, 'item': item_id, 'depth': CHAIN_DEPTH, 'items': CHAIN_ITEMS}).fetchall()
     versions, size = [], 0
     for row in rows[:limit]:
@@ -332,6 +335,7 @@ def note_versions(store, actor, project_id, item_id, limit=20, before=None):
                          'occurred_at': body['occurred_at'], 'title': payload.get('title', ''), 'content': payload.get('content', ''), 'category': payload.get('category'),
                          'tags': payload.get('tags') or [], 'validation_status': payload.get('validation_status') or 'observed', 'canonical_hash': row['canonical_hash']})
     return {'project_id': project_id, 'item_id': item_id, 'superseded_by': current['superseded_by'], 'versions': versions, 'has_more': len(rows) > len(versions),
+            'derived': {'total': derived['total'], 'validated': derived['validated']},
             'chain': [{'item_id': row['id'], 'version': row['version'], 'title': row['title'] or '', 'event_type': row['event_type'], 'agent_id': row['agent_id'], 'occurred_at': row['occurred_at'],
                        'validation_status': row['validation_status'], 'relation': 'newer' if row['depth'] > 0 else 'older', 'distance': abs(row['depth']),
                        'ref': f"episodic:{project_id}:{row['id']}:{row['version']}"} for row in chain]}

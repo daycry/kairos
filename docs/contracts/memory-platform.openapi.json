@@ -786,6 +786,28 @@
         "title": "Degraded",
         "type": "object"
       },
+      "DerivedNotes": {
+        "additionalProperties": false,
+        "description": "The live memories extracted from one: a new version with another text, or its removal, withdraws them; a version that says the same keeps them.",
+        "properties": {
+          "total": {
+            "minimum": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "validated": {
+            "minimum": 0,
+            "title": "Validated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "validated"
+        ],
+        "title": "DerivedNotes",
+        "type": "object"
+      },
       "Details": {
         "additionalProperties": false,
         "properties": {
@@ -2658,6 +2680,9 @@
             "title": "Chain",
             "type": "array"
           },
+          "derived": {
+            "$ref": "#/components/schemas/DerivedNotes"
+          },
           "has_more": {
             "title": "Has More",
             "type": "boolean"
@@ -2694,7 +2719,8 @@
           "item_id",
           "versions",
           "has_more",
-          "chain"
+          "chain",
+          "derived"
         ],
         "title": "NoteVersions",
         "type": "object"

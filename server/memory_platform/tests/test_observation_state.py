@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
+from memory_platform.agent_store import _resolve_state_dates
 from memory_platform.tests.test_api import fake_app
 from memory_platform.tests.chain_harness import open_client
 
@@ -69,6 +70,15 @@ class ObservationStateTests(unittest.TestCase):
         self.assertIn(['7611f2a5-5dc0-57d0-96f1-c2d25d5d8720'], second.args[1])
         self.assertIn('g.id=child.generation_id', second.args[0])
         self.assertEqual(response['states'][0]['updated_at'], generated)
+
+    def test_a_link_that_moved_keeps_the_event_of_the_version_that_was_read(self):
+        # A validation of the parent moved the link to version 9 (T-90); the event of the extraction still has the name of version 7.
+        self.connection.execute.return_value.fetchall.return_value = [dict(id='child', updated_at='2026-12-01T10:00:00Z')]
+        row = dict(id='child', parent_item_id='parent', parent_version=9, extracted_from=7, deleted=False, event_type='learning', event_at=None, updated_at=None)
+        _resolve_state_dates(self.connection, 'example', [row])
+        parameters = self.connection.execute.call_args.args[1]
+        self.assertIn(['7611f2a5-5dc0-57d0-96f1-c2d25d5d8720'], parameters)
+        self.assertIn([9], parameters)
 
     def test_known_states_keep_nonlive_content_out(self):
         rows = [dict(id=i, version=2, deleted=i == 'gone', superseded_by='new' if i == 'old' else None,

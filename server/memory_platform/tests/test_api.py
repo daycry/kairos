@@ -284,10 +284,15 @@ class ParityEndpointTests(unittest.TestCase):
         with self.store.transaction() as c:
             child = c.execute("SELECT id FROM memory.memory_items WHERE project_id=%s AND parent_item_id=%s",
                               (self.pid, source['item_id'])).fetchone()['id']
-        self.store.ingest_event(self.admin, event(self.pid, item_id=source['item_id'], version=2))
-        response = self.client.post(self.prefix + '/observations/get', headers=self.reader,
-                                    json={'ids': [child, source['item_id']], 'include_state': True})
-        derived, parent = response.json()['states']
+        def states():
+            response = self.client.post(self.prefix + '/observations/get', headers=self.reader,
+                                        json={'ids': [child, source['item_id']], 'include_state': True})
+            return response.json()['states']
+        extracted, _ = states()
+        self.store.ingest_event(self.admin, event(self.pid, item_id=source['item_id'], version=2, generate=False))  # the same text: the link moves and the memory does not change
+        self.assertEqual(states()[0], extracted)
+        self.store.ingest_event(self.admin, event(self.pid, item_id=source['item_id'], version=3))
+        derived, parent = states()
         self.assertEqual(derived['state'], 'deleted')
         self.assertEqual(derived['updated_at'], parent['updated_at'])
 

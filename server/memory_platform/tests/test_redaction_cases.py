@@ -283,7 +283,7 @@ class RedactionCasesTests(unittest.TestCase):
 
         store = Store('unused')
         connection = Mock()
-        parent = {'deleted': False, 'superseded_by': None, 'payload': {'content': 'public'},
+        parent = {'version': 1, 'canonical_hash': 'hash', 'deleted': False, 'superseded_by': None, 'payload': {'content': 'public'},
                   'session_id': 's', 'agent_id': 'a', 'occurred_at': datetime.now(timezone.utc)}
         connection.execute.return_value.fetchone.side_effect = [parent, None]
         row = {'project_id': 'p', 'item_id': 'i', 'version': 1, 'canonical_hash': 'hash'}

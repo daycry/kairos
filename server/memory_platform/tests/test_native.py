@@ -35,7 +35,8 @@ class NativeMemoryTests(unittest.TestCase):
         self.assertEqual(sum(link['kind']=='fact' for link in graph['links']),1)
         self.assertTrue(all(n['project_id']==pid for n in graph['nodes']))
         self.assertTrue(store.timeline(actor,{'project_ids':[pid],'anchor':{'project_id':pid,'item_id':original['item_id'],'version':1}})['items'])
-        update=dict(original,event_id=str(uuid.uuid4()),version=2,generate=False)
+        # a version that says the same keeps it (test_extracted_link.py); another text withdraws it
+        update=dict(original,event_id=str(uuid.uuid4()),version=2,generate=False,payload=dict(original['payload'],content='Use leases before projection'))
         store.ingest_event(actor,update)
         with self.assertRaises(NotFound):
             store.get_item(actor,pid,derived['item_id'])

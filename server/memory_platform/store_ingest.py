@@ -43,6 +43,14 @@ def generation_event_id(project_id, parent_item_id, parent_version):
     return str(uuid.uuid5(uuid.NAMESPACE_URL, name))
 
 
+EXTRACTED_TEXT = ('title', 'content', 'problem', 'correction')  # what an extraction reads of a memory; `store_jobs.SAME_TEXT_SINCE` compares the same four
+
+
+def same_text(before, after):
+    """Whether two versions of a memory say the same: what was extracted from the first is still true of the second."""
+    return all((before.get(name) or '') == (after.get(name) or '') for name in EXTRACTED_TEXT)
+
+
 def _prepare_extract(receipt, *, scanned=None, scanned_keys=None):
     if scanned is None:
         scanned = set()
@@ -116,6 +124,7 @@ class IngestMixin:
         self._validate_facts(payload,'\n'.join(source.get(name,'') for name in ('content','problem','correction')),False)
         payload.pop('structured',None)  # the client's document is validated on ingest; a model's is never stored
         payload['source']=source.get('source',{'uri':f"memory://{row['project_id']}/{row['item_id']}"})
+        # The provenance keeps the version the model read; the link below is the version of now, which may be a later one that says the same (`carried_extraction`).
         payload['provenance']={'parent_item_id':row['item_id'],'parent_version':row['version'],'parent_hash':row['canonical_hash'],'input_hash':receipt.get('input_hash'),'model':receipt.get('model'),'prompt_version':receipt.get('prompt_version')}
         derived_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'memory-extract:'+row['project_id']+':'+row['item_id']))
         old=c.execute('SELECT * FROM memory.memory_items WHERE project_id=%s AND id=%s FOR UPDATE',(row['project_id'],derived_id)).fetchone()
@@ -128,7 +137,7 @@ class IngestMixin:
         body={'item_id':derived_id,'project_id':row['project_id'],'version':version,'event_type':'learning','session_id':parent['session_id'],'agent_id':parent['agent_id'],'occurred_at':clean(parent['occurred_at']),'payload':payload}
         content_hash=digest(body)
         heading=payload['title']+' '+payload.get('problem','')+' '+payload.get('correction','')  # weight A; the content weighs B
-        c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en,parent_item_id,parent_version,parent_hash) VALUES(%s,%s,%s,%s,'learning',%s::jsonb,%s,%s,%s,false,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s),%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,payload=EXCLUDED.payload,deleted=false,superseded_by=NULL,occurred_at=EXCLUDED.occurred_at,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en,parent_version=EXCLUDED.parent_version,parent_hash=EXCLUDED.parent_hash",(row['project_id'],derived_id,version,content_hash,canonical(payload),parent['session_id'],parent['agent_id'],parent['occurred_at'],*3*(heading,payload['content']),row['item_id'],row['version'],row['canonical_hash']))
+        c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en,parent_item_id,parent_version,parent_hash) VALUES(%s,%s,%s,%s,'learning',%s::jsonb,%s,%s,%s,false,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s),%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,payload=EXCLUDED.payload,deleted=false,superseded_by=NULL,occurred_at=EXCLUDED.occurred_at,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en,parent_version=EXCLUDED.parent_version,parent_hash=EXCLUDED.parent_hash",(row['project_id'],derived_id,version,content_hash,canonical(payload),parent['session_id'],parent['agent_id'],parent['occurred_at'],*3*(heading,payload['content']),row['item_id'],parent['version'],parent['canonical_hash']))
         c.execute('INSERT INTO memory.item_versions VALUES(%s,%s,%s,%s,%s::jsonb)',(row['project_id'],derived_id,version,content_hash,canonical(body)))
         jobs=self._jobs(c,row['project_id'],derived_id,version,content_hash,'item',[],'upsert')
         generation_id=generation_event_id(row['project_id'], row['item_id'], row['version'])
@@ -242,7 +251,13 @@ class IngestMixin:
                 c.execute('UPDATE memory.memory_items SET deleted=true WHERE project_id=%s AND parent_item_id=%s',(pid,supersedes))
             deleted = event['event_type'] == 'delete'
             self._validate_facts(payload,payload.get('content',''))
-            c.execute('UPDATE memory.memory_items SET deleted=true WHERE project_id=%s AND parent_item_id=%s',(pid,iid))
+            if current and not deleted and not event['generate'] and same_text(current['payload'],payload):
+                # The new version says the same (a validation, a tag): what was extracted is still true of it and moves to it in this transaction, so every reader that compares the link
+                # (vectors, jobs, backfill) finds it current. A text that changes withdraws it: the old one may have been corrected because it held something that must not stay.
+                c.execute('UPDATE memory.memory_items SET parent_version=%s,parent_hash=%s WHERE project_id=%s AND parent_item_id=%s AND NOT deleted AND parent_version=%s AND parent_hash=%s',
+                          (event['version'],content_hash,pid,iid,current['version'],current['canonical_hash']))
+            else:
+                c.execute('UPDATE memory.memory_items SET deleted=true WHERE project_id=%s AND parent_item_id=%s',(pid,iid))
             c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s)) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,event_type=EXCLUDED.event_type,payload=EXCLUDED.payload,session_id=EXCLUDED.session_id,agent_id=EXCLUDED.agent_id,occurred_at=EXCLUDED.occurred_at,deleted=EXCLUDED.deleted,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en", (pid,iid,event['version'],content_hash,event['event_type'],canonical(payload),event['session_id'],event['agent_id'],occurred,deleted,payload.get('title',''),payload.get('problem','')+' '+payload.get('correction',''),payload.get('content',''),*2*(payload.get('title','')+' '+payload.get('problem','')+' '+payload.get('correction',''),payload.get('content',''))))
             c.execute('INSERT INTO memory.item_versions VALUES(%s,%s,%s,%s,%s::jsonb)', (pid,iid,event['version'],content_hash,canonical(event)))
             c.execute('INSERT INTO memory.sessions(project_id,id,agent_id,started_at,ended_at) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET ended_at=COALESCE(EXCLUDED.ended_at,memory.sessions.ended_at)', (pid,event['session_id'],event['agent_id'],occurred,occurred if event['event_type']=='session_end' else None))

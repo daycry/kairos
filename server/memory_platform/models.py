@@ -741,6 +741,11 @@ class ChainedNote(Model):
     distance: Annotated[int, Field(ge=1)]
     ref: str
 
+class DerivedNotes(Model):
+    """The live memories extracted from one: a new version with another text, or its removal, withdraws them; a version that says the same keeps them."""
+    total: COUNT
+    validated: COUNT
+
 class NoteVersions(Model):
     """`GET /v1/notes/{id}/versions` (A6). With `has_more`, ask again with `before` = the last `version` received."""
     project_id: str
@@ -749,6 +754,7 @@ class NoteVersions(Model):
     versions: list[NoteVersion]
     has_more: bool
     chain: list[ChainedNote]
+    derived: DerivedNotes
 
 class QueueDepth(Model):
     state: str
