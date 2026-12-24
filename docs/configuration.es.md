@@ -23,6 +23,8 @@ Puedes arrancar con los valores predeterminados. Si necesitas cambios, crea un a
 
 `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS` y `MEMORY_OAUTH_CIMD_HOSTS` también funcionan aquí, igual que en el despliegue avanzado: consulta [aplicaciones OAuth](#aplicaciones-oauth).
 
+También las de sesiones, plazos, trabajos y conexiones con la base. La [guía del paquete](../packaging/standalone/README.es.md#variables-opcionales) las enumera, y [Opciones avanzadas de los procesos](#opciones-avanzadas-de-los-procesos) las explica.
+
 Decide la dirección definitiva antes del alta: el asistente guarda el origen con el que abres el navegador, y cambiar después el puerto o el dominio impide iniciar sesión hasta que ejecutes [`configure-google`](../packaging/standalone/README.es.md#cambiar-de-cliente-de-correo-o-de-dirección) con la dirección nueva.
 
 ### Elegir el proveedor
@@ -149,17 +151,23 @@ Las interpreta `server/memory_platform/config.py`. Los valores por defecto sirve
 
 ### Qué variables llegan a los contenedores
 
-Poner una variable en `.env` solo funciona si el Compose la pasa al servicio:
+Pon el valor en `.env` y [recrea el servicio](operations-tuning.es.md#cómo-cambiar-un-valor). El Compose pasa cada variable solo a los servicios que la leen:
 
-| Variables | Cómo cambiarlas |
+| Variables | Servicio |
 |---|---|
-| Las de [`.env`](#opciones-disponibles-en-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` y `MEMORY_LOG_LEVEL` | En `.env`. El Compose las pasa a los servicios que las usan |
-| Las de Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_LOGIN_MAX_FAILURES`, `MEMORY_LOGIN_WINDOW`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` y todas las de [límites de peticiones](#límites-de-peticiones-cuota-y-flujos) | En `.env`. El Compose las pasa solo a `memory-api` |
-| `MEMORY_OAUTH_CIMD_HOSTS` | En `.env`. El Compose la pasa a `memory-api` y `memory-egress` |
-| `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_EMBED_WORKER_TIMEOUT`, `MEMORY_LOGIN_IPV6_PREFIX`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` y `MEMORY_TCP_*` | El Compose **no** las pasa. Añádelas al `environment` del servicio en un fichero de override |
-| `MEMORY_RETENTION_*_DAYS` y, en `memory-admin`, `MEMORY_BACKUP_*` | En la orden, con `-e` |
+| Las de [`.env`](#opciones-disponibles-en-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` y `MEMORY_LOG_LEVEL` | Todos los del servidor |
+| `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` y `MEMORY_TCP_*` | `memory-api` y `memory-worker` |
+| Las de Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_LOGIN_*`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` y todas las de [límites de peticiones](#límites-de-peticiones-cuota-y-flujos) | `memory-api` |
+| `MEMORY_OAUTH_CIMD_HOSTS` | `memory-api` y `memory-egress` |
+| `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*` y `MEMORY_EMBED_WORKER_TIMEOUT` | `memory-worker` |
+| `MEMORY_RETENTION_*_DAYS` y `MEMORY_BACKUP_*` | `memory-admin` y `memory-backup` |
+| `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` y `MEMORY_QUEUE_STUCK_SECONDS` | `memory-admin` y `memory-probe` |
 
-Por ejemplo:
+**Hasta la 0.8.0, muchas de estas no hacían nada en `.env`.** Si escribiste alguna y la olvidaste, cuenta a partir de la versión siguiente. Revisa las tuyas antes de actualizar: un valor fuera de rango impide arrancar.
+
+Estas no salen de `.env`: `MEMORY_DSN_FILE`, `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE`, `MEMORY_PROJECT_MAP_FILE`, `MEMORY_OLLAMA_URL` y `MEMORY_EMBED_ENABLED`, que fija el Compose, y las rutas de la sonda, que son opciones de su orden.
+
+En una orden suelta de `memory-admin`, `-e` manda sobre `.env`:
 
 ```bash
 docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables --dry-run
@@ -173,9 +181,9 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 | `MEMORY_PROJECT_MAP_FILE` | `projects.example.json` en Compose | Mapa JSON del servidor. No sustituye los permisos de proyecto |
 | `MEMORY_OLLAMA_URL` | `http://ollama:11434` | URL del proveedor. En Compose es el proxy interno y el valor es fijo |
 | `MEMORY_SESSION_TTL` | `43200` segundos | Duración de una sesión del portal (12 horas) |
-| `MEMORY_REQUEST_TIMEOUT` | `30` segundos | Plazo general de una petición |
+| `MEMORY_REQUEST_TIMEOUT` | `30` segundos | Plazo de una búsqueda. La entrada web corta cualquier petición a los 45 segundos, así que un valor mayor no cambia nada allí |
 | `MEMORY_PROVIDER_TIMEOUT` | `180` segundos | Plazo del modelo de lenguaje. Las respuestas de corpus lo limitan a 180 segundos como máximo |
-| `MEMORY_MAX_BODY_BYTES` | `262144` bytes | Tamaño máximo de un cuerpo HTTP |
+| `MEMORY_MAX_BODY_BYTES` | `262144` bytes | Tamaño máximo de un cuerpo HTTP. Es también el límite de la entrada web, así que un valor mayor no cambia nada allí |
 
 ### Trabajos del worker
 
@@ -304,8 +312,8 @@ Las leen `backup`, `verify-backup` y `backup-cycle`. Los comandos y la restaurac
 
 | Variable | Por defecto | Uso |
 |---|---|---|
-| `MEMORY_BACKUP_RECIPIENTS_FILE` | Sin valor: la copia queda en claro | Ruta, dentro del contenedor, de un fichero de claves **públicas** `age`, una por línea. Con él, la copia se cifra y se publica como `<nombre>.age`. Un fichero ilegible, sin claves o con una clave privada detiene la copia. La clave privada no va al servidor ni al repositorio |
-| `MEMORY_BACKUP_REQUIRE_ENCRYPTION` | `0` | Con `1`, `backup` falla (`backup_encryption_required`) si no hay destinatarios. `backup-cycle` los exige siempre |
+| `MEMORY_BACKUP_RECIPIENTS_FILE` | Sin valor: la copia queda en claro | Ruta, dentro del contenedor, de un fichero de claves **públicas** `age`, una por línea. En `memory-admin` tiene que estar en `/backups` o montado con `-v`; en `memory-backup` es siempre `/config/recipients.txt`. Con él, la copia se cifra y se publica como `<nombre>.age`. Un fichero ilegible, sin claves o con una clave privada detiene la copia. La clave privada no va al servidor ni al repositorio |
+| `MEMORY_BACKUP_REQUIRE_ENCRYPTION` | `0` | Con `1`, `backup` falla (`backup_encryption_required`) si no hay destinatarios. `backup-cycle` los exige siempre. La copia que hace `deploy-memory.py` antes de migrar no usa ninguna de estas dos variables: queda siempre en claro, dentro del volumen |
 | `MEMORY_BACKUP_KEEP` | `7` (1 a 100000) | Copias locales que conserva `backup --prune` sin `--keep N`. Nunca borra otros ficheros ni la última copia verificada |
 | `MEMORY_BACKUP_DESTINATION` | Sin valor: `backup-cycle` no se ejecuta | Destino externo: `dir:<ruta absoluta>` o `rclone:<remoto>:<ruta>`. **Exclusivo de una instalación**, porque la retención borra por los manifiestos que encuentra. Solo recibe copias cifradas |
 | `MEMORY_BACKUP_INTERVAL` | `24h` | Tiempo entre dos ciclos de `backup-cycle --loop`: un entero con `s`, `m`, `h` o `d`, de 1 segundo a 30 días |
@@ -346,7 +354,7 @@ El directorio es de solo lectura, así que no sirve un remoto que renueve su tok
 
 ### Sonda de ida y vuelta (`admin probe`)
 
-Escribe una nota de prueba, espera a que se indexe, la busca y la retira. El servicio `memory-probe` (perfil `probe`) la repite y recibe de `.env` las cuatro primeras variables. En `memory-admin` pásalas con `-e` o con las opciones de la orden. Las etapas, los códigos y el alta de su clave están en [operaciones](operations-monitoring.es.md#sonda-de-ida-y-vuelta-y-cola).
+Escribe una nota de prueba, espera a que se indexe, la busca y la retira. El servicio `memory-probe` (perfil `probe`) la repite y recibe de `.env` las cuatro primeras variables, igual que `memory-admin`. Las tres rutas son opciones de la orden. Las etapas, los códigos y el alta de su clave están en [operaciones](operations-monitoring.es.md#sonda-de-ida-y-vuelta-y-cola).
 
 | Variable | Por defecto | Uso |
 |---|---|---|
