@@ -24,6 +24,11 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 - **Sesiones cuenta qué hizo cada una.** Su memoria, sus herramientas, sus tareas y sus entregas se abren cuando las pides.
 - **El aviso de trabajos fallidos solo cuenta los que se arreglan reintentando.** Los de versiones ya sustituidas siguen en Diagnóstico. `GET /v1/jobs` admite `retryable=true`. El esquema pasa a la versión 19, que solo añade un índice.
 - **«Ver sesiones» busca todas las de ese agente**, no solo entre las cargadas. `GET /v1/sessions` admite `agent_id`.
+- **Comparte un proyecto desde el portal.** Proyecto → Compartir enseña quién puede entrar y qué puede hacer cada persona. Das acceso con un correo o usuario exacto, cambias el nivel o lo quitas, y te dice qué pierde cada persona antes de confirmar. Quien administra sin ser propietario también puede salir.
+- **Pasa un proyecto a otra persona.** Se lo ofreces a alguien con acceso y nada cambia hasta que acepta. Verá la oferta en Inicio, aunque todavía no pueda entrar en el proyecto.
+- **Captura explica cada opción** y te avisa cuando el servidor no extrae hechos. Si algo se quedó sin extraer, un botón lo hace ahora. Quien solo lee ve qué se guarda y qué acceso tiene. Con un proyecto elegido en el menú, la página trata siempre de ese.
+- **Claves enseña lo que entra en el proyecto elegido**, con lo revocado plegado y un botón para ver lo de todos tus proyectos.
+- **Conectar agente te da las órdenes para copiar**, sin clave y con tu dirección: Claude Code, Codex, OpenCode y Cursor, con `kairos-mem` y con un código para equipos sin navegador. Las de Cursor no están probadas en un Cursor real, y la página lo dice.
 - **Los botones siguen los permisos de cada proyecto.** Solo ves «Nueva memoria» o «Retirar» donde puedes usarlos.
 
 ### Corregido

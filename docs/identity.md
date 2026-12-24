@@ -120,7 +120,7 @@ From here on, each person uses their own session in their own terminal. If you u
 
 ## 3. Own and shared project
 
-**Portal.** As Lucía, create the project in **Proyecto → Captura** (Project → Capture). A general administrator can then give Marta access in **Diagnóstico → Usuarios → Editar permisos** (Diagnostics → Users → Edit permissions). An owner who is not a general administrator has no screen for it yet: use the API.
+**Portal.** As Lucía, create the project in **Proyecto → Captura** (Project → Capture). Then open **Proyecto → Compartir** (Project → Share), write Marta's exact email, choose the level and press **Dar acceso** (Give access). From the same page you change her level or remove her access.
 
 **API.** Whoever creates a project owns it and has every permission. Capture starts off; the example opens it to summaries so that the machine can save a note. Marta must have accepted her invitation.
 
@@ -308,6 +308,16 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Create a project | `POST /v1/projects` | `projects.create` | — |
 | See the policy | `GET /v1/projects/{project_id}/policy` | Read (the portal shows it to administrators) | — |
 | Save the policy | `PUT /v1/projects/{project_id}/policy` | Project administration | — |
+| See who may enter a project | `GET /v1/projects/{project_id}/members` | Project administration, with a session | — |
+| Find a person by their exact email or username | `GET /v1/users/lookup` | Session | — |
+| Give access or change the level | `PUT /v1/projects/{project_id}/members/{actor_id}` | Project administration, with a session | — |
+| Remove an access, or leave | `DELETE /v1/projects/{project_id}/members/{actor_id}` | Project administration, with a session | — |
+| Offer the project to another person | `PUT /v1/projects/{project_id}/owner` | Owner or general administration, with a session | — |
+| Withdraw the offer | `DELETE /v1/projects/{project_id}/owner/offer` | Owner or general administration, with a session | — |
+| Accept a project | `POST /v1/projects/{project_id}/owner/accept` | Session of whoever receives the offer | — |
+| Decline a project | `POST /v1/projects/{project_id}/owner/decline` | Session of whoever receives the offer | — |
+| See whether the server extracts facts | `GET /v1/projects/{project_id}/capture-policy` | Read (the portal shows it to administrators) | — |
+| Extract what stopped while it was off | `POST /v1/projects/{project_id}/extraction/reprocess` | Project administration | — |
 | See what is pending and what is new (Inicio) | `GET /v1/overview` | Read | — |
 | Search | `POST /v1/search` | Read | — |
 | Ask for context | `POST /v1/context` | Read | — |
@@ -347,6 +357,8 @@ The portal calls `GET /v1/users/directory` to show the exact state and permissio
 <a id="transferir-la-propiedad-de-un-proyecto"></a>
 
 ## Transfer the ownership of a project
+
+**Portal.** In **Proyecto → Compartir** (Project → Share), choose one of the people with access and press **Ofrecer el proyecto** (Offer the project). They see the offer in **Inicio** (Home) and accept or decline it. Until then nothing changes, and you can press **Retirar la oferta** (Withdraw the offer). Removing the access of a person from the portal also withdraws an offer made to them; with the API these are two separate calls.
 
 The owner or the general administrator can offer a non-personal project with `PUT /v1/projects/{id}/owner` and the body `{"actor_id":"id-of-the-receiver"}`. If the receiver already owns it, the server answers 409 `offer_to_owner`, keeps the earlier offer and records no event. If it accepts the offer, it answers 202 and replaces the earlier one. Until the receiver accepts, the project keeps its owner, its permissions and its place in the quota.
 
