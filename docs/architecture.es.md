@@ -44,6 +44,7 @@ El puente MCP convierte mensajes stdio en peticiones HTTP autenticadas. El servi
 | `scripts/deploy-memory.py` | Despliegue con bloqueo por proyecto, etiquetado de imágenes, verificación de la copia antes de migrar y `--rollback` | [despliegue](../scripts/deploy-memory.py) |
 | `server/memory_platform/limits.py` | Ritmo de peticiones, cuota diaria de escritura y límite de flujos por credencial | [límites](../server/memory_platform/limits.py) |
 | `server/memory_platform/routes_identity.py`, `oidc.py` y `egress_proxy.py` | Inicio de sesión con Google y el proxy de salida que solo deja pasar los destinos necesarios | [rutas](../server/memory_platform/routes_identity.py) |
+| `server/memory_platform/oauth_routes.py`, `oauth_clients.py` y `store_oauth.py` | [Servidor de autorización](#el-servidor-de-autorización) para los programas que entran con OAuth | [rutas](../server/memory_platform/oauth_routes.py) |
 | `packaging/standalone` | Paquete rápido: asistente inicial, motor E5 y generación del Compose | [stack](../packaging/standalone/stack.py) |
 | `web` | Web pública, acceso y panel privado, filtros, listas y mapa | [portal](../web/src/memory-portal.ts) |
 | `client` | Instalación de configuración y puente MCP local | [manifiesto](../client/package.json) |
@@ -157,6 +158,33 @@ Tres puntos del código permiten ampliar este modelo.
 - `GET /v1/auth/me` devuelve `capabilities`. En `store_auth.py`, `_capabilities` consulta las mismas funciones que las rutas para publicar las acciones de instancia y cuenta (`actions`) y las concesiones posibles por proyecto para usuarios (`delegate`) y claves (`delegate_keys`). El portal muestra los controles correspondientes. El servidor comprueba de nuevo cada petición.
 - [limits.py](../server/memory_platform/limits.py) clasifica operaciones con `route_class` y `mcp_class`. `Limits.admit` aplica el ritmo y la cuota, y `StreamLeases` limita los flujos. El diseño presupone **una sola réplica y un proceso de API**. Los cubos y las reservas de flujos residen en el proceso y la cuota diaria se guarda por lotes en PostgreSQL. Las tres cosas se cuentan por credencial, y para una clave la credencial es su familia de cuota (`quota_root_id`), de modo que las claves que emite y sus sucesoras de rotación no multiplican el ritmo. Para escalar horizontalmente habría que coordinar el consumo y las reservas entre procesos antes de prometer límites globales.
 
+### Quién es quién: identidades
+
+- **Un usuario** es una fila de `memory.actors`. Su nombre es solo eso: no da ningún permiso.
+- **Una cuenta de Google** es una fila de `actor_identities`, con el emisor y el sujeto (`sub`) que firma Google. Cada entrada busca ese par, nunca el correo, que puede cambiar de manos. Antes, `oidc.py` comprueba el token de Google.
+- **La primera entrada de una cuenta** necesita que alguien la haya preparado: una invitación (`invitations`) crea el usuario, y un vínculo pendiente (`pending_links`), que deja la consola, une la cuenta de Google a un usuario que ya existe. Solo aquí cuenta el correo, y Google tiene que haberlo verificado. Lo demás se rechaza.
+- **Quien acepta una invitación** recibe además un proyecto personal y es su propietario.
+- **Nadie tiene contraseña.** La columna `password_hash` sigue porque las migraciones solo añaden, y ninguna entrada la lee.
+
+Los pasos de cada caso están en la [guía de identidad](identity.es.md).
+
+### El servidor de autorización
+
+Kairos es su propio servidor de autorización para los programas que entran con OAuth. Google solo dice quién es la persona: un token de Google nunca entra en `/v1` y un token de Kairos nunca se envía a Google. El código está en [oauth_routes.py](../server/memory_platform/oauth_routes.py), [oauth_clients.py](../server/memory_platform/oauth_clients.py) y [store_oauth.py](../server/memory_platform/store_oauth.py).
+
+| Paso | Ruta | Qué hace |
+|---|---|---|
+| Descubrir | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` y `/.well-known/oauth-authorization-server` | Documentos públicos. El proxy no deja pasar ninguna otra ruta de `/.well-known/` |
+| Registrarse | `/oauth/register` | Un programa da su nombre y sus direcciones de vuelta (`oauth_clients`). También puede usar un documento que publica, si su host está permitido. No da ningún acceso |
+| Pedir | `/oauth/authorize`, o `/oauth/device_authorization` sin navegador | Deja una petición de 10 minutos (`oauth_grants`). En la primera, PKCE con S256 es obligatorio |
+| Decidir | `/app/connect` o `/app/device`, en el portal | La persona, con su sesión, elige proyectos, nivel y duración, o rechaza |
+| Recoger | `/oauth/token` | Cambia el código, que vale una vez, por un token `mpo_` |
+| Terminar | `/oauth/revoke` | El programa termina su propio token. La persona puede hacerlo desde el portal |
+
+El token es una fila de `api_keys`, solo con su huella. Por eso los permisos, los límites, la auditoría y la revocación son los de una clave, y el resolvedor del apartado anterior decide en cada petición. Solo vale en la dirección para la que se emitió. No hay token de renovación.
+
+`kairos-mcp` no interviene. Reenvía el token de la petición a `/v1`, que lo comprueba, como se [explica arriba](#tres-componentes-servidor-kairos-mcp-y-cliente).
+
 ### Ampliaciones posibles
 
 Estas propuestas conservan el significado de las columnas actuales. Sin filas en las nuevas tablas, los usuarios y claves existentes conservarían sus permisos.
@@ -164,7 +192,7 @@ Estas propuestas conservan el significado de las columnas actuales. Sin filas en
 | Ampliación | Tablas que se añadirían | Cambios en el código |
 |---|---|---|
 | Roles y grupos | Grupos, miembros, roles, permisos de rol y asignaciones por proyecto | Unificar la lectura de concesiones directas y heredadas en el resolvedor para `_describe`, `_visible_projects`, `_require` y `_admin_somewhere`. Mantener el límite de la clave y la comprobación de `_delegate`. Publicar en `capabilities` las acciones de gestión y los permisos delegables resultantes. `replace_grants` seguiría editando solo las concesiones directas. Los cercos `FOR SHARE` de `ExtendedStore._require` (`extended_store.py`) y de `_authorized` (`corpus_answers.py`) y la comprobación de proyecto ajeno de `probe_state` (`probe.py`) leen hoy solo `project_grants`. Tendrían que leer también las concesiones heredadas, igual que `list_users`; si no, una revocación por grupo no queda ordenada con la escritura en curso y la sonda adoptaría un proyecto compartido por grupo. |
-| Inicio de sesión único con otro proveedor | Ninguna para el vínculo: `memory.actor_identities` ya guarda el par emisor y sujeto de Google | `oidc.py` valida hoy solo a Google y `routes_identity.py` publica solo sus rutas. Para otro proveedor habría que añadir su descubrimiento, su validación y sus destinos en `memory-egress`, resolver el par único emisor y sujeto, comprobar el estado del actor y abrir una sesión local. Mantener `_active` y los permisos de proyecto. Si la contraseña la gestiona el proveedor, comprobar esa condición en el cambio local y omitir `account.password` en `_capabilities`. Para las cuentas sin contraseña local haría falta un marcador propio en `password_hash`. `!service-account` (`SERVICE_PASSWORD_HASH`) identifica la cuenta de servicio de la sonda, que `probe.py` comprueba y adopta, y `store_access.py` lo excluye del aviso de hashes incompatibles. |
+| Inicio de sesión único con otro proveedor | Ninguna para el vínculo: `memory.actor_identities` ya guarda el par emisor y sujeto de Google | `oidc.py` valida hoy solo a Google y `routes_identity.py` publica solo sus rutas. Para otro proveedor habría que añadir su descubrimiento, su validación y sus destinos en `memory-egress`, resolver el par único emisor y sujeto, comprobar el estado del actor y abrir una sesión local. Mantener `_active` y los permisos de proyecto. `password_hash` ya solo guarda marcadores: `!external` para una persona y `!service-account` para la cuenta de la sonda, que `probe.py` comprueba y adopta. |
 | Operaciones en bloque | Lotes y elementos con solicitante, referencia, estado y resultado por operación | Añadir a `store_access.py` el procesamiento de elementos. Revalidar la credencial y el permiso del solicitante para cada elemento al ejecutarlo y reutilizar las escrituras y su auditoría. Exponer la acción de lote en `capabilities`, acotar cada destino por el resolvedor y contabilizar su coste en `limits.py`. |
 
 Las acciones de `capabilities.actions` forman un conjunto cerrado. Para añadir acciones de roles o lotes habría que actualizar el modelo del servidor en `models.py`, el contrato OpenAPI, los tipos del portal en `memory-types.ts` y la tabla de correspondencia en `test_capabilities.py`.

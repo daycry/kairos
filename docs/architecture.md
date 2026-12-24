@@ -44,6 +44,7 @@ The MCP bridge turns stdio messages into authenticated HTTP requests. The server
 | `scripts/deploy-memory.py` | Deployment with a lock per project, image tags, check of the copy before migrating and `--rollback` | [deployment](../scripts/deploy-memory.py) |
 | `server/memory_platform/limits.py` | Request rate, daily write quota and limit of streams per credential | [limits](../server/memory_platform/limits.py) |
 | `server/memory_platform/routes_identity.py`, `oidc.py` and `egress_proxy.py` | Sign-in with Google, and the outgoing proxy that lets through only the necessary destinations | [routes](../server/memory_platform/routes_identity.py) |
+| `server/memory_platform/oauth_routes.py`, `oauth_clients.py` and `store_oauth.py` | [Authorization server](#the-authorization-server) for the programs that sign in with OAuth | [routes](../server/memory_platform/oauth_routes.py) |
 | `packaging/standalone` | Quick package: setup assistant, E5 engine and generation of the Compose file | [stack](../packaging/standalone/stack.py) |
 | `web` | Public site, access and private panel, filters, lists and map | [portal](../web/src/memory-portal.ts) |
 | `client` | Installation of the configuration and local MCP bridge | [manifest](../client/package.json) |
@@ -157,6 +158,33 @@ Three points of the code allow this model to grow.
 - `GET /v1/auth/me` returns `capabilities`. In `store_auth.py`, `_capabilities` asks the same functions as the routes to publish the instance and account actions (`actions`) and the possible grants per project for users (`delegate`) and keys (`delegate_keys`). The portal shows the matching controls. The server checks each request again.
 - [limits.py](../server/memory_platform/limits.py) classifies operations with `route_class` and `mcp_class`. `Limits.admit` applies the rate and the quota, and `StreamLeases` limits the streams. The design assumes **a single replica and one API process**. The buckets and the stream leases live in the process, and the daily quota is saved in batches in PostgreSQL. The three are counted per credential, and for a key the credential is its quota family (`quota_root_id`), so the keys it issues and its rotation successors do not multiply the rate. Scaling out would need coordination of consumption and leases between processes before promising global limits.
 
+### Who is who: identities
+
+- **A user** is a row of `memory.actors`. Its username is only a name: it gives no permission.
+- **A Google account** is a row of `actor_identities`, with the issuer and the subject (`sub`) that Google signs. Each login looks for that pair, never for the e-mail, which can change hands. `oidc.py` checks the token of Google before.
+- **The first login of an account** needs somebody to have prepared it: an invitation (`invitations`) creates the user, and a pending link (`pending_links`), left by the console, joins the Google account to a user that already exists. Only here does the address count, and Google must have verified it. The rest is refused.
+- **Whoever accepts an invitation** also receives a personal project and is its owner.
+- **Nobody has a password.** The column `password_hash` stays because the migrations only add, and no login reads it.
+
+The steps for each case are in the [identity guide](identity.md).
+
+### The authorization server
+
+Kairos is its own authorization server for the programs that sign in with OAuth. Google only says who the person is: a Google token never enters `/v1`, and a Kairos token is never sent to Google. The code is in [oauth_routes.py](../server/memory_platform/oauth_routes.py), [oauth_clients.py](../server/memory_platform/oauth_clients.py) and [store_oauth.py](../server/memory_platform/store_oauth.py).
+
+| Step | Route | What it does |
+|---|---|---|
+| Find out | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server` | Public documents. The proxy lets no other path of `/.well-known/` through |
+| Register | `/oauth/register` | A program gives its name and its return addresses (`oauth_clients`). It can also use a document that it publishes, if its host is allowed. It gives no access |
+| Ask | `/oauth/authorize`, or `/oauth/device_authorization` without a browser | It leaves a request of 10 minutes (`oauth_grants`). PKCE with S256 is required in the first one |
+| Decide | `/app/connect` or `/app/device`, in the portal | The person, with their session, chooses projects, level and duration, or refuses |
+| Collect | `/oauth/token` | It changes the code, which is good once, for an `mpo_` token |
+| End | `/oauth/revoke` | The program ends its own token. The person can do it from the portal |
+
+The token is a row of `api_keys`, with only its hash. That is why permissions, limits, audit and revocation are the same as for a key, and the resolver of the previous section decides on every request. It is only valid at the address it was issued for. There is no refresh token.
+
+`kairos-mcp` takes no part in this. It forwards the token of the request to `/v1`, which checks it, as [explained above](#three-components-server-kairos-mcp-and-client).
+
 ### Possible extensions
 
 These proposals keep the meaning of the current columns. Without rows in the new tables, existing users and keys would keep their permissions.
@@ -164,7 +192,7 @@ These proposals keep the meaning of the current columns. Without rows in the new
 | Extension | Tables to add | Changes in the code |
 |---|---|---|
 | Roles and groups | Groups, members, roles, role permissions and assignments per project | Unify the reading of direct and inherited grants in the resolver for `_describe`, `_visible_projects`, `_require` and `_admin_somewhere`. Keep the limit of the key and the check of `_delegate`. Publish in `capabilities` the management actions and the resulting delegable permissions. `replace_grants` would keep editing only the direct grants. The `FOR SHARE` fences of `ExtendedStore._require` (`extended_store.py`) and of `_authorized` (`corpus_answers.py`), and the foreign-project check of `probe_state` (`probe.py`), today read only `project_grants`. They would have to read the inherited grants too, like `list_users`; otherwise a revocation by group is not ordered with the write in progress, and the probe would adopt a project shared by group. |
-| Single sign-on with another provider | None for the link: `memory.actor_identities` already stores the issuer and subject pair of Google | Today `oidc.py` validates only Google, and `routes_identity.py` publishes only its routes. Another provider would need its discovery, its validation and its destinations in `memory-egress`, plus resolving the unique issuer and subject pair, checking the state of the actor and opening a local session. Keep `_active` and the project permissions. If the provider manages the password, check that condition in the local change and omit `account.password` in `_capabilities`. Accounts without a local password would need a marker of their own in `password_hash`. `!service-account` (`SERVICE_PASSWORD_HASH`) identifies the service account of the probe, which `probe.py` checks and adopts, and `store_access.py` excludes it from the warning about incompatible hashes. |
+| Single sign-on with another provider | None for the link: `memory.actor_identities` already stores the issuer and subject pair of Google | Today `oidc.py` validates only Google, and `routes_identity.py` publishes only its routes. Another provider would need its discovery, its validation and its destinations in `memory-egress`, plus resolving the unique issuer and subject pair, checking the state of the actor and opening a local session. Keep `_active` and the project permissions. `password_hash` only holds markers now: `!external` for a person and `!service-account` for the account of the probe, which `probe.py` checks and adopts. |
 | Bulk operations | Batches and items with requester, reference, state and result per operation | Add the processing of items to `store_access.py`. Check the credential and the permission of the requester again for each item when it runs, and reuse the writes and their audit. Expose the batch action in `capabilities`, bound each target with the resolver and account for its cost in `limits.py`. |
 
 The actions of `capabilities.actions` are a closed set. Adding role or batch actions would mean updating the server model in `models.py`, the OpenAPI contract, the portal types in `memory-types.ts` and the mapping table in `test_capabilities.py`.

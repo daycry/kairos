@@ -25,6 +25,8 @@ Esta es la entrada de la guía de operaciones: qué mirar, qué hacer y dónde e
 | Entender un error o un aviso | [Resolver problemas](operations-troubleshooting.es.md) |
 | Saber qué texto se guarda y qué se oculta | [Redacción](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) |
 | Cambiar el modelo que genera texto | Paquete rápido: [cambiarla después del alta](../packaging/standalone/README.es.md#cambiarla-después-del-alta). Avanzado: [servidor sin modelo de lenguaje](configuration.es.md#servidor-sin-modelo-de-lenguaje) |
+| Configurar Google, la dirección pública o la salida hacia Google | [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api) y [salida](operations-access.es.md#salida-hacia-google) |
+| Poner Cloudflare delante | [Regla que necesitan los agentes](server-install.es.md#cloudflare-delante-del-servidor) |
 | Conocer todas las variables | [Configuración](configuration.es.md) |
 
 ## Qué instalación tienes

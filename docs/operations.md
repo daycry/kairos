@@ -25,6 +25,8 @@ This is the entry to the operations guide: what to look at, what to do and where
 | <a id="diagnosticar-los-429-de-trabajo"></a><a id="el-worker-sin-base-de-datos-y-los-trabajos-agotados"></a><a id="recuperar-operaciones-de-memoria"></a>Understand an error or a warning | [Troubleshooting](operations-troubleshooting.md) |
 | <a id="redacción-en-rutas-de-escritura"></a>Know which text is stored and which is hidden | [Redaction](operations-troubleshooting.md#redaction-on-write-routes) |
 | Change the model that writes text | Quick package: [change it after the setup](../packaging/standalone/README.md#change-it-after-the-setup). Advanced: [server without a language model](configuration.md#server-without-a-language-model) |
+| Set up Google, the public address or the way out to Google | [Google setup](configuration.md#google-setup-in-memory-api) and [way out](operations-access.md#way-out-to-google) |
+| Put Cloudflare in front | [Rule that agents need](server-install.md#cloudflare-in-front-of-the-server) |
 | Know all the variables | [Configuration](configuration.md) |
 
 ## Which installation you have
