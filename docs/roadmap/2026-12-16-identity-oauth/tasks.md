@@ -1941,10 +1941,18 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `python scripts/rehearse-identity-oauth.py --project-name kairos-oauth-h3 --embed-stub --stage h3` → `code_flow`, `device_flow`, `revoked_everywhere` y `foreign_resource_rejected`
 
 **Criterios de aceptación**
-- [ ] OK del usuario anotado en `Notas`
-- [ ] Proyecto retirado; nada `knowledge-graphs-*`
+- [x] OK del usuario anotado en `Notas`
+- [x] Proyecto retirado; nada `knowledge-graphs-*`
+
+- RED: `H3Tests` falló con `KeyError: 'OAuthRehearsal'` antes de escribir la etapa · 2026-12-24
 
 **Notas**: Incluye 3,75 h de revisión a 0,75 ×.
+
+- OK del usuario (2026-12-22): implementar, probar en Docker local y publicar de forma autónoma.
+- Ensayo real (2026-12-24): `code_flow: true`, `device_flow: true`, `ci_tokens: true`, `revoked_everywhere: true`, `foreign_resource_rejected: true`; `cleanup: complete`. No queda nada de `kairos-oauth-h3`.
+- El token de otro recurso lo emite el propio servidor: después se cambia su `MEMORY_PUBLIC_URL` y ese token recibe 401 en `/v1` y en `/mcp`, mientras uno de CI y uno nuevo entran.
+- **El comando literal no pasó en este equipo**: Docker no tenía subredes libres (`all predefined address pools have been fully subnetted`), por redes de otros proyectos. El ensayo en verde usó el mismo guion con un lanzador fuera del repo que da a las redes del proyecto subredes fijas de `10.245.238.0/24`.
+- Salida: `test_rehearse_identity_oauth` 16 pruebas `OK`; `scripts/tests` completo, 440 `OK` (10 omitidas).
 
 ### T-74 — Revisión del diff completo del hito H3
 

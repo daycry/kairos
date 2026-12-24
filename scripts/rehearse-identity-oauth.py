@@ -1,26 +1,34 @@
 #!/usr/bin/env python3
-"""Rehearse identity-oauth on a fresh, disposable, loopback-only deployment. `h1`: keys, tools and sharing. `h2`: people enter with a simulated Google behind the real `memory-egress`."""
+"""Rehearse identity-oauth on a fresh, disposable, loopback-only deployment. `h1`: keys, tools and sharing. `h2`: people enter with a simulated Google behind the real `memory-egress`.
+`h3`: applications and devices get their tokens by OAuth, and lose them."""
 import argparse
 import base64
+from datetime import datetime, timezone
+import hashlib
 import importlib.util
 from ipaddress import ip_network
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import sys
 import tempfile
-from urllib.parse import parse_qs, urlencode, urlsplit
-from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, build_opener
+import time
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
+from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from uuid import uuid4
 
 
 ROOT = Path(__file__).resolve().parents[1]
-STAGE_PROJECTS = {'h1': 'kairos-oauth-h1', 'h2': 'kairos-oauth-h2'}
+STAGE_PROJECTS = {'h1': 'kairos-oauth-h1', 'h2': 'kairos-oauth-h2', 'h3': 'kairos-oauth-h3'}
 DATA_PROJECT = 'h1-shared'
 CLIENTS = ('claude-code', 'codex', 'opencode')
 MARKS = ('aliases_equal', 'structured_content', 'tools_list_three_clients', 'share_revoked_next_request')
 H2_MARKS = ('google_login', 'invitation_accepted', 'cli_recovery', 'no_passwords', 'egress_allowlist')
+H3_MARKS = ('code_flow', 'device_flow', 'ci_tokens', 'revoked_everywhere', 'foreign_resource_rejected')
 GOOGLE_HOSTS = ('accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.com')
 # `memory-egress` only connects to global addresses. This block was the 6to4 relay anycast (RFC 3068), withdrawn by RFC 7526: Python takes it for global and nobody is there. The network of
 # the rehearsal that uses it is internal, and the only one where the proxy can go out, so the real Google is out of reach.
@@ -68,6 +76,7 @@ class IdentityRehearsal(access.AccessRehearsal):
     marks = MARKS
 
     def __init__(self, args, root=ROOT, run=None, portal=access.Portal):
+        self.sensitive = {}  # what no log may hold
         self.stage, self.project = args.stage, args.project_name
         self.check_project()
         require(args.embed_stub, '--embed-stub is required')
@@ -195,6 +204,12 @@ class IdentityRehearsal(access.AccessRehearsal):
         require(removed.get('removed') is True, 'Membership was not removed')
         self.check_reads(False)
 
+    def check_logs(self):
+        logs = self.compose_run('logs', '--no-color')
+        for name, value in self.sensitive.items():
+            require(value not in logs, f'The logs of the deployment hold a credential: {name}')
+        return logs
+
     def cleanup(self):
         self.check_project()
         problems = []
@@ -274,6 +289,17 @@ class Browser(access.Portal):
         cookies = [handler for handler in self.client.handlers if isinstance(handler, HTTPCookieProcessor)]
         self.client = build_opener(*cookies, ProxyHandler({}), NoRedirect())
 
+    def form(self, path, fields):
+        """What an application sends to `/oauth/`: a form, without the headers of the portal. The status and the JSON of the answer."""
+        try:
+            with self.client.open(Request(self.origin + path, data=urlencode(fields).encode()), timeout=15) as response:
+                return response.status, json.loads(response.read(65_536))
+        except HTTPError as error:
+            with error:
+                return error.code, json.loads(error.read(65_536) or b'{}')
+        except OSError:
+            raise RehearsalError(f'Could not reach {path} in the isolated deployment') from None
+
 
 def google_override(project, work, ca_file):
     """Second Compose file of `h2`: the simulated Google, the only way out of `memory-egress`, and the client in `memory-api`. The code and the image of both are the ones of production."""
@@ -342,7 +368,7 @@ class GoogleRehearsal(IdentityRehearsal):
         super().__init__(args, root, run, portal)
         self.google_file = None
         self.google_secret = 'synthetic-' + secrets.token_urlsafe(24)
-        self.sensitive = {'client secret': self.google_secret}  # what no log may hold
+        self.sensitive['client secret'] = self.google_secret
 
     def compose(self):
         return super().compose() + (['-f', str(self.google_file)] if self.google_file else [])
@@ -503,12 +529,265 @@ class GoogleRehearsal(IdentityRehearsal):
         seen = json.loads(self.compose_run('exec', '-T', 'memory-api', 'python', '-c', EGRESS_PROBE, json.dumps(dict(lines=list(lines), urls=list(urls)))))
         self.report['egress'] = seen
         require(seen == dict(lines=lines, urls=urls), 'memory-egress did not apply its list')
-        logs = self.compose_run('logs', '--no-color')
-        for name, value in self.sensitive.items():
-            require(value not in logs, f'The logs of the deployment hold a value of the login: {name}')
+        self.check_logs()
 
 
-REHEARSALS = {'h1': IdentityRehearsal, 'h2': GoogleRehearsal}
+KAIROS_MEM, DEVICE = 'kairos-mem', 'urn:ietf:params:oauth:grant-type:device_code'
+BACK = 'http://127.0.0.1:53682/callback'  # nobody listens: the address the browser would open is what is read
+SHARED, OTHER = 'h3-shared', 'h3-other'  # the person has both, and gives the applications only the first
+ENTRIES = (('/v1/projects', None, ''), ('/mcp', access.MCP_PROJECTS, '/mcp'))  # where a token enters, and the metadata its 401 names
+MCP_READY_SECONDS = 60
+
+
+class OAuthRehearsal(IdentityRehearsal):
+    """`h3`. An application that registers itself (as Claude Code, Codex or OpenCode do) and `kairos-mem` on a device, against nginx, the API and kairos-mcp; the person decides with a session.
+
+    A token of another resource is one this server gave out itself, when its public address was another one: nothing is written in the database."""
+
+    marks = H3_MARKS
+
+    def __init__(self, args, root=ROOT, run=None, portal=Browser):
+        super().__init__(args, root, run, portal)
+        self.public_url = None
+        self.answers = self.report['answers'] = {}
+
+    def compose_environment(self):
+        return dict(super().compose_environment(), MEMORY_PUBLIC_URL=self.public_url or self.web_origin)
+
+    def keep(self, name, value):
+        self.sensitive[f'{name} {len(self.sensitive) + 1}'] = value
+        return value
+
+    def fixtures(self):
+        self.program = self.portal_factory(self.web_origin)  # it never has a session
+        self.publish(self.web_origin)
+        admin = self.portal_factory(self.web_origin)
+        self.sign_in(admin)
+        for project in (SHARED, OTHER):
+            admin.request('/v1/projects', dict(id=project, title=project))
+        # Capture is off in a new project: a write would be refused whatever the token.
+        admin.request(f'/v1/projects/{SHARED}/policy', dict(capture_mode='full', temporal_projection=False), method='PUT')
+        self.person = self.portal_factory(self.web_origin)
+        self.sign_in(self.person, 'h3-person', user=dict(project_ids=[SHARED, OTHER], scopes=['read', 'write', 'publish', 'validate', 'admin']))
+
+    def publish(self, url):
+        """Give the server its public address, as an operator does, and find the rest from the 401 of the MCP (RFC 9728 and RFC 8414)."""
+        self.public_url = url
+        self.compose_run('up', '-d', '--no-deps', '--wait', '--wait-timeout', '120', 'memory-api', 'memory-mcp')
+        deadline = time.monotonic() + MCP_READY_SECONDS  # nginx asks again for the address of kairos-mcp every five seconds
+        while (answer := self.program.exchange_response('/mcp', access.MCP_PROJECTS))[0] in (502, 504) and time.monotonic() < deadline:
+            time.sleep(1)
+        status, _, headers = answer
+        named = re.fullmatch(r'Bearer resource_metadata="([^"]+)"', headers.get('WWW-Authenticate') or '')
+        require(status == 401 and named, f'/mcp without a token: expected a 401 that names the metadata, got HTTP {status}')
+        protected = self.program.request(self.local(named[1]))
+        self.metadata = self.program.request('/.well-known/oauth-authorization-server')
+        self.issuers = protected['authorization_servers'], self.metadata['issuer'], protected['resource']
+
+    def local(self, address):
+        """The path of an address the server gave. All of them have to be under its public address."""
+        require(address.startswith(self.public_url + '/'), 'The server gave an address that is not its own')
+        return address[len(self.public_url):]
+
+    # -- the application --------------------------------------------------------------------------------------------------------
+
+    def ask(self, endpoint, **fields):
+        return self.program.form(self.local(self.metadata[endpoint]), fields)
+
+    @staticmethod
+    def refused(label, answer, error, status=400):
+        got, body = answer
+        require((got, body.get('error')) == (status, error), f'{label}: expected {status} {error}, got {got} {body.get("error")}')
+
+    def token(self, label, answer, scope):
+        status, body = answer
+        require(status == 200, f'{label}: HTTP {status}')
+        token = self.keep('token', body.pop('access_token'))
+        require(token.startswith('mpo_') and body == dict(token_type='Bearer', expires_in=90 * 86400, scope=scope), f'{label}: unexpected answer with the token')
+        return token
+
+    def authorize(self, **changed):
+        """The application sends the person to the authorization: where the server takes the browser."""
+        verifier, self.state = self.keep('verifier', secrets.token_urlsafe(48)), self.keep('state', secrets.token_urlsafe(16))
+        self.proof = dict(grant_type='authorization_code', client_id=self.client, redirect_uri=BACK, code_verifier=verifier, resource=self.public_url + '/mcp')
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+        asked = dict(dict(response_type='code', client_id=self.client, redirect_uri=BACK, code_challenge=challenge, code_challenge_method='S256', state=self.state, scope='read write',
+                          resource=self.public_url + '/mcp'), **changed)
+        status, _, headers = self.person.exchange_response(self.local(self.metadata['authorization_endpoint']) + '?' + urlencode(asked))
+        require(status == 302, f'authorize: HTTP {status}')
+        return headers['Location']
+
+    def back(self, address):
+        """What the browser takes back to the application, if it is the answer to its request and of this server (RFC 9207)."""
+        address, _, query = (address or '').partition('?')
+        found = dict(parse_qsl(query))
+        require(address == BACK and (found.pop('state', None), found.pop('iss', None)) == (self.state, self.public_url), 'The answer is not the one of this request')
+        return found
+
+    def consent(self):
+        """The identifier of a request that waits for the person."""
+        page = self.local(self.authorize())
+        require(page.startswith('/app/connect?request=') and self.person.exchange(page)[0] == 200, 'The authorization did not end in the consent page')
+        return page.partition('=')[2]
+
+    def connect(self):
+        """The whole flow of the application, up to what it sends to get its token."""
+        code = self.keep('code', self.back(self.decide(self.consent()))['code'])
+        return dict(self.proof, code=code)
+
+    def start_device(self, **changed):
+        return self.ask('device_authorization_endpoint', **dict(dict(client_id=KAIROS_MEM, scope='read write', resource=self.public_url), **changed))
+
+    def device(self):
+        status, started = self.start_device()
+        require(status == 200, f'device_authorization: HTTP {status}')
+        self.keep('device code', started['device_code'])
+        self.keep('user code', started['user_code'])
+        require(re.fullmatch('[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}', started['user_code']) and (started['expires_in'], started['interval']) == (600, 5)
+                and started['verification_uri_complete'] == started['verification_uri'] + '?user_code=' + started['user_code'], 'Unexpected answer to the device')
+        require(self.person.exchange(self.local(started['verification_uri_complete']))[0] == 200, 'The page of the device does not open')
+        return started
+
+    def poll(self, started):
+        return self.ask('token_endpoint', grant_type=DEVICE, client_id=KAIROS_MEM, device_code=started['device_code'])
+
+    def device_token(self, label):
+        started = self.device()
+        self.decide(self.written(started), level='read_write')
+        return self.token(label, self.poll(started), 'read write')
+
+    # -- the person -------------------------------------------------------------------------------------------------------------
+
+    def written(self, started):
+        return self.person.request('/v1/oauth/device/verify', dict(user_code=started['user_code']))['request_id']
+
+    def decide(self, request_id, approve=True, level='read'):
+        asked = self.person.request(f'/v1/oauth/requests/{request_id}')
+        require({project['id'] for project in asked['projects']} >= {SHARED, OTHER} and asked['level'] == 'read_write', 'The consent does not show what is asked for')
+        decision = dict(approve=True, project_ids=[SHARED], level=level, ttl_days=90) if approve else dict(approve=False)
+        return self.person.request(f'/v1/oauth/requests/{request_id}/decision', decision)['redirect_to']
+
+    # -- where a token enters ---------------------------------------------------------------------------------------------------
+
+    def enters(self, label, token, wanted=200):
+        """The token in `/v1` and in `/mcp`: with 200, only the project the person gave; with 401, the way to sign in again."""
+        seen = self.answers[label] = {}
+        for path, packet, metadata in ENTRIES:
+            status, body, headers = self.program.exchange_response(path, packet, bearer=token)
+            seen[path] = status
+            require(status == wanted, f'{label}: expected HTTP {wanted} in {path}, got {status}')
+            if wanted == 401:
+                said = f'Bearer resource_metadata="{self.public_url}/.well-known/oauth-protected-resource{metadata}", error="invalid_token"'
+                require(headers.get('WWW-Authenticate') == said, f'{label}: the 401 of {path} does not say how to sign in again')
+                continue
+            value = json.loads(body)
+            if packet:
+                result = value.get('result') or {}
+                require('error' not in value and result.get('content') and not result.get('isError'), f'{label}: the tool failed')
+                value = json.loads(result['content'][0]['text'])
+            require([project['id'] for project in value['projects']] == [SHARED], f'{label}: other projects in {path}')
+
+    def writes(self, token):
+        """The answer to a write with the token: the status, and the code of its error."""
+        event = dict(event_id=str(uuid4()), project_id=SHARED, session_id='h3', agent_id='kairos-rehearsal', event_type='note', occurred_at=datetime.now(timezone.utc).isoformat(),
+                     item_id=str(uuid4()), version=1, generate=False, payload=dict(title='Rehearsal', content='Synthetic note of the rehearsal.', source=dict(uri='fixture://rehearsal-h3')))
+        status, body = self.program.exchange('/v1/events', event, bearer=token)
+        return status, json.loads(body).get('error', {}).get('code')
+
+    def credential(self, token, kind, scopes):
+        key = json.loads(self.program.exchange('/v1/auth/me', bearer=token)[1])['key']
+        require((key['kind'], sorted(key['scopes']), key['project_ids']) == (kind, scopes, [SHARED]), f'The token is not the {kind} one that was approved')
+
+    # -- the marks --------------------------------------------------------------------------------------------------------------
+
+    def code_flow(self):
+        require(self.issuers == ([self.public_url], self.public_url, self.public_url + '/mcp'), 'The metadata name another server')
+        agent = dict(client_name='Rehearsal agent', redirect_uris=[BACK], grant_types=['authorization_code', 'refresh_token'], response_types=['code'], token_endpoint_auth_method='none',
+                     scope='read write')  # what the three measured clients send (T-54)
+        status, body = self.program.exchange(self.local(self.metadata['registration_endpoint']), agent)
+        require(status == 201, f'register: HTTP {status}')
+        self.client = json.loads(body)['client_id']
+        require(self.back(self.authorize(code_challenge_method='plain')).get('error') == 'invalid_request', 'PKCE without S256 was accepted')
+        request_id = self.consent()
+        status, _ = self.program.exchange(f'/v1/oauth/requests/{request_id}')
+        require(status == 401, f'A request without a session: expected 401, got HTTP {status}')
+        require(self.back(self.decide(request_id, approve=False)).get('error') == 'access_denied', 'The application was not told of the refusal')
+        self.exchanged = self.connect()
+        self.refused('Another verifier', self.ask('token_endpoint', **dict(self.exchanged, code_verifier=secrets.token_urlsafe(48))), 'invalid_grant')
+        self.code_token = self.token('Exchange of the code', self.ask('token_endpoint', **self.exchanged), 'read')  # it asked for read and write
+        self.enters('code', self.code_token)
+        self.credential(self.code_token, 'oauth', ['read'])
+        answer = self.writes(self.code_token)
+        require(answer == (403, 'forbidden'), f'A write with a token to read: expected 403 forbidden, got {answer}')
+
+    def device_flow(self):
+        self.refused('Device of another application', self.start_device(client_id=self.client), 'invalid_client', 401)
+        started = self.device()
+        self.refused('First poll', self.poll(started), 'authorization_pending')
+        self.refused('Poll before time', self.poll(started), 'slow_down')
+        status, _ = self.person.exchange('/v1/oauth/device/verify', dict(user_code='BBBB-BBBB'))
+        require(status == 404, f'An unknown code: expected 404, got HTTP {status}')
+        self.decide(self.written(started), approve=False)
+        self.refused('Device that was refused', self.poll(started), 'access_denied')
+        self.read_write = self.device_token('Poll of an approved device')
+        self.enters('device', self.read_write)
+        self.credential(self.read_write, 'oauth', access.READ_WRITE)
+        answer = self.writes(self.read_write)
+        require(answer == (202, None), f'A write with a token to write: expected 202, got {answer}')
+
+    def ci_tokens(self):
+        made = self.person.request('/v1/keys', dict(name='h3-ci', project_ids=[SHARED], scopes=['read'], ttl_days=90))
+        self.ci_token = self.keep('token', made['token'])
+        self.enters('ci', self.ci_token)
+        self.credential(self.ci_token, 'ci', ['read'])
+        keys, wanted = '/v1/keys', dict(name='h3-refused', project_ids=[SHARED], scopes=['read'])  # apart: `test_key_requests` checks that a request written in one piece is a good one
+        status, body = self.person.exchange(keys, wanted)
+        require(status == 422 and json.loads(body)['error']['code'] == 'invalid_key_expiry', f'A token without a validity: expected 422 invalid_key_expiry, got HTTP {status}')
+        for name, token in (('ci', self.ci_token), ('oauth', self.read_write)):
+            for path, body in ((keys, dict(wanted, ttl_days=90)), (f'/v1/keys/{made["id"]}/rotate', {}), ('/v1/oauth/device/verify', dict(user_code='BBBB-BBBB'))):
+                status, _ = self.program.exchange(path, body, bearer=token)
+                require(status == 403, f'A token {name} asks for another one in {path.rpartition("/")[2]}: expected 403, got HTTP {status}')
+
+    def revoked_everywhere(self):
+        def revoke(client_id):
+            answer = self.ask('revocation_endpoint', token=self.read_write, client_id=client_id)
+            require(answer == (200, {}), f'revoke: HTTP {answer[0]}')
+        revoke(self.client)
+        self.enters('revoked by another application', self.read_write)
+        revoke(KAIROS_MEM)
+        self.enters('revoked by the application', self.read_write, 401)
+        self.enters('before its code is used twice', self.code_token)
+        self.refused('Code used twice', self.ask('token_endpoint', **self.exchanged), 'invalid_grant')
+        self.enters('code used twice', self.code_token, 401)
+        token = self.token('Exchange of the code', self.ask('token_endpoint', **self.connect()), 'read')
+        self.enters('before the person revokes', token)
+        live = [key['id'] for key in self.person.request('/v1/keys')['items'] if key['kind'] == 'oauth' and not key.get('revoked_at')]
+        require(len(live) == 1, 'The list of the person has other connected applications')
+        self.person.request('/v1/keys/' + live[0], method='DELETE')
+        self.enters('revoked by the person', token, 401)
+        self.enters('ci after the others', self.ci_token)
+
+    def foreign_resource_rejected(self):
+        foreign = 'https://other.example.com'
+        require(self.back(self.authorize(resource=foreign)).get('error') == 'invalid_target', 'The authorization accepted another resource')
+        self.refused('Device for another resource', self.start_device(resource=foreign), 'invalid_target')
+        tokens = [self.token('Exchange of the code', self.ask('token_endpoint', **self.connect()), 'read'), self.device_token('Poll of an approved device')]
+        for token in tokens:  # one for `<url>/mcp` and one for `<url>`
+            self.enters('of this address', token)
+        self.check_flow_logs()  # the containers that are replaced take theirs away
+        self.publish(f'http://localhost:{self.web_port}')
+        for token in tokens:
+            self.enters('of the other address', token, 401)
+        # The server works, and it is the resource what it refuses: a CI token has none, and one given out now enters.
+        self.enters('ci at the new address', self.ci_token)
+        self.enters('of the new address', self.device_token('Poll at the new address'))
+        self.check_flow_logs()
+
+    def check_flow_logs(self):
+        require('POST /oauth/token 200' in self.check_logs(), 'The logs do not show the exchanges: that no credential is in them would prove nothing')
+
+
+REHEARSALS = {'h1': IdentityRehearsal, 'h2': GoogleRehearsal, 'h3': OAuthRehearsal}
 
 
 def main(argv=None):
