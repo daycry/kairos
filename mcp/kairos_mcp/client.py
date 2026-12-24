@@ -14,6 +14,7 @@ from .logs import log_event
 # serialized and cut, and parsing and serializing it blocks the event loop for one to two seconds (`json` holds the GIL during a call, so a thread would
 # not free the loop: measured). That is why the bound is no higher and why the container has `mem_limit` in the Compose file.
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
+CHECK_SECONDS = 3.0  # for the question about the credential that is asked only to say more in an answer: without it, the answer goes out as it was
 GENERIC_5XX_CODES = frozenset({'service_unavailable'})
 
 
@@ -59,15 +60,15 @@ class ApiClient:
     async def aclose(self):
         await self._http.aclose()
 
-    async def send(self, method, path, authorization, params=None, body=None):
+    async def send(self, method, path, authorization, params=None, body=None, seconds=None):
         """One request: `(status, parsed JSON or None)` for any answer below 500; `ToolError(UNAVAILABLE)` for a timeout, a dropped
         connection, a redirect, an answer that is too large or a 5xx without a domain refusal. `authorization` is the caller's header,
-        forwarded as it came and kept nowhere."""
+        forwarded as it came and kept nowhere. `seconds` shortens the time of this request, never lengthens it."""
         headers = {'Authorization': authorization, 'Accept': 'application/json'}
         loop = asyncio.get_running_loop()
         started = loop.time()
         try:
-            async with asyncio.timeout(self.timeout):
+            async with asyncio.timeout(min(self.timeout, seconds or self.timeout)):
                 request = self._http.build_request(method, path, params=params, headers=headers, **({'json': body} if body is not None else {}))
                 response = await self._http.send(request, stream=True)
                 try:

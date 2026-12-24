@@ -5,6 +5,9 @@ find out that its access ended. Neither adds a request to a call that works.
 """
 import json
 from pathlib import Path
+import socket
+import threading
+import time
 import unittest
 
 from kairos_mcp.contract import PERMISSIONS
@@ -21,6 +24,9 @@ EVENT = {'event_id': UUID1, 'item_id': UUID1, 'version': 1, 'project_id': PROJEC
 def identity(*scopes, kind='oauth'):
     return 200, {'actor': {'id': 'a', 'username': 'leo', 'scopes': list(scopes), 'project_ids': [PROJECT, 'canary-project']}, 'csrf_token': '',
                  'key': {'id': 'k', 'name': 'canary-name', 'prefix': 'mpo_x', 'kind': kind, 'client_name': 'Agent', 'project_ids': [PROJECT, 'canary-project'], 'scopes': list(scopes)}}
+
+
+GOOD = {'name': 'projects', 'arguments': {}}
 
 
 class MissingPermissionTests(unittest.TestCase):
@@ -79,9 +85,70 @@ class MissingPermissionTests(unittest.TestCase):
         self.assertEqual(set(PERMISSIONS), set(TOOLS))
 
 
+class SilentApi:
+    """A `/v1` that accepts the connection, says `first` to the first request (nothing without it) and never answers again."""
+
+    def __init__(self, first=b''):
+        self.first, self.heard, self.open = first, [], []
+        self.listener = socket.create_server(('127.0.0.1', 0))
+        self.url = 'http://127.0.0.1:%d' % self.listener.getsockname()[1]
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            try:
+                connection, _ = self.listener.accept()
+                self.open.append(connection)
+                self.heard.append(connection.recv(65536).split(b' HTTP')[0].decode())
+                if len(self.heard) == 1 and self.first:
+                    connection.sendall(self.first)
+            except OSError:
+                return
+
+    def close(self):
+        for each in (self.listener, *self.open):
+            each.close()
+
+
+class SilentApiTests(unittest.TestCase):
+    """The question about the credential has a short time of its own: without an answer, the program gets the one it would have had without asking."""
+
+    def ask(self, api, params):
+        self.addCleanup(api.close)
+        with Harness(api_url=api.url, timeout=20.0) as harness:
+            started = time.monotonic()
+            answer = harness.client.post('/mcp/', headers=HEADERS, json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': params})
+            self.assertLess(time.monotonic() - started, 8, 'and not the 20 s of a request')
+        self.assertEqual(answer.status_code, 200)
+        return answer.json()
+
+    def test_a_wrong_call_does_not_wait_for_it(self):
+        for tool, arguments, said in (('search', {'project_ids': [PROJECT], 'q': 7}, 'Input validation error'), ('nothing_like_it', {}, 'Unknown tool'), ('event_status', {'event_id': 'x'}, 'Error executing tool')):
+            with self.subTest(tool=tool):
+                api = SilentApi()
+                self.assertIn(said, self.ask(api, {'name': tool, 'arguments': arguments})['result']['content'][0]['text'])
+                self.assertEqual(api.heard, ['GET /v1/auth/me'])
+
+    def test_nor_does_a_call_without_its_shape(self):
+        self.assertEqual(self.ask(SilentApi(), {'name': 7})['error']['code'], -32602)
+
+    def test_nor_does_a_refusal(self):
+        body = b'{"error":{"code":"forbidden","message":"Operation not permitted"}}'
+        api = SilentApi(b'HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
+        said = self.ask(api, {'name': 'observation_add', 'arguments': {'event': EVENT}})['result']
+        self.assertEqual((said['isError'], said['content'][0]['text']), (True, 'Error executing tool observation_add: Operation not permitted'))
+        self.assertEqual(api.heard, ['POST /v1/observations', 'GET /v1/auth/me'])
+
+
 class CredentialOfAWrongCallTests(unittest.TestCase):
     WRONG = {'a missing argument': ('search', {'project_ids': [PROJECT]}), 'a wrong type': ('search', {'project_ids': [PROJECT], 'q': 7}), 'an unknown tool': ('nothing_like_it', {}),
              'a wrong UUID': ('event_status', {'event_id': 'x'}), 'a large input': ('details', {'refs': [7] * 5000})}
+
+    def test_nor_is_one_without_its_envelope(self):
+        good = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': GOOD}
+        for change in ({'jsonrpc': '1.0'}, {'id': None}, {'id': {}}):
+            with self.subTest(change=change), Harness({ME: UNAUTHORIZED}) as harness:
+                self.assertEqual(harness.client.post('/mcp/', headers=HEADERS, json={**good, **change}).status_code, 401)
 
     def ask(self, harness, params):
         return harness.client.post('/mcp/', headers=HEADERS, json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': params})
@@ -102,15 +169,17 @@ class CredentialOfAWrongCallTests(unittest.TestCase):
                     self.assertEqual([request.route for request in harness.stub.requests], [ME[1]], 'one question, and none to the tool')
 
     def test_a_call_without_its_shape_is_checked_too(self):
-        for params in (None, [], 'x', {}, {'name': 7}, {'name': 'search', 'arguments': []}, {'name': 'search', 'arguments': 'x'}):
+        for params in (None, [], 'x', {}, {'name': 7}, {'name': 'search', 'arguments': []}, {'name': 'search', 'arguments': 'x'},
+                       {**GOOD, '_meta': 7}, {**GOOD, '_meta': {'progressToken': {}}}, {**GOOD, 'task': 7}, {**GOOD, 'task': {'ttl': 'x'}}):
             with self.subTest(params=params), Harness({ME: UNAUTHORIZED}) as harness:
                 self.assertEqual(self.ask(harness, params).status_code, 401)
 
     def test_a_call_that_works_makes_only_its_request(self):
         with Harness({('GET', '/v1/projects'): (200, {'projects': []}), ME: identity('read')}) as harness:
-            for params in ({'name': 'projects', 'arguments': {}}, {'name': 'projects'}, {'name': 'projects', 'arguments': None}):
+            for params in ({'name': 'projects', 'arguments': {}}, {'name': 'projects'}, {'name': 'projects', 'arguments': None},
+                           {'name': 'projects', '_meta': {'progressToken': 'p', 'x': None}}, {'name': 'projects', '_meta': None, 'task': None, 'other': 1}):
                 self.assertFalse(self.ask(harness, params).json()['result'].get('isError'))
-            self.assertEqual([request.route for request in harness.stub.requests], ['/v1/projects'] * 3)
+            self.assertEqual([request.route for request in harness.stub.requests], ['/v1/projects'] * 5)
 
 
 if __name__ == '__main__':

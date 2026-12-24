@@ -13,6 +13,7 @@ from pydantic import ValidationError, create_model
 
 from . import __version__, tool_profiles
 from .auth import credential_refused, current_authorization
+from .client import CHECK_SECONDS
 from .errors import UNAVAILABLE, ToolError
 from .logs import log_event
 
@@ -188,7 +189,7 @@ class Checks:
 def build_server(contract, executor, validation_threads=1, queue_seconds=QUEUE_SECONDS, verify=None):
     """`executor(name, arguments, authorization)` returns a `CallToolResult`, or raises `ToolError` (the message the client sees).
 
-    `verify(authorization)` is false when `/v1` refuses the credential. A call that is refused here never reaches `/v1`, so it asks: otherwise a program that sends wrong arguments
+    `verify(authorization, seconds)` is false when `/v1` refuses the credential. A call that is refused here never reaches `/v1`, so it asks: otherwise a program that sends wrong arguments
     would not find out that its access ended. A call that goes on finds out by itself, and asks nothing more.
 
     An input of up to `INLINE_NODES` values (nearly every call) is checked on the loop in a few milliseconds and never queues. A larger one costs time
@@ -223,7 +224,7 @@ def build_server(contract, executor, validation_threads=1, queue_seconds=QUEUE_S
             turns.release()
 
     async def wrong(result):
-        if verify is not None and not await verify(current_authorization()):
+        if verify is not None and not await verify(current_authorization(), CHECK_SECONDS):
             credential_refused()  # the whole answer becomes the 401
         return result
 

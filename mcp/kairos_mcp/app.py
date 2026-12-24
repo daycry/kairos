@@ -46,10 +46,10 @@ def create_app(api_url=None, timeout=None, allowed_origins=(), transport=None, c
     async def mcp_endpoint(scope, receive, send):
         await manager.handle_request(scope, receive, send)
 
-    async def verify(authorization):
-        """The credential is refused only when `/v1` says so: an API that cannot answer is a failure of the calls, not a reason to refuse the request."""
+    async def verify(authorization, seconds=None):
+        """The credential is refused only when `/v1` says so: an API that cannot answer (in `seconds`, when given) is a failure of the calls, not a reason to refuse the request."""
         try:
-            status, _ = await client.send('GET', '/v1/auth/me', authorization)
+            status, _ = await client.send('GET', '/v1/auth/me', authorization, seconds=seconds)
         except ToolError:
             return True
         return status != 401

@@ -7,8 +7,11 @@ kairos-mcp learns whether the credential is valid from `/v1`: a 401 there become
 import json
 from contextvars import ContextVar
 
+from mcp import types
+from pydantic import ValidationError
 from starlette.responses import JSONResponse
 
+from .client import CHECK_SECONDS
 from .errors import unauthorized_body
 
 _authorization = ContextVar('kairos_mcp_authorization', default=None)
@@ -34,21 +37,36 @@ def bearer(headers):
     return value if kind.lower() == 'bearer' and token.strip() else None
 
 
+def names_a_tool(item):
+    return isinstance(item, dict) and item.get('method') == 'tools/call'
+
+
 def is_tool_call(item):
-    params = item.get('params') if isinstance(item, dict) and item.get('method') == 'tools/call' else None
-    return isinstance(params, dict) and isinstance(params.get('name'), str) and isinstance(params.get('arguments'), dict | None)
+    """Whether the MCP library hands it to `call_tool`: read with its own two models, in its order."""
+    if not names_a_tool(item):
+        return False
+    try:
+        types.JSONRPCRequest.model_validate(item)
+        types.CallToolRequest.model_validate(item)
+    except ValidationError:
+        return False
+    return True
 
 
-def needs_check(raw):
-    """Whether a JSON-RPC body is something other than a tool call (`initialize`, `tools/list`, `ping`, a notification, a batch carrying any of them):
+def check_time(raw):
+    """How the credential of a JSON-RPC body is checked before the library sees it: `None`, not here; else the seconds that the check may take, 0 for those of any request.
+
+    It is checked here when it is something other than a tool call (`initialize`, `tools/list`, `ping`, a notification, a batch carrying any of them):
     a tool call finds out about its credential from the `/v1` request it makes, the rest would otherwise answer to any `Bearer`. A tool call without the shape of one is
     of the rest: the MCP library refuses it before any code of this server."""
     try:
         message = json.loads(raw)
     except ValueError:
-        return False  # not JSON: the MCP layer refuses it as it does for any caller
+        return None  # not JSON: the MCP layer refuses it as it does for any caller
     messages = message if isinstance(message, list) else [message]
-    return any(not is_tool_call(item) for item in messages)
+    if all(is_tool_call(item) for item in messages):
+        return None
+    return CHECK_SECONDS if all(names_a_tool(item) for item in messages) else 0
 
 
 def unauthorized(public_url, refused):
@@ -60,7 +78,7 @@ def unauthorized(public_url, refused):
 
 
 class RequireBearer:
-    """`verify(authorization)` is an async check against the API (a cheap `/v1` read) that is false only when the API refuses the credential."""
+    """`verify(authorization, seconds)` is an async check against the API (a cheap `/v1` read) that is false only when the API refuses the credential."""
 
     def __init__(self, app, verify=None, public_url=''):
         self.app, self.verify, self.public_url = app, verify, public_url
@@ -86,7 +104,8 @@ class RequireBearer:
                     body.extend(event.get('body', b''))
                     if not event.get('more_body'):
                         break
-                if needs_check(bytes(body)) and not await self.verify(value):
+                seconds = check_time(bytes(body))
+                if seconds is not None and not await self.verify(value, seconds):
                     return await unauthorized(self.public_url, refused=True)(scope, receive, send)
                 given = False
 

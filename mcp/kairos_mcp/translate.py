@@ -13,7 +13,7 @@ from mcp import types
 
 from .budget import OBJECT, OUTPUT, PLAIN, TEXT, TRUNCATION, cut, render
 from .auth import credential_refused
-from .client import fail
+from .client import CHECK_SECONDS, fail
 from .contract import PERMISSIONS, read_only
 from .errors import UNAVAILABLE, ToolError
 from .logs import log_event
@@ -246,9 +246,9 @@ class Executor:
         if status == 401:
             credential_refused()  # the answer to the whole MCP request is that 401; the tool error below is what is left if no response can be rewritten
         if status == 403 and isinstance(body, dict) and isinstance(body.get('error'), dict) and body['error'].get('code') == 'forbidden':
-            # Only now: what the credential may do is asked about when it has been refused.
+            # Only now: what the credential may do is asked about when it has been refused. The call is over, and so is its time: this has a short one of its own.
             try:
-                known, identity = await call('GET', '/v1/auth/me')
+                known, identity = await self.client.send('GET', '/v1/auth/me', authorization, seconds=CHECK_SECONDS)
             except ToolError:
                 known, identity = None, None
             if known == 401:
