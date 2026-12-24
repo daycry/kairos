@@ -40,7 +40,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
   for (const [label, view, tab] of [['Preparar contexto', 'search', 'context'], ['Revisar el trabajo', 'work'], ['Ver las sesiones', 'sessions'], ['Conectar un agente', 'project', 'connect']] as [string, View, string?][]) {
     ways.append(button(label, () => go(view, tab), 'button secondary'));
   }
-  next.append(ways); target.append(form, status, again, notices, blocks, next, foot);
+  next.append(ways); blocks.append(next); target.append(form, status, again, notices, blocks, foot);
   // Kept across readings: it says what was chosen and holds the focus.
   const range = el('div', 'home-range'); range.setAttribute('role', 'group'); range.setAttribute('aria-label', 'Periodo');
   const steps = ranges.map(([label, value]) => {
@@ -74,12 +74,13 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
       const more = total(answer.attention_more ?? {}); if (more) (rest ?? box).append(el('p', 'hint', `Hay ${more} más. Aparecerán al resolver estos.`));
     }, 'home-notices');
     const blank = seen.length > 0 && seen.every(project => !total(project.memories.counts) && !project.activity?.agents.length && !project.work.items.length);
-    if (blank) block(blocks, 'Primeros pasos', box => firstSteps(box, seen), 'home-wide');
+    if (blank) block(blocks, 'Primeros pasos', box => firstSteps(box, seen, new Set(answer.attention.filter(item => item.kind === 'capture_off').map(item => item.project_id))), 'home-wide');
     else {
       block(blocks, 'Pendiente de ti', box => pending(box, seen));
       block(blocks, 'Desde tu última visita', box => { box.append(range); recent(box, seen); });
       block(blocks, 'Trabajo en curso', box => working(box, seen));
     }
+    blocks.append(next);
     if (options.category) foot.append(el('p', 'hint', 'Inicio resume el proyecto entero, no solo la categoría elegida.'));
     if (answer.projects_truncated) foot.append(el('p', 'hint', 'Hay más proyectos de los que caben aquí. Elige uno para ver su resumen.'));
     projection(seen, new Set(answer.attention.filter(item => item.kind === 'facts_off' && administers(item.project_id ?? '')).map(item => item.project_id)));
@@ -206,10 +207,11 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
   }
   function working(box: HTMLElement, seen: OverviewProject[]): void { if (!tasks(box, seen, 'doing')) box.append(el('p', 'muted', 'Nadie tiene una tarea en curso.')); }
 
-  function firstSteps(box: HTMLElement, seen: OverviewProject[]): void {
+  /** `noticed`: the projects whose capture a notice above already offers to turn on. */
+  function firstSteps(box: HTMLElement, seen: OverviewProject[], noticed: Set<string | undefined>): void {
     const steps_ = el('ol', 'home-list'); const step = (said: string, act?: HTMLButtonElement) => { const row = entry([said], act ? [act] : []); steps_.append(row); };
     const off = seen.filter(project => project.capture_mode === 'off'); const mine = off.find(project => administers(project.project_id));
-    if (mine) step('Activa la captura: sin ella no se guarda nada.', button('Activar la captura', () => go('project', 'capture', { project: mine.project_id }), 'button primary'));
+    if (mine) step('Activa la captura: sin ella no se guarda nada.', noticed.has(mine.project_id) ? undefined : button('Activar la captura', () => go('project', 'capture', { project: mine.project_id }), 'button primary'));
     else if (off.length === seen.length) step('Pide a quien administra el proyecto que active la captura: sin ella no se guarda nada.');
     step('Conecta tu agente. Lo que aprenda aparecerá aquí.', button('Conectar un agente', () => go('project', 'connect'), 'button secondary'));
     if (seen.some(project => project.capture_mode !== 'off' && may(project.project_id, 'write'))) step('Guarda una decisión que no quieras volver a discutir.', button('Guardar una memoria', options.newMemory, 'button secondary'));

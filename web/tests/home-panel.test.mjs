@@ -147,6 +147,8 @@ test('whoever has just arrived is told what to do first', async () => {
   let app = await home(empty(), { projects: ['alpha'] }); assert.deepEqual(buttons(block(app, 'Primeros pasos')), ['Conectar un agente', 'Guardar una memoria']); assert.equal(block(app, 'Pendiente de ti'), undefined);
   await app.click('Guardar una memoria'); assert.ok(app.named('content'));
   app = await home(empty('off'), { projects: ['alpha'], capabilities: permits({ alpha: everything }, { delegate_keys: { alpha: ['admin'] } }) }); assert.deepEqual(buttons(block(app, 'Primeros pasos')), ['Activar la captura', 'Conectar un agente']);
+  app = await home({ ...empty('off'), attention: [{ kind: 'capture_off', action: 'enable', project_id: 'alpha' }] }, { projects: ['alpha'], capabilities: permits({ alpha: everything }, { delegate_keys: { alpha: ['admin'] } }) });
+  assert.deepEqual(buttons(block(app, 'Primeros pasos')), ['Conectar un agente'], 'the notice above has the button'); assert.match(words(block(app, 'Primeros pasos')), /Activa la captura/);
   app = await home(empty('off'), { projects: ['alpha'], capabilities: permits({ alpha: ['read'] }) }); assert.match(words(block(app, 'Primeros pasos')), /Pide a quien administra/);
 });
 
