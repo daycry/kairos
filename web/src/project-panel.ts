@@ -92,7 +92,7 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
     capture.addEventListener('change', tell); tell();
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (save.disabled) return;
-      if (consent && !consent.checked) { feedback.textContent = 'Confirma la revisión del consentimiento para activar contenido completo.'; return; }
+      if (capture.value === 'full' && !consent?.checked) { if (!consent) tell(); feedback.textContent = 'Confirma la revisión del consentimiento para activar contenido completo.'; return; }
       save.disabled = true;
       try {
         const saved = await api.request<Policy>(`/v1/projects/${encodeURIComponent(id)}/policy`, 'PUT', { capture_mode: capture.value, temporal_projection: temporal.checked });
