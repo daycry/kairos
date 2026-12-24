@@ -54,7 +54,7 @@ VERIFY_PROJECT_LABEL = 'com.kairos.project'
 VERIFY_NAME_PROJECT = 24  # the longest project text in a verify container name: `kairos-verify-pg-<project>-<mark>` is a hostname and must stay within 63 characters
 VERIFY_MAINTENANCE_WORK_MEM = '256MB'  # the restore rebuilds the vector indexes: the 64 MB default makes a big one slow enough to exhaust the plazo
 BACKUP_TIMEOUT_MAX_SECONDS = 86400  # a timeout is a bound: 0 or "no limit" would let a stuck copy hang the deployment
-EXIT_LOCKED, EXIT_NO_PREVIOUS_IMAGES, EXIT_ALREADY_AT_PREVIOUS = 3, 4, 5  # exit codes of `deployment_locked`, `no_previous_images` and `already_at_previous` (documented in docs/operations.md)
+EXIT_LOCKED, EXIT_NO_PREVIOUS_IMAGES, EXIT_ALREADY_AT_PREVIOUS = 3, 4, 5  # exit codes of `deployment_locked`, `no_previous_images` and `already_at_previous` (docs/operations-upgrade.md, "Exit codes")
 LOCK_OFFSET = 1 << 30  # Windows: the byte that is locked lies far beyond the content, because a locked region cannot be read by other processes (a refusal reads the owner)
 LOCK_FILE = 'deployment.lock'  # in the private directory of the project: held with an operating-system lock by the deployment that runs, emptied (never deleted) when it ends (T-61, CA-23)
 # What `docker compose` adds by itself to docker-compose.yml when it gets no `-f`. The deployment always gives one, so it never reads them: `override_warning` says so.
@@ -1545,7 +1545,7 @@ class Deployment:
         """`--rollback` (T-63, CA-24, O-06): restore the previous images. No backup, migration, bootstrap or backfill, and no password is touched:
         this release never changed the hashes that the previous one stored (T-43), so its accounts enter there as before.
 
-        See docs/operations.md for the rollback requirements. Without recorded tags (or if one is gone) it ends with
+        The requirements are in docs/operations-upgrade.md, "Go back to the previous version". Without recorded tags (or if one is gone) it ends with
         `no_previous_images` before any service, image or volume is touched. The images are put back in `:latest` and only the services of the four tagged images are recreated, with
         `--no-deps --no-build`; the content manifest is read before and after and must be equal; the runtime check (and the round trip with `--roundtrip`) closes it.
         """
@@ -1670,7 +1670,7 @@ class Deployment:
                 print(f"PASS verify-backup: {self.report['verify_backup']['status']} in {self.report['verify_backup']['duration_seconds']} s", flush=True)
         self.step('migrate')
         if getattr(self.args, 'stop_services_before_migrate', False):
-            # Opt-in: the migration holds ACCESS EXCLUSIVE locks until its COMMIT (docs/operations.md); the services of the
+            # Opt-in: the migration holds ACCESS EXCLUSIVE locks until its COMMIT (docs/operations-upgrade.md, "What each migration blocks"); the services of the
             # previous release would only queue behind them. `start` brings the services back up; if the deployment stops
             # before `start` they stay stopped.
             self.report['services_stopped_before_migrate'] = True  # before the command: a stop that fails half way may have stopped one of them
@@ -2124,7 +2124,7 @@ def no_previous_reason(report, status):
     if good_recorded(report):
         return 'The release that runs is recorded as good (images.good) but no deployment has tagged it yet, so the containers and :latest already are it.'
     return (f'No release is recorded as good (images.good): the last deployment ended {printable(status) if status else "without a report"} and the installation predates the record, so the script cannot tell which images were '
-            'good and invents none; a deployment that ends well records them (docs/operations.md, «Etiquetas locales de las imágenes»).')
+            'good and invents none; a deployment that ends well records them (docs/operations-upgrade.md, "Image tags and the good version").')
 
 
 def rollback_note(report):

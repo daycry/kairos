@@ -387,8 +387,8 @@ services:
   # Round-trip probe (C-06), opt-in: `docker compose --profile probe up -d memory-probe` (the installed project picks it up only at its next `up`).
   # `probe --loop` writes a synthetic note through /v1 with the probe key, waits for its embed receipt, searches for it and retires it, then waits MEMORY_PROBE_INTERVAL seconds (the period is
   # the duration of a run plus the interval), and writes kairos_probe_* to the textfile of the volume (it also warns with `queue_stuck` above MEMORY_QUEUE_STUCK_SECONDS). The key is the FILE `probe-provision`
-  # leaves in /backups/probe (the default of the command, never a variable); the DSN secret only purges the retired notes of the `kairos-probe` project (the one role of the installation: see docs/operations.md,
-  # `memory_dsn` of the service). No ports: nothing reaches it, and it reaches memory-api over the internal database network.
+  # leaves in /backups/probe (the default of the command, never a variable); the DSN secret only purges the retired notes of the `kairos-probe` project (the one role of the installation: see docs/operations-monitoring.md,
+  # "What it writes and what it deletes"). No ports: nothing reaches it, and it reaches memory-api over the internal database network.
   memory-probe:
     <<: *process
     image: kairos-operator:latest
@@ -420,7 +420,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 120s
-    stop_grace_period: 15s  # the retirement after a SIGTERM has 8 s (docs/operations.md, "Sonda de ida y vuelta")
+    stop_grace_period: 15s  # the retirement after a SIGTERM has 8 s (docs/operations-monitoring.md, "How long it can take")
 
 networks:
   memory-data: {internal: true}

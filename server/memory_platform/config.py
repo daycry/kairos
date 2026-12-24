@@ -453,7 +453,7 @@ def pool_settings(environ=None) -> tuple:
 
 
 # Retention of the tables that only grow (decision P-03): the days after which `admin prune-tables` may delete a row, per table. `events` has NO window by default:
-# `event_status`, the activity feed and `get_tool_uses` read it, so deleting from it changes answers clients see (see docs/operations.md).
+# `event_status`, the activity feed and `get_tool_uses` read it, so deleting from it changes answers clients see (docs/operations-tuning.md, "Delete old data").
 RETENTION_DEFAULTS = {'login_attempts': 30, 'web_sessions': 30, 'audit_events': 365, 'jobs': 90, 'events': None}
 RETENTION_VARIABLES = {'login_attempts': 'MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS', 'web_sessions': 'MEMORY_RETENTION_WEB_SESSIONS_DAYS',
                        'audit_events': 'MEMORY_RETENTION_AUDIT_EVENTS_DAYS', 'jobs': 'MEMORY_RETENTION_JOBS_FAILED_DAYS', 'events': 'MEMORY_RETENTION_EVENTS_DAYS'}
@@ -632,7 +632,7 @@ def fusion_from_env(environ=None) -> tuple:
 
 
 # Abstention (C-05, M-01): `abstain` answers "nothing relevant" when the best semantic cosine is below the threshold of the embeddings model and no
-# lexical layer returned anything (docs/architecture.md, "Abstención: la señal"). Off by default; there is no threshold until it is calibrated (P-04).
+# lexical layer returned anything (docs/architecture.md, "Abstention: the signal"). Off by default; there is no threshold until it is calibrated (P-04).
 ABSTAIN_THRESHOLD_RANGE = (-1.0, 1.0)  # a cosine similarity
 ABSTAIN_MODEL_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/@+-]*')  # an Ollama or registry name: never `=`, `;`, spaces or the other characters of a mistyped separator
 

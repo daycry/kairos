@@ -73,7 +73,7 @@ INSERT INTO memory.schema_versions(version) VALUES (5) ON CONFLICT DO NOTHING;
 SET LOCAL lock_timeout = '5s';
 -- The whole block is skipped once version 8 is registered and its columns exist: a repeated `admin migrate` takes
 -- no ACCESS EXCLUSIVE lock and does not walk the table. The first run rewrites the table (generated `dims`),
--- backfills `embedding` and builds the HNSW indexes; see docs/operations.md for cost and lock window.
+-- backfills `embedding` and builds the HNSW indexes; cost and lock window: docs/operations-upgrade.md, "What each migration blocks".
 DO $pgvector$
 BEGIN
     IF EXISTS (SELECT 1 FROM memory.schema_versions WHERE version = 8)
@@ -109,7 +109,7 @@ $pgvector$;
 -- adds columns to `memory_items`, backfills it, creates a trigger and builds six indexes. Store.migrate() runs ALL of schema.sql in ONE
 -- transaction, so the strongest lock taken on each table (ACCESS EXCLUSIVE from the ALTER TABLEs, on BOTH `documents` and
 -- `memory_items`) is held until the COMMIT of the whole migration: reads and writes of those two tables by other sessions
--- wait for the entire run, not only for the statement that took the lock. Cost, window and mitigation: docs/operations.md.
+-- wait for the entire run, not only for the statement that took the lock. Cost, window and mitigation: docs/operations-upgrade.md, "What each migration blocks".
 -- The new indexes are not partial on purpose: they cover every row, so no predicate has to be kept in step with the queries.
 SET LOCAL lock_timeout = '5s';
 DO $fts$
@@ -246,7 +246,7 @@ $failedjobs$;
 -- CONCURRENTLY on purpose: `Store.migrate()` runs ALL of schema.sql in ONE transaction, where it is not allowed (as for version 11). The first run therefore takes
 -- SHARE on `memory.jobs` (writes to jobs wait, reads do not) while the two partial indexes are built, until the COMMIT of the whole migration; `lock_timeout` makes
 -- it fail whole, and repeatable, instead of waiting for ever. The block is skipped once version 12 is registered and both indexes exist, so a repeated
--- `admin migrate` takes no lock on `memory.jobs`. Window measured and mitigation: docs/operations.md.
+-- `admin migrate` takes no lock on `memory.jobs`. Window and mitigation: docs/operations-upgrade.md, "What each migration blocks".
 SET LOCAL lock_timeout = '5s';
 DO $queueindexes$
 BEGIN
@@ -268,7 +268,7 @@ $queueindexes$;
 -- touched, an old key keeps `expires_at` NULL ("no expiry") and a previous release ignores the new columns. `created_at` has a volatile default, so the first run
 -- rewrites `web_sessions` (a short table) while it holds ACCESS EXCLUSIVE on it, and the indexes take SHARE on their tables, until the COMMIT of the whole migration;
 -- `lock_timeout` makes it fail whole, and repeatable, instead of waiting for ever. The block is skipped once version 13 is registered and every column and index exists,
--- so a repeated `admin migrate` takes no strong lock. The window is the one of versions 11 and 12 (docs/operations.md): run `admin migrate` without traffic.
+-- so a repeated `admin migrate` takes no strong lock. The window is the one of versions 11 and 12 (docs/operations-upgrade.md, "What each migration blocks"): run `admin migrate` without traffic.
 SET LOCAL lock_timeout = '5s';
 DO $accessschema$
 BEGIN
@@ -335,7 +335,7 @@ $quota_family$;
 -- One partial index for the summary of a session (`GET /v1/sessions/{id}/summary`), which otherwise reads every live memory of the project. It is placed BEFORE version 16 on purpose: from there on
 -- the migration holds ACCESS EXCLUSIVE on `api_keys` and `projects`, and an upgrade over several versions must not hold it while an index of `memory_items` is built. Additive: no row, column or
 -- existing index is touched and a previous release ignores it. Not built with CONCURRENTLY, as in versions 11, 12 and 16 (ONE transaction): the first run takes SHARE on `memory.memory_items` (its
--- writes wait, reads do not) until the COMMIT of the whole migration. The block is skipped once version 18 is registered and the index exists. Window and cost on writes: docs/operations.md.
+-- writes wait, reads do not) until the COMMIT of the whole migration. The block is skipped once version 18 is registered and the index exists. Window and cost on writes: docs/operations-upgrade.md, "What each migration blocks".
 SET LOCAL lock_timeout = '5s';
 DO $sessionindex$
 BEGIN
@@ -371,7 +371,7 @@ $retryablejobs$;
 -- The indexes are not built with CONCURRENTLY on purpose: `Store.migrate()` runs ALL of schema.sql in ONE transaction, where it is not allowed (as for versions 11 and 12). The first run
 -- takes SHARE on `memory.memory_items` and `memory.jobs` (their writes wait, reads do not) until the COMMIT of the whole migration and, from the `ALTER TABLE` that closes the block
 -- (placed after the indexes on purpose), ACCESS EXCLUSIVE on `api_keys` and `projects` until that same COMMIT: reads and writes of those two tables wait only for the last statements; `lock_timeout` makes it fail whole, and repeatable, instead of waiting for ever. The block is skipped once version 16 is registered and every piece exists, so a
--- repeated `admin migrate` takes no strong lock. Window measured in T-02 (2 to 14 s per index over 1 M and 2 M rows) and how to run it: docs/operations.md.
+-- repeated `admin migrate` takes no strong lock. Window measured in T-02 (2 to 14 s per index over 1 M and 2 M rows) and how to run it: docs/operations-upgrade.md, "What each migration blocks".
 SET LOCAL lock_timeout = '5s';
 DO $identityschema$
 BEGIN
