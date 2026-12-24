@@ -2,21 +2,24 @@
 
 # Identity, teams and keys in Kairos
 
-People enter the portal with their Google account. Kairos has no passwords. Agents use a Kairos API key (`mp_…`), which a person issues. The key of an AI provider, if you enable one, is a different thing: whoever installs the server configures it, and only the server uses it.
+People enter the portal with their Google account. Kairos has no passwords. An application with OAuth connects by itself and gets its token when you approve it. A process without a browser uses a **CI token** (`mpo_…`), which a person creates and which always expires. The `mp_…` keys of earlier versions still work, but no new ones are created. In this guide, "key" means either of the two. The key of an AI provider, if you enable one, is a different thing: whoever installs the server configures it, and only the server uses it.
 
 Create **one user per person, one key per machine and another one per integration**. Limit each key to the projects and permissions it needs. Write down its owner, its destination, its key identifier and its renewal date. Keep the secret value only in the private store of the destination.
 
 | Use | Permissions in the project |
 |---|---|
 | Read information | `read` |
-| Read and save notes from a machine | `read`, `write` |
-| Read, and publish validated documents from custom-agents | `read`, `publish`, `validate` |
+| Save notes and publish validated documents, without reading | `publish`, `validate`, `write` |
+| Read, save notes and publish validated documents | `publish`, `read`, `validate`, `write` |
+
+A CI token has exactly the permissions of one of these three rows: in the portal, **Lectura** (Read), **Escritura** (Write) or **Lectura y escritura** (Read and write).
 
 Rules worth knowing:
 
 - The capture policy of the project can restrict further what a key with `write` stores.
 - `admin` lets you administer the project and delegate permissions. To administer the whole instance you need the session of a general administrator.
 - A key always belongs to the user who issued it, even when someone else rotates it.
+- Only a portal session creates or rotates keys. A key cannot: it gets 403.
 - A key can never do more than its owner: the server applies the intersection of both sets of permissions. `admin` on a project counts as all of them, but a key only has the ones it was given, and never `admin` unless it says so. Give the account the permissions that its keys will use.
 
 In this example **Lucía owns the project** `equipo-datos`. She shares it with Marta and is also responsible for the integration. When she leaves, both connections stop. If the integration must outlive her departure, its new owner must issue a key of their own and check the connection before she goes. Leave the issuing of keys to the people responsible for the project.
@@ -37,7 +40,6 @@ Start from an [installed server](server-install.md) with the [Google client conf
 
 ```python
 import os
-from datetime import datetime, timedelta, timezone
 from getpass import getpass
 from pathlib import Path
 from httpx import Client
@@ -60,10 +62,9 @@ def guardar(respuesta, campo="token"):
         fichero.write(dato[campo])
     return dato["id"], ruta
 
-def emitir(cliente, nombre, permisos):
-    vence = datetime.now(timezone.utc) + timedelta(days=30)
+def emitir(cliente, nombre, permisos, dias=90):
     datos = {"name": nombre, "project_ids": [proyecto], "scopes": permisos,
-             "expires_at": vence.isoformat()}
+             "ttl_days": dias}
     return guardar(cliente.post("/v1/keys", json=datos))
 ```
 
@@ -133,25 +134,25 @@ _ = titular.put(f"/v1/projects/{proyecto}/members/{marta}", json={"level": "read
 
 ## 4. Add a machine
 
-**Portal.** As Lucía, open **Claves para agentes** (Agent keys), type `lucia-portatil`, choose `equipo-datos` and tick only **Consultar** (Read) and **Capturar memoria** (Capture memory). Set **Caducidad (hora local)** (Expiry, local time) to 30 days. Press **Crear clave** (Create key), save the value on the machine and press **Cerrar** (Close). Write down the name and the prefix shown under **Claves emitidas** (Issued keys). If you need the identifier for the API, look for that pair in `GET /v1/keys`.
+**Portal.** As Lucía, open **Tokens y claves** (Tokens and keys), type `lucia-portatil`, choose `equipo-datos`, the permissions **Lectura y escritura** (Read and write) and the expiry **90 días** (90 days). Press **Crear token** (Create token), save the value on the machine and press **Cerrar** (Close). Write down the name and the prefix shown under **Tokens y claves emitidos** (Issued tokens and keys). If you need the identifier for the API, look for that pair in `GET /v1/keys`.
 
-**API.** This example and the next one ask for 30 days. Without `expires_at` the key never expires. Configure the [client](install.md) with the file in `equipo_ruta`. The file name is the identifier of the key.
+**API.** `ttl_days` is required, and it is 90, 180 or 365. The permissions must be exactly those of a level, in any order. Configure the [client](install.md) with the file in `equipo_ruta`. The file name is the identifier of the key.
 
 ```python
-equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["read", "write"])
+equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["publish", "read", "validate", "write"])
 ```
 
 ## 5. Add an integration
 
-**Portal.** In **Claves para agentes**, type `custom-agents` and choose `equipo-datos`. Tick only **Consultar**, **Publicar documentos** (Publish documents) and **Validar aprendizajes** (Validate learnings). Set the expiry, press **Crear clave** and save the value in the store of the integration.
+**Portal.** In **Tokens y claves**, type `custom-agents`, choose `equipo-datos`, the permissions **Lectura y escritura** and the expiry. Press **Crear token** and save the value in the store of the integration.
 
 **API.** Give the file in `integracion_ruta` only to the integration.
 
 ```python
-integracion_id, integracion_ruta = emitir(titular, "custom-agents", ["read", "publish", "validate"])
+integracion_id, integracion_ruta = emitir(titular, "custom-agents", ["publish", "read", "validate", "write"])
 ```
 
-To check the MCP connection, call `projects` with `{}` and then `capture_policy` with `{"project_id":"equipo-datos"}`. The project must be in the list, and the policy must return `capture_allowed: false`, because the publishing key has no `write`. See the [integration contract](integration.md) to test the publication.
+To check the MCP connection, call `projects` with `{}` and then `capture_policy` with `{"project_id":"equipo-datos"}`. The project must be in the list, and `capture_allowed` says whether the policy of the project lets that key save captures. See the [integration contract](integration.md) to test the publication.
 
 **Applications that sign in by themselves.** An agent with OAuth needs no key: it [registers, asks for access and gets a token](configuration.md#oauth-applications). It opens a page of the portal in the browser. Sign in there, check which application asks and where it goes back to, choose **Nivel de acceso** (Access level), **Proyectos** (Projects) and **Duración del acceso** (Duration), and press **Permitir acceso** (Allow access) or **Rechazar** (Refuse). Allow it only if you have just started that connection. An application that registered itself is shown as not verified, even if it calls itself Kairos. The request is good for 10 minutes; if it expires, connect again from the program.
 
@@ -164,11 +165,13 @@ To check the MCP connection, call `projects` with `{}` and then `capture_policy`
 
 Only write a code that a program you have just started gave you. If somebody sent you the link or the code, refuse it: with your approval, their computer would enter with your account. The code is good for 10 minutes. After five wrong codes you have to wait up to 15 minutes to write another one; the rest of the portal goes on working. Only `kairos-mem` can connect this way.
 
+**Connected applications.** In **Mi cuenta** (My account), **Aplicaciones conectadas** shows everything that enters Kairos with your account: applications, CI tokens and earlier keys, with their type, projects, permissions, creation, expiry and last use. Press **Revocar** (Revoke) and confirm to cut one off: its next request gets a 401. You only see your own. The owner of a project **does not see the applications of the other members**; to cut their access, remove the person from the project. The general administrator sees and revokes those of everybody in **Configuración → Tokens y claves**, with the user of each one. Connecting an application again does not revoke its earlier token: revoke it here.
+
 ## 6. Rotation
 
-**Portal.** In **Claves para agentes**, find the key by name and prefix. Set **Gracia en segundos** (Grace in seconds) before you press **Rotar** (Rotate). For an immediate cut, type 0 and press **Confirmar** (Confirm) when asked. Save the new key and replace the file that the client uses.
+**Portal.** In **Tokens y claves**, find the key by name and prefix. Set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and **Caducidad del token nuevo** (Expiry of the new token), and press **Cambiar por un token nuevo** (Change it for a new token). For an immediate cut, type 0 seconds and press **Confirmar** (Confirm) when asked. Save the new token and replace the file that the client uses.
 
-**API.** The example cuts the old access at the next request. For a planned change choose between 1 and 604800 seconds; the default is 86400. A rotation keeps the original expiry. To extend it, issue an independent key and retire the old one.
+**API.** The example cuts the old access at the next request. For a planned change choose between 1 and 604800 seconds; the default is 86400. The result is always a CI token, valid for `ttl_days` days (90, 180 or 365; 90 if you do not say), with the same owner, name, projects, permissions and limits. The token of an application, the key of a service and a key with `admin` cannot be rotated: they answer 409.
 
 ```python
 anterior_id = equipo_id
@@ -183,21 +186,21 @@ The last line replaces the file of step 4 in the same private directory. Keep th
 
 From another trusted machine, use a session of the owner and the identifier of the lost laptop. Include any earlier key that is still in its grace period.
 
-**Portal.** Press **Revocar** (Revoke) in **Claves para agentes** and confirm. In **Mi cuenta** (My account), press **Cerrar las demás sesiones** (Close the other sessions). If Lucía cannot enter, the general administrator can revoke the key and press **Cerrar sesiones** (Close sessions) in **Usuarios**. If you do not know how much was exposed, disable the account for a while.
+**Portal.** Press **Revocar** (Revoke) in **Tokens y claves** and confirm. In **Mi cuenta** (My account), press **Cerrar las demás sesiones** (Close the other sessions). If Lucía cannot enter, the general administrator can revoke the key and press **Cerrar sesiones** (Close sessions) in **Usuarios**. If you do not know how much was exposed, disable the account for a while.
 
 **API.** With the owner connected from the trusted machine, replace `equipo_id` with the identifier you wrote down and run the three steps: the last one issues the key of the new machine. You do not need the lost file.
 
 ```python
 _ = titular.delete(f"/v1/keys/{equipo_id}").raise_for_status()
 _ = titular.post("/v1/auth/sessions/revoke-others").raise_for_status()
-equipo_id, equipo_ruta = emitir(titular, "lucia-portatil-nuevo", ["read", "write"])
+equipo_id, equipo_ruta = emitir(titular, "lucia-portatil-nuevo", ["publish", "read", "validate", "write"])
 ```
 
 If the access to the Google account was lost too, recover it with Google and review the whole inventory. The [operating procedures](operations-access.md#keys-of-the-agents) explain how to check what was issued with the key.
 
 ## 8. Retire a machine
 
-**Portal.** In **Claves para agentes**, select the key of the machine, press **Revocar** and confirm. Repeat with the earlier ones that are still in their grace period.
+**Portal.** In **Tokens y claves**, select the key of the machine, press **Revocar** and confirm. Repeat with the earlier ones that are still in their grace period.
 
 **API.** As the owner, retire the active key. A later request with that key receives 401. Check that the integration still works, and remove the file from the machine.
 
@@ -238,7 +241,7 @@ If the account is disabled, enable it before you link it: another general admini
 
 ## 10. Remove a person
 
-**Portal.** As the general administrator, open **Usuarios → Usuarios de la instancia** (Users → Users of the instance), find Lucía, press **Deshabilitar** (Disable) and confirm. In **Claves para agentes**, revoke the remaining keys of her inventory if the departure is final. Her projects are still hers: [transfer them](#transfer-the-ownership-of-a-project) if someone must go on with them.
+**Portal.** As the general administrator, open **Usuarios → Usuarios de la instancia** (Users → Users of the instance), find Lucía, press **Deshabilitar** (Disable) and confirm. In **Tokens y claves**, revoke the remaining keys of her inventory if the departure is final. Her projects are still hers: [transfer them](#transfer-the-ownership-of-a-project) if someone must go on with them.
 
 Kairos answers 409 if you disable the last active administrator, or the only one with a linked Google account. Let another administrator enter first (`link-identity` and a first login).
 
@@ -294,10 +297,10 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Revoke an invitation | `DELETE /v1/invitations/{invitation_id}` | `invites.manage` | — |
 | See the sessions of a user | `GET /v1/users/{user_id}/sessions` | `users.manage` | — |
 | Close their sessions | `POST /v1/users/{user_id}/sessions/revoke` | `users.manage` | — |
-| List keys and see their last use | `GET /v1/keys` | Own session or general administration | — |
-| Create a key with or without an expiry | `POST /v1/keys` | `delegate_keys` | — |
-| Rotate a key | `POST /v1/keys/{key_id}/rotate` | Owner or general administration, able to issue the same permissions | — |
-| Revoke a key | `DELETE /v1/keys/{key_id}` | Owner or administration of its projects | — |
+| List applications, tokens and keys, with their last use (`?project_id=` filters) | `GET /v1/keys` | Your own, or all of them in the general administration | — |
+| Create a CI token | `POST /v1/keys` | Session with `admin` on each project (`tokens.ci`) | — |
+| Rotate a key | `POST /v1/keys/{key_id}/rotate` | Session of the owner or of the general administration, with `admin` on each project | — |
+| Revoke an application, a token or a key | `DELETE /v1/keys/{key_id}` | Owner or administration of its projects | — |
 | See projects | `GET /v1/projects` | Visible projects | — |
 | Create a project | `POST /v1/projects` | `projects.create` | — |
 | See the policy | `GET /v1/projects/{project_id}/policy` | Read (the portal shows it to administrators) | — |
@@ -331,7 +334,7 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 
 The portal calls `GET /v1/users/directory` to show the exact state and permissions of each project. `GET /v1/users` keeps the earlier summary. Delegated registration works without that list.
 
-**Console only.** `admin set-key-limits` sets the individual limits of a key. `admin link-identity`, `admin unlink-identity`, `admin list-identities` and `admin set-admin` manage the Google accounts and the general administrator role. `admin revoke-keys` revokes all the keys of a user at once. Only the operator has them.
+**Console only.** `admin set-key-limits` sets the individual limits of a key. `admin link-identity`, `admin unlink-identity`, `admin list-identities` and `admin set-admin` manage the Google accounts and the general administrator role. `admin revoke-keys` revokes all the keys of a user at once, and `admin revoke-legacy-keys` the `mp_` keys of [everybody](operations-access.md#retire-the-earlier-keys). Only the operator has them.
 
 <a id="transferir-la-propiedad-de-un-proyecto"></a>
 

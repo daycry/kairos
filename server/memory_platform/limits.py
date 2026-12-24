@@ -444,47 +444,6 @@ def check_key_limits(value):
     return checked
 
 
-# The global setting (`config.LIMIT_SETTINGS`, `Settings`) that a key without a limit of its own gets.
-KEY_SETTINGS = {'rate_per_minute': 'rate_limit_per_minute', 'rate_burst': 'rate_limit_burst', 'write_quota_per_day': 'write_quota_per_day',
-                'streams_per_credential': 'streams_per_credential'}
-
-
-def global_key_limits(settings=None):
-    """The global value of each limit of a key (KEY_SETTINGS): those of `settings`, or without it those of the environment (`config.limit_settings`, as `Settings.from_env`)."""
-    if settings is None:
-        from .config import limit_settings
-        values = limit_settings()
-        return {name: values[setting] for name, setting in KEY_SETTINGS.items()}
-    return {name: getattr(settings, setting) for name, setting in KEY_SETTINGS.items()}
-
-
-def strictest_key_limits(first, second, defaults):
-    """The limits of the successor of a rotation by a key (T-100; fix3): never less limited than the rotated key nor than the issuer, with the global value in force (`defaults`,
-    `global_key_limits`). A value that `check_key_limits` refuses counts as no limits, as at run time. A limit that neither has stays out: the successor follows the global
-    value, as both of them do. For each limit that either has, a key of its own limit replaces the global one in `admit`, so what is stored is what keeps the invariant if the
-    operator lowers the global value later: if a side lacks it (follows the global value), the own value of the other is stored only when it is stricter than the global one
-    (the smaller one; 0 switches a limit off, so it is never stricter); otherwise the successor follows the global value, as that side does. If both have it, the strictest of
-    the two (0 is the least strict). None when nothing is stored."""
-    values = []
-    for value in (first, second):
-        try:
-            values.append(check_key_limits(value) or {})
-        except ValueError:
-            values.append({})
-    merged = {}
-    for name in KEY_LIMITS:
-        own = [side[name] for side in values if name in side]
-        if not own:
-            continue
-        limited = [number for number in own if number]
-        strictest = min(limited) if limited else 0
-        if len(own) == 2:
-            merged[name] = strictest
-        elif strictest and (not defaults[name] or strictest < defaults[name]):
-            merged[name] = strictest
-    return merged or None
-
-
 # ---- the streams of activity (CA-19, T-58) ----
 # Each open stream of `GET /v1/activity` holds a lease in memory that expires STREAM_LEASE seconds after it was taken: the 25 s a stream lasts at most (`activity.py`) and a margin.
 # It is given back in the `finally` of the generator of the stream (`leased`) and when the response ends (`LeasedStreamingResponse`), also when the client cuts the connection; a

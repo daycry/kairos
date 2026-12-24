@@ -438,7 +438,7 @@ Rules:
 - **No negotiation.** A client only sends the predicates of the version it knows, even if the server announces a higher one. If the server announces a lower one, the client sends them anyway: the ones the server does not know are stored as free text.
 - If `capabilities.features.projects.<id>.temporal_projection` is `false`, the facts of the project are stored but not drawn in the map. `capabilities.features.server_extraction` says whether the server extracts facts by itself.
 
-The contract of OAuth clients ([`docs/contracts/kairos-oauth-clients.md`](contracts/kairos-oauth-clients.md), a draft) refers to this list.
+The contract of OAuth clients ([`docs/contracts/kairos-oauth-clients.md`](contracts/kairos-oauth-clients.md)) refers to this list.
 
 ## Publish approved knowledge
 

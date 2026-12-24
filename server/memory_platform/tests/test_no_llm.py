@@ -8,6 +8,7 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.app import create_app
 from memory_platform.config import Settings
 from memory_platform.tests.llm_spy import ChatSpy

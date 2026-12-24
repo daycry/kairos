@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 from fastapi.routing import APIRoute
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 import memory_platform
 from memory_platform import store_auth
 from memory_platform.app import create_app
@@ -27,21 +28,23 @@ from memory_platform.store import Store
 from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 
-ACTIONS = ('account.sessions', 'invites.manage', 'projects.create', 'users.list', 'users.manage')
+ACTIONS = ('account.sessions', 'apps.manage', 'invites.manage', 'projects.create', 'tokens.ci', 'users.list', 'users.manage')
 RETIRED_ACTIONS = ('account.password',)  # T-43: still a value of the contract, which only grows; never published
-NOT_YET_PUBLISHED = {'tokens.ci': 'T-69 (`POST /v1/keys` as a token of CI)', 'apps.manage': 'T-70 (connected applications)'}
+NOT_YET_PUBLISHED = {}
 VOCABULARY = ('account.password', 'account.sessions', 'projects.create', 'users.list', 'users.manage', 'apps.manage', 'invites.manage', 'tokens.ci')
 PROJECT_PERMISSIONS = ['publish', 'read', 'validate', 'write']  # what `projects.<id>.permissions` may hold, sorted
 LEVELS = ['read', 'read_write', 'write']  # what `projects.<id>.share` may hold, sorted
 ALL_SCOPES = sorted(SCOPES)
-# The expiry of the expiring keys of the profiles, and the one of every key a profile issues (no later than the first: an expiring key may not issue a later one).
-ISSUER_EXPIRY, CHILD_EXPIRY = '2999-01-01T00:00:00+00:00', '2998-01-01T00:00:00+00:00'
+ISSUER_EXPIRY = '2999-01-01T00:00:00+00:00'  # of the expiring keys of the profiles
+TOKEN_LEVEL = ['publish', 'read', 'validate', 'write']  # the permissions of `read_write`: what the calls below ask a token for
 # The closed table capability -> routes. `{user_id}` is another user (the target), never the caller.
 ACTION_ROUTES = {
     'users.list': [('GET', '/v1/users'), ('GET', '/v1/users/directory')],
     'users.manage': [('PATCH', '/v1/users/{user_id}'), ('PUT', '/v1/users/{user_id}/grants'), ('GET', '/v1/users/{user_id}/sessions'), ('POST', '/v1/users/{user_id}/sessions/revoke')],
     'invites.manage': [('GET', '/v1/invitations'), ('POST', '/v1/invitations'), ('DELETE', '/v1/invitations/{invitation_id}')],
     'projects.create': [('POST', '/v1/projects')],
+    'tokens.ci': [('POST', '/v1/keys')],
+    'apps.manage': [],  # `GET /v1/keys` and `DELETE /v1/keys/{key_id}`, which a key with `admin` also calls: decided key by key (NO_CAPABILITY)
     'account.sessions': [('GET', '/v1/auth/identities'), ('GET', '/v1/auth/sessions'), ('POST', '/v1/auth/sessions/revoke-others')],
 }
 # The routes that issue a credential for a project: allowed only with each permission asked under `delegate[project]`.
@@ -208,8 +211,7 @@ class CapabilitiesFixture(UsersFixture):
                 ('PUT', '/v1/users/%s/grants' % self.cai): {'grants': [{'project_id': 'p1', 'permissions': ['read']}]},
                 ('POST', '/v1/invitations'): {},
                 ('POST', '/v1/projects'): {'id': 'made%d' % serial[0], 'title': 'Made'},
-                # an expiry no later than the one of an expiring profile, so that the key it may delegate is not refused for its expiry (422) instead
-                ('POST', '/v1/keys'): {'name': 'made', 'project_ids': [project], 'scopes': [scope], 'expires_at': CHILD_EXPIRY}}.get((method, path))
+                ('POST', '/v1/keys'): {'name': 'made', 'project_ids': [project], 'scopes': TOKEN_LEVEL, 'ttl_days': 90}}.get((method, path))
         return client.request(method, path, json=body, headers=headers)
 
     def creates_user(self, headers, username, project, scope, serial=[0]):
@@ -227,12 +229,12 @@ PROFILES = ('global administrator', 'project administrator', 'user', 'key of the
 # (actions, delegate to a new user, delegate to a new key)
 EXPECTED = {
     'global administrator': (list(ACTIONS), {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}, {'p1': ALL_SCOPES, 'p2': ALL_SCOPES}),
-    'project administrator': (['account.sessions', 'projects.create'], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # `admin` on a project implies every permission there
-    'user': (['account.sessions', 'projects.create'], {}, {}),  # any session creates projects (T-14, CA-10); a key never does
-    'key of the global administrator': ([], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # bounded by its projects; a key never manages users nor its account
-    'key of a project administrator': ([], {'p1': ['admin', 'read']}, {'p1': ['admin', 'read']}),  # bounded by its permissions
-    'read key of a project administrator': ([], {}, {}),  # no `admin` in the key: nothing to delegate
-    'expiring key of a project administrator': ([], {}, {'p1': ['admin', 'read']}),  # keys (no later than itself), never users: `create_user` refuses an expiring key
+    'project administrator': (['account.sessions', 'apps.manage', 'projects.create', 'tokens.ci'], {'p1': ALL_SCOPES}, {'p1': ALL_SCOPES}),  # `admin` on a project implies every permission there
+    'user': (['account.sessions', 'apps.manage', 'projects.create'], {}, {}),  # any session creates projects (T-14, CA-10); a key never does
+    'key of the global administrator': ([], {}, {}),  # R25: a key hands out nothing, whatever it carries
+    'key of a project administrator': ([], {}, {}),  # R25: a key hands out nothing, whatever it carries
+    'read key of a project administrator': ([], {}, {}),
+    'expiring key of a project administrator': ([], {}, {}),  # R25: a key hands out nothing, whatever it carries
     'expiring read key of a project administrator': ([], {}, {}),
 }
 
@@ -264,13 +266,13 @@ class CapabilitiesTests(CapabilitiesFixture):
                 actions, delegate, delegate_keys = EXPECTED[name]
                 self.assertEqual(capabilities, {'features': {**FEATURES, 'projects': {project: {'temporal_projection': False} for project in PROJECTS[name]}}, 'actions': actions, 'delegate': delegate, 'delegate_keys': delegate_keys, 'projects': PROJECTS[name],
                                                 **({'project_quota': QUOTA[name]} if name in QUOTA else {})})
-                self.assertFalse({'apps.manage', 'tokens.ci'} & set(capabilities['actions']), 'retired or not yet published')
+                self.assertFalse(set(NOT_YET_PUBLISHED) & set(capabilities['actions']))
                 if username is None:
-                    self.assertFalse({'invites.manage', 'users.list', 'users.manage', 'account.sessions'} & set(capabilities['actions']))
+                    self.assertFalse({'invites.manage', 'users.list', 'users.manage', 'account.sessions', 'apps.manage', 'tokens.ci'} & set(capabilities['actions']))
                     self.assertFalse([p for p in capabilities['projects'].values() if 'share' in p or 'owner' in p], 'a key never shares nor transfers')
 
     def test_an_absent_action_is_403_on_each_of_its_routes_and_a_present_one_is_not(self):
-        order = ('invites.manage', 'users.list', 'users.manage', 'projects.create', 'account.sessions')
+        order = ('tokens.ci', 'invites.manage', 'users.list', 'users.manage', 'projects.create', 'account.sessions', 'apps.manage')
         for name in PROFILES:
             client, headers, username = self.profile(name)
             published = set(self.me(client, headers, username)['capabilities']['actions'])
@@ -284,19 +286,20 @@ class CapabilitiesTests(CapabilitiesFixture):
                             self.assertEqual(response.status_code, 403, response.text)
 
     def test_the_published_delegation_is_what_the_server_allows_for_keys_and_users(self):
-        # `delegate_keys` against POST /v1/keys and `delegate` against `create_user`, separately: an expiring key issues keys but no users (fix1 of the review of phase 13).
+        # `delegate_keys` against POST /v1/keys and `delegate` against `create_user`, separately.
         for name in PROFILES:
             client, headers, username = self.profile(name)
             capabilities = self.me(client, headers, username)['capabilities']
             delegate, delegate_keys = capabilities['delegate'], capabilities['delegate_keys']
             for project in ('p1', 'p2'):
+                with self.subTest(profile=name, project=project):
+                    key = self.call(client, headers, 'POST', '/v1/keys', username, project)
+                    if delegate_keys.get(project):
+                        self.assertEqual(key.status_code, 200, key.text)
+                    else:
+                        self.assertIn(key.status_code, (403, 404), key.text)
                 for scope in ALL_SCOPES:
                     with self.subTest(profile=name, project=project, scope=scope):
-                        key = self.call(client, headers, 'POST', '/v1/keys', username, project, scope)
-                        if scope in delegate_keys.get(project, []):
-                            self.assertEqual(key.status_code, 200, key.text)
-                        else:
-                            self.assertIn(key.status_code, (403, 404), key.text)
                         self.assertEqual(self.creates_user(headers, username, project, scope), scope in delegate.get(project, []))
 
     def test_a_capability_published_by_mistake_opens_no_route(self):
@@ -311,7 +314,7 @@ class CapabilitiesTests(CapabilitiesFixture):
         with patch.object(Store, '_capabilities', lambda self, c, actor: everything):
             client, headers, username = self.profile('expiring key of a project administrator')
             check_published(client, headers, username)
-            self.assertFalse(self.creates_user(headers, username, 'p1', 'read'), '`admin` and `read` on p1, but an expiring key: no user')
+            self.assertFalse(self.creates_user(headers, username, 'p1', 'read'), 'a key creates no user')
             for name in ('user', 'read key of a project administrator', 'key of a project administrator'):
                 client, headers, username = self.profile(name)
                 check_published(client, headers, username)

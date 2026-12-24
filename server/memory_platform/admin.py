@@ -262,6 +262,8 @@ def backfill_chunks(store, model, *, batch=200, max_jobs=None, project=None, ret
 #                   30 days and not less: a client keeps its identifier after a sign-in it did not finish, and once it is gone the next one fails (design.md DC-06).
 #   oauth_grants    sign-ins of an OAuth client that are over (`expires_at`: 24 hours after it got its token, or the end of its time if it never did). The ones of a device, ten minutes after:
 #                   it asks by itself, and has to find out that its time ended (`store_oauth.GRANT_SWEEP`).
+#   api_keys        ONLY the tokens of OAuth applications (`kind='oauth'`), 90 days after they expired or were revoked (FIXED_WINDOWS): each sign-in leaves one. Never a `legacy`, `ci` or
+#                   `service` one: somebody issued it and looks for it in the list, and a key that was rotated holds the quota of its successors.
 #   jobs            only `failed` jobs, last scheduled (created_at and available_at) before the window, that NO client can still reach (the MCP/REST contract stays as it is):
 #                   no receipt in `projection_receipts` (the receipt references it and says the work was done), not cited by the receipt of any kept `events` row
 #                   (`event_status` and the idempotent `ingest_event` read it), and not a job of the CURRENT version of its document or item (`document_status` lists those and
@@ -280,10 +282,11 @@ RETENTION_TABLES = {
     'oauth_clients': ("t.kind = 'dcr' AND t.last_token_at IS NULL AND t.created_at < %(cutoff)s "
                       "AND NOT EXISTS (SELECT 1 FROM memory.oauth_grants g WHERE g.client_id = t.client_id AND g.expires_at > clock_timestamp())", ''),
     'oauth_grants': ("t.expires_at < %(cutoff)s AND (t.flow = 'code' OR t.expires_at < %(cutoff)s::timestamptz - interval '10 minutes')", ''),
+    'api_keys': ("t.kind = 'oauth' AND (t.expires_at < %(cutoff)s OR (t.revoked_at IS NOT NULL AND t.revoked_at < %(cutoff)s))", ''),
     'events': ('t.created_at < %(cutoff)s', ''),  # before `jobs`: a job cited only by an event this run removes can go in the same run
     'jobs': (JOBS_PREDICATE, ''),
 }
-FIXED_WINDOWS = {'oidc_states': 0, 'oauth_clients': 30, 'oauth_grants': 0}  # days, not to be configured
+FIXED_WINDOWS = {'oidc_states': 0, 'oauth_clients': 30, 'oauth_grants': 0, 'api_keys': 90}  # days, not to be configured
 RETENTION_KEYS = {'oauth_clients': 'client_id'}  # the primary key where it is not `id`
 PRUNE_BATCH_MAX = 5000
 PRUNE_AUDIT_ACTION = 'retention_prune'
@@ -359,6 +362,7 @@ IDENTITY_COMMANDS = {
     'set-admin': ('admin_set', lambda store, args: store.operator_set_admin(args.username, not args.off)),
     'list-identities': ('identities', lambda store, args: {'users': store.operator_list_identities(args.username)}),
     'revoke-keys': ('keys_revoked', lambda store, args: store.operator_revoke_keys(args.username)),
+    'revoke-legacy-keys': ('legacy_keys_revoked', lambda store, args: store.operator_revoke_legacy_keys(args.dry_run)),
 }
 
 
@@ -401,6 +405,8 @@ def main(argv=None):
     set_admin.add_argument('--off', action='store_true')
     commands.add_parser('list-identities', help='Users, their linked Google accounts and the links still pending').add_argument('--username')
     commands.add_parser('revoke-keys', help='Revoke every API key of --username').add_argument('--username', required=True)
+    commands.add_parser('revoke-legacy-keys', help='Revoke at once every `mp_` key of a person, also in the grace of a rotation; not the tokens (`mpo_`) nor the keys of the server itself').add_argument(
+        '--dry-run', action='store_true', help='Only list them, with their owner; change nothing')
     key_limits = commands.add_parser('set-key-limits', help='Give one API key limits of its own (CA-18), replacing the ones it had: the names given; the others take the global values. '
                                      '0 switches a limit off for the key. --clear takes the key back to the global values. There is no route of /v1 for it')
     key_limits.add_argument('--key-id', required=True)

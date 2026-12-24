@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 from fastapi.testclient import TestClient
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import egress, limits, oauth_clients
 from memory_platform.auth import token_hash
 from memory_platform.errors import StoreBusy

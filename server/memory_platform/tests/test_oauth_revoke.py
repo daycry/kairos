@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import egress, limits
 from memory_platform.auth import token_hash
 from memory_platform.tests.accounts import sign_in

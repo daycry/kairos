@@ -178,7 +178,7 @@ class NativeAcceptanceTests(unittest.TestCase):
         self.assertEqual(result['status'],'capture_enabled')
         self.assertEqual(self.policy,{'capture_mode':'summary','temporal_projection':True})
         self.assertEqual(self.keys[0]['scopes'],['read'])
-        self.assertEqual(self.keys[1]['scopes'],['read','write']);self.assertEqual(self.keys[1]['project_ids'],['custom-agents'])
+        self.assertEqual(self.keys[1]['scopes'],['publish','read','validate','write']);self.assertEqual(self.keys[1]['project_ids'],['custom-agents'])
         self.assertEqual((private/'read.key').read_bytes(),old)
         self.assertEqual(configure.call_args.args[2],'claude');self.assertEqual(configure.call_args.args[-1],'summary')
         self.assertEqual([v[0] for v in self.calls if v[2]=='PUT'],['/v1/projects/custom-agents/policy'])

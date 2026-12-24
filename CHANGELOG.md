@@ -6,7 +6,20 @@ The server and kairos-mcp are at version 0.6.0. The `@daycry/kairos` CLI stays a
 
 ## [Unreleased]
 
+**Breaking: `POST /v1/keys` no longer creates `mp_` keys.** It now creates a CI token (`mpo_`) that always expires. The keys you already have still work. If a program of yours calls this route or rotates keys, change it before you update:
+
+- Send `ttl_days` (90, 180 or 365) and remove `expires_at`. Without `ttl_days`, or with `expires_at`, it answers 422 `invalid_key_expiry`.
+- Send exactly the permissions of a level: `["read"]`, `["publish","validate","write"]` or `["publish","read","validate","write"]`. Any other set, such as `["read","write"]`, answers 422 `invalid_level`. `admin` can no longer be given.
+- Use a portal session with `admin` on the projects. A key can no longer create or rotate others (nor itself), nor create users: it gets 403. If an automation renewed its own key, renew it yourself from the portal before it expires.
+- Rotating a key gives a CI token of 90 days, or of the ones `ttl_days` asks for: it no longer keeps the expiry of the old one. A key with `admin` cannot be rotated: create a new token and revoke it.
+
 ### Added — OAuth for clients (identity-oauth, milestone H3)
+
+- **CI tokens.** For a process without a browser, create a token in **Configuración → Tokens y claves** (Settings → Tokens and keys): you choose the projects, whether it can read, write or both, and 90, 180 or 365 days. It is shown only once. [Identity](docs/identity.md).
+- **Connected applications.** «Mi cuenta» (My account) shows the programs, tokens and keys that enter with your account, and lets you revoke them after a confirmation. You only see your own; the global administrator sees those of everybody, with their user. `GET /v1/keys` also gives the type, the application and the owner of each one, and takes `project_id`.
+- **Retire the earlier keys.** `memory-admin revoke-legacy-keys` revokes at once every `mp_` key of a person; `--dry-run` says first which they are and whose. It does not touch the tokens nor the key of the probe. Until you run it they still work, and the portal marks them as «Clave heredada» (Inherited key). [How to](docs/operations-access.md#retire-the-earlier-keys).
+- **Contract of the OAuth clients, stable.** A test compares every example with the server. [Contract](docs/contracts/kairos-oauth-clients.md).
+- **Cleaning of the tokens of applications.** `prune-tables` deletes the ones that expired or were revoked more than 90 days ago. It never deletes an `mp_` key, a CI token or the key of a service.
 
 - **OAuth metadata.** The server publishes the documents that let a client find out where to sign in (`/.well-known/oauth-protected-resource`, the same for `/mcp`, and `/.well-known/oauth-authorization-server`). Their addresses come from `MEMORY_PUBLIC_URL`; without it they answer 404. [Configuration](docs/configuration.md#oauth-metadata).
 - **Every 401 says where to sign in.** The 401 of `/v1` and `/mcp/` carry `WWW-Authenticate` with the address of the metadata, and `error="invalid_token"` when a token came. The body does not change.

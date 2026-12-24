@@ -1,4 +1,5 @@
 """CA-20 (T-44): `GET /v1/auth/identities`, the Google accounts linked to the user who asks, and only to that user."""
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import oidc
 from memory_platform.errors import Forbidden, Unauthorized
 from memory_platform.tests.accounts import link

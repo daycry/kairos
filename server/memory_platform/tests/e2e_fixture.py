@@ -8,6 +8,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 import uvicorn
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.app import create_app
 from memory_platform.config import Settings
 from memory_platform.store import Store
@@ -55,6 +56,11 @@ def start(dsn):
     manager = store.create_user(admin, {'username': 'project-manager', 'project_ids': ['project-a'], 'scopes': ['read', 'admin']})
     store.create_key({'id': manager['id'], 'credential_type': 'bootstrap'},
                      {'name': 'fixture-read', 'project_ids': ['project-a'], 'scopes': ['read']})
+    # An application, a key of before and, in the flow, a token: what enters as one user.
+    apps = {'id': store.create_user(admin, {'username': 'apps-user', 'project_ids': ['project-a'], 'scopes': ['read', 'admin']})['id'], 'credential_type': 'bootstrap'}
+    store.create_key(apps, {'name': 'old-script', 'project_ids': ['project-a'], 'scopes': ['read']})
+    with store.transaction() as c:
+        store.issue_token(c, apps, 'oauth', 'Example Editor', ['project-a'], ['read'], 90, client_id='mcp_synthetic', client_name='Example Editor', resource=BASE)
     # Everything but `admin` in one project, and only `read` in the other: what it may give an application (CA-34).
     connecting = store.create_user(admin, {'username': 'connect-user', 'project_ids': ['project-a'], 'scopes': ['read', 'write', 'publish', 'validate']})
     with store.transaction() as c:
@@ -79,7 +85,7 @@ def start(dsn):
     secret.write('synthetic-client-secret')
     secret.flush()
     google = GoogleStub(time.time)
-    for username in ('fixture-admin', 'alice', 'reader', 'account-user', 'project-manager', 'managed-person', 'delegated-person', 'connect-user'):
+    for username in ('fixture-admin', 'alice', 'reader', 'account-user', 'project-manager', 'managed-person', 'delegated-person', 'connect-user', 'apps-user'):
         link(store, username)
     settings = Settings(dsn,public_url=BASE,oidc_google_client_id='test-client',oidc_google_client_secret_file=secret.name,allowed_origins=(BASE,),cookie_secure=False,ollama_url='http://synthetic.invalid',llm_model='synthetic-fixture-model',corpus_answer_enabled=True)
     api = create_app(settings,store=store)

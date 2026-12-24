@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import unittest
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.auth import Auth
 from memory_platform.errors import Conflict, Forbidden, NotFound
 from memory_platform.store import Store, digest
@@ -139,7 +140,7 @@ class StoreTests(unittest.TestCase):
             store.ingest_event(actor,event(other))
         key=store.create_key(actor,{'name':'narrow','project_ids':[pid],'scopes':['read','admin']})
         scoped=Auth(store).authenticate_bearer(key['token'])
-        with self.assertRaises(NotFound):
+        with self.assertRaises(Forbidden):  # R25: a key hands out nothing, whatever it asks for
             store.create_user(scoped,{'username':'bad-'+uuid.uuid4().hex,'project_ids':[other],'scopes':['admin']})
         with self.assertRaises(Forbidden):
             store.create_project(scoped,{'id':pid+'-forbidden','title':'No'})

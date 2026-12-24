@@ -166,12 +166,17 @@ class Auth(Model):
     actor: Actor
     csrf_token: str
 
+TTL_DAYS = {'enum': [90, 180, 365]}
+
 class KeyInput(Model):
+    """`POST /v1/keys`: a token of a CI, for a session with `admin` on each project (a key gets 403). `scopes` are exactly the permissions of a level (`read`; `write`, `publish` and `validate`; or
+    the four), else 422 `invalid_level`; `ttl_days` is 90, 180 or 365, else 422 `invalid_key_expiry`."""
     name: Annotated[str, Field(max_length=128)]
     project_ids: Annotated[list[Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]], Field(max_length=100)]
     scopes: Annotated[list[Literal['read', 'write', 'admin', 'publish', 'validate']], Field(max_length=5)]
-    # Optional (P-03): without it the key never expires; one in the past is 422 `invalid_key_expiry` (the store judges it after authorizing the caller).
-    expires_at: AwareDatetime | None = None
+    # Both are judged by the store, after the caller is authorized (R27), so both stay optional here.
+    expires_at: AwareDatetime | None = Field(default=None, deprecated=True, description='Refused since 0.7.0 with 422 `invalid_key_expiry`: send `ttl_days`.')
+    ttl_days: Annotated[int, Field(strict=True)] | None = Field(default=None, description='How many days the token is valid: 90, 180 or 365. Required: without it, 422 `invalid_key_expiry`.', json_schema_extra=TTL_DAYS)
 
 class UserInput(Model):
     username: Annotated[str, Field(max_length=LOGIN_USERNAME_MAX_LENGTH)]
@@ -228,7 +233,7 @@ class Capabilities(Model):
                             Field(description='An action of the instance the credential may run. The list grows (G5): ignore the values you do not know.',
                                   json_schema_extra={'x-kairos-open-enum': True})]]
     delegate: dict[str, list[PERMISSION]]
-    # fix2 of the review of phase 13: an expiring key may issue keys, but each no later than itself (else 422 `invalid_key_expiry`, store_auth.create_key).
+    # Both are empty for a key since T-69 (R25: only a session issues or rotates); the texts about a key with an expiry are of the servers before it, and a published text does not change (F2).
     delegate_keys: Annotated[dict[str, list[PERMISSION]], Field(description='Per project id, the permissions the credential may hand on to a new key (`POST /v1/keys`). '
                              'A key with an expiry may issue keys, but each must expire no later than it: a new key without `expires_at`, or with a later one, is 422 '
                              '`invalid_key_expiry`.')]
@@ -279,6 +284,33 @@ class KeyRotation(Model):
     """`POST /v1/keys/{id}/rotate`: how long the old key keeps working, in seconds (86400 by default, 0 = it stops on the next request, at most seven days). Every field is optional and so
     is the body itself, so that it may grow."""
     grace_seconds: Annotated[int, Field(ge=0, le=604800, strict=True)] | None = None
+    ttl_days: Annotated[int, Field(strict=True)] | None = Field(default=None, description='How many days the new token is valid: 90 (by default), 180 or 365, else 422 `invalid_key_expiry`. '
+                  'It is a token of a CI with the owner, name, projects, permissions, limits and quota of the old key. Only a session rotates (a key gets 403). The token of an application is 409 '
+                  '`reconnect_required`; the key of a service, or one with `admin`, 409 `conflict`.', json_schema_extra=TTL_DAYS)
+
+class KeyOwner(Model):
+    id: str
+    username: str
+
+class KeyListed(Model):
+    """A key or token, live or not, without its secret. The dates are in ISO 8601."""
+    id: str
+    name: str
+    prefix: str = Field(description='Its first ten characters.')
+    kind: Literal['legacy', 'oauth', 'ci', 'service'] = Field(description='How it was issued: an `mp_` key, a token of an OAuth client, a token for a CI or one of the server itself. Ignore the values you do not know.', json_schema_extra=OPEN)
+    client_id: str | None = Field(description='The application an `oauth` token was issued to. `kairos-mem`: the plugin of Kairos. An https address: the application is identified by its host. Any other: it registered itself, and nobody checked its name.')
+    client_name: str | None = Field(description='What that application says it is called.')
+    owner: KeyOwner = Field(description='The user it acts as.')
+    project_ids: list[str]
+    scopes: list[PERMISSION] = Field(description='Those of a level (read, write or read_write), or any other set in a key of 0.6.0 or earlier.')
+    created_at: str | None
+    expires_at: str | None
+    last_used_at: str | None
+    revoked_at: str | None
+
+class KeyList(Model):
+    """`GET /v1/keys`: your own keys, whatever you administer; to the global administrator, those of everybody."""
+    items: list[KeyListed]
 
 class KeyRotated(Model):
     """The new key of a rotation, shown once: the token is in no list, no event and no log. `previous_expires_at` is when the old key stops (the end of the grace, never later than its own expiry)."""
@@ -288,6 +320,7 @@ class KeyRotated(Model):
     project_ids: list[str]
     scopes: list[PERMISSION]
     expires_at: AwareDatetime | None = None
+    kind: str | None = Field(default=None, description='`ci`: the new key is a token of a CI, whatever the old one was.', json_schema_extra=OPEN)
     previous_id: str
     previous_expires_at: AwareDatetime
 

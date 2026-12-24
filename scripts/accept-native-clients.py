@@ -40,6 +40,7 @@ PROMPT=('Prueba de integracion Kairos de solo lectura. No leas ni modifiques fic
         'y una referencia documental real devuelta por context, si ambas llamadas funcionaron. '
         'Si no funcionan, indica el fallo sin inventar resultados.')
 
+READ_WRITE = ['publish', 'read', 'validate', 'write']  # the level `read_write`: a token carries exactly the permissions of one
 class AcceptanceError(Exception): pass
 
 def safe(path):
@@ -200,7 +201,7 @@ def prepare(secret_dir):
         save(private/'run.json',pending);save(pointer,{'run_id':run_id})
         # If the creation response is lost, cleanup reconciles this exact name;
         # a second prepare never blindly creates another key.
-        key=request('/v1/keys',{'name':'kairos-native-read-'+run_id,'project_ids':[PROJECT],'scopes':['read']})
+        key=request('/v1/keys',{'name':'kairos-native-read-'+run_id,'project_ids':[PROJECT],'scopes':['read'],'ttl_days':90})
         key_id=key['id']
         try:
             pending.update(status='key_created',key_id=key_id);save(private/'run.json',pending)
@@ -345,7 +346,7 @@ def _enable_capture(secret_dir,client):
         if previous['status']!='disabled':
             raise AcceptanceError('Capture activation already exists; verify it or use --disable-capture before retrying')
     stage={'run_id':run_id,'client':client,'project_id':PROJECT,'status':'checking','key_id':None,
-        'key_name':'kairos-native-summary-'+run_id+'-'+client,'scopes':['read','write'],
+        'key_name':'kairos-native-summary-'+run_id+'-'+client,'scopes':READ_WRITE,
         'before_policy':None,'desired_policy':None,'created_at_utc':datetime.now(timezone.utc).isoformat()}
     # Fail before contacting the API if private state is not writable.
     save(path,stage)
@@ -356,7 +357,7 @@ def _enable_capture(secret_dir,client):
         active=sorted((row for name,row in capture_stages(private) if name!=client and row['status']!='disabled' and row.get('before_policy') is not None),key=lambda row:row.get('created_at_utc',''))
         baseline=active[0].get('policy_baseline',active[0]['before_policy']) if active else before
         stage.update(status='creating_key',before_policy=before,desired_policy=desired,policy_baseline=baseline);save(path,stage)
-        key=request('/v1/keys',{'name':stage['key_name'],'project_ids':[PROJECT],'scopes':['read','write']})
+        key=request('/v1/keys',{'name':stage['key_name'],'project_ids':[PROJECT],'scopes':READ_WRITE,'ttl_days':90})
         stage.update(status='key_created',key_id=key['id']);save(path,stage)
         key_file=safe(private/('capture-'+client+'.key'))
         with key_file.open('x',encoding='utf-8') as stream:
@@ -372,7 +373,7 @@ def _enable_capture(secret_dir,client):
             raise AcceptanceError('Capture policy readback differs; activation is incomplete')
         stage['status']='enabled';save(path,stage)
     return {'status':'capture_enabled','client':client,'project_id':PROJECT,'capture_mode':'summary',
-        'key_scopes':['read','write'],'other_project_policies_changed':False,'working_project_configs_changed':False,
+        'key_scopes':READ_WRITE,'other_project_policies_changed':False,'working_project_configs_changed':False,
         'next':'--open '+client+': review changed MCP/hooks, exit; then --run '+client+' and --collect'}
 
 def disable_capture(secret_dir,client):
@@ -395,7 +396,7 @@ def _disable_capture(secret_dir,client):
         if len(matches)>1:raise AcceptanceError('Ambiguous capture key; nothing revoked')
         if matches:
             row=matches[0]
-            if row['project_ids']!=[PROJECT] or set(row['scopes'])!={'read','write'}:raise AcceptanceError('Capture key scope changed; nothing revoked')
+            if row['project_ids']!=[PROJECT] or set(row['scopes']) not in ({'read','write'},set(READ_WRITE)):raise AcceptanceError('Capture key scope changed; nothing revoked')
             request('/v1/keys/'+row['id'],method='DELETE')
         rows=capture_stages(private)
         before=stage.get('policy_baseline',stage.get('before_policy'))

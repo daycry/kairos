@@ -17,6 +17,7 @@ import uuid
 
 from fastapi.testclient import TestClient
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import admin, probe
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
@@ -119,8 +120,8 @@ class ProvisioningTests(IsolatedDatabase, unittest.TestCase):
         report = self.provision()
         self.assertEqual((report['status'], report['project'], report['key']), ('provisioned', 'created', 'created'))
         self.assertEqual(self.rows('SELECT policy FROM memory.projects WHERE id=%s', probe.PROBE_PROJECT)[0]['policy'], probe.PROBE_POLICY)
-        keys = self.rows('SELECT id,name,project_ids,scopes,revoked_at FROM memory.api_keys WHERE name=%s', probe.PROBE_KEY_NAME)
-        self.assertEqual([(k['project_ids'], sorted(k['scopes']), k['revoked_at']) for k in keys], [([probe.PROBE_PROJECT], ['read', 'write'], None)])
+        keys = self.rows('SELECT id,name,project_ids,scopes,revoked_at,kind FROM memory.api_keys WHERE name=%s', probe.PROBE_KEY_NAME)
+        self.assertEqual([(k['project_ids'], sorted(k['scopes']), k['revoked_at'], k['kind']) for k in keys], [([probe.PROBE_PROJECT], ['read', 'write'], None, 'service')])
         self.assertEqual(report['key_id'], keys[0]['id'])
         self.assertEqual(self.key_file.read_text(encoding='utf-8').strip().startswith('mp_'), True)
         if os.name == 'posix':
@@ -128,7 +129,7 @@ class ProvisioningTests(IsolatedDatabase, unittest.TestCase):
 
     def test_the_key_is_refused_everywhere_but_its_project_a_write_elsewhere_is_not_even_found(self):
         """CA-33. Outside its project a key is answered 404 (`NotFound`: `store_auth._require` does not reveal that the project exists, so an out-of-scope write is no 403);
-        inside it, what the key lacks (publish, admin) is 403. Nothing reaches the user project."""
+        inside it, what the key lacks (publish, admin) is 403; and no key issues another, wherever (R25). Nothing reaches the user project."""
         self.provision()
         token = self.key_file.read_text(encoding='utf-8').strip()
         before = self.user_state()
@@ -147,7 +148,7 @@ class ProvisioningTests(IsolatedDatabase, unittest.TestCase):
                 'create a key elsewhere': api.call('POST', '/v1/keys', {'name': 'wider', 'project_ids': [USER_PROJECT], 'scopes': ['read']})[0],
             }
         self.assertEqual(statuses, {'write elsewhere': 404, 'read elsewhere': 404, 'search elsewhere': 404, 'write in its own project': 202, 'publish a document': 403,
-                                    'create a project': 403, 'create a key': 403, 'create a key elsewhere': 404})
+                                    'create a project': 403, 'create a key': 403, 'create a key elsewhere': 403})
         self.assertEqual(self.user_state(), before)
         self.assertEqual(self.rows("SELECT count(*) AS n FROM memory.projects WHERE id='other-project'")[0]['n'], 0)
 

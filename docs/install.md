@@ -2,7 +2,7 @@
 
 # Connect a client through MCP
 
-If you use the [Docker or Portainer package](server-install.md), finish the setup before you install the client. Copy the origin of the portal from **Configuración → Claves para agentes** (Settings → Agent keys). In the client, use the Kairos key you have just created. The temporary code of the assistant expires when the installation ends.
+If you use the [Docker or Portainer package](server-install.md), finish the setup before you install the client. Copy the origin of the portal from **Configuración → Tokens y claves** (Settings → Tokens and keys). In the client, use the Kairos token you have just created. The temporary code of the assistant expires when the installation ends.
 
 ## Requirements
 

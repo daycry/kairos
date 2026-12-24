@@ -168,9 +168,9 @@ export class MemoryApi {
   async verifyDeviceCode(userCode: string): Promise<string> { return (await this.request<{ request_id: string }>('/v1/oauth/device/verify', 'POST', { user_code: userCode })).request_id; }
   async keys(): Promise<ApiKey[]> { return (await this.request<{ items: ApiKey[] }>('/v1/keys')).items; }
   createKey(key: KeyInput): Promise<IssuedKey> { return this.request('/v1/keys', 'POST', key); }
-  /** Without `graceSeconds` the old key keeps working for the server's grace (24 h); 0 stops it at once. */
-  rotateKey(keyId: string, graceSeconds?: number): Promise<IssuedKey> {
-    return this.request(`/v1/keys/${encodeURIComponent(keyId)}/rotate`, 'POST', graceSeconds === undefined ? undefined : { grace_seconds: graceSeconds });
+  /** The old key keeps working for `graceSeconds` (0 stops it at once); the new one is valid for `days`. */
+  rotateKey(keyId: string, graceSeconds: number, days: number): Promise<IssuedKey> {
+    return this.request(`/v1/keys/${encodeURIComponent(keyId)}/rotate`, 'POST', { grace_seconds: graceSeconds, ttl_days: days });
   }
   revokeKey(keyId: string): Promise<{ id: string; revoked: boolean }> { return this.request(`/v1/keys/${encodeURIComponent(keyId)}`, 'DELETE'); }
 }

@@ -798,6 +798,7 @@ def provision(store, key_file, *, project_id=PROBE_PROJECT, operator=None):
 
 def provision_locked(store, path, project_id, operator):
     from .auth_scope import invalidate_auth
+    from .store_access import adopt_service_key, issue_service_key
     from .store_common import new_id
     with store.transaction() as connection:
         service, existing, foreign = probe_state(connection, project_id)
@@ -832,24 +833,27 @@ def provision_locked(store, path, project_id, operator):
             kept = None
     project = 'created' if existing is None else 'present'
     if kept:
+        with store.transaction() as connection:
+            adopt_service_key(store, connection, operator_actor, kept)
         return {'status': 'provisioned', 'project': project, 'key': 'reused', 'key_id': kept, 'key_file': str(path), 'actor': SERVICE_USERNAME}
-    created = store.create_key(actor, {'name': PROBE_KEY_NAME, 'project_ids': [project_id], 'scopes': list(PROBE_SCOPES)})
+    with store.transaction() as connection:
+        key_id, token = issue_service_key(store, connection, actor, service['id'], PROBE_KEY_NAME, project_id, PROBE_SCOPES)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        write_atomic(path, (created['token'] + '\n').encode('utf-8'), 0o600)
+        write_atomic(path, (token + '\n').encode('utf-8'), 0o600)
     except BaseException:
-        store.revoke_key(actor, created['id'])  # a key nobody can read is not left active
+        store.revoke_key(actor, key_id)  # a key nobody can read is not left active
         raise
     with store.transaction() as connection:
-        store._audit(connection, operator_actor, 'probe.key_issued', project_id, created['id'])  # who ran the rotation (the key itself is signed by the service account)
+        store._audit(connection, operator_actor, 'probe.key_issued', project_id, key_id)  # who ran the rotation (the key itself is signed by the service account)
         # Only what is the probe's own is rotated: the keys of the service account, and the key the file held (a key of an earlier provisioning, made by an administrator, named like
         # this one and with this reach). Any other key an administrator made with the same name stays active: it is not ours to revoke.
         file_key = connection.execute('SELECT id FROM memory.api_keys WHERE token_hash=%s', (token_hash(file_token),)).fetchone() if file_token else None
-        older = [row['id'] for row in connection.execute('SELECT id,actor_id,project_ids FROM memory.api_keys WHERE name=%s AND revoked_at IS NULL AND id<>%s', (PROBE_KEY_NAME, created['id'])).fetchall()
+        older = [row['id'] for row in connection.execute('SELECT id,actor_id,project_ids FROM memory.api_keys WHERE name=%s AND revoked_at IS NULL AND id<>%s', (PROBE_KEY_NAME, key_id)).fetchall()
                  if list(row['project_ids']) == [project_id] and (row['actor_id'] == service['id'] or (file_key and row['id'] == file_key['id']))]
-    for key_id in older:
-        store.revoke_key(actor, key_id)
-    return {'status': 'provisioned', 'project': project, 'key': 'created', 'key_id': created['id'], 'key_file': str(path), 'actor': SERVICE_USERNAME}
+    for older_id in older:
+        store.revoke_key(actor, older_id)
+    return {'status': 'provisioned', 'project': project, 'key': 'created', 'key_id': key_id, 'key_file': str(path), 'actor': SERVICE_USERNAME}
 
 
 if __name__ == '__main__':

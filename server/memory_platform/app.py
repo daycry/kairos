@@ -34,8 +34,8 @@ PROXY_HEADERS = ('x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-
 # The 401 and 403 of the session routes, published in the OpenAPI (fix1 of the review of phase 3, gap 9): the body is the error envelope of every refusal.
 ACCESS_ERRORS = {401: {'model': m.Error, 'headers': oauth_routes.CHALLENGE, 'description': 'No credential, or one that is revoked, expired or of a disabled user'},
                  403: {'model': m.Error, 'description': 'A key, a session that may not do it, or a state change without an allowed origin and the CSRF token'}}
-# The rotation of a key (T-20; fix1 of the review of phase 4, gaps 1 and 3): its owner or the global administrator may rotate it, with a credential that may issue it (a key with `admin`
-# and the scopes of the key, too), so its 403 is not the one of the session routes; to anyone else a key of another user is the 404 of an unknown key.
+# The rotation of a key (T-20, R25, R28, R29): a session of its owner or of the global administrator; to anyone else a key of another user is the 404 of an unknown key. The contract only
+# grows, and a published text is part of it: what the rotation refuses since 0.7.0 is in the description of its body (`KeyRotation`).
 ROTATION_ERRORS = {401: ACCESS_ERRORS[401], 403: {'model': m.Error, 'description': 'The owner of the key or the global administrator with a credential that may not issue it (admin and each of its permissions on each of its projects), or a session without an allowed origin and the CSRF token'},
                    404: {'model': m.Error, 'description': 'No such key, or a key of another user and the caller is not the global administrator (a session or the bootstrap actor; never a key)'}, 409: {'model': m.Error, 'description': 'The key is revoked, expired or already rotated: no key is issued'}}
 
@@ -80,9 +80,10 @@ LOOKUP_ERRORS = {
     403: {'model': m.Error, 'description': 'A key or a bootstrap session cannot look up users. Sign in with a user session.'},
     404: {'model': m.Error, 'description': 'user_not_found: nobody has exactly that e-mail or username, it belongs to more than one user, or the user is disabled; the same body in every case'},
 }
-KEY_EXPIRY_ERROR = {
-    'model': m.Error,
-    'description': 'invalid_key_expiry: The expiry is outside the allowed range or exceeds the issuing key\'s expiry. invalid_request: Invalid request body',
+KEY_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'A key (only a session issues a token), a session without admin on each project, or one without an allowed origin and the CSRF token'},
+    422: {'model': m.Error, 'description': 'invalid_key_expiry: The expiry is outside the allowed range or exceeds the issuing key\'s expiry. invalid_request: Invalid request body'},
 }
 
 RATE_LIMIT_ERROR = {
@@ -313,7 +314,6 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     app.state.limits = limits.Limits(settings, save=lambda key_id, day, used: save_write_quota(store, key_id, day, used))
     store.projects_per_user = settings.projects_per_user  # the quota of `create_project` (DC-04)
     store.invite_ttl = settings.invite_ttl  # the life of an invitation (DC-03)
-    store.key_limit_defaults = limits.global_key_limits(settings)  # what a key lacks when another rotates it (`rotate_key`, fix2 of T-100): the global values of this process
     proxies = trusted_proxies(getattr(settings, 'trusted_proxies', ()) or ())
 
     def client_ip(request):
@@ -587,9 +587,9 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def put_policy(project_id: str, payload: m.Policy, actor=Depends(identity)):
         return store.set_policy(actor, project_id, payload)
 
-    @app.get('/v1/keys', operation_id='memory_keys')
-    def keys(actor=Depends(identity)):
-        return {'items': store.list_keys(actor)}
+    @app.get('/v1/keys', operation_id='memory_keys', response_model=m.KeyList)
+    def keys(actor=Depends(identity), project_id: str | None = Query(default=None, description='Only the keys that reach this project, of those you already see. One you do not see is an empty list.')):
+        return {'items': store.list_keys(actor, project_id)}
 
     @app.get('/v1/projects/{project_id}/work-state', operation_id='kairos_work_state_read')
     def work_state(project_id: str, list: str | None = Query(default=None, max_length=200),
@@ -603,9 +603,16 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         return AgentStore(store).work_write(actor, project_id, payload.list, payload.fields,
                                            payload.request_id, payload.expected_version)
 
-    @app.post('/v1/keys', operation_id='memory_create_key', responses={422: KEY_EXPIRY_ERROR})
-    def key(payload: m.KeyInput, actor=Depends(identity)):
-        return store.create_key(actor, payload)
+    def session_only(actor=Depends(identity)):
+        """R25: a key is refused here, before the body is judged, so the answer says nothing of the key it asks about (the store refuses it too)."""
+        if actor['credential_type'] != 'session':
+            raise Forbidden('An API key cannot issue or rotate a key')
+        return actor
+
+    @app.post('/v1/keys', operation_id='memory_create_key', responses=KEY_ERRORS)
+    def key(payload: m.KeyInput, actor=Depends(session_only)):
+        # CA-42: an `mpo_` token of a CI, shown once.
+        return store.create_ci_token(actor, payload)
 
     @app.get('/v1/projects/{project_id}/team-work', operation_id='kairos_team_work_read')
     def team_work(project_id: str, list: str | None = Query(default=None, max_length=200), include_closed: bool = False, actor=Depends(identity)):
@@ -712,10 +719,10 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         return CorpusAnswers(store, settings).status(actor, project_id, name, request_id)
 
     @app.post('/v1/keys/{key_id}/rotate', operation_id='memory_rotate_key', response_model=m.KeyRotated, responses=ROTATION_ERRORS)
-    def rotate_key(key_id: str, payload: m.KeyRotation | None = None, actor=Depends(identity)):
-        # CA-07: a new key with the name, projects, permissions and owner of the old one, shown once; the old one stops at the end of the grace (24 h without a body, 0 = at once).
+    def rotate_key(key_id: str, payload: m.KeyRotation | None = None, actor=Depends(session_only)):
+        # CA-45: a token of a CI with the name, projects, permissions and owner of the old key, shown once; the old one stops at the end of the grace (24 h without a body, 0 = at once).
         # The store authorizes (401/403/404: only the owner or the global administrator) before it says anything of the state of the key (409).
-        return store.rotate_key(actor, key_id, payload.grace_seconds if payload else None)
+        return store.rotate_key(actor, key_id, *((payload.grace_seconds, payload.ttl_days) if payload else ()))
 
     @app.delete('/v1/keys/{key_id}', operation_id='memory_revoke_key')
     def revoke(key_id: str, actor=Depends(identity)):

@@ -1,6 +1,7 @@
 """`store.create_user` (no route calls it until the invitations of T-47): who may create an account, and two creations of one name at once."""
 from unittest.mock import patch
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import store_auth
 from memory_platform.errors import Conflict, Forbidden, Unauthorized
 from memory_platform.tests import accounts
@@ -10,8 +11,7 @@ class CreateUserTests(accounts.Fixture):
     USER = {'username': 'newbie', 'project_ids': ['p1'], 'scopes': ['read']}
 
     def bearer(self, *scopes):
-        key = self.store.create_key(self.admin, {'name': 'k', 'project_ids': ['p1'], 'scopes': list(scopes)})
-        return self.auth.authenticate_bearer(key['token']), key['id']
+        return self.auth.authenticate_bearer(self.store.create_key(self.admin, {'name': 'k', 'project_ids': ['p1'], 'scopes': list(scopes)})['token'])
 
     def rows(self, query, *args):
         with self.psycopg.connect(self.dsn) as c:
@@ -25,17 +25,19 @@ class CreateUserTests(accounts.Fixture):
         self.ana = self.rows("SELECT id FROM memory.actors WHERE username='ana'")[0]
 
     def test_who_may(self):
-        with self.assertRaises(Forbidden):
-            self.store.create_user(self.bearer('read')[0], self.USER)
-        actor, key = self.bearer('read', 'admin')
+        bea = self.store.create_user(self.admin, {'username': 'bea', 'project_ids': ['p1'], 'scopes': ['read', 'admin']})['id']
+        for actor in (self.bearer('read'), self.bearer('read', 'admin'), accounts.sign_in(self.auth, 'ana')['actor']):  # a key, whatever it carries (R25), and who does not administer p1
+            with self.assertRaises(Forbidden):
+                self.store.create_user(actor, self.USER)
+        login = accounts.sign_in(self.auth, 'bea')
         with self.assertRaises(Conflict):
-            self.store.create_user(actor, {**self.USER, 'username': 'ana'})
-        self.store.revoke_key(self.admin, key)
+            self.store.create_user(login['actor'], {**self.USER, 'username': 'ana'})
+        self.auth.logout(login['session_token'])
         with self.assertRaises(Unauthorized):
-            self.store.create_user(actor, self.USER)
-        self.assertEqual(self.created(), ([], []))
-        made = self.store.create_user(self.bearer('read', 'admin')[0], self.USER)['id']
-        self.assertEqual(self.created(), ([made], [made]))
+            self.store.create_user(login['actor'], self.USER)
+        self.assertEqual(self.created(), ([], [bea]))
+        made = self.store.create_user(accounts.sign_in(self.auth, 'bea')['actor'], self.USER)['id']
+        self.assertEqual(self.created(), ([made], [bea, made]))
 
     def test_a_username_taken_between_the_check_and_the_insert_is_a_conflict(self):
         real, landed = store_auth.new_id, []

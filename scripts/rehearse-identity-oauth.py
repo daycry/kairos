@@ -100,7 +100,7 @@ class IdentityRehearsal(access.AccessRehearsal):
 
     @staticmethod
     def key(session):
-        key = session.request('/v1/keys', dict(name='h1-read', project_ids=[DATA_PROJECT], scopes=['read']))
+        key = session.request('/v1/keys', dict(name='h1-read', project_ids=[DATA_PROJECT], scopes=['read'], ttl_days=90))
         require(bool(key.get('token')), 'Missing rehearsal key')
         return key['token']
 

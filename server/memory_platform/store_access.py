@@ -62,10 +62,25 @@ def live_sessions(c, actor, user_id):
              'current': r['id'] == actor.get('session_id')} for r in rows]
 
 
+def issue_service_key(store, c, actor, owner, name, project, scopes, expires=None):
+    """The key of a service of the server itself (`kind='service'`: the round-trip probe and `kairos-it`), for the operator commands alone: no route calls it. With the rotation and
+    `issue_token` it is all that writes a new key (R26), and nothing else makes an `mp_` one. The caller authorized the operator; the event names `actor`. `(id, token)`."""
+    token, kid = 'mp_' + secrets.token_urlsafe(48), new_id()
+    c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,kind,expires_at) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,'service',%s)",
+              (kid, owner, name, token_hash(token), token[:10], canonical([project]), canonical(list(scopes)), expires))
+    store._access_changed(c, actor, 'key.created', resource_id=kid)
+    return kid, token
+
+
+def adopt_service_key(store, c, actor, key_id):
+    """R30: the key of the probe that a server up to 0.6.0 issued was of the kind of any other. Once its command recognizes it, it is of a service."""
+    if c.execute("UPDATE memory.api_keys SET kind='service' WHERE id=%s AND kind='legacy'", (key_id,)).rowcount:
+        store._access_changed(c, actor, 'key.kind_set', resource_id=key_id)
+
+
 def provision_it_service(store, operator, project, destination):
     """Operator-only, on a fresh project. Never grant the service authority to issue keys."""
-    owner, kid = new_id(), new_id()
-    token = 'mp_' + secrets.token_urlsafe(48)
+    owner = new_id()
     with store.transaction() as c:
         store._global_admin(c, operator)
         c.execute('INSERT INTO memory.projects(id,title,policy,mapping) VALUES(%s,%s,%s::jsonb,%s::jsonb)',
@@ -76,9 +91,7 @@ def provision_it_service(store, operator, project, destination):
         for permission in scopes:
             c.execute('INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,%s)', (owner, project, permission))
         expires = c.execute("SELECT clock_timestamp()+interval '2 hours' AS deadline").fetchone()['deadline']
-        c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,kind,expires_at) "
-                  "VALUES(%s,%s,'kairos-it',%s,%s,%s::jsonb,%s::jsonb,'service',%s)",
-                  (kid, owner, token_hash(token), token[:10], canonical([project]), canonical(scopes), expires))
+        kid, token = issue_service_key(store, c, operator, owner, 'kairos-it', project, scopes, expires)
         store._access_changed(c, operator, 'kairos-it.provisioned', project, kid)
         destination.write(token + '\n')
         destination.flush()  # a failed write rolls back the project, grants and key together
@@ -337,6 +350,22 @@ class AccessMixin:
             revoked = c.execute('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL', (user['id'],)).rowcount
             self._access_changed(c, {'id': None}, 'keys.revoked', resource_id=user['id'])
         return {'username': username, 'keys_revoked': revoked}
+
+    def operator_revoke_legacy_keys(self, dry_run=False):
+        """`admin revoke-legacy-keys` (CA-44, R31): every `mp_` key of a person that still enters, also in the grace of a rotation, in one transaction. Not the tokens (`oauth`, `ci`) nor the keys
+        of the server itself: the ones of `kind='service'`, and the ones of its accounts that `probe-provision` has not marked yet (R30), which are counted. `dry_run` only says which and whose."""
+        with self.transaction() as c:
+            if dry_run:
+                c.execute('SET TRANSACTION READ ONLY')
+            found = c.execute("SELECT k.id,k.name,a.username AS owner,a.password_hash=%s AS service FROM memory.api_keys k JOIN memory.actors a ON a.id=k.actor_id WHERE k.kind='legacy' "
+                              'AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>clock_timestamp()) ORDER BY a.username,k.name,k.id', (passwords.SERVICE_PASSWORD_HASH,)).fetchall()
+            keys, skipped = [{'id': key['id'], 'name': key['name'], 'owner': key['owner']} for key in found if not key['service']], sum(key['service'] for key in found)
+            if dry_run:
+                return {'status': 'dry_run', 'keys': keys, 'service_keys_skipped': skipped}
+            ended = c.execute('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE id=ANY(%s) AND revoked_at IS NULL', ([key['id'] for key in keys],)).rowcount
+            done = {'keys_revoked': ended, 'service_keys_skipped': skipped}
+            self._access_changed(c, {'id': None}, 'keys.legacy_revoked', resource_id=canonical(done))
+        return done
 
     def operator_list_identities(self, username=None):
         """`admin list-identities`: who can enter and with which Google account; never the subject. Listing leaves an event as well (CA-26)."""
@@ -642,14 +671,14 @@ class AccessMixin:
         revocation are those of a key. Shown once in this answer; only the hash is kept.
 
         `actor` is the user the token acts as: with its session, or as `bootstrap` when the user approved earlier and the request that issues has no session. Never a key. What it may hand
-        out is decided here and now, with the row of the user locked first (see `create_key`): for `ci` by `_delegate`, as for a key (`admin` on each project); for `oauth` by the
+        out is decided here and now, with the row of the user locked first (a disabling of the user or the end of the session waits for this, or is seen by the check that follows): for `ci` by `_delegate`, `admin` on each project, asked for before anything of the request is judged (R27); for `oauth` by the
         permissions of the level on each project, without `admin` (CA-34), because the agent a user connects shares nothing with anybody else."""
         if kind not in ('oauth', 'ci') or (kind == 'oauth' and not (client_id and resource)):
             raise ValueError('A token is `ci`, or `oauth` with its client and its resource')
         c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
         invalidate_auth(c)
         if kind == 'ci':
-            self._delegate(c, actor, projects, scopes)
+            self._delegate(c, actor, projects, ['admin'])
         elif not projects or not scopes:
             raise Forbidden('Explicit projects and valid scopes are required')
         else:
@@ -672,6 +701,18 @@ class AccessMixin:
         audit_issuance_credential(self._audit, c, actor, 'key.created', kid)
         return {'id': kid, 'token': token, 'project_ids': projects, 'scopes': scopes, 'expires_at': expires.isoformat()}
 
+    def create_ci_token(self, actor, request):
+        """`POST /v1/keys` (T-69, CA-42, DC-10): a token of a CI for a session that administers every project named, with the permissions of a level and 90, 180 or 365 days. Shown once.
+        First who asks (403, or the 404 of a project it does not see), then what it asks for (422, R27): `expires_at` is what the servers up to 0.6.0 took."""
+        data = as_dict(request)
+        projects = list(dict.fromkeys(data['project_ids']))
+        with self.transaction() as c:
+            self._delegate(c, actor, projects, ['admin'])
+            if data.get('expires_at') is not None:
+                raise MemoryError('invalid_key_expiry', 'A token is valid for 90, 180 or 365 days: send ttl_days, not expires_at', 422)
+            made = self.issue_token(c, actor, 'ci', data['name'], projects, data['scopes'], data.get('ttl_days'))
+        return dict(made, name=data['name'], kind='ci', key=made['token'])
+
     def _revoke_token(self, c, key_id, action):
         """Revoke an `oauth` token, in the transaction `c` of the caller; `action` says why in the audit, in the name of its user. It asks for no permission: what the caller proved is the
         token itself, or the code it came from with its verifier (R2; `revoke_key` asks for `admin`, which most users do not have, and refuses a disabled one). One already revoked stays as it is."""
@@ -679,24 +720,22 @@ class AccessMixin:
         if row:
             self._access_changed(c, {'id': row['actor_id']}, action, resource_id=key_id)
 
-    def rotate_key(self, actor, key_id, grace_seconds=None):
-        """`POST /v1/keys/{id}/rotate` (CA-07): a new key with the name, projects and permissions of the old one and the SAME owner (`actor_id`: the rotation replaces the key of
-        a machine, whichever of the two that may do it asks for it), shown once in this answer. The old key stops at the end of the grace (`grace_seconds`, ROTATION_GRACE by default,
-        0 = at once; never later than its own expiry) and keeps the id of its successor in `replaced_by`. The successor is bounded by the original expiry and by the expiry of a
-        bearer performing the rotation, if either has one. Its limits are those of the old key; rotated by a key, the strictest of the old key and of that key (T-100).
+    def rotate_key(self, actor, key_id, grace_seconds=None, ttl_days=None):
+        """`POST /v1/keys/{id}/rotate` (CA-07, CA-45): a token of a CI, valid for `ttl_days` (90 by default), that takes the place of a `legacy` or `ci` key: the SAME owner, name, projects,
+        permissions (as they are, a level or not), limits and quota family, whoever of the two that may ask for it does (R28). Shown once in this answer. The old key stops at the end of
+        the grace (`grace_seconds`, ROTATION_GRACE by default, 0 = at once; never later than its own expiry) and keeps the id of its successor in `replaced_by`.
 
-        Who may (decision of the user, 2026-11-27; fix1 of the review of phase 4, gap 1): the OWNER of the key or the global administrator (a session or the bootstrap, never a key:
-        `_global_admin`), with a credential that may issue the key (`_delegate`: admin and each scope on each project of the key; a key, only a key of its own quota family, or 403:
-        T-100). Anyone else gets the 404 of an unknown key
-        (gap 3: no answer tells a key of another user from an invented id); a project administrator who could issue a key like it would otherwise get a token that acts as its owner.
+        Who may: a session (never a key: R25, 403 before anything is said of the key) of the OWNER or of the global administrator. Anyone else gets the 404 of an unknown key: no answer tells
+        a key of another user from an invented id, and a project administrator would otherwise get a token that acts as its owner. To those two the token of an application (`oauth`) and the key
+        of a service are 409 whatever they administer (R29); then `_delegate`, `admin` on each project. A key with `admin` is 409: nothing hands `admin` to a new token.
 
-        Order: the credential is alive (401), the key exists (404) and the caller may rotate it (404/403), all WITHOUT a lock (gap 4: a caller that may not rotate the key never waits
-        for, nor makes wait, the rows of its owner); then the rows of the caller and of the owner of the key (`FOR SHARE`, in the order of their ids: a disabling,
-        a logout or a revocation that changes them waits for this rotation or makes it wait, never both) and the row of the key (`FOR NO KEY UPDATE`: two rotations of
-        one key wait for each other and the second sees `replaced_by`), the cache emptied and the caller authorized AGAIN (401/403/404), and only then the state of the key: revoked,
-        expired or already rotated is 409 and nothing is issued. The event `key.rotated` carries `{"key": <old id>, "replaced_by": <new id>}` (canonical JSON in `resource_id`, as
-        `grants.replaced`), never the token."""
+        Order: the credential, the key and the caller WITHOUT a lock (a caller that may not rotate the key never waits for, nor makes wait, the rows of its owner); then the rows of the caller
+        and of the owner of the key (`FOR SHARE`, in the order of their ids: a disabling or a logout that changes them waits for this rotation or makes it wait, never both) and the row of the
+        key (`FOR NO KEY UPDATE`: two rotations of one key wait for each other and the second sees `replaced_by`), the cache emptied and the caller authorized AGAIN, and only then the 422 of
+        the request and the state of the key: revoked, expired or already rotated is 409 and nothing is issued. The event `key.rotated` carries `{"key": <old id>, "replaced_by": <new id>}`
+        (canonical JSON in `resource_id`, as `grants.replaced`), never the token."""
         grace = ROTATION_GRACE if grace_seconds is None else grace_seconds
+        days = TOKEN_DAYS[0] if ttl_days is None else ttl_days
 
         def may_rotate(c, key):
             if key['actor_id'] != actor['id']:
@@ -704,45 +743,43 @@ class AccessMixin:
                     self._global_admin(c, actor)
                 except Forbidden:
                     raise NotFound() from None  # the answer of an unknown key
-            self._delegate(c, actor, key['project_ids'], key['scopes'], family=key['family'])  # a key, only keys of its own quota family (T-100)
+            if key['kind'] == 'oauth':  # its successor would be a key that no resource bounds (DC-10); the client signs in again
+                raise MemoryError('reconnect_required', 'The token of an application is not rotated: connect the application again', 409)
+            if key['kind'] == 'service':
+                raise Conflict('The key of a service is not rotated: its command issues it')
+            self._delegate(c, actor, key['project_ids'], key['scopes'])
         with self.transaction() as c:
-            self._active(c, actor)  # a dead credential is 401 before anything is said about the key
-            found = c.execute('SELECT actor_id,project_ids,scopes,COALESCE(quota_root_id,id) AS family FROM memory.api_keys WHERE id=%s', (key_id,)).fetchone()
+            if self._active(c, actor)[1]:  # a dead credential is 401 and a key 403 before anything is said about the key
+                raise Forbidden('An API key cannot rotate a key')
+            found = c.execute('SELECT actor_id,project_ids,scopes,kind FROM memory.api_keys WHERE id=%s', (key_id,)).fetchone()
             if not found:
                 raise NotFound()
             may_rotate(c, found)  # before any lock
             c.execute('SELECT id FROM memory.actors WHERE id=ANY(%s) ORDER BY id FOR SHARE', ([actor['id'], found['actor_id']],))
-            key = c.execute("SELECT actor_id,name,project_ids,scopes,COALESCE(quota_root_id,id) AS family,limits,kind,revoked_at,replaced_by,expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired FROM memory.api_keys WHERE id=%s FOR NO KEY UPDATE", (key_id,)).fetchone()
+            key = c.execute("SELECT actor_id,name,project_ids,scopes,kind,revoked_at,replaced_by,expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired FROM memory.api_keys WHERE id=%s FOR NO KEY UPDATE", (key_id,)).fetchone()
             invalidate_auth(c)
             may_rotate(c, key)  # again, after the waits: authorization before the 422 and the 409s
             if not isinstance(grace, int) or isinstance(grace, bool) or not 0 <= grace <= ROTATION_GRACE_MAX:  # the route's model refuses it first; this is for the other callers
                 raise MemoryError('invalid_rotation', 'The grace of a rotation is a whole number of seconds between 0 and %d' % ROTATION_GRACE_MAX, 422)
+            if days not in TOKEN_DAYS:
+                raise MemoryError('invalid_key_expiry', 'A token is valid for 90, 180 or 365 days', 422)
             if key['revoked_at']:
                 raise Conflict('A revoked key cannot be rotated')
             if key['expired']:
                 raise Conflict('An expired key cannot be rotated')
             if key['replaced_by']:
                 raise Conflict('This key was already rotated')
-            if key['kind'] == 'oauth':  # its successor would be a key that no resource bounds (DC-10); the client signs in again
-                raise MemoryError('reconnect_required', 'The token of an application is not rotated: connect the application again', 409)
-            token, kid = 'mp_'+secrets.token_urlsafe(48), new_id()
-            _, issuer = self._active(c, actor)
-            # The limits of the successor: those of the old key; rotated by a key (of its family), the strictest of the two (T-100; fix3: a limit that only one has is kept only if stricter
-            # than the global value, else it follows it; the global value of the process, `key_limit_defaults` that `create_app` sets, or of the environment). A session or the bootstrap copies them.
-            successor = None
-            if issuer:
-                defaults = getattr(self, 'key_limit_defaults', None) or limits.global_key_limits()
-                successor = limits.strictest_key_limits(key['limits'], issuer['limits'], defaults)
-                successor = canonical(successor) if successor is not None else None
-            # LEAST ignores NULL in PostgreSQL: either finite expiry bounds the successor.
-            new = c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at,limits,quota_root_id,write_quota_day,write_quota_used) "
-                            "SELECT %s,old.actor_id,old.name,%s,%s,old.project_ids,old.scopes,LEAST(old.expires_at,%s::timestamptz),CASE WHEN %s THEN %s::jsonb ELSE old.limits END,"
+            if 'admin' in key['scopes']:
+                raise Conflict('A key with admin is not rotated: issue a new token')
+            token, kid = 'mpo_' + secrets.token_urlsafe(32), new_id()
+            new = c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,kind,expires_at,limits,quota_root_id,write_quota_day,write_quota_used) "
+                            "SELECT %s,old.actor_id,old.name,%s,%s,old.project_ids,old.scopes,'ci',clock_timestamp()+(%s * interval '1 day'),old.limits,"
                             "root.id,root.write_quota_day,root.write_quota_used FROM memory.api_keys old JOIN memory.api_keys root "
                             "ON root.id=COALESCE(old.quota_root_id,old.id) WHERE old.id=%s RETURNING expires_at",
-                            (kid, token_hash(token), token[:10], issuer['expires_at'] if issuer else None, bool(issuer), successor, key_id)).fetchone()
+                            (kid, token_hash(token), token[:10], days, key_id)).fetchone()
             old = c.execute("UPDATE memory.api_keys SET replaced_by=%s, expires_at=LEAST(COALESCE(expires_at,'infinity'::timestamptz),clock_timestamp()+(%s * interval '1 second')) WHERE id=%s RETURNING expires_at",
                             (kid, grace, key_id)).fetchone()
             self._access_changed(c, actor, 'key.rotated', resource_id=canonical({'key': key_id, 'replaced_by': kid}))
             audit_issuance_credential(self._audit, c, actor, 'key.rotated', kid)
-        return {'id': kid, 'name': key['name'], 'token': token, 'project_ids': key['project_ids'], 'scopes': key['scopes'],
-                'expires_at': new['expires_at'].isoformat() if new['expires_at'] else None, 'previous_id': key_id, 'previous_expires_at': old['expires_at'].isoformat()}
+        return {'id': kid, 'name': key['name'], 'token': token, 'kind': 'ci', 'project_ids': key['project_ids'], 'scopes': key['scopes'],
+                'expires_at': new['expires_at'].isoformat(), 'previous_id': key_id, 'previous_expires_at': old['expires_at'].isoformat()}

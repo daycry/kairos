@@ -20,6 +20,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = 'kairos-acc-m'
+READ_WRITE = ['publish', 'read', 'validate', 'write']  # the level `read_write`: a token carries exactly the permissions of one
 DATA_PROJECT = 'profile'
 BASE = '/v1/projects/' + DATA_PROJECT
 IDENTITY = '/v1/auth/me'
@@ -234,9 +235,8 @@ class Profile(access.AccessRehearsal):
         self.keys = {}
         self.key_files = {}
         self.key_ids = []
-        for name, scopes in (('hooks', ['read', 'write']), ('reindex', ['read', 'write']),
-                             ('publication', ['read', 'publish', 'validate'])):
-            key_record = self.web.request('/v1/keys', {'name': name, 'project_ids': [DATA_PROJECT], 'scopes': scopes})
+        for name in ('hooks', 'reindex', 'publication'):
+            key_record = self.web.request('/v1/keys', {'name': name, 'project_ids': [DATA_PROJECT], 'scopes': READ_WRITE, 'ttl_days': 90})
             self.key_ids.append(key_record['id'])
             token = key_record['token']
             self.keys[name] = token

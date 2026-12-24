@@ -5,6 +5,7 @@ import unittest
 import uuid
 from unittest.mock import AsyncMock, Mock
 from fastapi.testclient import TestClient
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings

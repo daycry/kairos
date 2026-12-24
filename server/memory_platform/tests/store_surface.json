@@ -56,7 +56,7 @@
     "_delegate": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, c, actor, projects, scopes, *, issue_key=False, family=None)"
+      "signature": "(self, c, actor, projects, scopes)"
     },
     "_describe": {
       "contextmanager": false,
@@ -82,11 +82,6 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, grant)"
-    },
-    "_issue_users": {
-      "contextmanager": false,
-      "kind": "function",
-      "signature": "(self, c, actor)"
     },
     "_item": {
       "contextmanager": false,
@@ -263,6 +258,11 @@
       "kind": "function",
       "signature": "(self, state, binding, client_ip)"
     },
+    "create_ci_token": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, request)"
+    },
     "create_device_request": {
       "contextmanager": false,
       "kind": "function",
@@ -272,11 +272,6 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, email=None, grants=(), ready=None)"
-    },
-    "create_key": {
-      "contextmanager": false,
-      "kind": "function",
-      "signature": "(self, actor, key)"
     },
     "create_oauth_request": {
       "contextmanager": false,
@@ -416,7 +411,7 @@
     "list_keys": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor)"
+      "signature": "(self, actor, project_id=None)"
     },
     "list_members": {
       "contextmanager": false,
@@ -507,6 +502,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, username)"
+    },
+    "operator_revoke_legacy_keys": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, dry_run=False)"
     },
     "operator_set_admin": {
       "contextmanager": false,
@@ -601,7 +601,7 @@
     "rotate_key": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor, key_id, grace_seconds=None)"
+      "signature": "(self, actor, key_id, grace_seconds=None, ttl_days=None)"
     },
     "save_client_document": {
       "contextmanager": false,

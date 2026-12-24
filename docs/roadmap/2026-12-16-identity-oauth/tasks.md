@@ -1797,33 +1797,44 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-69 — Token de CI desde el portal: `POST /v1/keys`
 
 - **Descripción**: Solo con sesión; `ttl_days` 90, 180 o 365 obligatorio (422 `invalid_key_expiry`); `scopes` igual a un nivel; `kind=ci`; declarado en el CHANGELOG (DC-10). Reglas R25 a R27 y R34.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
 - **Dependencias**: T-67
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_keys.py`, `server/memory_platform/store_auth.py`, `web/src/access-panel.ts`, `web/src/memory-types.ts`, `web/tests/access-panel.test.mjs`, `docs/identity.md`, `docs/identity.es.md`, `docs/operations-access.md`, `docs/operations-access.es.md`, `scripts/deploy-memory.py`, `scripts/accept-native-clients.py`, `scripts/measure-request-profile.py`, `scripts/rehearse-access-control.py`, `scripts/rehearse-identity-oauth.py`, `scripts/rehearse-reliable-operations.py`
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_keys.py`, `server/memory_platform/store_auth.py`, `web/src/access-panel.ts`, `web/src/memory-types.ts`, `web/tests/access-panel.test.mjs`, `docs/identity.md`, `docs/identity.es.md`, `docs/operations-access.md`, `docs/operations-access.es.md`, `scripts/deploy-memory.py`, `scripts/accept-native-clients.py`, `scripts/measure-request-profile.py`, `scripts/rehearse-access-control.py`, `scripts/rehearse-identity-oauth.py`, `scripts/rehearse-reliable-operations.py`, `CHANGELOG.es.md`, `CHANGELOG.md`, `README.es.md`, `README.md`, `client/README.es.md`, `client/README.md`, `docs/configuration.es.md`, `docs/configuration.md`, `docs/install.es.md`, `docs/install.md`, `docs/manual.es.md`, `docs/manual.md`, `docs/operations-troubleshooting.es.md`, `docs/operations-troubleshooting.md`, `scripts/tests/test_accept_native_clients.py`, `scripts/tests/test_rehearse_access_control.py`, `server/memory_platform/auth.py`, `server/memory_platform/limits.py`, `server/memory_platform/probe.py`, `server/memory_platform/tests/chain_services.py`, `server/memory_platform/tests/e2e_fixture.py`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/lifecycle_probe.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_access_sessions.py`, `server/memory_platform/tests/test_access_users.py`, `server/memory_platform/tests/test_admin.py`, `server/memory_platform/tests/test_api.py`, `server/memory_platform/tests/test_api_limits.py`, `server/memory_platform/tests/test_auth.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_capture_fixtures.py`, `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/test_chain_retry.py`, `server/memory_platform/tests/test_chain_review1.py`, `server/memory_platform/tests/test_chain_smoke.py`, `server/memory_platform/tests/test_corpus_gateway.py`, `server/memory_platform/tests/test_create_user.py`, `server/memory_platform/tests/test_embeddings.py`, `server/memory_platform/tests/test_extended_gateway.py`, `server/memory_platform/tests/test_graph_edges.py`, `server/memory_platform/tests/test_identities.py`, `server/memory_platform/tests/test_identity_guide.py`, `server/memory_platform/tests/test_ingest_extract_switch.py`, `server/memory_platform/tests/test_invitations.py`, `server/memory_platform/tests/test_limits_quota.py`, `server/memory_platform/tests/test_mcp_write.py`, `server/memory_platform/tests/test_native.py`, `server/memory_platform/tests/test_no_llm.py`, `server/memory_platform/tests/test_oauth_authorize.py`, `server/memory_platform/tests/test_oauth_resource.py`, `server/memory_platform/tests/test_oauth_revoke.py`, `server/memory_platform/tests/test_oauth_token.py`, `server/memory_platform/tests/test_overview.py`, `server/memory_platform/tests/test_password_removed.py`, `server/memory_platform/tests/test_path_text.py`, `server/memory_platform/tests/test_portal_collections.py`, `server/memory_platform/tests/test_privacy.py`, `server/memory_platform/tests/test_probe_provisioning.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_review_regressions.py`, `server/memory_platform/tests/test_revocation_matrix.py`, `server/memory_platform/tests/test_store.py`, `server/memory_platform/tests/test_store_surface.py`, `server/memory_platform/tests/test_tool_endpoint_parity.py`, `server/memory_platform/tests/test_transfer_quota_lock.py`, `server/memory_platform/tests/test_versions.py`, `server/memory_platform/tests/test_work_gateway.py`, `web/src/memory-api.ts`, `web/src/portal-ui.ts`, `web/tests/memory-api.test.mjs`, `web/tests/memory-portal.test.mjs`, `scripts/tests/test_key_requests.py`, `server/memory_platform/tests/issued_keys.py`, `server/memory_platform/tests/test_ci_tokens.py`, `web/src/credentials.ts`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] No se emite ninguna clave `mp_` nueva
-- [ ] En `deploy-memory.py`, `roundtrip` envía `ttl_days` y un nivel exacto; `verify_runtime` no cambia, porque solo crea su clave en servidores con contraseña (0.5.0 o anterior)
+- [x] No se emite ninguna clave `mp_` nueva — `test_ci_tokens`: lista cerrada de los `INSERT` en `api_keys` (R26) y prefijo `mpo_` en alta y rotación. La única excepción es la de los servicios del propio servidor (sonda y `kairos-it`), `kind=service`
+- [x] En `deploy-memory.py`, `roundtrip` envía `ttl_days` y un nivel exacto; `verify_runtime` no cambia, porque solo crea su clave en servidores con contraseña (0.5.0 o anterior) — `scripts/tests/test_key_requests.py`
+- RED: `test_ci_tokens` con el servidor sin cambiar, 18 pruebas: 41 fallos y 2 errores (201 a un Bearer con `admin`, `mp_` en alta y rotación, 201 sin `ttl_days`). Portal: `access-panel.test.mjs`, 26 fallos de 43. Guiones: `test_key_requests`, 1 fallo y 8 errores · 2026-12-23
+- Mutantes: 19 y uno sin mutar como control. Detectados 18: R25 (3), R27 (5), R28 (6: dueño, tipo, familia de cuota, límites, `admin`, caducidad) y R29 (4: rota `oauth`, rota `service`, 409 a cualquiera, pide `admin` antes). El otro, la sonda que emite `legacy` (R26), pasaba las pruebas de T-69. `test_probe_provisioning` comprueba ahora el tipo de la clave; se repite con los mutantes de T-71.
+- Verificación local (2026-12-24), solo módulos afectados: los obligatorios de la fase y los que usan `create_key`, 0 fallos, errores y omitidas al cerrar (detalle en la nota de cierre de T-71). Web: `npm test` 212 OK, `typecheck` limpio. `CONTRACT`: `test_contract_additive` y `test_contract_rule`, OK; el OpenAPI solo añade líneas. Guiones: `test_key_requests`, `test_accept_native_clients`, `test_measure_request_profile`, `test_rehearse_*`, `test_portal_parity`, `test_docs_bilingual` y `test_contract_examples`, OK. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Crea en el portal un token para tus automatizaciones, con 90, 180 o 365 días de validez. `POST /v1/keys` y la rotación solo funcionan con sesión y exigen `ttl_days` al crear.
 
 **Notas**: Patrón: `server/memory_platform/app.py:501`.
+- La rotación entera (R28, R29) y el escritor de claves de servicio se hacen aquí y no en T-71: sin ellos, rotar seguiría emitiendo `mp_` y el primer criterio no se cumpliría.
+- `create_key` ya no está en el servidor. `tests/issued_keys.py` se lo da a `Store` en las pruebas; cada módulo que lo usa solo gana un `import`.
+- `store_auth._delegate` rechaza cualquier clave, así que una clave tampoco puede crear usuarios desde el almacén; por HTTP ya no podía. `test_store` esperaba 404 fuera de su ámbito y ahora 403.
+- Corrección (2026-12-24): el commit de T-69 dejó en rojo `test_rehearse_access_control`, que no contaba el margen de reloj nuevo (`CLOCK_MARGIN_SECONDS`), aunque la línea de verificación lo daba por bueno. Corregido en el commit de T-71.
+- `expires_at: null` cuenta como ausente. Un JSON mal formado sigue siendo 422 antes de mirar quién llama; no dice nada de ninguna clave.
+- Los textos publicados del OpenAPI no cambian (regla F2): lo nuevo se describe en los campos nuevos.
+- `Archivos` ampliado: pruebas que usan `create_key`, módulo `web/src/credentials.ts` (niveles y validez, con un solo dueño) y documentos que explicaban el alta con `expires_at`.
 
 ### T-70 — «Aplicaciones conectadas» y `GET /v1/keys` ampliado
 
 - **Descripción**: `GET /v1/keys` con los campos y el filtro de DC-10; cada usuario lo suyo y el admin global todo; revocar con confirmación; `apps-panel.ts` en «Mi cuenta». Reglas R32 y R33.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 14h · real —
 - **Tiempo IA (ejec.)**: est. 1.44h · real —
 - **Previsión IA**: 397 k in / 34 k out tok
 - **Dependencias**: T-69
 - **Tipo**: frontend
-- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `web/src/apps-panel.ts`, `web/src/account-panel.ts`, `web/tests/apps-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/admin.py`
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `web/src/apps-panel.ts`, `web/src/account-panel.ts`, `web/tests/apps-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/admin.py`, `CHANGELOG.es.md`, `CHANGELOG.md`, `docs/identity.es.md`, `docs/identity.md`, `docs/manual.es.md`, `docs/manual.md`, `docs/operations-access.es.md`, `docs/operations-access.md`, `docs/operations-tuning.es.md`, `docs/operations-tuning.md`, `server/memory_platform/tests/e2e_fixture.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_prune_tables.py`, `web/src/access-panel.ts`, `web/src/credentials.ts`, `web/src/memory-portal.ts`, `web/src/memory-types.ts`, `web/tests/access-panel.test.mjs`, `server/memory_platform/tests/test_connected_apps.py`
 - **Cubre (tests)**: E2E-05
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
@@ -1831,28 +1842,49 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `E2E` → exit 0
 
 **Criterios de aceptación**
-- [ ] Tras revocar, la petición siguiente con ese token recibe 401
-- [ ] Nadie ve credenciales ajenas salvo el admin global
+- [x] Tras revocar, la petición siguiente con ese token recibe 401 — `test_connected_apps` (`RevokeTests`) y `E2E-05-applications`: 200 antes, 401 después
+- [x] Nadie ve credenciales ajenas salvo el admin global — `test_connected_apps` (R32): quien administra el proyecto no ve las de sus miembros, y `project_id` ajeno o inexistente da una lista vacía
+- RED: servidor sin cambiar, `test_connected_apps`, `test_capabilities` y `test_prune_tables`: 9 fallos y 4 errores de 63 (la primera pasada, con 10 errores del `setUp` de la prueba, no cuenta). Portal sin el panel: 8 de 8 fallos en `apps-panel.test.mjs`, y 1 en `access-panel.test.mjs` sin el tipo ni el dueño en la fila · 2026-12-24
+- Mutantes: 9 del servidor (R32: todos ven todo, el admin global solo lo suyo, sin filtro de proyecto, una clave ve más que ella, dueño equivocado, `apps.manage` ausente; R33: cualquier tipo, sin espera, también las vivas) y 9 del portal (ajenas, revocadas, tres sin `<bdi>`, sin confirmación, sin foco, sin mirar la acción, dominio de `http`). Detectados los 18.
+- Verificación local (2026-12-24), solo módulos afectados: once módulos, 288 pruebas, 0 fallos, errores y omitidas. `WEB`: 221 OK, `typecheck` limpio. `E2E`: recorrido completo en Chromium, 27 casos bien y `E2E-05-applications` en rojo por un paso de la propia prueba (cambiar el tamaño no desplaza hasta el foco); corregido, los 12 casos de acceso pasan, exit 0. El recorrido completo se repite al cerrar T-71. `SUITE` completa: pendiente de la CI.
+- **Changelog**: En «Mi cuenta» ves los programas, tokens y claves que entran en Kairos con tu cuenta, y puedes revocar cada uno con una confirmación.
+
+**Notas**:
+- `GET /v1/keys` gana `kind`, `client_id`, `client_name` y `owner` por fila, y `project_id` como parámetro. Una clave sigue viendo solo lo que ya veía.
+- `apps.manage` se publica para cualquier sesión y nunca para una clave. Sus rutas deciden clave a clave, así que no tiene rutas propias en `ACTION_ROUTES`.
+- El panel no enseña las revocadas: ya no entran. Siguen en «Tokens y claves». Las caducadas sí se ven, como «Caducada».
+- R33: los 90 días son fijos (`FIXED_WINDOWS`). `prune-tables` nunca borra una `legacy`, `ci` o `service`.
+- El OpenAPI generado escribe `1` donde antes `1.0` en dos `minimum` de `Retry-After`. Es la salida del guion, repetida dos veces con el mismo resultado; no se ha editado.
+- `test_auth_cache`: el borrado de `api_keys` entra en la lista cerrada, con el predicado exacto.
 
 ### T-71 — Heredadas, rotación, sonda y contrato de clientes OAuth estable
 
 - **Descripción**: `mp_` marcadas «heredada» y `revoke-legacy-keys`; rotar `ci`/`legacy` emite `ci` y `oauth` → 409; `probe-provision` crea `kind=service` (DC-10; reglas R28 a R31). El contrato de T-04 pasa a estable con un test que compara cada ejemplo con el servidor aislado; pruebas de portal pendientes de K5.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 23h · real —
 - **Tiempo IA (ejec.)**: est. 2.36h · real —
 - **Previsión IA**: 652 k in / 57 k out tok
 - **Dependencias**: T-70, T-68
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/store_access.py`, `server/memory_platform/probe.py`, `server/memory_platform/tests/test_access_keys.py`, `server/memory_platform/tests/test_probe_provisioning.py`, `server/memory_platform/tests/test_deploy.py`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `scripts/tests/test_contract_examples.py`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/test_oauth_contract_examples.py`, `server/memory_platform/Dockerfile`
+- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/store_access.py`, `server/memory_platform/probe.py`, `server/memory_platform/tests/test_access_keys.py`, `server/memory_platform/tests/test_probe_provisioning.py`, `server/memory_platform/tests/test_deploy.py`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `scripts/tests/test_contract_examples.py`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/test_oauth_contract_examples.py`, `server/memory_platform/Dockerfile`, `CHANGELOG.es.md`, `CHANGELOG.md`, `docs/RAG-INDEX.es.md`, `docs/RAG-INDEX.md`, `docs/contracts/README.es.md`, `docs/contracts/README.md`, `docs/contracts/kairos-oauth-clients.es.md`, `docs/identity.es.md`, `docs/identity.md`, `docs/index.es.md`, `docs/index.md`, `docs/integration.es.md`, `docs/integration.md`, `docs/operations-access.es.md`, `docs/operations-access.md`, `scripts/tests/test_rehearse_access_control.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_migrations_additive.py`, `server/memory_platform/tests/test_legacy_keys.py`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `SCRIPTS -p test_contract_examples.py` → `OK`
 
 **Criterios de aceptación**
-- [ ] Test con datos sembrados de 0.4.2
-- [ ] Un ejemplo que no coincide deja el test en rojo
+- [x] Test con datos sembrados de 0.4.2 — `test_migrations_additive`, dos pruebas `test_ca44_…`. Base de la 0.4.2 (esquema 15, comparado con el de la etiqueta `v0.4.2`): claves sin caducidad, con ella, rotada en gracia y sucesora; tras migrar conservan sus datos, se listan como `legacy`, entran, y `revoke-legacy-keys` las termina. Base de la 0.4.1: la clave se cambia además por un token de CI
+- [x] Un ejemplo que no coincide deja el test en rojo — `test_oauth_contract_examples`: cada ejemplo se altera en cada dato, uno a uno, y la comparación lo detecta
+- RED: `test_legacy_keys` y `test_oauth_contract_examples` con el servidor de T-70, 11 pruebas: 4 fallos y 5 errores (no existe la orden, y `probe-provision` deja la clave reutilizada en `legacy`). La comparación encontró un ejemplo que no era lo que responde el servidor: al rechazar, la dirección lleva también `error_description`. Se corrige el contrato, porque el servidor cumple el RFC 6749 · 2026-12-24
+- Mutantes: 13, todos detectados: R31 (7: cualquier tipo, sin las que están en gracia, ya revocadas, caducadas, sin auditoría, ensayo que escribe, `--dry-run` que no llega), R30 (3: revoca las de servicio sin marcar, no marca la reutilizada, marca cualquier tipo), R26 (la sonda emite `legacy`, que en T-69 pasaba) y CA-48 (2: otro código de error al canjear y al rotar).
+- Verificación local (2026-12-24), árbol final de las tres tareas, solo módulos afectados: 63 módulos (los obligatorios de la fase, todos los `test_oauth_*` y los que usan `create_key`), 1300 pruebas, 0 fallos, errores y omitidas. Web: 221 OK, `typecheck` limpio. `E2E`: recorrido completo en Chromium, 28 casos, 0 fallos, exit 0. `mcp/`: 172 OK. Guiones: diez módulos, 233 OK, 1 omitida en Windows. `SUITE` completa: pendiente de la CI.
+- **Changelog**: `memory-admin revoke-legacy-keys` retira de una vez las claves `mp_` de todas las personas; con `--dry-run` te dice antes cuáles son y de quién.
 
 **Notas**: Patrón: `store_access.py:290` (`rotate_key`). Patrón: `scripts/tests/test_contract_examples.py`.
+- La rotación (R28, R29) y la clave nueva de la sonda como `service` ya están en T-69; el tipo «heredada» del portal, en T-70. Las pruebas de portal pendientes son `E2E-05-applications` y `E2E-03-agent-keys`.
+- «Clave de una cuenta de servicio» se reconoce por la contraseña reservada de esas cuentas (`SERVICE_PASSWORD_HASH`), con la que nadie puede entrar. Por eso la orden respeta la clave de la sonda aunque `probe-provision` aún no la haya marcado.
+- Solo se cuentan y revocan las claves que todavía entran. Marcar la clave reutilizada deja el evento `key.kind_set`, y se hace una vez.
+- **Al unir con T-68**: los diez ejemplos del dispositivo están en `NOT_YET`. En cuanto exista `/oauth/device_authorization`, `test_the_examples_of_the_device_flow_come_in_with_its_routes` falla hasta pasarlos a `EXAMPLES`. `token-custom-agents-refused` también usa el tipo de concesión del dispositivo, pero hoy ya responde lo que dice el contrato, así que se comprueba.
+- El contrato pasa a estable con esos diez ejemplos sin comprobar: la 0.7.0 no debe salir sin ellos.
 
 ### T-72 — Revisión y cierre de fase
 

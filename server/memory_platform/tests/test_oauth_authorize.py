@@ -11,6 +11,7 @@ from urllib.parse import parse_qsl, urlsplit
 from fastapi.testclient import TestClient
 import httpx
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import egress, limits, oauth_clients, oauth_routes
 from memory_platform.admin import prune_tables
 from memory_platform.app import create_app

@@ -5,6 +5,7 @@ import json
 import os
 from unittest.mock import Mock, AsyncMock
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.app import create_app
 from memory_platform.config import Settings
 from memory_platform.tests.capture_fixtures import call, rpc, synthetic_capture

@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| **Status** | **draft until H3** («borrador hasta H3», milestone H3 of the identity-oauth initiative). It may still change; it becomes stable when its test passes |
+| **Status** | **stable** since server 0.7.0 (milestone H3 of the identity-oauth initiative). A change that breaks a client raises the version of the contract |
 | **Contract version** | 1 |
 | **Source** | [`design.md` DC-13](../roadmap/2026-12-16-identity-oauth/design.md), with CA-09, CA-15, CA-28 to CA-48, CA-70, CA-71 and CA-73 of [`spec.md`](../roadmap/2026-12-16-identity-oauth/spec.md) |
 | **Examples** | [`kairos-oauth-clients.examples.json`](kairos-oauth-clients.examples.json) |
-| **Test** | CA-48: T-71 compares every example with the answer of an isolated server. Until then, the examples are only checked as valid JSON |
+| **Test** | CA-48: `server/memory_platform/tests/test_oauth_contract_examples.py` compares every example with the answer of an isolated server |
 | **Implementers** | `kairos-mem` (DC-17), the only first-party client. custom-agents 5.0.0 does not implement it (see «Clean cut») |
 | **Related contracts** | CLI v1 (`contracts/cli/v1/`) and memory provider v1 (`contracts/memory/v1/README.md`), both published by [`daycry/kairos-mem`](https://github.com/daycry/kairos-mem), not by this repository |
 
@@ -45,7 +45,7 @@ What this contract needs from that provider contract, and nothing else:
 | `GET <url>/.well-known/oauth-protected-resource/mcp` | The same for the MCP: `resource: "<url>/mcp"` |
 
 - Every value derives from `MEMORY_PUBLIC_URL`, never from the `Host` header (CA-29). `issuer` is `<url>`.
-- A client reads the endpoints from the metadata instead of building them. The paths in this document are the ones of DC-06 and may still change while the contract is a draft.
+- A client reads the endpoints from the metadata instead of building them. The paths in this document are the ones of DC-06.
 - The metadata may carry more RFC fields than the ones listed here. A client ignores what it does not know.
 
 ## 2. Resource
@@ -97,7 +97,7 @@ Rules of the server (CA-33):
 - `code_challenge_method=plain`, a missing challenge, or a missing or foreign `resource` are refused at the authorization. With a valid `redirect_uri`, the error goes back to it with `state` and `iss`; with an invalid one or an unknown client, the server answers 400 with an error page and no `Location`: it does not redirect.
 - The code is single use and lives 60 s. A second exchange answers `invalid_grant` and revokes the token issued with the first one.
 - A wrong verifier, another client, another `redirect_uri` or another `resource` answer `invalid_grant`. They neither spend the code nor revoke anything: only a second exchange with everything right does. `<url>` and `<url>/mcp` are the same `resource` here, and the token keeps the one of the authorization.
-- If the user declines, the browser comes back with `error=access_denied`, `state` and `iss` (RFC 6749 §4.1.2.1).
+- If the user declines, the browser comes back with `error=access_denied`, `error_description`, `state` and `iss` (RFC 6749 §4.1.2.1).
 - `state` is required: 1 to 1,024 printable ASCII characters. `scope` has at most 256, and the server ignores the ones it does not know. A parameter without a value counts as missing, and a repeated one gets the error page.
 - `resource` may end with one `/`. A client that registered itself (DCR) with an `https` return address always gets the error page instead of an error in its address.
 

@@ -18,6 +18,8 @@ def surface():
     methods = {}
     for name in sorted(n for n in dir(Store) if not n.startswith('__') or n == '__init__'):
         value = inspect.getattr_static(Store, name)
+        if getattr(value, '__module__', '').startswith('memory_platform.tests'):
+            continue  # what the tests give to `Store` (`issued_keys.py`), which the server does not have
         kind = 'staticmethod' if isinstance(value, staticmethod) else 'classmethod' if isinstance(value, classmethod) else 'function' if callable(getattr(Store, name)) else 'attribute'
         methods[name] = {'kind': kind, 'signature': str(inspect.signature(getattr(Store, name))) if kind != 'attribute' else None,
                          'contextmanager': bool(getattr(getattr(Store, name), '__wrapped__', None))}

@@ -8,6 +8,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.errors import Forbidden, Unauthorized
 from memory_platform.tests.accounts import open_session, sign_in
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture

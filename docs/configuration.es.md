@@ -56,7 +56,7 @@ El script lee `.env` y después `.private/memory-platform.env`. Si el directorio
 
 ### Acceso desde el portal
 
-La [guía de identidad](identity.es.md) explica cómo gestionar personas, proyectos y claves. El portal obtiene de `GET /v1/auth/me` las acciones disponibles y los permisos que puedes delegar. Para configurar una clave en un cliente externo, usa el origen que copia **Claves para agentes**. La entrada web dirige `/mcp/` a kairos-mcp y `/v1/` a la API.
+La [guía de identidad](identity.es.md) explica cómo gestionar personas, proyectos y claves. El portal obtiene de `GET /v1/auth/me` las acciones disponibles y los permisos que puedes delegar. Para configurar una clave en un cliente externo, usa el origen que copia **Tokens y claves**. La entrada web dirige `/mcp/` a kairos-mcp y `/v1/` a la API.
 
 ## Configuración de Google en `memory-api`
 
@@ -87,7 +87,7 @@ Un cliente OAuth averigua dónde entrar con tres documentos públicos, que no pi
 
 Cada 401 de `/v1` y de `/mcp/` lleva la cabecera `WWW-Authenticate: Bearer resource_metadata="…"`, que envía al cliente a esos documentos, y añade `error="invalid_token"` cuando llegó un token. El cuerpo no cambia. Sin `MEMORY_PUBLIC_URL`, la cabecera no nombra ningún documento.
 
-Un token emitido por OAuth (`mpo_`) solo vale en la dirección para la que se emitió: `MEMORY_PUBLIC_URL` o esa dirección más `/mcp`. En cualquier otra es un token desconocido. Si cambias la dirección, cada aplicación tiene que conectarse de nuevo. Las claves `mp_` no dependen de ella.
+Un token emitido por OAuth (`mpo_`) solo vale en la dirección para la que se emitió: `MEMORY_PUBLIC_URL` o esa dirección más `/mcp`. En cualquier otra es un token desconocido. Si cambias la dirección, cada aplicación tiene que conectarse de nuevo. Los tokens de CI y las claves `mp_` no dependen de ella.
 
 ### Aplicaciones OAuth
 
@@ -212,7 +212,7 @@ API y worker tienen un pool cada uno; `admin` conecta sin pool. Cómo se clasifi
 
 Protegen el servidor de un cliente que insiste demasiado. Qué debe hacer el cliente está en [Reintentar tras un 429](integration.es.md#reintentar-tras-un-429); cómo diagnosticarlos, en [operaciones](operations-troubleshooting.es.md#respuestas-429).
 
-- **Quién comparte límite.** Cada sesión del portal tiene el suyo. Una clave lo comparte con las claves que emite y con sus sucesoras de rotación.
+- **Quién comparte límite.** Cada sesión del portal tiene el suyo. Una clave lo comparte con sus sucesoras de rotación.
 - **Fichas.** Cada credencial tiene un cubo de fichas en la memoria de `memory-api`. Cada petición gasta una y las fichas se reponen con el tiempo. Sin fichas, 429 `rate_limited`.
 - **Exentas.** `/health/*`, `/metrics` y el inicio y cierre de sesión. `GET /v1/auth/me` tiene un cubo propio.
 - **Por clave.** `admin set-key-limits` da a una clave sus propios valores.
@@ -471,7 +471,7 @@ Se gestionan desde **Configuración** en el portal, con permiso de administraci�
 - **Política de captura.** `off` no admite capturas nuevas, `summary` admite resúmenes y `full` exige consentimiento explícito para el contenido completo. Cambiarla no borra registros ni colas pendientes.
 - **Permisos.** `read`, `write`, `publish`, `validate` y `admin`, limitados a los proyectos de la clave. Usa una clave por integración con los permisos mínimos. Una clave de agente no abre el portal.
 - **Revocación.** Vale desde la siguiente operación con la base de cualquier petición. Ver [arquitectura](architecture.es.md#permisos-por-transacción).
-- **Caducidad de una clave.** No hay variable de entorno: no caduca salvo que lo pidas al crearla (`expires_at`). Al rotarla, la antigua vale 24 horas más, o la gracia que indiques (de 0 a 7 días). Ver [claves y acceso](operations-access.es.md#claves-de-los-agentes).
+- **Caducidad de una clave.** No hay variable de entorno: un token de CI vale 90, 180 o 365 días (`ttl_days`), y las claves `mp_` anteriores conservan la suya, o ninguna. Al rotar una, la antigua vale 24 horas más, o la gracia que indiques (de 0 a 7 días). Ver [claves y acceso](operations-access.es.md#claves-de-los-agentes).
 - **Categorías y etiquetas.** Proceden de los metadatos del contenido; mantén nombres consistentes. Las reglas son notas con la etiqueta exacta `kairos:rule`: no son instrucciones ejecutables ni se validan solas.
 
 ## Configuración de clientes

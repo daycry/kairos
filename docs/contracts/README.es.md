@@ -15,7 +15,7 @@ El stack de Docker del paquete rápido expone los mismos contratos MCP y REST a 
 | `observation.v1.schema.json` | JSON Schema 2020-12 de una observación estructurada |
 | `session-summary.v1.schema.json` | JSON Schema 2020-12 de un resumen de sesión estructurado |
 | `examples/<schema>/valid/`, `examples/<schema>/invalid/` | Ejemplos que el esquema correspondiente debe aceptar / rechazar |
-| `kairos-oauth-clients.md`, `kairos-oauth-clients.examples.json` | Cómo obtiene y usa un token OAuth `kairos-mem`, el único cliente propio, con ejemplos comprobables (borrador hasta H3) |
+| `kairos-oauth-clients.md`, `kairos-oauth-clients.examples.json` | Cómo obtiene y usa un token OAuth `kairos-mem`, el único cliente propio, con ejemplos comprobados contra el servidor |
 
 Los cuatro primeros se generan: no los edites a mano. Los esquemas y los ejemplos se escriben a mano y tienen versión: un cambio incompatible recibe un nombre nuevo (`observation.v2`), nunca una edición de `v1`.
 

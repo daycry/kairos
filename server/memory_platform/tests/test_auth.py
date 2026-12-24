@@ -3,6 +3,7 @@ import uuid
 import unittest
 from unittest.mock import patch
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.auth import Auth
 from memory_platform.errors import Forbidden, NotFound, Unauthorized
 from memory_platform.tests.accounts import sign_in

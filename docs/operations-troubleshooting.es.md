@@ -39,7 +39,9 @@ La última orden es solo para el despliegue avanzado. Reúne el estado y los úl
 | 409 | `conflict` | El cambio no es posible en ese estado: el último administrador, una clave ya rotada… | Lee el mensaje |
 | 409 | `project_owner` | Quieres quitar permisos al dueño de un proyecto | Transfiere antes el proyecto |
 | 410 | `password_auth_removed`, `use_invitation` | El cliente usa contraseñas o altas directas, que ya no existen | Entra con Google; invita con un enlace |
-| 422 | `invalid_key_expiry` | La caducidad ya pasó o supera la de la clave que la crea | Elige otra fecha |
+| 409 | `reconnect_required` | El token de una aplicación no se rota | Vuelve a conectar la aplicación |
+| 422 | `invalid_key_expiry` | Falta `ttl_days` al crear un token, no es 90, 180 ni 365, o la petición lleva `expires_at` | Envía `ttl_days` y quita `expires_at` |
+| 422 | `invalid_level` | Los permisos de un token no son exactamente los de un nivel | Envía los de [un nivel](identity.es.md) |
 | 422 | `invalid_request`, `invalid_grants`, `invalid_user_update`, `invalid_email` | Los datos no cumplen el contrato | Corrige la petición |
 
 ## Respuestas 429

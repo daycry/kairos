@@ -39,7 +39,9 @@ The last command is only for the advanced deployment. It gathers the state and t
 | 409 | `conflict` | The change is not possible in that state: the last administrator, a key already rotated… | Read the message |
 | 409 | `project_owner` | You are trying to take permissions away from the owner of a project | Transfer the project first |
 | 410 | `password_auth_removed`, `use_invitation` | The client uses passwords or direct sign-ups, which no longer exist | Enter with Google; invite with a link |
-| 422 | `invalid_key_expiry` | The expiry is in the past or later than that of the key that creates it | Choose another date |
+| 409 | `reconnect_required` | The token of an application is not rotated | Connect the application again |
+| 422 | `invalid_key_expiry` | `ttl_days` is missing when you create a token, it is not 90, 180 or 365, or the request has `expires_at` | Send `ttl_days` and remove `expires_at` |
+| 422 | `invalid_level` | The permissions of a token are not exactly those of a level | Send those of [a level](identity.md) |
 | 422 | `invalid_request`, `invalid_grants`, `invalid_user_update`, `invalid_email` | The data does not follow the contract | Correct the request |
 
 ## 429 answers
