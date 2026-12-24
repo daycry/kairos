@@ -974,7 +974,7 @@ def member_exit_flow(page, other, _client):
     mine = other.request.get(API + '/auth/me').json()
     assert 'exit-e2e' not in mine['capabilities']['projects']
     late = other.request.post(API + '/projects/exit-e2e/owner/accept', headers={'Origin': BASE, 'X-CSRF-Token': mine['csrf_token']})
-    assert late.status in (403, 404, 409), 'the offer went away with the access'
+    assert (late.status, late.json()['error']['code']) == (409, 'invalid_owner_offer'), 'the offer went away with the access: ' + late.text()
 
 
 def applications_flow(page, other, client):

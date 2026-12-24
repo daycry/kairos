@@ -723,6 +723,34 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertEqual(catalog_snapshot(c), first)
             self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=20').fetchone()[0], 1)
 
+    def test_a_database_at_version_19_with_data_reaches_version_20_and_keeps_every_row(self):
+        store = Store(self.dsn)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:  # as version 19 left it
+            c.execute('ALTER TABLE memory.team_work_lists DROP COLUMN updated_credential')
+            c.execute('DELETE FROM memory.schema_versions WHERE version=20')
+            c.execute("INSERT INTO memory.actors(id,username,password_hash) VALUES('u1','ana','x')")
+            c.execute("INSERT INTO memory.projects(id,title,owner_actor_id) VALUES('p1','P1','u1')")
+            c.execute("INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES('u1','p1','read')")
+            c.execute("INSERT INTO memory.team_work_lists(project_id,name,version,canonical_hash,state,updated_by,archived_at) VALUES"
+                      "('p1','Closed',2,'h2','{\"fields\":{},\"tasks\":{}}','u1',now()),('p1','Release',3,'h3','{\"fields\":{\"status\":\"doing\"},\"tasks\":{}}','u1',NULL)")
+            c.execute("INSERT INTO memory.team_work_entries(project_id,actor_id,list_name,request_id,request_hash,fields,receipt) VALUES('p1','u1','Release','r1','h','{}','{}')")
+        with self.psycopg.connect(self.dsn) as c:
+            assert_contiguous_versions(self, c, 19)
+            before = self.full_catalog(c)
+            kept = {table: c.execute(f'SELECT to_jsonb(t) FROM memory.{table} t ORDER BY 1').fetchall() for table in ('actors', 'projects', 'project_grants', 'team_work_lists', 'team_work_entries')}
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            assert_contiguous_versions(self, c, 20)
+            before['columns'][('team_work_lists', 'updated_credential')] = ('jsonb', 'YES', None)
+            before['versions'] = before['versions'] | {20}
+            self.assertEqual(self.full_catalog(c), before)
+            for table, rows in kept.items():
+                now = [row for (row,) in c.execute(f'SELECT to_jsonb(t) FROM memory.{table} t ORDER BY 1').fetchall()]
+                if table == 'team_work_lists':
+                    self.assertEqual([row.pop('updated_credential') for row in now], [None, None])
+                self.assertCountEqual(now, [row for (row,) in rows], table)
+
     def test_a_migration_with_an_open_write_gives_up_in_seconds_leaves_nothing_and_can_be_repeated(self):
         """The first statements of `schema.sql` lock `memory_items` too (`CREATE INDEX IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`): without a limit of their own they waited for ever."""
         store = Store(self.dsn)
