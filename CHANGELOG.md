@@ -38,6 +38,7 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 
 ### Security
 
+- **Hardening of the operator scripts.** The ones that start other programs by name now look for them only in the PATH.
 - **Taking the access away also withdraws the offer.** If a person loses the access to a project that was offered to them, the server withdraws the offer in the same step and writes it in the audit log.
 - **The address of your own text generation server is checked.** The setup and `reconfigure` refuse `localhost`, the services of Kairos and the metadata address of a cloud.
 

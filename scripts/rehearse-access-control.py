@@ -25,6 +25,8 @@ from urllib.parse import urlsplit
 from urllib.request import Request
 from uuid import UUID, uuid4
 
+os.environ.setdefault('NoDefaultCurrentDirectoryInExePath', '1')  # the programs this script starts are looked for only in the PATH
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = 'kairos-acc-a'

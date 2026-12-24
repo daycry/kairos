@@ -18,12 +18,15 @@ and a long time (GIN indexes of memory_items are maintained while seeding): run 
 import argparse
 import json
 import math
+import os
 import re
 import secrets
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+os.environ.setdefault('NoDefaultCurrentDirectoryInExePath', '1')  # the programs this script starts are looked for only in the PATH
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = 'kairos-oauth-idx-'

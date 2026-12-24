@@ -45,6 +45,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -53,6 +54,8 @@ import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
+
+os.environ.setdefault('NoDefaultCurrentDirectoryInExePath', '1')  # the programs this script starts are looked for only in the PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGES = ('a', 'rollback', 'probe', 'all')
