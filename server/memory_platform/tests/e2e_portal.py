@@ -1950,7 +1950,130 @@ def two_pages_flow(page, other, store, admin):
     assert len(written()) == 2
 
 
-PEOPLE = (('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow))
+def back_flow(page, _other, store, admin):
+    """The buttons of the browser close what is open on top of the view they leave, unless something written there would be lost."""
+    from memory_platform.tests.test_store import event
+    pid, title = 'back-e2e', 'La cola usa leases'
+    review_project(store, admin, pid, 'De ida y vuelta')
+    store.ingest_event(admin, event(pid, generate=False, session_id='qa-back', payload={'title': title, 'content': 'Texto de la cola', 'source': {'uri': 'fixture://cola'}}))
+    login(page, 'reviewer-one', keyboard=True)
+    dialogs = page.get_by_role('dialog')
+    at = lambda view: page.locator(f'[data-view={view}][aria-current=page]')
+    page.goto(BASE + f'/portal.html?project={pid}&view=search')
+    for view in ('memory', 'work'):
+        activate(page.locator(f'[data-view={view}]'))
+        expect(at(view)).to_be_visible()
+    page.evaluate('history.back()')
+    expect(at('memory')).to_be_visible()
+
+    card = open_memory(page, title)
+    rows = card.locator('.key-dates').evaluate("""list => [...list.querySelectorAll('dt')].map(name => [name, name.nextElementSibling].map(node => {
+        const text = document.createRange(); text.selectNodeContents(document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode());  // the words, not the box of a button
+        return text.getBoundingClientRect().bottom; }))""")
+    assert len(rows) >= 4 and all(abs(name - value) < 1.5 for name, value in rows), f'each name of Origen is on the line of its value: {rows}'
+    snapshot(page, 'E2E-08-card-origin')
+    page.evaluate('history.forward()')
+    expect(at('work')).to_be_visible()
+    expect(dialogs).to_have_count(0)
+    page.evaluate('history.back()')
+    expect(at('memory')).to_be_visible()
+    open_memory(page, title)
+    page.evaluate('history.back()')
+    expect(at('search')).to_be_visible()
+    expect(dialogs).to_have_count(0)
+    expect(page.locator('#main')).to_be_focused()
+
+    page.evaluate('history.forward()')
+    expect(at('memory')).to_be_visible()
+    activate(button(open_memory(page, title), 'Corregir'))
+    text = page.locator('.memory-form').get_by_label('Contenido y contexto aplicable', exact=True)
+    type_field(text, 'Texto que no quiero perder')
+    page.evaluate('history.back()')
+    expect(dialogs.last.locator('.form-status')).to_contain_text('Tienes algo sin guardar')
+    expect(text).to_have_value('Texto que no quiero perder')
+    expect(at('memory')).to_have_count(1)
+    assert 'view=memory' in page.url, page.url
+    fits(page)
+    snapshot(page, 'E2E-08-back-keeps-what-is-written')
+    activate(button(dialogs.last, 'Cerrar'))  # said by the person: it is discarded
+    expect(dialogs).to_have_count(1)
+    page.evaluate('history.back()')
+    expect(dialogs).to_have_count(0)
+
+
+def own_change_flow(page, _other, store, admin):
+    """What a person has just done is not news for that person; what somebody else does is."""
+    from memory_platform.tests.test_store import event
+    pid = 'own-e2e'
+    review_project(store, admin, pid, 'Con cambios propios')
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(BASE + '/portal.html?view=memory')  # with all the projects nothing is followed: the first connection comes after what is written here
+    activate(page.get_by_role('button', name='Nueva memoria'))
+    form = page.locator('.memory-form')
+    form.get_by_label('Proyecto', exact=True).select_option(pid)
+    for label, value in (('Título', 'Escrita por mí'), ('Contenido y contexto aplicable', 'Sintética'), ('Sesión de origen', 'qa-own')):
+        type_field(form.get_by_label(label, exact=True), value)
+    activate(button(form, 'Guardar memoria'))
+    expect(page.get_by_role('dialog').locator('.form-status')).to_contain_text('Recibido')
+    activate(button(page.get_by_role('dialog'), 'Cerrar'))
+    tree = page.locator('details.project-tree').filter(has_text='Con cambios propios')
+    activate(tree.locator('summary'))
+    activate(button(tree, 'Todo el proyecto'))
+    activate(page.locator('[data-view=work]'))
+    bar = page.get_by_role('region', name='Actividad en vivo', exact=True)
+    expect(bar).to_contain_text('Actividad en vivo conectada')
+    activate(page.locator('.work-create summary'))
+    type_field(page.locator('input[name=work-list]'), 'Lista de prueba')
+    type_field(page.locator('input[name=work-task]'), 'Tarea de prueba')
+    activate(button(page, 'Guardar tarea'))
+    card = page.locator('.work-card').filter(has=heading_of(page, 'Lista de prueba'))
+    activate(button(card, 'Archivar'))
+    expect(card).to_have_count(0)
+    news = bar.locator('.activity-news')
+    page.wait_for_timeout(6000)  # the server looks for what is new every second or so
+    expect(news).to_have_text('')
+    snapshot(page, 'E2E-11-own-change')
+    store.ingest_event(admin, event(pid, generate=False, payload={'title': 'De otra persona', 'content': 'Sintética'}))
+    expect(news).to_contain_text('Hay actividad nueva', timeout=15000)
+
+
+def new_project_flow(page, _other, store, admin):
+    """A new project says what the capture is, and an agent can save in it at once if that is what was chosen."""
+    from memory_platform.tests.test_store import event
+    review_project(store, admin, 'first-e2e', 'Primero')
+
+    def make(pid, mode, consent=False):
+        page.goto(BASE + '/portal.html?view=project&tab=capture')
+        form = page.locator('form').filter(has=page.locator('input[name=id]'))
+        expect(form.locator('select[name=new-capture]')).to_have_value('off')
+        type_field(form.locator('input[name=id]'), pid)
+        type_field(form.locator('input[name=title]'), 'Proyecto ' + pid)
+        form.locator('select[name=new-capture]').select_option(mode)
+        fits(page)
+        snapshot(page, f'E2E-08-new-project-{mode}')
+        activate(button(form, 'Crear proyecto'))
+        if consent:
+            expect(form.get_by_role('status')).to_contain_text('Confirma la revisión del consentimiento')
+            toggle(form.get_by_role('checkbox'))
+            activate(button(form, 'Crear proyecto'))
+        expect(page.locator('select[name=capture_mode]')).to_have_value(mode)
+
+    def saves(pid):
+        headers = {'Origin': BASE, 'X-CSRF-Token': page.request.get(API + '/auth/me').json()['csrf_token']}
+        return page.request.post(API + '/events', headers=headers, data=event(pid, generate=False, payload={'title': 'Primer uso', 'content': 'Sintético'})).status
+
+    login(page, 'reviewer-one', keyboard=True)
+    make('new-off-e2e', 'off')
+    expect(page.locator('body')).to_contain_text('los agentes no podrán guardar nada hasta que la actives aquí')
+    assert saves('new-off-e2e') == 403
+    make('new-summary-e2e', 'summary')
+    expect(page.locator('body')).to_contain_text('Los agentes ya pueden guardar en él')
+    assert saves('new-summary-e2e') in (200, 202)
+    make('new-full-e2e', 'full', consent=True)
+    assert store.capture_policy(admin, 'new-full-e2e')['capture_mode'] == 'full'
+
+
+PEOPLE = (('E2E-08-back-and-forward', back_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow))
 
 
 # What each case makes the server or the network refuse on purpose: the browser writes a line for each one.
