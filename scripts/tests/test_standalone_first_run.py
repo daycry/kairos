@@ -22,6 +22,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT/'server'))  # first_run.py imports memory_platform.generation, which its image has
 ORIGIN = 'http://localhost:5173'
 CLIENT_ID = '123456789012-synthetic0client.apps.googleusercontent.com'
 CLIENT_SECRET = 'synthetic-client-secret'
@@ -549,6 +550,14 @@ class StateSealTests(Volumes):
         with self.stats(folders, {self.path('STATE')/self.first_run.SEAL_MARK: (0, 0o444, 1), self.path('PRIVATE')/'extra': (0, 0o440, 1)}):
             self.assertIs(self.first_run.sealed(), False, 'a root file of the provider volume that the setup did not write')
 
+    def test_the_copy_of_a_reconfigure_that_was_cut_does_not_break_the_seal_unless_the_runtime_wrote_it(self):
+        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550, self.path('IDENTITY'): 0o550}
+        mark, copy = self.mark(), self.path('PRIVATE')/'generation.json.sealing'
+        copy.write_text('{')
+        for value, expected in (((0, 0o400, 1), True), ((10001, 0o400, 1), False), ((0, 0o660, 1), False), ((0, 0o440, 2), False)):
+            with self.subTest(value=value), self.stats(folders, {mark: (0, 0o444, 1), copy: value}):
+                self.assertIs(self.first_run.sealed(), expected)
+
     def test_sealed_needs_the_mark_and_every_file_sealed(self):
         # fix2 of T-100: the folders alone said nothing of the files in them
         folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550, self.path('IDENTITY'): 0o550}
@@ -601,9 +610,9 @@ class MainTests(Volumes):
     def test_only_the_settings_of_the_setup_become_the_environment(self):
         # T-100 S2-1: a closed list; anything else in installed.json is ignored with a warning.
         settings, _ = self.first_run.configuration({'provider': 'off'}, ORIGIN)
-        settings.update(MEMORY_OIDC_GOOGLE_CLIENT_ID=CLIENT_ID, MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE='/identity/client-secret-' + '0' * 16)
+        settings.update(MEMORY_GENERATION='g1', MEMORY_OIDC_GOOGLE_CLIENT_ID=CLIENT_ID, MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE='/identity/client-secret-' + '0' * 16)
         self.assertEqual(sorted(settings), sorted(self.first_run.SETTINGS))
-        self.assertEqual(len(self.first_run.SETTINGS), 8)
+        self.assertEqual(len(self.first_run.SETTINGS), 9)
         self.path('READY').write_text(json.dumps(dict(settings, MEMORY_TRUSTED_PROXIES='0.0.0.0/0', MEMORY_RATE_LIMIT='0')))
         stderr = io.StringIO()
         with patch.dict(os.environ, {'MEMORY_TRUSTED_PROXIES': '10.0.0.2/32'}), contextlib.redirect_stderr(stderr), \
@@ -1203,6 +1212,234 @@ class ConfigureGoogleTests(Volumes):
         self.assertEqual([done.args for done in job.call_args_list], [(self.store, 'lucia', self.first_run.ask_google), (self.store, 'admin', self.first_run.ask_google)])
 
 
+class ReconfigureTests(Volumes):
+    """CA-76 (T-106): `reconfigure` changes the text generation of a sealed installation."""
+    KEY = 'synthetic-key-in-use'
+    NEW_KEY = 'synthetic-key-new'
+    LOCAL = {'provider': 'local', 'model': 'qwen3:8b', 'endpoint': 'http://host.docker.internal:8080/v1', 'extraction': True, 'answers': False}
+    OPENAI = {'provider': 'openai', 'model': 'model-b', 'endpoint': '', 'extraction': True, 'answers': True}
+
+    def setUp(self):
+        super().setUp()
+        self.generation = self.first_run.generation
+        for name, value in (('INSTALLED', self.path('READY')), ('PROVIDER', self.path('PRIVATE')/'generation.json')):
+            patcher = patch.object(self.generation, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name, value in (('sealed', True), ):
+            patcher = patch.object(self.first_run, name, return_value=value)
+            self.sealed = patcher.start()
+            self.addCleanup(patcher.stop)
+        self.applied = patch.object(self.generation, 'applied').start()
+        self.waiting = patch.object(self.generation, 'waiting', return_value=None).start()
+        self.addCleanup(patch.stopall)
+        self.store = MagicMock()
+        self.install()
+
+    def install(self):
+        for folder in ('STATE', 'PRIVATE'):
+            for path in self.path(folder).iterdir():
+                path.unlink()
+        self.config = {'MEMORY_ALLOWED_ORIGINS': ORIGIN, 'MEMORY_PUBLIC_URL': ORIGIN, 'MEMORY_COOKIE_SECURE': '0', 'MEMORY_LLM_MODEL': 'model-a', 'MEMORY_EXTRACT_ENABLED': '0', 'MEMORY_CORPUS_ANSWER': 'on',
+                       'MEMORY_OIDC_GOOGLE_CLIENT_ID': CLIENT_ID}
+        self.path('READY').write_text(json.dumps(self.config))
+        (self.path('STATE')/'origin').write_text(ORIGIN + '\n')
+        self.mark()
+        self.private = {'provider': 'openai', 'key': self.KEY, 'endpoint': '', 'model': 'model-a'}
+        (self.path('PRIVATE')/'generation.json').write_text(json.dumps(self.private))
+
+    def files(self):
+        return {str(path.relative_to(self.root)): path.read_bytes() for folder in ('STATE', 'PRIVATE') for path in self.path(folder).iterdir()}
+
+    def pipe(self, value):
+        """The job without a terminal: the answers as JSON."""
+        with patch.object(sys, 'stdin', io.StringIO(value if isinstance(value, str) else json.dumps(value))), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.first_run.configure_generation(self.store)
+        for key in (self.KEY, self.NEW_KEY):
+            self.assertNotIn(key, out.getvalue())
+        return out.getvalue()
+
+    def terminal(self, lines, hidden=(), manual=False):
+        with patch.object(sys, 'stdin', SimpleNamespace(isatty=lambda: True)), patch('builtins.input', side_effect=list(lines)) as asked, patch('getpass.getpass', side_effect=list(hidden)) as secret, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.first_run.configure_generation(self.store, manual)
+        self.assertEqual((asked.call_count, secret.call_count), (len(lines), len(hidden)), 'it asks for nothing else')
+        for key in (self.KEY, self.NEW_KEY):
+            self.assertNotIn(key, out.getvalue() + str(asked.call_args_list) + str(secret.call_args_list))
+        return out.getvalue()
+
+    def refused(self, run, *args, **options):
+        before = self.files()
+        with self.assertRaises(SystemExit) as stop:
+            run(*args, **options)
+        self.assertEqual(self.files(), before)
+        self.assertNotIn(self.NEW_KEY, str(stop.exception))
+        self.applied.assert_not_called()
+        return str(stop.exception)
+
+    def installed(self):
+        return json.loads(self.path('READY').read_text())
+
+    def provider(self):
+        return json.loads((self.path('PRIVATE')/'generation.json').read_text())
+
+    def request(self, **change):
+        self.waiting.return_value = {'id': 'g7', **self.OPENAI, 'requested_by': 'ana\x1b[2J', 'requested_at': '2026-12-24T10:00:00+00:00', **change}
+
+    def test_it_turns_extraction_on_after_the_setup_and_leaves_everything_sealed(self):
+        out = self.pipe({**self.LOCAL})
+        change = self.installed()['MEMORY_GENERATION']
+        self.assertRegex(change, r'^[0-9a-f]{32}$')
+        self.assertEqual(self.installed(), {**self.config, 'MEMORY_LLM_MODEL': 'qwen3:8b', 'MEMORY_EXTRACT_ENABLED': '1', 'MEMORY_CORPUS_ANSWER': 'off', 'MEMORY_GENERATION': change})
+        self.assertEqual(self.provider(), {'id': change, 'provider': 'local', 'model': 'qwen3:8b', 'endpoint': self.LOCAL['endpoint'], 'key': ''}, 'the earlier key is gone')
+        self.assertEqual([call for call in self.calls if call[0] in ('chown', 'chmod')], [], 'the volumes are never handed back to the runtime')
+        self.assertEqual({call[1:] for call in self.file_calls() if call[0] == 'fchown'}, {(0, 10001)})
+        self.assertEqual([call[1] for call in self.file_calls() if call[0] == 'fchmod'], [0o440, 0o444, 0o444, 0o440])
+        self.assertTrue((self.path('STATE')/self.first_run.SEAL_MARK).exists())
+        self.applied.assert_called_once_with(self.store, change, self.LOCAL, True)
+        self.assertIn('restart memory-api memory-worker', out, 'what to do if they do not restart by themselves')
+
+    def test_off_removes_the_key_and_every_switch(self):
+        self.pipe({'provider': 'off'})
+        self.assertEqual([self.installed()[name] for name in ('MEMORY_LLM_MODEL', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER')], ['', '0', 'off'])
+        self.assertEqual((self.provider()['provider'], self.provider()['key']), ('off', ''))
+
+    def test_the_key_in_use_is_kept_only_for_the_same_destination(self):
+        self.pipe(self.OPENAI)
+        self.assertEqual((self.provider()['key'], self.provider()['model']), (self.KEY, 'model-b'))
+        self.assertIs(self.applied.call_args.args[3], False)
+        self.pipe({**self.OPENAI, 'key': self.NEW_KEY})
+        self.assertEqual(self.provider()['key'], self.NEW_KEY)
+        self.applied.reset_mock()
+        self.assertIn('clave', self.refused(self.pipe, {**self.OPENAI, 'provider': 'anthropic'}))
+        self.pipe({**self.LOCAL, 'endpoint': 'https://llm.example.com/v1'})
+        self.assertEqual(self.provider()['key'], '', 'a server of one\'s own may have no key; it never gets the one of another')
+
+    def test_nothing_changes_when_an_answer_is_wrong_or_the_installation_is_not_ready(self):
+        for value in ('', '[]', '{', {**self.OPENAI, 'other': 'x'}, {**self.OPENAI, 'extraction': 'on'}, {**self.OPENAI, 'model': 1}, self.NEW_KEY):
+            with self.subTest(value=value):
+                self.assertIn('JSON', self.refused(self.pipe, value))
+        for change, field in (({'provider': 'x'}, 'provider'), ({'model': 'a b'}, 'model'), ({'extraction': False, 'answers': False}, 'functions'), ({'key': 'a b'}, 'key'),
+                              ({**self.LOCAL, 'endpoint': 'http://169.254.169.254/v1'}, 'endpoint'), ({**self.LOCAL, 'key': self.NEW_KEY}, 'key_http')):
+            with self.subTest(change=change):
+                self.assertIn(self.first_run.GENERATION_ERRORS[field], self.refused(self.pipe, {**self.OPENAI, **change}))
+        with patch.object(self.first_run, 'sealed', return_value=False):
+            self.assertIn('up -d', self.refused(self.pipe, self.OPENAI))
+        self.waiting.side_effect = RuntimeError('host=memory-postgres password=x')
+        self.assertNotIn('password', self.refused(self.pipe, self.OPENAI))
+        self.waiting.side_effect = ValueError('endpoint')
+        self.assertIn('generation-cancel', self.refused(self.pipe, self.OPENAI))
+        self.path('READY').unlink()
+        self.assertIn('asistente', self.refused(self.pipe, self.OPENAI))
+
+    def test_the_change_of_the_portal_is_shown_confirmed_and_applied_with_its_id(self):
+        self.request()
+        out = self.terminal(['s'], [''])  # Enter keeps the key: the same provider
+        for text in ('model-b', 'OpenAI', 'ana'):
+            self.assertIn(text, out)
+        self.assertNotIn('\x1b', out, 'a name cannot write on the terminal')
+        self.assertEqual((self.installed()['MEMORY_GENERATION'], self.installed()['MEMORY_LLM_MODEL'], self.provider()['key']), ('g7', 'model-b', self.KEY))
+        self.applied.assert_called_once_with(self.store, 'g7', self.OPENAI, False)
+
+    def test_another_provider_asks_for_its_key_without_showing_it_until_it_is_good(self):
+        self.request(provider='anthropic')
+        out = self.terminal(['s'], ['', 'a b', self.NEW_KEY])
+        self.assertEqual(out.count(self.first_run.GENERATION_ERRORS['key']), 2)
+        self.assertEqual((self.provider()['provider'], self.provider()['key']), ('anthropic', self.NEW_KEY))
+        self.install()
+        self.request(**self.LOCAL)
+        self.terminal(['s'])  # over HTTP no key may travel: it is not asked for
+        self.assertEqual(self.provider()['key'], '')
+
+    def test_nothing_is_applied_without_a_yes_or_when_the_change_is_no_longer_the_one_shown(self):
+        self.request()
+        for answer in ('', 'n', 'x'):
+            self.assertIn('No se ha cambiado nada', self.refused(self.terminal, [answer]))
+        self.assertIn('Cancelado', self.refused(self.terminal, [KeyboardInterrupt()]))
+        shown = self.waiting.return_value
+        for now in (None, {**shown, 'id': 'g8'}):
+            self.waiting.side_effect = [shown, now]
+            self.assertIn('ha cambiado', self.refused(self.terminal, ['s'], ['']))
+
+    def test_without_a_change_of_the_portal_or_with_manual_it_asks(self):
+        self.terminal(['x', '2', 'http://127.0.0.1:1', self.LOCAL['endpoint'], 'a b', 'qwen3:8b', '', 'n', 's', ''])  # a wrong answer is asked again; neither function is refused too
+        self.assertEqual(self.provider()['endpoint'], self.LOCAL['endpoint'])
+        self.assertEqual(self.installed()['MEMORY_EXTRACT_ENABLED'], '1')
+        self.request()
+        self.terminal(['1'], manual=True)
+        self.assertEqual(self.provider()['provider'], 'off')
+        self.assertNotEqual(self.installed()['MEMORY_GENERATION'], 'g7')
+
+    def test_a_cut_at_any_step_leaves_the_old_or_the_new_generation_whole_and_a_repeat_finishes(self):
+        class Cut(BaseException):
+            pass
+
+        def attempt(step):
+            count = 0
+
+            def cutting(real):
+                def run(*args, **options):
+                    nonlocal count
+                    count += 1
+                    if count == step:
+                        raise Cut()
+                    return real(*args, **options)
+                return run
+            with patch.object(self.first_run.os, 'fsync', cutting(os.fsync)), patch.object(Path, 'replace', cutting(Path.replace)), patch.object(Path, 'unlink', cutting(Path.unlink)), \
+                    patch.object(self.generation, 'applied', cutting(lambda *_: None)):
+                try:
+                    self.pipe({**self.OPENAI, 'key': self.NEW_KEY})
+                except Cut:
+                    return False
+            return True
+        step, done, seen = 0, False, set()
+        while not done:
+            step += 1
+            self.install()
+            done = attempt(step)
+            with self.subTest(step=step):
+                now, used = self.installed(), self.generation.in_use(self.provider(), self.installed())
+                changed = now != self.config
+                seen.add(changed)
+                self.assertEqual((now['MEMORY_LLM_MODEL'], used['model'], used['key']), ('model-b', 'model-b', self.NEW_KEY) if changed else ('model-a', 'model-a', self.KEY),
+                                 'the model, the provider and the key always go together')
+                self.assertTrue((self.path('STATE')/self.first_run.SEAL_MARK).exists(), 'the API can start after a cut')
+                self.assertLessEqual({path.name for path in self.path('PRIVATE').iterdir()}, {'generation.json', 'generation.json.sealing'})
+                self.pipe({**self.OPENAI, 'key': self.NEW_KEY})
+                self.assertEqual(sorted(self.files()), sorted(str(Path(name)) for name in ('provider/generation.json', 'state/installed.json', 'state/origin', 'state/sealed')))
+                self.assertNotIn(self.KEY, json.dumps(self.provider()), 'the key that is no longer used does not stay')
+        self.assertGreater(step, 6)
+        self.assertEqual(seen, {True, False})
+
+    def test_the_next_start_ends_a_change_that_was_cut(self):
+        new = {'id': 'g2', 'provider': 'openai', 'model': 'model-b', 'endpoint': '', 'key': self.NEW_KEY}
+        for change, expected in (('g2', new), ('', self.private)):
+            with self.subTest(change=change):
+                self.install()
+                (self.path('PRIVATE')/'generation.json').write_text(json.dumps({**self.private, 'next': new}))
+                self.path('READY').write_text(json.dumps({**self.config, **({'MEMORY_GENERATION': change} if change else {})}))
+                self.first_run.seal()
+                self.assertEqual(self.provider(), expected)
+
+    def test_the_setup_and_the_job_share_one_check(self):
+        with patch.object(self.generation, 'choice', side_effect=ValueError('model')) as check:
+            with self.assertRaises(ValueError):
+                self.first_run.configuration({'provider': 'openai', 'model': 'm', 'key': 'k', 'answers': 'on'}, ORIGIN)
+            self.refused(self.pipe, self.OPENAI)
+        self.assertEqual(check.call_count, 2)
+        with self.assertRaises(ValueError):
+            self.first_run.configuration({'provider': 'local', 'model': 'm', 'answers': 'on', 'endpoint': 'http://169.254.169.254/v1'}, ORIGIN)
+
+    def test_the_role_takes_the_lock_and_only_one_option(self):
+        with patch.object(self.first_run, 'open_store', return_value=self.store), patch.object(self.first_run, 'configure_generation') as job, patch.object(self.first_run, 'only_one') as lock:
+            self.first_run.main('reconfigure')
+            self.first_run.main('reconfigure', ['--manual'])
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.first_run.main('reconfigure', ['--key', self.NEW_KEY])
+        self.assertEqual([done.args for done in job.call_args_list], [(self.store, False), (self.store, True)])
+        self.assertEqual(lock.call_count, 2)
+
+
 class StackSettingsTests(unittest.TestCase):
     def setUp(self):
         self.stack = module('stack')
@@ -1276,12 +1513,12 @@ class StackSettingsTests(unittest.TestCase):
         mounts = {name: [volume for volume in service.get('volumes', []) if volume.startswith('provider:')] for name, service in services.items()}
         self.assertEqual({name: volumes for name, volumes in mounts.items() if volumes},
                          {'prepare': ['provider:/provider'], 'seal': ['provider:/provider'], 'memory-api': ['provider:/provider'],
-                          'inference': ['provider:/provider:ro'], 'configure-google': ['provider:/provider:ro']})
+                          'inference': ['provider:/provider:ro'], 'configure-google': ['provider:/provider:ro'], 'reconfigure': ['provider:/provider']})
 
     def test_the_client_secret_reaches_only_the_api_and_the_root_jobs(self):
         services = self.stack.stack('multilingual-e5-small', 384)['services']
         mounts = {name: volume for name, service in services.items() for volume in service.get('volumes', []) if volume.startswith('identity:')}
-        self.assertEqual(mounts, dict.fromkeys(('prepare', 'seal', 'memory-api', 'configure-google'), 'identity:/identity'))
+        self.assertEqual(mounts, {**dict.fromkeys(('prepare', 'seal', 'memory-api', 'configure-google'), 'identity:/identity'), 'reconfigure': 'identity:/identity:ro'})
         for name, service in services.items():
             self.assertFalse([key for key in service.get('environment', {}) if 'OIDC_GOOGLE' in key or key == 'MEMORY_PUBLIC_URL'], name)
 
@@ -1294,7 +1531,17 @@ class StackSettingsTests(unittest.TestCase):
                           'cap_add': ['CHOWN', 'DAC_OVERRIDE'], 'cap_drop': ['ALL'], 'read_only': True, 'security_opt': ['no-new-privileges:true'],
                           'entrypoint': ['python', '-m', 'first_run', 'configure-google'], 'environment': {'MEMORY_DSN_FILE': '/database/dsn'},
                           'volumes': ['settings:/state', 'provider:/provider:ro', 'identity:/identity', 'api-dsn:/database:ro'], 'ports': None, 'depends_on': None})
-        self.assertEqual([name for name, service in services.items() if 'profiles' in service], ['configure-google'], '`up` never starts it')
+        self.assertEqual([name for name, service in services.items() if 'profiles' in service], ['configure-google', 'reconfigure'], '`up` never starts them')
+
+    def test_reconfigure_is_a_root_job_like_configure_google_and_nobody_has_the_docker_socket(self):
+        services = self.stack.stack('multilingual-e5-small', 384)['services']
+        google, job = services['configure-google'], services['reconfigure']
+        self.assertEqual({**job, 'entrypoint': None, 'volumes': None}, {**google, 'entrypoint': None, 'volumes': None})
+        self.assertEqual(job['entrypoint'], ['python', '-m', 'first_run', 'reconfigure'])
+        self.assertEqual(job['volumes'], ['settings:/state', 'provider:/provider', 'identity:/identity:ro', 'api-dsn:/database:ro'])
+        self.assertNotIn('docker.sock', str(services))
+        for name in ('memory-api', 'memory-worker'):  # they end by themselves when the generation changes, and this starts them again
+            self.assertEqual(services[name]['restart'], 'unless-stopped')
 
     def test_a_root_job_seals_the_provider_volume_as_soon_as_the_setup_ends(self):
         # C1 of the second closing round: no later `compose up` is needed; the API waits for it before starting (MainTests).
