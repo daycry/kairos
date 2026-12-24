@@ -265,6 +265,7 @@ class GenerationRoutes(Files, UsersFixture):
         self.package()
         pending = self.ask(ASKED)['pending']['id']
         self.make_admin('bea')
+        sign_in(self.auth, 'bea', '198.51.100.72')  # another administrator that can enter: without one the role is not taken away (409)
         actor = sign_in(self.auth, 'root-user', '198.51.100.71')['actor']
         withdraw = lambda: self.store.operator_set_admin('root-user', False)['administrator']
         for name, change in (('asking', lambda: generation.request(self.store, None, actor, LOCAL)), ('withdrawing', lambda: generation.cancel(self.store, None, actor, pending))):
