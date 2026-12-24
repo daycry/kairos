@@ -1857,7 +1857,7 @@ T-63 fix1 (2026-12-23, M-2): el 503 de una excepción no prevista lleva `Cache-C
   - `SCRIPTS -p test_contract_examples.py` → `OK`
 
 **Criterios de aceptación**
-- [x] Test con datos sembrados de 0.4.2 — `test_migrations_additive.test_ca44_…`: la base de la 0.4.1 (el mismo esquema 12 de la 0.4.2) con una clave `mp_` sin caducidad; se lista como `legacy`, entra, se cambia por un token de CI y `revoke-legacy-keys` la termina
+- [x] Test con datos sembrados de 0.4.2 — `test_migrations_additive`, dos pruebas `test_ca44_…`. Base de la 0.4.2 (esquema 15, comparado con el de la etiqueta `v0.4.2`): claves sin caducidad, con ella, rotada en gracia y sucesora; tras migrar conservan sus datos, se listan como `legacy`, entran, y `revoke-legacy-keys` las termina. Base de la 0.4.1: la clave se cambia además por un token de CI
 - [x] Un ejemplo que no coincide deja el test en rojo — `test_oauth_contract_examples`: cada ejemplo se altera en cada dato, uno a uno, y la comparación lo detecta
 - RED: `test_legacy_keys` y `test_oauth_contract_examples` con el servidor de T-70, 11 pruebas: 4 fallos y 5 errores (no existe la orden, y `probe-provision` deja la clave reutilizada en `legacy`). La comparación encontró un ejemplo que no era lo que responde el servidor: al rechazar, la dirección lleva también `error_description`. Se corrige el contrato, porque el servidor cumple el RFC 6749 · 2026-12-24
 - Mutantes: 13, todos detectados: R31 (7: cualquier tipo, sin las que están en gracia, ya revocadas, caducadas, sin auditoría, ensayo que escribe, `--dry-run` que no llega), R30 (3: revoca las de servicio sin marcar, no marca la reutilizada, marca cualquier tipo), R26 (la sonda emite `legacy`, que en T-69 pasaba) y CA-48 (2: otro código de error al canjear y al rotar).
