@@ -21,11 +21,14 @@ export function mountGenerationPanel({ target, api, signal }: GenerationPanel): 
 
   async function refresh(): Promise<void> {
     const id = ++turn;
+    status.textContent = '';  // the same error again is announced again
     try {
       const found = await api.generation();
-      if (!signal.aborted && turn === id) { status.textContent = ''; show(found); }
+      if (!signal.aborted && turn === id) show(found);
     } catch (error) {
-      if (!signal.aborted && turn === id) content.replaceChildren(el('p', 'field-error', formatError(error)));
+      if (signal.aborted || turn !== id) return;
+      content.replaceChildren();
+      status.textContent = formatError(error);  // in the live region: a screen reader says it
     }
   }
 
@@ -43,7 +46,7 @@ export function mountGenerationPanel({ target, api, signal }: GenerationPanel): 
 
   function inUse(found: Generation): HTMLElement {
     const box = el('article', 'access-row'); box.append(el('h3', '', 'En uso'));
-    if (!found.applied) box.append(el('p', 'hint', 'El cambio está aplicado y Kairos se reinicia para usarlo. Pulsa «Actualizar» en unos segundos.'));
+    if (!found.applied) box.append(el('p', 'hint', 'El cambio está aplicado y Kairos se reinicia para usarlo. Puede tardar medio minuto o algo más: pulsa entonces «Actualizar».'));
     box.append(...values(found));
     if (found.key_configured !== null && found.provider !== 'off') box.append(el('p', 'hint', 'Clave de API: ' + (found.key_configured ? 'guardada' : 'sin clave')));
     return box;

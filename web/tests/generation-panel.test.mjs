@@ -101,6 +101,7 @@ test('the advanced deployment is read only and says where it is changed', async 
 test('without permission it shows the refusal and no form, and after leaving nothing is painted', async () => {
   const app = await open(current, () => refused(403, 'forbidden'));
   assert.match(app.text(), /no permite/); assert.equal(app.named('generation-provider'), undefined);
+  assert.match(app.find(n => n.attributes?.role === 'status').textContent, /no permite/, 'in the region that a screen reader announces');
   let answer; const late = await open(current, () => new Promise(resolve => { answer = resolve; }));
   late.controller.abort(); answer(new Response(JSON.stringify(current))); await new Promise(resolve => setImmediate(resolve));
   assert.doesNotMatch(late.text(), /model-a/);
