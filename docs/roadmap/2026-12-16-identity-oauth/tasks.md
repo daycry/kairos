@@ -72,7 +72,7 @@ test-plan: test-plan.md
 | Fase 15 — Prototipo de clientes, metadatos, 401 y recurso (CA-28, CA-29, CA-35, CA-36) | 5 | 5 | 100.0% | 0 / 84.6h | 0 / 11.8h | 0 / 2.9h | 0 / 2948 k |
 | Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15) | 3 | 3 | 100.0% | 0 / 79.8h | 0 / 8.2h | 0 / 2.0h | 0 / 2048 k |
 | Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 6 | 6 | 100.0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
-| Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | 0 | 5 | 0% | 0 / 142.8h | 0 / 14.7h | 0 / 3.7h | 0 / 3665 k |
+| Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | 5 | 5 | 100.0% | 0 / 142.8h | 0 / 14.7h | 0 / 3.7h | 0 / 3665 k |
 | Fase 19 — Cierre del hito H3: OAuth para clientes | 0 | 4 | 0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
 | Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 1 | 7 | 14.3% | 0 / 168.0h | 0 / 21.0h | 0 / 5.2h | 0 / 5242 k |
 | Fase 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | 3 | 3 | 100.0% | 0 / 93.0h | 0 / 9.5h | 0 / 2.4h | 0 / 2387 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **74** | **109** | **67.9%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| **TOTAL** | **79** | **109** | **72.5%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1766,12 +1766,13 @@ T-63 fix1 (2026-12-23, M-2): el 503 de una excepción no prevista lleva `Cache-C
 
 ## Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48)
 
-**Estado**: en-progreso · **Hito**: H3 · **Estimado**: 142,8h (119,0h base) · **Real**: — · **Coste est.**: 7.140 € · **Tokens est.**: 3665 k
+**Estado**: completado · **Hito**: H3 · **Estimado**: 142,8h (119,0h base) · **Real**: — · **Coste est.**: 7.140 € · **Tokens est.**: 3665 k
 
 ### T-68 — Flujo de dispositivo y página `/app/device`
 
 - **Descripción**: RFC 8628 según DC-06 con `slow_down` y `expired_token`; `POST /v1/oauth/device/verify` con 429 tras 5 fallos; página con aviso de phishing y el consentimiento de T-65. Reglas R15 a R24.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 20h · real —
 - **Tiempo IA (ejec.)**: est. 2.05h · real —
 - **Previsión IA**: 567 k in / 49 k out tok
@@ -1797,7 +1798,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-69 — Token de CI desde el portal: `POST /v1/keys`
 
 - **Descripción**: Solo con sesión; `ttl_days` 90, 180 o 365 obligatorio (422 `invalid_key_expiry`); `scopes` igual a un nivel; `kind=ci`; declarado en el CHANGELOG (DC-10). Reglas R25 a R27 y R34.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
@@ -1830,7 +1832,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-70 — «Aplicaciones conectadas» y `GET /v1/keys` ampliado
 
 - **Descripción**: `GET /v1/keys` con los campos y el filtro de DC-10; cada usuario lo suyo y el admin global todo; revocar con confirmación; `apps-panel.ts` en «Mi cuenta». Reglas R32 y R33.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 14h · real —
 - **Tiempo IA (ejec.)**: est. 1.44h · real —
 - **Previsión IA**: 397 k in / 34 k out tok
@@ -1866,7 +1869,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-71 — Heredadas, rotación, sonda y contrato de clientes OAuth estable
 
 - **Descripción**: `mp_` marcadas «heredada» y `revoke-legacy-keys`; rotar `ci`/`legacy` emite `ci` y `oauth` → 409; `probe-provision` crea `kind=service` (DC-10; reglas R28 a R31). El contrato de T-04 pasa a estable con un test que compara cada ejemplo con el servidor aislado; pruebas de portal pendientes de K5.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 23h · real —
 - **Tiempo IA (ejec.)**: est. 2.36h · real —
 - **Previsión IA**: 652 k in / 57 k out tok
@@ -1898,7 +1902,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-72 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 53,5 h de revisión + 0,5 h de cierre. Superficie: phishing del dispositivo, emisión de CI y visibilidad de credenciales ajenas.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 54h · real —
 - **Tiempo IA (ejec.)**: est. 5.54h · real —
 - **Previsión IA**: 1530 k in / 133 k out tok
@@ -1911,7 +1916,9 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+**Notas**: Hecha el 2026-12-24 en dos revisiones de contexto propio y un laboratorio con tres programas reales; ver `review.md`. Queda abierto M-5 de T-68: dos líneas de `design.md` por corregir.
 
 ---
 

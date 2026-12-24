@@ -157,3 +157,25 @@ Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 
 - **Programas reales** (laboratorio sobre `dfc5dd1`): los cuatro completan el flujo por HTTP y HTTPS, con `/mcp` y `/mcp/`; resultados en `improvement-plan.md`.
 - **CI**: `6e3c62b` con los seis trabajos en verde y 2.864 pruebas del servidor, sin omitidas.
 - **Sin comprobar**: Google detrás de un dominio HTTPS, Cloudflare, lectores de pantalla, Firefox y Safari.
+
+## Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (T-68 a T-71)
+
+- **Fecha**: 2026-12-24
+- **T-68** (`7cdda17..8049c31`), un revisor de contexto propio (Opus): **0 Critical, 0 Important, 5 Minor**. Cumple R15 a R24.
+- **T-69 a T-71 y la unión de las dos ramas** (hasta `af83767`), otro revisor de contexto propio (Opus): **0 Critical, 0 Important, 7 Minor**. Cumple R25 a R34. Aguantan las rotaciones, revocaciones y cuotas a la vez, la actualización desde 0.4.2, 0.5.0 y 0.6.0, y la marcha atrás a la 0.6.0, con el código de cada versión.
+
+| # | Grado | Hallazgo | Arreglo |
+|---|---|---|---|
+| M-1 T-68 | Minor | Si la cuenta cambia en otra pestaña, `/app/device` decía que el código había caducado | `7604c39` |
+| M-2 T-68 | Minor | `kairos-mcp` respondía 200 a una llamada mal formada con una credencial revocada | `086c136` |
+| M-3 T-68 | Minor | Con la API colgada, un error de argumentos tardaba el plazo entero | `086c136` |
+| M-4 T-68 | Minor | Las guías daban por publicado `kairos-mem login --device` | `7604c39`, `086c136` |
+| M-5 T-68 | Minor | Dos líneas de `design.md` (302 y 318) no dicen lo que hace el servidor: el tope es por usuario, y la copia CIMD se conserva ante cualquier estado que no sea 200, 404 ni 410 | Abierto: solo documentación; el código cumple R18 y T-60 |
+| M-1 T-71 | Minor | `prune-tables` podía borrar la raíz de una familia con una clave viva, tras volver a la 0.6.0 | `c529680` |
+| M-2, M-3, M-7 | Minor | CHANGELOG y guías: 410 y no 403, un nivel que no se puede pedir y el aviso al retirar las claves anteriores | `c529680` |
+| M-4, M-5 | Minor | El portal no distinguía dos equipos con `kairos-mem` y decía «de tu equipo» de uno ajeno | `c529680` |
+| M-6 | Minor | `--rollback --roundtrip` enviaba `ttl_days` a un servidor que no lo conoce | `c529680` |
+
+- **Programas reales** (laboratorio sobre `c529680`): Claude Code, Codex y OpenCode, por HTTP y HTTPS, con `/mcp` y `/mcp/`: 12 de 12 inician sesión, leen, escriben, dejan de entrar al revocar y vuelven a iniciar sesión.
+- **CI**: `c529680` con los seis trabajos en verde y 2.947 pruebas del servidor, sin omitidas. El mínimo sube a 2.947.
+- **Sin comprobar**: Google detrás de un dominio HTTPS, Cloudflare, lectores de pantalla, Firefox y Safari, un Cursor real, y el código de 8 letras con `kairos-mem`, que aún no lo tiene (T-77).
