@@ -14,6 +14,7 @@ from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import Conflict, Forbidden, NotFound
 from memory_platform.extended_store import ExtendedStore, credential_used
+from memory_platform.models import WorkListArchived
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.tests.test_store import create_core
 
@@ -77,6 +78,7 @@ class ArchiveStatementsTests(unittest.TestCase):
                 store = Store(Database())
                 answer = self.archive(domain, kind, store, True, 3)
                 self.assertEqual((answer['list'], answer['version']), ('Release', 3))
+                WorkListArchived.model_validate(answer)  # a field the model does not have is a 500 after the change is saved
                 self.assertTrue(answer['archived_at'])
                 self.assertIsNone(self.archive(domain, kind, store, False)['archived_at'])
                 self.assertEqual(len(store.database.writes), 2)

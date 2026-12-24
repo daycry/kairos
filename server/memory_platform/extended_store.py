@@ -230,7 +230,7 @@ class ExtendedStore:
             row = archive_row(row, archived, expected_version, lambda date: c.execute(
                 f'UPDATE memory.team_work_lists SET archived_at={date} WHERE project_id=%s AND name=%s RETURNING name,version,archived_at', (project, name)).fetchone(),
                 lambda done: self.store._audit(c, actor, 'team.work.' + done, project, name))
-            return clean({'scope': 'team', 'project': project, 'list': name, 'version': row['version'], 'archived_at': row['archived_at']})
+            return clean({'project': project, 'list': name, 'version': row['version'], 'archived_at': row['archived_at']})
 
     def team_read(self, actor, project, name=None, include_closed=False, include_archived=False):
         """The archived lists stay out, except with `include_archived` or when one is asked for by its name: who writes in it needs its version."""
