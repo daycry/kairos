@@ -99,6 +99,8 @@ NOT_ACCESS = {
         'memory_ingest_event', 'memory_retry_job', 'kairos_observation_add', 'kairos_observation_event', 'kairos_build_corpus', 'kairos_corpus_answer',
         'kairos_prime_corpus', 'kairos_rebuild_corpus', 'memory_publish_document', 'memory_delete_document', 'memory_put_policy', 'kairos_extraction_reprocess', 'kairos_team_work_write',
         'kairos_work_state_write'),
+    'the text generation of the instance: only the global administrator with a session (`_global_admin`); it changes no access (CA-76)': (
+        'kairos_generation', 'kairos_generation_request', 'kairos_generation_cancel'),
 }
 NOT_ACCESS_IDS = {operation for operations in NOT_ACCESS.values() for operation in operations}
 # Two guards of `NOT_ACCESS` that do not trust the two lists (fix2 of the review of phase 13, mutant N2: an access route moved to `NOT_ACCESS` and taken out of its table).

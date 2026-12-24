@@ -21,7 +21,7 @@ from . import observability
 from . import routes_identity
 from . import schemas
 from .auth import Auth, save_write_quota
-from . import limits, store_jobs
+from . import generation, limits, store_jobs
 from .config import Settings, trusted_proxies
 from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure
 from .store import Store
@@ -121,6 +121,12 @@ def password_removed():
 # How `memory-api` is served (`python -m memory_platform.app`; the end-to-end tests run the same). One process (the Prometheus registry lives in it), our own JSON access line
 # instead of uvicorn's, and uvicorn's own proxy headers OFF: it would otherwise rewrite the address of the client from `X-Forwarded-For` for peers in FORWARDED_ALLOW_IPS
 # (127.0.0.1 by default), and MEMORY_TRUSTED_PROXIES must be the only authority on who the client is (CA-14).
+GENERATION_ERRORS = {401: ACCESS_ERRORS[401], 403: {'model': m.Error, 'description': 'Only the global administrator, with a session and, to change something, its CSRF token; never a key'}}
+GENERATION_REQUEST_ERRORS = {
+    **GENERATION_ERRORS,
+    409: {'model': m.Error, 'description': 'generation_managed_by_environment: this deployment sets it in its environment (MEMORY_LLM_MODEL and the two switches)'},
+    422: {'model': m.Error, 'description': 'invalid_generation_model, invalid_generation_endpoint, invalid_generation_functions, or invalid_request'},
+}
 SERVER_OPTIONS = {'host': '0.0.0.0', 'port': 8790, 'log_config': None, 'access_log': False, 'proxy_headers': False}
 
 
@@ -856,6 +862,22 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     for name in ('observations', 'rules', 'activity-log'):
         app.add_api_route('/v1/'+name, listing(name, None), methods=['GET'], operation_id='kairos_'+name.replace('-', '_'))
 
+    # The text generation of the instance (CA-76): only the global administrator with a session. The API reads the two sealed volumes of the package and never writes them: a change waits for the
+    # job `reconfigure`, and there is no field for a key.
+    @app.get('/v1/generation', operation_id='kairos_generation', response_model=m.Generation, responses=GENERATION_ERRORS)
+    def generation_state(actor=Depends(identity)):
+        return generation.state(store, settings, actor)
+
+    @app.post('/v1/generation/requests', status_code=202, operation_id='kairos_generation_request', response_model=m.Generation, responses=GENERATION_REQUEST_ERRORS)
+    def generation_request(payload: m.GenerationInput, actor=Depends(identity)):
+        return generation.request(store, settings, actor, payload.model_dump())
+
+    @app.delete('/v1/generation/requests/{request_id}', operation_id='kairos_generation_cancel', response_model=m.Generation,
+                responses={**GENERATION_ERRORS, 404: {'model': m.Error, 'description': 'It is not the change that waits: another one replaced it, or it was applied or withdrawn'},
+                           409: GENERATION_REQUEST_ERRORS[409]})
+    def generation_cancel(request_id: str, actor=Depends(identity)):
+        return generation.cancel(store, settings, actor, request_id)
+
     from .routes_overview import add_overview_routes
     add_overview_routes(app, store, identity)  # A1, A4, A5, A6 and A9 (DC-11)
 
@@ -905,6 +927,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 def main():
     import uvicorn
     observability.configure_logging()
+    generation.watch(end=lambda: generation.end_process(grace=30))
     # One process only: the Prometheus registry lives in it (no multiprocess mode). Our own JSON access line replaces uvicorn's text one.
     uvicorn.run(create_app(), **SERVER_OPTIONS)
 
