@@ -30,6 +30,7 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 - **Captura explains each choice** and warns you when the server does not extract facts. If something was left without extracting, a button does it now. Whoever only reads sees what is saved and their own access. With a project chosen in the menu, the page is always about that one.
 - **Claves shows what enters the chosen project**, with the revoked ones folded away and a button to see those of all your projects.
 - **Conectar agente (Connect an agent) gives you the commands to copy**, without a key and with your address: Claude Code, Codex, OpenCode and Cursor, with `kairos-mem` and with a code for computers without a browser. The ones for Cursor are not tested in a real Cursor, and the page says so. Recommended version of `kairos-mem`: 1.5.1.
+- **«Última edición» (Last edit) names a person and what they used**, not an identifier: the portal, an application, a token or a key. The team lists give `updated_by_username` and `updated_with`. The migration adds one column (version 20 of the schema) and deletes nothing.
 - **Archive the work lists you no longer need.** They leave Trabajo (Work) and the reads of the agents, and nothing is deleted: they are in «Archivadas» (Archived), with a button to bring them back. A new task brings the list back too. `POST …/work-state/archive` and `POST …/team-work/archive` do it by API.
 - **The buttons follow the permissions of each project.** You only see «Nueva memoria» (New memory) or «Retirar» (Retire) where you can use them.
 

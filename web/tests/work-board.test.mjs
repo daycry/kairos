@@ -26,19 +26,18 @@ async function fixture({ writable = true, handler, category = '', visibility = '
   const context = vm.createContext({ document, Intl, Date, crypto: webcrypto, AbortController, console });
   const cache = new Map();
   async function load(url) {
-    if (cache.has(String(url))) return cache.get(String(url));
-    const code = stripTypeScriptTypes(await readFile(url, 'utf8'), { mode: 'strip' });
-    const module = new vm.SourceTextModule(code, { context, identifier: String(url) }); cache.set(String(url), module);
-    await module.link(specifier => load(new URL(specifier, url))); return module;
+    const key = String(url); // the promise, not the module: two that ask for a file at once must receive the same one
+    if (!cache.has(key)) cache.set(key, readFile(url, 'utf8').then(code => new vm.SourceTextModule(stripTypeScriptTypes(code, { mode: 'strip' }), { context, identifier: key })));
+    return cache.get(key);
   }
-  const module = await load(new URL('../src/work-board.ts', import.meta.url)); await module.evaluate();
+  const module = await load(new URL('../src/work-board.ts', import.meta.url)); await module.link((specifier, from) => load(new URL(specifier, from.identifier))); await module.evaluate();
   const target = new Element('main'); const controller = new AbortController(); const calls = []; const messages = []; const holds = [];
   const api = { async request(path, method, body, signal) { calls.push({path, method, body: body && JSON.parse(JSON.stringify(body)), signal});
     const result = await handler?.(path, method, body); return result === undefined ? sample() : result; } };
   module.namespace.mountWorkBoard({ target, api, projects: [{ id: 'alpha', title: 'Proyecto Ágil', capture_mode: 'summary' }], signal: controller.signal, writable: () => writable, visibility, hold: held => holds.push(held), category, announce: message => messages.push(message) });
   await tick();
   const find = predicate => tree(target).find(predicate);
-  const { MemoryApiError } = cache.get(String(new URL('../src/memory-api.ts', import.meta.url))).namespace;
+  const { MemoryApiError } = (await load(new URL('../src/memory-api.ts', import.meta.url))).namespace;
   return { document, MemoryApiError, target, calls, messages, holds, controller, find, async click(text) { const button = find(node => node.tagName === 'button' && node.textContent === text); assert.ok(button, 'Missing '+text); button.dispatchEvent(new Event('click')); await tick(); return button; } };
 }
 
@@ -87,7 +86,7 @@ test('leaving a view prevents a late response from rendering its cards', async (
 });
 
 test('team work uses its own read and write endpoint and shows attribution as text', async () => {
-  const app=await fixture({visibility:'team',handler(path){if(path.includes('/team-work'))return{...sample(),lists:sample().lists.map(row=>({...row,updated_by:'Ana: <img src=x> 🌳'}))};}});
+  const app=await fixture({visibility:'team',handler(path){if(path.includes('/team-work'))return{...sample(),lists:sample().lists.map(row=>({...row,updated_by:'an-id',updated_by_username:'Ana: <img src=x> 🌳'}))};}});
   assert.deepEqual(app.calls.map(c=>c.path),['/v1/projects/alpha/team-work?include_closed=true&include_archived=true']);assert.match(app.target.textContent,/Última edición: Ana: <img src=x> 🌳/);assert.equal(app.find(n=>n.tagName==='img'),undefined);
   await app.click('Completar');const write=app.calls.find(c=>c.method==='POST');assert.equal(write.path,'/v1/projects/alpha/team-work');assert.equal(write.body.expected_version,3);
 });
@@ -199,4 +198,22 @@ test('whoever only reads has no way to archive, and a list that changed meanwhil
   app = await fixture({ handler(path) { if (path.endsWith('/archive')) throw new app.MemoryApiError(409, 'conflict'); } });
   const reads = app.calls.length; await app.click('Archivar');
   assert.match(app.messages.at(-1), /ha cambiado/); assert.equal(app.calls.length, reads + 2, 'the request and a new read'); assert.ok(app.find(node => node.textContent === 'Archivar'));
+});
+
+test('the last edit names the person and what they used, as text and never by an id', async () => {
+  const id = '3f1c9a52-0000-4000-8000-000000000001';
+  for (const [edit, expected] of [
+    [{ updated_by_username: 'ana', updated_with: { kind: 'session', name: null } }, /Última edición: ana, desde el portal/],
+    [{ updated_by_username: 'ana', updated_with: { kind: 'oauth', name: 'Codex <b>' } }, /Última edición: ana, con la aplicación Codex <b>/],
+    [{ updated_by_username: 'ana', updated_with: { kind: 'ci', name: 'Compilación nocturna' } }, /Última edición: ana, con el token Compilación nocturna/],
+    [{ updated_by_username: 'ana', updated_with: { kind: 'legacy', name: 'Portátil' } }, /Última edición: ana, con la clave Portátil/],
+    [{ updated_by_username: 'ana', updated_with: { kind: 'kind-of-tomorrow', name: 'X' } }, /Última edición: ana, con X/],
+    [{ updated_by_username: 'ana', updated_with: null }, /Última edición: ana\s*(Archivar|$)/],
+  ]) {
+    const now = sample(); Object.assign(now.lists[0], { updated_by: id, ...edit });
+    const app = await fixture({ visibility: 'team', handler: () => now }); const words = app.target.textContent.replace(/\s+/g, ' ').replace(/ ,/g, ',');
+    assert.match(words, expected); assert.ok(!words.includes(id));
+  }
+  const old = sample(); old.lists[0].updated_by = id; const app = await fixture({ visibility: 'team', handler: () => old });
+  assert.ok(!app.target.textContent.includes(id)); assert.doesNotMatch(app.target.textContent, /Última edición/, 'a server that only gives the id');
 });

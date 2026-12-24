@@ -38,9 +38,27 @@ INSERT INTO memory.schema_versions(version) VALUES (6) ON CONFLICT DO NOTHING;
 """
 
 
+LAST_EDIT_SCHEMA = """
+-- schema version 20 (CA-08): with what the last edit was made, as {"kind","name"} at that moment: the token of an application is deleted 90 days after it expires. NULL: an edit from before.
+DO $lastedit$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'memory' AND table_name = 'team_work_lists' AND column_name = 'updated_credential') THEN
+        ALTER TABLE memory.team_work_lists ADD COLUMN updated_credential jsonb;
+    END IF;
+END
+$lastedit$;
+INSERT INTO memory.schema_versions(version) VALUES (20) ON CONFLICT DO NOTHING;
+"""
+
+
 def migrate_extended_schema(connection):
     """Add tables under the Store migration lock; existing private work is untouched."""
     connection.execute(SCHEMA)
+
+
+def migrate_last_edit(connection):
+    """Version 20, after every other one: apart, because the tests build the schema of an older release with the function above."""
+    connection.execute(LAST_EDIT_SCHEMA)
 
 
 def validated_event(value):
@@ -53,6 +71,18 @@ def validated_event(value):
     # Outside the try: `invalid_observation` is its own domain error (422), not the generic invalid_agent_input above.
     schemas.validate_event_structured(event.payload)
     return event
+
+
+def credential_used(c, actor):
+    """What an edit was made with, in words a person knows: the portal (`session`), the application of an OAuth token or the name of the key. Never its id."""
+    if actor.get('credential_type') == 'session':
+        return {'kind': 'session', 'name': None}
+    key = c.execute('SELECT kind,name,client_name FROM memory.api_keys WHERE id=%s', (actor.get('key_id'),)).fetchone() if actor.get('credential_type') == 'bearer' else None
+    return {'kind': key['kind'], 'name': key['client_name'] or key['name']} if key else None
+
+
+def last_edit(row):
+    return {'updated_by': row['updated_by'], 'updated_by_username': row['username'], 'updated_with': row['updated_credential'], 'updated_at': row['updated_at']}
 
 
 class ExtendedStore:
@@ -177,10 +207,11 @@ class ExtendedStore:
                 raise MemoryError('team_work_budget_exceeded', 'Shared project work budget reached', 409)
             state = apply_fields(current['state'] if current else {'fields': {}, 'tasks': {}}, values)
             checksum = digest(state)
-            c.execute('''INSERT INTO memory.team_work_lists(project_id,name,version,canonical_hash,state,updated_by)
-              VALUES(%s,%s,%s,%s,%s::jsonb,%s) ON CONFLICT(project_id,name) DO UPDATE SET
+            c.execute('''INSERT INTO memory.team_work_lists(project_id,name,version,canonical_hash,state,updated_by,updated_credential)
+              VALUES(%s,%s,%s,%s,%s::jsonb,%s,%s::jsonb) ON CONFLICT(project_id,name) DO UPDATE SET
               version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,state=EXCLUDED.state,
-              updated_by=EXCLUDED.updated_by,updated_at=clock_timestamp(),archived_at=NULL''', (project, name, version+1, checksum, canonical(state), actor['id']))
+              updated_by=EXCLUDED.updated_by,updated_credential=EXCLUDED.updated_credential,updated_at=clock_timestamp(),archived_at=NULL''',
+                      (project, name, version+1, checksum, canonical(state), actor['id'], canonical(used) if (used := credential_used(c, actor)) else None))
             receipt = {'scope': 'team', 'project': project, 'list': name, 'version': version+1,
                        'hash': checksum, 'request_id': request_id, 'updated_by': actor['id'], 'state': visible_state(state)}
             c.execute('''INSERT INTO memory.team_work_entries(project_id,actor_id,list_name,request_id,request_hash,fields,receipt)
@@ -209,15 +240,15 @@ class ExtendedStore:
             invalid('include_closed must be boolean')
         with self.store.transaction() as c:
             self._require(c, actor, project, 'read')
-            rows = c.execute('''SELECT name,version,canonical_hash,state,updated_by,updated_at,archived_at
-              FROM memory.team_work_lists WHERE project_id=%s AND (%s::text IS NULL OR name=%s) AND (%s OR archived_at IS NULL)
-              ORDER BY name LIMIT 100''', (project, name, name, include_archived or name is not None)).fetchall()
+            rows = c.execute('''SELECT t.name,t.version,t.canonical_hash,t.state,t.updated_by,a.username,t.updated_credential,t.updated_at,t.archived_at
+              FROM memory.team_work_lists t JOIN memory.actors a ON a.id=t.updated_by WHERE t.project_id=%s AND (%s::text IS NULL OR t.name=%s) AND (%s OR t.archived_at IS NULL)
+              ORDER BY t.name LIMIT 100''', (project, name, name, include_archived or name is not None)).fetchall()
             result, size, truncated = [], 0, False
             for row in rows:
                 state = visible_state(row['state'], include_closed)
                 if state is not None:
                     item = clean({'list': row['name'], 'version': row['version'], 'hash': row['canonical_hash'],
-                                  'state': state, 'updated_by': row['updated_by'], 'updated_at': row['updated_at'], **archived_mark(row)})
+                                  'state': state, **last_edit(row), **archived_mark(row)})
                     item_size = len(canonical(item).encode('utf-8'))
                     if size+item_size > 240_000:
                         truncated = True
@@ -232,15 +263,15 @@ class ExtendedStore:
         # conceal a later match merely by consuming the response byte budget.
         with self.store.transaction() as c:
             self._require(c, actor, project, 'read')
-            rows = c.execute('''SELECT name,version,canonical_hash,state,updated_by,updated_at
-              FROM memory.team_work_lists WHERE project_id=%s AND archived_at IS NULL ORDER BY name LIMIT 100''', (project,)).fetchall()
+            rows = c.execute('''SELECT t.name,t.version,t.canonical_hash,t.state,t.updated_by,a.username,t.updated_credential,t.updated_at
+              FROM memory.team_work_lists t JOIN memory.actors a ON a.id=t.updated_by WHERE t.project_id=%s AND t.archived_at IS NULL ORDER BY t.name LIMIT 100''', (project,)).fetchall()
             matches, size, truncated = [], 0, False
             for row in rows:
                 state = visible_state(row['state'])
                 if state is None or query.casefold() not in canonical({'list': row['name'], 'state': state}).casefold():
                     continue
                 item = clean({'list': row['name'], 'version': row['version'], 'hash': row['canonical_hash'],
-                              'state': state, 'updated_by': row['updated_by'], 'updated_at': row['updated_at']})
+                              'state': state, **last_edit(row)})
                 item_size = len(canonical(item).encode('utf-8'))
                 if len(matches) >= limit or size+item_size > 240_000:
                     truncated = True

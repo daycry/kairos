@@ -93,7 +93,11 @@ for a new list, or the observed version for an update. If another actor has
 already changed it, Kairos returns a conflict; reread, review and issue a new
 request. Reuse the same `request_id` and exact content for transport retries.
 Request identity is scoped to actor and project, while the list and version are
-shared across actors. Receipts include `updated_by`; the immutable entry also
+shared across actors. Reads include `updated_by_username` and `updated_with`, who
+edited the list last and with what: `{"kind": "session", "name": null}` from the
+portal, or the kind and the name of the credential (`oauth`, `ci`, `legacy`); it
+is null for an edit made before this version.
+Receipts include `updated_by`; the immutable entry also
 retains its actor. The last writer cannot impersonate another actor by setting a
 field in the state.
 

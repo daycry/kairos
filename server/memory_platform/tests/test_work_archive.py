@@ -13,7 +13,7 @@ from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import Conflict, Forbidden, NotFound
-from memory_platform.extended_store import ExtendedStore
+from memory_platform.extended_store import ExtendedStore, credential_used
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.tests.test_store import create_core
 
@@ -99,6 +99,17 @@ class ArchiveStatementsTests(unittest.TestCase):
                     self.archive(domain, kind, store, *args)
                 self.assertEqual(store.database.writes, [])
 
+    def test_the_credential_of_an_edit_is_kept_by_its_name_and_never_by_its_id(self):
+        keys = {'k-oauth': {'kind': 'oauth', 'name': 'Unnamed', 'client_name': 'Codex'}, 'k-ci': {'kind': 'ci', 'name': 'Nightly build', 'client_name': None}}
+
+        class Keys:
+            def execute(self, query, params):
+                return Rows([keys[params[0]]] if params[0] in keys else [])
+        for actor, expected in ((self.actor, {'kind': 'session', 'name': None}), ({'credential_type': 'bearer', 'key_id': 'k-oauth'}, {'kind': 'oauth', 'name': 'Codex'}),
+                                ({'credential_type': 'bearer', 'key_id': 'k-ci'}, {'kind': 'ci', 'name': 'Nightly build'}), ({'credential_type': 'bootstrap'}, None)):
+            with self.subTest(actor=actor):
+                self.assertEqual(credential_used(Keys(), actor), expected)
+
     def test_nothing_of_the_service_removes_a_row_of_the_lists(self):
         for path in PACKAGE.glob('*.py'):
             self.assertNotRegex(path.read_text(encoding='utf-8'), r'(?is)(DELETE\s+FROM|TRUNCATE)\s+(TABLE\s+)?memory\.(agent|team)_work', path.name)
@@ -158,6 +169,19 @@ class WorkArchiveTests(unittest.TestCase):
         self.write('/team-work', 'one')
         self.client.post(self.at + '/team-work/archive', json={'list': 'Release'}).raise_for_status()
         self.assertEqual((self.lists('/team-search', query='Review'), self.lists('/team-brief')), ([], []))
+
+    def test_a_shared_list_says_who_edited_it_last_and_with_what(self):
+        self.write('/team-work', 'one')
+        with self.store.transaction() as c:
+            username = c.execute('SELECT username FROM memory.actors WHERE id=%s', (self.admin['id'],)).fetchone()['username']
+        for path, params in (('/team-work', {}), ('/team-search', {'query': 'Review'})):
+            with self.subTest(path=path):
+                [found] = self.lists(path, **params)
+                self.assertEqual((found['updated_by_username'], found['updated_with']), (username, {'kind': 'legacy', 'name': 'Laptop agent'}))
+        with self.store.transaction() as c:  # a list of a server before this version
+            c.execute('UPDATE memory.team_work_lists SET updated_credential=NULL WHERE project_id=%s', (self.project,))
+        [found] = self.lists('/team-work')
+        self.assertEqual((found['updated_by_username'], found['updated_with']), (username, None))
 
     def test_a_reader_cannot_and_a_stale_version_or_an_unknown_list_is_refused(self):
         self.write('/team-work', 'one')

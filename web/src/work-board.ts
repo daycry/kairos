@@ -1,10 +1,10 @@
 import { MemoryApi, MemoryApiError } from './memory-api.ts';
-import { date, el as element, searchText } from './portal-ui.ts';
+import { date, el as element, isolated, searchText } from './portal-ui.ts';
 import type { Project } from './memory-types.ts';
 
 type Scalar = string | number | boolean | null;
 interface WorkState { fields: Record<string, Scalar>; tasks: Record<string, Record<string, Scalar>> }
-interface WorkList { list: string; version: number; hash: string; state: WorkState; updated_at: string; updated_by?: string; archived_at?: string | null }
+interface WorkList { list: string; version: number; hash: string; state: WorkState; updated_at: string; updated_by_username?: string; updated_with?: { kind: string; name?: string | null } | null; archived_at?: string | null }
 interface WorkResponse { project: string; lists: WorkList[] }
 interface Entry { project: Project; list: WorkList }
 
@@ -16,6 +16,14 @@ function matchesWork({ project, list }: Entry, query: string): boolean {
   return Object.entries(list.state.tasks).some(([name, task]) => matches(name) || Object.values(task).some(matches));
 }
 function closed(task: Record<string, Scalar>): boolean { return task.status === 'done' || task.status === 'dropped'; }
+const means: Record<string, string> = { oauth: 'la aplicación ', ci: 'el token ', legacy: 'la clave ' };
+/** Who, and with what: the portal, an application, a token or a key by the name its owner gave it. */
+function lastEdit(username: string, used: WorkList['updated_with']): HTMLElement {
+  const said = element('span', '', 'Última edición: '); said.append(isolated(username));
+  if (used?.kind === 'session') said.append(element('span', '', ', desde el portal'));
+  else if (used?.name) said.append(element('span', '', `, con ${means[used.kind] ?? ''}`), isolated(used.name));
+  return said;
+}
 const doing = (list: WorkList) => list.state.fields.status === 'doing' || Object.values(list.state.tasks).some(task => task.status === 'doing');
 function status(list: WorkList): string {
   const tasks = Object.values(list.state.tasks);
@@ -161,7 +169,7 @@ export function mountWorkBoard(options: {
       card.append(detail);
       const footer = element('div', 'work-card-footer');
       const updated = new Date(list.updated_at); footer.append(element('span', '', `Versión ${list.version}`), element('span', '', Number.isNaN(updated.getTime()) ? '' : new Intl.DateTimeFormat('es', {dateStyle: 'medium', timeStyle: 'short'}).format(updated)));
-      if (list.updated_by) footer.append(element('span', '', `Última edición: ${list.updated_by}`));
+      if (list.updated_by_username) footer.append(lastEdit(list.updated_by_username, list.updated_with));
       if (list.archived_at) footer.append(element('span', '', `Archivada el ${date(list.archived_at)}`));
       if (writable(project.id)) footer.append(archiveButton(project, list));
       card.append(footer); cards.append(card);

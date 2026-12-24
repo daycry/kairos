@@ -97,10 +97,11 @@ class AuthMixin:
             migrate_vector_indexes(c)
             from .agent_store import migrate_agent_schema
             migrate_agent_schema(c)
-            from .extended_store import migrate_extended_schema
+            from .extended_store import migrate_extended_schema, migrate_last_edit
             migrate_extended_schema(c)
             from .corpus_answers import migrate_corpus_answers
             migrate_corpus_answers(c)
+            migrate_last_edit(c)
 
     def bootstrap_user(self, username, google_email=None):
         """The first account, a global administrator, on an empty database. It has no password: it enters with the Google account of `google_email`, for which it leaves a pending link in the

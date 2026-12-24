@@ -709,6 +709,20 @@ class AccessSchemaTests(unittest.TestCase):
         with self.psycopg.connect(self.dsn) as c:
             self.assertEqual(c.execute(definition).fetchone()[0], self.V19_INDEX)
 
+    def test_version_20_adds_one_nullable_column_once_and_keeps_every_list(self):
+        self.seed_release_041()
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute("INSERT INTO memory.team_work_lists(project_id,name,version,canonical_hash,state,updated_by) VALUES('p1','Release',3,'h','{}'::jsonb,'u1')")
+        store = Store(self.dsn)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            first = catalog_snapshot(c)
+            self.assertEqual(c.execute('SELECT name,version,updated_by,updated_credential FROM memory.team_work_lists').fetchall(), [('Release', 3, 'u1', None)])
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(catalog_snapshot(c), first)
+            self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=20').fetchone()[0], 1)
+
     def test_a_migration_with_an_open_write_gives_up_in_seconds_leaves_nothing_and_can_be_repeated(self):
         """The first statements of `schema.sql` lock `memory_items` too (`CREATE INDEX IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`): without a limit of their own they waited for ever."""
         store = Store(self.dsn)
@@ -819,7 +833,8 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
         expected['columns'][('api_keys', 'quota_root_id')] = ('text', 'YES', None)
-        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17, 18, 19}  # version 14 only updates data
+        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17, 18, 19, 20}  # version 14 only updates data
+        expected['columns'][('team_work_lists', 'updated_credential')] = ('jsonb', 'YES', None)
         expected['indexes'][('memory_items', 'memory_items_session')] = self.V18_INDEX
         expected['indexes'][('jobs', 'jobs_failed_retryable')] = self.V19_INDEX
         for column in ('offer_to', 'offer_by'):
