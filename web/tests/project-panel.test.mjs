@@ -70,6 +70,28 @@ test('leaving, or making a project, is said as done when the page cannot be read
   assert.match(words(app.mount), /Hecho, pero no se pudo actualizar la página/); assert.equal(app.button('Crear proyecto').disabled, true);
 });
 
+test('a new project says what the capture is, and keeps what was chosen there', async () => {
+  const made = async (choose, { refuse } = {}) => {
+    let projects = both; const sent = []; const app = await open('capture', { handler: (path, body, { method }) => {
+      if (path === '/v1/projects' && method === 'POST') { sent.push([path, body]); projects = [...both, { id: body.id, title: body.title, capture_mode: 'off' }]; return projects.at(-1); }
+      if (path === '/v1/projects') return { projects };
+      if (path === '/v1/projects/nuevo/policy' && method === 'PUT') { if (refuse) return failed(503, 'service_unavailable'); sent.push([path, body]); projects.at(-1).capture_mode = body.capture_mode; return body; }
+      if (path.endsWith('/capture-policy')) return { capture_mode: 'off', extraction: { server_enabled: true, pending_jobs: 0, disabled_jobs: 0 } };
+    } });
+    await app.fill('id', 'nuevo'); await app.fill('title', 'Nuevo'); await choose?.(app); await app.click('Crear proyecto'); return { app, sent };
+  };
+  const pick = value => app => { const mode = app.named('new-capture'); mode.value = value; mode.dispatchEvent(new Event('change')); };
+  const consent = app => app.find(node => node.tagName === 'label' && /consentimiento explícito/.test(node.textContent));
+  const start = await open('capture'); assert.equal(start.named('new-capture').value, 'off'); assert.match(words(start.mount), /La captura decide qué guardan los agentes.*si un agente intenta guardar algo, el servidor lo rechaza/);
+  const off = await made(); assert.deepEqual(off.sent.map(([path]) => path), ['/v1/projects']); assert.match(words(off.app.mount), /Proyecto creado.*no podrán guardar nada hasta que la actives/);
+  const some = await made(pick('summary')); assert.deepEqual(some.sent.at(-1), ['/v1/projects/nuevo/policy', { capture_mode: 'summary', temporal_projection: false }]); assert.match(words(some.app.mount), /Proyecto creado.*ya pueden guardar/);
+  // Full content asks the same as the page of the capture, before anything is made.
+  const full = await made(pick('full')); assert.deepEqual(full.sent, []); assert.match(words(full.app.mount), /Confirma la revisión del consentimiento/);
+  consent(full.app).children[0].checked = true; await full.app.click('Crear proyecto'); assert.equal(full.sent.at(-1)[1].capture_mode, 'full');
+  // The project is made: a refusal of the second step is told in its page, and does not make another one.
+  const half = await made(pick('summary'), { refuse: true }); assert.match(half.app.addresses.at(-1), /project=nuevo/); assert.match(words(half.app.mount), /Proyecto creado, pero la captura sigue desactivada/); assert.equal(half.sent.length, 1);
+});
+
 test('a new project opens, ready to choose what it keeps; without room there is no form', async () => {
   let projects = both; const app = await open('capture', { projects: both, handler: (path, body, options) => {
     if (path === '/v1/projects' && options.method === 'POST') { projects = [...both, { id: body.id, title: body.title, capture_mode: 'off' }]; return projects.at(-1); }

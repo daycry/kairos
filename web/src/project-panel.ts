@@ -17,6 +17,18 @@ const modes: [Policy['capture_mode'], string, string][] = [
   ['summary', 'Resúmenes y aprendizajes', 'Los agentes guardan decisiones, correcciones y resúmenes, no las conversaciones.'],
   ['full', 'Contenido completo (opt-in)', 'Además, el texto completo de las respuestas, solo en los programas donde cada persona lo haya aceptado.'],
 ];
+const unconfirmed = 'Confirma la revisión del consentimiento para activar contenido completo.';
+/** What to capture, with what each choice does. `asked`: the place of what full content asks for, each time that it is chosen. */
+function captureChoice(form: HTMLElement, name: string, value: string, help: (mode: string) => string, changed: () => void) {
+  const mode = field(form, 'Memoria que se puede capturar', { name, value, choices: modes.map(([id, label]) => [id, label]) }); const said = el('p', 'hint'); said.id = `mode-${crypto.randomUUID()}`; mode.setAttribute('aria-describedby', said.id); form.append(said);
+  const asked = el('div'); let consent: HTMLInputElement | undefined;
+  const tell = () => {
+    said.textContent = help(mode.value); asked.replaceChildren(); consent = undefined;
+    if (mode.value === 'full') consent = check(asked, 'He revisado la captura de contenido completo y su consentimiento explícito en los clientes.');
+  };
+  mode.addEventListener('change', () => { tell(); changed(); }); tell();
+  return { mode, asked, agreed: () => { if (mode.value !== 'full') return true; if (!consent) tell(); return !!consent?.checked; } };
+}
 const extractions = (count: number) => count === 1 ? '1 extracción' : `${count} extracciones`;
 
 /** «Proyecto › Captura»: what a project keeps, for whoever decides it; what it is and one's own access, for the rest; and a new project. */
@@ -52,21 +64,29 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
   }
 
   function creation(): HTMLElement {
-    const quota = capabilities.project_quota; const create = panel('Crear proyecto', 'Empieza con la captura desactivada: la activas cuando lo revises.');
+    const quota = capabilities.project_quota; const create = panel('Crear proyecto', 'La captura decide qué guardan los agentes en el proyecto. Puedes elegirla ahora o más tarde, en esta misma página.');
     if (quota && quota.used >= quota.limit) { create.append(el('p', 'hint', `Tienes ${quota.used} de ${quota.limit} proyectos: no cabe otro. Puedes pasar uno a otra persona en Compartir.`)); return create; }
     const form = el('form'); const id = field(form, 'Identificador', { name: 'id', required: true, max: 64, hint: 'Minúsculas, números, guiones y guiones bajos.' }) as HTMLInputElement; id.pattern = '[a-z0-9][a-z0-9_\\-]{0,63}';
-    const title = field(form, 'Nombre del proyecto', { name: 'title', required: true, max: 200 }); const status = formError(form); const send = submitButton(form, 'Crear proyecto'); create.append(form);
+    const title = field(form, 'Nombre del proyecto', { name: 'title', required: true, max: 200 });
+    const capture = captureChoice(form, 'new-capture', 'off', mode => mode === 'off' ? 'No se guarda nada: si un agente intenta guardar algo, el servidor lo rechaza.' : modes.find(([id]) => id === mode)?.[2] ?? '', () => { status.textContent = ''; }); form.append(capture.asked);
+    const status = formError(form); const send = submitButton(form, 'Crear proyecto'); create.append(form);
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (send.disabled) return;
-      send.disabled = true;
+      if (!capture.agreed()) { status.textContent = unconfirmed; return; }
+      const made = id.value; const chosen = capture.mode.value; let said = 'Proyecto creado. La captura está desactivada: los agentes no podrán guardar nada hasta que la actives aquí.'; send.disabled = true;
       try {
-        await api.request('/v1/projects', 'POST', { id: id.value, title: title.value, capture_mode: 'off', temporal_projection: false });
+        await api.request('/v1/projects', 'POST', { id: made, title: title.value, capture_mode: 'off', temporal_projection: false });
       } catch (error) {
         send.disabled = false; if (form.isConnected) status.textContent = error instanceof MemoryApiError && error.code === 'conflict' ? 'Ya hay un proyecto con ese identificador. Elige otro.' : formatError(error);
         return;
       }
+      // The server makes every project with the capture off: what was chosen is its first change.
+      if (chosen !== 'off') try {
+        await api.request(`/v1/projects/${encodeURIComponent(made)}/policy`, 'PUT', { capture_mode: chosen, temporal_projection: false });
+        said = 'Proyecto creado. Los agentes ya pueden guardar en él.';
+      } catch (error) { said = `Proyecto creado, pero la captura sigue desactivada. ${formatError(error)} Elígela otra vez aquí.`; }
       // A late response must never replace a different view or its form.
-      if (form.isConnected) try { await moved(id.value, 'Proyecto creado. Ahora elige qué se guarda.'); } catch { status.textContent = doneUnread; }
+      if (form.isConnected) try { await moved(made, said); } catch { status.textContent = doneUnread; }
     });
     return create;
   }
@@ -81,20 +101,13 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
   }
 
   function policyForm(id: string, now: Policy, found: CapturePolicy['extraction']): HTMLElement {
-    const form = el('form'); const capture = field(form, 'Memoria que se puede capturar', { name: 'capture_mode', value: now.capture_mode, choices: modes.map(([mode, label]) => [mode, label]) });
-    const help = el('p', 'hint'); help.id = `mode-${crypto.randomUUID()}`; capture.setAttribute('aria-describedby', help.id); form.append(help);
+    const form = el('form'); const { mode: capture, asked, agreed } = captureChoice(form, 'capture_mode', now.capture_mode, mode => modes.find(([id]) => id === mode)?.[2] ?? '', () => { feedback.textContent = ''; });
     const temporal = check(form, 'Conservar hechos y relaciones de los nuevos eventos', now.temporal_projection);
     const extraction = el('div'); form.append(extraction); drawExtraction(id, extraction, found);
-    const asked = el('div'); form.append(asked); let consent: HTMLInputElement | undefined; // only full content asks for it
-    const feedback = formError(form); const save = submitButton(form, 'Guardar política');
-    const tell = () => {
-      help.textContent = modes.find(([mode]) => mode === capture.value)?.[2] ?? ''; feedback.textContent = ''; asked.replaceChildren(); consent = undefined;
-      if (capture.value === 'full') consent = check(asked, 'He revisado la captura de contenido completo y su consentimiento explícito en los clientes.');
-    };
-    capture.addEventListener('change', tell); tell();
+    form.append(asked); const feedback = formError(form); const save = submitButton(form, 'Guardar política');
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (save.disabled) return;
-      if (capture.value === 'full' && !consent?.checked) { if (!consent) tell(); feedback.textContent = 'Confirma la revisión del consentimiento para activar contenido completo.'; return; }
+      if (!agreed()) { feedback.textContent = unconfirmed; return; }
       save.disabled = true;
       try {
         const saved = await api.request<Policy>(`/v1/projects/${encodeURIComponent(id)}/policy`, 'PUT', { capture_mode: capture.value, temporal_projection: temporal.checked });
