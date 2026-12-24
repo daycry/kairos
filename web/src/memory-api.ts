@@ -71,6 +71,8 @@ export class MemoryApi {
   private renewing?: Promise<void>;
   private sessions = 0;
   private readonly waits = new Map<string, MemoryApiError>();
+  /** The events this page sent, also the ones without an answer: the live activity does not tell a person what they did themselves. */
+  readonly sent = new Set<string>();
   private readonly fetcher: typeof fetch;
   private readonly base: string;
   constructor(fetcher: typeof fetch = globalThis.fetch.bind(globalThis), base = '/memory-api') { this.fetcher = fetcher; this.base = base; }
@@ -249,7 +251,7 @@ export class EventSubmission {
     if (this.running) throw new Error('El envío sigue en curso.');
     if (this.receipt) return this.receipt;
     this.event ??= createSnapshot(build());
-    this.running = true;
+    this.running = true; api.sent.add(this.event.event_id);
     try {
       const receipt = await api.request<Receipt>('/v1/events', 'POST', this.event);
       if (receipt.event_id !== this.event.event_id || receipt.item_id !== this.event.item_id || receipt.version !== this.event.version ||
@@ -324,11 +326,12 @@ export class ActivitySubscription {
     void this.read(connection.signal);
   }
   private async read(signal: AbortSignal): Promise<void> {
+    const asked = Date.now();
     try {
       const { body, at } = await this.options.api.openActivity(this.options.projectId, this.cursor, signal);
       if (signal.aborted) { await body.cancel(); return; }
-      // The first connection only. The view was read at about the same time: ten seconds say again, rather than hide, what was written between the two.
-      this.before ??= this.cursor ? NaN : at - 10_000;
+      // The first connection only. The view was read when this was asked: three seconds more say again, rather than hide, what was written between the two.
+      this.before ??= this.cursor ? NaN : at - (Date.now() - asked) - 3000;
       this.options.state('live');
       for await (const frame of activityFrames(body)) {
         if (signal.aborted) return;
@@ -364,7 +367,7 @@ export class ActivitySubscription {
     if (this.seen.has(value.event_id)) return;
     this.seen.add(value.event_id);
     if (this.seen.size > 500) this.seen.delete(this.seen.values().next().value!);
-    if (Date.parse(String(value.created_at)) < this.before!) return;
+    if (this.options.api.sent.has(value.event_id) || Date.parse(String(value.created_at)) < this.before!) return;
     this.options.receive({ event_id: value.event_id, project_id: value.project_id,
       event_type: typeof value.event_type === 'string' ? value.event_type : undefined,
       ref: typeof value.ref === 'string' ? value.ref : undefined, created_at: typeof value.created_at === 'string' ? value.created_at : undefined });

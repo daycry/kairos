@@ -289,6 +289,25 @@ test('the first connection without a cursor receives the whole history of the pr
   // With a cursor all that comes is later than what was seen; without the time of the server, nothing is hidden.
   for (const [cursor, date] of [['seen', opened], [undefined, undefined]]) { const { sources, received } = await follow(cursor, date); sources[0].emit('activity', { event_id: 'old', project_id: 'alpha', created_at: ago(3600) }, 'c1'); await flushActivity(); assert.deepEqual(received, ['old']); }
 });
+test('what this page wrote itself is not new activity, and neither is what was written well before the view opened', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const opened = Date.parse('2026-12-24T10:00:00Z'); const ago = seconds => new Date(opened - seconds * 1000).toISOString(); const sources = []; const posts = [];
+  const api = new MemoryApi(async (url, init) => {
+    if (init.method === 'POST') { const event = JSON.parse(init.body); posts.push(event); return posts.length === 1 ? new Response('{}', { status: 503 }) : json({ event_id: event.event_id, item_id: event.item_id, version: 1, status: 'accepted', jobs: [] }); }
+    const source = activityFixture(url, init); source.response.headers.set('Date', new Date(opened).toUTCString()); sources.push(source); return source.response;
+  });
+  const submission = new EventSubmission(); const build = () => createEvent({ projectId: 'alpha', sessionId: 's', agentId: 'ana', type: 'note', payload: { title: 'Mía', content: 'Texto', category: '', tags: [], validation_status: 'unverified' } });
+  await assert.rejects(submission.submit(api, build)); const own = submission.pending.event_id; // without an answer it may have been written
+  const follow = async initialCursor => {
+    const received = []; const saved = [];
+    const feed = new ActivitySubscription({ api, projectId: 'alpha', signal: new AbortController().signal, initialCursor, state() {}, refreshIdentity: async () => {}, receive: event => received.push(event.event_id), saveCursor: cursor => saved.push(cursor) });
+    t.after(() => feed.dispose()); feed.connect(); await flushActivity(); const source = sources.at(-1);
+    source.emit('activity', { event_id: 'shown', project_id: 'alpha', created_at: ago(5) }, 'c1'); source.emit('activity', { event_id: own, project_id: 'alpha', created_at: ago(1) }, 'c2'); source.emit('activity', { event_id: 'theirs', project_id: 'alpha', created_at: ago(1) }, 'c3');
+    await flushActivity(); return { received, saved };
+  };
+  assert.deepEqual(await follow(), { received: ['theirs'], saved: ['c1', 'c2', 'c3'] }, 'five seconds before, the view had already read it');
+  await submission.submit(api, build); assert.deepEqual((await follow('seen')).received, ['shown', 'theirs'], 'the next view of the same page goes on from the cursor');
+});
 test('normal SSE end reconnects with the cursor while errors stop and check identity once', async t => {
   const sources = []; const states = []; let checks = 0;
   t.mock.timers.enable({ apis: ['setTimeout'] });
