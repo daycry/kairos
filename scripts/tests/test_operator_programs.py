@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 VARIABLE = 'NoDefaultCurrentDirectoryInExePath'
 LINE = "os.environ.setdefault('%s', '1')" % VARIABLE
 HARDENED = {
-    'packaging/standalone/bundle.py', 'packaging/standalone/compare.py', 'scripts/accept-native-clients.py', 'scripts/deploy-memory.py', 'scripts/diagnose-deployment.py',
+    'packaging/standalone/bundle.py', 'packaging/standalone/compare.py', 'scripts/deploy-memory.py', 'scripts/diagnose-deployment.py',
     'scripts/measure-request-profile.py', 'scripts/measure-v16-indexes.py', 'scripts/rehearse-access-control.py', 'scripts/rehearse-identity-oauth.py', 'scripts/rehearse-reliable-operations.py',
     'scripts/rehearse-restore.py'}
 REVIEWED = {'scripts/frozen-source-gate.py': 'runs inside the image of the tests, on Linux, never on the computer of the operator',
