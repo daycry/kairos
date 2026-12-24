@@ -305,6 +305,7 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Create a project | `POST /v1/projects` | `projects.create` | — |
 | See the policy | `GET /v1/projects/{project_id}/policy` | Read (the portal shows it to administrators) | — |
 | Save the policy | `PUT /v1/projects/{project_id}/policy` | Project administration | — |
+| See what is pending and what is new (Inicio) | `GET /v1/overview` | Read | — |
 | Search | `POST /v1/search` | Read | — |
 | Ask for context | `POST /v1/context` | Read | — |
 | See the detail | `POST /v1/details` | Read | — |

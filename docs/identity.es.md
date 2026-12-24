@@ -299,6 +299,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Crear proyecto | `POST /v1/projects` | `projects.create` | — |
 | Consultar política | `GET /v1/projects/{project_id}/policy` | Lectura (el portal la muestra al administrar) | — |
 | Guardar política | `PUT /v1/projects/{project_id}/policy` | Administración del proyecto | — |
+| Ver lo pendiente y lo nuevo (Inicio) | `GET /v1/overview` | Lectura | — |
 | Buscar | `POST /v1/search` | Lectura | — |
 | Pedir contexto | `POST /v1/context` | Lectura | — |
 | Ver detalle | `POST /v1/details` | Lectura | — |

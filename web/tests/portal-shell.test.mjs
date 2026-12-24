@@ -56,7 +56,7 @@ test('Diagnóstico by hand takes whoever is not the global administrator to Inic
     const app = await portal({ route, capabilities: session });
     assert.equal(app.document.title, 'Inicio · Kairos', route); assert.equal(app.location.search, '?view=home');
     assert.match(app.mount.textContent, /Diagnóstico es solo para quien administra Kairos/);
-    assert.deepEqual(app.calls.map(c => c.path), ['/v1/auth/me', '/v1/projects']);
+    assert.deepEqual(app.calls.map(c => c.path.split('?')[0]), ['/v1/auth/me', '/v1/projects', '/v1/overview'], 'only what Inicio reads');
   }
 });
 
@@ -86,7 +86,7 @@ test('the menu of a phone closes when a view opens, and says so', async () => {
 test('Inicio is the first view, reads no list of memories and takes the question to Buscar', async () => {
   const app = await portal({ route: '', handler: path => path === '/v1/search' ? { items: [], backends: {}, partial: false } : undefined });
   assert.equal(app.document.title, 'Inicio · Kairos'); assert.deepEqual(app.addresses, []);
-  assert.deepEqual(app.calls.map(c => c.path), ['/v1/auth/me', '/v1/projects']);
+  assert.deepEqual(app.calls.map(c => c.path.split('?')[0]), ['/v1/auth/me', '/v1/projects', '/v1/overview']);
   await app.fill('home-query', 'desplegar'); await app.submit('home-query');
   assert.equal(app.document.title, 'Buscar · Kairos'); assert.equal(app.named('q').value, 'desplegar');
   assert.deepEqual(app.calls.filter(c => c.path === '/v1/search').map(c => c.body.q), ['desplegar']);

@@ -36,7 +36,9 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
     let request = 0; const read = async () => { const current = ++request; policyArea.replaceChildren(el('p', 'loading', 'Cargando política…'));
       try { const p = await api.request<Policy>(`/v1/projects/${encodeURIComponent(selector.value)}/policy`, 'GET', undefined, signal); if (current !== request || signal.aborted || !policyArea.isConnected) return; policyArea.replaceChildren();
         const f = el('form'); const capture = field(f, 'Memoria que se puede capturar', { name: 'capture_mode', value: p.capture_mode, choices: [['off', 'Desactivada'], ['summary', 'Resúmenes y aprendizajes'], ['full', 'Contenido completo (opt-in)']] });
-        const temporal = check(f, 'Conservar hechos y relaciones de los nuevos eventos', p.temporal_projection); const consent = check(f, 'He revisado la captura de contenido completo y su consentimiento explícito en los clientes.', false);
+        const temporal = check(f, 'Conservar hechos y relaciones de los nuevos eventos', p.temporal_projection);
+        const extracts = capabilities.features?.server_extraction; if (typeof extracts === 'boolean') f.append(el('p', 'hint', extracts ? 'El servidor extrae hechos del texto de cada memoria.' : 'El servidor no extrae hechos del texto: solo guarda los que envían los agentes.'));
+        const consent = check(f, 'He revisado la captura de contenido completo y su consentimiento explícito en los clientes.', false);
         const feedback = formError(f); const save = submitButton(f, 'Guardar política'); f.addEventListener('submit', async e => { e.preventDefault();
           if (capture.value === 'full' && !consent.checked) { feedback.textContent = 'Confirma la revisión del consentimiento para activar contenido completo.'; return; }
           save.disabled = true; try { const saved = await api.request<Policy>(`/v1/projects/${encodeURIComponent(selector.value)}/policy`, 'PUT', { capture_mode: capture.value, temporal_projection: temporal.checked });

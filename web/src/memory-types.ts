@@ -94,6 +94,19 @@ export interface NoteVersions {
   project_id: string; item_id: string; superseded_by?: string | null; has_more: boolean; versions: NoteVersion[];
   chain: { item_id: string; title: string; version: number; relation: 'newer' | 'older'; distance: number; validation_status: string }[];
 }
+export interface OverviewWorkItem { scope: 'team' | 'own'; list: string; task?: string; needs_input: boolean; updated_at: string }
+export interface OverviewAgent { agent_id: string; events: number; sessions: number; last_at: string; by_type: Record<string, number> }
+export interface OverviewProject {
+  project_id: string; title: string; capture_mode: string; temporal_projection: boolean;
+  /** The rules are counted among the memories too. `truncated`: there are more than the count says. */
+  memories: { counts: Record<string, number>; rules: Record<string, number>; truncated: boolean };
+  work: { needs_input: number; doing: number; items: OverviewWorkItem[]; truncated: boolean };
+  activity: { agents: OverviewAgent[]; truncated: boolean };
+}
+/** Something the person can act on. The server may add kinds and actions: what is not known is left out. */
+export interface Attention { kind: string; action: string; project_id?: string; credential_id?: string; name?: string; count?: number; capped?: boolean; expires_at?: string; last_used_at?: string }
+/** `GET /v1/overview`: all Inicio needs, in one answer. */
+export interface Overview { projects: OverviewProject[]; projects_truncated: boolean; attention: Attention[]; attention_more: Record<string, number> }
 export interface MemoryEvent {
   event_id: string; project_id: string; session_id: string; agent_id: string;
   event_type: string; occurred_at: string; item_id: string; version: number; payload: Payload;

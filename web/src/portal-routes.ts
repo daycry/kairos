@@ -7,7 +7,7 @@ export interface Tab { id: string; title: string; live?: boolean }
 export interface Entry { title: string; subtitle: string; icon: string; tabs: Tab[]; live?: boolean }
 
 export const entries: Record<View, Entry> = {
-  home: { title: 'Inicio', subtitle: 'Busca lo que necesitas o sigue donde lo dejaste.', icon: '⌂', tabs: [], live: true },
+  home: { title: 'Inicio', subtitle: 'Qué tienes pendiente, qué ha pasado y en qué está el equipo.', icon: '⌂', tabs: [], live: true },
   search: { title: 'Buscar', subtitle: 'Recupera fuentes y aprendizajes antes de empezar una tarea.', icon: '⌕', tabs: [
     { id: 'search', title: 'Buscar', live: true }, { id: 'context', title: 'Contexto', live: true }, { id: 'ask', title: 'Preguntar', live: true }, { id: 'map', title: 'Ver como mapa', live: true }] },
   memory: { title: 'Memoria', subtitle: 'Decisiones, problemas y correcciones, con su evidencia.', icon: '▤', tabs: [

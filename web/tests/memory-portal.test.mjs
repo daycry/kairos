@@ -132,7 +132,7 @@ test('expired cookie leads to the entry with Google, and a failure at startup sa
 test('private app without a view opens Inicio, not a list, a graph or a search', async () => {
   const app = await portal({ route: '' });
   assert.equal(app.document.title, 'Inicio · Kairos');
-  assert.deepEqual(app.calls.map(c => c.path), ['/v1/auth/me', '/v1/projects']);
+  assert.deepEqual(app.calls.map(c => c.path.split('?')[0]), ['/v1/auth/me', '/v1/projects', '/v1/overview']);
 });
 
 test('public entry and documentation never mount the private client', async () => {

@@ -260,7 +260,7 @@ function renderView(focus = true): void {
     if (creates) content.append(button('Crear proyecto', () => navigate('project', 'capture'))); return;
   }
   const panel = { target: content, api, signal, projects: inView(), category, announce };
-  if (view === 'home') mountHome({ target: content, go: navigate, search: question => { draft = { ...emptyDraft(), q: question }; navigate('search'); content.querySelector('form')?.requestSubmit(); } });
+  if (view === 'home') refreshView = mountHome({ ...panel, projectId, capabilities, actorId: actor!.id, may, go: (next, section, place) => navigate(next, section, false, place), openMemory: memory => openMemory(memoryTools(), memory), newMemory: () => memoryDialog(), search: question => { draft = { ...emptyDraft(), q: question }; navigate('search'); content.querySelector('form')?.requestSubmit(); } });
   else if (view === 'search') {
     if (tab === 'map') mapView();
     else if (tab === 'ask') open(import('./corpus-panel.ts'), ({ mountCorpusPanel }) => mountCorpusPanel({ ...panel, writable: panel.projects.length === 1 && may(panel.projects[0].id, 'write') }));
