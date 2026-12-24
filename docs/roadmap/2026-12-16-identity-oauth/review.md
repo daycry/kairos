@@ -179,3 +179,22 @@ Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 
 - **Programas reales** (laboratorio sobre `c529680`): Claude Code, Codex y OpenCode, por HTTP y HTTPS, con `/mcp` y `/mcp/`: 12 de 12 inician sesión, leen, escriben y dejan de entrar al revocar. Claude Code y Codex vuelven a iniciar sesión en las ocho suyas; OpenCode pide antes una confirmación, y se comprobó aparte, por HTTP y con `/mcp`.
 - **CI**: `c529680` con los seis trabajos en verde y 2.947 pruebas del servidor, sin omitidas. El mínimo sube a 2.947.
 - **Sin comprobar**: Google detrás de un dominio HTTPS, Cloudflare, lectores de pantalla, Firefox y Safari, un Cursor real, y el código de 8 letras con `kairos-mem`, que aún no lo tiene (T-77).
+
+## Fase 19 — Cierre del hito H3 (T-73 a T-76)
+
+- **Fecha**: 2026-12-24
+- **Revisión del diff completo** (`origin/main..d765ea4`, 54 commits), un revisor de contexto propio (Opus): **0 Critical, 0 Important, 6 Minor**, los seis corregidos en `1fb8c58`.
+- **Lista MUST**: OAuth 2.1 con PKCE S256, RFC 8414, 9728, 8707, 7591, 7009, 8628, 9207 y 6750, cada una con su código y su prueba. Falta un SHOULD: el 403 no lleva `insufficient_scope`.
+
+| # | Grado | Hallazgo | Arreglo |
+|---|---|---|---|
+| M-1 | Minor | `revoke-keys` no anulaba una aprobación pendiente de canje (60 s) | Se anula en la misma transacción; tres pruebas, una de ellas de carrera |
+| M-2 | Minor | El paquete rápido dejaba fijas las tres `MEMORY_OAUTH_*` | Las toma de `.env` |
+| M-3 | Minor | La vuelta a la 0.6.0 no decía qué pasa con los `mpo_` | Sección nueva en las guías |
+| M-4 | Minor | Faltaban los pasos de 0.6.0 a 0.7.0 del paquete rápido | Sección nueva en las guías |
+| M-5 | Minor | Con `MEMORY_PUBLIC_URL=http://localhost:80` ninguna aplicación podía entrar | Se quita el `:80`, en la API y en `kairos-mcp` |
+| M-6 | Minor | Textos y tabla de variables atrasados | Corregidos |
+
+- **Aguanta**: permisos de los tokens `oauth` y `ci` en todo el OpenAPI, dos instancias sobre la misma base, 25 rondas de canje, desactivación, revocación y purga a la vez, y ningún código ni token en registros, tablas o métricas. Sin datos privados en el diff ni en los commits.
+- **Ensayo `h3`** en Docker, por nginx: `code_flow`, `device_flow`, `ci_tokens`, `revoked_everywhere` y `foreign_resource_rejected` en verde, y todo retirado. Ver T-73.
+- **Sin comprobar**: actualización y vuelta entre la 0.6.0 y la 0.7.0 con imágenes publicadas, Google tras un dominio HTTPS, CIMD contra los hosts reales y la carga sobre las rutas sin cuenta.

@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15) | 3 | 3 | 100.0% | 0 / 79.8h | 0 / 8.2h | 0 / 2.0h | 0 / 2048 k |
 | Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 6 | 6 | 100.0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
 | Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | 5 | 5 | 100.0% | 0 / 142.8h | 0 / 14.7h | 0 / 3.7h | 0 / 3665 k |
-| Fase 19 — Cierre del hito H3: OAuth para clientes | 0 | 4 | 0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
+| Fase 19 — Cierre del hito H3: OAuth para clientes | 2 | 4 | 50.0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
 | Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 1 | 7 | 14.3% | 0 / 168.0h | 0 / 21.0h | 0 / 5.2h | 0 / 5242 k |
 | Fase 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | 3 | 3 | 100.0% | 0 / 93.0h | 0 / 9.5h | 0 / 2.4h | 0 / 2387 k |
 | Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | 2 | 2 | 100.0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **79** | **109** | **72.5%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| **TOTAL** | **81** | **109** | **74.3%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1924,12 +1924,13 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 
 ## Fase 19 — Cierre del hito H3: OAuth para clientes
 
-**Estado**: borrador · **Hito**: H3 · **Estimado**: 17,7h (14,8h base) · **Real**: — · **Coste est.**: 885 € · **Tokens est.**: 1081 k
+**Estado**: en-progreso · **Hito**: H3 · **Estimado**: 17,7h (14,8h base) · **Real**: — · **Coste est.**: 885 € · **Tokens est.**: 1081 k
 
 ### T-73 — Ensayo aislado de H3 (requiere OK para `docker compose up`)
 
 - **Descripción**: **Requiere OK expreso del usuario.** Etapa `h3`: el cliente de pruebas completa código y dispositivo, revoca y recibe 401 en `/v1` y `/mcp`; un token de otro recurso recibe 401.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 8.75h · real —
 - **Tiempo IA (ejec.)**: est. 0.9h · real —
 - **Previsión IA**: 248 k in / 22 k out tok
@@ -1957,7 +1958,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-74 — Revisión del diff completo del hito H3
 
 - **Descripción**: Lentes completas sobre el diff del hito, con la lista MUST de OAuth 2.1.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 2.5h · real —
 - **Previsión IA**: 690 k in / 60 k out tok
@@ -1969,14 +1971,14 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos
+- [x] Sin Critical ni Important abiertos
 
 **Notas**: 2026-12-24, arreglados los seis menores de la revisión (rama `feat/oauth-h3-t74`): `revoke-keys` anula también las aprobaciones pendientes de canje; el paquete rápido toma de `.env` las tres `MEMORY_OAUTH_*`; `MEMORY_PUBLIC_URL` pierde el `:80` de `http://`; y las guías cuentan cómo actualizar el paquete desde la 0.6.0 y cómo volver a ella. `unlink-identity`, `disable-user` y `revoke-legacy-keys` no anulan aprobaciones: por diseño, tampoco quitan los tokens ya emitidos.
 
 ### T-75 — Imagen candidata de H3 en GHCR fijada por digest (requiere OK)
 
 - **Descripción**: **Requiere OK expreso del usuario.** `kairos-api` y `kairos-mcp` con etiqueta `0.5.0-rc.h3` para la CI de `kairos-mem`. Sin OK, K8-b usa imágenes locales y su trabajo de CI espera a H4.
-- **Estado**: borrador
+- **Estado**: cancelado
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Previsión IA**: 14 k in / 1 k out tok
@@ -1988,10 +1990,12 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 **Criterios de aceptación**
 - [ ] OK del usuario anotado; ninguna etiqueta `latest` ni `0.5.0` final
 
+**Notas**: Cancelada el 2026-12-24. La sustituye la publicación de la 0.7.0: la CI de `kairos-mem` puede fijar por digest sus imágenes definitivas.
+
 ### T-76 — Comprobaciones de cierre, CHANGELOG y PR del hito H3 (requiere OK)
 
 - **Descripción**: **El PR requiere OK expreso del usuario.** Suites, contratos, `CHANGELOG*.md` (OAuth, `POST /v1/keys`, nota para custom-agents) y PR.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 1.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.15h · real —
 - **Previsión IA**: 43 k in / 4 k out tok
@@ -2003,7 +2007,9 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `gh pr view --json number,state` → `state: OPEN`
 
 **Criterios de aceptación**
-- [ ] OK del usuario anotado en `Notas`
+- [x] OK del usuario anotado en `Notas`
+
+**Notas**: OK del usuario (2026-12-22): implementar, etiquetar y publicar cada versión sin preguntar. La versión es la 0.7.0. Las guías explican cómo conectar un agente iniciando sesión, sin clave.
 
 ---
 
