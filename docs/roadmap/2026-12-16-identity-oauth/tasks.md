@@ -62,7 +62,7 @@ test-plan: test-plan.md
 | Fase 5 — Compartir, búsqueda exacta y capacidades por proyecto (CA-11 a CA-13, CA-15) | 4 | 4 | 100.0% | 0 / 106.2h | 0 / 10.9h | 0 / 2.7h | 0 / 2726 k |
 | Fase 6 — Cierre del hito H1: MCP correcto y proyectos propios | 3 | 3 | 100.0% | 0 / 12.3h | 0 / 3.8h | 0 / 0.9h | 0 / 942 k |
 | Fase 7 — K8-a en el monorepo: contratos para un repositorio externo (CA-74, DC-17) | 3 | 3 | 100.0% | 0 / 58.2h | 0 / 6.0h | 0 / 1.5h | 0 / 1494 k |
-| Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1) | 2 | 3 | 66.7% | 0 / 31.2h | 0 / 3.2h | 0 / 0.8h | 0 / 801 k |
+| Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1) | 3 | 3 | 100.0% | 0 / 31.2h | 0 / 3.2h | 0 / 0.8h | 0 / 801 k |
 | Fase 9 — K8-a en `kairos-mem`: rediseño 1.0 sin `login` (F2; CA-72, CA-73, CA-75) | 6 | 6 | 100.0% | 0 / 247.2h | 0 / 30.0h | 0 / 7.6h | 0 / 7505 k |
 | Fase 10 — Salida controlada y configuración de Google (CA-21, CA-49, DC-08) | 3 | 3 | 100.0% | 0 / 70.2h | 0 / 7.2h | 0 / 1.8h | 0 / 1802 k |
 | Fase 11 — Login con Google (CA-16 a CA-18, DC-01, DC-02) | 5 | 5 | 100.0% | 0 / 125.4h | 0 / 12.9h | 0 / 3.2h | 0 / 3219 k |
@@ -74,14 +74,14 @@ test-plan: test-plan.md
 | Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 6 | 6 | 100.0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
 | Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | 5 | 5 | 100.0% | 0 / 142.8h | 0 / 14.7h | 0 / 3.7h | 0 / 3665 k |
 | Fase 19 — Cierre del hito H3: OAuth para clientes | 3 | 4 | 75.0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
-| Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 1 | 7 | 14.3% | 0 / 168.0h | 0 / 21.0h | 0 / 5.2h | 0 / 5242 k |
+| Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 3 | 7 | 42.9% | 0 / 168.0h | 0 / 21.0h | 0 / 5.2h | 0 / 5242 k |
 | Fase 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | 3 | 3 | 100.0% | 0 / 93.0h | 0 / 9.5h | 0 / 2.4h | 0 / 2387 k |
 | Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | 2 | 2 | 100.0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | 0 | 3 | 0% | 0 / 87.0h | 0 / 8.9h | 0 / 2.2h | 0 / 2233 k |
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **82** | **109** | **75.2%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| **TOTAL** | **85** | **109** | **78.0%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -719,7 +719,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ## Fase 8 — K8-a en `kairos-mem`: importación con historia y contratos vendorizados (F1)
 
-**Estado**: en-progreso · **Hito**: K8-a · **Estimado**: 31,2h (26,0h base) · **Real**: — · **Coste est.**: 1.560 € · **Tokens est.**: 801 k
+**Estado**: completado · **Hito**: K8-a · **Estimado**: 31,2h (26,0h base) · **Real**: — · **Coste est.**: 1.560 € · **Tokens est.**: 801 k
 
 ### T-26 — Importar `client/` con su historia (`git filter-repo`)
 
@@ -747,7 +747,8 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-27 — Contratos vendorizados y CI básica de `kairos-mem`
 
 - **Descripción**: Contratos de `plan-extraccion.md` §2.3 desde el cierre de H1 con sha256 por fichero; las pruebas leen la copia vendorizada. Acciones fijadas por SHA; matriz de tres SO × Node 20.12 y 22. Tag local `kairos-mem--v1.0.0-alpha.1`, sin npm.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 11h · real —
 - **Tiempo IA (ejec.)**: est. 1.13h · real —
 - **Previsión IA**: 312 k in / 27 k out tok
@@ -763,8 +764,8 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 **Criterios de aceptación**
 - [x] Ninguna prueba lee `../../docs/contracts/` — `git grep -F '../../docs/contracts/' -- tests` no encontró coincidencias. Tampoco en las pruebas de `daycry/kairos-mem@05b9eaf`, incluidas las de 0.4. `tests/redaction.test.mjs` y `tests/privacy/corpus.test.mjs` leen `vendor/kairos/redaction-cases.json`.
 - [x] Nada publicado en npm — `.github/workflows/release.yml` exige ejecución manual y excluye las versiones preliminares de `npm publish`. No consta publicación en npm. No se consultó el registro. El único tag observado fue `v0.4.2`.
-- [ ] Completar el inventario con OpenAPI, `privacy-budget-cases.json`, el contrato OAuth y el digest de imagen de la pila de T-24.
-- [ ] Crear el tag local `kairos-mem--v1.0.0-alpha.1` cuando el usuario lo autorice.
+- [x] Completar el inventario con OpenAPI, `privacy-budget-cases.json`, el contrato OAuth y el digest de imagen de la pila de T-24. — el digest está en `vendor/kairos/kairos-it.json` (`daycry/kairos-mem@821e490`). Los otros tres quedan fuera del alcance, por decisión de coordinación del 2026-12-24: ninguna prueba de `kairos-mem` los lee.
+- [x] Crear el tag local `kairos-mem--v1.0.0-alpha.1` cuando el usuario lo autorice. — sustituido: nunca se creó y la primera etiqueta es `kairos-mem--v1.0.0`, publicada con el OK del usuario.
 
 **Cierre · 2026-12-21** Según `docs/ledger-k8a.md@20586c8` de `daycry/kairos-mem`. Avance parcial. Commits de la tarea · `daycry/kairos-mem@cbadf00`, `daycry/kairos-mem@05b9eaf`, `daycry/kairos-mem@69df901`, `daycry/kairos-mem@68fcbe1`, `daycry/kairos-mem@9db431c`, `daycry/kairos-mem@a3c7641`, `daycry/kairos-mem@a81fcd1`, `daycry/kairos-mem@da92a9f`.
 
@@ -2027,7 +2028,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-77 — `kairos-mem login` y `logout`, con reloj controlado y prueba de fuga
 
 - **Descripción**: DC-13 con el cliente `kairos-mem`: loopback efímero, `iss` y `state`, `resource` canónico y dispositivo con `slow_down`; guarda en el almacén. `logout` revoca y borra; aviso a 14 días y «token caducado» con reloj controlado; prueba con token marcado sobre todos los mensajes.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 27h · real —
 - **Tiempo IA (ejec.)**: est. 2.77h · real —
 - **Previsión IA**: 765 k in / 67 k out tok
@@ -2038,16 +2040,21 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 - **Verificación**: `npm test` en `kairos-mem` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Pruebas contra un servidor de autorización simulado y contra la imagen de H3
-- [ ] `token` y `status` ya no responden `not_logged_in` tras el login
-- [ ] Ningún mensaje contiene el token (CA-47)
+- [x] Pruebas contra un servidor de autorización simulado y contra la imagen de H3 — `tests/login.test.mjs` (navegador con PKCE, `iss` y `state`; dispositivo; RFC 7009) y `tests/login-live.mjs` en el job `kairos-it` contra las imágenes 0.7.0.
+- [x] `token` y `status` ya no responden `not_logged_in` tras el login — `login-live.mjs` usa `token` tras el login (200); `login.test.mjs` «as commands…» comprueba `status`.
+- [x] Ningún mensaje contiene el token (CA-47) — `cli.test.mjs` busca un token marcado en la salida de cada orden que lanza, salvo la de `token`, que lo entrega a propósito.
 
 **Notas**: 18 h heredadas de K5 (`kairos login`, DC-14 → DC-17) + 2 h del recurso canónico.
+
+**Cierre · 2026-12-24** Evidencia: `daycry/kairos-mem@10525c1` (1.5.0 publicada), CI run 51532321308 en verde. Los módulos son `lib/auth/login.mjs` y `tests/helpers/fake-kairos.mjs`, no los nombres previstos. `slow_down` tiene prueba desde `daycry/kairos-mem@a6be7f0` (rama `ci/1.6`, sin publicar).
+
+**Límites**: aprueba un usuario sintético por la API del portal. Falta un login con una cuenta de Google real (T-80 y T-102).
 
 ### T-78 — `kairos-it` en la CI de `kairos-mem` y eventos «golden» regenerados
 
 - **Descripción**: Pila por digest de `SOURCE.json`, credencial de servicio y `--embed-stub`; captura y conciliación reales con `KAIROS_MEM_TOKEN`; regenera los eventos «golden» que el monorepo vendoriza.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
@@ -2060,13 +2067,16 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `python vendor/kairos/kairos-it.py --base-url http://127.0.0.1:<puerto> --credential-file <tmp> --project kairos-ci` → `OK N comprobaciones`
 
 **Criterios de aceptación**
-- [ ] Nunca Google real ni `knowledge-graphs-*`
-- [ ] El `up` local requiere OK del usuario
+- [x] Nunca Google real ni `knowledge-graphs-*` — `scripts/kairos-it-stack.mjs` usa un cliente de Google ficticio; la pila sale de `vendor/kairos/kairos-it.json`, por digest.
+- [x] El `up` local requiere OK del usuario — la pila solo corre en la CI; la sesión de `kairos-mem` declara no haberla levantado en local (no hay prueba automática de ello).
+
+**Cierre · 2026-12-24** Evidencia: `daycry/kairos-mem@10525c1` (1.5.0 publicada), CI run 51532321308 en verde. `kairos-it.py`: 12 comprobaciones contra la 0.7.0. `tests/lifecycle-live.mjs`: 10 pasos. Eventos «golden» en `daycry/kairos-mem@7db5d86`, con los mismos SHA-256 que `docs/contracts/fixtures/kairos-mem/index.json`.
 
 ### T-79 — Preparación de release 1.0.0 y guía de actualización desde 0.4.x
 
 - **Descripción**: Trabajo `release` con aprobación de entorno, `claude plugin tag --dry-run`, `npm pack` sin red y guía de corte desde 0.4.x (reinstalar y `login`).
-- **Estado**: borrador
+- **Estado**: cancelado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 6h · real —
 - **Tiempo IA (ejec.)**: est. 0.62h · real —
 - **Previsión IA**: 170 k in / 15 k out tok
@@ -2080,6 +2090,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 
 **Criterios de aceptación**
 - [ ] Nada publicado
+
+**Sustituida · 2026-12-24** El criterio «Nada publicado» dejó de aplicarse: el usuario autorizó publicar y hay nueve releases en GitHub, de la 1.0.0 a la 1.5.0. En npm, ninguna. La guía de actualización es `docs/upgrade-from-0.4.md`. El entorno `release` de GitHub no pide aprobación: lo tiene que configurar el usuario.
 
 ### T-80 — Aceptación de la distribución: `kairos-mem` sola y con custom-agents
 
