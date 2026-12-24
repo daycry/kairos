@@ -6,6 +6,14 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 
 ## [Sin publicar]
 
+### Cambiado — Portal (identity-oauth, hito H4)
+
+- **Un menú de siete entradas.** Inicio, Buscar, Memoria, Trabajo, Sesiones, Proyecto y Diagnóstico. Cada lista está en un solo sitio. El portal se abre en Inicio, que no carga ninguna lista. Tus enlaces guardados siguen valiendo: una dirección antigua abre su casa nueva, con su proyecto y su categoría.
+- **Diagnóstico es solo para el administrador global.** Reúne las operaciones, las entregas, los eventos, los usuarios con sus invitaciones y el estado de la cola. El filtro por estado mira ahora todas las operaciones, no solo las cargadas.
+- **Qué cambia para los demás.** Quien no es administrador global ya no ve en el portal las operaciones, ni las reintenta, ni ve el historial de eventos. La API les responde igual que antes.
+- **Sesiones cuenta qué hizo cada una.** Su memoria, sus herramientas, sus tareas y sus entregas se abren cuando las pides.
+- **Los botones siguen los permisos de cada proyecto.** Solo ves «Nueva memoria» o «Retirar» donde puedes usarlos.
+
 ## [0.7.0] - 2026-12-24
 
 **Conecta tus agentes sin copiar claves.** Claude Code, Codex, OpenCode y `kairos-mem` abren Kairos en el navegador, y tú eliges a qué llegan y durante cuánto tiempo. [Cómo conectar](docs/install.es.md#conectar-iniciando-sesión-sin-clave). Para actualizar: [instalación rápida](docs/server-install.es.md#actualizar-desde-la-060) o [despliegue avanzado](docs/operations-upgrade.es.md#desde-la-060-kairos_public_url).

@@ -10,7 +10,7 @@ const tick = async () => { for (let n = 0; n < 8; n++) await new Promise(resolve
 const sample = () => ({ project: 'alpha', lists: [{ list: 'Revisión: "Árbol" 🌳', version: 3, hash: 'verified-fixture', updated_at: '2026-11-04T10:00:00Z',
   state: { fields: { description: '<img src=x onerror=alert(1)>', needs_input: false }, tasks: { 'Conservar nota:uno,dos': { status: 'doing' }, 'Comprobar persistencia': { status: 'done' } } } }] });
 
-async function fixture({ writable = true, handler, category = '' } = {}) {
+async function fixture({ writable = true, handler, category = '', visibility = 'private' } = {}) {
   class Element extends EventTarget {
     constructor(tag) { super(); this.tagName = tag; this.children = []; this.attributes = {}; this.dataset = {}; this.value = ''; this.text = ''; }
     append(...children) { this.children.push(...children); if (this.tagName === 'select' && children.length && !this.value) this.value = children[0].value; }
@@ -31,13 +31,13 @@ async function fixture({ writable = true, handler, category = '' } = {}) {
     await module.link(specifier => load(new URL(specifier, url))); return module;
   }
   const module = await load(new URL('../src/work-board.ts', import.meta.url)); await module.evaluate();
-  const target = new Element('main'); const controller = new AbortController(); const calls = []; const messages = [];
+  const target = new Element('main'); const controller = new AbortController(); const calls = []; const messages = []; const holds = [];
   const api = { async request(path, method, body, signal) { calls.push({path, method, body: body && JSON.parse(JSON.stringify(body)), signal});
     const result = await handler?.(path, method, body); return result === undefined ? sample() : result; } };
-  module.namespace.mountWorkBoard({ target, api, projects: [{ id: 'alpha', title: 'Proyecto Ágil', capture_mode: 'summary' }], signal: controller.signal, writable, category, announce: message => messages.push(message) });
+  module.namespace.mountWorkBoard({ target, api, projects: [{ id: 'alpha', title: 'Proyecto Ágil', capture_mode: 'summary' }], signal: controller.signal, writable: () => writable, visibility, hold: held => holds.push(held), category, announce: message => messages.push(message) });
   await tick();
   const find = predicate => tree(target).find(predicate);
-  return { target, calls, messages, controller, find, async click(text) { const button = find(node => node.tagName === 'button' && node.textContent === text); assert.ok(button, 'Missing '+text); button.dispatchEvent(new Event('click')); await tick(); return button; } };
+  return { target, calls, messages, holds, controller, find, async click(text) { const button = find(node => node.tagName === 'button' && node.textContent === text); assert.ok(button, 'Missing '+text); button.dispatchEvent(new Event('click')); await tick(); return button; } };
 }
 
 test('work cards use persisted Unicode state, explicit counters and safe text', async () => {
@@ -85,9 +85,8 @@ test('leaving a view prevents a late response from rendering its cards', async (
 });
 
 test('team work uses its own read and write endpoint and shows attribution as text', async () => {
-  const app=await fixture({handler(path){if(path.includes('/team-work'))return{...sample(),lists:sample().lists.map(row=>({...row,updated_by:'Ana: <img src=x> 🌳'}))};}});
-  const visibility=app.find(n=>n.attributes['aria-label']==='Visibilidad del trabajo');visibility.value='team';visibility.dispatchEvent(new Event('change'));await tick();
-  assert.ok(app.calls.some(c=>c.path==='/v1/projects/alpha/team-work?include_closed=true'));assert.match(app.target.textContent,/Última edición: Ana: <img src=x> 🌳/);assert.equal(app.find(n=>n.tagName==='img'),undefined);
+  const app=await fixture({visibility:'team',handler(path){if(path.includes('/team-work'))return{...sample(),lists:sample().lists.map(row=>({...row,updated_by:'Ana: <img src=x> 🌳'}))};}});
+  assert.deepEqual(app.calls.map(c=>c.path),['/v1/projects/alpha/team-work?include_closed=true']);assert.match(app.target.textContent,/Última edición: Ana: <img src=x> 🌳/);assert.equal(app.find(n=>n.tagName==='img'),undefined);
   await app.click('Completar');const write=app.calls.find(c=>c.method==='POST');assert.equal(write.path,'/v1/projects/alpha/team-work');assert.equal(write.body.expected_version,3);
 });
 
@@ -105,12 +104,12 @@ test('manual tasks fence existing and new list versions and preserve Unicode ass
   }
 });
 
-test('uncertain manual task freezes visibility and retries the exact destination and request body', async () => {
+test('uncertain manual task holds the other tabs and retries the exact destination and request body', async () => {
   let writes=0;const app=await fixture({handler(path,method){if(method==='POST'&&++writes===1)throw Error('uncertain');}});
   app.find(n=>n.name==='work-list').value='New';app.find(n=>n.name==='work-task').value='Original';const form=app.find(n=>n.tagName==='form');form.dispatchEvent(new Event('submit',{cancelable:true}));await tick();
-  const visibility=app.find(n=>n.attributes['aria-label']==='Visibilidad del trabajo');assert.equal(visibility.disabled,true);assert.match(app.target.textContent,/Reintentar la misma tarea/);
-  visibility.value='team';app.find(n=>n.name==='work-task').value='Changed';form.dispatchEvent(new Event('submit',{cancelable:true}));await tick();
-  const sent=app.calls.filter(c=>c.method==='POST');assert.equal(sent.length,2);assert.equal(sent[0].path,sent[1].path);assert.deepEqual(sent[0].body,sent[1].body);assert.equal(sent[1].body.fields.task,'Original');assert.equal(visibility.disabled,false);
+  assert.deepEqual(app.holds,[true]);assert.match(app.target.textContent,/Reintentar la misma tarea/);
+  app.find(n=>n.name==='work-task').value='Changed';form.dispatchEvent(new Event('submit',{cancelable:true}));await tick();
+  const sent=app.calls.filter(c=>c.method==='POST');assert.equal(sent.length,2);assert.equal(sent[0].path,sent[1].path);assert.deepEqual(sent[0].body,sent[1].body);assert.equal(sent[1].body.fields.task,'Original');assert.deepEqual(app.holds,[true,true,false]);
 });
 
 test('local search finds task details and descriptions with accent folding, keeping ñ distinct', async () => {

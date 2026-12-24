@@ -23,7 +23,7 @@ export function matches(node, selector) {
 
 /** A document with `body` and the element classes the modules create (`HTMLElement`, `HTMLInputElement`, …). Captured text can only become text: `innerHTML` throws. */
 export function createDom() {
-  const document = { activeElement: null };
+  const document = Object.assign(new EventTarget(), { activeElement: null });
   class Element extends EventTarget {
     constructor(tag = 'div') {
       super(); this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = {}; this.value = ''; this.text = ''; this.checked = false;

@@ -27,9 +27,13 @@ const labels: Record<string, string> = { todo: 'Por empezar', doing: 'En curso',
 /** The board displays persisted work, never inferred presence or invented progress. */
 export function mountWorkBoard(options: {
   target: HTMLElement; api: MemoryApi; projects: Project[]; signal: AbortSignal;
-  writable: boolean; announce: (message: string) => void; category?: string;
+  /** Whose lists: the tab of «Trabajo» that is open. */
+  visibility: 'team' | 'private';
+  writable: (projectId: string) => boolean; announce: (message: string) => void; category?: string;
+  /** A task without a confirmed answer keeps the other tabs closed: leaving would lose the operation to retry. */
+  hold?: (held: boolean) => void;
 }): void {
-  const { target, api, projects, signal, writable, announce } = options;
+  const { target, api, projects, signal, writable, announce, visibility } = options; const team = visibility === 'team';
   let entries: Entry[] = []; let filter = 'all'; let query = ''; let generation = 0;
   const toolbar = element('section', 'work-toolbar'); toolbar.setAttribute('aria-label', 'Filtrar trabajo');
   const search = element('input'); search.type = 'search'; search.placeholder = 'Buscar una tarea o lista…'; search.setAttribute('aria-label', 'Buscar trabajo');
@@ -38,22 +42,20 @@ export function mountWorkBoard(options: {
     const option = element('option', '', name); option.value = value; choose.append(option);
   }
   const refresh = element('button', 'button secondary', 'Actualizar trabajo'); refresh.type = 'button';
-  const visibility = element('select'); visibility.setAttribute('aria-label', 'Visibilidad del trabajo');
-  for (const [value, label] of [['private', 'Mi trabajo privado'], ['team', 'Trabajo del equipo']]) { const option = element('option', '', label); option.value = value; visibility.append(option); }
-  const access = element('p', 'hint', 'Las listas privadas sólo son visibles para tu usuario. El trabajo del equipo es visible para lectores del proyecto.');
+  const access = element('p', 'hint', team ? 'Quien puede leer el proyecto ve estas listas.' : 'Solo tú ves estas listas.');
   const summary = element('p', 'hint'); summary.setAttribute('role', 'status');
   const errors = element('div', 'work-errors'); errors.setAttribute('role', 'status');
   const cards = element('section', 'work-grid'); cards.setAttribute('aria-label', 'Listas de trabajo');
-  toolbar.append(search, choose, visibility, refresh); target.replaceChildren(toolbar, access, summary, errors, cards);
+  toolbar.append(search, choose, refresh); target.replaceChildren(toolbar, access, summary, errors, cards);
 
   // Redrawing a filtered list must not allow a second request for the same revision.
   // The write can succeed before a refresh sees the newer revision. Keep the
   // original button until a current response replaces that list version.
   const confirmations = new Map<string, {
-    button: HTMLButtonElement; projectId: string; visibility: string; list: string; version: number;
+    button: HTMLButtonElement; projectId: string; list: string; version: number;
   }>();
   function completionButton(project: Project, list: string, version: number, task: string): HTMLButtonElement {
-    const path = `/v1/projects/${encodeURIComponent(project.id)}/${visibility.value === 'team' ? 'team-work' : 'work-state'}`;
+    const path = `/v1/projects/${encodeURIComponent(project.id)}/${team ? 'team-work' : 'work-state'}`;
     const key = JSON.stringify([path, list, version, task]);
     const current = confirmations.get(key);
     if (current) return current.button;
@@ -63,7 +65,7 @@ export function mountWorkBoard(options: {
       if (done.disabled || signal.aborted) return;
       requestId ??= crypto.randomUUID();
       done.disabled = true;
-      confirmations.set(key, { button: done, projectId: project.id, visibility: visibility.value, list, version });
+      confirmations.set(key, { button: done, projectId: project.id, list, version });
       try {
         await api.request(path, 'POST', {
           list, fields: { task, status: 'done' }, request_id: requestId, expected_version: version,
@@ -99,7 +101,7 @@ export function mountWorkBoard(options: {
       const { list, project } = entry; const currentStatus = status(list);
       const card = element('article', 'work-card'); const top = element('div', 'work-card-top');
       const badge = element('span', 'work-status', labels[currentStatus]); badge.dataset.status = currentStatus;
-      top.append(element('span', 'work-project', project.title), element('span', 'badge', visibility.value === 'team' ? 'Equipo' : 'Privado'), badge);
+      top.append(element('span', 'work-project', project.title), element('span', 'badge', team ? 'Equipo' : 'Privado'), badge);
       const heading = element('h2', '', list.list); const description = text(list.state.fields.description ?? list.state.fields.summary);
       card.append(top, heading); if (description) card.append(element('p', 'muted', description));
       const items = Object.entries(list.state.tasks); const completed = items.filter(([, task]) => closed(task)).length;
@@ -115,7 +117,7 @@ export function mountWorkBoard(options: {
         for (const [key, value] of Object.entries(task)) {
           if (key !== 'status' && value != null) title.append(element('p', 'hint', `${key}: ${text(value)}`));
         }
-        if (writable && project.capture_mode !== 'off' && !closed(task)) {
+        if (writable(project.id) && project.capture_mode !== 'off' && !closed(task)) {
           row.append(completionButton(project, list.list, list.version, name));
         }
         detail.append(row);
@@ -136,7 +138,7 @@ export function mountWorkBoard(options: {
   }
 
   async function reload(): Promise<void> {
-    const current = ++generation; const endpoint = visibility.value === 'team' ? 'team-work' : 'work-state'; refresh.disabled = true; errors.replaceChildren(); cards.setAttribute('aria-busy', 'true');
+    const current = ++generation; const endpoint = team ? 'team-work' : 'work-state'; refresh.disabled = true; errors.replaceChildren(); cards.setAttribute('aria-busy', 'true');
     summary.textContent = 'Cargando trabajo guardado…';
     if (projects.length > 20) {
       summary.textContent = 'Selecciona un proyecto para acotar el trabajo.'; refresh.disabled = false; cards.setAttribute('aria-busy', 'false'); return;
@@ -158,7 +160,6 @@ export function mountWorkBoard(options: {
     if (signal.aborted || current !== generation) return;
     entries = results.flat().sort((a, b) => b.list.updated_at.localeCompare(a.list.updated_at));
     for (const [key, pending] of confirmations) {
-      if (pending.visibility !== visibility.value) continue;
       const projectRows = results[projects.findIndex(p => p.id === pending.projectId)];
       if (projectRows && !projectRows.some(({ list }) => list.list === pending.list && list.version === pending.version)) {
         confirmations.delete(key);
@@ -166,7 +167,8 @@ export function mountWorkBoard(options: {
     }
     render(); refresh.disabled = false; cards.setAttribute('aria-busy', 'false');
   }
-  if (writable && projects.some(p => p.capture_mode !== 'off')) {
+  const accepting = projects.filter(p => writable(p.id) && p.capture_mode !== 'off');
+  if (accepting.length) {
     const details = element('details', 'panel work-create'); details.append(element('summary', '', 'Guardar una tarea'));
     const form = element('form'); const fields = element('fieldset'); fields.className = 'field-grid';
     const input = (label: string, name: string, max = 200) => {
@@ -175,7 +177,7 @@ export function mountWorkBoard(options: {
     };
     const projectLabel = element('label', 'field'); const project = element('select'); project.name = 'work-project';
     projectLabel.append(element('span', '', 'Proyecto de la tarea'), project); fields.append(projectLabel);
-    for (const p of projects.filter(p => p.capture_mode !== 'off')) { const option = element('option', '', p.title); option.value = p.id; project.append(option); }
+    for (const p of accepting) { const option = element('option', '', p.title); option.value = p.id; project.append(option); }
     const name = input('Lista', 'work-list'); name.required = true;
     const task = input('Tarea', 'work-task', 300); task.required = true;
     const description = input('Descripción (opcional)', 'work-description', 2000);
@@ -183,15 +185,15 @@ export function mountWorkBoard(options: {
     const state = element('p', 'form-status'); state.setAttribute('role', 'status');
     const send = element('button', 'button primary', 'Guardar tarea'); send.type = 'submit';
     let pending: {path: string; body: {list: string; fields: Record<string, Scalar>; expected_version: number; request_id: string}} | undefined; let busy = false;
-    form.append(fields, element('p', 'hint', 'Se guardará en la visibilidad seleccionada arriba. Una lista nueva empieza en versión 1; una lista existente exige su versión actual.'), send, state);
+    form.append(fields, element('p', 'hint', (team ? 'La verá el equipo del proyecto.' : 'Solo la verás tú.') + ' Una lista nueva empieza en versión 1; una lista existente exige su versión actual.'), send, state);
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (busy || signal.aborted || (!pending && (!name.value.trim() || !task.value.trim()))) return;
-      pending ??= {path: `/v1/projects/${encodeURIComponent(project.value)}/${visibility.value === 'team' ? 'team-work' : 'work-state'}`,
+      pending ??= {path: `/v1/projects/${encodeURIComponent(project.value)}/${team ? 'team-work' : 'work-state'}`,
         body: {list: name.value.trim(), fields: {task: task.value.trim(), status: 'todo', description: description.value, assignee: owner.value, ...(options.category ? {category: options.category} : {})},
           expected_version: entries.find(e => e.project.id === project.value && e.list.list === name.value.trim())?.list.version ?? 0, request_id: crypto.randomUUID()}};
-      busy = true; fields.disabled = visibility.disabled = true; send.disabled = true; state.textContent = 'Guardando la misma operación…';
+      busy = true; fields.disabled = true; options.hold?.(true); send.disabled = true; state.textContent = 'Guardando la misma operación…';
       try { await api.request(pending.path, 'POST', pending.body, signal); if (signal.aborted) return;
-        pending = undefined; fields.disabled = visibility.disabled = false; send.textContent = 'Guardar tarea'; state.textContent = 'Tarea guardada.'; task.value = ''; await reload();
+        pending = undefined; fields.disabled = false; options.hold?.(false); send.textContent = 'Guardar tarea'; state.textContent = 'Tarea guardada.'; task.value = ''; await reload();
       } catch (error) { if (!signal.aborted) { send.textContent = 'Reintentar la misma tarea'; state.textContent = `${error instanceof MemoryApiError ? error.message : 'No se pudo confirmar.'} Se conserva la operación. Actualiza y revisa la lista antes de iniciar otro intento distinto.`; } }
       finally { busy = false; send.disabled = false; }
     });
@@ -199,6 +201,5 @@ export function mountWorkBoard(options: {
   }
   search.addEventListener('input', () => { query = searchText(search.value); render(); });
   choose.addEventListener('change', () => { filter = choose.value; render(); });
-  visibility.addEventListener('change', () => { entries = []; cards.replaceChildren(); void reload(); });
   refresh.addEventListener('click', () => void reload()); void reload();
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { webcrypto } from 'node:crypto';
 import { all, tick } from './boundary-dom.mjs';
-import { portal, session } from './portal-fixture.mjs';
+import { portal, session, admin } from './portal-fixture.mjs';
 
 // Execute the actual portal and API. This boundary DOM verifies wiring, data
 // safety and asynchronous transitions; browser layout/keyboard QA is separate.
@@ -30,7 +30,7 @@ function clock() {
 test('a rate-limited search shows the reason and waits to offer another request', async () => {
   const time = clock();
   let requests = 0;
-  const app = await portal({ time, handler: path => path === '/v1/context' && ++requests === 1
+  const app = await portal({ time, route: '?view=search&tab=context', handler: path => path === '/v1/context' && ++requests === 1
     ? new Response(JSON.stringify({ error: { code: 'rate_limited' } }), { status: 429, headers: { 'Retry-After': '4' } })
     : undefined });
   app.named('q').value = 'fixture';
@@ -100,7 +100,7 @@ test('a stream 429 waits across view changes and never refreshes identity in the
   } });
   assert.equal(streams, 1);
   assert.match(app.mount.textContent, /límite de flujos/i);
-  await app.click('◎ Sesiones y agentes');
+  await app.click('◎ Sesiones');
   await time.advance(4999);
   assert.equal(streams, 1);
   assert.equal(time.runs, 0);
@@ -111,11 +111,11 @@ test('a stream 429 waits across view changes and never refreshes identity in the
 });
 test('authenticated portal rehydrates cookie without loading graph, querying sources, or storing secrets', async () => {
   const app = await portal();
-  assert.match(app.mount.textContent, /Buscar y preparar contexto/);
+  assert.equal(app.document.title, 'Buscar · Kairos');
   assert.match(app.mount.textContent, /Proyecto Ágil 🚀/); assert.match(app.mount.textContent, /Diseño \/ API/);
   assert.deepEqual(app.calls.map(c => c.path), ['/v1/auth/me', '/v1/projects']);
   assert.ok(app.find(n => n.href === '/'), 'brand returns to the public home');
-  assert.ok(app.find(n => n.dataset.view === 'map'));
+  assert.deepEqual(app.tabs(), ['Buscar', 'Contexto', 'Preguntar', 'Ver como mapa']);
   assert.equal(app.named('q').type, 'search');
 });
 
@@ -129,11 +129,10 @@ test('expired cookie leads to the entry with Google, and a failure at startup sa
   assert.match(broken.mount.textContent, /Entra a tu memoria/); assert.match(broken.mount.textContent, /no está disponible/);
 });
 
-test('private app without a view opens memory rather than a graph or search', async () => {
+test('private app without a view opens Inicio, not a list, a graph or a search', async () => {
   const app = await portal({ route: '' });
-  assert.match(app.document.title, /Memoria y aprendizajes/);
-  assert.ok(app.calls.some(c => c.path.startsWith('/v1/notes?')));
-  assert.equal(app.calls.some(c => ['/v1/search', '/v1/graph', '/v1/context'].includes(c.path)), false);
+  assert.equal(app.document.title, 'Inicio · Kairos');
+  assert.deepEqual(app.calls.map(c => c.path), ['/v1/auth/me', '/v1/projects']);
 });
 
 test('public entry and documentation never mount the private client', async () => {
@@ -177,7 +176,7 @@ test('real job state/destination fields expose unknown reconciliation and real r
 
 test('lost event response locks the draft and retries the original body with no duplicate IDs', async () => {
   let sends = 0;
-  const app = await portal({ handler: (path, event) => { if (path === '/v1/events') { if (++sends === 1) throw new TypeError('lost response'); return { event_id: event.event_id, item_id: event.item_id, version: event.version, status: 'duplicate', jobs: [] }; } } });
+  const app = await portal({ route: '?view=memory', handler: (path, event) => { if (path === '/v1/events') { if (++sends === 1) throw new TypeError('lost response'); return { event_id: event.event_id, item_id: event.item_id, version: event.version, status: 'duplicate', jobs: [] }; } } });
   await app.click('＋ Nueva memoria'); app.named('title').value = 'Decisión'; app.named('content').value = '<script>captured</script>'; app.named('session_id').value = 'session-1'; await app.submit('title');
   assert.match(app.body.textContent, /Se conserva el envío/); assert.equal(app.named('title').parent.parent.disabled, true);
   await app.click('Reintentar el mismo envío');
@@ -186,19 +185,20 @@ test('lost event response locks the draft and retries the original body with no 
 });
 
 test('read-only users see no mutation control and cannot open admin settings', async () => {
-  const app = await portal({ scopes: ['read'], capabilities: session });
+  const app = await portal({ route: '?view=memory', scopes: ['read'], capabilities: session });
   assert.equal(app.find(n => n.textContent === '＋ Nueva memoria'), undefined);
-  await app.click('⚙ Configuración');
+  await app.click('⚙ Proyecto');
   assert.match(app.mount.textContent, /Configuración administrada/); assert.equal(app.calls.some(c => c.path === '/v1/keys'), false);
 });
 
-test('history unwraps server event body and preserves evidence and chronology', async () => {
-  const app = await portal({ route: '?view=history', handler: path => path.startsWith('/v1/history?') ? { items: [{ event_id: 'e1', body: { project_id: 'alpha', occurred_at: '2026-11-04T08:00:00Z', version: 2, event_type: 'correction', session_id: 's1', agent_id: 'a1', payload: { title: 'Corrección vigente', content: 'Usar versión 2', evidence: ['Prueba #42'], validation_status: 'observed' } } }] } : undefined });
+test('the log of events unwraps the body of the server and keeps the content closed until it is asked for', async () => {
+  const app = await portal({ route: '?view=diagnostics&tab=events', handler: path => path.startsWith('/v1/history?') ? { items: [{ event_id: 'e1', body: { project_id: 'alpha', occurred_at: '2026-11-04T08:00:00Z', version: 2, event_type: 'correction', session_id: 's1', agent_id: 'a1', payload: { title: 'Corrección vigente', content: 'Usar versión 2', evidence: ['Prueba #42'], validation_status: 'observed' } } }] } : undefined });
   assert.match(app.mount.textContent, /Corrección vigente/); assert.match(app.mount.textContent, /Prueba #42/); assert.match(app.mount.textContent, /Versión: 2/);
+  const detail = app.find(n => n.className === 'event-detail'); assert.match(detail.textContent, /Usar versión 2/); assert.ok(!detail.open);
 });
 
 test('context preflight sends bounded common scope and makes missing validation explicit', async () => {
-  const app = await portal({ handler: path => path === '/v1/context' ? { items: [], context: 'Experiencia observada; comprobar prueba.', warnings: ['Falta evidencia verificable.'], backends: { temporal: { status: 'failed' } }, partial: true } : undefined });
+  const app = await portal({ route: '?view=search&tab=context', handler: path => path === '/v1/context' ? { items: [], context: 'Experiencia observada; comprobar prueba.', warnings: ['Falta evidencia verificable.'], backends: { temporal: { status: 'failed' } }, partial: true } : undefined });
   app.named('q').value = 'preparar tarea'; await app.click('Preparar contexto para la tarea');
   const request = app.calls.find(c => c.path === '/v1/context');
   assert.deepEqual(request.body.project_ids, ['alpha']); assert.equal(request.body.max_chars, 12000);
@@ -207,14 +207,14 @@ test('context preflight sends bounded common scope and makes missing validation 
 
 test('single gateway onboarding creates scoped key once and clears one-time secret on close', async () => {
   const app = await portal({ route: '?view=settings&project=alpha', handler: (path, body, options) => path === '/v1/keys' ? options.method === 'POST' ? { id: 'key-1', token: 'mp_ONE_TIME_SECRET', project_ids: body.project_ids, scopes: body.scopes } : { items: [] } : undefined });
-  await app.click('Tokens y claves'); assert.match(app.mount.textContent, /Basta con la dirección/);
+  await app.click('Conectar agente'); assert.match(app.mount.textContent, /Basta con la dirección/);
   assert.equal(app.named('agent-endpoint').value, 'http://localhost:5173');
   assert.match(app.mount.textContent, /\/mcp\/.*\/v1/);
   let copied;
   app.context.navigator.clipboard.writeText = async value => { copied = value; };
   await app.click('Copiar dirección');
   assert.equal(copied, 'http://localhost:5173');
-  app.named('name').value = 'Agente de pruebas'; await app.submit('name');
+  await app.click('Claves'); app.named('name').value = 'Agente de pruebas'; await app.submit('name');
   const keyRequest = app.calls.find(c => c.path === '/v1/keys' && c.options.method === 'POST');
   assert.deepEqual(keyRequest.body, { name: 'Agente de pruebas', project_ids: ['alpha'], scopes: ['read'], ttl_days: 90 });
   const secretField = app.named('new-key'); assert.equal(secretField.value, 'mp_ONE_TIME_SECRET');
@@ -223,7 +223,7 @@ test('single gateway onboarding creates scoped key once and clears one-time secr
 });
 
 test('document publication computes source hash, attaches validation and preserves scoped destination', async () => {
-  const app = await portal({ handler: (path, body) => path.endsWith('/documents') ? { item_id: body.document_id, version: 1, status: 'accepted', jobs: ['publication', 'index'] } : undefined });
+  const app = await portal({ route: '?view=memory', handler: (path, body) => path.endsWith('/documents') ? { item_id: body.document_id, version: 1, status: 'accepted', jobs: ['publication', 'index'] } : undefined });
   await app.click('Publicar documento'); app.named('document_title').value = 'Fuente'; app.named('document_content').value = 'Contenido aprobado';
   app.named('document_source').value = 'https://example.test/fuente'; app.named('document_evidence').value = 'Revisión humana #1';
   await app.submit('document_title'); await waitFor(() => app.body.textContent.includes('Documento recibido')); const request = app.calls.find(c => c.path.endsWith('/documents'));
@@ -262,7 +262,7 @@ test('activity uses one selected-project cookie stream, is metadata-only and clo
   assert.equal(app.streams.length, 1); assert.equal(app.streams[0].init.credentials, 'include');
   app.streams[0].emit('activity', { event_id: 'e1', project_id: 'alpha', body: '<script>PRIVATE</script>', ref: 'https://evil.test' }, 'cursor-one'); await tick();
   assert.match(app.mount.textContent, /Hay actividad nueva/); assert.doesNotMatch(app.mount.textContent, /PRIVATE/); assert.equal(app.calls.some(c => c.path.includes('details')), false);
-  await app.click('◎ Sesiones y agentes'); assert.equal(app.streams[0].closed, 1); assert.equal(app.streams.length, 2); assert.match(app.streams[1].url, /cursor=cursor-one/);
+  await app.click('◎ Sesiones'); assert.equal(app.streams[0].closed, 1); assert.equal(app.streams.length, 2); assert.match(app.streams[1].url, /cursor=cursor-one/);
   await app.click('Salir'); assert.equal(app.streams[1].closed, 1); assert.match(app.mount.textContent, /Entra a tu memoria/);
 });
 
@@ -280,9 +280,9 @@ test('selected-project SSE failure performs one identity check and waits for exp
 test('changing scope aborts a late page response and never appends it to the new view', async () => {
   let release;
   const app = await portal({ route: '?view=memory&project=alpha', handler: path => path.startsWith('/v1/notes?') ? path.includes('cursor=') ? new Promise(resolve => release = resolve) : { items: [{ item_id: 'initial', project_id: 'alpha', title: 'Primera nota', version: 1 }], has_more: true, next_cursor: 'opaque' } : undefined });
-  await app.click('Cargar más'); await app.click('⌕ Buscar y contexto');
+  await app.click('Cargar más'); await app.click('⌕ Buscar');
   release({ items: [{ item_id: 'late', project_id: 'alpha', title: 'LATE PRIVATE NOTE', version: 1 }], has_more: false, next_cursor: null }); await tick();
-  assert.doesNotMatch(app.mount.textContent, /LATE PRIVATE NOTE/); assert.match(app.mount.textContent, /Buscar y preparar contexto/);
+  assert.doesNotMatch(app.mount.textContent, /LATE PRIVATE NOTE/); assert.equal(app.document.title, 'Buscar · Kairos');
 });
 
 test('live memory batches metadata events into one lightweight notes refresh without retrieval or inference', async () => {
@@ -318,15 +318,15 @@ test('background SSE after a failed read preserves the manual retry and its visi
 });
 
 test('private marker guidance remains text and redacted receipt clears sensitive draft fields', async () => {
-  const app = await portal({ handler: (path, event) => path === '/v1/events' ? { event_id: event.event_id, item_id: event.item_id, version: event.version, status: 'accepted', jobs: [], redacted: true } : undefined });
+  const app = await portal({ route: '?view=memory', handler: (path, event) => path === '/v1/events' ? { event_id: event.event_id, item_id: event.item_id, version: event.version, status: 'accepted', jobs: [], redacted: true } : undefined });
   await app.click('＋ Nueva memoria'); assert.match(app.body.textContent, /<private>…<\/private>/);
   app.named('title').value = 'Nota sensible'; app.named('content').value = '<private>MY_PRIVATE_TEXT</private>'; app.named('session_id').value = 'session';
   await app.submit('title'); assert.match(app.body.textContent, /Memoria guardada con datos privados ocultos/);
   assert.equal(app.named('content').value, ''); assert.equal(app.named('title').value, '');
 });
 
-test('rules and observations use authorized project and category before pagination', async () => {
-  for (const [view, endpoint] of [['rules','rules'],['observations','observations']]) {
+test('rules and memories use authorized project and category before pagination', async () => {
+  for (const [view, endpoint] of [['rules','rules'],['observations','notes']]) {
     const app = await portal({route:`?view=${view}&project=alpha&category=${encodeURIComponent('Diseño / API')}`,handler:path => path.startsWith(`/v1/${endpoint}?`) ? {items:[{item_id:'safe-id',project_id:'alpha',title:'Guía: "Árbol" 🌳',content:'Texto <script>seguro</script>',version:1}],has_more:false} : undefined});
     const request = app.calls.find(c=>c.path.startsWith(`/v1/${endpoint}?`)); assert.ok(request);
     const query = new URL(request.path,'http://fixture').searchParams;
@@ -353,47 +353,65 @@ test('session details send session filter before each cursor page and preserve e
   assert.equal(new URL(pages[1].path,'http://fixture').searchParams.get('cursor'),'opaque:área');assert.match(app.body.textContent,/Primera nota/);assert.match(app.body.textContent,/Segunda nota/);
 });
 
-test('activity timeline renders only delivery metadata even when server accidentally adds private content', async () => {
-  const app=await portal({route:'?view=activity&project=alpha',scopes:['read'],handler:path=>path.startsWith('/v1/activity-log?')?{items:[{event_id:'delivery-1',project_id:'alpha',event_type:'note',ref:'episodic:alpha:<img>:1',created_at:'2026-11-06T10:00:00Z',body:'PRIVATE BODY NEVER DISPLAY',content:'PRIVATE CONTENT NEVER DISPLAY'}]}:undefined});
+test('the deliveries render only their metadata even when the server accidentally adds private content', async () => {
+  const app=await portal({route:'?view=diagnostics&tab=deliveries&project=alpha',scopes:['read'],handler:path=>path.startsWith('/v1/activity-log?')?{items:[{event_id:'delivery-1',project_id:'alpha',event_type:'note',ref:'episodic:alpha:<img>:1',created_at:'2026-11-06T10:00:00Z',body:'PRIVATE BODY NEVER DISPLAY',content:'PRIVATE CONTENT NEVER DISPLAY'}]}:undefined});
   assert.match(app.body.textContent,/Entrega delivery-1/);assert.match(app.body.textContent,/no implica extracción terminada/);assert.doesNotMatch(app.body.textContent,/PRIVATE (BODY|CONTENT)/);
   const card=app.find(n=>n.className.includes('activity-card'));assert.ok(card);assert.equal(all(card).some(n=>n.tagName==='img'),false);
   assert.equal(app.find(n=>n.textContent==='＋ Nueva memoria'),undefined);assert.ok(app.calls.every(c=>c.options.method==='GET'));
 });
 
-test('a stale project URL cannot query an unauthorized observation scope', async () => {
+test('a stale project URL cannot query an unauthorized scope', async () => {
   const app=await portal({route:'?view=observations&project=unauthorized-project'});
-  const reads=app.calls.filter(c=>c.path.startsWith('/v1/observations?'));assert.equal(reads.length,1);
+  const reads=app.calls.filter(c=>c.path.startsWith('/v1/notes?'));assert.equal(reads.length,1);
   assert.equal(new URL(reads[0].path,'http://fixture').searchParams.get('project_id'),'alpha');assert.equal(app.calls.some(c=>c.path.includes('unauthorized-project')),false);
 });
 
-test('operations combine state and local search across pages without changing the request', async () => {
+test('operations: the state is asked to the server and starts from its first page, the text looks at what is loaded', async () => {
   const page = (items, next_cursor = null) => ({ items, next_cursor, has_more: !!next_cursor });
-  const app = await portal({ route: '?view=operations', handler: path => !path.startsWith('/v1/jobs?') ? undefined :
-    path.includes('cursor=next') ? page([{ id: 'later', item_id: 'memory-74', state: 'failed', destination: 'índice' }]) :
-      page([{ id: 'ok-1', state: 'succeeded', destination: 'índice' }, { id: 'queued', state: 'pending' },
-        { id: 'older', state: 'unknown', destination: 'modelo' }, { id: 'bad-1', state: 'failed', destination: 'índice' }], 'next') });
-  const state = app.named('job-state');
-  const filter = app.named('list-filter');
-  const change = value => { state.value = value; state.dispatchEvent(new Event('change')); };
-  change('attention');
-  assert.match(app.mount.textContent, /2 elementos visibles · 4 cargados/);
-  assert.match(app.mount.textContent, /Operación: older/);
-  assert.doesNotMatch(app.mount.textContent, /Operación: queued/);
-  filter.value = 'INDICE'; filter.dispatchEvent(new Event('input'));
-  assert.match(app.mount.textContent, /Operación: bad-1/);
-  assert.doesNotMatch(app.mount.textContent, /Operación: ok-1/);
-  assert.equal(app.calls.filter(c => c.path.startsWith('/v1/jobs?')).length, 1);
-  await app.click('Cargar más');
-  assert.match(app.mount.textContent, /2 elementos visibles · 5 cargados/);
-  assert.match(app.mount.textContent, /Operación: later/);
-  filter.value = 'memory-74'; filter.dispatchEvent(new Event('input'));
-  assert.match(app.mount.textContent, /Operación: later/);
-  assert.match(app.mount.textContent, /1 elementos visibles · 5 cargados/);
-  change('active');
-  assert.match(app.mount.textContent, /Ningún elemento coincide/);
-  filter.value = ''; filter.dispatchEvent(new Event('input'));
-  assert.match(app.mount.textContent, /Operación: queued/);
-  change('verified');
-  assert.match(app.mount.textContent, /Operación: ok-1/);
-  assert.equal(app.calls.filter(c => c.path.startsWith('/v1/jobs?')).length, 2);
+  const app = await portal({ route: '?view=operations', handler: path => {
+    if (!path.startsWith('/v1/jobs?')) return;
+    if (path.includes('state=failed')) return path.includes('cursor=more-failed') ? page([{ id: 'later', item_id: 'memory-74', state: 'failed', destination: 'índice' }]) : page([{ id: 'bad-1', state: 'failed', destination: 'índice' }], 'more-failed');
+    if (path.includes('state=running')) return page([]);
+    return page([{ id: 'ok-1', state: 'succeeded', destination: 'índice' }, { id: 'older', state: 'unknown', destination: 'modelo' }], 'all');
+  } });
+  const state = app.named('job-state'); const filter = app.named('list-filter');
+  const change = async value => { state.value = value; state.dispatchEvent(new Event('change')); await tick(); };
+  const asked = () => app.calls.filter(c => c.path.startsWith('/v1/jobs?')).map(c => new URL(c.path, 'http://fixture').searchParams).map(q => [q.get('state'), q.get('cursor')]);
+  assert.deepEqual(state.children.map(option => option.value), ['', 'failed', 'unknown', 'pending', 'running', 'succeeded']);
+  await app.fill('list-filter', 'INDICE');
+  assert.match(app.mount.textContent, /1 elementos visibles · 2 cargados/); assert.match(app.mount.textContent, /Operación: ok-1/); assert.equal(asked().length, 1);
+  await app.fill('list-filter', 'verificado'); assert.match(app.mount.textContent, /Operación: ok-1/, 'the name that is read, too');
+  await app.fill('list-filter', ''); await change('failed');
+  assert.match(app.mount.textContent, /Operación: bad-1/); assert.doesNotMatch(app.mount.textContent, /Operación: ok-1/);
+  await app.click('Cargar más'); assert.match(app.mount.textContent, /2 elementos visibles · 2 cargados/);
+  await app.fill('list-filter', 'memory-74'); assert.doesNotMatch(app.mount.textContent, /Operación: bad-1/); assert.match(app.mount.textContent, /Operación: later/);
+  await app.fill('list-filter', ''); await change('running'); assert.match(app.mount.textContent, /Ninguna operación en ese estado/);
+  assert.deepEqual(asked(), [[null, null], ['failed', null], ['failed', 'more-failed'], ['running', null]]);
+});
+
+test('an operation is retried only by whoever may write in its project', async () => {
+  const app = await portal({ route: '?view=diagnostics', capabilities: { ...admin, projects: { alpha: { permissions: ['read'] } } }, handler: path => path.startsWith('/v1/jobs?') ? { items: [{ id: 'job-1', state: 'failed', project_id: 'alpha' }] } : undefined });
+  assert.match(app.mount.textContent, /Operación: job-1/); assert.doesNotMatch(app.mount.textContent, /Reintentar pendientes/);
+});
+
+test('a session tells what it did and its deliveries only when it is asked', async () => {
+  const summary = { memories: { total: 3 }, technical_events: 12, tools: [{ tool: 'Edit', uses: 4, failures: 1 }], touched: [{ kind: 'task', name: '<b>T-88</b>', memories: 2 }], documents: [], truncated: true };
+  const app = await portal({ route: '?view=sessions&project=alpha', handler: path => path.startsWith('/v1/sessions?') ? { items: [{ session_id: 'uno/dos', project_id: 'alpha', agent_id: 'fixture' }] }
+    : path.startsWith('/v1/sessions/') ? summary : path.startsWith('/v1/activity-log?') ? { items: [{ event_id: 'e1', event_type: 'note', ref: 'r', created_at: '2026-11-06T10:00:00Z' }] } : undefined });
+  assert.equal(app.calls.some(c => /summary|activity-log/.test(c.path)), false);
+  await app.click('Ver resumen');
+  assert.ok(app.calls.some(c => c.path === '/v1/sessions/uno%2Fdos/summary?project_id=alpha'));
+  for (const said of [/3 memorias guardadas · 12 registros técnicos/, /Tarea: <b>T-88<\/b> · 2 memorias/, /Edit: 4 usos · 1 con error/, /Ninguna memoria cita un documento/, /cuenta solo una parte/]) assert.match(app.dialog().textContent, said);
+  await app.confirm('Cerrar'); await app.click('Ver entregas');
+  assert.match(app.dialog().textContent, /Entrega e1/); assert.equal(new URL(app.calls.at(-1).path, 'http://fixture').searchParams.get('session_id'), 'uno/dos');
+});
+
+test('Salud says what waits, what failed and who is working, and what it cannot see', async () => {
+  let broken = false;
+  const app = await portal({ route: '?view=diagnostics&tab=health', handler: path => path !== '/v1/queue' ? undefined : broken ? new Response('{}', { status: 503 }) : { generated_at: '2026-12-24T10:00:00Z',
+    depth: [{ state: 'pending', destination: 'graph', count: 7 }], oldest_pending_at: '2026-12-24T09:00:00Z', failed: [{ destination: 'embed', error_code: 'timeout', count: 2 }],
+    workers: [{ worker_id: 'w-1', running: 1, lease_until: '2026-12-24T10:05:00Z', lease_expired: true }], idle_workers_visible: false } });
+  for (const said of [/Pendiente · graph: 7/, /embed · timeout: 2/, /w-1: 1 en curso · plazo vencido/, /más antiguo espera desde/, /no significa que esté parado/]) assert.match(app.mount.textContent, said);
+  assert.ok(app.find(n => n.dataset.slot === 'text-generation'), 'the place of the panel of T-106');
+  broken = true; await app.click('Comprobar ahora'); assert.match(app.mount.textContent, /No se pudo comprobar la cola/); assert.doesNotMatch(app.mount.textContent, /graph: 7/);
 });

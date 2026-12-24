@@ -1,0 +1,89 @@
+import { MemoryApiError, mergePages, type MemoryApi } from './memory-api.ts';
+import type { Project, Row } from './memory-types.ts';
+import { button, el, empty, field, formatError, payload, rows, searchText, text } from './portal-ui.ts';
+
+export type Listing = 'notes' | 'rules' | 'sessions' | 'jobs' | 'activity-log' | 'history';
+export interface ListPanel {
+  target: HTMLElement; api: MemoryApi; signal: AbortSignal; projects: Project[]; category: string; endpoint: Listing;
+  card: (row: Row, refresh: () => void) => HTMLElement;
+  /** What it says when the project has nothing of this. */
+  nothing: [title: string, message: string];
+  filterLabel?: string;
+  /** What the text filter looks at; the whole row when absent. */
+  searched?: (row: Row) => string[];
+  /** A state the server filters by, so that a failure of the last page is on the first one (A3). */
+  state?: { value: string; choices: [string, string][] };
+  announce: (message: string) => void;
+}
+
+/** A paged list of a collection, newest first. Returns its refresh: `false` when it could not, or must not, read again. */
+export function mountList(options: ListPanel): (manual?: boolean) => Promise<boolean> {
+  const { target, api, signal, projects, category, endpoint, announce } = options;
+  const area = el('section', 'list-area'); const toolbar = el('div', 'list-toolbar'); const label = el('p', 'muted', '');
+  const filter = field(toolbar, options.filterLabel ?? 'Filtrar elementos cargados', { name: 'list-filter', type: 'search' });
+  const state = options.state && field(toolbar, 'Estado de las operaciones', { name: 'job-state', value: options.state.value, choices: options.state.choices });
+  toolbar.append(button('Actualizar', () => void retrieve(false), 'button secondary'));
+  const pageActions = el('div', 'page-actions'); const pageStatus = el('p', 'form-status'); pageStatus.setAttribute('role', 'status');
+  const more = button('Cargar más', () => void retrieve(true), 'button secondary'); more.hidden = true;
+  const retry = button('Reintentar carga', () => void retrieve(lastAppend), 'button secondary'); retry.hidden = true; pageActions.append(more, retry, pageStatus);
+  target.append(toolbar, label, area, pageActions);
+  const cursors = new Map<string, string | null>(); const remaining = new Set<string>();
+  let allRows: Row[] = []; let pending: AbortController | undefined; let generation = 0; let lastAppend = false; let loading = false; let loadFailed = false;
+  signal.addEventListener('abort', () => pending?.abort(), { once: true });
+  const time = (row: Row): number => { const body = payload(row); const at = new Date(text(body.occurred_at ?? body.started_at ?? body.created_at)).getTime(); return Number.isFinite(at) ? at : 0; };
+
+  function render(): void {
+    area.replaceChildren(); const needle = searchText(filter.value);
+    const matches = (row: Row) => options.searched ? options.searched(row).some(value => searchText(value).includes(needle)) : searchText(JSON.stringify(row)).includes(needle);
+    const shown = needle ? allRows.filter(matches) : allRows;
+    label.textContent = `${shown.length} elementos visibles · ${allRows.length} cargados${remaining.size ? ' · hay más páginas' : ''}`;
+    if (shown.length) for (const row of shown) area.append(options.card(row, () => void retrieve(false)));
+    else if (allRows.length) empty(area, 'Ningún elemento coincide', 'Prueba otro filtro.');
+    else if (state?.value) empty(area, 'Ninguna operación en ese estado', 'Elige otro estado para ver las demás.');
+    else empty(area, ...options.nothing);
+    announce(`${shown.length} elementos visibles.`);
+  }
+
+  async function retrieve(append: boolean): Promise<boolean> {
+    pending?.abort(); pending = new AbortController(); const reading = pending.signal; const current = ++generation; lastAppend = append; loading = true;
+    more.disabled = true; retry.hidden = true; pageStatus.textContent = append ? 'Cargando la página siguiente…' : 'Actualizando lista…';
+    if (!allRows.length) area.replaceChildren(el('p', 'loading', 'Cargando…')); area.setAttribute('aria-busy', 'true');
+    try {
+      if (projects.length > 20) throw new Error('Selecciona un proyecto para acotar la lista (máximo 20 proyectos por carga).');
+      const batches: { id: string; items: Row[]; cursor: string | null; more: boolean }[] = []; const errors: string[] = [];
+      const asked = projects.filter(project => !append || remaining.has(project.id)); let next = 0;
+      await Promise.all(Array.from({ length: Math.min(4, asked.length) }, async () => {
+        while (next < asked.length && !reading.aborted) {
+          const { id, title } = asked[next++];
+          try {
+            const query = new URLSearchParams({ project_id: id, limit: '50' }); if (category) query.set('category', category);
+            if (endpoint !== 'rules') query.set('order', 'recent'); // the server has no order for the rules
+            if (state?.value) query.set('state', state.value);
+            if (append && cursors.get(id)) query.set('cursor', cursors.get(id)!);
+            const result = await api.request<{ items: Row[]; next_cursor?: string | null; has_more?: boolean }>(`/v1/${endpoint}?${query}`, 'GET', undefined, reading);
+            if (result.has_more && (typeof result.next_cursor !== 'string' || !result.next_cursor)) throw new MemoryApiError(502, 'invalid_page');
+            batches.push({ id, items: rows(result).map(row => ({ ...row, project_id: row.project_id ?? id })), cursor: result.next_cursor ?? null, more: !!result.has_more });
+          } catch (error) { if (!reading.aborted) errors.push(`${title}: ${formatError(error)}`); }
+        }
+      }));
+      if (reading.aborted || signal.aborted || current !== generation) return false;
+      for (const batch of batches) { cursors.set(batch.id, batch.cursor); if (batch.more) remaining.add(batch.id); else remaining.delete(batch.id); }
+      const kept = append ? allRows : allRows.filter(row => !batches.some(batch => batch.id === row.project_id));
+      allRows = mergePages(kept, batches.flatMap(batch => batch.items), endpoint).sort((a, b) => time(b) - time(a));
+      render(); if (errors.length && !allRows.length) { area.replaceChildren(); label.textContent = ''; } // a failure is not an empty project
+      loadFailed = !!errors.length; more.hidden = !remaining.size; retry.hidden = !errors.length;
+      pageStatus.textContent = errors.length ? `Carga parcial. ${errors.join(' · ')}` : append ? 'Página añadida.' : ''; return !errors.length;
+    } catch (error) {
+      if (!reading.aborted && !signal.aborted && current === generation) { loadFailed = true; if (!allRows.length) area.replaceChildren(); pageStatus.textContent = formatError(error); retry.hidden = false; }
+      return false;
+    } finally { if (!signal.aborted && current === generation) { loading = false; more.disabled = false; area.setAttribute('aria-busy', 'false'); } }
+  }
+
+  state?.addEventListener('change', () => {
+    // Another question: neither the rows nor the cursors of the one before answer it.
+    allRows = []; cursors.clear(); remaining.clear(); more.hidden = true; label.textContent = ''; void retrieve(false);
+  });
+  filter.addEventListener('input', render); void retrieve(false);
+  // Background history must not abort pagination, hide an error's retry button or silently retry a failed request while the user is choosing an action.
+  return (manual = false) => !manual && (loading || loadFailed) ? Promise.resolve(false) : retrieve(false);
+}

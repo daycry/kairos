@@ -6,12 +6,11 @@ const item = { id: 'i1', email: 'new@example.com', grants: [{ project_id: 'alpha
   created_at: '2026-12-01T10:00Z', expires_at: '2034-03-10T12:30Z' };
 const capabilities = { ...admin, actions: [...admin.actions, 'invites.manage'], projects: { alpha: { permissions: ['read'], share: ['read', 'write', 'read_write'] }, beta: { permissions: ['read'] } } };
 async function open(handler, granted = capabilities) {
-  const app = await portal({ route: '?view=settings', capabilities: granted, handler: (path, body, options) => {
+  const app = await portal({ route: '?view=diagnostics&tab=users', capabilities: granted, handler: (path, body, options) => {
     const answer = handler?.(path, body, options);
     if (answer !== undefined) return answer;
     if (path === '/v1/invitations') return { items: [item] };
   } });
-  await app.click('Usuarios');
   return app;
 }
 const writes = app => app.calls.filter(c => c.options.method !== 'GET').map(c => [c.options.method, c.path, c.body]);

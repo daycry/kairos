@@ -51,7 +51,6 @@ export function routeOf(search: string, capabilities: Capabilities): { view: Vie
   const tab = (tabs.find(item => item.id === section) ?? tabs[0])?.id ?? '';
   if (!params.has('view') && !params.has('tab')) return { view, tab, address: undefined, refused };
   params.set('view', view);
-  if (refused) params.delete('state');
   if (tab && tab !== tabs[0].id) params.set('tab', tab); else params.delete('tab');
   const address = params.toString();
   return { view, tab, address: address === new URLSearchParams(search).toString() ? undefined : address, refused };

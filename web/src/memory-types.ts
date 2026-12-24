@@ -94,3 +94,15 @@ export interface MemoryEvent {
 }
 export interface Receipt { event_id: string; item_id: string; version: number; status: 'accepted' | 'duplicate' | 'superseded'; jobs: string[]; redacted?: boolean }
 export type Row = Record<string, unknown>;
+/** `GET /v1/sessions/{id}/summary`. `technical_events` are counted and not listed; `truncated`: there is more than what came. */
+export interface SessionSummary {
+  memories: { total: number }; technical_events: number; tools: { tool: string; uses: number; failures: number }[];
+  touched: { kind: 'initiative' | 'task' | 'artifact' | (string & {}); name: string; memories: number }[];
+  documents: { document_id: string; title: string; version: number; ref: string; memories: number }[]; truncated: boolean;
+}
+/** `GET /v1/queue`: a worker without a job leaves no trace, so only the busy ones come. */
+export interface QueueHealth {
+  generated_at: string; depth: { state: string; destination: string; count: number }[]; oldest_pending_at?: string | null;
+  failed: { destination: string; error_code?: string | null; count: number }[];
+  workers: { worker_id?: string | null; running: number; lease_until?: string | null; lease_expired: boolean }[]; idle_workers_visible: boolean;
+}

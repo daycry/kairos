@@ -6,6 +6,14 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 
 ## [Unreleased]
 
+### Changed — Portal (identity-oauth, milestone H4)
+
+- **A menu of seven entries.** Inicio (Home), Buscar (Search), Memoria (Memory), Trabajo (Work), Sesiones (Sessions), Proyecto (Project) and Diagnóstico (Diagnostics). Each list lives in one place only. The portal opens in Inicio, which reads no list. Your saved links still work: an old address opens its new home, with its project and its category.
+- **Diagnóstico is only for the global administrator.** It has the operations, the deliveries, the events, the users with their invitations and the state of the queue. The filter by state now looks at every operation, not only at the loaded ones.
+- **What changes for the rest.** Whoever is not a global administrator no longer sees the operations, nor retries them, nor sees the history of events in the portal. The API answers them as before.
+- **Sesiones says what each one did.** Its memory, its tools, its tasks and its deliveries open when you ask for them.
+- **The buttons follow the permissions of each project.** You only see «Nueva memoria» (New memory) or «Retirar» (Retire) where you can use them.
+
 ## [0.7.0] - 2026-12-24
 
 **Connect your agents without copying keys.** Claude Code, Codex, OpenCode and `kairos-mem` open Kairos in the browser, and you choose what they can reach and for how long. [How to connect](docs/install.md#connect-by-signing-in-without-a-key). To update: [quick install](docs/server-install.md#update-from-060) or [advanced deployment](docs/operations-upgrade.md#from-060-kairos_public_url).

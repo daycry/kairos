@@ -1,5 +1,5 @@
 import { MemoryApiError } from './memory-api.ts';
-import type { Identity, WebSession } from './memory-types.ts';
+import type { Identity, Row, WebSession } from './memory-types.ts';
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -28,6 +28,25 @@ export function formatError(error: unknown): string {
   }
   return error instanceof Error && !(error instanceof TypeError) ? error.message : 'No se pudo completar la acción. Vuelve a intentarlo.';
 }
+
+const statuses: Record<string, string> = { pending: 'Pendiente', running: 'En curso', succeeded: 'Verificado', success: 'Verificado',
+  failed: 'Fallido', unknown: 'Por conciliar', observed: 'Observado', unverified: 'Sin validar', validated: 'Validado',
+  accepted: 'Recibido', duplicate: 'Ya recibido', superseded: 'Sustituido', active: 'Activo', revoked: 'Revocado', off: 'Desactivada', summary: 'Resúmenes', full: 'Contenido completo' };
+export function statusName(value: string): string { return statuses[value] ?? value; }
+export function badge(value: string, prefix = ''): HTMLElement {
+  const span = el('span', 'badge', prefix + statusName(value)); span.dataset.status = value; return span;
+}
+export function empty(target: HTMLElement, title: string, message: string): void {
+  const box = el('div', 'state empty'); box.append(el('span', 'empty-symbol', '◌'), el('h3', '', title), el('p', '', message)); target.append(box);
+}
+/** Reads of a row of the server, whose shape changes with each collection. */
+export function text(value: unknown, fallback = ''): string { return typeof value === 'string' || typeof value === 'number' ? String(value) : fallback; }
+export function list(value: unknown): string[] { return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []; }
+export function payload(row: Row): Row {
+  const body = row.body && typeof row.body === 'object' ? { ...row, ...row.body as Row } : row;
+  return body.payload && typeof body.payload === 'object' ? { ...body, ...body.payload as Row } : body;
+}
+export function rows(result: { items: Row[] }): Row[] { if (!Array.isArray(result.items)) throw new MemoryApiError(502, 'invalid_response'); return result.items; }
 
 export function panel(title: string, description?: string): HTMLElement {
   const p = el('section', 'panel'); p.append(el('h2', '', title)); if (description) p.append(el('p', 'muted', description)); return p;
