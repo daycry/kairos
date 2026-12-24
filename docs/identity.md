@@ -295,6 +295,9 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | See the invitations | `GET /v1/invitations` | `invites.manage` | — |
 | Invite a person | `POST /v1/invitations` | `invites.manage` | — |
 | Revoke an invitation | `DELETE /v1/invitations/{invitation_id}` | `invites.manage` | — |
+| See the text generation in use | `GET /v1/generation` | General administrator, with a session | `admin generation-status` |
+| Ask for a change of the text generation | `POST /v1/generation/requests` | General administrator, with a session | `admin generation-request` |
+| Withdraw the change that waits | `DELETE /v1/generation/requests/{request_id}` | General administrator, with a session | `admin generation-cancel` |
 | See the sessions of a user | `GET /v1/users/{user_id}/sessions` | `users.manage` | — |
 | Close their sessions | `POST /v1/users/{user_id}/sessions/revoke` | `users.manage` | — |
 | List applications, tokens and keys, with their last use (`?project_id=` filters) | `GET /v1/keys` | Your own, or all of them in the general administration | — |

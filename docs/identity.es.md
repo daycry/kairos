@@ -289,6 +289,9 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Ver las invitaciones | `GET /v1/invitations` | `invites.manage` | — |
 | Invitar a una persona | `POST /v1/invitations` | `invites.manage` | — |
 | Revocar una invitación | `DELETE /v1/invitations/{invitation_id}` | `invites.manage` | — |
+| Ver la generación de texto en uso | `GET /v1/generation` | Administrador general, con sesión | `admin generation-status` |
+| Pedir un cambio de la generación de texto | `POST /v1/generation/requests` | Administrador general, con sesión | `admin generation-request` |
+| Retirar el cambio pendiente | `DELETE /v1/generation/requests/{request_id}` | Administrador general, con sesión | `admin generation-cancel` |
 | Ver sesiones de un usuario | `GET /v1/users/{user_id}/sessions` | `users.manage` | — |
 | Cerrar sus sesiones | `POST /v1/users/{user_id}/sessions/revoke` | `users.manage` | — |
 | Listar aplicaciones, tokens y claves, con su último uso (`?project_id=` filtra) | `GET /v1/keys` | Lo propio, o todo en la administración general | — |

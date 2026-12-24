@@ -6,6 +6,14 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 
 ## [Unreleased]
 
+### Added
+
+- **Change the text generation after the setup.** An administrator asks for another provider or model in the portal, and `reconfigure` applies it on the server, asks for the key there and leaves the settings sealed again. The key never goes through the portal. In the advanced deployment the panel is read only. [How to change it](packaging/standalone/README.md#change-it-after-the-setup).
+
+### Security
+
+- **The address of your own text generation server is checked.** The setup and `reconfigure` refuse `localhost`, the services of Kairos and the metadata address of a cloud.
+
 ## [0.7.0] - 2026-12-24
 
 **Connect your agents without copying keys.** Claude Code, Codex, OpenCode and `kairos-mem` open Kairos in the browser, and you choose what they can reach and for how long. [How to connect](docs/install.md#connect-by-signing-in-without-a-key). To update: [quick install](docs/server-install.md#update-from-060) or [advanced deployment](docs/operations-upgrade.md#from-060-kairos_public_url).

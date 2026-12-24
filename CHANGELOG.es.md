@@ -6,6 +6,14 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Cambiar la generación de texto después del alta.** Un administrador pide otro proveedor o modelo en el portal, y `reconfigure` lo aplica en el servidor, pide allí la clave y vuelve a dejar la configuración sellada. La clave nunca pasa por el portal. En el despliegue avanzado el panel es de solo lectura. [Cómo cambiarla](packaging/standalone/README.es.md#cambiarla-después-del-alta).
+
+### Seguridad
+
+- **Se comprueba la dirección de tu propio servidor de generación de texto.** El asistente y `reconfigure` rechazan `localhost`, los servicios de Kairos y la dirección de metadatos de una nube.
+
 ## [0.7.0] - 2026-12-24
 
 **Conecta tus agentes sin copiar claves.** Claude Code, Codex, OpenCode y `kairos-mem` abren Kairos en el navegador, y tú eliges a qué llegan y durante cuánto tiempo. [Cómo conectar](docs/install.es.md#conectar-iniciando-sesión-sin-clave). Para actualizar: [instalación rápida](docs/server-install.es.md#actualizar-desde-la-060) o [despliegue avanzado](docs/operations-upgrade.es.md#desde-la-060-kairos_public_url).

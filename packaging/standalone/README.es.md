@@ -236,18 +236,50 @@ En **Memoria** elige **OpenCode Cloud**, introduce una clave de API de OpenCode 
 
 Para un servidor compatible en el host, indica la URL base, por ejemplo `http://host.docker.internal:8080/v1`. Usa HTTPS si requiere clave. El nombre del modelo debe existir en el proveedor. Las credenciales de las aplicaciones de escritorio no se utilizan.
 
+Kairos rechaza las direcciones que apuntan a sí mismo: `localhost`, sus propios servicios y la dirección de metadatos de una nube. No comprueba a qué resuelve un nombre público: usa solo servidores de confianza.
+
+### Cambiarla después del alta
+
+Puedes activar o apagar la generación de texto, o cambiar el proveedor, el modelo o la clave, en cualquier momento. Un administrador prepara el cambio en el portal y lo aplica quien tiene Docker en el servidor:
+
+1. En el portal, abre **Diagnóstico → Generación de texto**, rellena el cambio y pulsa **Pedir el cambio**. Queda como **Pendiente**: todavía no ha cambiado nada.
+2. En el servidor, ejecuta la orden que muestra el panel. Con el ZIP, quita `-f kairos-compose.yaml`:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml run --rm reconfigure
+   ```
+
+3. La orden muestra el cambio. Comprueba la dirección y responde `s`. Si hace falta una clave, escríbela ahí: no se muestra.
+4. `memory-api` y `memory-worker` se reinician solos en unos segundos. Si hay un trabajo largo en marcha, el trabajador lo termina antes.
+
+La clave nunca pasa por el portal: no está en la base de datos, la auditoría, la orden ni las variables. El panel solo dice si hay una. Si cambia el proveedor o la dirección, la orden vuelve a pedir la clave: la anterior nunca se envía a otro sitio.
+
+Sin el portal, la misma orden pregunta todos los datos. Usa `--manual` para saltarte un cambio pendiente: al aplicar otro, el pendiente se descarta. Para automatizarla, dale un objeto JSON por la entrada estándar y borra ese fichero al terminar:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml run --rm -T reconfigure < generation.json
+```
+
+```json
+{"provider": "openai", "model": "id-del-modelo", "extraction": true, "answers": false, "key": "tu-clave"}
+```
+
+`provider` es `off`, `local`, `openai`, `anthropic` u `opencode`; `local` necesita además `endpoint`. Sin `key` se conserva la clave en uso si el destino es el mismo.
+
+Si se corta a medias, repítela: queda entera la configuración anterior o la nueva. Portainer no puede hacer las preguntas: ejecuta la orden en una terminal del host, con el mismo fichero y el nombre de tu stack en `-p`.
+
 ## Dónde se guardan los secretos
 
 El secreto del cliente de Google y la clave del proveedor de IA se guardan en ficheros de dos volúmenes privados, `identity` y `provider`, fuera del YAML, de las variables de entorno y de `docker inspect`. El motor de inferencia no monta el de Google. Kairos no cifra estos volúmenes: protege el acceso al host y las copias de seguridad.
 
-Solo el asistente los escribe. En cuanto termina el alta, el trabajo `seal` pasa a root y deja en solo lectura esos dos volúmenes y el de configuración (`settings`), que guarda las opciones del alta. La API no empieza a servir hasta que los tres están sellados.
+Solo los escriben el asistente y dos órdenes del servidor: `configure-google` y `reconfigure`. En cuanto termina el alta, el trabajo `seal` pasa a root y deja en solo lectura esos dos volúmenes y el de configuración (`settings`), que guarda las opciones del alta. La API no empieza a servir hasta que los tres están sellados.
 
 - **Antes de sellar** comprueba que cada volumen contiene solo los ficheros normales que escribe el asistente. Si encuentra un enlace, una carpeta o cualquier otra entrada, se detiene sin sustituir ningún fichero, con los volúmenes ya cerrados a la API, que no arranca hasta que lo revises.
 - **Al sellar**, root no cambia el dueño y el modo de cada fichero en su sitio: escribe una copia en un fichero nuevo y la renombra sobre el original. Un descriptor de escritura que la API hubiera abierto antes ya no alcanza lo sellado.
 - **Al acabar** deja la marca `sealed`. La API solo da el sellado por bueno con esa marca y con todos los ficheros de root y en solo lectura.
-- **Al arrancar**, la API y el trabajador solo aplican las opciones que escribe el asistente e ignoran, con un aviso en el registro, cualquier otra variable del fichero.
+- **Al arrancar**, la API y el trabajador solo aplican las opciones que escriben el asistente y las dos órdenes, e ignoran, con un aviso en el registro, cualquier otra variable del fichero.
 
-`configure-google` escribe como root los ficheros ya sellados y nunca devuelve los volúmenes a la API. Si `seal` falla, la API no arranca; revisa su registro con `docker compose -p kairos logs seal`.
+`configure-google` y `reconfigure` escriben como root los ficheros ya sellados y nunca devuelven los volúmenes a la API. Ningún contenedor tiene el socket de Docker: una página del portal solo puede pedir un cambio. Si `seal` falla, la API no arranca; revisa su registro con `docker compose -p kairos logs seal`.
 
 ## Operación
 

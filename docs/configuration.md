@@ -147,6 +147,8 @@ By default the server only uses the embeddings model: it neither extracts nor ge
 
 If you turn on either function, also set `OLLAMA_ALLOW_CHAT=1`: without it the internal proxy answers 403 to `/api/chat`. Any value that is not accepted stops the start.
 
+The portal shows these values, read only, in **Diagnóstico → Generación de texto** (Diagnostics → Text generation). To change them, edit `.env` and deploy again. In the quick package they are not variables: an administrator asks for the change in that panel and [`reconfigure`](../packaging/standalone/README.md#change-it-after-the-setup) applies it.
+
 ## Process options
 
 `server/memory_platform/config.py` reads them. The defaults suit most installations. An invalid value, or one outside the range in each table, stops the start and the message names the variable, unless the text says otherwise.
