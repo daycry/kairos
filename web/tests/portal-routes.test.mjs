@@ -15,6 +15,14 @@ test('the menu has exactly the seven entries of DC-11, in order, and Diagnóstic
   assert.equal(menu({ ...user, delegate: { alpha: ['admin'] }, delegate_keys: { alpha: ['admin'] } }).includes('diagnostics'), false);
 });
 
+test('Compartir is there for whoever administers a project or has been offered one (T-91)', () => {
+  const four = ['Captura', 'Compartir', 'Claves', 'Conectar agente'];
+  assert.deepEqual(names(tabsOf('project', { ...user, projects: { alpha: { permissions: ['read'], share: ['read'] } } })), four);
+  assert.deepEqual(names(tabsOf('project', { ...user, projects: { alpha: { permissions: [], owner_offer: { to: 'u', by: 'v', at: '2026-12-24T09:00:00Z' } } } })), four);
+  assert.deepEqual(names(tabsOf('project', { ...user, projects: { alpha: { permissions: ['read', 'write'], share: [] } } })), ['Captura', 'Claves', 'Conectar agente']);
+  assert.equal(routeOf('?view=project&tab=share', user).tab, 'capture');
+});
+
 test('each entry has its tabs, in the order of DC-11', () => {
   assert.deepEqual(names(tabsOf('search', user)), ['Buscar', 'Contexto', 'Preguntar', 'Ver como mapa']);
   assert.deepEqual(names(tabsOf('memory', user)), ['Memorias', 'Reglas', 'Documentos']);

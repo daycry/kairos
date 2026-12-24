@@ -1,4 +1,4 @@
-import type { ApiKey, Auth, Generation, GenerationInput, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, OAuthDecided, OAuthDecision, OAuthRequest, ProjectGrant, Receipt, UserGrants, UserState, WebSession } from './memory-types.ts';
+import type { ApiKey, Auth, CapturePolicy, Generation, GenerationInput, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, OAuthDecided, OAuthDecision, OAuthRequest, ProjectGrant, ProjectMember, Receipt, ShareLevel, UserGrants, UserState, WebSession } from './memory-types.ts';
 
 const messages: Record<string, string> = {
   unauthorized: 'La sesión ha caducado. Vuelve a entrar.',
@@ -23,6 +23,11 @@ const messages: Record<string, string> = {
   quota_exceeded: 'Se agotó la cuota diaria de escrituras.',
   too_many_streams: 'Se alcanzó el límite de flujos de actividad abiertos.',
   too_many_codes: 'Has escrito demasiados códigos que no sirven.',
+  project_quota_exceeded: 'No caben más proyectos: se ha llegado al máximo por persona.',
+  project_owner: 'Es de quien lleva el proyecto: antes hay que pasárselo a otra persona.',
+  offer_to_owner: 'El proyecto ya es de esa persona.',
+  personal_project_not_transferable: 'Un proyecto personal no se puede pasar a otra persona.',
+  invalid_owner_offer: 'Esa oferta ya no está: se ha retirado, respondido o cambiado.',
 };
 
 export class MemoryApiError extends Error {
@@ -55,8 +60,8 @@ function publicOrigin(value: unknown): string | undefined {
 
 const QUOTA_EXEMPT_POSTS = new Set(['/v1/auth/google/start', '/v1/search', '/v1/context', '/v1/details', '/v1/graph', '/v1/timeline']);
 const PROJECT_READ_POST = /^\/v1\/projects\/[^/]+\/(?:observations\/get|corpora\/.+\/query)$/;
-/** Identity routes wait on their own: a refused login never blocks the work of the portal. */
-const IDENTITY_ROUTES = new Set(['/v1/auth/me', '/v1/auth/google/start']);
+/** These routes wait on their own: neither a refused login nor too many searches of a person (a limit of 15 minutes) block the work of the portal. */
+const OWN_WAIT_ROUTES = new Set(['/v1/auth/me', '/v1/auth/google/start', '/v1/users/lookup']);
 
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
@@ -70,7 +75,7 @@ export class MemoryApi {
   private async send(path: string, method: string, accept: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     if (!path.startsWith('/v1/')) throw new Error('Unsupported API route');
     const route = path.split('?')[0];
-    const bucket = IDENTITY_ROUTES.has(route) ? route : 'work';
+    const bucket = OWN_WAIT_ROUTES.has(route) ? route : 'work';
     const writes = method !== 'GET' && !(method === 'POST' && (QUOTA_EXEMPT_POSTS.has(route) || PROJECT_READ_POST.test(route)));
     const wait = route === '/v1/auth/logout' ? undefined : [
       this.waits.get(bucket),
@@ -114,6 +119,7 @@ export class MemoryApi {
   }
   async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
     const response = await this.send(path, method, 'application/json', body, signal);
+    if (response.status === 204) return undefined as T;
     let data: unknown;
     try { data = await response.json(); }
     catch { throw new MemoryApiError(response.ok ? 502 : response.status, 'invalid_response', response.headers.get('X-Request-ID') ?? undefined); }
@@ -174,13 +180,28 @@ export class MemoryApi {
   decideOAuthRequest(id: string, decision: OAuthDecision): Promise<OAuthDecided> { return this.request(`/v1/oauth/requests/${encodeURIComponent(id)}/decision`, 'POST', decision); }
   /** The request that waits with the code of a device (`/app/device`): from now on only this user sees it and answers it. */
   async verifyDeviceCode(userCode: string): Promise<string> { return (await this.request<{ request_id: string }>('/v1/oauth/device/verify', 'POST', { user_code: userCode })).request_id; }
-  async keys(): Promise<ApiKey[]> { return (await this.request<{ items: ApiKey[] }>('/v1/keys')).items; }
+  /** `projectId`: only the ones that reach it, of those this person sees. */
+  async keys(projectId = ''): Promise<ApiKey[]> { return (await this.request<{ items: ApiKey[] }>(projectId ? `/v1/keys?project_id=${encodeURIComponent(projectId)}` : '/v1/keys')).items; }
   createKey(key: KeyInput): Promise<IssuedKey> { return this.request('/v1/keys', 'POST', key); }
   /** The old key keeps working for `graceSeconds` (0 stops it at once); the new one is valid for `days`. */
   rotateKey(keyId: string, graceSeconds: number, days: number): Promise<IssuedKey> {
     return this.request(`/v1/keys/${encodeURIComponent(keyId)}/rotate`, 'POST', { grace_seconds: graceSeconds, ttl_days: days });
   }
   revokeKey(keyId: string): Promise<{ id: string; revoked: boolean }> { return this.request(`/v1/keys/${encodeURIComponent(keyId)}`, 'DELETE'); }
+  async members(projectId: string): Promise<ProjectMember[]> { return (await this.request<{ items: ProjectMember[] }>(`/v1/projects/${encodeURIComponent(projectId)}/members`)).items; }
+  /** The only person with exactly this e-mail or username; `user_not_found` (404) without one. */
+  lookupUser(who: string): Promise<{ actor_id: string; username: string }> { return this.request(`/v1/users/lookup?q=${encodeURIComponent(who)}`); }
+  /** Replaces the level this person had; `admin`, if it has it, stays. */
+  setMember(projectId: string, actorId: string, level: ShareLevel): Promise<ProjectMember> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(actorId)}`, 'PUT', { level }); }
+  removeMember(projectId: string, actorId: string): Promise<{ removed: boolean }> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(actorId)}`, 'DELETE'); }
+  /** The project changes hands only when `actorId` accepts it. */
+  offerProject(projectId: string, actorId: string): Promise<unknown> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/owner`, 'PUT', { actor_id: actorId }); }
+  withdrawOffer(projectId: string): Promise<void> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/owner/offer`, 'DELETE'); }
+  acceptProject(projectId: string): Promise<unknown> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/owner/accept`, 'POST'); }
+  declineProject(projectId: string): Promise<void> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/owner/decline`, 'POST'); }
+  capturePolicy(projectId: string, signal?: AbortSignal): Promise<CapturePolicy> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/capture-policy`, 'GET', undefined, signal); }
+  /** The extractions that stopped while the server did not extract go back to the queue. */
+  reprocessExtraction(projectId: string): Promise<{ reprocessed: number }> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/extraction/reprocess`, 'POST'); }
 }
 
 /** One line is one value: commas, quotes, Unicode and internal spaces are data. */

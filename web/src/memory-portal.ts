@@ -1,6 +1,6 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines } from './memory-api.ts';
-import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, payload, rows, statusName, text } from './portal-ui.ts';
+import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, paragraph, payload, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { mountMemory } from './memory-panel.ts';
 import { extractedNote, memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
@@ -8,7 +8,7 @@ import { entries, menu, routeOf, tabsOf, type View } from './portal-routes.ts';
 import { connectEntry, connectPage, devicePage, requestInAddress } from './connect-page.ts';
 import { deviceEntry } from './device-page.ts';
 import { googleEntry, inviteEntry, takeInvitation, takeLoginError } from './entry-pages.ts';
-import { canOpenAccount, canOpenDiagnostics } from './memory-types.ts';
+import { canOpenAccount, canOpenDiagnostics, offersTo } from './memory-types.ts';
 import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
 
 const layerNames: Record<Layer, string> = { episodic: 'Memoria', documental: 'Documentos', temporal: 'Hechos y relaciones' };
@@ -85,7 +85,7 @@ function memoryTools(): MemoryTools {
     changed: () => { void (refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.()); } };
 }
 const card = (row: Row) => memoryRow(memoryTools(), row);
-function announce(message: string): void { if (notice) notice.textContent = message; }
+function announce(message: Sentence): void { if (notice) put(notice, message); }
 function failure(target: HTMLElement, error: unknown, retry?: () => void): void {
   target.replaceChildren(); const box = el('div', 'state error'); box.append(el('strong', '', 'No se pudo cargar'), el('p', '', formatError(error)));
   if (retry) {
@@ -254,6 +254,9 @@ function renderView(focus = true): void {
     return;
   }
   if (view === 'project') { projectView(); return; }
+  if (view === 'home') for (const { id } of offersTo(capabilities, actor!.id)) {
+    const box = el('div', 'callout'); box.append(paragraph('', ['Te ofrecen el proyecto «', isolated(projects.find(p => p.id === id)?.title ?? id), '». Tú decides si lo aceptas.']), button('Ver la oferta', () => navigate('project', 'share', false, { project: '' }), 'button primary')); content.append(box);
+  }
   if (view === 'diagnostics' && tab === 'health') { open(import('./diagnostics-panel.ts'), ({ mountHealth }) => mountHealth({ target: content, api, signal })); return; }
   if (view === 'diagnostics' && tab === 'users') { accessView('users'); return; }
   if (!projects.length) {
@@ -276,8 +279,19 @@ function renderView(focus = true): void {
   }
   else refreshLiveMemory = mountMemory({ ...panel, filter, filtered, memoryCard: card, openDocument: detailsDialog }, tab as 'memories' | 'rules' | 'documents');
 }
+/** The projects of this person have changed: the menu too. Draws the portal in `id`, if it can still be entered. */
+async function projectsChanged(id: string, message: Sentence): Promise<void> {
+  const { signal } = controller; await loadIdentity(); if (signal.aborted) return; await loadProjects(); if (signal.aborted) return;
+  projectId = projects.find(p => p.id === id)?.id ?? ''; category = ''; const tabs = tabsOf(view, capabilities); tab = (tabs.find(item => item.id === tab) ?? tabs[0])?.id ?? '';
+  writeUrl(true); shell(); announce(message); main.focus();
+}
 function projectView(): void {
   if (tab === 'keys') { accessView('keys'); return; }
+  if (tab === 'share') {
+    open(import('./members-panel.ts'), ({ mountMembers }, signal) => mountMembers({ target: content, api, signal, capabilities, actorId: actor!.id, projects, projectId, moved: projectsChanged, go: navigate,
+      reload: async () => { await loadIdentity(); await loadProjects(); return { capabilities, projects }; } }));
+    return;
+  }
   open(import('./project-panel.ts'), ({ mountCapture, mountConnect }, signal) => {
     if (tab === 'connect') { mountConnect({ target: content }); return; }
     mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, created: async current => {

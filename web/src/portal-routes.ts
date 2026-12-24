@@ -16,7 +16,7 @@ export const entries: Record<View, Entry> = {
     { id: 'team', title: 'Equipo', live: true }, { id: 'mine', title: 'Mías', live: true }] },
   sessions: { title: 'Sesiones', subtitle: 'Qué hizo cada agente y qué dejó guardado.', icon: '◎', tabs: [], live: true },
   project: { title: 'Proyecto', subtitle: 'Decide qué se guarda, quién entra y cómo se conectan tus agentes.', icon: '⚙', tabs: [
-    { id: 'capture', title: 'Captura' }, { id: 'keys', title: 'Claves' }, { id: 'connect', title: 'Conectar agente' }] },
+    { id: 'capture', title: 'Captura' }, { id: 'share', title: 'Compartir' }, { id: 'keys', title: 'Claves' }, { id: 'connect', title: 'Conectar agente' }] },
   diagnostics: { title: 'Diagnóstico', subtitle: 'Comprueba el estado del servidor y resuelve lo que ha fallado.', icon: '≋', tabs: [
     { id: 'operations', title: 'Operaciones', live: true }, { id: 'deliveries', title: 'Entregas', live: true }, { id: 'events', title: 'Eventos', live: true },
     { id: 'users', title: 'Usuarios' }, { id: 'health', title: 'Salud' }] },
@@ -34,10 +34,14 @@ export function menu(capabilities: Capabilities): View[] {
   return (Object.keys(entries) as View[]).filter(view => view !== 'account' && (view !== 'diagnostics' || canOpenDiagnostics(capabilities)));
 }
 
-/** «Claves» needs something to issue or a list of one's own to look at. */
+/** «Claves» needs something to issue or a list of one's own to look at; «Compartir», a project to administer or one that is offered. */
 export function tabsOf(view: View, capabilities: Capabilities): Tab[] {
-  const keys = Object.keys(capabilities.delegate_keys).length > 0 || capabilities.actions.includes('account.sessions');
-  return entries[view].tabs.filter(tab => view !== 'project' || tab.id !== 'keys' || keys);
+  if (view !== 'project') return entries[view].tabs;
+  const useful: Record<string, boolean> = {
+    keys: Object.keys(capabilities.delegate_keys).length > 0 || capabilities.actions.includes('account.sessions'),
+    share: Object.values(capabilities.projects ?? {}).some(project => project.share?.length || project.owner_offer),
+  };
+  return entries.project.tabs.filter(tab => useful[tab.id] ?? true);
 }
 
 /** The view and tab of an address. `address`: the query it should have, when it is another one; what is not ours in it stays. `refused`: it asked for Diagnóstico and may not. */

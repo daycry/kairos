@@ -6,6 +6,13 @@ export const levelScopes: Record<ShareLevel, Scope[]> = {
   read: ['read'], write: ['publish', 'validate', 'write'], read_write: ['publish', 'read', 'validate', 'write'],
 };
 export const levelNames: [ShareLevel, string][] = [['read', 'Lectura'], ['write', 'Escritura'], ['read_write', 'Lectura y escritura']];
+/** What a person with this level can do, in plain words. */
+export const levelHelp: Record<ShareLevel, string> = {
+  read: 'Busca y lee la memoria, los documentos y las sesiones. No guarda nada.',
+  write: 'Guarda memoria, la valida y publica documentos, pero no lee lo que hay. Es para un proceso que solo envía.',
+  read_write: 'Las dos cosas. Es lo habitual en un equipo.',
+};
+export const adminHelp = 'Además de leer y escribir, puede elegir qué se guarda y decidir quién entra.';
 /** How many days a token may be valid; the first is the usual one. */
 export const tokenDays: [string, string][] = [['90', '90 días'], ['180', '180 días'], ['365', '365 días']];
 export const scopeNames: Record<Scope, string> = {

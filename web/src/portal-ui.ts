@@ -75,6 +75,17 @@ export function formError(form: HTMLElement): HTMLElement { const p = el('p', 'f
 export function isolated(text: string): HTMLElement { return el('bdi', '', text); }
 
 export type Sentence = string | (string | HTMLElement)[];
+/** `target` says only this. */
+export function put(target: HTMLElement, sentence: Sentence): void {
+  target.replaceChildren(...[sentence].flat().map(part => typeof part === 'string' ? el('span', '', part) : part));
+}
+export function paragraph(className: string, sentence: Sentence): HTMLElement { const p = el('p', className); put(p, sentence); return p; }
+
+/** With all the projects in view, a tab that is about one lets the person say which. The first is shown at once. */
+export function projectChoice(target: HTMLElement, name: string, projects: { id: string; title: string }[], show: (id: string) => void): void {
+  const selector = field(target, 'Proyecto', { name, value: projects[0].id, choices: projects.map(project => [project.id, project.title]) });
+  selector.addEventListener('change', () => show(selector.value)); show(selector.value);
+}
 
 export function dialog(title: string, subtitle?: Sentence): { dialog: HTMLDialogElement; body: HTMLElement; status: HTMLElement } {
   const d = el('dialog', 'dialog'); const top = el('header', 'dialog-heading'); const heading = el('h2', '', title); heading.tabIndex = -1; heading.id = `dialog-${crypto.randomUUID()}`; d.setAttribute('aria-labelledby', heading.id);

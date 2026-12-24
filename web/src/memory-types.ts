@@ -9,10 +9,16 @@ export interface Features {
   projects?: Record<string, { temporal_projection: boolean }> | null; tool_profiles?: string[];
 }
 export interface ProjectQuota { used: number; limit: number }
+/** A project offered to somebody (`to`, `by`: ids of users). Until it is accepted nothing changes. */
+export interface OwnerOffer { to: string; by: string; at: string }
 export interface ProjectCapabilities {
   permissions: ('read' | 'write' | 'publish' | 'validate')[];
+  /** The levels this person may hand on: only whoever administers the project has any. */
   share?: ShareLevel[];
+  /** It may offer the project to somebody else. */
   owner?: boolean;
+  owner_offer?: OwnerOffer | null;
+  can_accept_owner_offer?: boolean;
 }
 /** What the credential may do, computed by the server (`GET /v1/auth/me`): the portal shows controls from it; each route still decides.
  *  `delegate` per project for the grants of a user, `delegate_keys` for a new token. */
@@ -30,6 +36,11 @@ export function canOpenAccount({ actions }: Capabilities): boolean {
 /** Only the global administrator with a session gets `users.list` (`_capabilities` of the server): its routes answer 403 to anyone else. */
 export function canOpenDiagnostics({ actions }: Capabilities): boolean {
   return actions.includes('users.list');
+}
+/** The projects that wait for this person to accept them, also the ones it cannot enter yet. */
+export function offersTo({ projects }: Capabilities, actorId: string): { id: string; offer: OwnerOffer; fits: boolean }[] {
+  return Object.entries(projects ?? {}).flatMap(([id, { owner_offer, can_accept_owner_offer }]) =>
+    owner_offer?.to === actorId ? [{ id, offer: owner_offer, fits: !!can_accept_owner_offer }] : []);
 }
 /** How a key was issued; a newer server may send others. */
 export type KeyKind = 'legacy' | 'oauth' | 'ci' | 'service' | (string & {});
@@ -61,6 +72,8 @@ export interface OAuthRequest {
 export type OAuthDecision = { approve: false } | { approve: true; project_ids: string[]; level: ShareLevel; ttl_days: number };
 export interface OAuthDecided { status: 'approved' | 'denied'; redirect_to: string | null }
 export interface ProjectGrant { project_id: string; permissions: Scope[] }
+/** Who may enter a project. `level` is null when the permissions are not those of a level. */
+export interface ProjectMember { actor_id: string; username: string; level?: ShareLevel | null; permissions: Scope[]; owner: boolean; admin: boolean }
 export interface User { id: string; username: string; project_ids: string[]; scopes: Scope[] }
 export interface ListedUser extends User { disabled: boolean; grants: ProjectGrant[] }
 export interface UserState { id: string; username: string; disabled: boolean; sessions_revoked: number }
@@ -73,6 +86,8 @@ export interface ApiKey { id: string; name: string; kind?: KeyKind; client_id?: 
 export interface IssuedKey { id: string; name: string; kind?: KeyKind; token: string; project_ids: string[]; scopes: Scope[]; expires_at?: string | null; previous_id?: string; previous_expires_at?: string }
 export interface Project { id: string; title: string; categories?: string[]; capture_mode?: string; counts?: { notes: number; documents: number; sessions: number; jobs: number } }
 export interface Policy { capture_mode: 'off' | 'summary' | 'full'; temporal_projection: boolean }
+/** `GET /v1/projects/{id}/capture-policy`. `disabled_jobs`: the extractions that stopped because the server does not extract. */
+export interface CapturePolicy { capture_mode: Policy['capture_mode']; capture_allowed: boolean; extraction?: { server_enabled: boolean; pending_jobs: number; disabled_jobs: number } }
 export interface Source { uri: string; label?: string; sha256?: string }
 export interface Hit {
   ref: string; layer: Layer; project_id: string; item_id: string; title: string;
