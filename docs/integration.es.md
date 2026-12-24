@@ -162,6 +162,30 @@ kairos-mcp (servicio `memory-mcp`, versión 0.7.0) publica las 34 herramientas p
 
 El detalle (forma de la respuesta, conversión de argumentos, `rebuild_corpus`, entradas grandes) está en el [README de kairos-mcp](../mcp/README.es.md). Las variables del servicio, en [Configuración](configuration.es.md#kairos-mcp).
 
+#### Códigos de una herramienta rechazada
+
+Un resultado con `isError` lleva además un código estable en `_meta`, con la clave `kairos/code`:
+
+```json
+{"isError": true, "content": [{"type": "text", "text": "Error executing tool remember: Operation not permitted"}], "_meta": {"kairos/code": "forbidden"}}
+```
+
+Un programa decide con el código; el texto es para las personas y puede ser más largo. El código es el `error.code` que da la API HTTP para el mismo rechazo:
+
+| Código | Significado |
+|---|---|
+| `forbidden` | La credencial no tiene el permiso en ese proyecto |
+| `capture_disabled` | La captura del proyecto está desactivada |
+| `not_found` | No existe, o esta credencial no lo ve |
+| `conflict` | Ya hay otra versión u otro contenido |
+| `invalid_request` | Los argumentos no encajan con la herramienta |
+| `rate_limited`, `quota_exceeded`, `too_many_streams` | [Un límite](#reintentar-tras-un-429); la espera está en el texto |
+| `store_busy`, `store_timeout` | La base de datos está ocupada: reinténtalo en un momento |
+| `service_unavailable` | Kairos no ha podido responder: reinténtalo más tarde |
+| `unknown_tool` | No hay ninguna herramienta con ese nombre (solo en MCP) |
+
+La lista crece: trata un código que no conozcas como un rechazo sin causa conocida. Un resultado sin `isError` no lleva código, ni tampoco el de un servidor anterior a esta versión. Las respuestas HTTP, como el 401 de una credencial rechazada, conservan el código en su cuerpo.
+
 ### Lista corta de herramientas para agentes
 
 La lista completa ocupa unos 49.000 caracteres, que algunos clientes cargan en cada sesión. Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo ocho herramientas (unos 11.000 caracteres): `projects`, `search`, `context`, `get_observations`, `remember`, `event_status`, `timeline` y `details`. Sus definiciones son las mismas que en la lista completa, que sigue siendo el valor por defecto.

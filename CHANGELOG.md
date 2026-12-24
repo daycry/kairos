@@ -9,6 +9,7 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 ### Added
 
 - **Change the text generation after the setup.** An administrator asks for another provider or model in the portal, and `reconfigure` applies it on the server, asks for the key there and leaves the settings sealed again. The key never goes through the portal. In the advanced deployment the panel is read only. [How to change it](packaging/standalone/README.md#change-it-after-the-setup).
+- **A refused MCP tool says why with a stable code.** The result carries it in `_meta`, under `kairos/code`: `forbidden`, `capture_disabled`, `not_found`… They are the codes of the HTTP API, and the texts do not change. [The list](docs/integration.md#codes-of-a-refused-tool).
 
 ### Changed — Portal (identity-oauth, milestone H4)
 

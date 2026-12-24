@@ -46,7 +46,7 @@ def fail(status, body):
     message = error['message']
     if error['code'] == 'capture_disabled':
         message += ' [code=capture_disabled]'
-    raise ToolError(message)
+    raise ToolError(message, error['code'])
 
 
 class ApiClient:

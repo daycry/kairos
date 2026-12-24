@@ -166,6 +166,30 @@ kairos-mcp (service `memory-mcp`, version 0.7.0) publishes the 34 tools over *st
 
 The detail (shape of the answer, conversion of arguments, `rebuild_corpus`, large inputs) is in the [kairos-mcp README](../mcp/README.md). The variables of the service are in [Configuration](configuration.md#kairos-mcp).
 
+#### Codes of a refused tool
+
+A result with `isError` also carries a stable code in `_meta`, under the key `kairos/code`:
+
+```json
+{"isError": true, "content": [{"type": "text", "text": "Error executing tool remember: Operation not permitted"}], "_meta": {"kairos/code": "forbidden"}}
+```
+
+A program decides with the code; the text is for people and may be longer. The code is the `error.code` that the HTTP API gives for the same refusal:
+
+| Code | Meaning |
+|---|---|
+| `forbidden` | The credential does not have the permission in that project |
+| `capture_disabled` | The capture of the project is off |
+| `not_found` | It does not exist, or this credential does not see it |
+| `conflict` | Another version or another content is already there |
+| `invalid_request` | The arguments do not match the tool |
+| `rate_limited`, `quota_exceeded`, `too_many_streams` | [A limit](#retry-after-a-429); the wait is in the text |
+| `store_busy`, `store_timeout` | The database is busy: try again shortly |
+| `service_unavailable` | Kairos could not answer: try again later |
+| `unknown_tool` | There is no tool with that name (only in MCP) |
+
+The list grows: treat a code you do not know as a refusal without a known cause. A result without `isError` has no code, and neither does one from a server before this version. HTTP answers, such as the 401 of a refused credential, keep the code in their body.
+
 <a id="lista-corta-de-herramientas-para-agentes"></a>
 
 ### Short list of tools for agents

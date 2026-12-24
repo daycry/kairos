@@ -70,7 +70,7 @@ def translate(rule, arguments):
     for fixed in rule.get('fixed', []):
         fields[fixed['name']] = fixed['value']
     if PLACEHOLDER.search(path):
-        raise ToolError('A required argument is missing')
+        raise ToolError('A required argument is missing', 'invalid_request')
     body = (fields if whole is None else whole) if rule['method'] in ('POST', 'PUT') else None  # a POST always carries a JSON object, `{}` when empty
     return rule['method'], path, params or None, body
 
@@ -255,7 +255,7 @@ class Executor:
                 credential_refused()
             message = body['error'].get('message')
             if known == 200 and isinstance(message, str):
-                raise ToolError(message + lacking(name, identity))
+                raise ToolError(message + lacking(name, identity), 'forbidden')
         if status >= 400:
             fail(status, body)
         if not isinstance(body, dict):  # a success that is not an object (an array, nothing) is not an answer of the contract
