@@ -2,7 +2,7 @@ import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import { canOpenDiagnostics, type Capabilities, type CapturePolicy, type Policy, type Project } from './memory-types.ts';
 import { permissionNames } from './credentials.ts';
 import type { View } from './portal-routes.ts';
-import { button, check, el, field, formatError, formError, isolated, panel, paragraph, projectChoice, submitButton, confirmAction, type Sentence } from './portal-ui.ts';
+import { button, check, doneUnread, el, field, formatError, formError, isolated, panel, paragraph, projectChoice, submitButton, confirmAction, type Sentence } from './portal-ui.ts';
 
 interface CapturePanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; capabilities: Capabilities; projects: Project[]; projectId: string; actorId: string;
@@ -44,8 +44,9 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
     const box = el('div'); const said = el('p', 'form-status'); said.setAttribute('role', 'status'); const name = () => isolated(project.title);
     const leave = button('Salir del proyecto', () => confirmAction(signal, 'Salir del proyecto', ['Dejarás de ver «', name(), '» en tu próxima petición, y tus agentes y tokens también. Lo que has guardado se queda. Para volver, alguien que lo administre tendrá que darte acceso.'], async () => {
       if (leave.disabled) return; leave.disabled = true; said.textContent = '';
-      try { await api.removeMember(project.id, actorId); if (!signal.aborted) await moved('', ['Has salido de «', name(), '».']); }
-      catch (error) { if (!signal.aborted) { leave.disabled = false; said.textContent = formatError(error); } }
+      try { await api.removeMember(project.id, actorId); } catch (error) { if (!signal.aborted) { leave.disabled = false; said.textContent = formatError(error); } return; }
+      if (signal.aborted) return;
+      try { await moved('', ['Has salido de «', name(), '».']); } catch { if (!signal.aborted) said.textContent = doneUnread; }
     }), 'button danger quiet');
     box.append(leave, said); return box;
   }
@@ -60,11 +61,12 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
       send.disabled = true;
       try {
         await api.request('/v1/projects', 'POST', { id: id.value, title: title.value, capture_mode: 'off', temporal_projection: false });
-        // A late response must never replace a different view or its form.
-        if (form.isConnected) await moved(id.value, 'Proyecto creado. Ahora elige qué se guarda.');
       } catch (error) {
-        if (form.isConnected) status.textContent = error instanceof MemoryApiError && error.code === 'conflict' ? 'Ya hay un proyecto con ese identificador. Elige otro.' : formatError(error);
-      } finally { send.disabled = false; }
+        send.disabled = false; if (form.isConnected) status.textContent = error instanceof MemoryApiError && error.code === 'conflict' ? 'Ya hay un proyecto con ese identificador. Elige otro.' : formatError(error);
+        return;
+      }
+      // A late response must never replace a different view or its form.
+      if (form.isConnected) try { await moved(id.value, 'Proyecto creado. Ahora elige qué se guarda.'); } catch { status.textContent = doneUnread; }
     });
     return create;
   }

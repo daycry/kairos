@@ -54,6 +54,17 @@ test('whoever only takes part may leave, after it says what is lost; a refusal l
   assert.equal((await open('capture', { project: 'beta' })).button('Salir del proyecto'), undefined, 'only when the server says that it may');
 });
 
+test('leaving, or making a project, is said as done when the page cannot be read again', async () => {
+  let done = false; const handler = (path, _body, { method }) => {
+    if (method === 'DELETE' || method === 'POST') { done = true; return { removed: true }; }
+    if (done && path === '/v1/auth/me') return failed(503, 'service_unavailable');
+  };
+  let app = await open('capture', { project: 'beta', handler, capabilities: caps({ projects: { alpha: { permissions: everything }, beta: { permissions: ['read'], leave: true } } }) });
+  await app.click('Salir del proyecto'); await app.confirm('Confirmar'); assert.match(words(app.mount), /Hecho, pero no se pudo actualizar la página/); assert.equal(app.button('Salir del proyecto').disabled, true);
+  done = false; app = await open('capture', { handler }); await app.fill('id', 'nuevo'); await app.fill('title', 'Nuevo'); await app.click('Crear proyecto');
+  assert.match(words(app.mount), /Hecho, pero no se pudo actualizar la página/); assert.equal(app.button('Crear proyecto').disabled, true);
+});
+
 test('a new project opens, ready to choose what it keeps; without room there is no form', async () => {
   let projects = both; const app = await open('capture', { projects: both, handler: (path, body, options) => {
     if (path === '/v1/projects' && options.method === 'POST') { projects = [...both, { id: body.id, title: body.title, capture_mode: 'off' }]; return projects.at(-1); }
