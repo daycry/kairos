@@ -2479,10 +2479,12 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `SCRIPTS -p test_manual_sections.py` → `OK`
 
 **Criterios de aceptación**
-- [ ] Ya no menciona Observaciones como vista ni los contadores de Buscar
-- [ ] Ninguna guía envía a un nombre del menú antiguo («Configuración → …», «Tokens y claves», «Observaciones», «Operaciones», «Actividad» o «Historia» como entradas)
+- [x] Ya no menciona Observaciones como vista ni los contadores de Buscar — manual reescrito en los dos idiomas; `test_manual_sections` lee las entradas y pestañas de `portal-routes.ts` y falla si falta una (rojo con el manual anterior: las 7)
+- [x] Ninguna guía envía a un nombre del menú antiguo («Configuración → …», «Tokens y claves», «Observaciones», «Operaciones», «Actividad» o «Historia» como entradas) — `test_no_guide_sends_to_a_view_of_the_old_menu` mira en cada `.md` y en `web/*.html` los nombres que ya no existen (rojo: 82). «Operaciones» sigue siendo una pestaña: se ha repasado a mano
 
 **Alcance añadido en T-90 (hallazgo 18 de la revisión)**, cada fichero en inglés y en español: `docs/manual`, `docs/install`, `docs/server-install`, `docs/configuration`, `docs/identity`, `docs/operations`, `docs/operations-access`, `docs/operations-troubleshooting`, `docs/operations-upgrade`, `README` y `packaging/standalone/README`. En las secciones que hablan de una versión anterior del portal, el nombre de entonces es correcto. En `operations-troubleshooting`, «Trabajos fallidos» debe decir también que quien no es administrador global ve la causa en Inicio.
+
+**Notas (2026-12-24)**: fuera del alcance escrito se tocaron `client/README`, `docs/integration` y `web/docs.html`, que también enviaban al menú antiguo. La tabla de paridad ya tenía las acciones nuevas: `test_portal_parity` no cambia. «Volver a la 0.7.0» está en el README del paquete y en `server-install`. El README prometía que `reconfigure` siempre dice qué configuración queda; si se corta al principio o en los pasos 14-15 no dice nada: se corrigió el texto, no el código. **Pendiente**: las capturas de `docs/assets/screenshots` enseñan el menú antiguo; el manual ya no las usa, los README sí.
 
 ### T-106 — Reconfigurar la generación de texto desde el portal sin deshacer el sellado
 

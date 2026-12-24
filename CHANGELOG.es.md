@@ -34,6 +34,8 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 - **«Última edición» nombra a la persona y lo que usó**, no un identificador: el portal, una aplicación, un token o una clave. Las listas del equipo dan `updated_by_username` y `updated_with`. La migración añade una columna (versión 20 del esquema) y no borra nada.
 - **Archiva las listas de trabajo que ya no necesitas.** Dejan de verse en Trabajo y en las lecturas de los agentes, y no se borra nada: están en «Archivadas», con un botón para recuperarlas. Una tarea nueva también recupera la lista. Por API lo hacen `POST …/work-state/archive` y `POST …/team-work/archive`.
 - **Los botones siguen los permisos de cada proyecto.** Solo ves «Nueva memoria» o «Retirar» donde puedes usarlos.
+- **El manual de uso sigue el menú nuevo.** [Tiene una sección por cada página](docs/manual.es.md), con para qué sirve y qué permiso necesita. Las guías también nombran las páginas nuevas.
+- **Si vuelves a la 0.7.0**, termina antes cualquier `reconfigure` que se cortara a medias: la 0.7.0 no sabe terminarlo. [Cómo hacerlo](packaging/standalone/README.es.md#volver-a-la-070).
 
 ### Corregido
 

@@ -34,6 +34,8 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 - **«Última edición» (Last edit) names a person and what they used**, not an identifier: the portal, an application, a token or a key. The team lists give `updated_by_username` and `updated_with`. The migration adds one column (version 20 of the schema) and deletes nothing.
 - **Archive the work lists you no longer need.** They leave Trabajo (Work) and the reads of the agents, and nothing is deleted: they are in «Archivadas» (Archived), with a button to bring them back. A new task brings the list back too. `POST …/work-state/archive` and `POST …/team-work/archive` do it by API.
 - **The buttons follow the permissions of each project.** You only see «Nueva memoria» (New memory) or «Retirar» (Retire) where you can use them.
+- **The user manual follows the new menu.** [It has one section for each page](docs/manual.md), with what it is for and the permission it needs. The guides name the new pages too.
+- **If you go back to 0.7.0**, finish first any `reconfigure` that was cut halfway: 0.7.0 cannot finish it. [How to do it](packaging/standalone/README.md#go-back-to-070).
 
 ### Fixed
 
