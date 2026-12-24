@@ -906,6 +906,8 @@ class PublicOriginTests(unittest.TestCase):
             with self.subTest(value=value), patch.dict(os.environ, MEMORY_PUBLIC_URL=expected or value):
                 self.assertEqual(first_run.public_origin(value), expected or value)
                 self.assertEqual(public_url_from_env(), expected or value)
+            with self.subTest(value=value, given='to the server'), patch.dict(os.environ, MEMORY_PUBLIC_URL=value):
+                self.assertEqual(public_url_from_env(), expected or value)
         for value in ('http://kairos.example.com', 'https://localhost:5173', 'http://[::1]:5173', 'https://192.0.2.7', 'https://kairos.0x7f', 'https://user@kairos.example.com',
                       'https://kairos.example.com/app', 'https://kairos.example.com?x', 'https://kairos.example.com#x', 'https://kairos.example.com:0', 'https://kairos.example.com:70000',
                       'https://-kairos.example.com', 'https://kairos..example.com', 'https://', 'kairos.example.com'):
@@ -1212,6 +1214,17 @@ class StackSettingsTests(unittest.TestCase):
         self.assertIn('KAIROS_TRUSTED_PROXIES', (ROOT/'packaging'/'standalone'/'README.md').read_text(encoding='utf-8'))
         self.assertTrue(re.search(r'^# ?KAIROS_TRUSTED_PROXIES=', (ROOT/'packaging'/'standalone'/'variables.env').read_text(encoding='utf-8'), re.M),
                         'listed, commented out, in variables.env')
+
+    def test_the_options_of_oauth_can_be_set_as_in_the_advanced_deployment(self):
+        advanced = self.stack.yaml.safe_load((ROOT/'docker-compose.yml').read_text(encoding='utf-8'))['services']
+        for services in (self.stack.stack('multilingual-e5-small', 384)['services'], self.stack.registry_stack('multilingual-e5-small', 384)['services']):
+            for name, default in (('MEMORY_OAUTH_DCR', '1'), ('MEMORY_OAUTH_REDIRECT_HOSTS', ''), ('MEMORY_OAUTH_CIMD_HOSTS', '')):
+                with self.subTest(name=name):
+                    self.assertEqual(services['memory-api']['environment'][name], '${%s:-%s}' % (name, default))
+                    self.assertEqual(services['memory-api']['environment'][name], advanced['memory-api']['environment'][name])
+                    for file in ('README.md', 'README.es.md', 'variables.env'):
+                        self.assertIn(name, (ROOT/'packaging'/'standalone'/file).read_text(encoding='utf-8'))
+            self.assertEqual(services['memory-egress']['environment'], advanced['memory-egress']['environment'], 'the proxy lets through the same hosts')
 
     def digests(self):
         return '\n'.join(f'ghcr.io/daycry/kairos:{self.stack.VERSION}-{role}@sha256:{str(index) * 64}' for index, role in enumerate(self.stack.TAGS, 1)) + '\n'

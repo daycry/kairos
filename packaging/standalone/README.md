@@ -88,6 +88,43 @@ Wait for the API to start before you ask for the code, and follow the steps of t
 3. Press **Deploy the stack**. The jobs `prepare` and `memory-migrate` end with code 0. It is normal that the other services wait for the assistant. The `seal` job waits for it too, and ends with code 0 when the setup finishes.
 4. In **Containers**, open the console of `memory-api`, choose `/bin/sh` and run `cat /tmp/kairos-setup-code`. Follow the steps of the [first access](#first-access).
 
+## Update from 0.6.0
+
+Data, accounts, keys, permissions, settings and the Google client are kept. **Do not run `configure-google`**: it is only for installations without a Google client, or to [change it](#change-the-client-the-e-mail-or-the-address).
+
+If a program of yours creates or rotates keys with `POST /v1/keys`, [change it before you update](https://github.com/daycry/kairos/blob/main/CHANGELOG.md).
+
+1. Stop the stack and make a [copy of its six volumes](#backups). Agents and the portal stop from there until step 3 ends: what the copy and the download of the images take.
+2. Rename your `kairos-compose.yaml` to `kairos-compose-0.6.0.yaml`, which you need to go back, and save the one of the new version in its place.
+3. From the same folder and with the same `.env`, update:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml up -d
+   ```
+
+The portal can take a minute to come back. People and agents enter as before.
+
+- **With the offline ZIP**, extract the new version into another folder, copy your `.env`, run `docker image load -i images.tar` first and use the same command without `-f kairos-compose.yaml`.
+- **With Portainer**, update the stack with the new Compose file.
+
+### Go back to 0.6.0
+
+First revoke the `mpo_` tokens you have created (connected applications and CI). Version 0.6.0 [lets them in until they expire, without its protections](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.md#go-back-to-060). Do it in **Configuración → Tokens y claves** (Settings → Tokens and keys), or revoke everything of a person, **including their `mp_` keys**:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin revoke-keys --username lucia@example.com
+```
+
+Then start the Compose file of 0.6.0 again, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-compose.yaml) with that name:
+
+```sh
+docker compose -p kairos -f kairos-compose-0.6.0.yaml up -d
+```
+
+With the ZIP, run it in the folder of 0.6.0 without `-f kairos-compose-0.6.0.yaml`. With Portainer, put the 0.6.0 file back in the stack.
+
+The data, the other keys and the sign-in with Google stay. What was written after the update is kept too.
+
 ## Update from 0.5.0
 
 Release 0.5.0 used a password. From this version on, people sign in only with Google, and an existing installation gets its client with the `configure-google` job. Data, keys, permissions and settings are kept.
@@ -175,6 +212,17 @@ None is required for local use. With Docker Compose, copy `variables.env` to `.e
 | `KAIROS_NET` | `10.245.238` | First three octets of a free private network. The subnets .0/29 and .8/29 are used |
 | `KAIROS_EMBED_THREADS` | `2` | CPU threads of the semantic engine, from 1 to 32 |
 | `KAIROS_TRUSTED_PROXIES` | `<KAIROS_NET>.2/32,<KAIROS_NET>.9/32` | Proxies whose `X-Forwarded-For` header the API accepts to know the IP of the client. The value replaces the whole list: if you add an HTTPS proxy on another machine, keep the two default addresses and add only the exact IP of that proxy. Without it, all its clients share the IP of the proxy and its login lockout. Use addresses, or networks of at least /24 (IPv4) or /64 (IPv6), and never the ones of the clients |
+| `MEMORY_OAUTH_DCR` | `1` | `0` stops new OAuth applications from registering themselves. The ones already registered stay |
+| `MEMORY_OAUTH_REDIRECT_HOSTS` | Empty | Hosts, besides the computer of the user, that an application may send the browser back to. Exact names, separated by commas |
+| `MEMORY_OAUTH_CIMD_HOSTS` | Empty | Hosts whose application documents (CIMD) the server may download. Exact names, separated by commas |
+
+The three `MEMORY_OAUTH_*` are explained in [OAuth applications](https://github.com/daycry/kairos/blob/main/docs/configuration.md#oauth-applications). For example, for Cursor add this line to `.env`:
+
+```sh
+MEMORY_OAUTH_REDIRECT_HOSTS=www.cursor.com
+```
+
+After any change in `.env`, run `docker compose -p kairos -f kairos-compose.yaml up -d` again (with the ZIP, without `-f kairos-compose.yaml`). In Portainer, change the variables of the stack and update it.
 
 If the HTTPS proxy is on the host itself, it can point to `127.0.0.1:5173`. If it is on another machine, choose in `KAIROS_BIND` a private IP that only the proxy reaches. The portal records the exact origin of the browser, port included, and uses secure cookies over HTTPS. Do not expose the HTTP port to the Internet.
 

@@ -34,7 +34,7 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 | `unlink-identity --username U --email E` (or `--all`) | Takes that Google account away and closes the sessions of `U` |
 | `set-admin --username U [--off]` | Gives or takes away the global administration |
 | `disable-user --username U`, `enable-user --username U` | Suspends or gives back the access |
-| `revoke-keys --username U` | Revokes all their keys |
+| `revoke-keys --username U` | Revokes all their keys and tokens, and the approvals that an application has not used yet |
 | `revoke-legacy-keys [--dry-run]` | [Retires every `mp_` key](#retire-the-earlier-keys) of a person |
 | `set-key-limits --key-id ID …` | [Limits of its own](#give-a-key-its-own-limits) for a key |
 

@@ -77,7 +77,7 @@ def parse_public_url(value):
     if not match:
         raise ValueError('KAIROS_PUBLIC_URL must be an http(s) origin, for example https://kairos.example.com')
     origin, port = match.groups()
-    return origin + ('' if port is None or (port == ':443' and origin.startswith('https:')) else port)
+    return origin + ('' if port in (None, ':443' if origin.startswith('https:') else ':80') else port)
 
 
 def from_env(env=None):

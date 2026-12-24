@@ -2,7 +2,7 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow [its own steps](server-install.md#update-from-050).
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
 
 | I want to… | Command |
 |---|---|
@@ -241,6 +241,22 @@ The rollback is complete when the containers AND `:latest` point to the previous
 | `already_at_previous`, exit code **5** | You already were at the previous version. Nothing changed |
 
 To go forward again, correct the problem and run `--apply`: it will build again.
+
+### Go back to 0.6.0
+
+**Revoke the `mpo_` tokens before you go back**, both the ones of the connected applications and the CI tokens. Version 0.6.0 lets them in until they expire, as if they were API keys:
+
+- It does not check that a token was issued for the address of this server.
+- It does not have `/oauth/revoke`: an application cannot end its own token.
+- It does not hide them in the logs or in the memories it stores.
+
+As the general administrator, revoke them in **Configuración → Tokens y claves** (Settings → Tokens and keys). You can also revoke everything of a person from the console, **including their `mp_` keys**:
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-keys --username lucia@example.com
+```
+
+If you have already gone back, do it anyway: 0.6.0 has the same command. Applications cannot connect with OAuth in 0.6.0, so give each agent an API key ([client installation](install.md)).
 
 ### Go back to a version with passwords
 

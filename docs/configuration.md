@@ -4,7 +4,7 @@
 
 There are two ways to run the server, and each one is configured in its own way:
 
-- The **quick package** (Docker or Portainer) works with its defaults. You only need to read [its five variables](#variables-of-the-quick-package) and the [connection with Google](#google-setup-in-memory-api).
+- The **quick package** (Docker or Portainer) works with its defaults. You only need to read [its variables](#variables-of-the-quick-package) and the [connection with Google](#google-setup-in-memory-api).
 - The **advanced deployment** uses the Compose file of the repository and the `MEMORY_*` variables. The rest of the page is about it.
 
 The configuration of the server, the policy of each project and the configuration of a client are different things. Changing one does not change the others.
@@ -22,6 +22,8 @@ You can start with the defaults. If you need changes, create a `.env` file next 
 | `KAIROS_NET` | `10.245.238` | If the networks ending in `.0/29` and `.8/29` overlap another network |
 | `KAIROS_EMBED_THREADS` | `2` | To set the CPU of the search, between 1 and 32 threads |
 | `KAIROS_TRUSTED_PROXIES` | `<KAIROS_NET>.2/32,<KAIROS_NET>.9/32` | Only if your proxy arrives from another address and you want to record the real IP of the client. It follows the rules of [`MEMORY_TRUSTED_PROXIES`](#proxies-and-portal-networks) |
+
+`MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS` and `MEMORY_OAUTH_CIMD_HOSTS` also work here, as in the advanced deployment: see [OAuth applications](#oauth-applications).
 
 Decide the final address before the first setup: the wizard saves the origin you open the browser with, and changing the port or the domain later stops people from signing in until you run [`configure-google`](../packaging/standalone/README.md#change-the-client-the-e-mail-or-the-address) with the new address.
 
@@ -68,7 +70,7 @@ People only sign in with Google. In the quick package you give these data during
 
 | Variable | Default | Use |
 |---|---|---|
-| `MEMORY_PUBLIC_URL` | Empty | Fixed public origin, for example `https://kairos.example.com`. `localhost` and `127.0.0.1` are declared with HTTP; any other name, with HTTPS. It can include a port and a final slash, which is removed. Credentials, paths, queries and fragments are refused. The [OAuth metadata](#oauth-metadata) is built from it |
+| `MEMORY_PUBLIC_URL` | Empty | Fixed public origin, for example `https://kairos.example.com`. `localhost` and `127.0.0.1` are declared with HTTP; any other name, with HTTPS. It can include a port. A final slash and the usual port of the scheme (`:443` with HTTPS, `:80` with HTTP) are removed. Credentials, paths, queries and fragments are refused. The [OAuth metadata](#oauth-metadata) is built from it |
 | `MEMORY_OIDC_GOOGLE_CLIENT_ID` | Empty | Public identifier of the Google web client, for example `123-abc.apps.googleusercontent.com` (made up) |
 | `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE` | No path outside Compose | Compose sets `/run/secrets/memory_google_client_secret`, only in the API. It is the path inside the container |
 | `MEMORY_OIDC_ALLOWED_DOMAINS` | Empty | Google Workspace domains that may enter, separated by commas, for example `example.com`. They are compared with the domain (`hd`) that Google declares, exactly and without subdomains. A Gmail account has no domain, so it stays out. Empty: no restriction. An invalid value stops the start |
@@ -156,7 +158,8 @@ Putting a variable in `.env` only works if Compose passes it to the service:
 | Variables | How to change them |
 |---|---|
 | Those of [`.env`](#options-in-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` and `MEMORY_LOG_LEVEL` | In `.env`. Compose passes them to every service that uses them |
-| Those of Google, `MEMORY_LOGIN_MAX_FAILURES`, `MEMORY_LOGIN_WINDOW`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` and all those of the [request limits](#limits-of-requests-quota-and-streams) | In `.env`. Compose passes them only to `memory-api` |
+| Those of Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_LOGIN_MAX_FAILURES`, `MEMORY_LOGIN_WINDOW`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` and all those of the [request limits](#limits-of-requests-quota-and-streams) | In `.env`. Compose passes them only to `memory-api` |
+| `MEMORY_OAUTH_CIMD_HOSTS` | In `.env`. Compose passes it to `memory-api` and `memory-egress` |
 | `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_EMBED_WORKER_TIMEOUT`, `MEMORY_LOGIN_IPV6_PREFIX`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` and `MEMORY_TCP_*` | Compose does **not** pass them. Add them to the `environment` of the service in an override file |
 | `MEMORY_RETENTION_*_DAYS` and, in `memory-admin`, `MEMORY_BACKUP_*` | In the command, with `-e` |
 

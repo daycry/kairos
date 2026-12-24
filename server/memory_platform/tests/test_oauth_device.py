@@ -408,6 +408,12 @@ class PollTests(DeviceFixture):
         self.assertFalse(self.works(one[0]['token']))
         self.assertEqual(self.tokens(), 1)
 
+    def test_revoke_keys_also_ends_an_approval_that_waits_for_its_token(self):
+        code = self.approved()
+        self.assertEqual(self.store.operator_revoke_keys('leo')['keys_revoked'], 0)
+        self.says(code, 'access_denied')
+        self.assertEqual(self.tokens(), 0)
+
     def test_a_question_while_the_user_decides_waits_for_the_answer(self):
         actor = sign_in(self.auth, 'leo', '198.51.100.60')['actor']
         for approve, audited, outcome in ((True, 'oauth.approved', None), (False, 'oauth.denied', 'access_denied')):

@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 from fastapi.testclient import TestClient
 
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
-from memory_platform import egress, limits, oauth_clients
+from memory_platform import egress, limits, oauth_clients, store_oauth
 from memory_platform.auth import token_hash
 from memory_platform.errors import StoreBusy
 from memory_platform.tests.accounts import sign_in
@@ -158,6 +158,28 @@ class ExchangeTests(TokenFixture):
         self.refused(self.exchange(code), 'invalid_grant')
         self.observer.execute("INSERT INTO memory.project_grants VALUES(%s,'p1','write')", (self.leo,))
         self.assertEqual(self.exchange(code).status_code, 200, 'nothing was spent')
+
+    def test_revoke_keys_also_ends_an_approval_that_waits_for_its_token(self):
+        used, others = self.exchange(self.code()).json()['access_token'], self.code('ana', level='read')
+        code = self.code()
+        self.assertEqual(self.store.operator_revoke_keys('leo')['keys_revoked'], 1)
+        self.refused(self.exchange(code), 'invalid_grant')
+        self.assertFalse(self.works(used))
+        self.assertEqual(self.count("SELECT count(*) FROM memory.oauth_grants WHERE status='exchanged' AND actor_id=%s", self.leo), 1, 'the one that got its token keeps its state: a reuse is still noticed')
+        self.assertEqual(self.exchange(others).status_code, 200, 'the approval of another user')
+        self.assertEqual(self.exchange(self.code()).status_code, 200, 'a later approval is a new one')
+
+    def test_an_exchange_and_revoke_keys_at_once_leave_no_live_token(self):
+        # Real races on PostgreSQL, in both orders. The exchange locks the grant and then the user: it stops between the two, where a revocation that took them the other way round would deadlock.
+        exchange = lambda code: self.store.exchange_code(code, 'kairos-mem', BACK, VERIFIER)  # noqa: E731
+        revoke = lambda: self.store.operator_revoke_keys('leo')  # noqa: E731
+        code = self.code()
+        waited, one, two = self.run_held(lambda: exchange(code), revoke, store_oauth.hmac, 'compare_digest')
+        self.assertEqual((waited, two), (True, {'username': 'leo', 'keys_revoked': 1}))
+        self.assertFalse(self.works(one['token']))
+        code = self.code()
+        waited, one, two = self.run_pair(revoke, lambda: exchange(code), 'keys.revoked')
+        self.assertEqual((waited, one, two), (True, {'username': 'leo', 'keys_revoked': 0}, None))
 
     def test_the_registered_client_is_marked_with_its_token(self):
         back = 'http://localhost:4/callback'

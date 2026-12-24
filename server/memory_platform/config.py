@@ -42,7 +42,7 @@ def public_url_from_env() -> str:
     authority = host if port is None else f'{host}:{port}'
     if parsed.netloc.lower() != authority:
         raise ValueError(message)
-    if parsed.scheme == 'https' and port == 443:
+    if port == (443 if parsed.scheme == 'https' else 80):
         authority = host
     return f'{parsed.scheme}://{authority}'
 

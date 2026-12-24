@@ -70,6 +70,8 @@ def stack(model, dimensions):
             service['entrypoint'] = ['python', '-m', 'first_run', role]
             service['volumes'].append('settings:/state' + (':ro' if role == 'worker' else ''))
     api = services['memory-api']
+    for name in ('MEMORY_OAUTH_DCR', 'MEMORY_OAUTH_REDIRECT_HOSTS', 'MEMORY_OAUTH_CIMD_HOSTS'):  # from `.env`, as in the advanced deployment; memory-egress reads the last one too
+        api['environment'][name] = base['services']['memory-api']['environment'][name]
     api['volumes'] += ['provider:/provider', 'identity:/identity']  # written once by the setup; the `seal` job seals them read-only as soon as the setup ends (first_run.seal)
     api['networks'].pop('webui')
     api['networks']['portal-api']['ipv4_address'] = NETWORK+'.3'

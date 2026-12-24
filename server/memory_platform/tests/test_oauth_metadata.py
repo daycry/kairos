@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from memory_platform.app import create_app
 from memory_platform.config import Settings, public_url_from_env
 from memory_platform.errors import Unauthorized
+from memory_platform.oauth_routes import canonical_resource
 from memory_platform.tests.chain_harness import MCP_ROOT, chain_app
 
 URL = 'https://kairos.example.com'
@@ -188,9 +189,13 @@ class KairosMcpTests(unittest.TestCase):
     def test_both_read_the_public_url_in_the_same_way(self):
         self.assertTrue(MCP_ROOT.is_dir())
         from kairos_mcp.config import parse_public_url
-        for value in ('', '  ', URL, URL + '/', ' HTTPS://Kairos.Example.com:443/ ', URL + ':8443', 'http://127.0.0.1:5173', 'http://localhost:5173/', 'http://localhost:443', 'https://127.example.com'):
+        for value in ('', '  ', URL, URL + '/', ' HTTPS://Kairos.Example.com:443/ ', URL + ':8443', URL + ':80', 'http://127.0.0.1:5173', 'http://localhost:5173/', 'http://localhost:443', 'http://localhost:80/',
+                      'http://127.0.0.1:80', 'https://127.example.com'):
             with self.subTest(value=value), patch.dict(os.environ, {'MEMORY_PUBLIC_URL': value}):
-                self.assertEqual(parse_public_url(value), public_url_from_env())
+                public_url = public_url_from_env()
+                self.assertEqual(parse_public_url(value), public_url)
+                if public_url:  # with the port of the scheme in it, no resource would be the one of this server
+                    self.assertEqual(canonical_resource(public_url, public_url), public_url)
 
 
 if __name__ == '__main__':

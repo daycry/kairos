@@ -2,7 +2,7 @@
 
 # Instalar el servidor desde cero
 
-Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
+Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.6.0](#actualizar-desde-la-060) o [desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
 
 | Modalidad | Para quién | Embeddings |
 |---|---|---|
@@ -91,6 +91,25 @@ Si la API aún está arrancando, espera unos segundos y repite el último comand
 ### Completar el alta
 
 Sigue los pasos del [primer acceso](#primer-acceso). La búsqueda y los agentes funcionan sin conexión. Para entrar en el portal, el servidor y el navegador necesitan llegar a Google.
+
+## Actualizar desde la 0.6.0
+
+Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para cambiarlo.
+
+1. Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes](../CHANGELOG.es.md).
+2. Para el stack y copia sus seis volúmenes; las órdenes exactas están en [Copiar el paquete rápido](operations-backup.es.md#copiar-el-paquete-rápido). Los agentes y el portal se paran hasta que termina el paso 4.
+3. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva.
+4. Desde la misma carpeta y con el mismo `.env`, ejecuta:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml up -d
+   ```
+
+El portal puede tardar un minuto en volver. Las personas y los agentes entran como antes.
+
+Con el ZIP, ejecuta primero `docker image load -i images.tar` y omite `-f kairos-compose.yaml`. Con Portainer, actualiza el stack con el Compose nuevo.
+
+**Para volver atrás**, revoca antes los tokens `mpo_` que hayas creado, porque [la 0.6.0 no los trata bien](operations-upgrade.es.md#volver-a-la-060). Después ejecuta la misma orden con `kairos-compose-0.6.0.yaml`. La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-060) tiene los detalles.
 
 ## Actualizar desde la 0.5.0
 
@@ -229,7 +248,7 @@ Crea **una regla de configuración** (Rules → Configuration Rules) que apague 
 |---|---|
 | `/mcp` (y `/mcp/`) | el endpoint MCP |
 | `/.well-known/` | los metadatos de OAuth que leen los clientes antes de entrar |
-| `/oauth/` | la vuelta de Google (`/oauth/google/callback`) y, más adelante, el flujo de autorización |
+| `/oauth/` | la vuelta de Google (`/oauth/google/callback`) y la entrada de las aplicaciones OAuth |
 
 Expresión de ejemplo: `(http.host eq "kairos.example.com") and (starts_with(http.request.uri.path, "/mcp") or starts_with(http.request.uri.path, "/.well-known/") or starts_with(http.request.uri.path, "/oauth/"))`, con **Browser Integrity Check: Off**. Si tienes reglas WAF o de «Bot Fight Mode» que también actúan sobre esas rutas, ponles una excepción equivalente. No apagues el control para el resto del dominio: el portal sigue protegido.
 
