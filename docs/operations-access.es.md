@@ -34,30 +34,60 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 | `unlink-identity --username U --email E` (o `--all`) | Quita esa cuenta de Google y cierra las sesiones de `U` |
 | `set-admin --username U [--off]` | Da o quita la administración general |
 | `disable-user --username U`, `enable-user --username U` | Suspende o devuelve el acceso |
-| `revoke-keys --username U` | Revoca todas sus claves |
+| `revoke-keys --username U` | Revoca todas sus claves y tokens, y las aprobaciones que una aplicación aún no ha usado |
+| `revoke-legacy-keys [--dry-run]` | [Retira todas las claves `mp_`](#retirar-las-claves-anteriores) de las personas |
 | `set-key-limits --key-id ID …` | [Límites propios](#dar-límites-propios-a-una-clave) de una clave |
 
 No necesitan sesión, no muestran secretos y quedan en la auditoría sin actor. Un fallo se imprime como `<orden>_failed: <código>`, con salida distinta de 0. `conflict` significa que la orden dejaría a Kairos sin un administrador que pueda entrar: no cambia nada.
 
 ## Claves de los agentes
 
-Una clave se muestra **una sola vez**, al crearla o rotarla. El portal las gestiona en **Configuración → Claves para agentes** («claves de los agentes»). La lista enseña su nombre, sus diez primeros caracteres, proyectos, permisos, caducidad y último uso.
+Lo que se crea hoy es un **token de CI** (`mpo_…`), para un proceso sin navegador. Las claves `mp_…` de versiones anteriores siguen valiendo, pero ya no se crean. Aquí, «clave» es cualquiera de las dos.
+
+Una clave se muestra **una sola vez**, al crearla o rotarla. El portal las gestiona en **Configuración → Tokens y claves**. La lista enseña su nombre, tipo, sus diez primeros caracteres, proyectos, permisos, caducidad y último uso, y al administrador general, también las de los demás con su usuario. Cada persona tiene las suyas, con las aplicaciones que ha conectado, en **Mi cuenta → Aplicaciones conectadas**. El propietario de un proyecto no ve las de los miembros.
 
 - **Permisos.** Una clave nunca puede más que su dueño. Si le quitas un permiso, sus claves lo pierden en la petición siguiente.
-- **Caducidad.** No caduca salvo que lo pidas al crearla. Una clave caducada recibe 401, igual que una revocada.
+- **Quién.** Solo una sesión del portal con `admin` en cada proyecto crea un token. Una clave no puede crear ni rotar otra: recibe 403.
+- **Nivel.** Lectura, escritura o lectura y escritura. Otra combinación de permisos responde 422 `invalid_level`.
+- **Caducidad.** Un token vale 90, 180 o 365 días. Las claves `mp_…` conservan la suya, o ninguna. Una clave caducada recibe 401, igual que una revocada.
 - **Último uso.** Es orientativo: se guarda como mucho una vez por minuto. No prueba que una clave *no* se haya usado.
 - **Una clave por equipo o integración**, creada desde una sesión del portal. Así puedes cortar una sin parar las demás.
 
 ### Rotar una clave
 
-La clave nueva conserva dueño, nombre, proyectos, permisos, límites y caducidad. La antigua sigue valiendo durante la gracia: 24 horas por defecto, de 0 a 604.800 segundos (7 días).
+La sustituta es un token de CI: conserva dueño, nombre, proyectos, permisos y límites, y vale 90, 180 o 365 días desde ese momento. La antigua sigue valiendo durante la gracia: 24 horas por defecto, de 0 a 604.800 segundos (7 días).
 
-1. En **Claves para agentes**, ajusta **Gracia en segundos** y pulsa **Rotar**.
-2. Escribe la nueva en el fichero privado del cliente.
+1. En **Tokens y claves**, ajusta **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**.
+2. Escribe el nuevo en el fichero privado del cliente.
 3. Comprueba el cliente con `kairos doctor --online`.
 4. Revoca la antigua, o deja que venza la gracia.
 
-Pueden rotarla su dueño o el administrador general. Una clave ya rotada, revocada o caducada responde 409.
+Pueden rotarla, desde una sesión, su dueño o el administrador general, con `admin` en sus proyectos. Una clave ya rotada, revocada o caducada responde 409. También responden 409 las que no se rotan:
+
+- El token de una aplicación (`reconnect_required`): vuelve a conectarla.
+- La clave de un servicio, como la sonda: la renueva su orden de consola.
+- Una clave con `admin`: crea un token nuevo y revócala.
+
+### Retirar las claves anteriores
+
+Las claves `mp_…` de la 0.6.0 y versiones anteriores siguen valiendo, y muchas no caducan. Cuando ya no las necesites:
+
+1. Mira cuáles quedan y de quién son. No cambia nada:
+
+   ```sh
+   docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-legacy-keys --dry-run
+   ```
+
+2. Cambia cada programa: conéctalo con OAuth o dale un token de CI. **No olvides las claves que usas como administrador**, porque también se retiran:
+   - **La de `--verify-key-file`.** Como administrador general, crea en **Configuración → Tokens y claves** un token de CI con todos los proyectos y el nivel **Lectura**, guárdalo en ese fichero y compruébalo con `python scripts/deploy-memory.py --apply --verify-key-file <fichero>` en tu próxima actualización. Un token admite hasta 100 proyectos. Caduca, así que cámbialo antes.
+   - **Las de tus propios guiones y tareas programadas.** Da a cada uno un token de CI solo con sus proyectos y su nivel.
+3. Retíralas todas a la vez:
+
+   ```sh
+   docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-legacy-keys
+   ```
+
+Dejan de valer en la petición siguiente, también las que están en la gracia de una rotación. No toca los tokens (`mpo_…`) ni las claves de los servicios del propio servidor, como la sonda; `service_keys_skipped` cuenta las de una sonda creada por una versión anterior, que `probe-provision` marca como propias al volver a ejecutarlo. **No se puede deshacer.**
 
 ### Una clave filtrada o un equipo perdido
 
@@ -122,7 +152,7 @@ docker compose --profile memory-admin run --rm --no-deps memory-admin set-key-li
 
 ### Claves que comparten límite
 
-Una clave rotada y su sucesora comparten cuota y ritmo. Lo mismo ocurre con una clave creada *por otra clave*: rotar o crear claves así no da más margen, y una sola puede agotar el de toda la familia. Para una integración aparte, crea la clave desde una sesión del portal: empieza con su propio contador.
+Una clave rotada y su sucesora comparten cuota y ritmo. Lo mismo ocurre con las que una clave creó en la 0.6.0 o antes: una sola puede agotar el margen de toda la familia. Para una integración aparte, crea otro token: empieza con su propio contador.
 
 Por la misma razón, no hay un máximo por persona. Alguien con sesión puede crear varias claves, cada una con su cuota. Revisa la lista de vez en cuando.
 
@@ -158,7 +188,7 @@ Un programa del propio equipo que conecte a `127.0.0.1:5173` puede inventarse la
 
 ## Salida hacia Google
 
-La API llega a Google a través de `memory-egress`, un proxy que solo admite conexiones HTTPS a `accounts.google.com`, `oauth2.googleapis.com` y `www.googleapis.com`. `MEMORY_OAUTH_CIMD_HOSTS` añade otros nombres exactos, separados por comas; está vacía por defecto.
+La API llega a Google a través de `memory-egress`, un proxy que solo admite conexiones HTTPS a `accounts.google.com`, `oauth2.googleapis.com` y `www.googleapis.com`. `MEMORY_OAUTH_CIMD_HOSTS` añade otros nombres exactos, separados por comas, para los [documentos de las aplicaciones OAuth](configuration.es.md#aplicaciones-oauth); está vacía por defecto. Tras un cambio, recrea `memory-api` y `memory-egress`: los dos la leen.
 
 Si nadie puede entrar y el portal dice que Google no está disponible:
 
@@ -191,6 +221,8 @@ docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT ha
 | `invitation.created`, `invitation.revoked`, `invitation.accepted`, `invitation.grant_omitted` | La invitación; nunca su enlace ni su correo |
 | `key.created`, `key.revoked`, `key.limits_set`, `key.limits_cleared` | La clave |
 | `key.rotated` | La clave antigua y la nueva |
+| `keys.legacy_revoked` | Cuántas claves retiró `revoke-legacy-keys` y cuántas de un servicio dejó |
+| `key.kind_set` | La clave de la sonda que `probe-provision` marcó como de servicio |
 | `grants.replaced` | El usuario y sus permisos antes y después |
 | `member.set`, `member.removed` | El miembro del proyecto y sus permisos antes y después |
 | `project.offered`, `project.declined`, `project.offer_withdrawn`, `project.transferred` | Quién recibe el proyecto; al transferir, el dueño anterior y el nuevo |

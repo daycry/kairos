@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).parents[3]
 CONF = (ROOT / 'web' / 'nginx.conf').read_text(encoding='utf-8')
 WEB = (ROOT / 'web' / 'Dockerfile').read_text(encoding='utf-8')
+WELL_KNOWN = tuple('location = /.well-known/%s {' % name for name in ('oauth-protected-resource', 'oauth-protected-resource/mcp', 'oauth-authorization-server'))
 
 
 def block(header, text=CONF):
@@ -52,20 +53,41 @@ class McpRouteTests(unittest.TestCase):
         self.assertIn('upstream memory_api { server memory-api:8790; }', CONF)
 
     def test_t27_every_route_to_the_api_sends_the_address_of_the_client(self):
-        # CA-14: `$proxy_add_x_forwarded_for` (the peer of nginx appended to what came), in the four blocks that reach memory-api; `/mcp` goes to kairos-mcp, which does not use it
+        # CA-14: `$proxy_add_x_forwarded_for` (the peer of nginx appended to what came), in every block that reaches memory-api; `/mcp` goes to kairos-mcp, which does not use it
         header = 'proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;'
-        for location in ('location /memory-api/ {', 'location /v1/ {', 'location = /oauth/google/callback {', 'location = /health/ready {'):
+        for location in ('location /memory-api/ {', 'location /v1/ {', 'location = /oauth/google/callback {', 'location /oauth/ {', 'location = /health/ready {', *WELL_KNOWN):
             with self.subTest(location=location):
-                self.assertIn(header, directives(block(location)) if location != 'location = /health/ready {' else block(location))
+                self.assertIn(header, block(location))
         to_api = [line for line in CONF.splitlines() if 'proxy_pass http://memory-api' in line or 'proxy_pass http://memory_api' in line]
-        self.assertEqual(len(to_api), 4)
-        self.assertEqual(CONF.count('X-Forwarded-For'), 4, 'no other route sets it, and none sets it to a fixed value')
+        self.assertEqual(len(to_api), 8)
+        self.assertEqual(CONF.count('X-Forwarded-For'), 8, 'no other route sets it, and none sets it to a fixed value')
 
     def test_the_callback_of_google_leaves_its_code_in_no_log_and_no_referrer(self):
         callback = directives(block('location = /oauth/google/callback {'))
         for line in ('proxy_pass http://memory-api:8790;', 'error_log /dev/null;', 'add_header Referrer-Policy no-referrer always;'):
             self.assertIn(line, callback)
         self.assertFalse([line for line in callback if line.startswith('access_log')], 'the access log of the server has no query')
+
+    def test_t55_the_oauth_metadata_and_routes_reach_the_api_and_no_other_well_known_path_does(self):
+        for location in (*WELL_KNOWN, 'location /oauth/ {'):
+            with self.subTest(location=location):
+                for line in ('proxy_pass http://memory-api:8790;', 'proxy_set_header Host $http_host;', 'proxy_set_header X-Forwarded-Proto $scheme;'):
+                    self.assertIn(line, block(location))
+        # exact matches only: the rest of `/.well-known/` falls to `location /`, which is a 404
+        self.assertEqual(tuple(re.findall(r'location [^{]*well-known[^{]*\{', CONF)), WELL_KNOWN)
+        self.assertIn('return 404;', block('location / {'))
+
+    def test_t64_the_policies_of_the_portal_and_of_the_error_page_both_reach_the_browser(self):
+        # A location without `add_header` inherits the ones of the server, and nothing takes away the policy that the API sends with its page: the browser obeys both.
+        oauth = '\n'.join(directives(block('location /oauth/ {')))
+        self.assertNotIn('add_header', oauth)
+        self.assertNotIn('proxy_hide_header', oauth)
+        self.assertRegex(CONF, r"\n        add_header Content-Security-Policy \"[^\"]*frame-ancestors 'none'[^\"]*\" always;")
+
+    def test_t55_the_entry_pages_are_the_portal(self):
+        for path in ('/app/invite', '/app/connect', '/app/device'):
+            with self.subTest(path=path):
+                self.assertIn('try_files /portal.html =404;', block('location = %s {' % path))
 
     def test_the_test_target_replaces_both_upstreams_for_nginx_t(self):
         self.assertIn('memory-api:8790/127.0.0.1:8790', WEB)

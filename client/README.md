@@ -4,13 +4,13 @@
 
 Node installer and local MCP bridge for **Claude Code, Codex CLI and OpenCode**. Each agent starts a small stdio process that talks to the authenticated MCP of Kairos with a key. The extraction, the indexes and the memory stay in the server.
 
-> **This is the earlier client.** The recommended plugin for agents is [`kairos-mem`](https://github.com/daycry/kairos-mem), which keeps the memory on your computer. With the 0.6.0 server, this client is the way to connect an agent to the server with a key.
+> **This is the earlier client.** The recommended plugin for agents is [`kairos-mem`](https://github.com/daycry/kairos-mem), which keeps the memory on your computer. It also syncs with the server from 0.7.0. This client connects an agent with a key, for programs that cannot [sign in](../docs/install.md#connect-by-signing-in-without-a-key).
 
 It requires **Node.js 20.12 or later**. It has no npm dependencies, needs no Python and runs no third-party install scripts.
 
 ## Distribution status
 
-- Its name is `@daycry/kairos`, version `0.4.2`, and the executable is `kairos`. It works with the 0.6.0 server.
+- Its name is `@daycry/kairos`, version `0.4.2`, and the executable is `kairos`. It works with the 0.7.0 server.
 - **It is not published on npm.** A similar name in the registry is not this project. `npx @daycry/kairos install` will only work when it is published.
 - **The repository does not contain the package**: `artifacts/` is in `.gitignore`, so you have to build it.
 
@@ -25,7 +25,7 @@ npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos --versi
 ## Preparation
 
 1. If you have just installed the server, complete the wizard and create the project.
-2. In the portal, open **Configuración → Claves para agentes** (Settings → Agent keys) and create a key limited to the projects you need. `read` allows looking up; `write`, saving memory; `publish` and `validate`, publishing approved sources. Do not grant `admin`.
+2. In the portal, open **Configuración → Tokens y claves** (Settings → Tokens and keys) and create a token limited to the projects you need, with the permissions **Lectura y escritura** (Read and write) if the agent also saves memory. With a 0.7.0 server or earlier, the page is called **Claves para agentes** and creates a key.
 3. Save only the value of the key in a private file **outside the project**, for example `C:\Private\kairos-agent.key`. Do not use the portal cookie.
 4. Write down the base URL and the project ID. On the same computer the URL is `http://127.0.0.1:5173`; from another one, the HTTPS address of the server.
 5. If you are going to capture memory, turn on the policy of the project in the server. The basic installation captures nothing, and the installer does not change an `off` policy.

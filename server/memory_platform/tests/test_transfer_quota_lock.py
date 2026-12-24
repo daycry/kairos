@@ -64,7 +64,7 @@ class TransferQuotaLockTests(unittest.TestCase):
                 self.c, {'id': None}, 'project.offer_withdrawn', project, 'receiver')
 
     def test_invalid_offer_does_not_add_a_project_to_capabilities(self):
-        self.store._global_admin = self.store._issue_users = MagicMock()
+        self.store._global_admin = MagicMock()
         self.store._visible_projects = MagicMock(return_value=[])
         self.store._project_quota = MagicMock(return_value=None)
         self.store._received_offers.return_value = [

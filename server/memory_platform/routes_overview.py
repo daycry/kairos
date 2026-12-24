@@ -11,6 +11,7 @@ from pydantic import AwareDatetime, Field
 
 from . import models as m
 from .errors import Forbidden, NotFound
+from .oauth_routes import CHALLENGE
 from .portal_store import JOB_STATES, VALIDATION_STATUSES
 from .store_auth import key_alerts
 from .store_graph import DOCUMENT_REF
@@ -364,7 +365,7 @@ PROJECT_ID = Annotated[str, Query(max_length=64, pattern='^[a-z0-9][a-z0-9_-]{0,
 
 def add_overview_routes(app, store, identity):
     """The routes of A1, A5, A6 and A9 on the application, with the credential dependency of the rest."""
-    refused = {401: {'model': m.Error, 'description': 'No credential, or one that is revoked, expired or of a disabled user'}}
+    refused = {401: {'model': m.Error, 'headers': CHALLENGE, 'description': 'No credential, or one that is revoked, expired or of a disabled user'}}
     unknown = {**refused, 403: {'model': m.Error, 'description': 'The credential does not read this project'}}
 
     @app.get('/v1/overview', operation_id='kairos_overview', response_model=m.Overview, response_model_exclude_none=True,

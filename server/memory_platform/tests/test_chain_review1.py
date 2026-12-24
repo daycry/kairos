@@ -8,6 +8,7 @@ import unittest
 import uuid
 from unittest.mock import patch
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
 from memory_platform.auth import Auth

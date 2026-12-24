@@ -7,14 +7,17 @@ controls, Enter activates buttons and Space toggles checkboxes. Snapshots show
 the focus ring and redact the one-time key. Visual review remains a manual step.
 """
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
 import time
 import traceback
+from urllib.parse import parse_qsl, urlencode, urlsplit
 import uuid
 from playwright.sync_api import sync_playwright, expect
 from memory_platform.tests.e2e_fixture import start, BASE
@@ -479,14 +482,22 @@ def access_row(page, name):
     return page.locator('.access-row').filter(has=page.get_by_role('heading', name=name, exact=True))
 
 
-def select_access(form, projects, scopes):
-    for group, values in [('project_ids', projects), ('scopes', scopes)]:
-        for field in form.locator(f'input[name={group}]').all():
-            tab_to(field)
-            if field.is_checked() != (field.get_attribute('value') in values):
-                field.page.keyboard.press('Space')
-        for value in values:
-            expect(form.locator(f'input[name={group}][value="{value}"]')).to_be_checked()
+def select_projects(form, projects):
+    for field in form.locator('input[name=project_ids]').all():
+        tab_to(field)
+        if field.is_checked() != (field.get_attribute('value') in projects):
+            field.page.keyboard.press('Space')
+    for value in projects:
+        expect(form.locator(f'input[name=project_ids][value="{value}"]')).to_be_checked()
+
+
+def choose(field, label):
+    """An option of a native list, by its text and with the keyboard."""
+    tab_to(field)
+    field.page.keyboard.press('Home')
+    for _ in range(field.locator('option').all_inner_texts().index(label)):
+        field.page.keyboard.press('ArrowDown')
+    expect(field.locator('option:checked')).to_have_text(label)
 
 
 def open_settings(page, section):
@@ -530,7 +541,7 @@ def close_key_notice(page):
     token = notice.input_value()
     assert token
     tab_to(notice)
-    tab_to(button(page.get_by_role('dialog'), 'Copiar clave'))
+    tab_to(button(page.get_by_role('dialog'), 'Copiar token'))
     activate(button(page.get_by_role('dialog'), 'Cerrar'))
     expect(notice).to_have_count(0)
     assert token not in page.content()
@@ -551,26 +562,25 @@ def keys_flow(page, _other, client):
     expect(endpoint).to_have_value(BASE)
     tab_to(button(page, 'Copiar dirección'))
     form = page.locator('#create-key')
+    expect(form.locator('input[name=expires_at], input[name=scopes]')).to_have_count(0)
     type_field(form.locator('input[name=name]'), 'selection-check')
-    for projects, group in [([], 'Proyectos permitidos'), (['project-a'], 'Permisos comunes')]:
-        select_access(form, projects, [])
-        activate(button(form, 'Crear clave'))
-        invalid = form.get_by_role('group', name=group, exact=True)
-        expect(invalid).to_have_attribute('aria-invalid', 'true')
-        expect(invalid).to_be_focused()
+    select_projects(form, [])
+    activate(button(form, 'Crear token'))
+    invalid = form.get_by_role('group', name='Proyectos permitidos', exact=True)
+    expect(invalid).to_have_attribute('aria-invalid', 'true')
+    expect(invalid).to_be_focused()
     tokens = {}
-    for name, expiry in [('permanent', ''), ('temporary', '2099-05-04T10:00')]:
+    for name, level, days in [('permanent', 'Lectura y escritura', '90 días'), ('temporary', 'Lectura', '365 días')]:
         type_field(form.locator('input[name=name]'), name)
-        date = form.locator('input[name=expires_at]')
-        tab_to(date)
-        if expiry:
-            # Native segmented datetime-local accepts a canonical value independently of locale.
-            date.fill(expiry)
-        select_access(form, ['project-a'], ['read'])
-        activate(button(form, 'Crear clave'))
+        select_projects(form, ['project-a'])
+        choose(form.locator('select[name=level]'), level)
+        choose(form.locator('select[name=ttl_days]'), days)
+        activate(button(form, 'Crear token'))
         tokens[name] = close_key_notice(page)
+        assert tokens[name].startswith('mpo_')
         row = access_row(page, name)
-        expect(row).to_contain_text('2099' if expiry else 'Sin caducidad')
+        expect(row).to_contain_text('Permisos: ' + level)
+        expect(row).not_to_contain_text('Sin caducidad')
         expect(row).to_contain_text('Sin uso registrado')
     original = tokens['permanent']
     assert key_status(client, original) == 200
@@ -581,7 +591,7 @@ def keys_flow(page, _other, client):
     expect(permanent.locator('input[name=grace_seconds]')).to_have_value('86400')
     tab_to(permanent.locator('input[name=grace_seconds]'))
     snapshot(page, 'E2E-03-expiry-and-last-use')
-    activate(button(permanent, 'Rotar'))
+    activate(button(permanent, 'Cambiar por un token nuevo'))
     expect(page.locator('textarea[name=new-key]')).to_be_visible()
     snapshot(page, 'E2E-03-one-time-notice')
     replacement = close_key_notice(page)
@@ -590,7 +600,7 @@ def keys_flow(page, _other, client):
     expect(access_row(page, 'permanent')).to_have_count(2)
     temporary = access_row(page, 'temporary')
     type_field(temporary.locator('input[name=grace_seconds]'), '0')
-    activate(button(temporary, 'Rotar'))
+    activate(button(temporary, 'Cambiar por un token nuevo'))
     expect(page.get_by_role('dialog')).to_be_visible()
     assert key_status(client, tokens['temporary']) == 200
     activate(button(page.get_by_role('dialog'), 'Confirmar'))
@@ -601,6 +611,83 @@ def keys_flow(page, _other, client):
     confirm(page)
     expect(access_row(page, 'fixture-read')).to_contain_text('Revocada')
     expect(page.locator('textarea[name=new-key]')).to_have_count(0)
+
+
+def applications_flow(page, other, client):
+    """E2E-05 of the identity-oauth test plan (CA-42, CA-43): what enters as the user is in «Mi cuenta», and ends there. On a computer, on a phone and with the zoom at 200 %."""
+    login(page, 'apps-user', keyboard=True)
+    open_settings(page, 'keys')
+    form = page.locator('#create-key')
+    type_field(form.locator('input[name=name]'), 'nightly-build')
+    select_projects(form, ['project-a'])
+    choose(form.locator('select[name=level]'), 'Lectura')
+    activate(button(form, 'Crear token'))
+    for name, size in WINDOWS.items():  # the only time the token is shown: what to do with it is seen, and the notice closes, on any screen
+        page.set_viewport_size(dict(zip(('width', 'height'), size)))
+        notice = page.get_by_role('dialog')
+        tab_to(button(notice, 'Cerrar'))
+        in_view(notice.get_by_role('heading', name='Guarda el token ahora', exact=True))
+        snapshot(page, 'E2E-05-token-' + name)
+        tab_to(button(notice, 'Copiar token'))
+        in_view(button(notice, 'Copiar token'))
+        page.keyboard.press('Enter')
+        copied = notice.locator('.form-status', has_text='Token ')
+        in_view(copied)
+        snapshot(page, 'E2E-05-copied-' + name)
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    token = close_key_notice(page)
+    assert key_status(client, token) == 200
+
+    activate(page.locator('[data-view=account]'))
+    row = page.locator('.app-row').filter(has=page.get_by_role('heading', name='nightly-build', exact=True))
+    for text in ('Token para una automatización', 'Empieza por', token[:10], 'project-a', 'Lectura', 'Creación', 'Caducidad', 'Activa'):
+        expect(row).to_contain_text(text)
+    expect(row).not_to_contain_text('Sin uso registrado')  # the read above
+    application = page.locator('.app-row').filter(has=page.get_by_role('heading', name='Example Editor', exact=True))
+    for text in ('Aplicación', 'Nombre que dice la aplicación, sin verificar.', 'Empieza por', 'mpo_', 'project-a', 'Lectura'):
+        expect(application).to_contain_text(text)
+    expect(page.locator('.app-row').filter(has_text='Clave heredada')).to_contain_text('old-script')
+    expect(page.locator('.app-row')).to_have_count(3)
+    expect(page.locator('body')).not_to_contain_text('fixture-read')  # of project-manager, who administers the same project
+    expect(page.locator('body')).to_contain_text('Quien administra un proyecto no ve los de los demás miembros')
+
+    login(other, 'fixture-admin', keyboard=True)
+    open_settings(other, 'keys')
+    expect(access_row(other, 'nightly-build')).to_contain_text('Usuario: apps-user')
+    activate(other.locator('[data-view=account]'))
+    expect(other.get_by_text('Ninguna aplicación usa tu cuenta.', exact=True)).to_be_visible()
+
+    ended = 'Acceso revocado.'
+    status = page.locator('.form-status', has_text=ended)
+    for name, size in WINDOWS.items():
+        page.set_viewport_size(dict(zip(('width', 'height'), size)))
+        tab_to(button(page, 'Actualizar aplicaciones'))  # a new size does not scroll to the focus: it moves, as a person does
+        tab_to(button(application, 'Revocar'))
+        in_view(button(application, 'Revocar'))
+        snapshot(page, 'E2E-05-applications-' + name)
+        page.keyboard.press('Enter')
+        question = page.get_by_role('dialog')
+        expect(question).to_contain_text(re.compile(r'«Example Editor» \(empieza por mpo_\S{6}\) perderá el acceso en su próxima petición\.'))
+        in_view(button(question, 'Confirmar'))
+        snapshot(page, 'E2E-05-confirm-' + name)
+        activate(button(question, 'Cerrar'))
+        expect(question).not_to_be_visible()
+        expect(button(application, 'Revocar')).to_be_focused()
+    assert key_status(client, token) == 200, 'closing the question ends nothing'
+    page.set_viewport_size({'width': 375, 'height': 812})
+    activate(button(row, 'Revocar'))
+    confirm(page)
+    expect(status).to_be_focused()
+    in_view(status)
+    snapshot(page, 'E2E-05-revoked-phone')
+    expect(page.locator('.app-row')).to_have_count(2)
+    assert key_status(client, token) == 401
+    page.set_viewport_size({'width': 320, 'height': 400})
+    activate(button(application, 'Revocar'))
+    confirm(page)
+    expect(status).to_be_focused()
+    in_view(status)
+    snapshot(page, 'E2E-05-revoked-narrow-200')
 
 
 def global_users_flow(page, other, client):
@@ -615,7 +702,7 @@ def global_users_flow(page, other, client):
     login(other, 'managed-person', keyboard=True)
     csrf = other.request.get(API + '/auth/me').json()['csrf_token']
     issued = other.request.post(API + '/keys', headers={'Origin': BASE, 'X-CSRF-Token': csrf},
-                                data={'name': 'managed-read', 'project_ids': ['project-a'], 'scopes': ['read']})
+                                data={'name': 'managed-read', 'project_ids': ['project-a'], 'scopes': ['read'], 'ttl_days': 90})
     assert issued.status == 200
     token = issued.json()['token']
     assert key_status(client, token) == 200
@@ -699,10 +786,10 @@ def delegation_flow(page, other, _client):
     expect(other.locator('[data-section]')).to_have_count(2)
     expect(other.locator('select[name=policy-project]')).to_have_count(0)
     inventory = other.locator('[data-section=keys]')
-    expect(inventory).to_have_text('Mis claves')
+    expect(inventory).to_have_text('Mis tokens y claves')
     expect(other.locator('#create-user, #create-key')).to_have_count(0)
     activate(inventory)
-    expect(other.get_by_text('Sin claves emitidas.', exact=True)).to_be_visible()
+    expect(other.get_by_text('Sin tokens ni claves.', exact=True)).to_be_visible()
     expect(other.locator('#create-user, #create-key')).to_have_count(0)
     snapshot(other, 'E2E-04-non-admin')
 
@@ -745,13 +832,344 @@ def invitation_flow(page, other, _client):
     expect(access_row(page, 'invited-person@example.invalid').first).to_contain_text('Aceptada')
 
 
+def connect_flow(page, other, client):
+    """E2E-03 of the identity-oauth test plan (CA-32, CA-34): an application that registered itself with our name asks, and the user answers."""
+    back, verifier, state = 'http://127.0.0.1:53682/callback', 'synthetic-verifier-' + 'v' * 40, 'synthetic state&1'
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+    registered = client.post(BASE + '/oauth/register', data={'client_name': 'Kairos Mem', 'redirect_uris': ['http://127.0.0.1/callback'], 'token_endpoint_auth_method': 'none'})
+    assert registered.status == 201, registered.text()
+    page.route('http://127.0.0.1:53682/**', lambda route: route.fulfill(content_type='text/html', body='<h1>The program has the answer</h1>'))
+
+    def ask(client_id):
+        page.goto(BASE + '/oauth/authorize?' + urlencode({'response_type': 'code', 'client_id': client_id, 'redirect_uri': back, 'code_challenge': challenge, 'code_challenge_method': 'S256',
+                                                         'state': state, 'scope': 'read write', 'resource': BASE}))
+        assert page.url.startswith(BASE + '/app/connect?request='), page.url
+        return page.url
+
+    def answered():
+        expect(page.get_by_role('heading', name='The program has the answer', exact=True)).to_be_visible()
+        assert page.url.startswith(back + '?'), page.url
+        found = dict(parse_qsl(urlsplit(page.url).query))
+        assert (found.pop('state'), found.pop('iss')) == (state, BASE)
+        return found
+
+    def heading(name):
+        return page.get_by_role('heading', name=name, exact=True)
+
+    address = ask(registered.json()['client_id'])
+    expect(heading('Una aplicación quiere conectarse a Kairos')).to_be_visible()
+    snapshot(page, 'E2E-03-connect-sign-in')
+    at_google(page, 'connect-user')
+    activate(button(page, 'Entrar con Google'))
+    expect(heading('Una aplicación sin verificar pide acceso a tu memoria')).to_be_focused()
+    assert page.url == address, 'the login comes back to the same request'
+    body = page.locator('body')
+    for text in ('Kairos Mem', 'Nombre que dice la aplicación, sin verificar', '127.0.0.1:53682 (este equipo)', back, 'connect-user', 'solo si acabas de iniciar tú esta conexión'):
+        expect(body).to_contain_text(text)
+    level, days = page.get_by_label('Nivel de acceso', exact=True), page.get_by_label('Duración del acceso', exact=True)
+    alfa, beta = page.get_by_label('Proyecto Alfa (project-a)', exact=True), page.get_by_label('Privado Beta (project-b)', exact=True)
+    expect(level).to_have_value('read_write')
+    expect(days).to_have_value('90')
+    expect(alfa).not_to_be_checked()
+    expect(beta).to_have_count(0)
+    snapshot(page, 'E2E-03-connect-consent')
+    activate(button(page, 'Permitir acceso'))
+    projects = page.get_by_role('group', name='Proyectos', exact=True)
+    expect(projects).to_be_focused()
+    expect(projects).to_have_attribute('aria-invalid', 'true')
+    expect(projects).to_have_accessible_description('Elige al menos un proyecto.')
+    tab_to(level)
+    page.keyboard.press('Home')  # the first one: `read`
+    expect(level).to_have_value('read')
+    toggle(alfa)
+    expect(projects).not_to_have_attribute('aria-invalid', 'true')
+    toggle(beta)
+    tab_to(level)
+    page.keyboard.press('ArrowDown')
+    expect(level).to_have_value('write')
+    expect(beta).to_have_count(0)
+    expect(alfa).to_be_checked()
+    expect(page.get_by_role('status')).to_contain_text('1 proyecto')
+    tab_to(days)
+    page.keyboard.press('ArrowDown')
+    expect(days).to_have_value('180')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    level.scroll_into_view_if_needed()
+    snapshot(page, 'E2E-03-connect-mobile')
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    activate(button(page, 'Permitir acceso'))
+    code = answered().pop('code')
+    exchange = {'grant_type': 'authorization_code', 'code': code, 'client_id': registered.json()['client_id'], 'redirect_uri': back, 'code_verifier': verifier}
+    issued = client.post(BASE + '/oauth/token', form=exchange)
+    assert issued.status == 200, issued.text()
+    token = issued.json()
+    assert (token['scope'], token['expires_in']) == ('write', 180 * 86400)
+    key = client.get(API + '/auth/me', headers={'Authorization': 'Bearer ' + token['access_token']}).json()['key']
+    assert (key['project_ids'], sorted(key['scopes']), key['kind']) == (['project-a'], ['publish', 'validate', 'write'], 'oauth'), key
+
+    page.goto(address)
+    expect(heading('Esta petición ya no sirve')).to_be_visible()
+    snapshot(page, 'E2E-03-connect-gone')
+    ask('kairos-mem')
+    expect(heading('Kairos Mem pide acceso a tu memoria')).to_be_focused()
+    expect(body).to_contain_text('Aplicación de Kairos')
+    snapshot(page, 'E2E-03-connect-own')
+    # Another page of the same session renews its CSRF token: the answer is refused once, and what was chosen stays.
+    page.evaluate("fetch('/memory-api/v1/auth/me').then(answer => answer.json())")
+    toggle(alfa)
+    activate(button(page, 'Permitir acceso'))
+    expect(page.get_by_role('status')).to_contain_text('Revisa los proyectos y vuelve a responder')
+    expect(alfa).to_be_checked()
+    activate(button(page, 'Rechazar'))
+    assert answered()['error'] == 'access_denied'
+
+
+def in_view(target):
+    """Whole, inside the window and with nothing on top, without scrolling: where the user looks."""
+    expect(target).to_be_visible()
+    found = target.evaluate("""async element => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const {left, top, right, bottom} = element.getBoundingClientRect();
+        // 5 px inside: the corners of a dialog are round
+        const free = [[left + 5, top + 5], [(left + right) / 2, (top + bottom) / 2], [left + 5, bottom - 5]].every(point => element.contains(document.elementFromPoint(...point)));
+        return {left, top, right, bottom, free, width: innerWidth, height: innerHeight, document: document.documentElement.scrollWidth};
+    }""")
+    print('QA_BOX ' + json.dumps({'text': target.inner_text()[:60], **{name: round(value) for name, value in found.items()}}, ensure_ascii=False), flush=True)
+    assert found['free'] and found['top'] >= 0 and found['left'] >= 0 and found['bottom'] <= found['height'] and found['right'] <= found['width'], found
+    assert found['document'] <= found['width'], found
+
+
+# In CSS pixels: a computer and a phone, and with the zoom at 200 %, which halves them, the computer and one of 640 x 800.
+WINDOWS = {'computer': (1280, 900), 'phone': (375, 812), 'computer-200': (640, 450), 'narrow-200': (320, 400)}
+
+
+def connect_accounts_flow(page, _other, client):
+    """E2E-03, with two tabs of one browser (CA-34): the other one renews the session or enters with another account. Whatever goes wrong is said where it is seen, on any screen."""
+    tab = page.context.new_page()
+    tab.set_default_timeout(7000)
+    registered = client.post(BASE + '/oauth/register', data={'client_name': 'Agente', 'redirect_uris': ['http://127.0.0.1/callback'], 'token_endpoint_auth_method': 'none'})
+    alfa, allow = page.get_by_label('Proyecto Alfa (project-a)', exact=True), button(page, 'Permitir acceso')
+    notice = page.locator('.connect-notice')
+
+    def ask():
+        page.goto(BASE + '/oauth/authorize?' + urlencode({'response_type': 'code', 'client_id': registered.json()['client_id'], 'redirect_uri': 'http://127.0.0.1:53682/callback', 'code_challenge': 'c' * 43,
+                                                         'code_challenge_method': 'S256', 'state': 's', 'scope': 'read', 'resource': BASE}))
+
+    def answer(url, status, code):
+        page.route(url, lambda route: route.fulfill(status=status, json={'error': {'code': code, 'message': 'x'}}))
+
+    page.bring_to_front()
+    page.set_viewport_size({'width': 375, 'height': 812})
+    ask()
+    answer('**/v1/auth/google/start', 503, 'google_unavailable')
+    activate(button(page, 'Entrar con Google'))
+    in_view(page.get_by_text('Google no responde'))
+    page.unroute('**/v1/auth/google/start')
+    at_google(page, 'connect-user')
+    activate(button(page, 'Entrar con Google'))
+    expect(alfa).to_be_visible()
+    for screen, (width, height) in WINDOWS.items():
+        page.set_viewport_size({'width': width, 'height': height})
+        ask()
+        activate(allow)
+        in_view(page.get_by_text('Elige al menos un proyecto.', exact=True))
+        toggle(alfa)
+        answer('**/decision', 503, 'temporarily_unavailable')
+        activate(allow)
+        expect(allow).to_be_focused()
+        in_view(page.get_by_role('status'))
+        in_view(allow)
+        page.unroute('**/decision')
+        tab.goto(BASE + '/app/')  # each page of the portal renews the CSRF token
+        expect(button(tab, 'Salir')).to_be_visible()
+        page.bring_to_front()
+        activate(allow)
+        expect(notice).to_contain_text('Revisa los proyectos y vuelve a responder')
+        expect(notice).to_be_focused()
+        in_view(notice)
+        snapshot(page, 'E2E-03-connect-notice-' + screen)
+        expect(alfa).to_be_checked()
+        tab.reload()
+        expect(button(tab, 'Salir')).to_be_visible()
+        page.bring_to_front()
+        answer('**/v1/oauth/requests/*', 503, 'temporarily_unavailable')
+        activate(allow)
+        in_view(page.locator('.connect-page .field-error'))
+        in_view(button(page, 'Volver a intentar'))
+        page.unroute('**/v1/oauth/requests/*')
+        activate(button(page, 'Volver a intentar'))
+        in_view(notice)
+
+    for screen, (width, height), before, after in zip(WINDOWS, WINDOWS.values(), ('connect-user', 'fixture-admin') * 2, ('fixture-admin', 'connect-user') * 2):
+        page.set_viewport_size({'width': width, 'height': height})
+        ask()
+        expect(page.locator('.key-dates')).to_contain_text(before)
+        toggle(alfa)
+        tab.goto(BASE + '/app/')
+        button(tab, 'Salir').click()
+        at_google(tab, after)
+        button(tab, 'Entrar con Google').click()
+        expect(button(tab, 'Salir')).to_be_visible()
+        page.bring_to_front()
+        activate(allow)
+        expect(notice).to_have_text(f'Ahora estás con la cuenta {after}. Revisa la petición antes de responder.')
+        expect(notice).to_be_focused()
+        in_view(notice)
+        snapshot(page, 'E2E-03-connect-other-account-' + screen)
+        expect(page.locator('.key-dates')).to_contain_text(after)
+        expect(alfa).not_to_be_checked()
+        activate(allow)
+        in_view(page.get_by_text('Elige al menos un proyecto.', exact=True))
+        assert page.url.startswith(BASE + '/app/connect?request='), 'nothing was approved with an account nobody chose'
+
+    # What other people write neither widens the page nor covers or turns what Kairos says of it.
+    marks = 'Kai' + '\u0488\u20dd' * 58
+    asked = {'client': {'name': marks, 'kind': 'dcr', 'host': None}, 'projects': [
+        {'id': 'project-a', 'title': 'Notas \u202e)enim(', 'levels': ['read']}, {'id': 'project-b', 'title': 'Beta ' + '\u0488\u20dd' * 100, 'levels': ['read']}]}
+
+    def changed(route):
+        response = route.fetch()
+        route.fulfill(response=response, json={**response.json(), **asked})
+    page.route('**/v1/oauth/requests/*', changed)
+    for width, height in WINDOWS.values():
+        page.set_viewport_size({'width': width, 'height': height})
+        ask()
+        said = page.get_by_text('Nombre que dice la aplicación, sin verificar')
+        said.scroll_into_view_if_needed()
+        in_view(said)
+        name = page.locator('.connect-name').bounding_box()
+        assert name['y'] + name['height'] <= said.bounding_box()['y'] + 1, 'the name ends before what Kairos says of it'
+        # The id is drawn from left to right after its title: its first letter is at the left of its last one.
+        drawn = page.locator('.connect-projects bdi').nth(1).evaluate("""element => {
+            const at = index => { const range = document.createRange(); range.setStart(element.firstChild, index); range.setEnd(element.firstChild, index + 1); return range.getBoundingClientRect().left; };
+            return [element.textContent, at(0) < at(element.textContent.length - 1)];
+        }""")
+        assert drawn == ['project-a', True], drawn
+        assert page.locator('.connect-projects').evaluate('list => list.scrollWidth <= list.clientWidth'), 'nor the list'
+    page.set_viewport_size({'width': 375, 'height': 812})
+    ask()
+    page.locator('.connect-warning').scroll_into_view_if_needed()
+    snapshot(page, 'E2E-03-connect-foreign-text')
+    page.locator('.connect-projects').scroll_into_view_if_needed()
+    snapshot(page, 'E2E-03-connect-foreign-projects')
+    asked['client'] = {'name': 'Agente', 'kind': 'cimd', 'host': 'a' * 60 + '.' + 'b' * 60 + '.example.com'}
+    ask()
+    in_view(page.get_by_role('heading', name='Una aplicación de ' + asked['client']['host'], exact=False))
+    snapshot(page, 'E2E-03-connect-long-host')
+
+
+def device_flow(page, other, client):
+    """E2E-04 of the identity-oauth test plan (CA-40, CA-41): a program without a browser shows a code, and the user writes it here and answers. The warnings are in view on any screen."""
+    grant = {'grant_type': 'urn:ietf:params:oauth:grant-type:device_code', 'client_id': 'kairos-mem'}
+    warned = page.get_by_text('Lo pide un programa que dice ser Kairos Mem, quizá en otro equipo. Si alguien te ha enviado este enlace o este código, recházalo.', exact=True)
+    own = page.get_by_text('Escribe solo un código que te haya dado un programa que acabas de iniciar tú.', exact=False)
+    field, follow = page.get_by_label('Código', exact=True), button(page, 'Continuar')
+    asked = heading_of(page, 'Un programa que dice ser Kairos Mem pide acceso a tu memoria')
+    sent = []
+    page.on('request', lambda request: sent.append(urlsplit(request.url).path) if request.method == 'POST' else None)
+
+    def start():
+        answer = client.post(BASE + '/oauth/device_authorization', form={'client_id': 'kairos-mem', 'scope': 'read write', 'resource': BASE})
+        assert answer.status == 200, answer.text()
+        return answer.json()
+
+    def poll(device):
+        answer = client.post(BASE + '/oauth/token', form={**grant, 'device_code': device['device_code']})
+        return answer.json().get('error') or answer.json()
+
+    # The link with the code already in it: without a session only Google, and at the return the code is there and nothing was sent.
+    device = start()
+    assert poll(device) == 'authorization_pending'
+    page.goto(device['verification_uri_complete'])
+    expect(button(page, 'Entrar con Google')).to_be_visible()
+    expect(field).to_have_count(0)
+    snapshot(page, 'E2E-04-device-sign-in')
+    at_google(page, 'connect-user')
+    activate(button(page, 'Entrar con Google'))
+    expect(field).to_have_value(device['user_code'])
+    assert page.url == device['verification_uri_complete'], page.url
+    sent.clear()
+    for screen, (width, height) in WINDOWS.items():
+        page.set_viewport_size({'width': width, 'height': height})
+        page.reload()
+        expect(heading_of(page, 'Conectar un equipo sin navegador')).to_be_focused()
+        expect(field).to_have_value(device['user_code'])
+        in_view(own)
+        snapshot(page, 'E2E-04-device-code-' + screen)
+        assert not sent, sent
+        activate(follow)
+        expect(asked).to_be_focused()
+        in_view(asked)
+        in_view(warned)
+        snapshot(page, 'E2E-04-device-consent-' + screen)
+        expect(page.locator('.key-dates')).to_contain_text(device['user_code'])
+        expect(page.locator('body')).not_to_contain_text('Cualquier programa de tu equipo puede presentarse así')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        sent.clear()
+    page.set_viewport_size({'width': 1280, 'height': 900})
+
+    # Another user has no way to it, not even with its identifier; at the address of the applications it is not shown to its own user either.
+    login(other, 'fixture-admin', keyboard=True)
+    headers = {'Origin': BASE, 'X-CSRF-Token': page.request.get(API + '/auth/me').json()['csrf_token']}
+    request_id = page.request.post(API + '/oauth/device/verify', data={'user_code': device['user_code']}, headers=headers).json()['request_id']
+    assert other.request.get(API + '/oauth/requests/' + request_id).status == 404
+    page.goto(BASE + '/app/connect?request=' + request_id)
+    expect(heading_of(page, 'Falta el código del programa')).to_be_visible()
+    expect(button(page, 'Permitir acceso')).to_have_count(0)
+    activate(page.get_by_role('link', name='Escribir el código', exact=True))
+    type_field(field, device['user_code'].lower().replace('-', ' '))
+    page.keyboard.press('Enter')
+    expect(asked).to_be_focused()
+    toggle(page.get_by_label('Proyecto Alfa (project-a)', exact=True))
+    activate(button(page, 'Permitir acceso'))
+    expect(heading_of(page, 'Acceso permitido')).to_be_visible()
+    assert page.url == BASE + '/app/device', 'the code is not in the address any more'
+    snapshot(page, 'E2E-04-device-approved')
+    issued = poll(device)
+    assert (issued['token_type'], issued['scope']) == ('Bearer', 'read write'), 'the next question has the token'
+    bearer = {'Authorization': 'Bearer ' + issued['access_token']}
+    assert client.get(API + '/auth/me', headers=bearer).json()['key']['project_ids'] == ['project-a']
+
+    # Refused.
+    device = start()
+    page.goto(device['verification_uri_complete'])
+    activate(follow)
+    expect(asked).to_be_focused()
+    activate(button(page, 'Rechazar'))
+    expect(heading_of(page, 'Acceso rechazado')).to_be_visible()
+    assert poll(device) == 'access_denied'
+
+    # Five wrong codes: the sixth is not looked for, also if it is good, and the rest of the portal goes on.
+    device = start()
+    page.goto(device['verification_uri'])
+    for letter in 'BCDFG':
+        type_field(field, letter * 8)
+        page.keyboard.press('Enter')
+        expect(field).to_have_accessible_description(re.compile('Este código no sirve'))
+    snapshot(page, 'E2E-04-device-wrong')
+    type_field(field, device['user_code'])
+    page.keyboard.press('Enter')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    expect(page.get_by_role('status')).to_contain_text('Has escrito demasiados códigos que no sirven. Podrás volver a intentarlo en 15 minutos.')
+    page.get_by_role('status').scroll_into_view_if_needed()
+    snapshot(page, 'E2E-04-device-too-many')
+    page.goto(BASE + '/app/')
+    expect(button(page, 'Salir')).to_be_visible()
+    assert poll(device) == 'authorization_pending'
+
+
+def heading_of(page, name):
+    return page.get_by_role('heading', name=name, exact=True)
+
+
 def run_access_views():
     # Keep one-time key displays out of traces, and never share cookies between actors.
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
         for name, flow in (('E2E-01-global-users', global_users_flow), ('E2E-02-my-account', account_flow),
-                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow)):
-            page = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
+                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-05-applications', applications_flow), ('E2E-03-connect-application', connect_flow), ('E2E-03-connect-accounts', connect_accounts_flow), ('E2E-04-device-code', device_flow)):
+            page = browser.new_context(locale='es-ES', timezone_id='Europe/Madrid').new_page()  # its own context, where a flow may open another tab
             other = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
             client = pw.request.new_context()
             try:
@@ -761,7 +1179,7 @@ def run_access_views():
             finally:
                 client.dispose()
                 other.close()
-                page.close()
+                page.context.close()
         browser.close()
 
 

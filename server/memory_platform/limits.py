@@ -33,7 +33,7 @@ from .observability import log_event, log_failure
 
 # The fixed message of each code. The number of seconds goes at the end, in the brackets, and is the one of the header.
 MESSAGES = {'rate_limited': 'Rate limit exceeded', 'quota_exceeded': 'Daily write quota exceeded',
-            'too_many_streams': 'Too many activity streams'}
+            'too_many_streams': 'Too many activity streams', 'too_many_codes': 'Too many wrong codes'}
 # The refusals counted in `/metrics` (`kairos_limit_rejections`, by class of operation and reason; CA-21) and logged as `limit_rejected`.
 LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams')
 
@@ -49,10 +49,13 @@ LIMIT_REASONS = ('rate_limited', 'quota_exceeded', 'too_many_streams')
 CLASSES = ('exempt', 'identity', 'read', 'write', 'stream')
 ROUTE_CLASSES = {
     'memory_liveness': 'exempt', 'memory_readiness': 'exempt', 'memory_metrics': 'exempt', 'memory_login': 'exempt', 'memory_logout': 'exempt',
+    'oauth_register': 'exempt', 'oauth_authorize': 'exempt', 'oauth_token': 'exempt', 'oauth_revoke': 'exempt', 'oauth_device_authorization': 'exempt',  # no credential: `IpWindow`
     'memory_google_start': 'exempt', 'memory_google_callback': 'exempt',  # no credential yet: `IpWindow` and the block by IP of the login
+    'oauth_protected_resource': 'exempt', 'oauth_protected_resource_mcp': 'exempt', 'oauth_authorization_server': 'exempt',  # fixed text of the settings, read before there is a credential
     'memory_identity': 'identity',
     'memory_activity': 'stream',
     # reads (some of them POST: a query in a body)
+    'memory_oauth_request': 'read',
     'memory_own_sessions': 'read', 'memory_own_identities': 'read', 'memory_projects': 'read', 'memory_get_policy': 'read', 'kairos_capture_policy': 'read', 'memory_keys': 'read',
     'kairos_work_state_read': 'read', 'kairos_team_work_read': 'read', 'kairos_team_search': 'read', 'kairos_team_brief': 'read', 'kairos_get_observations': 'read',
     'kairos_observation_search': 'read', 'kairos_observation_context': 'read', 'kairos_tool_uses': 'read', 'kairos_corpora': 'read', 'kairos_corpus': 'read',
@@ -62,6 +65,7 @@ ROUTE_CLASSES = {
     'kairos_observations': 'read', 'kairos_rules': 'read', 'kairos_activity_log': 'read', 'memory_stats': 'read',
     'kairos_overview': 'read', 'kairos_session_summary': 'read', 'kairos_note_versions': 'read', 'kairos_queue': 'read',
     # writes: they store something (memory, documents, work, corpora, jobs) or change who may do what
+    'memory_oauth_decision': 'write', 'memory_oauth_device_verify': 'write',
     'memory_ingest_event': 'write', 'kairos_observation_add': 'write', 'kairos_observation_event': 'write', 'memory_publish_document': 'write', 'memory_delete_document': 'write',
     'kairos_work_state_write': 'write', 'kairos_team_work_write': 'write', 'kairos_build_corpus': 'write', 'kairos_prime_corpus': 'write', 'kairos_rebuild_corpus': 'write',
     'kairos_corpus_answer': 'write', 'memory_retry_job': 'write', 'memory_create_project': 'write', 'memory_put_policy': 'write', 'kairos_extraction_reprocess': 'write', 'memory_create_key': 'write',
@@ -440,47 +444,6 @@ def check_key_limits(value):
     return checked
 
 
-# The global setting (`config.LIMIT_SETTINGS`, `Settings`) that a key without a limit of its own gets.
-KEY_SETTINGS = {'rate_per_minute': 'rate_limit_per_minute', 'rate_burst': 'rate_limit_burst', 'write_quota_per_day': 'write_quota_per_day',
-                'streams_per_credential': 'streams_per_credential'}
-
-
-def global_key_limits(settings=None):
-    """The global value of each limit of a key (KEY_SETTINGS): those of `settings`, or without it those of the environment (`config.limit_settings`, as `Settings.from_env`)."""
-    if settings is None:
-        from .config import limit_settings
-        values = limit_settings()
-        return {name: values[setting] for name, setting in KEY_SETTINGS.items()}
-    return {name: getattr(settings, setting) for name, setting in KEY_SETTINGS.items()}
-
-
-def strictest_key_limits(first, second, defaults):
-    """The limits of the successor of a rotation by a key (T-100; fix3): never less limited than the rotated key nor than the issuer, with the global value in force (`defaults`,
-    `global_key_limits`). A value that `check_key_limits` refuses counts as no limits, as at run time. A limit that neither has stays out: the successor follows the global
-    value, as both of them do. For each limit that either has, a key of its own limit replaces the global one in `admit`, so what is stored is what keeps the invariant if the
-    operator lowers the global value later: if a side lacks it (follows the global value), the own value of the other is stored only when it is stricter than the global one
-    (the smaller one; 0 switches a limit off, so it is never stricter); otherwise the successor follows the global value, as that side does. If both have it, the strictest of
-    the two (0 is the least strict). None when nothing is stored."""
-    values = []
-    for value in (first, second):
-        try:
-            values.append(check_key_limits(value) or {})
-        except ValueError:
-            values.append({})
-    merged = {}
-    for name in KEY_LIMITS:
-        own = [side[name] for side in values if name in side]
-        if not own:
-            continue
-        limited = [number for number in own if number]
-        strictest = min(limited) if limited else 0
-        if len(own) == 2:
-            merged[name] = strictest
-        elif strictest and (not defaults[name] or strictest < defaults[name]):
-            merged[name] = strictest
-    return merged or None
-
-
 # ---- the streams of activity (CA-19, T-58) ----
 # Each open stream of `GET /v1/activity` holds a lease in memory that expires STREAM_LEASE seconds after it was taken: the 25 s a stream lasts at most (`activity.py`) and a margin.
 # It is given back in the `finally` of the generator of the stream (`leased`) and when the response ends (`LeasedStreamingResponse`), also when the client cuts the connection; a
@@ -806,7 +769,11 @@ def record_failure(c, name, client_ip):
 
 
 # ---- the routes without a credential (DC-15) ----
-IP_WINDOWS = {'google_start': (30, 60)}  # class -> requests of an IP in any window of so many seconds
+# class -> requests of an IP in any window of so many seconds. `client_document` is of everybody together (`oauth_clients.Clients`): each one is a request that this server sends out.
+# `client_document_ip` is charged first, so that one IP does not spend the ones of everybody. `device_poll` is the question of a device to `/oauth/token`: several of them behind one address
+# ask all the time, and must not stop the exchanges of the others.
+IP_WINDOWS = {'google_start': (30, 60), 'register': (30, 3600), 'authorize': (30, 60), 'token': (60, 60), 'revoke': (60, 60), 'client_document': (30, 60), 'client_document_ip': (5, 60),
+              'device_authorization': (30, 60), 'device_poll': (300, 60)}
 
 
 class IpWindow:
@@ -850,3 +817,24 @@ def check_lookups(c, user_id):
     if row:
         raise too_many('rate_limited', int(row['wait']))
     c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (lookup_key(user_id), LOOKUP_IP))
+
+
+# `POST /v1/oauth/device/verify` (T-68, R18): this many wrong codes of a user in the window, whatever its session, and the next one is 429, also with a good code. Kept as the lookups above, but only
+# the wrong ones. Its code is its own: with `rate_limited` the portal would stop altogether until the window ends.
+WRONG_CODES, WRONG_CODES_WINDOW = 5, 900  # seconds; not to be configured
+CODE_IP = 'device-code'
+
+
+def code_key(user_id):
+    return 'device-code:'.ljust(LOGIN_USERNAME_MAX_LENGTH, ':') + ':' + user_id
+
+
+def check_device_codes(c, user_id):
+    """429 `too_many_codes` when the user already wrote WRONG_CODES wrong codes in the window. The caller holds the advisory lock of `code_key(user_id)`, so guesses at once see each other."""
+    row = c.execute(USER_WAIT, {'user': code_key(user_id), 'window': WRONG_CODES_WINDOW, 'skip': WRONG_CODES - 1}).fetchone()
+    if row:
+        raise too_many('too_many_codes', int(row['wait']))
+
+
+def record_device_code(c, user_id):
+    c.execute('INSERT INTO memory.login_attempts(username,client_ip) VALUES(%s,%s)', (code_key(user_id), CODE_IP))

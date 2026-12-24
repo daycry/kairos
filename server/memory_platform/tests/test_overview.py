@@ -9,6 +9,7 @@ import uuid
 
 from fastapi.testclient import TestClient
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import routes_overview, store_graph
 from memory_platform.errors import Forbidden
 from memory_platform.agent_store import AgentStore
@@ -335,13 +336,15 @@ class OverviewTests(OverviewFixture):
             self.store.rotate_key(self.actor('bea')['actor'], issued['id'])
         self.assertEqual(offered('root-user'), [(issued['id'], 'rotate')], 'the global administrator may')
 
-    def test_a_key_is_offered_to_rotate_only_the_keys_of_its_own_family(self):
+    def test_a_key_is_offered_no_rotation_and_a_key_with_admin_none_to_anybody(self):
         scopes = ('read', 'admin')
         caller, other = self.key('bea', scopes=scopes), self.key('bea', scopes=scopes)
         with self.store.transaction() as c:
             c.execute('UPDATE memory.api_keys SET expires_at=%s WHERE id=ANY(%s)', (datetime.now(timezone.utc)+timedelta(days=3), [caller['id'], other['id']]))
         found = self.get('/v1/overview', {'Authorization': 'Bearer '+caller['token']})['attention']
-        self.assertEqual({alert['credential_id']: alert['action'] for alert in found if alert['kind'] == 'token_expiring'}, {caller['id']: 'rotate', other['id']: 'review'})
+        self.assertEqual({alert['credential_id']: alert['action'] for alert in found if alert['kind'] == 'token_expiring'}, {caller['id']: 'review', other['id']: 'review'})
+        found = self.get('/v1/overview', self.session('bea'))['attention']
+        self.assertEqual({alert['action'] for alert in found if alert['kind'] == 'token_expiring'}, {'review'}, 'R28: `POST .../rotate` answers 409')
         with self.assertRaises(Forbidden):
             self.store.rotate_key(self.auth.authenticate_bearer(caller['token']), other['id'])
 

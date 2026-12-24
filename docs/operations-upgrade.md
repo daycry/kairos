@@ -2,7 +2,7 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow [its own steps](server-install.md#update-from-050).
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
 
 | I want to… | Command |
 |---|---|
@@ -27,6 +27,12 @@ Migrations only add: they keep memories, documents, identities and hashes, and t
 The Compose file keeps the name `knowledge-graphs` for the project and its volumes. Do not change it: Docker would create an empty database next to yours.
 
 Update the server first and the clients afterwards. The local queues of the clients are kept, but they are tied to the server address and to the project: do not copy a queue to another connection.
+
+### From 0.6.0: `KAIROS_PUBLIC_URL`
+
+kairos-mcp now needs the variable `KAIROS_PUBLIC_URL`. The Compose file of the repository and the one of the quick package already set it from `MEMORY_PUBLIC_URL`, so with them there is nothing to do, even if you have no public URL. **If you keep a Compose file of your own, or change only the image, add it to `memory-mcp` before you update**, with the value of `MEMORY_PUBLIC_URL` or empty. Without it the container does not start, its log names the variable and agents lose `/mcp/`.
+
+**If a program of yours creates or rotates keys with `POST /v1/keys`, change it before you update**: it needs `ttl_days` and a level, and only works with a session of the portal. What to change is in the [CHANGELOG](../CHANGELOG.md#unreleased). The keys you already have still work until you [retire them](operations-access.md#retire-the-earlier-keys).
 
 ### From 0.5.0: sign-in with Google
 
@@ -235,6 +241,22 @@ The rollback is complete when the containers AND `:latest` point to the previous
 | `already_at_previous`, exit code **5** | You already were at the previous version. Nothing changed |
 
 To go forward again, correct the problem and run `--apply`: it will build again.
+
+### Go back to 0.6.0
+
+**Revoke the `mpo_` tokens before you go back**, both the ones of the connected applications and the CI tokens. Version 0.6.0 lets them in until they expire, as if they were API keys:
+
+- It does not check that a token was issued for the address of this server.
+- It does not have `/oauth/revoke`: an application cannot end its own token.
+- It does not hide them in the logs or in the memories it stores.
+
+As the general administrator, revoke them in **Configuración → Tokens y claves** (Settings → Tokens and keys). You can also revoke everything of a person from the console, **including their `mp_` keys**:
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-keys --username lucia@example.com
+```
+
+If you have already gone back, do it anyway: 0.6.0 has the same command. Applications cannot connect with OAuth in 0.6.0, so give each agent an API key ([client installation](install.md)).
 
 ### Go back to a version with passwords
 

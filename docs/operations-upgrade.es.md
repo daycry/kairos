@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue [sus propios pasos](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -27,6 +27,12 @@ Las migraciones solo añaden: conservan memorias, documentos, identidades y hash
 El Compose conserva el nombre `knowledge-graphs` para el proyecto y sus volúmenes. No lo cambies: Docker crearía una base vacía junto a la tuya.
 
 Actualiza primero el servidor y después los clientes. Las colas locales de los clientes se conservan, pero están ligadas a la dirección del servidor y al proyecto: no copies una cola a otra conexión.
+
+### Desde la 0.6.0: `KAIROS_PUBLIC_URL`
+
+kairos-mcp necesita ahora la variable `KAIROS_PUBLIC_URL`. El Compose del repositorio y el del paquete rápido ya la ponen a partir de `MEMORY_PUBLIC_URL`, así que con ellos no hay nada que hacer, aunque no tengas URL pública. **Si usas un Compose propio, o solo cambias la imagen, añádela a `memory-mcp` antes de actualizar**, con el valor de `MEMORY_PUBLIC_URL` o vacía. Sin ella el contenedor no arranca, su log nombra la variable y los agentes se quedan sin `/mcp/`.
+
+**Si un programa tuyo crea o rota claves con `POST /v1/keys`, cámbialo antes de actualizar**: necesita `ttl_days` y un nivel, y solo funciona con una sesión del portal. Qué cambiar está en el [CHANGELOG](../CHANGELOG.es.md#sin-publicar). Las claves que ya tienes siguen valiendo hasta que las [retires](operations-access.es.md#retirar-las-claves-anteriores).
 
 ### Desde la 0.5.0: entrar con Google
 
@@ -235,6 +241,22 @@ El retroceso está completo cuando los contenedores Y `:latest` apuntan a la ver
 | `already_at_previous`, código de salida **5** | Ya estabas en la versión anterior. No cambió nada |
 
 Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra vez.
+
+### Volver a la 0.6.0
+
+**Revoca los tokens `mpo_` antes de volver**, tanto los de las aplicaciones conectadas como los de CI. La 0.6.0 los deja entrar hasta que caducan, como si fueran claves de API:
+
+- No comprueba que un token se emitiera para la dirección de este servidor.
+- No tiene `/oauth/revoke`: una aplicación no puede terminar su propio token.
+- No los oculta en los registros ni en las memorias que guarda.
+
+Como administrador general, revócalos en **Configuración → Tokens y claves**. También puedes revocar desde la consola todo lo de una persona, **incluidas sus claves `mp_`**:
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-keys --username lucia@example.com
+```
+
+Si ya has vuelto, hazlo igualmente: la 0.6.0 tiene la misma orden. Las aplicaciones no pueden conectarse con OAuth en la 0.6.0, así que da a cada agente una clave de API ([instalación de clientes](install.es.md)).
 
 ### Volver a una versión con contraseñas
 

@@ -331,11 +331,11 @@ class PruneStatesTests(GoogleFixture):
 
 class ReturnToTests(unittest.TestCase):
     def test_only_paths_of_the_portal(self):
-        for good in ('/app', '/app/', '/app/connect?request=a-b_1', '/app?view=search&project=p1'):
+        for good in ('/app', '/app/', '/app/connect?request=a-b_1', '/app/device', '/app/device?user_code=BCDF-GHJK', '/app?view=search&project=p1'):
             self.assertEqual(safe_return_to(good), good)
         for bad in (None, '', 'app', '//evil.invalid', '///evil.invalid', '/\\evil.invalid', '\\\\evil.invalid', 'https://evil.invalid', 'https:evil.invalid', 'javascript:alert(1)',
                     '/app//evil.invalid', '/app/\\evil', '/app/../v1/auth/me', '/app/./x', '/app/%2e%2e/x', '/app/%5cevil', '/%2fevil.invalid', '/app?x=%0d%0aSet-Cookie', '/app\n', '/app\r\nX: y',
-                    '\t/app', '/app\x00', ' /app', '/app#//evil', '/application', '/app@evil.invalid', '/app:80', '/login', '/v1/auth/me', '/app?next=//evil.invalid', '/app/\u2025', '/app/' + 'a' * 512):
+                    '\t/app', '/app\x00', ' /app', '/app#//evil', '/application', '/app@evil.invalid', '/app:80', '/login', '/v1/auth/me', '/app?next=//evil.invalid', '/app/device?user_code=//evil.invalid', '/app/device@evil.invalid?user_code=BCDF-GHJK', '/app/\u2025', '/app/' + 'a' * 512):
             with self.subTest(bad=bad):
                 self.assertEqual(safe_return_to(bad), '/app')
 

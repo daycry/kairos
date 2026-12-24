@@ -220,16 +220,16 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
 class ConfigTests(unittest.TestCase):
     def test_timeout_defaults_to_30_seconds_and_url_is_required(self):
         from kairos_mcp.config import from_env
-        config = from_env({'KAIROS_API_URL': 'http://memory-api:8790/'})
+        config = from_env({'KAIROS_API_URL': 'http://memory-api:8790/', 'KAIROS_PUBLIC_URL': ''})
         self.assertEqual((config.api_url, config.timeout), ('http://memory-api:8790', 30.0))
-        self.assertEqual(from_env({'KAIROS_API_URL': 'http://x', 'KAIROS_API_TIMEOUT': '2.5'}).timeout, 2.5)
+        self.assertEqual(from_env({'KAIROS_API_URL': 'http://x', 'KAIROS_PUBLIC_URL': '', 'KAIROS_API_TIMEOUT': '2.5'}).timeout, 2.5)
 
     def test_bad_values_name_the_variable(self):
         from kairos_mcp.config import from_env
         for env, name in (({}, 'KAIROS_API_URL'), ({'KAIROS_API_URL': 'memory-api'}, 'KAIROS_API_URL'),
-                          ({'KAIROS_API_URL': 'http://x', 'KAIROS_API_TIMEOUT': 'soon'}, 'KAIROS_API_TIMEOUT'),
-                          ({'KAIROS_API_URL': 'http://x', 'KAIROS_API_TIMEOUT': '0'}, 'KAIROS_API_TIMEOUT'),
-                          ({'KAIROS_API_URL': 'http://x', 'KAIROS_API_TIMEOUT': '-1'}, 'KAIROS_API_TIMEOUT')):
+                          ({'KAIROS_API_URL': 'http://x', 'KAIROS_PUBLIC_URL': '', 'KAIROS_API_TIMEOUT': 'soon'}, 'KAIROS_API_TIMEOUT'),
+                          ({'KAIROS_API_URL': 'http://x', 'KAIROS_PUBLIC_URL': '', 'KAIROS_API_TIMEOUT': '0'}, 'KAIROS_API_TIMEOUT'),
+                          ({'KAIROS_API_URL': 'http://x', 'KAIROS_PUBLIC_URL': '', 'KAIROS_API_TIMEOUT': '-1'}, 'KAIROS_API_TIMEOUT')):
             with self.subTest(env=env), self.assertRaises(ValueError) as caught:
                 from_env(env)
             self.assertIn(name, str(caught.exception))

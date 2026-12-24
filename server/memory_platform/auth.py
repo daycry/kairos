@@ -23,10 +23,6 @@ LAST_USED_RETRY = 5
 LAST_USED_WARN_EVERY = 60
 LAST_USED_LOCK_TIMEOUT = '50ms'
 LAST_USED_POOL_WAIT = 0.05
-# The latest expiry a key may have (fix1 of the review of phase 4, gap 5). The database stores later ones, but the driver loads a `timestamptz` into a Python datetime, whose last year
-# is 9999: a later expiry was a 503 when created and made the key impossible to rotate or list. A day short of the end of 9999 in UTC, so that it loads in any session time zone. A
-# creation past it is 422 `invalid_key_expiry`; a rotation gives the new key at most this expiry.
-KEY_EXPIRY_MAX = '9999-12-31T00:00:00+00:00'
 TOUCH_KEY = "UPDATE memory.api_keys SET last_used_at=clock_timestamp() WHERE id=%s AND (last_used_at IS NULL OR last_used_at<=clock_timestamp()-interval '1 minute')"
 # The count of the daily quota of writes of a key (CA-18; `limits.QuotaCounter` decides when): never lowered within a day and never taken back to an earlier day, whatever the order in
 # which two saves arrive. The save goes to the row of the root of the family, whichever key wrote, so it records no use (T-100): the authentication records the use of the key of the
@@ -54,13 +50,14 @@ def login_name_digest(username):
 
 
 class Auth:
-    def __init__(self, store, allowed_origins=(), session_ttl=43200, clock=None, record_use=True):
+    def __init__(self, store, allowed_origins=(), session_ttl=43200, clock=None, record_use=True, resources=()):
         self.store = store
         self.allowed_origins = frozenset(allowed_origins)
         self.session_ttl = session_ttl
         self.clock = clock or time.monotonic  # injected by the tests of `last_used_at`
         self.next_use = {}  # key id -> clock from which this process may try again to write its `last_used_at`
         self.warned = {}  # key id -> clock of the last `key_last_used_deferred` of the key by this process
+        self.resources = list(resources)  # what a token issued by OAuth may be for (`oauth_routes.resources`); without any, none of them is accepted
         self.record_use = record_use  # False: a check of a key that is not a request (`probe.valid_key`) leaves its last use alone (fix1 of the review of phase 4, gap 9)
 
     def _actor(self, c, row, credential_type, credential_id=None):
@@ -70,7 +67,9 @@ class Auth:
         if not token:
             raise Unauthorized()
         with self.store.transaction() as c:
-            row = c.execute('SELECT a.*, k.id AS credential_id FROM memory.api_keys k JOIN memory.actors a ON a.id=k.actor_id WHERE k.token_hash=%s AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>clock_timestamp()) AND NOT a.disabled', (token_hash(token),)).fetchone()
+            # A token issued by OAuth for another server is as unknown as one nobody issued (T-57, CA-36): nothing here or in the answer tells them apart.
+            row = c.execute("SELECT a.*, k.id AS credential_id FROM memory.api_keys k JOIN memory.actors a ON a.id=k.actor_id WHERE k.token_hash=%s AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>clock_timestamp()) AND NOT a.disabled "
+                            "AND (k.kind<>'oauth' OR k.resource=ANY(%s::text[]))", (token_hash(token), self.resources)).fetchone()
             if not row:
                 raise Unauthorized()
             actor = self._actor(c, row, 'bearer', row['credential_id'])
@@ -137,7 +136,7 @@ class Auth:
 
     def logout(self, token):
         with self.store.transaction() as c:
-            # The row of the owner of the session first (T-22; revision of phase 3, attempt 2, gap 1): a `create_key` or `create_user` in progress with this session holds
+            # The row of the owner of the session first (T-22; revision of phase 3, attempt 2, gap 1): an `issue_token` or `create_user` in progress with this session holds
             # `FOR SHARE` on it, so the logout waits for it; one that comes after waits for the logout and is refused with 401.
             owner = c.execute('SELECT actor_id FROM memory.web_sessions WHERE token_hash=%s', (token_hash(token),)).fetchone()
             if owner:

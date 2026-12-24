@@ -2,13 +2,44 @@
 
 # Conectar un cliente mediante MCP
 
-Si usas el [paquete Docker o Portainer](server-install.es.md), completa el alta antes de instalar el cliente. Copia el origen del portal desde **Configuración → Claves para agentes**. En el cliente utiliza la clave de Kairos que acabas de emitir. El código temporal del asistente caduca al terminar la instalación.
+Si usas el [paquete Docker o Portainer](server-install.es.md), completa el alta antes de instalar el cliente. Copia el origen del portal desde **Configuración → Tokens y claves**. En el cliente utiliza el token de Kairos que acabas de crear. El código temporal del asistente caduca al terminar la instalación.
+
+## Conectar iniciando sesión, sin clave
+
+Claude Code, Codex y OpenCode pueden entrar en Kairos desde la 0.7.0 con tu cuenta. Necesitas la dirección de tu Kairos seguida de `/mcp` y acceso a un proyecto. No necesitas el instalador de esta guía.
+
+| Cliente | Órdenes |
+|---|---|
+| Claude Code | `claude mcp add --transport http kairos https://kairos.example.com/mcp` y después `claude mcp login kairos` |
+| Codex | `codex mcp add kairos --url https://kairos.example.com/mcp` y después `codex mcp login kairos` |
+| OpenCode | Añade el servidor a `opencode.json` y después `opencode mcp auth kairos` |
+
+En OpenCode, la entrada es:
+
+```json
+{"mcp": {"kairos": {"type": "remote", "url": "https://kairos.example.com/mcp"}}}
+```
+
+1. El navegador abre Kairos. Si no tienes sesión, entra con Google.
+2. Comprueba qué aplicación lo pide. Elige los proyectos, leer o escribir, y 90, 180 o 365 días. Pulsa **Permitir acceso**.
+3. Vuelve al cliente. `claude mcp list`, `codex mcp list` u `opencode mcp list` muestra la conexión.
+
+**Cuando se acaba el tiempo**, o si revocas el acceso, el cliente recibe un 401: vuelve a iniciar sesión. OpenCode pregunta antes si quieres hacerlo: responde **Yes**. Para revocarlo, abre **Mi cuenta**. Cerrar la sesión en Codex u OpenCode solo olvida el token en ese equipo: revócalo también en el portal.
+
+**Otros casos:**
+
+- Para que el agente vea solo las ocho herramientas habituales, usa la [lista corta](integration.es.md#lista-corta-de-herramientas-para-agentes).
+- Para la memoria automática de cada sesión, usa [kairos-mem](https://github.com/daycry/kairos-mem).
+- Para la CI, o un programa que no sabe iniciar sesión, crea un token en el portal y sigue esta guía.
+- Qué aplicaciones pueden registrarse, y Cursor: [aplicaciones OAuth](configuration.es.md#aplicaciones-oauth).
 
 ## Requisitos
 
+El resto de esta guía trata del instalador, que conecta con una clave.
+
 Necesitas Node `>=20.12.0`, un proyecto consumidor existente, una dirección de Kairos accesible, un proyecto remoto autorizado y una clave con sus permisos. Un administrador crea el proyecto y la clave desde el panel. Si vas a capturar memoria, también debe activar una política compatible.
 
-Esta guía cubre el cliente `@daycry/kairos`, que conecta con el servidor mediante una clave. Si prefieres una memoria local sin cuenta, mira el plugin [kairos-mem](https://github.com/daycry/kairos-mem).
+Esta guía cubre el cliente `@daycry/kairos`, que conecta con el servidor mediante una clave. Para una memoria en tu equipo, que también puede sincronizarse con este servidor, mira el plugin [kairos-mem](https://github.com/daycry/kairos-mem).
 
 El paquete configura Claude Code, Codex u OpenCode. No configura aplicaciones de escritorio distintas aunque compartan marca con un cliente. No cambia sus decisiones de confianza o aprobación. No necesita Python ni acceso al disco del servidor.
 
@@ -18,7 +49,7 @@ Guarda la clave sin prefijo `Bearer`, comillas ni JSON en un fichero privado ext
 
 ## Distribución disponible
 
-El paquete propio se llama `@daycry/kairos`, versión `0.4.2`. **La versión 0.4.2 no está publicada en npm** y funciona con el servidor 0.6.0. Un clon nuevo no contiene el paquete generado porque `client/artifacts/` está en `.gitignore`. Para instalar desde un clon, genera primero el tarball y después instala ese fichero.
+El paquete propio se llama `@daycry/kairos`, versión `0.4.2`. **La versión 0.4.2 no está publicada en npm** y funciona con el servidor 0.7.0. Un clon nuevo no contiene el paquete generado porque `client/artifacts/` está en `.gitignore`. Para instalar desde un clon, genera primero el tarball y después instala ese fichero.
 
 Clona el repositorio y sitúate en la última versión publicada, porque `main` puede ir por delante:
 
@@ -85,9 +116,9 @@ Reabre el cliente si necesita recargar sus servidores. Revisa que aparece `kairo
 
 ## Los tres componentes y la ruta MCP
 
-Kairos son tres componentes: el servidor (`memory-api` y `memory-worker`, único con acceso a PostgreSQL), **kairos-mcp** (`memory-mcp`, el servicio que publica las 34 herramientas MCP y las traduce a `/v1`) y el cliente (este paquete, el CLI y su puente stdio). El servidor y kairos-mcp comparten versión, hoy la 0.6.0; el cliente lleva la suya, hoy la 0.4.2. Para instalar un cliente solo necesitas la dirección base del servidor y una clave: el puente construye `/mcp/` y el proxy de la entrada web la enruta a kairos-mcp, que usa tu misma clave contra `/v1`. `doctor --online` comprueba esa ruta.
+Kairos son tres componentes: el servidor (`memory-api` y `memory-worker`, único con acceso a PostgreSQL), **kairos-mcp** (`memory-mcp`, el servicio que publica las 34 herramientas MCP y las traduce a `/v1`) y el cliente (este paquete, el CLI y su puente stdio). El servidor y kairos-mcp comparten versión, hoy la 0.7.0; el cliente lleva la suya, hoy la 0.4.2. Para instalar un cliente solo necesitas la dirección base del servidor y una clave: el puente construye `/mcp/` y el proxy de la entrada web la enruta a kairos-mcp, que usa tu misma clave contra `/v1`. `doctor --online` comprueba esa ruta.
 
-El MCP interno de `memory-api` (`:8790/mcp/`) está en desuso desde la 0.4.0. La 0.6.0 lo conserva en el despliegue avanzado, montado mientras `MEMORY_MOUNT_MCP` valga `1` (su valor por defecto); el paquete rápido lo desmonta. Se retirará en la versión 1.0.0. Un cliente instalado con esta versión no lo usa. Si tienes una conexión antigua que apunta a `http://127.0.0.1:8790/mcp/` o a `/memory-api/mcp/`, vuelve a instalar con la dirección base de la entrada web (`install --replace`); la guía de migración y la forma de localizar a los rezagados están en [Integración](integration.es.md#el-mcp-interno-en-desuso-se-retira-en-la-100) y en [Operación](operations-upgrade.es.md#retirar-el-mcp-interno).
+El MCP interno de `memory-api` (`:8790/mcp/`) está en desuso desde la 0.4.0. La 0.7.0 lo conserva en el despliegue avanzado, montado mientras `MEMORY_MOUNT_MCP` valga `1` (su valor por defecto); el paquete rápido lo desmonta. Se retirará en la versión 1.0.0. Un cliente instalado con esta versión no lo usa. Si tienes una conexión antigua que apunta a `http://127.0.0.1:8790/mcp/` o a `/memory-api/mcp/`, vuelve a instalar con la dirección base de la entrada web (`install --replace`); la guía de migración y la forma de localizar a los rezagados están en [Integración](integration.es.md#el-mcp-interno-en-desuso-se-retira-en-la-100) y en [Operación](operations-upgrade.es.md#retirar-el-mcp-interno).
 
 ## Recuperar una instalación local
 

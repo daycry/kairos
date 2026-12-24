@@ -17,7 +17,7 @@
 | Inicio de sesión con Google y proxy de salida | [configuration.md](configuration.es.md) y [operations-access.es.md](operations-access.es.md#salida-hacia-google) | [rutas](../server/memory_platform/routes_identity.py), [OIDC](../server/memory_platform/oidc.py), [proxy](../server/memory_platform/egress_proxy.py) |
 | Herramientas MCP, IDs, versiones y recibos | [integration.md](integration.es.md) | [kairos-mcp](../mcp/README.es.md), [MCP interno](../server/memory_platform/mcp.py), [modelos](../server/memory_platform/models.py) |
 | Contratos exportados, esquemas y eventos de referencia | [contracts/README.es.md](contracts/README.es.md) | [exportador](../scripts/export-contracts.py), [comprobación externa](../scripts/kairos-it.py) |
-| OAuth para `kairos-mem` (borrador) | [kairos-oauth-clients.es.md](contracts/kairos-oauth-clients.es.md) | [ejemplos](contracts/kairos-oauth-clients.examples.json) |
+| OAuth para `kairos-mem` | [kairos-oauth-clients.es.md](contracts/kairos-oauth-clients.es.md) | [ejemplos](contracts/kairos-oauth-clients.examples.json) |
 | Observaciones, recuperación técnica y trabajo compartido | [extended-workflows.es.md](extended-workflows.es.md) | [dominio](../server/memory_platform/extended_store.py), [herramientas](../server/memory_platform/extended_tools.py) |
 | Respuestas generadas, continuidad, presupuestos y citas | [corpus-generated-answers.es.md](corpus-generated-answers.es.md) | [generación](../server/memory_platform/corpus_answers.py), [panel](../web/src/corpus-panel.ts) |
 | Redacción de secretos | [configuration.md](configuration.es.md) | [servidor](../server/memory_platform/privacy.py), [cliente](../client/lib/privacy.mjs), [casos comunes](contracts/redaction-cases.json) |

@@ -34,30 +34,60 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 | `unlink-identity --username U --email E` (or `--all`) | Takes that Google account away and closes the sessions of `U` |
 | `set-admin --username U [--off]` | Gives or takes away the global administration |
 | `disable-user --username U`, `enable-user --username U` | Suspends or gives back the access |
-| `revoke-keys --username U` | Revokes all their keys |
+| `revoke-keys --username U` | Revokes all their keys and tokens, and the approvals that an application has not used yet |
+| `revoke-legacy-keys [--dry-run]` | [Retires every `mp_` key](#retire-the-earlier-keys) of a person |
 | `set-key-limits --key-id ID …` | [Limits of its own](#give-a-key-its-own-limits) for a key |
 
 They need no session, show no secrets and appear in the audit without an actor. A failure is printed as `<command>_failed: <code>`, with an exit code other than 0. `conflict` means that the command would leave Kairos without an administrator who can enter: it changes nothing.
 
 ## Keys of the agents
 
-A key is shown **only once**, when you create or rotate it. The portal manages them in **Configuración → Claves para agentes** (Settings → Keys for agents). The list shows its name, its first ten characters, projects, permissions, expiry and last use.
+What you create today is a **CI token** (`mpo_…`), for a process without a browser. The `mp_…` keys of earlier versions still work, but no new ones are created. Here, "key" means either of the two.
+
+A key is shown **only once**, when you create or rotate it. The portal manages them in **Configuración → Tokens y claves** (Settings → Tokens and keys). The list shows its name, type, first ten characters, projects, permissions, expiry and last use, and to the global administrator, also those of the others with their user. Everybody has their own, with the applications they connected, in **Mi cuenta → Aplicaciones conectadas** (My account → Connected applications). The owner of a project does not see those of the members.
 
 - **Permissions.** A key can never do more than its owner. If you take a permission away from the owner, their keys lose it on the next request.
-- **Expiry.** It does not expire unless you ask for it when you create it. An expired key gets a 401, like a revoked one.
+- **Who.** Only a portal session with `admin` on each project creates a token. A key can neither create nor rotate another one: it gets 403.
+- **Level.** Read, write, or read and write. Any other set of permissions answers 422 `invalid_level`.
+- **Expiry.** A token is valid for 90, 180 or 365 days. The `mp_…` keys keep theirs, or none. An expired key gets a 401, like a revoked one.
 - **Last use.** It is a guide: it is saved at most once a minute. It does not prove that a key has *not* been used.
 - **One key per machine or integration**, created from a portal session. That way you can cut one off without stopping the others.
 
 ### Rotate a key
 
-The new key keeps the owner, name, projects, permissions, limits and expiry. The old one stays valid during the grace period: 24 hours by default, from 0 to 604,800 seconds (7 days).
+The successor is a CI token: it keeps the owner, name, projects, permissions and limits, and it is valid for 90, 180 or 365 days from then. The old one stays valid during the grace period: 24 hours by default, from 0 to 604,800 seconds (7 days).
 
-1. In **Claves para agentes**, set **Gracia en segundos** (Grace in seconds) and press **Rotar** (Rotate).
+1. In **Tokens y claves**, set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and **Caducidad del token nuevo** (Expiry of the new token), and press **Cambiar por un token nuevo** (Change it for a new token).
 2. Write the new one in the private file of the client.
 3. Check the client with `kairos doctor --online`.
 4. Revoke the old one, or let the grace period end.
 
-Its owner or the global administrator can rotate it. A key that was already rotated, revoked or expired answers 409.
+Its owner or the global administrator can rotate it, from a session and with `admin` on its projects. A key that was already rotated, revoked or expired answers 409. So do the ones that are not rotated:
+
+- The token of an application (`reconnect_required`): connect it again.
+- The key of a service, such as the probe: its console command renews it.
+- A key with `admin`: create a new token and revoke it.
+
+### Retire the earlier keys
+
+The `mp_…` keys of 0.6.0 and earlier still work, and many never expire. When you no longer need them:
+
+1. See which ones are left and whose they are. It changes nothing:
+
+   ```sh
+   docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-legacy-keys --dry-run
+   ```
+
+2. Change each program: connect it with OAuth or give it a CI token. **Do not forget the keys that you use as the administrator**, because they are retired too:
+   - **The one of `--verify-key-file`.** As the general administrator, create a CI token in **Configuración → Tokens y claves** with all the projects and the level **Lectura** (Read), save it in that file, and check it with `python scripts/deploy-memory.py --apply --verify-key-file <file>` in your next update. A token takes up to 100 projects. It expires, so replace it before then.
+   - **The ones of your own scripts and scheduled tasks.** Give each one a CI token with only its projects and its level.
+3. Retire them all at once:
+
+   ```sh
+   docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-legacy-keys
+   ```
+
+They stop working at the next request, including those in the grace period of a rotation. It does not touch the tokens (`mpo_…`) nor the keys of the services of the server itself, such as the probe; `service_keys_skipped` counts those of a probe created by an earlier version, which `probe-provision` marks as its own when you run it again. **It cannot be undone.**
 
 ### A leaked key or a lost machine
 
@@ -122,7 +152,7 @@ docker compose --profile memory-admin run --rm --no-deps memory-admin set-key-li
 
 ### Keys that share a limit
 
-A rotated key and its successor share quota and rate. So does a key created *by another key*: rotating or creating keys that way gives no more room, and a single one can use up that of the whole family. For a separate integration, create the key from a portal session: it starts with its own counter.
+A rotated key and its successor share quota and rate. So do the ones that a key created in 0.6.0 or earlier: a single one can use up the room of the whole family. For a separate integration, create another token: it starts with its own counter.
 
 For the same reason, there is no maximum per person. Someone with a session can create several keys, each with its quota. Review the list from time to time.
 
@@ -158,7 +188,7 @@ A program on the host itself that connects to `127.0.0.1:5173` can make up the h
 
 ## Way out to Google
 
-The API reaches Google through `memory-egress`, a proxy that only accepts HTTPS connections to `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`. `MEMORY_OAUTH_CIMD_HOSTS` adds other exact names, separated by commas; it is empty by default.
+The API reaches Google through `memory-egress`, a proxy that only accepts HTTPS connections to `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`. `MEMORY_OAUTH_CIMD_HOSTS` adds other exact names, separated by commas, for the [documents of OAuth applications](configuration.md#oauth-applications); it is empty by default. After a change, recreate `memory-api` and `memory-egress`: both read it.
 
 If nobody can enter and the portal says that Google is not available:
 
@@ -191,6 +221,8 @@ docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT ha
 | `invitation.created`, `invitation.revoked`, `invitation.accepted`, `invitation.grant_omitted` | The invitation; never its link or its address |
 | `key.created`, `key.revoked`, `key.limits_set`, `key.limits_cleared` | The key |
 | `key.rotated` | The old key and the new one |
+| `keys.legacy_revoked` | How many keys `revoke-legacy-keys` retired and how many of a service it left |
+| `key.kind_set` | The key of the probe that `probe-provision` marked as of a service |
 | `grants.replaced` | The user and their permissions before and after |
 | `member.set`, `member.removed` | The member of the project and their permissions before and after |
 | `project.offered`, `project.declined`, `project.offer_withdrawn`, `project.transferred` | Who receives the project; in a transfer, the old owner and the new one |

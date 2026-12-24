@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| **Estado** | **borrador hasta H3** (hito H3 de la iniciativa identity-oauth). Todavía puede cambiar; pasa a ser estable cuando su prueba esté en verde |
+| **Estado** | **estable** desde el servidor 0.7.0 (hito H3 de la iniciativa identity-oauth). Un cambio que rompa a un cliente sube la versión del contrato |
 | **Versión del contrato** | 1 |
 | **Origen** | [`design.md` DC-13](../roadmap/2026-12-16-identity-oauth/design.md), con CA-09, CA-15, CA-28 a CA-48, CA-70, CA-71 y CA-73 de [`spec.md`](../roadmap/2026-12-16-identity-oauth/spec.md) |
 | **Ejemplos** | [`kairos-oauth-clients.examples.json`](kairos-oauth-clients.examples.json) |
-| **Prueba** | CA-48: T-71 compara cada ejemplo con la respuesta de un servidor aislado. Hasta entonces, solo se comprueba que los ejemplos son JSON válido |
+| **Prueba** | CA-48: `server/memory_platform/tests/test_oauth_contract_examples.py` compara cada ejemplo con la respuesta de un servidor aislado |
 | **Quién lo implementa** | `kairos-mem` (DC-17), el único cliente propio. custom-agents 5.0.0 no lo implementa (véase «Corte limpio») |
 | **Contratos relacionados** | CLI v1 (`contracts/cli/v1/`) y proveedor de memoria v1 (`contracts/memory/v1/README.md`), los dos publicados por [`daycry/kairos-mem`](https://github.com/daycry/kairos-mem), no por este repositorio |
 
@@ -47,7 +47,7 @@ Lo que este contrato necesita de aquel contrato de proveedor, y nada más:
 | `GET <url>/.well-known/oauth-protected-resource/mcp` | Lo mismo para el MCP: `resource: "<url>/mcp"` |
 
 - Todos los valores derivan de `MEMORY_PUBLIC_URL`, nunca de la cabecera `Host` (CA-29). `issuer` es `<url>`.
-- Un cliente lee los endpoints de los metadatos en lugar de construirlos. Las rutas de este documento son las de DC-06 y pueden cambiar mientras el contrato sea un borrador.
+- Un cliente lee los endpoints de los metadatos en lugar de construirlos. Las rutas de este documento son las de DC-06.
 - Los metadatos pueden llevar más campos de los RFC que los que se listan aquí. Un cliente ignora lo que no conoce.
 
 ## 2. Recurso
@@ -98,12 +98,55 @@ Reglas del servidor (CA-33):
 
 - `code_challenge_method=plain`, un desafío ausente o un `resource` ausente o ajeno se rechazan en la autorización. Con una `redirect_uri` válida, el error vuelve a ella con `state` e `iss`; con una inválida o un cliente desconocido, el servidor responde 400 con una página de error y sin `Location`: no redirige.
 - El código es de un solo uso y dura 60 s. Un segundo canje responde `invalid_grant` y revoca el token emitido con el primero.
-- Un verificador erróneo, otro cliente, otra `redirect_uri` u otro `resource` responden `invalid_grant`.
-- Si el usuario rechaza, el navegador vuelve con `error=access_denied`, `state` e `iss` (RFC 6749 §4.1.2.1).
+- Un verificador erróneo, otro cliente, otra `redirect_uri` u otro `resource` responden `invalid_grant`. No gastan el código ni revocan nada: solo lo hace un segundo canje con todo correcto. `<url>` y `<url>/mcp` son aquí el mismo `resource`, y el token conserva el de la autorización.
+- Si el usuario rechaza, el navegador vuelve con `error=access_denied`, `error_description`, `state` e `iss` (RFC 6749 §4.1.2.1).
+- `state` es obligatorio: de 1 a 1.024 caracteres ASCII imprimibles. `scope` tiene como máximo 256, y el servidor ignora los que no conoce. Un parámetro sin valor cuenta como ausente, y uno repetido recibe la página de error.
+- `resource` puede acabar en una sola `/`. Un cliente que se registró solo (DCR) con una dirección de vuelta `https` recibe siempre la página de error, y no un error en su dirección.
+
+### Consentimiento del usuario
+
+El portal muestra la petición y responde por el usuario. Las dos rutas necesitan sesión: cualquier token Bearer recibe 403, sea de quien sea. Están en el [OpenAPI](memory-platform.openapi.json) con todos sus campos.
+
+`GET /v1/oauth/requests/{request_id}` responde 200:
+
+```json
+{
+  "id": "synthetic-request-0001",
+  "flow": "code",
+  "client": {"name": "Kairos Mem", "kind": "first_party", "host": null},
+  "redirect_uri": "http://127.0.0.1:53682/callback",
+  "level": "read_write",
+  "projects": [{"id": "demo", "title": "Demo", "levels": ["read", "write", "read_write"]}],
+  "ttl_days": [90, 180, 365],
+  "default_ttl_days": 90,
+  "account": "lucia",
+  "expires_at": "2026-01-01T00:10:00Z"
+}
+```
+
+- `client.name` es lo que la aplicación dice de sí misma, o `null`. `client.kind` dice cuánto fiarse: `first_party` (`kairos-mem`; su identificador es público, así que lo puede usar cualquier programa), `cimd` (`host` publica su documento) o `dcr` (nadie lo ha comprobado).
+- `projects` solo trae los proyectos en los que el usuario puede dar algo, con los niveles que puede dar en cada uno. Puede estar vacío. `level` es lo que pide la aplicación.
+
+`POST /v1/oauth/requests/{request_id}/decision` necesita el origen y el token CSRF de la sesión:
+
+```json
+{"approve": true, "project_ids": ["demo"], "level": "read", "ttl_days": 90}
+```
+
+Para rechazar basta con `{"approve": false}`. Responde 200 con `{"status": "approved", "redirect_to": "http://127.0.0.1:53682/callback?code=…&state=…&iss=…"}`, o con `"status": "denied"` y la dirección con `error=access_denied`. El navegador va allí enseguida. `redirect_to` es `null` en el flujo de dispositivo. También lo es cuando el usuario rechaza una aplicación que el servidor ya no conoce o no permite: la petición se cierra y el navegador no va a ningún sitio. Rechazar no descarga nada, así que funciona también mientras no se pueda leer el documento de la aplicación.
+
+| Estado | `error.code` | Cuándo |
+|---|---|---|
+| 401 | `unauthorized` | No hay sesión |
+| 403 | `forbidden` | La credencial no es una sesión, el origen o el token CSRF no son correctos, o el usuario no puede dar ese nivel en alguno de los proyectos. La petición sigue pendiente |
+| 404 | `not_found` | La petición no existe, caducó (10 min) o ya se decidió, o el usuario aprueba una aplicación que ya no está permitida. La aplicación tiene que empezar de nuevo. También para la petición de un dispositivo cuyo código no escribió este usuario el último (sección 5) |
+| 422 | `invalid_request` | El cuerpo no es correcto: falta algo para aprobar, hay un proyecto repetido o `ttl_days` no es 90, 180 ni 365 |
+| 429 | `rate_limited`, `quota_exceeded` | Como en el resto de `/v1`, con `Retry-After` |
+| 503 | `temporarily_unavailable` | Solo al aprobar: el documento de la aplicación no se puede descargar ahora, con `Retry-After`. La petición sigue pendiente |
 
 ## 5. Flujo de dispositivo (`--device`, RFC 8628)
 
-Para un cliente sin navegador en la misma máquina.
+Para un cliente sin navegador en la misma máquina. Solo puede usarlo `kairos-mem`: cualquier otro cliente, también uno de DCR o CIMD, recibe 401 `invalid_client` aquí y al preguntar, y un registro que solo pide esta concesión es `invalid_client_metadata`. Con navegador, una aplicación que nadie ha comprobado solo puede recibir la respuesta en el equipo del usuario o en un host permitido; con un dispositivo, el token iría a cualquier máquina.
 
 1. Petición:
 
@@ -114,9 +157,9 @@ Para un cliente sin navegador en la misma máquina.
    client_id=kairos-mem&scope=read%20write&resource=<url>
    ```
 
-2. Respuesta: `{device_code, user_code, verification_uri, verification_uri_complete, expires_in: 600, interval: 5}`. `user_code` tiene la forma `XXXX-XXXX`, con un alfabeto sin vocales ni caracteres ambiguos (CA-40). `verification_uri` es `<url>/app/device`, y `verification_uri_complete` añade `?user_code=<user_code>`.
-3. El cliente muestra `verification_uri` y `user_code` (o `verification_uri_complete`). El usuario entra con Google, escribe el código y aprueba el mismo consentimiento que en el flujo de loopback. La página de aprobación avisa de que solo se apruebe un código que haya iniciado uno mismo y muestra el nombre del cliente (CA-41).
-4. El cliente pregunta periódicamente:
+2. Respuesta: `{device_code, user_code, verification_uri, verification_uri_complete, expires_in: 600, interval: 5}`. `user_code` tiene la forma `XXXX-XXXX`, con 8 letras de `BCDFGHJKLMNPQRSTVWXZ`: sin vocales ni caracteres ambiguos (CA-40). Cuando el usuario lo escribe, dan igual las minúsculas, los espacios y los guiones. `verification_uri` es `<url>/app/device`, y `verification_uri_complete` añade `?user_code=<user_code>`.
+3. El cliente muestra `verification_uri` y `user_code` (o `verification_uri_complete`). El usuario entra con Google, escribe el código y aprueba el mismo consentimiento que en el flujo de loopback. Con `verification_uri_complete` el código ya está en el campo, pero no se envía nada hasta que el usuario pulsa el botón. La página de aprobación avisa de que solo se apruebe un código que haya iniciado uno mismo, y muestra el nombre del cliente y el código, para compararlo con el del cliente (CA-41).
+4. El cliente pregunta periódicamente. Aquí `resource` es opcional; uno que no es esta instancia es `invalid_grant`:
 
    ```
    POST <url>/oauth/token
@@ -129,13 +172,26 @@ Para un cliente sin navegador en la misma máquina.
    |---|---|---|
    | 200 con el token | Aprobado | Lo guarda; deja de preguntar |
    | 400 `authorization_pending` | Aún sin aprobar | Espera `interval` segundos y vuelve a preguntar |
-   | 400 `slow_down` | Preguntó antes del intervalo | Suma 5 s a su intervalo para esta y las siguientes consultas (RFC 8628 §3.5) |
-   | 400 `expired_token` | Han pasado 600 s | Para; vuelve a empezar desde el paso 1 |
+   | 400 `slow_down` | Preguntó antes del intervalo | Suma 5 s a su intervalo para esta y las siguientes consultas (RFC 8628 §3.5). El servidor hace lo mismo, hasta 30 s |
+   | 400 `expired_token` | Han pasado 600 s sin respuesta, o 60 s desde que el usuario aprobó | Para; vuelve a empezar desde el paso 1 |
    | 400 `access_denied` | El usuario rechazó | Para |
-   | 400 `invalid_grant` | El `device_code` ya se usó o es desconocido | Para |
+   | 400 `invalid_grant` | El `device_code` ya se usó, es desconocido o es de otro cliente, o el usuario perdió un permiso después de aprobar | Para |
+   | 429 `rate_limited`, 503 | El límite de la IP, o el servidor no puede responder ahora | Espera lo que diga `Retry-After` y vuelve a preguntar |
 
-- El `device_code` es de un solo uso (CA-41).
-- Tras cinco códigos de usuario erróneos en 15 min, la sesión que los escribe recibe 429 (CA-41).
+- El `device_code` es de un solo uso (CA-41). Una consulta posterior a la que dio el token revoca ese token, porque alguien más tiene el código. Un cliente que perdió la respuesta vuelve a empezar desde el paso 1.
+- Una vez aprobado, la siguiente consulta recibe el token, aunque llegue antes del intervalo. El cliente tiene 60 s para preguntar.
+- El servidor recuerda 10 min más una petición que terminó. Después, su `device_code` es desconocido: `invalid_grant`.
+- Tras cinco códigos de usuario erróneos en 15 min, el usuario que los escribe recibe 429 en todas sus sesiones, también con un código correcto (CA-41).
+
+El portal envía el código a `POST /v1/oauth/device/verify`, con la sesión, su origen y su token CSRF: `{"user_code": "BCDF-GHJK"}`. Responde 200 con `{"request_id": "…"}`, para el consentimiento de la sección 4. Desde ese momento solo ese usuario ve la petición y la decide; si otro usuario escribe el código después, la petición pasa a ser suya.
+
+| Estado | `error.code` | Cuándo |
+|---|---|---|
+| 401 | `unauthorized` | No hay sesión |
+| 403 | `forbidden` | La credencial no es una sesión, o el origen o el token CSRF no son correctos |
+| 404 | `not_found` | Ninguna petición espera con este código. La respuesta es la misma si el código está mal formado, es desconocido, ha caducado o ya se ha respondido; el mal formado no cuenta como intento |
+| 429 | `too_many_codes` | Cinco códigos erróneos en 15 min, con `Retry-After`. No detiene nada más del usuario |
+| 429 | `rate_limited`, `quota_exceeded` | Como en el resto de `/v1`, con `Retry-After` |
 
 ## 6. Token
 
@@ -147,7 +203,7 @@ Para un cliente sin navegador en la misma máquina.
 - Validez: **90, 180 o 365 días**, que el usuario elige en el consentimiento (90 viene preseleccionado). `expires_in` va en segundos: 7 776 000, 15 552 000 o 31 536 000.
 - El servidor guarda solo un hash del token, con `kind=oauth`, `client_id`, `resource`, proyectos, permisos y `expires_at` (CA-35). El token no aparece nunca en `/v1/auth/me`, en una lista, en un evento ni en un log.
 - El token va en `Authorization: Bearer <token>`. Pasa por el mismo resolvedor, límites de ritmo, cuotas y auditoría que una clave.
-- `POST <url>/oauth/revoke` (RFC 7009) con `token` y `client_id` revoca un token de ese cliente. Responde 200 incluso con un token desconocido. La siguiente petición con el token revocado recibe 401 (CA-37).
+- `POST <url>/oauth/revoke` (RFC 7009) con `token` y `client_id` revoca un token de ese cliente. Responde 200 con `{}` incluso con un token desconocido, uno de otro cliente o una petición sin token. Solo un límite (429) o un fallo (503) responden otra cosa. La siguiente petición con el token revocado recibe 401 (CA-37).
 - Un usuario también puede revocarlo desde «Aplicaciones conectadas» en el portal (CA-43). Un token `oauth` no se puede rotar: rotarlo responde 409 `reconnect_required` (CA-45).
 
 ### Otros tipos de credencial
@@ -189,10 +245,10 @@ Los clientes de este contrato solo tienen tokens `oauth`. Aun así pueden encont
 | `GET /.well-known/oauth-protected-resource/mcp` | ninguna | Metadatos del recurso MCP | — |
 | `GET /oauth/authorize` | ninguna (la página de consentimiento `/app/connect` necesita sesión) | Autorización; redirige al consentimiento | 30/min |
 | `POST /oauth/device_authorization` | ninguna | Inicia el flujo de dispositivo | 30/min |
-| `GET /app/device` (`verification_uri`) | sesión del navegador (Google) | El usuario escribe y aprueba el código | 5 códigos erróneos en 15 min por sesión: 429 |
-| `POST /oauth/token` | ninguna (cliente público) | Canje del código y del código de dispositivo | 60/min |
-| `POST /oauth/revoke` | ninguna (cliente público) | Revocación (RFC 7009) | — |
-| `POST /oauth/register` (`registration_endpoint`, solo si DCR está activado) | ninguna | DCR (RFC 7591), solo para clientes de terceros | 10/h |
+| `GET /app/device` (`verification_uri`) | sesión del navegador (Google) | El usuario escribe y aprueba el código | 5 códigos erróneos en 15 min por usuario: 429 |
+| `POST /oauth/token` | ninguna (cliente público) | Canje del código y del código de dispositivo | 60/min; las consultas de un dispositivo, aparte, 300/min |
+| `POST /oauth/revoke` | ninguna (cliente público) | Revocación (RFC 7009) | 60/min |
+| `POST /oauth/register` (`registration_endpoint`, solo si DCR está activado) | ninguna | DCR (RFC 7591), solo para clientes de terceros | 30/h |
 | `GET /v1/auth/me` | Bearer | Identidad, clave y capacidades | cubo de identidad por credencial |
 | `/mcp` | Bearer | El servidor MCP (`kairos-mcp`) | como cualquier llamada a una herramienta |
 
@@ -265,12 +321,14 @@ Cuerpo: `{"error": "<code>", "error_description": "…"}`, con `Cache-Control: n
 |---|---|---|
 | `invalid_request` | 400 | Falta un parámetro obligatorio, está repetido o mal formado |
 | `invalid_client` | 401 | `client_id` desconocido, o un cliente que no puede usar esta concesión |
-| `invalid_grant` | 400 | Código desconocido, usado o caducado; verificador erróneo; otro cliente, `redirect_uri` o `resource` que los de la concesión; `device_code` ya usado; el usuario perdió un permiso de la concesión antes del canje |
-| `invalid_target` | 400 | Un `resource` que no es esta instancia |
+| `invalid_grant` | 400 | Código desconocido, usado o caducado; verificador erróneo; otro cliente, `redirect_uri` o `resource` que los de la concesión (también uno que no es esta instancia); `device_code` ya usado; el usuario perdió un permiso de la concesión antes del canje |
+| `unsupported_grant_type` | 400 | Otro `grant_type`, como `refresh_token`: no hay |
 | `authorization_pending` | 400 | Flujo de dispositivo: aún sin aprobar |
 | `slow_down` | 400 | Flujo de dispositivo: preguntó antes del intervalo |
-| `expired_token` | 400 | Flujo de dispositivo: el `device_code` tiene más de 600 s |
+| `expired_token` | 400 | Flujo de dispositivo: pasaron 600 s sin respuesta, o 60 s desde la aprobación |
 | `access_denied` | 400 | Flujo de dispositivo: el usuario rechazó |
+
+Todo `/oauth/` responde los errores con esta forma, también `rate_limited` (429), `body_too_large` (413) y `store_busy`, `store_timeout` o `service_unavailable` (503). Un 503 no dice nada del código: el cliente puede repetir dentro de sus 60 s.
 
 `error_description` es para personas: un cliente decide solo con `error`.
 

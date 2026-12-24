@@ -2,9 +2,50 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server and kairos-mcp are at version 0.6.0. The `@daycry/kairos` CLI stays at 0.4.2; this changelog does not record an npm publication of it. The deprecated internal MCP is still available in 0.6.0.
+The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays at 0.4.2; this changelog does not record an npm publication of it. The deprecated internal MCP is still available in 0.7.0.
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-12-24
+
+**Connect your agents without copying keys.** Claude Code, Codex, OpenCode and `kairos-mem` open Kairos in the browser, and you choose what they can reach and for how long. [How to connect](docs/install.md#connect-by-signing-in-without-a-key). To update: [quick install](docs/server-install.md#update-from-060) or [advanced deployment](docs/operations-upgrade.md#from-060-kairos_public_url).
+
+**Breaking: `POST /v1/keys` no longer creates `mp_` keys.** It now creates a CI token (`mpo_`) that always expires. The keys you already have still work. If a program of yours calls this route or rotates keys, change it before you update:
+
+- Send `ttl_days` (90, 180 or 365) and remove `expires_at`. Without `ttl_days`, or with `expires_at`, it answers 422 `invalid_key_expiry`.
+- Send exactly the permissions of a level: `["read"]`, `["publish","validate","write"]` or `["publish","read","validate","write"]`. Any other set, such as `["read","write"]`, answers 422 `invalid_level`. `admin` can no longer be given.
+- Use a portal session with `admin` on the projects. A key can no longer create or rotate others, nor itself: it gets 403. If an automation renewed its own key, renew it yourself from the portal before it expires.
+- Rotating a key gives a CI token of 90 days, or of the ones `ttl_days` asks for: it no longer keeps the expiry of the old one. A key with `admin` cannot be rotated: create a new token and revoke it.
+
+### Added — OAuth for clients (identity-oauth, milestone H3)
+
+- **CI tokens.** For a process without a browser, create a token in **Configuración → Tokens y claves** (Settings → Tokens and keys): you choose the projects, whether it can read, write or both, and 90, 180 or 365 days. It is shown only once. [Identity](docs/identity.md).
+- **Connected applications.** «Mi cuenta» (My account) shows the programs, tokens and keys that enter with your account, and lets you revoke them after a confirmation. How each one starts tells apart two machines with the same program. You only see your own; the global administrator sees those of everybody, with their user. `GET /v1/keys` also gives the type, the application and the owner of each one, and takes `project_id`.
+- **Retire the earlier keys.** `memory-admin revoke-legacy-keys` revokes at once every `mp_` key of a person; `--dry-run` says first which they are and whose. It does not touch the tokens nor the key of the probe. Until you run it they still work, and the portal marks them as «Clave heredada» (Inherited key). [How to](docs/operations-access.md#retire-the-earlier-keys).
+- **Contract of the OAuth clients, stable.** A test compares every example with the server. [Contract](docs/contracts/kairos-oauth-clients.md).
+- **Cleaning of the tokens of applications.** `prune-tables` deletes the ones that expired or were revoked more than 90 days ago. It never deletes an `mp_` key, a CI token or the key of a service, nor a token whose row another key still needs.
+- **OAuth metadata.** The server publishes the documents that let a client find out where to sign in (`/.well-known/oauth-protected-resource`, the same for `/mcp`, and `/.well-known/oauth-authorization-server`). Their addresses come from `MEMORY_PUBLIC_URL`; without it they answer 404. [Configuration](docs/configuration.md#oauth-metadata).
+- **Every 401 says where to sign in.** The 401 of `/v1` and `/mcp/` carry `WWW-Authenticate` with the address of the metadata, and `error="invalid_token"` when a token came. The body does not change.
+- **Tokens bound to the server.** The server accepts OAuth tokens (`mpo_`) only if they were issued for its own address, with the same limits, audit and revocation as a key. `mp_` keys work as before. `GET /v1/auth/me` says the `kind` of the key and its `client_name`.
+- **Registration of applications.** An OAuth application can register itself at `POST /oauth/register`, up to 30 times per hour and IP. It can only send the browser back to the computer of the user or to the hosts of `MEMORY_OAUTH_REDIRECT_HOSTS`. `MEMORY_OAUTH_DCR=0` closes it, and `prune-tables` deletes after 30 days the ones that never got a token. There may be 100 of those for each IP and 10,000 in total; without room, a new one takes the place of the oldest of more than a day. Registering gives no access. The quick package takes these variables from its `.env` too. [Configuration](docs/configuration.md#oauth-applications).
+- **Authorization and tokens.** An application sends the user to Kairos, and gets a token only after the user approves it with its session: which projects, read or write, and for 90, 180 or 365 days. Nobody gives more than it has, and a key can never approve. The code of the browser is good once and for 60 seconds; a second use stops the token. The application can also end its token at `POST /oauth/revoke`. The page of the portal to approve says who asks, warns when nobody checked its name, and starts with no project selected. [Contract](docs/contracts/kairos-oauth-clients.md).
+- **Everything of a person at once.** `memory-admin revoke-keys` also revokes their tokens and the approvals that an application has not used yet.
+- **Computers without a browser.** Kairos is ready for a program that shows a code of 8 letters: `kairos-mem login --device`, which no published version of `kairos-mem` has yet. The user writes the code at `/app/device` from any other device, compares it and chooses the access, as with any application. The code is good for 10 minutes, the page sends nothing by itself, and only `kairos-mem` can use it. Five wrong codes in 15 minutes stop the user from writing more for a while. [Identity guide](docs/identity.md).
+- **Applications with a document of their own (CIMD).** Off by default. With the hosts of `MEMORY_OAUTH_CIMD_HOSTS`, the server accepts as identifier the address of a document of the application, and downloads it through `memory-egress`: only from those hosts, without redirects or private addresses, up to 5 KB and 5 seconds, and at most 5 a minute for each IP. If the document cannot be downloaded, the last copy is good for a day; only a 404, a 410 or a document that is not valid take it away. The server warns when it starts if only one of the hosts of Claude Code and Codex is on the list, and an application of a host that is not allowed is told to ask whoever runs the server.
+
+### Fixed
+
+- **A key of whoever administers a project works.** `admin` on a project counts as every permission, for a key or a token as it already did for a session. Before, whoever accepted the ownership of a project had only `admin`, and its keys and tokens got 403 when they read or wrote. A key still has only the projects and the permissions it was given.
+- **Redaction of `mpo_` tokens and of a private key glued to a token.** An OAuth token is hidden like a key. A private key block without its end, right after a token, is now refused as it is alone: before, the text of the key stayed in sight.
+- **A refused tool says what is missing.** When an application or a key calls an MCP tool without the permission, the error now names the permission and says to connect again with that access. Before, it only said «Operation not permitted».
+- **An ended access is also a 401 in the MCP when the call is wrong.** For example, with wrong arguments or a tool that does not exist. If the server does not confirm it within 3 seconds, the program gets the error of the call. Before, the program got the error of the arguments and did not find out that it had to sign in again.
+- **`/mcp` without a final slash.** The MCP answers at `/mcp` as it does at `/mcp/`. It used to redirect to an `http://` address: behind HTTPS, the client lost its credential on the way and never connected. The API does not redirect for a final slash either: an address with one slash too many answers 404.
+
+### Changed
+
+- **kairos-mcp needs `KAIROS_PUBLIC_URL`.** The Compose files of Kairos set it from `MEMORY_PUBLIC_URL`. If you keep one of your own, add the variable before you update: without it kairos-mcp does not start. [Update](docs/operations-upgrade.md#from-060-kairos_public_url).
+- **`MEMORY_PUBLIC_URL` loses the `:80` of an `http://` address**, as it already lost the `:443` of an `https://` one. If yours has it, register the return address in Google without the port before you update: `http://localhost/oauth/google/callback`.
+- **Before you go back to 0.6.0, revoke the `mpo_` tokens.** That version lets them in until they expire, without checking which server they are for and without hiding them. [Go back to 0.6.0](docs/operations-upgrade.md#go-back-to-060).
 
 ## [0.6.0] - 2026-12-23
 

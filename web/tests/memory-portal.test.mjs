@@ -207,7 +207,7 @@ test('context preflight sends bounded common scope and makes missing validation 
 
 test('single gateway onboarding creates scoped key once and clears one-time secret on close', async () => {
   const app = await portal({ route: '?view=settings&project=alpha', handler: (path, body, options) => path === '/v1/keys' ? options.method === 'POST' ? { id: 'key-1', token: 'mp_ONE_TIME_SECRET', project_ids: body.project_ids, scopes: body.scopes } : { items: [] } : undefined });
-  await app.click('Claves para agentes'); assert.match(app.mount.textContent, /una sola dirección/);
+  await app.click('Tokens y claves'); assert.match(app.mount.textContent, /Basta con la dirección/);
   assert.equal(app.named('agent-endpoint').value, 'http://localhost:5173');
   assert.match(app.mount.textContent, /\/mcp\/.*\/v1/);
   let copied;
@@ -216,7 +216,7 @@ test('single gateway onboarding creates scoped key once and clears one-time secr
   assert.equal(copied, 'http://localhost:5173');
   app.named('name').value = 'Agente de pruebas'; await app.submit('name');
   const keyRequest = app.calls.find(c => c.path === '/v1/keys' && c.options.method === 'POST');
-  assert.deepEqual(keyRequest.body, { name: 'Agente de pruebas', project_ids: ['alpha'], scopes: ['read'] });
+  assert.deepEqual(keyRequest.body, { name: 'Agente de pruebas', project_ids: ['alpha'], scopes: ['read'], ttl_days: 90 });
   const secretField = app.named('new-key'); assert.equal(secretField.value, 'mp_ONE_TIME_SECRET');
   await app.click('Cerrar'); assert.equal(secretField.value, ''); assert.equal(app.named('new-key'), undefined);
   assert.doesNotMatch(app.body.textContent, /mp_ONE_TIME_SECRET/);

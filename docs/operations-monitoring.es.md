@@ -71,6 +71,7 @@ Aun así, revisa cualquier registro antes de compartirlo.
 | `store_busy`, `store_timeout` | API | Una petición recibió un 503; véase [503](operations-troubleshooting.es.md#respuestas-503) |
 | `layer_failed` | API | Una capa de la búsqueda falló y la respuesta salió parcial |
 | `unhandled_exception` | API | Error no previsto. Guarda el `request_id` para una incidencia |
+| `oauth_cimd_host_missing` | API, al arrancar | `MEMORY_OAUTH_CIMD_HOSTS` tiene uno de `claude.ai` y `chatgpt.com` y le falta el otro, que va en `code`: [sus programas no entran](configuration.es.md#aplicaciones-oauth) |
 | `limit_rejected` | API | Un límite rechazó una petición: `code`, `kind` y el `key_id` o `user_id` |
 | `quota_save_deferred` | API | No se pudo guardar la cuenta de la cuota |
 | `google_login_refused` | API | Google contestó, pero Kairos no dejó entrar. `stage` dice dónde (`state`, `token` o `account`) y `code`, por qué |

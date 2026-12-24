@@ -81,11 +81,11 @@ export function createDom() {
 /** Loads a TypeScript module of `web/src` (types stripped; CSS imports are empty) and everything it imports into `context`. */
 export function moduleLoader(context) {
   const cache = new Map();
+  const linked = new Map();
   const pending = new Set();
-  async function load(url) {
+  function made(url) {
     if (cache.has(String(url))) return cache.get(String(url));
-    // Publish each module before any await. The entry point and the shared UI
-    // both import memory-api, and instanceof must see a single MemoryApiError.
+    // One of each: the entry point and the shared UI both import memory-api, and instanceof must see a single MemoryApiError.
     const code = String(url).endsWith('.css') ? '' : stripTypeScriptTypes(readFileSync(url, 'utf8'), { mode: 'strip' });
     const mod = new vm.SourceTextModule(code, { context, identifier: String(url),
       importModuleDynamically(specifier) {
@@ -94,7 +94,13 @@ export function moduleLoader(context) {
         return ready;
       },
     }); cache.set(String(url), mod);
-    await mod.link(specifier => load(new URL(specifier, url))); return mod;
+    return mod;
+  }
+  // Only the first module is linked here: that links what it imports. One that two others share cannot be linked by both at once.
+  async function load(url) {
+    const mod = made(url);
+    if (mod.status === 'unlinked') linked.set(mod, mod.link((specifier, from) => made(new URL(specifier, from.identifier))));
+    await linked.get(mod); return mod;
   }
   load.settle = async () => {
     await tick();

@@ -61,11 +61,11 @@ class BodyLimitTests(unittest.TestCase):
     def test_the_default_limit_is_the_servers_262144_bytes(self):
         from kairos_mcp.config import DEFAULT_MAX_BODY_BYTES, from_env
         self.assertEqual(DEFAULT_MAX_BODY_BYTES, 262144)
-        self.assertEqual(from_env({'KAIROS_API_URL': 'http://x'}).max_body_bytes, 262144)
-        self.assertEqual(from_env({'KAIROS_API_URL': 'http://x', 'KAIROS_MAX_BODY_BYTES': '1000'}).max_body_bytes, 1000)
+        self.assertEqual(from_env({'KAIROS_API_URL': 'http://x', 'KAIROS_PUBLIC_URL': ''}).max_body_bytes, 262144)
+        self.assertEqual(from_env({'KAIROS_API_URL': 'http://x', 'KAIROS_PUBLIC_URL': '', 'KAIROS_MAX_BODY_BYTES': '1000'}).max_body_bytes, 1000)
         for bad in ('0', '-5', 'lots', '999999999999'):
             with self.subTest(value=bad), self.assertRaises(ValueError) as caught:
-                from_env({'KAIROS_API_URL': 'http://x', 'KAIROS_MAX_BODY_BYTES': bad})
+                from_env({'KAIROS_API_URL': 'http://x', 'KAIROS_PUBLIC_URL': '', 'KAIROS_MAX_BODY_BYTES': bad})
             self.assertIn('KAIROS_MAX_BODY_BYTES', str(caught.exception))
 
     def test_the_liveness_probe_is_not_affected(self):

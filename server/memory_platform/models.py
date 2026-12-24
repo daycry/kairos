@@ -1,12 +1,13 @@
 """Strict request and response types matching the reviewed API contract."""
 from typing import Any, Annotated, Literal
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field, AwareDatetime
+from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, model_validator
 from .config import LOGIN_USERNAME_MAX_LENGTH
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 PERMISSION = Literal['read', 'write', 'admin', 'publish', 'validate']
+OPEN = {'x-kairos-open-enum': True}  # an output enum that may grow (DC-09, G5): ignore the values you do not know
 
 class ErrorBody(BaseModel):
     # The envelope every refusal of the API answers with (`app.error`): a stable code and a fixed message; `retry_after`, whole seconds, when the answer carries `Retry-After`
@@ -165,12 +166,17 @@ class Auth(Model):
     actor: Actor
     csrf_token: str
 
+TTL_DAYS = {'enum': [90, 180, 365]}
+
 class KeyInput(Model):
+    """`POST /v1/keys`: a token of a CI, for a session with `admin` on each project (a key gets 403). `scopes` are exactly the permissions of a level (`read`; `write`, `publish` and `validate`; or
+    the four), else 422 `invalid_level`; `ttl_days` is 90, 180 or 365, else 422 `invalid_key_expiry`."""
     name: Annotated[str, Field(max_length=128)]
     project_ids: Annotated[list[Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]], Field(max_length=100)]
     scopes: Annotated[list[Literal['read', 'write', 'admin', 'publish', 'validate']], Field(max_length=5)]
-    # Optional (P-03): without it the key never expires; one in the past is 422 `invalid_key_expiry` (the store judges it after authorizing the caller).
-    expires_at: AwareDatetime | None = None
+    # Both are judged by the store, after the caller is authorized (R27), so both stay optional here.
+    expires_at: AwareDatetime | None = Field(default=None, deprecated=True, description='Refused since 0.7.0 with 422 `invalid_key_expiry`: send `ttl_days`.')
+    ttl_days: Annotated[int, Field(strict=True)] | None = Field(default=None, description='How many days the token is valid: 90, 180 or 365. Required: without it, 422 `invalid_key_expiry`.', json_schema_extra=TTL_DAYS)
 
 class UserInput(Model):
     username: Annotated[str, Field(max_length=LOGIN_USERNAME_MAX_LENGTH)]
@@ -227,7 +233,7 @@ class Capabilities(Model):
                             Field(description='An action of the instance the credential may run. The list grows (G5): ignore the values you do not know.',
                                   json_schema_extra={'x-kairos-open-enum': True})]]
     delegate: dict[str, list[PERMISSION]]
-    # fix2 of the review of phase 13: an expiring key may issue keys, but each no later than itself (else 422 `invalid_key_expiry`, store_auth.create_key).
+    # Both are empty for a key since T-69 (R25: only a session issues or rotates); the texts about a key with an expiry are of the servers before it, and a published text does not change (F2).
     delegate_keys: Annotated[dict[str, list[PERMISSION]], Field(description='Per project id, the permissions the credential may hand on to a new key (`POST /v1/keys`). '
                              'A key with an expiry may issue keys, but each must expire no later than it: a new key without `expires_at`, or with a later one, is 422 '
                              '`invalid_key_expiry`.')]
@@ -243,6 +249,8 @@ class KeyIdentity(Model):
     expires_at: str | None = None
     project_ids: list[str] = Field(default_factory=list, description='What the key itself reaches (T-11), sorted: a client compares it with what a tool needs to tell a 403 of the scope from a key the server rejected.')
     scopes: list[PERMISSION] = Field(default_factory=list, description='The permissions the key itself carries (T-11), sorted.')
+    kind: Literal['legacy', 'oauth', 'ci', 'service'] = Field(default='legacy', description='How it was issued: an `mp_` key, a token of an OAuth client, a token for a CI or one of the server itself. Ignore the values you do not know.', json_schema_extra={'x-kairos-open-enum': True})
+    client_name: str | None = Field(default=None, description='The application an `oauth` token was issued to.')
 
 class Identity(Model):
     """`GET /v1/auth/me`: the actor, a fresh CSRF token for a session (empty for a key), the key of a bearer request and the capabilities (both optional)."""
@@ -276,6 +284,33 @@ class KeyRotation(Model):
     """`POST /v1/keys/{id}/rotate`: how long the old key keeps working, in seconds (86400 by default, 0 = it stops on the next request, at most seven days). Every field is optional and so
     is the body itself, so that it may grow."""
     grace_seconds: Annotated[int, Field(ge=0, le=604800, strict=True)] | None = None
+    ttl_days: Annotated[int, Field(strict=True)] | None = Field(default=None, description='How many days the new token is valid: 90 (by default), 180 or 365, else 422 `invalid_key_expiry`. '
+                  'It is a token of a CI with the owner, name, projects, permissions, limits and quota of the old key. Only a session rotates (a key gets 403). The token of an application is 409 '
+                  '`reconnect_required`; the key of a service, or one with `admin`, 409 `conflict`.', json_schema_extra=TTL_DAYS)
+
+class KeyOwner(Model):
+    id: str
+    username: str
+
+class KeyListed(Model):
+    """A key or token, live or not, without its secret. The dates are in ISO 8601."""
+    id: str
+    name: str
+    prefix: str = Field(description='Its first ten characters.')
+    kind: Literal['legacy', 'oauth', 'ci', 'service'] = Field(description='How it was issued: an `mp_` key, a token of an OAuth client, a token for a CI or one of the server itself. Ignore the values you do not know.', json_schema_extra=OPEN)
+    client_id: str | None = Field(description='The application an `oauth` token was issued to. `kairos-mem`: the plugin of Kairos. An https address: the application is identified by its host. Any other: it registered itself, and nobody checked its name.')
+    client_name: str | None = Field(description='What that application says it is called.')
+    owner: KeyOwner = Field(description='The user it acts as.')
+    project_ids: list[str]
+    scopes: list[PERMISSION] = Field(description='Those of a level (read, write or read_write), or any other set in a key of 0.6.0 or earlier.')
+    created_at: str | None
+    expires_at: str | None
+    last_used_at: str | None
+    revoked_at: str | None
+
+class KeyList(Model):
+    """`GET /v1/keys`: your own keys, whatever you administer; to the global administrator, those of everybody."""
+    items: list[KeyListed]
 
 class KeyRotated(Model):
     """The new key of a rotation, shown once: the token is in no list, no event and no log. `previous_expires_at` is when the old key stops (the end of the grace, never later than its own expiry)."""
@@ -285,8 +320,61 @@ class KeyRotated(Model):
     project_ids: list[str]
     scopes: list[PERMISSION]
     expires_at: AwareDatetime | None = None
+    kind: str | None = Field(default=None, description='`ci`: the new key is a token of a CI, whatever the old one was.', json_schema_extra=OPEN)
     previous_id: str
     previous_expires_at: AwareDatetime
+
+class OAuthApplication(Model):
+    """Who asks for access. The name is what the application says of itself (null: it gave none), so show `kind` and `host` next to it."""
+    name: str | None
+    kind: Literal['first_party', 'dcr', 'cimd'] = Field(description='`first_party`: the plugin kairos-mem. `dcr`: it registered itself, and nobody checked its name. `cimd`: it is identified by the document that `host` publishes.', json_schema_extra=OPEN)
+    host: str | None = Field(description='Only with `cimd`.')
+
+class OAuthProject(Model):
+    id: str
+    title: str
+    levels: list[Literal['read', 'write', 'read_write']] = Field(description='The levels the user may give here: it has every permission of each.')
+
+class OAuthRequest(Model):
+    """`GET /v1/oauth/requests/{id}`: what the consent page shows. With no `projects`, the user can only refuse."""
+    id: str
+    flow: Literal['code', 'device'] = Field(description='`code`: the answer goes back to the application through the browser. `device`: the application waits elsewhere.', json_schema_extra=OPEN)
+    client: OAuthApplication
+    redirect_uri: str | None = Field(description='Where the browser goes back to. Null with `device`.')
+    level: Literal['read', 'write', 'read_write'] = Field(description='What the application asks for: the default choice. The user may give another one.')
+    projects: list[OAuthProject]
+    ttl_days: list[int] = Field(description='The durations a token may have, in days.')
+    default_ttl_days: int
+    account: str = Field(description='The username of the session: the application will act as this user.')
+    expires_at: AwareDatetime = Field(description='When the request stops being good, if nobody decides.')
+
+class OAuthDecision(Model):
+    """`POST /v1/oauth/requests/{id}/decision`. Approving needs the other three fields; they are ignored when refusing."""
+    approve: Annotated[bool, Field(strict=True)]
+    project_ids: Annotated[list[Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]], Field(min_length=1, max_length=100)] | None = None
+    level: Literal['read', 'write', 'read_write'] | None = None
+    ttl_days: Literal[90, 180, 365] | None = None
+
+    @model_validator(mode='after')
+    def _complete(self):
+        if self.approve and None in (self.project_ids, self.level, self.ttl_days):
+            raise ValueError('approving needs project_ids, level and ttl_days')
+        if self.project_ids and len(set(self.project_ids)) < len(self.project_ids):
+            raise ValueError('a project is named more than once')
+        return self
+
+class OAuthDecided(Model):
+    """Go to `redirect_to` at once: it carries the answer for the application, which is good for 60 seconds. Null with the `device` flow, where the application finds out by itself, and when an application that is no longer allowed is refused."""
+    status: Literal['approved', 'denied']
+    redirect_to: str | None
+
+class OAuthDeviceCode(Model):
+    """`POST /v1/oauth/device/verify`: the code that the program shows, as the user writes it (small letters, spaces and hyphens do not matter)."""
+    user_code: str
+
+class OAuthDeviceRequest(Model):
+    """The request that waits with that code, for `GET /v1/oauth/requests/{id}` and its decision. Only the last user that wrote the code sees it and decides it."""
+    request_id: str
 
 class WebSession(Model):
     """One session of the user, as `GET /v1/auth/sessions` shows it, without its token, CSRF token or hashes. For sessions opened before version 13, `created_at` records migration time and `client_ip` is null."""
@@ -506,7 +594,6 @@ class Timeline(Model):
 
 # ---- the portal reads of DC-11 (T-84): `routes_overview.py` ----
 COUNT = Annotated[int, Field(ge=0)]
-OPEN = {'x-kairos-open-enum': True}  # an output enum that may grow (DC-09, G5): ignore the values you do not know
 
 class OverviewJobs(Model):
     """`counts`: jobs per state, as `GET /v1/jobs?state=` lists them. A state in `capped` has that many jobs or more: the count stops there."""

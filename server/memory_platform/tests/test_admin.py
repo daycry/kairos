@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 import uuid
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import passwords
 from memory_platform.admin import backfill_chunks, main, store_fingerprints, content_manifest
 from memory_platform.auth import Auth, token_hash

@@ -53,10 +53,14 @@ class PortalNginxTests(unittest.TestCase):
             'location /memory-api/ {': ['http://memory_api$uri'],
             'location /v1/ {': ['http://memory-api:8790'],
             'location = /oauth/google/callback {': ['http://memory-api:8790'],
+            'location /oauth/ {': ['http://memory-api:8790'],  # the authorization server and its metadata (DC-07, T-55)
+            'location = /.well-known/oauth-protected-resource {': ['http://memory-api:8790'],
+            'location = /.well-known/oauth-protected-resource/mcp {': ['http://memory-api:8790'],
+            'location = /.well-known/oauth-authorization-server {': ['http://memory-api:8790'],
             'location /mcp {': ['http://memory_mcp'],
             'location = /health/ready {': ['http://memory-api:8790/health/ready'],
         })
-        self.assertEqual(len(re.findall(r'proxy_pass\s', re.sub(r'#.*', '', CONF))), 5, 'no proxy_pass outside those locations')
+        self.assertEqual(len(re.findall(r'proxy_pass\s', re.sub(r'#.*', '', CONF))), 9, 'no proxy_pass outside those locations')
 
     def test_t28_the_probe_checks_the_header_and_the_login_through_the_real_nginx_in_isolation(self):
         # `nginx_portal_probe.py` (T-28, CA-13, CA-14) needs Docker, so the suite does not run it: its rules are kept from being edited away here

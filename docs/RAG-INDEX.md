@@ -17,7 +17,7 @@ Last updated: 2026-12-22.
 | Signing in with Google and the outgoing proxy | [configuration.md](configuration.md) and [operations-access.md](operations-access.md#way-out-to-google) | [routes](../server/memory_platform/routes_identity.py), [OIDC](../server/memory_platform/oidc.py), [proxy](../server/memory_platform/egress_proxy.py) |
 | MCP tools, IDs, versions and receipts | [integration.md](integration.md) | [kairos-mcp](../mcp/README.md), [internal MCP](../server/memory_platform/mcp.py), [models](../server/memory_platform/models.py) |
 | Exported contracts, schemas and reference events | [contracts/README.md](contracts/README.md) | [exporter](../scripts/export-contracts.py), [external check](../scripts/kairos-it.py) |
-| OAuth for `kairos-mem` (draft) | [kairos-oauth-clients.md](contracts/kairos-oauth-clients.md) | [examples](contracts/kairos-oauth-clients.examples.json) |
+| OAuth for `kairos-mem` | [kairos-oauth-clients.md](contracts/kairos-oauth-clients.md) | [examples](contracts/kairos-oauth-clients.examples.json) |
 | Observations, technical recovery and shared work | [extended-workflows.md](extended-workflows.md) | [domain](../server/memory_platform/extended_store.py), [tools](../server/memory_platform/extended_tools.py) |
 | Generated answers, continuity, budgets and citations | [corpus-generated-answers.md](corpus-generated-answers.md) | [generation](../server/memory_platform/corpus_answers.py), [panel](../web/src/corpus-panel.ts) |
 | Redaction of secrets | [configuration.md](configuration.md) | [server](../server/memory_platform/privacy.py), [client](../client/lib/privacy.mjs), [shared cases](contracts/redaction-cases.json) |

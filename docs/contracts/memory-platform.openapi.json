@@ -1733,6 +1733,18 @@
         "additionalProperties": false,
         "description": "The key a request was made with (DC-7): never the token.",
         "properties": {
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The application an `oauth` token was issued to.",
+            "title": "Client Name"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -1747,6 +1759,19 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "default": "legacy",
+            "description": "How it was issued: an `mp_` key, a token of an OAuth client, a token for a CI or one of the server itself. Ignore the values you do not know.",
+            "enum": [
+              "legacy",
+              "oauth",
+              "ci",
+              "service"
+            ],
+            "title": "Kind",
+            "type": "string",
+            "x-kairos-open-enum": true
           },
           "name": {
             "title": "Name",
@@ -1790,6 +1815,7 @@
       },
       "KeyInput": {
         "additionalProperties": false,
+        "description": "`POST /v1/keys`: a token of a CI, for a session with `admin` on each project (a key gets 403). `scopes` are exactly the permissions of a level (`read`; `write`, `publish` and `validate`; or\nthe four), else 422 `invalid_level`; `ttl_days` is 90, 180 or 365, else 422 `invalid_key_expiry`.",
         "properties": {
           "expires_at": {
             "anyOf": [
@@ -1801,6 +1827,8 @@
                 "type": "null"
               }
             ],
+            "deprecated": true,
+            "description": "Refused since 0.7.0 with 422 `invalid_key_expiry`: send `ttl_days`.",
             "title": "Expires At"
           },
           "name": {
@@ -1831,6 +1859,23 @@
             "maxItems": 5,
             "title": "Scopes",
             "type": "array"
+          },
+          "ttl_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many days the token is valid: 90, 180 or 365. Required: without it, 422 `invalid_key_expiry`.",
+            "enum": [
+              90,
+              180,
+              365
+            ],
+            "title": "Ttl Days"
           }
         },
         "required": [
@@ -1839,6 +1884,185 @@
           "scopes"
         ],
         "title": "KeyInput",
+        "type": "object"
+      },
+      "KeyList": {
+        "additionalProperties": false,
+        "description": "`GET /v1/keys`: your own keys, whatever you administer; to the global administrator, those of everybody.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KeyListed"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "KeyList",
+        "type": "object"
+      },
+      "KeyListed": {
+        "additionalProperties": false,
+        "description": "A key or token, live or not, without its secret. The dates are in ISO 8601.",
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The application an `oauth` token was issued to. `kairos-mem`: the plugin of Kairos. An https address: the application is identified by its host. Any other: it registered itself, and nobody checked its name.",
+            "title": "Client Id"
+          },
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What that application says it is called.",
+            "title": "Client Name"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "How it was issued: an `mp_` key, a token of an OAuth client, a token for a CI or one of the server itself. Ignore the values you do not know.",
+            "enum": [
+              "legacy",
+              "oauth",
+              "ci",
+              "service"
+            ],
+            "title": "Kind",
+            "type": "string",
+            "x-kairos-open-enum": true
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/KeyOwner",
+            "description": "The user it acts as."
+          },
+          "prefix": {
+            "description": "Its first ten characters.",
+            "title": "Prefix",
+            "type": "string"
+          },
+          "project_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Ids",
+            "type": "array"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "scopes": {
+            "description": "Those of a level (read, write or read_write), or any other set in a key of 0.6.0 or earlier.",
+            "items": {
+              "enum": [
+                "read",
+                "write",
+                "admin",
+                "publish",
+                "validate"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "kind",
+          "client_id",
+          "client_name",
+          "owner",
+          "project_ids",
+          "scopes",
+          "created_at",
+          "expires_at",
+          "last_used_at",
+          "revoked_at"
+        ],
+        "title": "KeyListed",
+        "type": "object"
+      },
+      "KeyOwner": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username"
+        ],
+        "title": "KeyOwner",
         "type": "object"
       },
       "KeyRotated": {
@@ -1860,6 +2084,19 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`ci`: the new key is a token of a CI, whatever the old one was.",
+            "title": "Kind",
+            "x-kairos-open-enum": true
           },
           "name": {
             "title": "Name",
@@ -1928,6 +2165,23 @@
               }
             ],
             "title": "Grace Seconds"
+          },
+          "ttl_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many days the new token is valid: 90 (by default), 180 or 365, else 422 `invalid_key_expiry`. It is a token of a CI with the owner, name, projects, permissions, limits and quota of the old key. Only a session rotates (a key gets 403). The token of an application is 409 `reconnect_required`; the key of a service, or one with `admin`, 409 `conflict`.",
+            "enum": [
+              90,
+              180,
+              365
+            ],
+            "title": "Ttl Days"
           }
         },
         "title": "KeyRotation",
@@ -2214,6 +2468,300 @@
           "chain"
         ],
         "title": "NoteVersions",
+        "type": "object"
+      },
+      "OAuthApplication": {
+        "additionalProperties": false,
+        "description": "Who asks for access. The name is what the application says of itself (null: it gave none), so show `kind` and `host` next to it.",
+        "properties": {
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only with `cimd`.",
+            "title": "Host"
+          },
+          "kind": {
+            "description": "`first_party`: the plugin kairos-mem. `dcr`: it registered itself, and nobody checked its name. `cimd`: it is identified by the document that `host` publishes.",
+            "enum": [
+              "first_party",
+              "dcr",
+              "cimd"
+            ],
+            "title": "Kind",
+            "type": "string",
+            "x-kairos-open-enum": true
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "host"
+        ],
+        "title": "OAuthApplication",
+        "type": "object"
+      },
+      "OAuthDecided": {
+        "additionalProperties": false,
+        "description": "Go to `redirect_to` at once: it carries the answer for the application, which is good for 60 seconds. Null with the `device` flow, where the application finds out by itself, and when an application that is no longer allowed is refused.",
+        "properties": {
+          "redirect_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redirect To"
+          },
+          "status": {
+            "enum": [
+              "approved",
+              "denied"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "redirect_to"
+        ],
+        "title": "OAuthDecided",
+        "type": "object"
+      },
+      "OAuthDecision": {
+        "additionalProperties": false,
+        "description": "`POST /v1/oauth/requests/{id}/decision`. Approving needs the other three fields; they are ignored when refusing.",
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "read",
+                  "write",
+                  "read_write"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "project_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Ids"
+          },
+          "ttl_days": {
+            "anyOf": [
+              {
+                "enum": [
+                  90,
+                  180,
+                  365
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttl Days"
+          }
+        },
+        "required": [
+          "approve"
+        ],
+        "title": "OAuthDecision",
+        "type": "object"
+      },
+      "OAuthDeviceCode": {
+        "additionalProperties": false,
+        "description": "`POST /v1/oauth/device/verify`: the code that the program shows, as the user writes it (small letters, spaces and hyphens do not matter).",
+        "properties": {
+          "user_code": {
+            "title": "User Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_code"
+        ],
+        "title": "OAuthDeviceCode",
+        "type": "object"
+      },
+      "OAuthDeviceRequest": {
+        "additionalProperties": false,
+        "description": "The request that waits with that code, for `GET /v1/oauth/requests/{id}` and its decision. Only the last user that wrote the code sees it and decides it.",
+        "properties": {
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "OAuthDeviceRequest",
+        "type": "object"
+      },
+      "OAuthProject": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "levels": {
+            "description": "The levels the user may give here: it has every permission of each.",
+            "items": {
+              "enum": [
+                "read",
+                "write",
+                "read_write"
+              ],
+              "type": "string"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "levels"
+        ],
+        "title": "OAuthProject",
+        "type": "object"
+      },
+      "OAuthRequest": {
+        "additionalProperties": false,
+        "description": "`GET /v1/oauth/requests/{id}`: what the consent page shows. With no `projects`, the user can only refuse.",
+        "properties": {
+          "account": {
+            "description": "The username of the session: the application will act as this user.",
+            "title": "Account",
+            "type": "string"
+          },
+          "client": {
+            "$ref": "#/components/schemas/OAuthApplication"
+          },
+          "default_ttl_days": {
+            "title": "Default Ttl Days",
+            "type": "integer"
+          },
+          "expires_at": {
+            "description": "When the request stops being good, if nobody decides.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "flow": {
+            "description": "`code`: the answer goes back to the application through the browser. `device`: the application waits elsewhere.",
+            "enum": [
+              "code",
+              "device"
+            ],
+            "title": "Flow",
+            "type": "string",
+            "x-kairos-open-enum": true
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "level": {
+            "description": "What the application asks for: the default choice. The user may give another one.",
+            "enum": [
+              "read",
+              "write",
+              "read_write"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/OAuthProject"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "redirect_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the browser goes back to. Null with `device`.",
+            "title": "Redirect Uri"
+          },
+          "ttl_days": {
+            "description": "The durations a token may have, in days.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ttl Days",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "flow",
+          "client",
+          "redirect_uri",
+          "level",
+          "projects",
+          "ttl_days",
+          "default_ttl_days",
+          "account",
+          "expires_at"
+        ],
+        "title": "OAuthRequest",
         "type": "object"
       },
       "ObservationIds": {
@@ -4647,7 +5195,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -4851,7 +5407,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -4957,7 +5521,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -5014,7 +5586,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -5503,7 +6083,15 @@
                 }
               }
             },
-            "description": "Authentication required"
+            "description": "Authentication required",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -5568,7 +6156,15 @@
                 }
               }
             },
-            "description": "Authentication required"
+            "description": "Authentication required",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -5666,7 +6262,15 @@
                 }
               }
             },
-            "description": "Authentication required"
+            "description": "Authentication required",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -6027,14 +6631,46 @@
     "/v1/keys": {
       "get": {
         "operationId": "memory_keys",
+        "parameters": [
+          {
+            "description": "Only the keys that reach this project, of those you already see. One you do not see is an empty list.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the keys that reach this project, of those you already see. One you do not see is an empty list.",
+              "title": "Project Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/KeyList"
+                }
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           },
           "429": {
             "content": {
@@ -6049,7 +6685,7 @@
               "Retry-After": {
                 "description": "Seconds until the client can retry",
                 "schema": {
-                  "minimum": 1.0,
+                  "minimum": 1,
                   "type": "integer"
                 }
               }
@@ -6079,6 +6715,34 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "A key (only a session issues a token), a session without admin on each project, or one without an allowed origin and the CSRF token"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -6102,7 +6766,7 @@
               "Retry-After": {
                 "description": "Seconds until the client can retry",
                 "schema": {
-                  "minimum": 1.0,
+                  "minimum": 1,
                   "type": "integer"
                 }
               }
@@ -6218,7 +6882,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -6538,7 +7210,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -6591,6 +7271,314 @@
           }
         },
         "summary": "Get Note Versions"
+      }
+    },
+    "/v1/oauth/device/verify": {
+      "post": {
+        "operationId": "memory_oauth_device_verify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthDeviceCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthDeviceRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Authentication required",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "forbidden: only a session may do it (never a key), or the request fails the origin or CSRF check"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "not_found: no request waits with this code (it is wrong, it expired or its request was already decided)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "too_many_codes: the user wrote 5 wrong codes in 15 minutes, in any of its sessions; nothing else of it stops. rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Oauth Device Verify"
+      }
+    },
+    "/v1/oauth/requests/{request_id}": {
+      "get": {
+        "operationId": "memory_oauth_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Authentication required",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "forbidden: only a session may ask (never a key, whoever owns it)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "not_found: the request does not exist, expired or was already decided, or it is of a device whose code this user did not write; the application has to start again"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Oauth Request"
+      }
+    },
+    "/v1/oauth/requests/{request_id}/decision": {
+      "post": {
+        "description": "Refusing also goes back to the application, with `access_denied`. It always works and downloads nothing: if the application is not known any more, the browser is sent nowhere.",
+        "operationId": "memory_oauth_decision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthDecided"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Authentication required",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "forbidden: only a session may decide (never a key), the request fails the origin or CSRF check, or the user cannot give that level in one of the projects (the request is still pending)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "not_found: the request does not exist, expired or was already decided, its application is no longer allowed, or it is of a device whose code this user did not write; the application has to start again"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "temporarily_unavailable: the document of the application cannot be downloaded now; try again after `Retry-After`"
+          }
+        },
+        "summary": "Oauth Decision"
       }
     },
     "/v1/observations": {
@@ -6885,7 +7873,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -7003,7 +7999,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8130,7 +9134,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8227,7 +9239,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8343,7 +9363,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8674,7 +9702,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8772,7 +9808,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8853,7 +9897,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -8934,7 +9986,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -9582,7 +10642,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10013,7 +11081,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10498,7 +11574,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10596,7 +11680,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10704,7 +11796,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10802,7 +11902,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -10890,7 +11998,15 @@
                 }
               }
             },
-            "description": "No credential, or one that is revoked, expired or of a disabled user"
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {

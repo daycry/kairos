@@ -61,11 +61,13 @@ flowchart LR
   W[Worker] --> D
 ```
 
-- **Server** (`memory-api` and `memory-worker`): the only one with access to PostgreSQL. It authenticates, applies the permissions per project and exposes the `/v1` REST API. It also keeps the internal MCP (`memory-api:8790/mcp/`), with its session and CSRF headers, deprecated since 0.4.0. Version 0.6.0 keeps it: the `/mcp/` of the web proxy no longer reaches it, but it is still available at `/memory-api/mcp/`; it answers with `Deprecation` and `Sunset`, and `MEMORY_MOUNT_MCP=0` unmounts it. The quick package always unmounts it.
+- **Server** (`memory-api` and `memory-worker`): the only one with access to PostgreSQL. It authenticates, applies the permissions per project and exposes the `/v1` REST API. It also keeps the internal MCP (`memory-api:8790/mcp/`), with its session and CSRF headers, deprecated since 0.4.0. Version 0.7.0 keeps it: the `/mcp/` of the web proxy no longer reaches it, but it is still available at `/memory-api/mcp/`; it answers with `Deprecation` and `Sunset`, and `MEMORY_MOUNT_MCP=0` unmounts it. The quick package always unmounts it.
 - **kairos-mcp** (`memory-mcp`, port `8791`): it publishes `/mcp/` with the 34 tools of the contract `docs/contracts/kairos-mcp.json` and turns each call into a `/v1` request with the same `Authorization: Bearer` header. It has no access to the database and no credential of its own, it decides no permissions and it imports no server code. It lives in an internal network that it shares only with `memory-api`. It adds the fields `untrusted` and `warning` (untrusted data) to read answers and applies the byte limits of the tools. Details in [mcp/README.md](../mcp/README.md).
 - **Client** (`client` and the portal): the CLI installs the configuration and keeps the stdio bridge; it talks to the `/mcp/` of the web entry, which the proxy routes to kairos-mcp (`memory-web` is in the internal network `mcp` and waits for `memory-mcp`). The bridge does not change; both servers give the same results except for the differences in [integration](integration.md#connect-with-kairos-mcp) (the MCP behaviour tests run against both while the internal one exists).
 
 Who talks to whom: the agent talks only to an MCP; kairos-mcp talks only to `/v1`; only the server talks to the database and to the embeddings server. In the advanced deployment, the API reaches Google through `memory-egress`, which accepts only `CONNECT` to port 443 of a closed list of names. A key without permission gets the same error from either MCP, and a 401 of `/v1` is the 401 of the MCP request.
+
+For an OAuth client, `/v1` and `/mcp/` are two names of the same resource, with one authorization server: `MEMORY_PUBLIC_URL`. The hop from kairos-mcp to `/v1` stays inside that resource: it forwards the Bearer of the request, only to `KAIROS_API_URL`, and never obtains or keeps a token of its own.
 
 ## Stack and configuration
 

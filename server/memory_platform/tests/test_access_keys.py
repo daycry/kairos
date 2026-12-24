@@ -1,7 +1,7 @@
 """CA-06 (T-19) and CA-07 (T-20): an optional expiry for a key, shown in the list and in `/v1/auth/me`, and the last use of a key written at most once a minute.
 
-A key created without `expires_at` never expires (P-03); one created with it gets 401 once it passes (the row is dated back, no sleep); an expiry in the past is 422, decided
-after the caller is authorized. `last_used_at` is written by the authentication of a key in a short transaction of its own, with a short `lock_timeout`: a hundred requests
+A key of a server up to 0.6.0 without an expiry never expires (P-03); one with it gets 401 once it passes (the row is dated back, no sleep). What `POST /v1/keys` issues now, and what a
+rotation gives, is in `test_ci_tokens.py`. `last_used_at` is written by the authentication of a key in a short transaction of its own, with a short `lock_timeout`: a hundred requests
 in a row write it once (injected clock), and a `FOR SHARE` held on the row of the key does not make the request fail (the write is deferred to the next request).
 The rotation of a key (T-20) is at the end: `RotationTests`.
 """
@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import auth as auth_module, observability
 from memory_platform.app import create_app
 from memory_platform.auth import LAST_USED_EVERY, Auth, token_hash
@@ -27,7 +28,7 @@ from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import ORIGIN, UsersFixture
 from memory_platform.tests.test_store_pool import pool_store
 
-KEY_FIELDS = {'id', 'name', 'prefix', 'expires_at', 'project_ids', 'scopes'}  # T-11: what the key may reach, so a client can tell a 403 of the scope from a rejected key
+KEY_FIELDS = {'id', 'name', 'prefix', 'expires_at', 'project_ids', 'scopes', 'kind', 'client_name'}  # T-11: what the key may reach, so a client can tell a 403 of the scope from a rejected key
 # Every update of `last_used_at` that moves it forward is one write (a row dated back by the test is not)
 COUNT_WRITES = """
 CREATE TABLE public.key_touches(n serial PRIMARY KEY, key_id text NOT NULL);
@@ -44,117 +45,48 @@ class KeysFixture(UsersFixture):
     def key_id(self, token):
         return self.observer.execute('SELECT id FROM memory.api_keys WHERE token_hash=%s', (token_hash(token),)).fetchone()[0]
 
+    def old_key(self, body):
+        """An `mp_` key of bea, as a server up to 0.6.0 issued it."""
+        return self.store.create_key(sign_in(self.auth, 'bea', '198.51.100.199')['actor'], body)
+
     def admin_session(self):
         """bea, administrator of p1, signed in: she may create and list the keys of p1."""
         return self.session()
 
 
 class ExpiryTests(KeysFixture):
-    def test_a_dated_key_can_only_issue_keys_within_its_own_expiry(self):
-        client, headers = self.admin_session()
-        payload = {'name': 'issuer', 'project_ids': ['p1'], 'scopes': ['read', 'admin']}
-        issuer = client.post('/v1/keys', json={**payload, 'expires_at': '2998-01-01T00:00:00Z'}, headers=headers).json()
-        bearer = self.bearer(issuer['token'])
-        for requested in ({}, {'expires_at': '2999-01-01T00:00:00Z'}):
-            with self.subTest(requested=requested):
-                result = client.post('/v1/keys', json={**payload, **requested}, headers=bearer)
-                self.assertEqual((result.status_code, result.json().get('error', {}).get('code')), (422, 'invalid_key_expiry'))
-        result = client.post('/v1/keys', json={**payload, 'expires_at': issuer['expires_at']}, headers=bearer)
-        self.assertEqual(result.status_code, 200, result.text)
-
-    def test_an_expiring_key_cannot_create_a_user(self):
-        client, headers = self.admin_session()
+    def test_a_key_creates_no_user_even_with_an_existing_username(self):
         scope = {'project_ids': ['p1'], 'scopes': ['read', 'admin']}
-        created = client.post('/v1/keys', json={'name': 'dated', 'expires_at': '2998-01-01T00:00:00Z', **scope}, headers=headers)
-        self.assertEqual(created.status_code, 200, created.text)
-        with self.assertRaises(Forbidden):
-            self.store.create_user(self.auth.authenticate_bearer(created.json()['token']), {'username': 'delegate', **scope})
+        for expiry in (None, '2998-01-01T00:00:00Z'):
+            actor = self.auth.authenticate_bearer(self.old_key({'name': 'k', 'expires_at': expiry, **scope})['token'])
+            for username in ('delegate', 'ana'):
+                with self.subTest(expiry=expiry, username=username), self.assertRaises(Forbidden):
+                    self.store.create_user(actor, {'username': username, **scope})
         self.assertEqual(self.count("SELECT count(*) FROM memory.actors WHERE username='delegate'"), 0)
 
-    def test_an_expiring_project_admin_key_gets_403_even_for_an_existing_username(self):
-        client, headers = self.admin_session()
-        scope = {'project_ids': ['p1'], 'scopes': ['read', 'admin']}
-        issued = client.post('/v1/keys', json={'name': 'dated', 'expires_at': '2998-01-01T00:00:00Z', **scope}, headers=headers)
-        self.assertEqual(issued.status_code, 200, issued.text)
-        with self.assertRaises(Forbidden):
-            self.store.create_user(self.auth.authenticate_bearer(issued.json()['token']), {'username': 'ana', **scope})
-
-    def test_a_dated_admin_key_bounds_the_successor_of_an_undated_key_of_its_family_and_may_not_rotate_a_sister(self):
-        client, headers = self.admin_session()
-        scope = {'project_ids': ['p1'], 'scopes': ['read', 'admin']}
-        undated = client.post('/v1/keys', json={'name': 'undated', **scope}, headers=headers).json()
-        self.assertIsNone(undated['expires_at'])
-        issuer = self.client().post('/v1/keys', json={'name': 'dated', 'expires_at': '2998-01-01T00:00:00Z', **scope}, headers=self.bearer(undated['token']))
-        self.assertEqual(issuer.status_code, 200, issuer.text)
-        issuer = issuer.json()  # issued by the undated key: of its quota family
-        sister = client.post('/v1/keys', json={'name': 'sister', **scope}, headers=headers).json()
-        refused = self.client().post(f'/v1/keys/{sister["id"]}/rotate', headers=self.bearer(issuer['token']))
-        self.assertEqual(refused.status_code, 403, 'T-100: a key rotates only keys of its own family')
-        result = self.client().post(f'/v1/keys/{undated["id"]}/rotate', headers=self.bearer(issuer['token']))
-        self.assertEqual(result.status_code, 200, result.text)
-        self.assertEqual(datetime.fromisoformat(result.json()['expires_at']) if result.json()['expires_at'] else None,
-                         datetime.fromisoformat(issuer['expires_at']))
-
-    def test_audit_correlates_issued_users_and_keys_to_the_session_or_key_id(self):
+    def test_audit_correlates_issued_users_and_keys_to_the_session(self):
         login = sign_in(self.auth, 'bea', '198.51.100.55')
         session = login['actor']
-        spec = {'project_ids': ['p1'], 'scopes': ['admin', 'read']}
-        issuer = self.store.create_key(session, {'name': 'issuer', **spec})
-        bearer = self.auth.authenticate_bearer(issuer['token'])
-        child = self.store.create_user(bearer, {'username': 'audit-child', **spec})
-        rotated = self.store.rotate_key(bearer, issuer['id'])
+        issued = self.store.create_ci_token(session, {'name': 'issued', 'project_ids': ['p1'], 'scopes': ['read'], 'ttl_days': 90})
+        child = self.store.create_user(session, {'username': 'audit-child', 'project_ids': ['p1'], 'scopes': ['read']})
+        rotated = self.store.rotate_key(session, issued['id'])
         rows = self.observer.execute("SELECT actor_id,resource_id FROM memory.audit_events WHERE action='access.credential' ORDER BY id").fetchall()
         self.assertEqual([(actor, json.loads(resource)) for actor, resource in rows], [
-            (self.bea, {'action': 'key.created', 'resource_id': issuer['id'], 'credential_type': 'session', 'credential_id': session['session_id']}),
-            (self.bea, {'action': 'user.created', 'resource_id': child['id'], 'credential_type': 'bearer', 'credential_id': issuer['id']}),
-            (self.bea, {'action': 'key.rotated', 'resource_id': rotated['id'], 'credential_type': 'bearer', 'credential_id': issuer['id']}),
-        ])
+            (self.bea, {'action': action, 'resource_id': made['id'], 'credential_type': 'session', 'credential_id': session['session_id']})
+            for action, made in (('key.created', issued), ('user.created', child), ('key.rotated', rotated))])
+
     def test_a_key_without_expiry_never_expires_and_one_with_expiry_gets_401_once_it_passes(self):
-        client, headers = self.admin_session()
-        plain = client.post('/v1/keys', json={'name': 'plain', 'project_ids': ['p1'], 'scopes': ['read']}, headers=headers)
-        self.assertEqual(plain.status_code, 200, plain.text)
-        self.assertIsNone(plain.json()['expires_at'])
-        self.assertIsNone(self.count('SELECT expires_at FROM memory.api_keys WHERE id=%s', plain.json()['id']), 'without expiry the key does not expire (P-03)')
-        dated = client.post('/v1/keys', json={'name': 'dated', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '2999-01-01T00:00:00Z'}, headers=headers)
-        self.assertEqual(dated.status_code, 200, dated.text)
-        self.assertTrue(dated.json()['expires_at'].startswith('2999-01-01T00:00:00'), dated.json())
-        self.assertEqual([self.with_key(plain.json()['token']), self.with_key(dated.json()['token'])], [200, 200])
-        self.observer.execute("UPDATE memory.api_keys SET expires_at=clock_timestamp()-interval '1 second' WHERE id=%s", (dated.json()['id'],))
-        self.assertEqual(self.with_key(dated.json()['token']), 401, 'the key with expiry gets 401 once it passes')
-        self.assertEqual(self.with_key(plain.json()['token']), 200)
-
-    def test_an_expiry_in_the_past_is_422_and_creates_nothing(self):
-        client, headers = self.admin_session()
-        for value in ('2000-01-01T00:00:00Z', '2000-01-01T00:00:00+02:00'):
-            with self.subTest(expires_at=value):
-                refused = client.post('/v1/keys', json={'name': 'past', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': value}, headers=headers)
-                self.assertEqual((refused.status_code, refused.json()['error']['code']), (422, 'invalid_key_expiry'), refused.text)
-        self.assertEqual(self.count("SELECT count(*) FROM memory.api_keys WHERE name='past'"), 0)
-        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='key.created'"), 0)
-
-    def test_authorization_comes_before_the_422_of_the_expiry(self):
-        reader, headers = self.session('ana')  # read on p1, no admin: she may not issue keys
-        for value in ('2000-01-01T00:00:00Z', '9999-12-31T23:00:00-05:00'):
-            with self.subTest(expires_at=value):
-                refused = reader.post('/v1/keys', json={'name': 'past', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': value}, headers=headers)
-                self.assertEqual(refused.status_code, 403, refused.text)
-
-    def test_an_expiry_after_the_last_one_a_key_may_have_is_422_and_one_on_it_is_kept(self):
-        # fix1 of the review of phase 4, gap 5: an expiry past the year 9999 in UTC was a 503 (the driver cannot load it); it is a 422 of the request, and nothing is created
-        client, headers = self.admin_session()
-        for value in ('9999-12-31T23:00:00-05:00', '9999-12-31T00:00:01Z'):
-            with self.subTest(expires_at=value):
-                refused = client.post('/v1/keys', json={'name': 'far', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': value}, headers=headers)
-                self.assertEqual((refused.status_code, refused.json()['error']['code']), (422, 'invalid_key_expiry'), refused.text)
-        self.assertEqual(self.count("SELECT count(*) FROM memory.api_keys WHERE name='far'"), 0)
-        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='key.created'"), 0)
-        kept = client.post('/v1/keys', json={'name': 'far', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '9999-12-31T00:00:00Z'}, headers=headers)
-        self.assertEqual(kept.status_code, 200, kept.text)
-        self.assertTrue(kept.json()['expires_at'].startswith('9999-12-31T00:00:00'), kept.json())
+        plain = self.old_key({'name': 'plain', 'project_ids': ['p1'], 'scopes': ['read']})
+        dated = self.old_key({'name': 'dated', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '2999-01-01T00:00:00Z'})
+        self.assertIsNone(self.count('SELECT expires_at FROM memory.api_keys WHERE id=%s', plain['id']), 'without expiry the key does not expire (P-03)')
+        self.assertEqual([self.with_key(plain['token']), self.with_key(dated['token'])], [200, 200])
+        self.observer.execute("UPDATE memory.api_keys SET expires_at=clock_timestamp()-interval '1 second' WHERE id=%s", (dated['id'],))
+        self.assertEqual(self.with_key(dated['token']), 401, 'the key with expiry gets 401 once it passes')
+        self.assertEqual(self.with_key(plain['token']), 200)
 
     def test_the_list_shows_the_expiry_and_the_last_use_of_each_key(self):
         client, headers = self.admin_session()
-        token = client.post('/v1/keys', json={'name': 'listed', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '2999-01-01T00:00:00Z'}, headers=headers).json()['token']
+        token = self.old_key({'name': 'listed', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '2999-01-01T00:00:00Z'})['token']
         before = {item['name']: item for item in client.get('/v1/keys').json()['items']}
         self.assertIn('expires_at', before['listed'])
         self.assertTrue(before['listed']['expires_at'].startswith('2999-01-01'))
@@ -166,7 +98,7 @@ class ExpiryTests(KeysFixture):
 
     def test_me_shows_the_key_of_a_bearer_and_no_key_for_a_session(self):
         client, headers = self.admin_session()
-        created = client.post('/v1/keys', json={'name': 'mine', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '2999-01-01T00:00:00Z'}, headers=headers).json()
+        created = self.old_key({'name': 'mine', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '2999-01-01T00:00:00Z'})
         me = self.client().get('/v1/auth/me', headers=self.bearer(created['token']))
         self.assertEqual(me.status_code, 200, me.text)
         key = me.json()['key']
@@ -175,7 +107,7 @@ class ExpiryTests(KeysFixture):
         self.assertTrue(key['expires_at'].startswith('2999-01-01'))
         self.assertEqual((key['project_ids'], key['scopes']), (['p1'], ['read']), 'T-11: the reach of the key itself, not the grants of its owner')
         self.assertNotIn(created['token'], me.text)
-        plain = client.post('/v1/keys', json={'name': 'plain', 'project_ids': ['p1'], 'scopes': ['read']}, headers=headers).json()
+        plain = self.old_key({'name': 'plain', 'project_ids': ['p1'], 'scopes': ['read']})
         self.assertIsNone(self.client().get('/v1/auth/me', headers=self.bearer(plain['token'])).json()['key']['expires_at'])
         self.assertNotIn('key', client.get('/v1/auth/me').json(), 'a session has no key')
 
@@ -196,7 +128,7 @@ class KeysOfTheEarlierReleaseTests(unittest.TestCase):
         with TestClient(create_app(Settings(self.case.dsn, mount_mcp=False), store=self.store, auth=Auth(self.store))) as client:
             me = client.get('/v1/auth/me', headers={'Authorization': 'Bearer mp_old-key'})
             self.assertEqual(me.status_code, 200, me.text)
-            self.assertEqual(me.json()['key'], {'id': 'k1', 'name': 'old', 'prefix': 'mp_old', 'expires_at': None, 'project_ids': ['p1'], 'scopes': ['read']})
+            self.assertEqual(me.json()['key'], {'id': 'k1', 'name': 'old', 'prefix': 'mp_old', 'expires_at': None, 'project_ids': ['p1'], 'scopes': ['read'], 'kind': 'legacy', 'client_name': None})
         with self.case.psycopg.connect(self.case.dsn) as c:
             self.assertEqual(c.execute("SELECT expires_at, last_used_at IS NOT NULL FROM memory.api_keys WHERE id='k1'").fetchone(), (None, True))
 
@@ -404,9 +336,7 @@ class RotationTests(KeysFixture):
     def setUp(self):
         super().setUp()
         self.bea_client, self.headers = self.admin_session()
-        made = self.bea_client.post('/v1/keys', json={'name': 'machine', 'project_ids': ['p1'], 'scopes': ['read', 'write']}, headers=self.headers)
-        self.assertEqual(made.status_code, 200, made.text)
-        self.old = made.json()
+        self.old = self.old_key({'name': 'machine', 'project_ids': ['p1'], 'scopes': ['read', 'write']})
 
     def rotate(self, key_id=None, body=None, client=None, headers=None):
         return (client or self.bea_client).post('/v1/keys/%s/rotate' % (key_id or self.old['id']), headers=self.headers if headers is None else headers,
@@ -431,12 +361,12 @@ class RotationTests(KeysFixture):
         done = self.rotate()
         self.assertEqual(done.status_code, 200, done.text)
         new = done.json()
-        self.assertEqual(set(new), {'id', 'name', 'token', 'project_ids', 'scopes', 'expires_at', 'previous_id', 'previous_expires_at'})
-        self.assertEqual((new['name'], new['project_ids'], sorted(new['scopes']), new['expires_at'], new['previous_id']), ('machine', ['p1'], ['read', 'write'], None, self.old['id']))
+        self.assertEqual(set(new), {'id', 'name', 'token', 'kind', 'project_ids', 'scopes', 'expires_at', 'previous_id', 'previous_expires_at'})
+        self.assertEqual((new['name'], new['project_ids'], sorted(new['scopes']), new['kind'], new['previous_id']), ('machine', ['p1'], ['read', 'write'], 'ci', self.old['id']))
         self.assertNotEqual(new['id'], self.old['id'])
         self.assertNotEqual(new['token'], self.old['token'])
         owner, name, prefix, projects, scopes, expires, replaced, revoked = self.row(new['id'])
-        self.assertEqual((owner, name, prefix, projects, sorted(scopes), expires, replaced, revoked), (self.bea, 'machine', new['token'][:10], ['p1'], ['read', 'write'], None, None, None))
+        self.assertEqual((owner, name, prefix, projects, sorted(scopes), expires, replaced, revoked), (self.bea, 'machine', new['token'][:10], ['p1'], ['read', 'write'], datetime.fromisoformat(new['expires_at']), None, None))
         self.assertEqual(self.row(self.old['id'], 'actor_id,replaced_by'), (self.bea, new['id']), 'the old key keeps its successor')
         self.assertEqual([self.with_key(new['token']), self.with_key(self.old['token'])], [200, 200], 'both work during the grace')
         self.assertNotIn(new['token'], self.bea_client.get('/v1/keys').text, 'the new key is only in the answer of the rotation')
@@ -471,20 +401,16 @@ class RotationTests(KeysFixture):
         self.assertEqual(done.status_code, 200, done.text)
         self.assertEqual([self.with_key(self.old['token']), self.with_key(done.json()['token'])], [401, 200])
 
-    def test_the_grace_and_the_successor_never_extend_the_original_expiry(self):
-        made = self.bea_client.post('/v1/keys', json={'name': 'dated', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '2999-01-01T00:00:00Z'}, headers=self.headers).json()
-        # made 5 days ago, expires in an hour: its lifetime is 5 days and an hour, and it has less left than the grace of 24 h
-        self.observer.execute("UPDATE memory.api_keys SET created_at=clock_timestamp()-interval '5 days', expires_at=clock_timestamp()+interval '1 hour' WHERE id=%s", (made['id'],))
-        original = self.row(made['id'], 'expires_at')[0]
-        done = self.rotate(made['id'])
-        self.assertEqual(done.status_code, 200, done.text)
-        self.assertLessEqual(self.seconds_left(made['id']), 3600, 'the grace does not extend the old key')
-        self.assertEqual(self.row(done.json()['id'], 'expires_at')[0], original)
+    def test_the_grace_never_extends_the_original_expiry(self):
+        made = self.old_key({'name': 'dated', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '2999-01-01T00:00:00Z'})
+        self.observer.execute("UPDATE memory.api_keys SET expires_at=clock_timestamp()+interval '1 hour' WHERE id=%s", (made['id'],))  # less than the grace of 24 h
+        self.assertEqual(self.rotate(made['id']).status_code, 200)
+        self.assertLessEqual(self.seconds_left(made['id']), 3600)
 
     def test_a_revoked_an_expired_and_an_already_rotated_key_are_409_and_issue_nothing(self):
-        revoked = self.bea_client.post('/v1/keys', json={'name': 'revoked', 'project_ids': ['p1'], 'scopes': ['read']}, headers=self.headers).json()
+        revoked = self.old_key({'name': 'revoked', 'project_ids': ['p1'], 'scopes': ['read']})
         self.assertEqual(self.bea_client.delete('/v1/keys/' + revoked['id'], headers=self.headers).status_code, 200)
-        expired = self.bea_client.post('/v1/keys', json={'name': 'expired', 'project_ids': ['p1'], 'scopes': ['read']}, headers=self.headers).json()
+        expired = self.old_key({'name': 'expired', 'project_ids': ['p1'], 'scopes': ['read']})
         self.observer.execute("UPDATE memory.api_keys SET expires_at=clock_timestamp()-interval '1 second' WHERE id=%s", (expired['id'],))
         self.assertEqual(self.rotate().status_code, 200)
         before = self.keys()
@@ -510,8 +436,8 @@ class RotationTests(KeysFixture):
         self.assertEqual(self.rotate(client=reader, headers=headers).status_code, 404, 'a revoked key of another user is 404 to her, as an unknown one, not 409')
         self.assertEqual(self.rotate('nobody').status_code, 404)
         self.assertEqual(self.rotate(headers={}).status_code, 403, 'a session needs the origin and the CSRF token')
-        reading_key = self.bea_client.post('/v1/keys', json={'name': 'reader', 'project_ids': ['p1'], 'scopes': ['read']}, headers=self.headers).json()
-        target = self.bea_client.post('/v1/keys', json={'name': 'target', 'project_ids': ['p1'], 'scopes': ['read']}, headers=self.headers).json()
+        reading_key = self.old_key({'name': 'reader', 'project_ids': ['p1'], 'scopes': ['read']})
+        target = self.old_key({'name': 'target', 'project_ids': ['p1'], 'scopes': ['read']})
         self.assertEqual(self.client().post('/v1/keys/%s/rotate' % target['id'], headers=self.bearer(reading_key['token'])).status_code, 403, 'a key without admin may not')
         self.assertEqual(self.client().post('/v1/keys/%s/rotate' % self.old['id'], headers=self.bearer(reading_key['token'])).status_code, 403,
                          'a revoked key is 403 to its owner when her credential may not rotate it, not 409')
@@ -531,17 +457,12 @@ class RotationTests(KeysFixture):
         # she could issue one like it; rotating bea's key would hand her a token that acts as bea. She gets what an unknown id gets, and nothing changes.
         self.store.create_user(self.admin, {'username': 'cid', 'project_ids': ['p1'], 'scopes': ['read', 'write', 'admin']})
         cid, cid_headers = self.session('cid')
-        cid_key = cid.post('/v1/keys', json={'name': 'cid', 'project_ids': ['p1'], 'scopes': ['read', 'write', 'admin']}, headers=cid_headers).json()
-        root_key = self.store.create_key(self.admin, {'name': 'root', 'project_ids': ['p1'], 'scopes': ['read', 'write', 'admin']})  # a key is never the global administrator
         before = self.keys()
         unknown = self.rotate('nobody', client=cid, headers=cid_headers)
         self.assertEqual(unknown.status_code, 404, unknown.text)
-        for who, sent in (('project administrator', {'client': cid, 'headers': cid_headers}), ('her key', {'client': self.client(), 'headers': self.bearer(cid_key['token'])}),
-                          ('a key of the global administrator', {'client': self.client(), 'headers': self.bearer(root_key['token'])})):
-            with self.subTest(who=who):
-                refused = self.rotate(**sent)
-                self.assertEqual(refused.status_code, 404, refused.text)
-                self.assertEqual(refused.json()['error'], unknown.json()['error'], 'the answer of a key that does not exist')
+        refused = self.rotate(client=cid, headers=cid_headers)
+        self.assertEqual(refused.status_code, 404, refused.text)
+        self.assertEqual(refused.json()['error'], unknown.json()['error'], 'the answer of a key that does not exist')
         self.assertEqual(self.keys(), before, 'no key issued')
         self.assertEqual(self.rotated(self.old['id']), 0, 'no `key.rotated`')
         self.assertEqual(self.row(self.old['id'], 'actor_id,replaced_by,revoked_at,expires_at'), (self.bea, None, None, None), 'the key of bea is untouched')
@@ -552,23 +473,15 @@ class RotationTests(KeysFixture):
         self.assertEqual(self.row(done.json()['id'], 'actor_id')[0], self.bea)
         self.assertEqual(cid.delete('/v1/keys/' + done.json()['id'], headers=cid_headers).status_code, 200, 'the project administrator still revokes it: that policy does not change')
 
-    def test_the_owner_rotates_her_key_with_that_key_and_the_new_one_is_still_hers(self):
-        # the plugin rotates the key it runs with: the owner (here with a key that has admin and the permissions of the key) may, and the new key keeps her `actor_id`
-        own = self.bea_client.post('/v1/keys', json={'name': 'plugin', 'project_ids': ['p1'], 'scopes': ['read', 'write', 'admin']}, headers=self.headers).json()
-        done = self.client().post('/v1/keys/%s/rotate' % own['id'], headers=self.bearer(own['token']))
-        self.assertEqual(done.status_code, 200, done.text)
-        self.assertEqual(self.row(done.json()['id'], 'actor_id')[0], self.bea)
-        self.assertEqual(self.client().get('/v1/auth/me', headers=self.bearer(done.json()['token'])).json()['actor']['id'], self.bea)
-
     def test_a_caller_that_may_not_rotate_the_key_is_refused_before_it_waits_for_any_lock(self):
         # fix1 of the review of phase 4, gap 4: the caller is authorized without locks first; only then the rows of the owner and of the key are locked (and the caller authorized again)
         root = sign_in(self.auth, 'root-user', '198.51.100.94')['actor']
         ana = sign_in(self.auth, 'ana', '198.51.100.95')['actor']
-        reading = self.bea_client.post('/v1/keys', json={'name': 'reader', 'project_ids': ['p1'], 'scopes': ['read']}, headers=self.headers).json()
+        reading = self.old_key({'name': 'reader', 'project_ids': ['p1'], 'scopes': ['read']})
         reader = self.auth.authenticate_bearer(reading['token'])
         for refused, expected in ((lambda: self.store.rotate_key(ana, self.old['id']), NotFound), (lambda: self.store.rotate_key(reader, self.old['id']), Forbidden)):
             with self.subTest(expected=expected.__name__):
-                other = self.bea_client.post('/v1/keys', json={'name': 'other', 'project_ids': ['p1'], 'scopes': ['read']}, headers=self.headers).json()
+                other = self.old_key({'name': 'other', 'project_ids': ['p1'], 'scopes': ['read']})
                 # the revocation of another key of bea holds the rows of bea and of root (`FOR NO KEY UPDATE`) with its transaction open
                 waited, revoked, outcome = self.run_pair(lambda: self.store.revoke_key(root, other['id']), refused, 'key.revoked')
                 self.assertFalse(waited, 'a credential that may not rotate the key waited for a lock')
@@ -582,7 +495,7 @@ class RotationTests(KeysFixture):
         for order, n in (('the end of the session first', 96), ('the rotation first', 97)):
             with self.subTest(order=order):
                 login = sign_in(self.auth, 'root-user', '198.51.100.%d' % n)
-                made = self.bea_client.post('/v1/keys', json={'name': 'm', 'project_ids': ['p1'], 'scopes': ['read']}, headers=self.headers).json()
+                made = self.old_key({'name': 'm', 'project_ids': ['p1'], 'scopes': ['read']})
                 before = self.keys()
                 if order == 'the end of the session first':
                     waited, ended, rotated = self.run_held(lambda: self.auth.logout(login['session_token']), lambda: self.store.rotate_key(login['actor'], made['id']), auth_module, 'invalidate_auth')
@@ -617,7 +530,7 @@ class RotationTests(KeysFixture):
             with self.subTest(held=held):
                 self.make_admin('zed')
                 zed = sign_in(self.auth, 'zed', '198.51.100.%d' % n)['actor']
-                made = self.bea_client.post('/v1/keys', json={'name': 'm', 'project_ids': ['p1'], 'scopes': ['read', 'write']}, headers=self.headers).json()
+                made = self.old_key({'name': 'm', 'project_ids': ['p1'], 'scopes': ['read', 'write']})
                 before = self.keys()
                 holder = self.psycopg.connect(self.dsn)
                 self.addCleanup(holder.close)
@@ -648,35 +561,6 @@ class RotationTests(KeysFixture):
                 self.assertEqual(self.row(made['id'], 'replaced_by,revoked_at')[:2], (None, None), 'the key of bea is untouched')
                 self.assertEqual(self.rotated(made['id']), 0, 'no `key.rotated`')
                 self.assertEqual(self.with_key(made['token']), 200)
-
-    def test_a_key_that_expires_on_the_last_day_a_key_may_have_is_rotated_and_the_new_one_keeps_that_day(self):
-        # fix1 of the review of phase 4, gap 5: its lifetime counted from now passes the year 9999; the new key gets KEY_EXPIRY_MAX instead of a 503
-        far = self.bea_client.post('/v1/keys', json={'name': 'far', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '9999-12-31T00:00:00Z'}, headers=self.headers)
-        self.assertEqual(far.status_code, 200, far.text)
-        self.observer.execute("UPDATE memory.api_keys SET created_at=created_at-interval '1 day' WHERE id=%s", (far.json()['id'],))
-        done = self.rotate(far.json()['id'])
-        self.assertEqual(done.status_code, 200, done.text)
-        self.assertTrue(done.json()['expires_at'].startswith('9999-12-31T00:00:00'), done.json())
-        self.assertTrue(86400 - 120 < self.seconds_left(far.json()['id']) <= 86400, 'the old one keeps the grace')
-
-    def test_the_new_key_keeps_the_original_expiry_across_time_zones(self):
-        real = self.store.transaction
-
-        @contextmanager
-        def madrid():
-            with real() as c:
-                c.execute("SET LOCAL TimeZone='Europe/Madrid'")
-                yield c
-        with madrid() as c:  # a day after the first number of days from now whose calendar days are not as many times 86400 seconds: it crosses one change of the hour
-            days = 1 + c.execute("SELECT d FROM (SELECT clock_timestamp() AS t0) n, generate_series(1, 400) d WHERE t0+d*interval '1 day'<>t0+d*interval '86400 seconds' ORDER BY d LIMIT 1").fetchone()['d']
-        made = self.bea_client.post('/v1/keys', json={'name': 'dst', 'project_ids': ['p1'], 'scopes': ['read'], 'expires_at': '2999-01-01T00:00:00Z'}, headers=self.headers).json()
-        self.observer.execute("UPDATE memory.api_keys SET created_at=t0, expires_at=t0+%s*interval '1 second' FROM (SELECT clock_timestamp()-interval '1 hour' AS t0) n WHERE id=%s",
-                              (days * 86400, made['id']))  # one instant for both: the lifetime is exactly that many days
-        original = self.row(made['id'], 'expires_at')
-        bea = sign_in(self.auth, 'bea', '198.51.100.98')['actor']
-        with patch.object(self.store, 'transaction', madrid):
-            done = self.store.rotate_key(bea, made['id'])
-        self.assertEqual(self.row(done['id'], 'expires_at'), original)
 
     def test_the_route_publishes_its_body_answer_and_errors(self):
         document = self.app.openapi()

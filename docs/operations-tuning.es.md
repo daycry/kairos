@@ -134,6 +134,9 @@ Después ejecútalo sin `--dry-run`. **El borrado es definitivo**: haz antes una
 | `web_sessions` | Sesiones caducadas o revocadas; nunca una viva | 30 días | `MEMORY_RETENTION_WEB_SESSIONS_DAYS` |
 | `audit_events` | Auditoría | 365 días | `MEMORY_RETENTION_AUDIT_EVENTS_DAYS` |
 | `oidc_states` | Accesos con Google ya usados o caducados | En cada ejecución | — |
+| `oauth_clients` | Aplicaciones OAuth que se registraron y nunca obtuvieron un token. Los registros también limpian esta tabla: [límites](configuration.es.md#aplicaciones-oauth) | 30 días, fijos | — |
+| `oauth_grants` | Accesos de aplicaciones OAuth ya terminados: los que no se completaron, y los demás 24 horas después de dar un token. Los de un equipo sin navegador, 10 minutos más tarde | En cada ejecución | — |
+| `api_keys` | Solo tokens de aplicaciones OAuth caducados o revocados, si ninguna otra clave los necesita todavía para su cuota diaria. Nunca una clave `mp_`, un token de CI ni la clave de un servicio | 90 días, fijo | — |
 | `events` | Capturas recibidas | **No se borran** salvo que lo pidas | `MEMORY_RETENTION_EVENTS_DAYS` |
 | `jobs` | Trabajos fallidos que ningún cliente puede consultar ya | 90 días | `MEMORY_RETENTION_JOBS_FAILED_DAYS` |
 | `invitations`, `pending_links` | Nada: **guardan el correo** de la persona, también cuando ya se han usado, revocado o caducado | **No se borran nunca**, tampoco con esta orden | — |

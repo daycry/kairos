@@ -4,7 +4,7 @@
 
 Hay dos formas de ejecutar el servidor y cada una se configura a su manera:
 
-- El **paquete rápido** (Docker o Portainer) funciona con sus valores por defecto. Solo tienes que leer [sus cinco variables](#variables-del-paquete-rápido) y la [conexión con Google](#configuración-de-google-en-memory-api).
+- El **paquete rápido** (Docker o Portainer) funciona con sus valores por defecto. Solo tienes que leer [sus variables](#variables-del-paquete-rápido) y la [conexión con Google](#configuración-de-google-en-memory-api).
 - El **despliegue avanzado** usa el Compose del repositorio y las variables `MEMORY_*`. El resto de la página es para él.
 
 La configuración del servidor, la política de cada proyecto y la configuración de un cliente son cosas distintas. Cambiar una no cambia las otras.
@@ -20,6 +20,8 @@ Puedes arrancar con los valores predeterminados. Si necesitas cambios, crea un a
 | `KAIROS_NET` | `10.245.238` | Si las redes terminadas en `.0/29` y `.8/29` se solapan con otra red |
 | `KAIROS_EMBED_THREADS` | `2` | Para ajustar la CPU de la búsqueda entre 1 y 32 hilos |
 | `KAIROS_TRUSTED_PROXIES` | `<KAIROS_NET>.2/32,<KAIROS_NET>.9/32` | Solo si tu proxy llega con otra dirección y quieres registrar la IP real del cliente. Sigue las reglas de [`MEMORY_TRUSTED_PROXIES`](#proxies-y-redes-del-portal) |
+
+`MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS` y `MEMORY_OAUTH_CIMD_HOSTS` también funcionan aquí, igual que en el despliegue avanzado: consulta [aplicaciones OAuth](#aplicaciones-oauth).
 
 Decide la dirección definitiva antes del alta: el asistente guarda el origen con el que abres el navegador, y cambiar después el puerto o el dominio impide iniciar sesión hasta que ejecutes [`configure-google`](../packaging/standalone/README.es.md#cambiar-de-cliente-de-correo-o-de-dirección) con la dirección nueva.
 
@@ -56,7 +58,7 @@ El script lee `.env` y después `.private/memory-platform.env`. Si el directorio
 
 ### Acceso desde el portal
 
-La [guía de identidad](identity.es.md) explica cómo gestionar personas, proyectos y claves. El portal obtiene de `GET /v1/auth/me` las acciones disponibles y los permisos que puedes delegar. Para configurar una clave en un cliente externo, usa el origen que copia **Claves para agentes**. La entrada web dirige `/mcp/` a kairos-mcp y `/v1/` a la API.
+La [guía de identidad](identity.es.md) explica cómo gestionar personas, proyectos y claves. El portal obtiene de `GET /v1/auth/me` las acciones disponibles y los permisos que puedes delegar. Para configurar una clave en un cliente externo, usa el origen que copia **Tokens y claves**. La entrada web dirige `/mcp/` a kairos-mcp y `/v1/` a la API.
 
 ## Configuración de Google en `memory-api`
 
@@ -64,7 +66,7 @@ Las personas entran solo con Google. En el paquete rápido estos datos se dan du
 
 | Variable | Por defecto | Uso |
 |---|---|---|
-| `MEMORY_PUBLIC_URL` | Vacía | Origen público fijo, por ejemplo `https://kairos.example.com`. `localhost` y `127.0.0.1` se declaran con HTTP; cualquier otro nombre, con HTTPS. Puede incluir puerto y una barra final, que se elimina. Se rechazan credenciales, rutas, consultas y fragmentos |
+| `MEMORY_PUBLIC_URL` | Vacía | Origen público fijo, por ejemplo `https://kairos.example.com`. `localhost` y `127.0.0.1` se declaran con HTTP; cualquier otro nombre, con HTTPS. Puede incluir puerto. Se eliminan la barra final y el puerto habitual del esquema (`:443` con HTTPS, `:80` con HTTP). Se rechazan credenciales, rutas, consultas y fragmentos. De él salen los [metadatos de OAuth](#metadatos-de-oauth) |
 | `MEMORY_OIDC_GOOGLE_CLIENT_ID` | Vacía | Identificador público del cliente web de Google, por ejemplo `123-abc.apps.googleusercontent.com` (ficticio) |
 | `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE` | Sin ruta fuera de Compose | Compose fija `/run/secrets/memory_google_client_secret` solo en la API. Es la ruta dentro del contenedor |
 | `MEMORY_OIDC_ALLOWED_DOMAINS` | Vacía | Dominios de Google Workspace que pueden entrar, separados por comas, por ejemplo `example.com`. Se compara con el dominio (`hd`) que declara Google, exacto y sin subdominios. Una cuenta de Gmail no tiene dominio, así que queda fuera. Vacía: sin restricción. Un valor inválido detiene el arranque |
@@ -80,6 +82,35 @@ La entrada con Google termina siempre en `MEMORY_PUBLIC_URL`, así que ese orige
 **Sin Google nadie entra en el portal.** La API arranca igual, pero si falta el origen, el identificador o un secreto válido, **Entrar con Google** responde 503 `oidc_not_configured`. Las sesiones abiertas duran hasta su caducidad y las claves de API siguen funcionando.
 
 **Salida a Internet.** `memory-api` no sale directamente: habla con Google a través de `memory-egress`, un proxy que solo admite `accounts.google.com`, `oauth2.googleapis.com` y `www.googleapis.com`. El Compose lo configura solo; ver [operaciones](operations-access.es.md#salida-hacia-google).
+
+### Metadatos de OAuth
+
+Un cliente OAuth averigua dónde entrar con tres documentos públicos, que no piden credencial: `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` y `/.well-known/oauth-authorization-server`. Todas sus direcciones salen de `MEMORY_PUBLIC_URL`, nunca de la petición. Mientras esté vacía, los tres responden 404. Cualquier otra ruta de `/.well-known/` también es un 404.
+
+Cada 401 de `/v1` y de `/mcp/` lleva la cabecera `WWW-Authenticate: Bearer resource_metadata="…"`, que envía al cliente a esos documentos, y añade `error="invalid_token"` cuando llegó un token. El cuerpo no cambia. Sin `MEMORY_PUBLIC_URL`, la cabecera no nombra ningún documento.
+
+Un token emitido por OAuth (`mpo_`) solo vale en la dirección para la que se emitió: `MEMORY_PUBLIC_URL` o esa dirección más `/mcp`. En cualquier otra es un token desconocido. Si cambias la dirección, cada aplicación tiene que conectarse de nuevo. Los tokens de CI y las claves `mp_` no dependen de ella.
+
+### Aplicaciones OAuth
+
+Una aplicación necesita un identificador antes de pedir acceso a un usuario. `kairos-mem` tiene uno fijo. Las demás se registran solas en `POST /oauth/register` (RFC 7591), sin credencial, o usan la dirección de un documento que publican (CIMD). Ninguna de las dos cosas da acceso.
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `MEMORY_OAUTH_DCR` | `1` | `0` cierra el registro: la ruta responde 404 y los metadatos no la anuncian. Las aplicaciones ya registradas se quedan |
+| `MEMORY_OAUTH_CIMD_HOSTS` | Vacía | Hosts cuyos documentos puede descargar el servidor, separados por comas y con nombres exactos. Vacía: ninguno, y los metadatos lo dicen. Un valor no válido detiene el arranque |
+| `MEMORY_OAUTH_REDIRECT_HOSTS` | Vacía | Hosts a los que una aplicación puede devolver el navegador, separados por comas, por ejemplo `app.example.com`. Nombres exactos, con HTTPS en su puerto habitual. Vacía: solo el equipo del usuario (`http://127.0.0.1`, `http://[::1]` y `http://localhost`, con cualquier puerto). Un valor no válido detiene el arranque |
+
+- **Qué se admite.** Solo aplicaciones públicas (`token_endpoint_auth_method: none`), hasta 10 direcciones de vuelta (2.048 caracteres en total, y ninguna con `code`, `state`, `iss` o `error` en su consulta) y un nombre de hasta 120 caracteres, con alguna letra o cifra y sin caracteres invisibles. Lo demás recibe 400 `invalid_redirect_uri` o `invalid_client_metadata`. De los `grant_types`, el servidor se queda con los que da e ignora el resto, como `refresh_token`.
+- **Cursor.** Según su documentación, registra a la vez dos direcciones de vuelta: una en el equipo del usuario y `https://www.cursor.com/agents/mcp/oauth/callback`. El servidor rechaza el registro entero (400 `invalid_redirect_uri`) si una de ellas no está permitida, así que Cursor necesita `MEMORY_OAUTH_REDIRECT_HOSTS=www.cursor.com`. Con ese host, cualquier aplicación que se registre puede pedir volver a ese sitio; la página del portal enseña a dónde vuelve. Probado con un registro como ese, no con un Cursor real.
+- **Límites.** 30 registros por hora e IP; 30 accesos (`/oauth/authorize`), 60 canjes (`/oauth/token`), 60 revocaciones (`/oauth/revoke`) y 30 códigos para un [equipo sin navegador](identity.es.md#5-alta-de-integración) (`/oauth/device_authorization`) por minuto e IP; después, 429 con `Retry-After`. Mientras espera, ese equipo pregunta en `/oauth/token` con un límite propio, 300 por minuto e IP. Un usuario que escribe cinco códigos erróneos en 15 minutos recibe 429 `too_many_codes` en los siguientes, y no se le detiene nada más. OpenCode gasta dos registros en cada entrada. El servidor descarga como máximo 5 documentos por minuto para cada IP, y 30 en total.
+- **Limpieza.** Las que nunca obtuvieron un token se borran a los 30 días: lo hacen [`prune-tables`](operations-tuning.es.md) y, de 20 en 20, cada registro nuevo. Puede haber 100 de esas por cada IP y 10.000 en total. Cuando no queda sitio, un registro nuevo ocupa el de la más antigua que tenga más de un día y ninguna entrada en curso; si no hay ninguna, recibe 429 (la IP) o 503 (el total), con `Retry-After`. `prune-tables` no hace sitio antes de los 30 días. `kairos-mem`, los documentos y las aplicaciones que ya se usan siguen funcionando.
+- **Documentos (CIMD).** El servidor descarga `https://<host>/<ruta>` solo si el host está en la lista, a través de [`memory-egress`](operations-access.es.md#salida-hacia-google), que rechaza las direcciones privadas. No sigue redirecciones y admite como máximo 5 KB y 5 segundos. El `client_id` del documento tiene que ser su propia dirección. La copia dura lo que diga su host, entre 5 minutos y 24 horas. Un documento que no es válido, o que su host dice que ya no tiene (404 o 410), deja fuera a su aplicación. Mientras un documento no se puede descargar (su host no responde o da cualquier otra respuesta, como el 403 de un cortafuegos, o el límite está agotado), una copia caducada sirve hasta 24 horas después de su descarga; si no la hay, el usuario ve que Kairos no puede responder ahora.
+- **Antes de rellenar `MEMORY_OAUTH_CIMD_HOSTS`.** El anuncio es para todos: Claude Code y Codex pasan a usar su documento, y se queda fuera el que no tenga su host en la lista. Pon los hosts de los dos, `claude.ai,chatgpt.com`, y deja `MEMORY_OAUTH_DCR` activo para OpenCode, que solo se registra. Con solo uno de los dos, el servidor escribe al arrancar el aviso `oauth_cimd_host_missing` en su registro, con el host que falta en `code`.
+- **Si vacías `MEMORY_OAUTH_CIMD_HOSTS` después de haberla usado.** Claude Code sigue usando el identificador que tenía, y no entra cuando tiene que volver a pedir acceso. Cada usuario tiene que cerrar la sesión del servidor MCP de Kairos en Claude Code y volver a entrar: entonces se registra solo, si `MEMORY_OAUTH_DCR` está activo.
+- **El token.** El usuario elige los proyectos, el nivel y 90, 180 o 365 días. No hay token de renovación: cuando caduca, la aplicación vuelve a pedirlo. El código que lleva el navegador de vuelta sirve una vez, durante 60 segundos; si alguien lo usa otra vez, el token deja de valer. La aplicación puede terminar su propio token en `/oauth/revoke`, y el usuario puede revocarlo como una clave.
+- **Si una aplicación muestra «Kairos no conoce esta aplicación».** Su registro se borró, o se vació `MEMORY_OAUTH_CIMD_HOSTS`. Cierra la sesión del servidor MCP de Kairos en ese programa y vuelve a conectarlo: se registra otra vez.
+- **Si muestra «Kairos no admite esta aplicación en este servidor».** El host de su documento no está en `MEMORY_OAUTH_CIMD_HOSTS`. Volver a conectar no cambia nada: quien administra el servidor tiene que añadir el host.
 
 ## Opciones disponibles en `.env`
 
@@ -121,7 +152,8 @@ Poner una variable en `.env` solo funciona si el Compose la pasa al servicio:
 | Variables | Cómo cambiarlas |
 |---|---|
 | Las de [`.env`](#opciones-disponibles-en-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` y `MEMORY_LOG_LEVEL` | En `.env`. El Compose las pasa a los servicios que las usan |
-| Las de Google, `MEMORY_LOGIN_MAX_FAILURES`, `MEMORY_LOGIN_WINDOW`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` y todas las de [límites de peticiones](#límites-de-peticiones-cuota-y-flujos) | En `.env`. El Compose las pasa solo a `memory-api` |
+| Las de Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_LOGIN_MAX_FAILURES`, `MEMORY_LOGIN_WINDOW`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` y todas las de [límites de peticiones](#límites-de-peticiones-cuota-y-flujos) | En `.env`. El Compose las pasa solo a `memory-api` |
+| `MEMORY_OAUTH_CIMD_HOSTS` | En `.env`. El Compose la pasa a `memory-api` y `memory-egress` |
 | `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_EMBED_WORKER_TIMEOUT`, `MEMORY_LOGIN_IPV6_PREFIX`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` y `MEMORY_TCP_*` | El Compose **no** las pasa. Añádelas al `environment` del servicio en un fichero de override |
 | `MEMORY_RETENTION_*_DAYS` y, en `memory-admin`, `MEMORY_BACKUP_*` | En la orden, con `-e` |
 
@@ -184,7 +216,7 @@ API y worker tienen un pool cada uno; `admin` conecta sin pool. Cómo se clasifi
 
 Protegen el servidor de un cliente que insiste demasiado. Qué debe hacer el cliente está en [Reintentar tras un 429](integration.es.md#reintentar-tras-un-429); cómo diagnosticarlos, en [operaciones](operations-troubleshooting.es.md#respuestas-429).
 
-- **Quién comparte límite.** Cada sesión del portal tiene el suyo. Una clave lo comparte con las claves que emite y con sus sucesoras de rotación.
+- **Quién comparte límite.** Cada sesión del portal tiene el suyo. Una clave lo comparte con sus sucesoras de rotación.
 - **Fichas.** Cada credencial tiene un cubo de fichas en la memoria de `memory-api`. Cada petición gasta una y las fichas se reponen con el tiempo. Sin fichas, 429 `rate_limited`.
 - **Exentas.** `/health/*`, `/metrics` y el inicio y cierre de sesión. `GET /v1/auth/me` tiene un cubo propio.
 - **Por clave.** `admin set-key-limits` da a una clave sus propios valores.
@@ -378,6 +410,7 @@ El servicio `memory-mcp` del Compose no tiene secretos, DSN ni variables `MEMORY
 | Variable | Por defecto | Uso |
 |---|---|---|
 | `KAIROS_API_URL` | `http://memory-api:8790`, fijo en el Compose | URL base de la API. Obligatoria |
+| `KAIROS_PUBLIC_URL` | El valor de `MEMORY_PUBLIC_URL` | Dirección del servidor para sus clientes. Con ella cada 401 nombra los [metadatos de OAuth](#metadatos-de-oauth). Obligatoria: sin la variable, kairos-mcp no arranca. Vacía es válida: el 401 no nombra entonces ningún metadato |
 | `KAIROS_API_TIMEOUT` | `30` segundos | Plazo de cada petición a la API (como máximo 600). Una llamada completa dura como mucho 4 veces este plazo |
 | `KAIROS_ALLOWED_ORIGINS` | El valor de `MEMORY_ALLOWED_ORIGINS` | Orígenes cuyos nombres de host se aceptan |
 | `KAIROS_MAX_BODY_BYTES` | `262144` bytes | Tamaño máximo de una petición. Iguálalo a `MEMORY_MAX_BODY_BYTES` |
@@ -442,12 +475,12 @@ Se gestionan desde **Configuración** en el portal, con permiso de administraci�
 - **Política de captura.** `off` no admite capturas nuevas, `summary` admite resúmenes y `full` exige consentimiento explícito para el contenido completo. Cambiarla no borra registros ni colas pendientes.
 - **Permisos.** `read`, `write`, `publish`, `validate` y `admin`, limitados a los proyectos de la clave. Usa una clave por integración con los permisos mínimos. Una clave de agente no abre el portal.
 - **Revocación.** Vale desde la siguiente operación con la base de cualquier petición. Ver [arquitectura](architecture.es.md#permisos-por-transacción).
-- **Caducidad de una clave.** No hay variable de entorno: no caduca salvo que lo pidas al crearla (`expires_at`). Al rotarla, la antigua vale 24 horas más, o la gracia que indiques (de 0 a 7 días). Ver [claves y acceso](operations-access.es.md#claves-de-los-agentes).
+- **Caducidad de una clave.** No hay variable de entorno: un token de CI vale 90, 180 o 365 días (`ttl_days`), y las claves `mp_` anteriores conservan la suya, o ninguna. Al rotar una, la antigua vale 24 horas más, o la gracia que indiques (de 0 a 7 días). Ver [claves y acceso](operations-access.es.md#claves-de-los-agentes).
 - **Categorías y etiquetas.** Proceden de los metadatos del contenido; mantén nombres consistentes. Las reglas son notas con la etiqueta exacta `kairos:rule`: no son instrucciones ejecutables ni se validan solas.
 
 ## Configuración de clientes
 
-[`kairos-mem`](https://github.com/daycry/kairos-mem) es el plugin recomendado para los agentes y trae su propia documentación. Lo que sigue es del [cliente anterior](../client/README.es.md) (`client/`), el que hoy conecta con el servidor mediante una clave.
+[`kairos-mem`](https://github.com/daycry/kairos-mem) es el plugin recomendado para los agentes y trae su propia documentación. Lo que sigue es del [cliente anterior](../client/README.es.md) (`client/`), el que conecta con el servidor mediante una clave.
 
 - El instalador necesita la URL base, el proyecto, la raíz local y la ruta de una clave privada. No copia la clave en los archivos del proyecto.
 - La conexión MCP, la captura y la inyección de contexto son opciones separadas. El [análisis local de código](code-analysis.es.md) está apagado salvo con `--code-analysis on`.
@@ -477,7 +510,7 @@ Kairos busca datos con aspecto de secreto y los sustituye por un marcador antes 
 | `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-`, `xoxs-` | 16 caracteres ASCII alfanuméricos o guion |
 | `AKIA` | 16 mayúsculas ASCII o dígitos |
 | `AIza` | 30 caracteres ASCII alfanuméricos, guion o guion bajo |
-| `mp_` (clave de Kairos), `kinv_` (invitación de Kairos) | 43 caracteres ASCII alfanuméricos, guion o guion bajo |
+| `mp_` (clave de Kairos), `mpo_` (token OAuth de Kairos), `kinv_` (invitación de Kairos) | 43 caracteres ASCII alfanuméricos, guion o guion bajo |
 | `GOCSPX-` (secreto de un cliente de Google) | 20 caracteres ASCII alfanuméricos, guion o guion bajo |
 | `Bearer` seguido de espacio o tabulador | 16 caracteres de token, o un JWT del formato siguiente |
 | JWT con primer segmento `eyJ` | 8 caracteres base64url después de `eyJ` y 8 en cada uno de los dos segmentos restantes |

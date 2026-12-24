@@ -1,4 +1,4 @@
-import type { ApiKey, Auth, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, ProjectGrant, Receipt, UserGrants, UserState, WebSession } from './memory-types.ts';
+import type { ApiKey, Auth, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, OAuthDecided, OAuthDecision, OAuthRequest, ProjectGrant, Receipt, UserGrants, UserState, WebSession } from './memory-types.ts';
 
 const messages: Record<string, string> = {
   unauthorized: 'La sesión ha caducado. Vuelve a entrar.',
@@ -18,6 +18,7 @@ const messages: Record<string, string> = {
   rate_limited: 'Se alcanzó el límite de peticiones.',
   quota_exceeded: 'Se agotó la cuota diaria de escrituras.',
   too_many_streams: 'Se alcanzó el límite de flujos de actividad abiertos.',
+  too_many_codes: 'Has escrito demasiados códigos que no sirven.',
 };
 
 export class MemoryApiError extends Error {
@@ -56,6 +57,7 @@ const IDENTITY_ROUTES = new Set(['/v1/auth/me', '/v1/auth/google/start']);
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
   private csrf = '';
+  private sessions = 0;
   private readonly waits = new Map<string, MemoryApiError>();
   private readonly fetcher: typeof fetch;
   private readonly base: string;
@@ -130,9 +132,11 @@ export class MemoryApi {
   }
   /** Who the session cookie belongs to. The only way to open a session is Google (`googleStart`). */
   async authenticate(): Promise<Auth> {
+    const turn = ++this.sessions;
     const result = await this.request<Auth>('/v1/auth/me');
     if (!result.actor || !Array.isArray(result.actor.scopes) || typeof result.csrf_token !== 'string') throw new MemoryApiError(502, 'invalid_response');
-    this.csrf = result.csrf_token;
+    // An answer that a newer read has left behind may be of another session: its token is not used.
+    if (turn === this.sessions) this.csrf = result.csrf_token;
     return result;
   }
   /** The address of Google where a login starts; the cookie that ties it to this browser stays with the browser. */
@@ -157,11 +161,16 @@ export class MemoryApi {
   /** The answer carries the link, once. Kairos sends no e-mail. */
   createInvitation(invitation: InvitationInput): Promise<IssuedInvitation> { return this.request('/v1/invitations', 'POST', invitation); }
   revokeInvitation(id: string): Promise<{ id: string; revoked: boolean }> { return this.request(`/v1/invitations/${encodeURIComponent(id)}`, 'DELETE'); }
+  /** What an application asks for (`/app/connect`), and the answer of the user: `redirect_to` carries it back. */
+  oauthRequest(id: string): Promise<OAuthRequest> { return this.request(`/v1/oauth/requests/${encodeURIComponent(id)}`); }
+  decideOAuthRequest(id: string, decision: OAuthDecision): Promise<OAuthDecided> { return this.request(`/v1/oauth/requests/${encodeURIComponent(id)}/decision`, 'POST', decision); }
+  /** The request that waits with the code of a device (`/app/device`): from now on only this user sees it and answers it. */
+  async verifyDeviceCode(userCode: string): Promise<string> { return (await this.request<{ request_id: string }>('/v1/oauth/device/verify', 'POST', { user_code: userCode })).request_id; }
   async keys(): Promise<ApiKey[]> { return (await this.request<{ items: ApiKey[] }>('/v1/keys')).items; }
   createKey(key: KeyInput): Promise<IssuedKey> { return this.request('/v1/keys', 'POST', key); }
-  /** Without `graceSeconds` the old key keeps working for the server's grace (24 h); 0 stops it at once. */
-  rotateKey(keyId: string, graceSeconds?: number): Promise<IssuedKey> {
-    return this.request(`/v1/keys/${encodeURIComponent(keyId)}/rotate`, 'POST', graceSeconds === undefined ? undefined : { grace_seconds: graceSeconds });
+  /** The old key keeps working for `graceSeconds` (0 stops it at once); the new one is valid for `days`. */
+  rotateKey(keyId: string, graceSeconds: number, days: number): Promise<IssuedKey> {
+    return this.request(`/v1/keys/${encodeURIComponent(keyId)}/rotate`, 'POST', { grace_seconds: graceSeconds, ttl_days: days });
   }
   revokeKey(keyId: string): Promise<{ id: string; revoked: boolean }> { return this.request(`/v1/keys/${encodeURIComponent(keyId)}`, 'DELETE'); }
 }

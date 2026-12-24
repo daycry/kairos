@@ -6,7 +6,7 @@ This page is the contract for whoever connects an agent or a plugin to the Kairo
 
 | You want | Use |
 |---|---|
-| Automatic memory in Claude Code, Codex or OpenCode | [`kairos-mem`](https://github.com/daycry/kairos-mem), the recommended plugin for agents. With Kairos 0.6.0 it only keeps memory on your disk: to sync it needs a server with OAuth for clients, which arrives in a version after 0.6.0, and it has no command to use an API key |
+| Automatic memory in Claude Code, Codex or OpenCode | [`kairos-mem`](https://github.com/daycry/kairos-mem), the recommended plugin for agents. From Kairos 0.7.0 it also syncs its memory with the server, after `kairos-mem login`. With an earlier server it only keeps memory on your disk |
 | Connect an agent to the server with a key | [`kairos install`](install.md), from the [earlier client](../client/README.md), or the direct MCP configuration on [this page](#short-list-of-tools-for-agents) |
 | Write your own integration | The contract on this page |
 
@@ -16,7 +16,7 @@ Search and writing work even if the server has no language model. The [key of th
 
 Configure a single MCP server called `kairos`: base address, project and key file. The agent does not need to know the internal components, reach remote folders or run any indexing.
 
-Create separate keys per integration and limit their permissions. To read and publish validated documents in a project, `read`, `publish` and `validate` are enough. The [identity guide](identity.md) shows how to issue, rotate and retire the key. The capture policy is an extra condition: having `write` does not get past a capture that is off.
+Create separate keys per integration and limit their permissions. To read and publish validated documents in a project, choose **Lectura y escritura** (Read and write). That level also includes `write`: `publish` and `validate` are no longer given without it. The [identity guide](identity.md) shows how to issue, rotate and retire the key. The capture policy is an extra condition: having `write` does not get past a capture that is off.
 
 Check the connection with `projects` and `capture_policy`. A key without `write` can read the policy and receives `capture_allowed: false`.
 
@@ -157,7 +157,7 @@ Every HTTP answer of the API carries `X-Request-ID`. That identifier appears in 
 
 ## Connect with kairos-mcp
 
-kairos-mcp (service `memory-mcp`, version 0.6.0) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
+kairos-mcp (service `memory-mcp`, version 0.7.0) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
 
 - **Credential.** Only `Authorization: Bearer <key>`. Without the header, with another scheme or with a key that the server refuses, you get HTTP 401 with `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`.
 - **Errors.** A tool failure is a result with `isError` and the text `Error executing tool <name>: <message>`. An outage, a timeout (30 s per request) or a 5xx give `Memory service temporarily unavailable`. A body over 262144 bytes is a 413 `body_too_large`.
@@ -176,10 +176,9 @@ The whole list takes about 49,000 characters, which some clients load in every s
 - Without the header, or with an unknown value, the whole list arrives without an error. Case does not matter. If the header is repeated, all its values must match; otherwise the whole list arrives.
 - It works the same in kairos-mcp and in the internal MCP. The server announces the profiles in `capabilities.features.tool_profiles` of `GET /v1/auth/me`. If the field is missing, the server is earlier and may ignore the header.
 
-**Who can use it today.** Any agent whose MCP you register by hand with a Kairos API key, as in the examples below. The server offers the list from version 0.6.0, but the client has to ask for it: updating the server changes nothing on its own. These two do not get the short list:
+**Who can use it today.** `kairos-mem`, from its version 1.1.0, and any agent whose MCP you register by hand, as in the examples below. The server offers the list from version 0.6.0, but the client has to ask for it: updating the server changes nothing on its own. The bridge that `kairos install` sets up does not get the short list: it does not send the header, so it keeps showing the whole one. In each project use the bridge or the manual registration, not both.
 
-- The bridge that `kairos install` sets up: it does not send the header, so it keeps showing the whole list. In each project use the bridge or the manual registration, not both.
-- `kairos-mem`: it knows how to ask for the list (since its version 1.1.0), but it cannot connect to Kairos 0.6.0, which has no OAuth for clients.
+The examples use a key. If you [sign in](install.md#connect-by-signing-in-without-a-key), leave out the `Authorization` header and keep the other one.
 
 In the examples, replace the URL with that of your portal. `KAIROS_API_KEY` is an environment variable with your key; set it in the terminal from which you open the agent, reading it from its private file:
 
@@ -290,7 +289,7 @@ In MCP you get the message, not the code: for example, `Error executing tool rem
 
 ### The internal MCP: deprecated, removed in 1.0.0
 
-`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.6.0 and will be removed in 1.0.0.
+`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.7.0 and will be removed in 1.0.0.
 
 - **Where it is.** In the advanced deployment, at `127.0.0.1:8790/mcp/` and at `/memory-api/mcp/` of the portal, which also accepts the cookie session. The quick package does not mount it.
 - **How to know whether someone uses it.** Each answer leaves an `mcp_legacy_used` event in the JSON log of the server, with `method`, `status` and `request_id`. It also carries the headers `Deprecation: true` and `Sunset`, with the version that removes it. Servers up to 0.5.0 send `Sunset: 0.5.0`, which is wrong: the right version is 1.0.0.
@@ -438,7 +437,7 @@ Rules:
 - **No negotiation.** A client only sends the predicates of the version it knows, even if the server announces a higher one. If the server announces a lower one, the client sends them anyway: the ones the server does not know are stored as free text.
 - If `capabilities.features.projects.<id>.temporal_projection` is `false`, the facts of the project are stored but not drawn in the map. `capabilities.features.server_extraction` says whether the server extracts facts by itself.
 
-The contract of OAuth clients ([`docs/contracts/kairos-oauth-clients.md`](contracts/kairos-oauth-clients.md), a draft) refers to this list.
+The contract of OAuth clients ([`docs/contracts/kairos-oauth-clients.md`](contracts/kairos-oauth-clients.md)) refers to this list.
 
 ## Publish approved knowledge
 

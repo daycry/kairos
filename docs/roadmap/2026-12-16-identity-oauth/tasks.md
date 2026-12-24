@@ -68,12 +68,12 @@ test-plan: test-plan.md
 | Fase 11 — Login con Google (CA-16 a CA-18, DC-01, DC-02) | 5 | 5 | 100.0% | 0 / 125.4h | 0 / 12.9h | 0 / 3.2h | 0 / 3219 k |
 | Fase 12 — Sin contraseñas y «Mi cuenta» (CA-19, CA-20) | 3 | 3 | 100.0% | 0 / 43.8h | 0 / 4.5h | 0 / 1.1h | 0 / 1124 k |
 | Fase 13 — Invitaciones, vínculos y recuperación por CLI (CA-22 a CA-27, DC-03) | 6 | 6 | 100.0% | 0 / 139.8h | 0 / 14.4h | 0 / 3.6h | 0 / 3663 k |
-| Fase 14 — Cierre del hito H2: identidad con Google | 2 | 3 | 66.7% | 0 / 15.6h | 0 / 4.1h | 0 / 1.0h | 0 / 1027 k |
-| Fase 15 — Prototipo de clientes, metadatos, 401 y recurso (CA-28, CA-29, CA-35, CA-36) | 0 | 5 | 0% | 0 / 84.6h | 0 / 11.8h | 0 / 2.9h | 0 / 2948 k |
-| Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15) | 0 | 3 | 0% | 0 / 79.8h | 0 / 8.2h | 0 / 2.0h | 0 / 2048 k |
-| Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 0 | 6 | 0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
-| Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | 0 | 5 | 0% | 0 / 142.8h | 0 / 14.7h | 0 / 3.7h | 0 / 3665 k |
-| Fase 19 — Cierre del hito H3: OAuth para clientes | 0 | 4 | 0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
+| Fase 14 — Cierre del hito H2: identidad con Google | 3 | 3 | 100.0% | 0 / 15.6h | 0 / 4.1h | 0 / 1.0h | 0 / 1027 k |
+| Fase 15 — Prototipo de clientes, metadatos, 401 y recurso (CA-28, CA-29, CA-35, CA-36) | 5 | 5 | 100.0% | 0 / 84.6h | 0 / 11.8h | 0 / 2.9h | 0 / 2948 k |
+| Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15) | 3 | 3 | 100.0% | 0 / 79.8h | 0 / 8.2h | 0 / 2.0h | 0 / 2048 k |
+| Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 6 | 6 | 100.0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
+| Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | 5 | 5 | 100.0% | 0 / 142.8h | 0 / 14.7h | 0 / 3.7h | 0 / 3665 k |
+| Fase 19 — Cierre del hito H3: OAuth para clientes | 2 | 4 | 50.0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
 | Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 1 | 7 | 14.3% | 0 / 168.0h | 0 / 21.0h | 0 / 5.2h | 0 / 5242 k |
 | Fase 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | 3 | 3 | 100.0% | 0 / 93.0h | 0 / 9.5h | 0 / 2.4h | 0 / 2387 k |
 | Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | 2 | 2 | 100.0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **59** | **109** | **54.1%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| **TOTAL** | **81** | **109** | **74.3%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1336,7 +1336,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 ## Fase 14 — Cierre del hito H2: identidad con Google
 
-**Estado**: en-progreso · **Hito**: H2 · **Estimado**: 15,6h (13,0h base) · **Real**: — · **Coste est.**: 780 € · **Tokens est.**: 1027 k
+**Estado**: completado · **Hito**: H2 · **Estimado**: 15,6h (13,0h base) · **Real**: — · **Coste est.**: 780 € · **Tokens est.**: 1027 k
 
 ### T-51 — Ensayo aislado de H2 (requiere OK para `docker compose up`)
 
@@ -1391,7 +1391,8 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 ### T-53 — Comprobaciones de cierre, CHANGELOG y PR del hito H2 (requiere OK)
 
 - **Descripción**: **El PR requiere OK expreso del usuario.** Suites, contratos, `CHANGELOG*.md` (contraseñas retiradas; sin publicar hasta 0.5.0) y PR.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 2h · real —
 - **Tiempo IA (ejec.)**: est. 0.21h · real —
 - **Previsión IA**: 57 k in / 5 k out tok
@@ -1403,19 +1404,27 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `gh pr view --json number,state` → `state: OPEN`
 
 **Criterios de aceptación**
-- [ ] OK del usuario anotado en `Notas`
-- [ ] Nada publicado ni desplegado
+- [x] OK del usuario anotado en `Notas`
+- [x] Nada desplegado; la publicación la pidió el usuario (ver `Notas`)
+
+**Notas**:
+
+- OK del usuario (2026-12-23): «ya he entrado, publica la 0.6.0», después de entrar con el Google real en un Kairos local. Sustituye el criterio «nada publicado».
+- [PR 18](https://github.com/daycry/kairos/pull/18) fusionada en `main` (`f55b4f3`) y Kairos 0.6.0 publicada: ZIP, Compose e imágenes en GHCR, con descarga pública comprobada.
+- `SUITE` en la CI de `9bd4857`: seis trabajos en verde, 2.677 pruebas del servidor.
+- Después de publicar: actualización 0.5.0 → 0.6.0 con el Compose y las imágenes públicas, correcta (servicios sanos, clave anterior aceptada, contraseñas en 410).
+- Límite: el cliente de Google solo se ha probado en `localhost`, no detrás de un dominio HTTPS.
 
 ---
 
 ## Fase 15 — Prototipo de clientes, metadatos, 401 y recurso (CA-28, CA-29, CA-35, CA-36)
 
-**Estado**: borrador · **Hito**: H3 · **Estimado**: 84,6h (70,5h base) · **Real**: — · **Coste est.**: 4.230 € · **Tokens est.**: 2948 k
+**Estado**: completado · **Hito**: H3 · **Estimado**: 84,6h (70,5h base) · **Real**: — · **Coste est.**: 4.230 € · **Tokens est.**: 2948 k
 
 ### T-54 — Prototipo con Claude Code, Codex y OpenCode contra un servidor simulado
 
 - **Descripción**: Cada cliente real recorre descubrimiento, registro, código con PKCE y `/mcp` contra un servidor simulado; anota versión, URL de CIMD (P-21) y si pide `openid-configuration`.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 3h · real —
 - **Previsión IA**: 828 k in / 72 k out tok
@@ -1425,12 +1434,15 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 - **Verificación**: lectura: «Valores medidos» con una fila por cliente y su resultado
 
 **Criterios de aceptación**
-- [ ] Si un cliente necesita `openid-configuration`, se añade como crecimiento aditivo en T-55
+- [x] Si un cliente necesita `openid-configuration`, se añade como crecimiento aditivo en T-55 — ninguno la necesita: los tres completan el flujo con 404 en esa ruta, y T-55 no la añade
+
+**Notas**: medido el 2026-12-23 con Claude Code 2.1.357, Codex CLI 0.180.0 y OpenCode 1.19.6 en un contenedor desechable; una fila por cliente y las consecuencias C1 a C8 en «Valores medidos» de `improvement-plan.md`. P-21: `https://claude.ai/oauth/claude-code-client-metadata` y `https://chatgpt.com/oauth/codex/client.json`; OpenCode solo usa DCR. **Contradicción con DC-06 por decidir antes de T-59 (C1)**: los tres registran `grant_types` con `refresh_token`, y rechazarlo los deja fuera. Sin comprobar: el 401 con una sesión ya abierta (se midió al conectar) y `codex mcp logout`, que falla sin llavero en el contenedor.
 
 ### T-55 — Metadatos RFC 9728 y RFC 8414 y rutas de nginx
 
 - **Descripción**: Rutas `/.well-known/` de DC-06 derivadas de `MEMORY_PUBLIC_URL`, nunca de `Host`; ubicaciones exactas en nginx para ellas, `/oauth/` y las páginas `/app/*` (DC-07).
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
@@ -1440,34 +1452,46 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Cualquier otra ruta de `/.well-known/` responde 404
+- [x] Cualquier otra ruta de `/.well-known/` responde 404 — `test_any_other_path_is_a_404` (11 rutas en la API) y `test_t55_…` en `test_nginx_routes`; además, nginx real sin red con `web/nginx.conf` y con el del paquete rápido: las tres rutas llegan a la API y otras siete dan 404
+- RED: `test_oauth_metadata`, `test_nginx_routes` y `test_nginx_portal` fallaron con 404 donde se espera 200 y sin las ubicaciones de nginx (10 fallos y 10 errores en 26 pruebas), y `test_standalone_package` con 4 errores · 2026-12-23
+- RED: `test_any_other_path_is_a_404` falló con 307 donde se espera 404: con una barra final, Starlette redirige a una dirección hecha con `Host` · 2026-12-23
+- **Changelog**: El servidor publica los metadatos con los que un cliente OAuth averigua dónde entrar, también para `/mcp`. Salen de `MEMORY_PUBLIC_URL`; sin ella responden 404.
 
-**Notas**: Patrón: `server/memory_platform/tests/test_nginx_routes.py`.
+**Notas**: Patrón: `server/memory_platform/tests/test_nginx_routes.py`. El documento del servidor de autorización ya anuncia los cinco endpoints del diseño, que aún no existen: `AnnouncedRoutesTests` los lista en `PENDING` con su tarea, exige que cada una quite el suyo y falla si `server/VERSION` deja de ser `0.6.0` con alguno pendiente. `client_id_metadata_document_supported` es `false` hasta T-60. Las rutas no están en el OpenAPI, como las de Google.
 
 ### T-56 — `WWW-Authenticate` en `memory-api` y `kairos-mcp`
 
 - **Descripción**: Todo 401 de `/v1` y los dos de `kairos-mcp` llevan `resource_metadata` y, con token, `error="invalid_token"`; `KAIROS_PUBLIC_URL` obligatoria. Cuerpo sin cambios (G4).
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
 - **Dependencias**: T-54
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/errors.py`, `server/memory_platform/app.py`, `mcp/kairos_mcp/auth.py`, `mcp/kairos_mcp/config.py`, `docker-compose.yml`, `docs/contracts/memory-platform.openapi.json`, `mcp/tests/test_unauthorized.py`
+- **Archivos**: `server/memory_platform/errors.py`, `server/memory_platform/app.py`, `mcp/kairos_mcp/auth.py`, `mcp/kairos_mcp/config.py`, `docker-compose.yml`, `docs/contracts/memory-platform.openapi.json`, `mcp/tests/test_unauthorized.py`, `mcp/README.md`, `mcp/README.es.md`, `mcp/kairos_mcp/app.py`, `mcp/kairos_mcp/tools.py`, `mcp/kairos_mcp/translate.py`, `mcp/kairos_mcp/client.py`, `mcp/kairos_mcp/contract.py`, `mcp/contract/mcp-tool-permissions.json`, `mcp/tests/test_refusals.py`, `mcp/tests/test_review1.py`, `mcp/tests/test_tools_list.py`, `mcp/tests/test_tools_t42.py`, `server/memory_platform/tests/test_mcp_contract_copy.py`, `server/memory_platform/tests/test_chain_retry.py`, `server/memory_platform/tests/test_chain_smoke.py`, `server/memory_platform/tests/test_oauth_e2e.py`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `MCPT` → `OK`
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] Sin `KAIROS_PUBLIC_URL`, `kairos-mcp` no arranca
+- [x] Sin `KAIROS_PUBLIC_URL`, `kairos-mcp` no arranca — `test_without_the_variable_it_does_not_start`: `main()` termina con un error que nombra la variable y no llega a servir; vacía sí arranca, para una instalación sin `MEMORY_PUBLIC_URL`
+- RED: `test_every_401_of_v1_carries_the_header` falló en cada ruta con `None` donde se espera la cabecera (88 fallos y 3 errores en 70 pruebas), `test_unauthorized` con 12 fallos y 6 errores en 10 pruebas, y `test_standalone_package` con `KeyError: 'KAIROS_PUBLIC_URL'` · 2026-12-23
+- **Changelog**: Cada 401 de `/v1` y de `/mcp/` dice dónde están los metadatos de OAuth y, si llegó un token, que no es válido. `kairos-mcp` necesita `KAIROS_PUBLIC_URL`, que los Compose de Kairos ponen a partir de `MEMORY_PUBLIC_URL`.
 
-**Notas**: Patrón: `mcp/kairos_mcp/auth.py:60,93` y `server/memory_platform/errors.py:14-16`.
+**Notas**: Patrón: `mcp/kairos_mcp/auth.py:60,93` y `server/memory_platform/errors.py:14-16`. Son tres los 401 de `RequireBearer`, no dos (sin credencial, comprobación previa y rechazo durante la llamada), y los tres llevan la cabecera. Si llegó un token se mira en la petición, dentro de `error()`, y no en `Unauthorized`: así vale para todo 401 de `/v1`. **Actualizar desde la 0.6.0**: el Compose usa `${MEMORY_PUBLIC_URL:-}` y el paquete rápido lee el ajuste guardado, o vacío si no existe, de modo que ninguna instalación se queda sin MCP; quien tenga un Compose propio debe añadir la variable (`docs/operations-upgrade.es.md`). OpenAPI regenerado en `python:3.13`: 25 respuestas 401 ganan la cabecera (G4). **fix1** (revisión de la fase 15): `/mcp` sin barra final respondía 307 a `http://<Host>/mcp/`, y detrás de HTTPS el cliente perdía `Authorization`. `kairos-mcp` atiende ahora `/mcp` y `/mcp/` con el mismo endpoint; el MCP interno, igual. nginx no redirige: `location /mcp` pasa la ruta tal cual, también en el paquete rápido, que usa ese mismo fichero. La API y `kairos-mcp` ya no redirigen por una barra final (`redirect_slashes` apagado), así que sobra la ruta comodín de `/.well-known` de T-55. Corregida la nota C4 del plan.
+- RED (fix1): `WithoutTheSlashTests` falló con 307 y `Location: http://localhost:8791/mcp/` donde se espera 401 (6 fallos y 1 error en 13 pruebas), y `NoRedirectTests` con 307 y `Location: http://evil.example/…` donde se espera 404 (6 fallos en 2 pruebas) · 2026-12-23
+
+T-56 fix2 (2026-12-24, M2 y M6 del laboratorio): tras un 403, `kairos-mcp` consulta `/v1/auth/me` y añade al mensaje del servidor qué permiso falta y qué hacer; no nombra proyectos, y un proyecto ajeno y uno inexistente dan el mismo texto. Una llamada rechazada en `kairos-mcp` (argumentos, UUID o herramienta desconocida, o sin forma de llamada) comprueba antes la credencial y da 401 si ya no vale; la que funciona no hace ninguna petición de más. Sin tocar la biblioteca MCP ni `kairos-mcp.json`. RED: `test_refusals`, 37 fallos y 5 errores en 13 pruebas; después, 2 fallos por la redacción de un permiso condicional. `test_chain_retry` y `test_chain_smoke` exigían el texto idéntico al del MCP interno: ahora exigen ese texto más lo que falta; tres pruebas de `mcp/tests` que contaban peticiones admiten la consulta de la credencial. 14 mutantes, detectados. Límite: el MCP interno, obsoleto, conserva su mensaje. Verificación local: suite de `mcp/` completa, 185 OK.
+
+T-56 fix3 (2026-12-24, M2 y M3 de la revisión independiente de T-68): `is_tool_call` valida con `JSONRPCRequest` y `CallToolRequest`, los dos modelos de la biblioteca MCP, de modo que `_meta`, `task` o un sobre no válidos también comprueban la credencial. La consulta que solo sirve para decir más (llamada errónea, o tras un 403) tiene 3 s; sin respuesta, sale la contestación de antes. `initialize` y `tools/list` conservan el plazo completo. RED: 12 fallos en 8 pruebas (200, 202 o 400 en vez de 401, y 20 s con un socket que no contesta). Cinco mutantes, detectados. Límite: con la API más lenta de 3 s, una llamada errónea con la credencial terminada recibe su error y no el 401. Verificación local: `mcp/tests` completa, 189 OK; `test_oauth_e2e`, `test_chain_retry` y `test_chain_smoke`, 26 OK.
 
 ### T-57 — `kind`, `client_id` y `resource` en el resolvedor; token ligado al recurso
 
 - **Descripción**: `authenticate_bearer` filtra por recurso; `store_access.issue_token` emite `oauth`/`ci` con hash; mismos límites, auditoría y revocación que una clave (DC-07, DC-10).
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 14h · real —
 - **Tiempo IA (ejec.)**: est. 1.44h · real —
 - **Previsión IA**: 397 k in / 34 k out tok
@@ -1477,14 +1501,19 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Un token de otro recurso no se distingue de uno inválido (401 `invalid_token`)
+- [x] Un token de otro recurso no se distingue de uno inválido (401 `invalid_token`) — `test_a_token_of_another_resource_is_the_same_as_one_nobody_issued`: ocho recursos ajenos y uno vacío dan el mismo estado, cuerpo y cabecera que un token inventado en `/v1`, en el MCP interno y en `kairos-mcp`
+- RED: con `issue_token` ya escrito y sin el filtro, `test_oauth_resource` falló con 200 donde se espera 401 en las tres puertas (15 fallos y 1 error en 17 pruebas) · 2026-12-23
+- RED: `test_it_is_not_rotated` falló porque el resumen del portal ofrecía rotar un token `oauth`, que `rotate_key` rechaza · 2026-12-23
+- **Changelog**: El servidor solo acepta tokens OAuth (`mpo_`) emitidos para su propia dirección, con los mismos límites, auditoría y revocación que una clave. Las claves `mp_` no cambian. `GET /v1/auth/me` dice el `kind` de la clave y su `client_name`.
 
-**Notas**: Patrón: `server/memory_platform/auth.py:88-95` y `test_revocation_matrix.py`.
+**Notas**: Patrón: `server/memory_platform/auth.py:88-95` y `test_revocation_matrix.py`. Sin migración: el esquema 16 ya tenía las columnas. La matriz de revocación se repite entera con un token `oauth` (caducado, revocado, usuario deshabilitado, proyecto retirado y flujo abierto). Un `Auth` sin recursos rechaza todo token `oauth`. `issue_token` aún no tiene ruta: la usarán T-63 y T-69. Se adelanta de T-71 el 409 `reconnect_required` al rotar un `oauth`, porque la rotación daría una clave `mp_` sin recurso. **fix2** (revisión de la fase 15, CA-34): para `oauth` bastan los permisos del nivel en cada proyecto, sin `admin`; `ci` sigue con `_delegate`. **fix1** (CI de `896baa0`): los tipos del portal ganan `kind` y `client_name`, y `test_path_text` aparta el 404 de `/.well-known`. Una ruta nueva de la fase 16 tiene que entrar en las listas de `test_limits`, `test_capabilities`, `test_path_text` (si lleva parámetros) y `test_redaction_routes` (si escribe), y salir de `PENDING` en `test_oauth_metadata`.
+- RED (fix2): `test_a_member_connects_an_agent_without_being_an_administrator` falló con `Forbidden`, con sesión y sin ella · 2026-12-23
 
 ### T-58 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 36,0 h de revisión + 0,5 h de cierre. Superficie: metadatos sin `Host`, 401 sin fugas y ligado al recurso; revisión a 1,2 ×.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 36.5h · real —
 - **Tiempo IA (ejec.)**: est. 3.75h · real —
 - **Previsión IA**: 1034 k in / 90 k out tok
@@ -1497,52 +1526,69 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido — `review.md`, fase 15; CI de `6e6e22d`, 2.721 pruebas
 
 ---
 
 ## Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15)
 
-**Estado**: borrador · **Hito**: H3 · **Estimado**: 79,8h (66,5h base) · **Real**: — · **Coste est.**: 3.990 € · **Tokens est.**: 2048 k
+**Estado**: completado · **Hito**: H3 · **Estimado**: 79,8h (66,5h base) · **Real**: — · **Coste est.**: 3.990 € · **Tokens est.**: 2048 k
 
 ### T-59 — Clientes propios, DCR y límites por IP
 
-- **Descripción**: Constantes `kairos-mem` y `custom-agents`; DCR solo de clientes públicos con loopback o hosts permitidos; `IpWindow` de DC-15; purga de los que no obtienen token.
-- **Estado**: borrador
+- **Descripción**: Constante `kairos-mem`; DCR solo de clientes públicos con loopback o hosts permitidos; `IpWindow` de DC-15; purga de los que no obtienen token.
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
 - **Previsión IA**: 340 k in / 30 k out tok
 - **Dependencias**: T-58
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/oauth_routes.py`, `server/memory_platform/limits.py`, `server/memory_platform/admin.py`, `server/memory_platform/tests/test_oauth_dcr.py`
+- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/oauth_routes.py`, `server/memory_platform/limits.py`, `server/memory_platform/admin.py`, `server/memory_platform/config.py`, `server/memory_platform/store.py`, `server/memory_platform/app.py`, `docker-compose.yml`, `server/memory_platform/tests/test_oauth_dcr.py`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_prune_tables.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/configuration.md`, `docs/identity.md`, `docs/operations-tuning.md`, `docs/operations-troubleshooting.md`, `docs/contracts/kairos-oauth-clients.md`, `docs/configuration.es.md`, `docs/identity.es.md`, `docs/operations-tuning.es.md`, `docs/operations-troubleshooting.es.md`, `docs/contracts/kairos-oauth-clients.es.md`, `CHANGELOG.md`, `CHANGELOG.es.md`, `server/memory_platform/tests/store_surface.json`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Errores del RFC 7591 y 429 con `Retry-After`
-- [ ] Coincidencia de loopback según RFC 8252 (el puerto no cuenta)
+- [x] Errores del RFC 7591 y 429 con `Retry-After` — `test_a_redirect_uri_that_is_not_allowed` (51 direcciones y 7 listas), `test_a_client_that_is_not_public_or_asks_for_nothing_we_give` y `test_thirty_an_hour_for_each_ip`
+- [x] Coincidencia de loopback según RFC 8252 (el puerto no cuenta) — `test_only_the_port_of_the_loopback_is_free`: puerto libre, y host, ruta y consulta idénticos
+- RED: con `oauth_clients.py` escrito y sin ruta, límite ni purga, `test_oauth_dcr` falló con 404 donde se espera 201 o 400, y con `KeyError: 'register'` (11 fallos y 104 errores en 17 pruebas) · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: primera pasada de 16 módulos, 352 pruebas y 9 fallos, todos en `test_prune_tables` y `test_auth_cache` (expectativas de tablas, lista de transacciones y la consulta a `api_keys`); corregido, `test_oauth_dcr`, `test_prune_tables`, `EveryTransactionTests` y `ResolverBoundaryTests`: 76 OK. `scripts/tests`: paquete rápido, documentación bilingüe, seguridad de Compose y ejemplos del contrato, OK. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Una aplicación OAuth puede registrarse sola en `POST /oauth/register`, con límite por IP. Solo puede devolver el navegador al equipo del usuario o a los hosts que permitas. Registrarse no da ningún acceso.
 
-**Notas**: Patrón: `server/memory_platform/limits.py:142` (`RateLimiter`).
+**Notas**: T-59 fix1 (2026-12-23, Menores A-1, A-2, A-4 y A-5 de la revisión, y el recorrido de CSRF que falló en la CI de `b8e0a11`). RED: 31 fallos y 30 errores en 32 pruebas (`KeyError: 'retry-after'` y 201 donde se espera el rechazo; `/oauth/register` daba el sobre `/v1` en 413, 429 y 503). GREEN: `test_oauth_dcr`, `test_oauth_cimd`, `CsrfTests`, `test_redaction_routes` y `EveryTransactionTests`, 73 OK; nueve mutantes, todos detectados. Límite aceptado: quien ponga 10.000 registros desde muchas IP cierra el DCR a los clientes nuevos hasta que caduquen o un operador ejecute `prune-tables`; los que ya tienen `client_id`, CIMD y `kairos-mem` siguen. Patrón: `server/memory_platform/limits.py:142` (`RateLimiter`). La descripción nombraba también `custom-agents`; el diseño vigente (DC-06) y CA-48 lo excluyen, así que es un cliente desconocido. Decisiones: (1) sin `token_endpoint_auth_method` se rechaza, porque el RFC lo entiende como `client_secret_basic`; los tres clientes medidos envían `none`. (2) El cuerpo tiene que ser `application/json` y de 16 KB como máximo. (3) El host de loopback cuenta: `localhost` no vale por `127.0.0.1`. (4) Un host de `MEMORY_OAUTH_REDIRECT_HOSTS` solo vale en el puerto 443 y se vuelve a comprobar en cada uso. (5) Sin `MEMORY_PUBLIC_URL` o con `MEMORY_OAUTH_DCR=0`, la ruta responde 404. (6) Para `prune-tables`, «sin token» es `last_token_at` vacío, como en el diseño; además respeta un cliente con una concesión viva. No mira `api_keys`: la guarda del resolvedor de permisos no deja leerla desde `admin.py`. (7) El límite cuenta peticiones, también las rechazadas. El contrato de clientes decía 10 registros por hora; ahora dice 30, como la spec. **Para T-65**: un cliente registrado puede llamarse «Kairos Mem»; el consentimiento tiene que mostrar `Client.kind`. **Para T-63**: al emitir, poner `last_token_at` **en la misma transacción**: es lo único que salva a un cliente en uso de la limpieza de los 30 días.
+
+T-59 fix2 (2026-12-23, I-3 de la revisión de T-67): como mucho 100 registros sin token por IP (agrupada con `ip_bucket`) y 10.000 en total. Al llegar a un tope, el alta borra el más antiguo de más de 24 h sin concesión viva, de esa IP o de todas; si no hay ninguno, 429 para la IP o 503 para el total, con `Retry-After: 3600`. `prune-tables` no hace sitio antes de los 30 días: corregido en el comentario y la documentación. Sin índice nuevo: 21 ms (p50) con la tabla llena, 9 ms vacía. RED: 503 en vez de 201 con el tope lleno; el registro 101 de una IP, admitido. Diez mutantes, detectados. Límite: unas 100 IP o redes /64 que registren sin parar pueden mantener lleno el cupo. En una IP compartida basta una persona: 100 registros en unas 3,3 h dejan sin registros nuevos a los demás de esa IP hasta 24 h. Verificación local de los módulos afectados; `SUITE` completa, en la CI.
 
 ### T-60 — CIMD por la salida controlada, sin SSRF
 
 - **Descripción**: DC-06: solo hosts permitidos (vacío por defecto), por `egress.client()`, sin redirecciones, ≤ 5 KB y 5 s, `client_id` idéntico y caché acotada; servidor HTTPS simulado.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 18h · real —
 - **Tiempo IA (ejec.)**: est. 1.85h · real —
 - **Previsión IA**: 510 k in / 44 k out tok
 - **Dependencias**: T-59
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/tests/cimd_stub.py`, `server/memory_platform/tests/test_oauth_cimd.py`
+- **Archivos**: `server/memory_platform/oauth_clients.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/oauth_routes.py`, `server/memory_platform/egress.py`, `server/memory_platform/config.py`, `docker-compose.yml`, `server/memory_platform/tests/cimd_stub.py`, `server/memory_platform/tests/test_oauth_cimd.py`, `server/memory_platform/tests/test_auth_cache.py`, `docs/configuration.md`, `docs/operations-access.md`, `docs/configuration.es.md`, `docs/operations-access.es.md`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Casos de redirección, tamaño, `client_id` distinto, dirección privada y loopback, e intento de SSRF
-- [ ] Un host fuera de la lista no se descarga nunca
+- [x] Casos de redirección, tamaño, `client_id` distinto, dirección privada y loopback, e intento de SSRF — `test_oauth_cimd`, con el proxy `egress_proxy.Proxy` real y un servidor TLS simulado: `test_only_a_200_and_no_redirect`, `test_five_kilobytes`, `test_five_seconds_for_everything`, `test_a_document_that_is_not_the_one_of_its_address` y `test_a_host_of_the_list_with_an_address_of_the_inside_is_not_connected_to` (12 direcciones, solas y junto a una pública)
+- [x] Un host fuera de la lista no se descarga nunca — `test_a_host_that_is_not_on_the_list_is_never_asked_for` y `test_an_address_in_another_form_is_never_asked_for`: `egress.client` no llega a llamarse
+- RED: `test_oauth_cimd` falló con `ImportError: cannot import name 'Clients' from 'memory_platform.oauth_clients'`; con el código, un fallo de 23 (`test_a_stored_client_of_one_kind_is_never_the_other`: el documento valía aunque no se hubiera guardado), corregido · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: 12 módulos o clases, 214 pruebas OK; `scripts/tests`: paquete rápido, documentación bilingüe, seguridad de Compose y ensayo de identidad, OK. Nueve mutantes (lista de hosts, `client_id`, tamaño, tiempo, descargas a la vez, estado 200, redirecciones, caducidad y dirección privada en el proxy) hacen fallar alguna prueba. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Con los hosts de `MEMORY_OAUTH_CIMD_HOSTS`, una aplicación OAuth puede identificarse con un documento propio (CIMD) en vez de registrarse. Apagado por defecto.
+
+**Notas**: T-60 fix1 (2026-12-23, Menor A-3): `test_five_kilobytes` publica el documento válido comprimido de verdad con gzip y con deflate, menor de 5 KB; quitar la defensa de `egress.py` la hace fallar. Decisiones: (1) la dirección del documento tiene una forma cerrada: `https`, host en minúsculas, ruta, y sin puerto, consulta, fragmento, usuario, escapes ni segmentos `.` o `..`. (2) La API comprueba la lista antes de leer la copia: quitar un host de la lista deja fuera a sus clientes en cuanto se reinicia. (3) Una descarga fallida no recurre a la copia caducada. Tampoco se recuerda el fallo: cada intento vuelve a descargar, con 4 descargas a la vez como máximo, porque el proxy comparte sus túneles con Google. (4) `no-store` y `no-cache` se tratan como 5 minutos, el mínimo del diseño. (5) Una `redirect_uri` del documento que este servidor no admite no invalida el documento, pero nunca se acepta. (6) El registro de eventos guarda solo el tipo del error, no la dirección ni el host. (7) Cada copia nueva borra hasta 20 caducadas. **Para T-62**: ninguna ruta usa todavía `app.state.oauth_clients.resolve()`; `/oauth/authorize` tiene que pasar por su límite por IP antes de llamarlo, y comprobar la vuelta con `Client.accepts(uri, settings.oauth_redirect_hosts)`. No comprobado: una descarga real de `claude.ai` o `chatgpt.com` (CA-55).
+
+T-60 fix2 (2026-12-23, I-2): 5 descargas por minuto e IP, cobradas antes que las 30 globales y solo si se descarga. Matiza la decisión (3): mientras el documento no se puede descargar, vale la copia de menos de 24 h desde su descarga, si su host sigue en la lista. Un documento descargado y no válido se rechaza y borra su copia. RED: la sexta descarga de una IP daba 400 en vez de 429. Nueve mutantes, detectados. Límites: seis IP aún agotan las 30 globales, solo para clientes sin copia; retirar una `redirect_uri` puede tardar hasta 24 h en notarse mientras no se pueda descargar. Verificación local de los módulos afectados; `SUITE` completa, en la CI.
+
+T-60 fix3 (2026-12-24, M-1): la copia se borra solo con 404, 410 o un 200 con un documento no válido. Cualquier otra respuesta (3xx, 401, 403, 201…) usa la copia de menos de 24 h o da 503; ninguna redirección se sigue. RED: `test_what_says_nothing_of_the_document_leaves_its_copy` y `test_a_document_that_cannot_be_downloaded_now…`, 49 fallos en `test_oauth_cimd`. `test_only_a_200_and_no_redirect` fijaba 400 para esos estados y ahora pide 503. Cuatro mutantes, detectados. Límite: un host que retira su documento con un 403 en vez de un 404 tarda hasta 24 h en notarse.
 
 ### T-61 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 36,0 h de revisión + 0,5 h de cierre. Superficie: SSRF, registro abusivo y coincidencia de `redirect_uri`; revisión a 1,2 ×.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 36.5h · real —
 - **Tiempo IA (ejec.)**: est. 3.75h · real —
 - **Previsión IA**: 1034 k in / 90 k out tok
@@ -1555,100 +1601,151 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido
 
 ---
 
 ## Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39)
 
-**Estado**: borrador · **Hito**: H3 · **Estimado**: 190,7h (158,9h base) · **Real**: — · **Coste est.**: 9.534 € · **Tokens est.**: 4894 k
+**Estado**: completado · **Hito**: H3 · **Estimado**: 190,7h (158,9h base) · **Real**: — · **Coste est.**: 9.534 € · **Tokens est.**: 4894 k
 
 ### T-62 — `/oauth/authorize` y la concesión pendiente
 
-- **Descripción**: DC-06: valida parámetros y recurso (RFC 8707), crea la concesión `pending` y redirige a `/app/connect`; `GET /v1/oauth/requests/{id}` y `…/decision` con sesión y CSRF que repiten `_delegate`.
-- **Estado**: borrador
+- **Descripción**: DC-06: valida parámetros y recurso (RFC 8707), crea la concesión `pending` y redirige a `/app/connect`; `GET /v1/oauth/requests/{id}` y `…/decision` con sesión y CSRF que comprueban los permisos del nivel (CA-34). Reglas R1, R3 a R7 y R10 a R12 de `design.md`.
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 18h · real —
 - **Tiempo IA (ejec.)**: est. 1.85h · real —
 - **Previsión IA**: 510 k in / 44 k out tok
 - **Dependencias**: T-61
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/models.py`, `server/memory_platform/limits.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_oauth_authorize.py`
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/routes_identity.py`, `server/memory_platform/models.py`, `server/memory_platform/limits.py`, `server/memory_platform/oauth_clients.py`, `server/memory_platform/admin.py`, `server/memory_platform/app.py`, `docs/contracts/memory-platform.openapi.json`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.es.md`, `docs/configuration.md`, `docs/configuration.es.md`, `docs/operations-tuning.md`, `docs/operations-tuning.es.md`, `server/memory_platform/tests/test_oauth_authorize.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_path_text.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_oauth_metadata.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_prune_tables.py`, `server/memory_platform/tests/store_surface.json`, `docs/operations-monitoring.md`, `docs/operations-monitoring.es.md`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] `plain`, desafío ausente y `resource` ausente o ajeno se rechazan
-- [ ] Con `redirect_uri` inválida, página de error sin redirigir
+- [x] Admite `resource=<url>/mcp/` con barra final y lo guarda normalizado; límite por IP antes de `resolve()`, porque un fallo de descarga de CIMD no se recuerda — `test_the_resource_is_kept_in_one_of_its_two_forms`, `test_thirty_a_minute_for_each_ip_before_anything_is_looked_up` y `test_thirty_downloads_a_minute_for_everybody`
+- [x] `plain`, desafío ausente y `resource` ausente o ajeno se rechazan — `test_the_errors_go_back_to_the_client_with_its_state_and_who_answers`
+- [x] Con `redirect_uri` inválida, página de error sin redirigir — `test_an_unknown_client_or_address_is_a_page_and_never_a_redirect`
+- RED: `test_oauth_authorize`, 33 errores de 33 (`AttributeError: 'Clients' object has no attribute 'window'`), y 16 fallos en las tablas de rutas (`test_limits`, `test_capabilities`, `test_path_text`, `test_redaction_routes`, `test_oauth_metadata`, `test_store_surface`, `test_prune_tables`, `test_auth_cache`) hasta anotar las tres rutas · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: `test_oauth_authorize` 33 OK; las pruebas que recorren rutas, 306 de 308 y las dos restantes (`test_prune_tables`, `EveryTransactionTests`) OK tras corregirlas. 27 mutantes de R1 a R14, todos detectados. OpenAPI regenerado en `python:3.13`: solo añade 477 líneas; `kairos-mcp.json`, igual. `web/tests/memory-api.test.mjs`: 22 OK sin tocar `web/`. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Una aplicación OAuth puede pedir acceso: el usuario decide con su sesión qué proyectos, qué nivel y durante cuánto tiempo. Una clave nunca puede aprobar.
+
+**Notas**: Sin migración: bastan las columnas del esquema 16. Decisiones: (1) el bloqueo de la decisión es `SELECT … WHERE status='pending' AND expires_at>… FOR UPDATE` y después el `UPDATE`, porque hay que leer `client_state` antes de borrarlo; el efecto es el de R4. (2) Un proyecto que no existe al decidir es 403, no 404: así 404 significa siempre «la petición ya no está». (3) Si el cliente ya no vale al decidir es 404, nunca su 401, que cerraría la sesión del portal. (4) Un parámetro vacío cuenta como ausente; un `scope` desconocido se ignora y solo es error si no queda ninguno. (5) Agotado el tope de descargas CIMD, 503 y no «cliente desconocido». (6) `redirect_to` viene siempre, y es `null` en el flujo de dispositivo. Límite aceptado: un cliente DCR sin token de más de 30 días puede borrarse entre la autorización y el canje; recibe `invalid_grant` y vuelve a registrarse. T-62 fix1 (2026-12-23): la CI de `6b73afe` (2.830 pruebas) falló solo en `test_no_except_exception_in_the_package_hides_a_failure_without_a_trace` (RED: `oauth_routes.py:190`): `authorize` guardaba la excepción y la registraba fuera del `except`. Ahora un solo `except Exception` registra y responde dentro; mismo evento, mismo 503 y mismo `Retry-After`. No hay más casos en los ficheros de OAuth. `test_observability`, `test_oauth_authorize` y `test_oauth_metadata`: 74 OK.
+
+T-62 fix2 (2026-12-23, I-1): `admin` en un proyecto equivale a todos los permisos también para una clave, antes de limitarla por los suyos. RED: quien aceptaba un proyecto aprobaba un token que recibía 403 en todo. T-62 fix3 (M-1): 503 y petición pendiente si el documento no se puede descargar ahora, también en `/oauth/authorize`; 404 solo si el cliente ya no es válido. Rechazar no descarga nada y siempre cierra la petición, con `redirect_to: null` si la aplicación ya no se conoce o no se permite. T-62 fix4: prueba con espera real de la segunda comprobación de `decide_oauth_request`. Quince mutantes, detectados. Verificación local de los módulos afectados; `SUITE` completa, en la CI.
+
+T-62 fix5 (2026-12-24, I2 y M3 del laboratorio): una dirección de documento de un host no permitido recibe la página «Kairos no admite esta aplicación en este servidor», y el arranque avisa con `oauth_cimd_host_missing` si está uno de `claude.ai` y `chatgpt.com` y falta el otro. Con la lista vacía y el registro abierto se conserva la página anterior, porque ahí volver a conectar sí sirve. La vuelta al cliente escribe los espacios como `%20`. RED: `test_oauth_authorize`, 10 fallos de 42 pruebas (incluye los de T-60 fix3). Siete mutantes, detectados.
 
 ### T-63 — `/oauth/token` del código: emisión y reutilización
 
-- **Descripción**: Pasos 1 a 6 de DC-06 para el código: bloqueo, 60 s, cliente, `redirect_uri`, recurso y PKCE en tiempo constante; reutilización → `invalid_grant`, revoca y audita `oauth.code_reused`.
-- **Estado**: borrador
+- **Descripción**: Pasos 1 a 6 de DC-06 para el código: bloqueo, 60 s, cliente, `redirect_uri`, recurso y PKCE en tiempo constante; reutilización → `invalid_grant`, revoca y audita `oauth.code_reused`. Reglas R2, R6, R8, R9, R12 y R13 de `design.md`.
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 14h · real —
 - **Tiempo IA (ejec.)**: est. 1.44h · real —
 - **Previsión IA**: 397 k in / 34 k out tok
 - **Dependencias**: T-62
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/store_access.py`, `server/memory_platform/tests/test_oauth_token.py`
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/oauth_clients.py`, `server/memory_platform/limits.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/store_access.py`, `server/memory_platform/privacy.py`, `client/lib/privacy.mjs`, `docs/contracts/redaction-cases.json`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.es.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `docs/configuration.md`, `docs/configuration.es.md`, `docs/identity.md`, `docs/identity.es.md`, `CHANGELOG.md`, `CHANGELOG.es.md`, `server/memory_platform/tests/test_oauth_token.py`, `server/memory_platform/tests/test_redaction_cases.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_oauth_metadata.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Respuesta sin `refresh_token` y con `Cache-Control: no-store`
+- [x] Admite `resource=<url>/mcp/` con barra final; `last_token_at` del cliente en la misma transacción (es lo que lo salva de la purga) — `test_the_two_names_of_the_resource_are_the_same` y `test_the_registered_client_is_marked_with_its_token`
+- [x] Respuesta sin `refresh_token` y con `Cache-Control: no-store` — `test_the_answer_and_the_token`
+- [x] La redacción reconoce `mpo_` en `privacy.py` y en `redaction-cases.json`, antes de publicar la primera versión que emite tokens; hash nuevo comunicado a `kairos-mem` y `custom-agents` — corpus con SHA-256 `5fcc733e08acd7b03b23f685e8225dabc9e5ca23de06b4a28f1846b275f9b008`; hecho todo menos comunicarlo, que le toca al coordinador Comunicado a las dos sesiones el 2026-12-23, con el aviso de esperar a la etiqueta.
+- RED: `test_oauth_token` y `test_redaction_cases`, 88 fallos y 14 errores en 71 pruebas (404 donde se espera el canje; `MemoryError not raised` con el bloque PEM pegado a ocho prefijos; `mpo_` sin tapar). En el cliente (`redaction-cases.test.mjs`) fallan los mismos casos · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: `test_oauth_token` 22 pruebas y `test_redaction_cases`, junto con las que recorren rutas, OK (la última pasada, 101 pruebas). Carrera real en PostgreSQL: el segundo canje espera el bloqueo del primero; uno solo recibe token, y queda revocado si el segundo era correcto (R13). `client/`: `redaction-cases` y `capture`, OK. 19 mutantes: dos sobrevivieron a la primera pasada (estado de la concesión y longitud del verificador), se reforzaron sus pruebas y ahora caen los 19. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Una aplicación aprobada cambia su código por un token de 90, 180 o 365 días. El código sirve una vez, durante 60 segundos; si alguien lo repite, el token deja de valer.
+
+**Notas**: Decisiones: (1) un `resource` ajeno en el canje es `invalid_grant` (CA-33); el ejemplo del contrato decía `invalid_target` y se ha corregido. (2) `invalid_client` 401 solo si el `client_id` no tiene la forma de un cliente; si la tiene pero no es el de la concesión, `invalid_grant`, sin consultar ni descargar nada (R11). (3) El canje de una concesión guarda en `expires_at` las 24 h de conservación, así que el barrido y `prune-tables` miran una sola columna. (4) El actor del canje es el usuario que aprobó, como `bootstrap`: sus permisos se comprueban con los de ese momento. (5) `urn:…:device_code` responde `unsupported_grant_type` hasta la fase 18. (6) Redacción: un bloque PEM sin final se rechaza antes de buscar tokens, en el servidor y en `client/`; así vale para todos los prefijos cuyo alfabeto tiene guion. Fuera a propósito: `code=` en una consulta y `Bearer` con una palabra larga.
+
+T-63 fix1 (2026-12-23, M-2): el 503 de una excepción no prevista lleva `Cache-Control: no-store` en todas las rutas. RED: cabecera ausente en cuatro rutas. Un mutante, detectado. Verificación local de los módulos afectados; `SUITE` completa, en la CI.
 
 ### T-64 — `/oauth/revoke`, CSRF, origen, `frame-ancestors` y `state`
 
-- **Descripción**: RFC 7009 con 200 siempre; origen y CSRF en las rutas con sesión; sin incrustar la autorización; `state` de un solo uso.
-- **Estado**: borrador
+- **Descripción**: RFC 7009 con 200 siempre; origen y CSRF en las rutas con sesión; sin incrustar la autorización; `state` de un solo uso. Reglas R2 y R14 de `design.md`.
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 12h · real —
 - **Tiempo IA (ejec.)**: est. 1.23h · real —
 - **Previsión IA**: 340 k in / 30 k out tok
 - **Dependencias**: T-63
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/app.py`, `web/nginx.conf`, `server/memory_platform/tests/test_oauth_revoke.py`
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/limits.py`, `server/memory_platform/app.py`, `web/nginx.conf`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.es.md`, `docs/configuration.md`, `docs/configuration.es.md`, `CHANGELOG.md`, `CHANGELOG.es.md`, `server/memory_platform/tests/test_oauth_revoke.py`, `server/memory_platform/tests/test_nginx_routes.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_oauth_metadata.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/store_surface.json`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Tras revocar, la petición siguiente recibe 401
+- [x] Tras revocar, la petición siguiente recibe 401 — `test_the_next_request_with_the_token_is_401`
+- RED: `test_oauth_revoke`, 16 fallos y 2 errores en 6 pruebas (404 donde se espera 200; `Store` sin `revoke_oauth_token`) · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: los 19 módulos de OAuth, permisos, nginx y recorrido de rutas, 441 pruebas: 435 OK y seis fallos con una sola causa (el escritor `_revoke_token` de T-63 no estaba en la lista revisada de lecturas de `test_auth_cache`); anotado con su motivo, `test_auth_cache`, `test_oauth_revoke` y `test_redaction_routes`, 91 OK. Siete mutantes, todos detectados. Con un `nginx:1.28-alpine` real y el `web/nginx.conf` del repositorio (solo cambian las direcciones de los servicios), la página de error llega con las dos CSP, la suya y la del portal, ambas con `frame-ancestors 'none'`, y no repite el `client_id` recibido. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Una aplicación puede terminar su propio token en `/oauth/revoke`: la petición siguiente con él recibe 401.
+
+**Notas**: `web/nginx.conf` y `app.py` no cambian: `location /oauth/` hereda las cabeceras del servidor y no quita las de la API; una prueba lo fija. El origen y el CSRF de la decisión los comprueba `credential`, como en el resto de `/v1`; `/oauth/register`, `/oauth/token` y `/oauth/revoke` no usan sesión, y otra prueba comprueba que la cookie no cambia su respuesta. `state` sirve una vez: se entrega a la petición que decide y se borra en la misma transacción. Las dos CSP dejan pasar el estilo de la página de error, así que se ve igual detrás de nginx.
 
 ### T-65 — Consentimiento en el portal (`/app/connect`) en los dos niveles
 
-- **Descripción**: Un componente para código y dispositivo (DC-06): cliente y host de la `redirect_uri`, nivel pedido, ningún proyecto y 90 días; solo proyectos que `_delegate` admite; sin sesión, «Entrar con Google».
-- **Estado**: borrador
+- **Descripción**: Un componente para código y dispositivo (DC-06): cliente y host de la `redirect_uri`, nivel pedido, ningún proyecto y 90 días; solo proyectos donde el usuario tiene los permisos del nivel; sin sesión, «Entrar con Google». Reglas R4, R7 y R8 de `design.md`.
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
 - **Dependencias**: T-62
 - **Tipo**: frontend
-- **Archivos**: `web/src/entry-pages.ts`, `web/src/memory-api.ts`, `web/src/memory-types.ts`, `web/tests/entry-pages.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/e2e_fixture.py`
+- **Archivos**: `web/src/entry-pages.ts`, `web/src/memory-api.ts`, `web/src/memory-types.ts`, `web/tests/entry-pages.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/e2e_fixture.py`, `web/src/connect-page.ts`, `web/tests/connect-page.test.mjs`, `web/src/memory-portal.ts`, `web/src/memory-portal.css`, `web/vite.config.ts`, `web/tests/memory-api.test.mjs`, `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/identity.md`, `docs/identity.es.md`, `web/src/portal-ui.ts`, `web/tests/portal-fixture.mjs`
 - **Cubre (tests)**: E2E-03
 - **Verificación**:
   - `WEB` → `fail 0`
   - `E2E` → exit 0
 
 **Criterios de aceptación**
-- [ ] El token emitido lleva solo los proyectos y el nivel elegidos, nunca `admin`
+- [x] Muestra si el cliente es propio, registrado o de CIMD: uno registrado puede llamarse «Kairos Mem» — `who asks is told in words…` y E2E-03
+- [x] El token emitido lleva solo los proyectos y el nivel elegidos, nunca `admin` — E2E-03 (canje real tras aprobar en Chromium) y `test_the_token_has_what_was_chosen_also_when_an_administrator_approves` (T-66)
+- RED: `connect-page.test.mjs` y `memory-api.test.mjs`, 27 fallos en 46 pruebas (`missing check box project=alpha`, `api.oauthRequest is not a function`, `interface OAuthApplication in memory-types.ts`) · 2026-12-23
+- Verificación local (2026-12-23): `tsc --noEmit` sin errores; suite web, 192 pruebas, `fail 0`; `e2e_portal` completo en Chromium real, 26 casos y 0 fallos, con E2E-03 (`E2E-03-connect-application`): sin sesión, vuelta tras Google, nivel que retira un proyecto, 375 px, aprobar, canje, petición gastada, CSRF renovado por otra pestaña y rechazo. 13 mutantes de la página, todos detectados. `Dockerfile.e2e` no se ha construido: mismas pruebas en un contenedor sin red con el `dist` de este árbol. `SUITE` completa: pendiente de la CI.
+- **Changelog**: El portal tiene la página para aprobar o rechazar una aplicación: dice quién lo pide y a dónde vuelve, y el usuario elige nivel, proyectos y duración.
+
+**Notas**: La página va en un módulo propio, `connect-page.ts`, y no en `entry-pages.ts`, porque el flujo de dispositivo (T-68) la reutiliza con `redirect_uri` nulo; por eso se amplía `Archivos`. Decisiones: (1) el título nunca lleva el nombre de una aplicación que no es la propia; un tipo desconocido se trata como sin verificar. (2) La vuelta solo se abre si es la dirección mostrada más la respuesta, y si es loopback, HTTPS o el esquema de una aplicación. (3) Un 403 al decidir relee la sesión y la petición y conserva lo elegido: cada `GET /v1/auth/me` renueva el token CSRF, así que otra pestaña abierta invalida el de esta. (4) No hay `<form>`: Intro en un campo no aprueba. Límites: un acceso con Google que falla vuelve a `/login` y hay que reabrir la petición desde el programa; si la sesión caduca con la página abierta, se vuelve a la misma petición pero lo elegido se pierde.
+
+**fix3 (revisión, 2026-12-23)**: con otra cuenta en otra pestaña, la página se repintaba con la cuenta nueva y los proyectos ya marcados. Ahora solo vale la última carga, y la petición se pinta solo si es de la misma cuenta que la sesión; si no, se vuelven a leer las dos, hasta tres veces. Al cambiar la cuenta se vacían proyectos, nivel y duración, y el aviso la nombra. El aviso que acompaña a un repintado va tras el título y con el foco; el de un fallo sin repintar, junto al botón y a la vista; el de los proyectos, en su grupo, con `aria-invalid` y `aria-describedby`. `MemoryApi.authenticate` descarta el CSRF de una lectura superada. Además: título e id de cada proyecto en `<bdi>` separados, recorte de los textos ajenos que se salen de su caja, título que parte un host largo, y el botón de Google vuelve a servir al volver atrás.
+- RED: suite web, 15 fallos en 205 pruebas con el código anterior; E2E con el `dist` anterior, «Elige al menos un proyecto» fuera de la ventana de 900 px (`bottom` 902). Sin la regla del título, 2374 px de ancho a 375; sin la de `<bdi>`, 1721 a 1280 · 2026-12-23
+- Resultado: `tsc` sin errores; suite web, 207 pruebas, `fail 0`; `e2e_portal` completo en Chromium, 27 casos y 0 fallos, con el caso nuevo `E2E-03-connect-accounts` (dos pestañas y cambio de cuenta real; posición medida a 1280×900, 375×812, 640×450 y 320×400, que son el 200 % de 1280×900 y de 640×800). 25 mutantes de la página, los tipos y la API, todos detectados, incluidos los dos de `OAuthDecision` y `redirect_to`.
+- Límites: el 200 % sobre 375 px (188 px de ancho) desborda por la portada común de entrada y queda por debajo de los 320 px de WCAG 1.4.10. La vuelta atrás desde Google se prueba con un evento `pageshow` simulado, no con la caché real del navegador.
 
 ### T-66 — Cliente OAuth de pruebas y pruebas estáticas
 
 - **Descripción**: Cliente que recorre DCR, CIMD, código, dispositivo y revocación; `test_auth_cache.py` con los módulos nuevos; prueba de que ningún token sale a un host externo.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 20h · real —
 - **Tiempo IA (ejec.)**: est. 2.05h · real —
 - **Previsión IA**: 567 k in / 49 k out tok
 - **Dependencias**: T-64, T-65
 - **Tipo**: test
-- **Archivos**: `server/memory_platform/tests/oauth_test_client.py`, `server/memory_platform/tests/test_oauth_e2e.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_no_token_egress.py`
+- **Archivos**: `server/memory_platform/tests/oauth_test_client.py`, `server/memory_platform/tests/test_oauth_e2e.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_no_token_egress.py`, `server/memory_platform/tests/test_egress_static.py`
 - **Verificación**: `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Cada excepción nueva del resolvedor con su justificación
-- [ ] Un envío de token a un host externo deja la prueba en rojo (mutante)
+- [x] Cada excepción nueva del resolvedor con su justificación — `test_the_exceptions_of_the_authorization_server_are_these_and_each_says_why`: lista cerrada de los módulos de OAuth
+- [x] Un envío de token a un host externo deja la prueba en rojo (mutante) — `test_a_leak_is_seen` (13 fugas), `test_a_token_that_kairos_mcp_gives_to_somebody_else_is_seen` y `test_another_request_is_red`
+- RED: las pruebas comprueban lo ya hecho en T-55 a T-64, así que el rojo son mutantes del servidor. En `test_oauth_e2e`: dar todos los proyectos visibles del usuario, no admitir la barra final de `resource` y no revocar. En `test_no_token_egress`: escribir el verificador en un log y añadir una cabecera a la descarga de CIMD. Los cinco, detectados · 2026-12-23
+- Verificación local (2026-12-23), solo módulos afectados: `test_oauth_e2e` 8 OK, `test_no_token_egress` 5 OK y `test_auth_cache` OK; en total, 22 módulos (OAuth, permisos, nginx, recorrido de rutas, `test_observability` y la guía de identidad), 407 pruebas, 0 fallos, errores y omitidas. `SUITE` completa: pendiente de la CI.
+- **Changelog**: n/a: pruebas.
+
+**Notas**: `test_oauth_e2e` usa sockets reales de loopback: la API y kairos-mcp en una dirección, como tras nginx, y el documento CIMD por el proxy `memory-egress` real. nginx no está en ese recorrido (lo cubren `test_nginx_routes` y `test_nginx_portal`). `ask_token` admite cualquier concesión: T-68 añade ahí el dispositivo, sin pruebas omitidas ahora. `test_no_token_egress` mira lo que envían los dos servidores, las direcciones pedidas y redirigidas y los registros antes de la redacción. Quedan fuera del recorrido vivo las rutas que no ejecuta, que cubre la lista estática de salidas.
+
+**fix1 (revisión, 2026-12-23)**: un token enviado por kairos-mcp a otro host podía no poner nada en rojo. La vigilancia viva mira también `httpx.Client` (sin contar lo que pide el hilo de la prueba, que es el de sus propios clientes). `test_egress_static` recorre `mcp/kairos_mcp/`: solo `client.py` tiene `httpx`, con un cliente, y la lista de paquetes que importa es cerrada. `test_no_token_egress` tiene la lista cerrada de lo que se hace con ese cliente. Las dos van en la imagen de pruebas del servidor, que lleva `mcp/`, así que la CI las ejecuta en `server`. La fábrica `egress` solo se admite como `from . import egress`. `test_auth_cache`: `forget_client_document` entra en la lista cerrada de excepciones; llegó con T-60 fix2 en la otra rama, solo borra la copia del documento público (`oauth_clients`, `kind='cimd'`) y no lee permisos.
+- RED: dos mutantes de `ApiClient.send` (`httpx.Client` en todas las rutas y `AsyncClient` solo en `/v1/search`) pasaban las 10 pruebas anteriores. Ahora el primero cae en `test_kairos_mcp` y `test_nothing_leaves`, y el segundo en `test_kairos_mcp`. La CI de `dfc5dd1` falló solo en la lista de `test_auth_cache` · 2026-12-23
+- Resultado: `test_auth_cache`, `test_oauth_e2e`, `test_egress_static` y `test_no_token_egress`, 85 pruebas, 0 fallos, errores y omitidas; suite de `mcp/`, 172 pruebas, OK. `SUITE` completa: pendiente de la CI.
+- Límite: el recorrido vivo solo llama a la herramienta `projects`; una fuga en otra ruta de kairos-mcp la detecta la lista estática, no la viva.
 
 ### T-67 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 86,4 h de revisión + 0,5 h de cierre. Superficie: lista de reglas MUST por RFC convertida en pruebas negativas; mutantes por control; revisión a 1,2 ×.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 86.9h · real —
 - **Tiempo IA (ejec.)**: est. 8.92h · real —
 - **Previsión IA**: 2462 k in / 214 k out tok
@@ -1661,26 +1758,27 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido
 
-**Notas**: Fase con más riesgo de bucles largos (evaluación): corregir la clase entera en el primer fix.
+**Notas**: Fase con más riesgo de bucles largos (evaluación): corregir la clase entera en el primer fix. Hecha el 2026-12-23 en tres revisiones de contexto propio (servidor, portal y confirmación de arreglos) y un laboratorio con los cuatro programas reales; ver `review.md`. Queda para la fase 18: M-1 de la confirmación (un 401, 403 o 3xx del host borra la copia buena de un documento CIMD) e I2, M2, M3 y M6 del laboratorio.
 
 ---
 
 ## Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48)
 
-**Estado**: borrador · **Hito**: H3 · **Estimado**: 142,8h (119,0h base) · **Real**: — · **Coste est.**: 7.140 € · **Tokens est.**: 3665 k
+**Estado**: completado · **Hito**: H3 · **Estimado**: 142,8h (119,0h base) · **Real**: — · **Coste est.**: 7.140 € · **Tokens est.**: 3665 k
 
 ### T-68 — Flujo de dispositivo y página `/app/device`
 
-- **Descripción**: RFC 8628 según DC-06 con `slow_down` y `expired_token`; `POST /v1/oauth/device/verify` con 429 tras 5 fallos; página con aviso de phishing y el consentimiento de T-65.
-- **Estado**: borrador
+- **Descripción**: RFC 8628 según DC-06 con `slow_down` y `expired_token`; `POST /v1/oauth/device/verify` con 429 tras 5 fallos; página con aviso de phishing y el consentimiento de T-65. Reglas R15 a R24.
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 20h · real —
 - **Tiempo IA (ejec.)**: est. 2.05h · real —
 - **Previsión IA**: 567 k in / 49 k out tok
 - **Dependencias**: T-67
 - **Tipo**: security
-- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/routes_identity.py`, `web/src/entry-pages.ts`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_oauth_device.py`, `web/tests/entry-pages.test.mjs`, `server/memory_platform/tests/e2e_portal.py`
+- **Archivos**: `server/memory_platform/oauth_routes.py`, `server/memory_platform/store_oauth.py`, `server/memory_platform/routes_identity.py`, `web/src/entry-pages.ts`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_oauth_device.py`, `web/tests/entry-pages.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/oauth_clients.py`, `server/memory_platform/limits.py`, `server/memory_platform/models.py`, `server/memory_platform/admin.py`, `server/memory_platform/tests/oauth_test_client.py`, `server/memory_platform/tests/test_oauth_dcr.py`, `web/src/connect-page.ts`, `web/src/memory-api.ts`, `web/src/memory-types.ts`, `web/src/memory-portal.ts`, `web/src/memory-portal.css`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.es.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `docs/configuration.md`, `docs/configuration.es.md`, `docs/identity.md`, `docs/identity.es.md`, `CHANGELOG.md`, `CHANGELOG.es.md`, `server/memory_platform/tests/e2e_fixture.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_limits.py`, `server/memory_platform/tests/test_oauth_authorize.py`, `server/memory_platform/tests/test_oauth_e2e.py`, `server/memory_platform/tests/test_oauth_metadata.py`, `server/memory_platform/tests/test_oauth_token.py`, `server/memory_platform/tests/test_oidc_flow.py`, `server/memory_platform/tests/test_redaction_routes.py`, `web/src/device-page.ts`, `web/vite.config.ts`, `web/tests/boundary-dom.mjs`, `web/tests/connect-page.test.mjs`, `web/tests/device-page.test.mjs`, `web/tests/memory-api.test.mjs`, `docs/operations-troubleshooting.md`, `docs/operations-troubleshooting.es.md`, `docs/operations-tuning.md`, `docs/operations-tuning.es.md`
 - **Cubre (tests)**: E2E-04
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
@@ -1688,37 +1786,60 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `E2E` → exit 0
 
 **Criterios de aceptación**
-- [ ] `device_code` de un solo uso; `user_code` `XXXX-XXXX` sin vocales ni ambiguos
+- [x] `device_code` de un solo uso; `user_code` `XXXX-XXXX` sin vocales ni ambiguos — `test_a_second_question_after_the_token…`, `test_of_two_questions_at_once…` (PostgreSQL real) y `test_the_codes_are_random…`
+- RED: `test_oauth_device` contra el código anterior falló en todas sus clases (por ejemplo `VerifyTests`: 12 fallos y 1 error en 9 pruebas), y `web/tests` con 22 fallos de 44 · 2026-12-23
+- Verificación local (2026-12-24), sin la `SUITE` completa, que pasa la CI: 28 módulos, 567 pruebas, OK; web, `tsc` limpio y `npm test` 226 de 226; `e2e_portal` completo en Chromium 156, 28 recorridos de 28, con `E2E-04-device-code` a 375×812 y al 200 %; `scripts/tests` (paridad, bilingüe y ejemplos del contrato), 15 OK. 43 mutantes de R15 a R24, todos detectados. OpenAPI regenerado en `python:3.13`: solo añade; `kairos-mcp.json`, igual.
+- **Changelog**: Kairos admite programas sin navegador: muestran un código y tú lo escribes en `/app/device` desde otro dispositivo. Ninguna versión publicada de `kairos-mem` lo usa todavía.
+
+**Notas**: Reglas y pruebas: R15 `StartTests` y `RegistrationTests`; R16 y R17 `StartTests`; R18 y R19 `VerifyTests`; R20 `OwnerTests`; R21 `device-page.test.mjs`, `ReturnToTests` y E2E-04; R22 y R23 `PollTests`; R24 `LifeTests` y `test_an_approval_lasts_sixty_seconds`. Decisiones: (1) un código correcto no cuenta como intento, y uno mal formado se rechaza en la página sin preguntar al servidor. (2) `POST /oauth/device_authorization` y el sondeo tienen límites por IP propios, para que un equipo que espera no gaste los de los demás. (3) Quien pierde la respuesta con el token empieza de nuevo: repetir la pregunta revoca el token (R22). (4) `Archivos` crece con la página, sus pruebas, las tablas de rutas y la guía de operación.
+
+T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión pasa a otra cuenta, el consentimiento vuelve a la página del código, con el campo relleno y el aviso; no pide la petición ajena ni verifica nada hasta que el usuario pulsa. Cubre también el cambio entre las dos lecturas. RED: `device-page.test.mjs`, 1 fallo de 55 («Este código ya no sirve» donde se espera la página del código). La guía de identidad y los CHANGELOG dicen que ninguna versión publicada de `kairos-mem` tiene `login --device` (T-77). **Pendiente de architect**: el rol implementer no puede escribir en `design.md`. Línea 302: «por sesión» → «por usuario (R18)». Línea 318: «(tope agotado, nadie responde, o 408, 429 o 5xx)» → «(tope agotado, nadie responde, o cualquier estado que no sea 200, 404 ni 410)». Verificación local: web 228 de 228 y `tsc` limpio; E2E-04-device-code en Chromium, OK; `scripts/tests` (bilingüe, paridad y ejemplos), 15 OK.
 
 ### T-69 — Token de CI desde el portal: `POST /v1/keys`
 
-- **Descripción**: Solo con sesión; `ttl_days` 90, 180 o 365 obligatorio (422 `invalid_key_expiry`); `scopes` igual a un nivel; `kind=ci`; declarado en el CHANGELOG (DC-10).
-- **Estado**: borrador
+- **Descripción**: Solo con sesión; `ttl_days` 90, 180 o 365 obligatorio (422 `invalid_key_expiry`); `scopes` igual a un nivel; `kind=ci`; declarado en el CHANGELOG (DC-10). Reglas R25 a R27 y R34.
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
 - **Dependencias**: T-67
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_keys.py`
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `server/memory_platform/tests/test_access_keys.py`, `server/memory_platform/store_auth.py`, `web/src/access-panel.ts`, `web/src/memory-types.ts`, `web/tests/access-panel.test.mjs`, `docs/identity.md`, `docs/identity.es.md`, `docs/operations-access.md`, `docs/operations-access.es.md`, `scripts/deploy-memory.py`, `scripts/accept-native-clients.py`, `scripts/measure-request-profile.py`, `scripts/rehearse-access-control.py`, `scripts/rehearse-identity-oauth.py`, `scripts/rehearse-reliable-operations.py`, `CHANGELOG.es.md`, `CHANGELOG.md`, `README.es.md`, `README.md`, `client/README.es.md`, `client/README.md`, `docs/configuration.es.md`, `docs/configuration.md`, `docs/install.es.md`, `docs/install.md`, `docs/manual.es.md`, `docs/manual.md`, `docs/operations-troubleshooting.es.md`, `docs/operations-troubleshooting.md`, `scripts/tests/test_accept_native_clients.py`, `scripts/tests/test_rehearse_access_control.py`, `server/memory_platform/auth.py`, `server/memory_platform/limits.py`, `server/memory_platform/probe.py`, `server/memory_platform/tests/chain_services.py`, `server/memory_platform/tests/e2e_fixture.py`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/lifecycle_probe.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_access_authz.py`, `server/memory_platform/tests/test_access_sessions.py`, `server/memory_platform/tests/test_access_users.py`, `server/memory_platform/tests/test_admin.py`, `server/memory_platform/tests/test_api.py`, `server/memory_platform/tests/test_api_limits.py`, `server/memory_platform/tests/test_auth.py`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_capture_fixtures.py`, `server/memory_platform/tests/test_chain_limits.py`, `server/memory_platform/tests/test_chain_retry.py`, `server/memory_platform/tests/test_chain_review1.py`, `server/memory_platform/tests/test_chain_smoke.py`, `server/memory_platform/tests/test_corpus_gateway.py`, `server/memory_platform/tests/test_create_user.py`, `server/memory_platform/tests/test_embeddings.py`, `server/memory_platform/tests/test_extended_gateway.py`, `server/memory_platform/tests/test_graph_edges.py`, `server/memory_platform/tests/test_identities.py`, `server/memory_platform/tests/test_identity_guide.py`, `server/memory_platform/tests/test_ingest_extract_switch.py`, `server/memory_platform/tests/test_invitations.py`, `server/memory_platform/tests/test_limits_quota.py`, `server/memory_platform/tests/test_mcp_write.py`, `server/memory_platform/tests/test_native.py`, `server/memory_platform/tests/test_no_llm.py`, `server/memory_platform/tests/test_oauth_authorize.py`, `server/memory_platform/tests/test_oauth_resource.py`, `server/memory_platform/tests/test_oauth_revoke.py`, `server/memory_platform/tests/test_oauth_token.py`, `server/memory_platform/tests/test_overview.py`, `server/memory_platform/tests/test_password_removed.py`, `server/memory_platform/tests/test_path_text.py`, `server/memory_platform/tests/test_portal_collections.py`, `server/memory_platform/tests/test_privacy.py`, `server/memory_platform/tests/test_probe_provisioning.py`, `server/memory_platform/tests/test_redaction_routes.py`, `server/memory_platform/tests/test_review_regressions.py`, `server/memory_platform/tests/test_revocation_matrix.py`, `server/memory_platform/tests/test_store.py`, `server/memory_platform/tests/test_store_surface.py`, `server/memory_platform/tests/test_tool_endpoint_parity.py`, `server/memory_platform/tests/test_transfer_quota_lock.py`, `server/memory_platform/tests/test_versions.py`, `server/memory_platform/tests/test_work_gateway.py`, `web/src/memory-api.ts`, `web/src/portal-ui.ts`, `web/tests/memory-api.test.mjs`, `web/tests/memory-portal.test.mjs`, `scripts/tests/test_key_requests.py`, `server/memory_platform/tests/issued_keys.py`, `server/memory_platform/tests/test_ci_tokens.py`, `web/src/credentials.ts`, `docs/integration.md`, `docs/integration.es.md`, `scripts/tests/test_rehearsal_three_components.py`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `CONTRACT` → `OK`
 
 **Criterios de aceptación**
-- [ ] No se emite ninguna clave `mp_` nueva
+- [x] No se emite ninguna clave `mp_` nueva — `test_ci_tokens`: lista cerrada de los `INSERT` en `api_keys` (R26) y prefijo `mpo_` en alta y rotación. La única excepción es la de los servicios del propio servidor (sonda y `kairos-it`), `kind=service`
+- [x] En `deploy-memory.py`, `roundtrip` envía `ttl_days` y un nivel exacto; `verify_runtime` no cambia, porque solo crea su clave en servidores con contraseña (0.5.0 o anterior) — `scripts/tests/test_key_requests.py`
+- RED: `test_ci_tokens` con el servidor sin cambiar, 18 pruebas: 41 fallos y 2 errores (201 a un Bearer con `admin`, `mp_` en alta y rotación, 201 sin `ttl_days`). Portal: `access-panel.test.mjs`, 26 fallos de 43. Guiones: `test_key_requests`, 1 fallo y 8 errores · 2026-12-23
+- Mutantes: 19 y uno sin mutar como control. Detectados 18: R25 (3), R27 (5), R28 (6: dueño, tipo, familia de cuota, límites, `admin`, caducidad) y R29 (4: rota `oauth`, rota `service`, 409 a cualquiera, pide `admin` antes). El otro, la sonda que emite `legacy` (R26), pasaba las pruebas de T-69. `test_probe_provisioning` comprueba ahora el tipo de la clave; se repite con los mutantes de T-71.
+- Verificación local (2026-12-24), solo módulos afectados: los obligatorios de la fase y los que usan `create_key`, 0 fallos, errores y omitidas al cerrar (detalle en la nota de cierre de T-71). Web: `npm test` 212 OK, `typecheck` limpio. `CONTRACT`: `test_contract_additive` y `test_contract_rule`, OK; el OpenAPI solo añade líneas. Guiones: `test_key_requests`, `test_accept_native_clients`, `test_measure_request_profile`, `test_rehearse_*`, `test_portal_parity`, `test_docs_bilingual` y `test_contract_examples`, OK. `SUITE` completa: pendiente de la CI.
+- **Changelog**: Crea en el portal un token para tus automatizaciones, con 90, 180 o 365 días de validez. `POST /v1/keys` y la rotación solo funcionan con sesión y exigen `ttl_days` al crear.
 
 **Notas**: Patrón: `server/memory_platform/app.py:501`.
+- La rotación entera (R28, R29) y el escritor de claves de servicio se hacen aquí y no en T-71: sin ellos, rotar seguiría emitiendo `mp_` y el primer criterio no se cumpliría.
+- `create_key` ya no está en el servidor. `tests/issued_keys.py` se lo da a `Store` en las pruebas; cada módulo que lo usa solo gana un `import`.
+- `store_auth._delegate` rechaza cualquier clave, así que una clave tampoco puede crear usuarios desde el almacén; por HTTP ya no podía. `test_store` esperaba 404 fuera de su ámbito y ahora 403.
+- Corrección (2026-12-24): el commit de T-69 dejó en rojo `test_rehearse_access_control`, que no contaba el margen de reloj nuevo (`CLOCK_MARGIN_SECONDS`), aunque la línea de verificación lo daba por bueno. Corregido en el commit de T-71.
+- `expires_at: null` cuenta como ausente. Un JSON mal formado sigue siendo 422 antes de mirar quién llama; no dice nada de ninguna clave.
+- Los textos publicados del OpenAPI no cambian (regla F2): lo nuevo se describe en los campos nuevos.
+- `Archivos` ampliado: pruebas que usan `create_key`, módulo `web/src/credentials.ts` (niveles y validez, con un solo dueño) y documentos que explicaban el alta con `expires_at`.
+- **Revisión independiente (2026-12-24), M2, M3 y M6.** Los CHANGELOG ya no dicen que una clave recibe 403 al crear usuarios: `POST /v1/users` da 410 a cualquiera desde la 0.6.0. La guía de integración recomienda «Lectura y escritura», que es un nivel, y no `read`, `publish` y `validate`. `roundtrip` pregunta al servidor antes de pedir su clave: `ttl_days` solo si publica `apps.manage`, que llegó en la misma versión; así `--rollback --roundtrip` vale hacia la 0.6.0.
+- RED de M6: `test_rehearsal_three_components`, 2 fallos (envía `ttl_days` a un servidor que no lo conoce) · 2026-12-24
 
 ### T-70 — «Aplicaciones conectadas» y `GET /v1/keys` ampliado
 
-- **Descripción**: `GET /v1/keys` con los campos y el filtro de DC-10; cada usuario lo suyo y el admin global todo; revocar con confirmación; `apps-panel.ts` en «Mi cuenta».
-- **Estado**: borrador
+- **Descripción**: `GET /v1/keys` con los campos y el filtro de DC-10; cada usuario lo suyo y el admin global todo; revocar con confirmación; `apps-panel.ts` en «Mi cuenta». Reglas R32 y R33.
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 14h · real —
 - **Tiempo IA (ejec.)**: est. 1.44h · real —
 - **Previsión IA**: 397 k in / 34 k out tok
 - **Dependencias**: T-69
 - **Tipo**: frontend
-- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `web/src/apps-panel.ts`, `web/src/account-panel.ts`, `web/tests/apps-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`
+- **Archivos**: `server/memory_platform/app.py`, `server/memory_platform/store_access.py`, `server/memory_platform/models.py`, `docs/contracts/memory-platform.openapi.json`, `web/src/apps-panel.ts`, `web/src/account-panel.ts`, `web/tests/apps-panel.test.mjs`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/store_auth.py`, `server/memory_platform/admin.py`, `CHANGELOG.es.md`, `CHANGELOG.md`, `docs/identity.es.md`, `docs/identity.md`, `docs/manual.es.md`, `docs/manual.md`, `docs/operations-access.es.md`, `docs/operations-access.md`, `docs/operations-tuning.es.md`, `docs/operations-tuning.md`, `server/memory_platform/tests/e2e_fixture.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_capabilities.py`, `server/memory_platform/tests/test_prune_tables.py`, `web/src/access-panel.ts`, `web/src/credentials.ts`, `web/src/memory-portal.ts`, `web/src/memory-types.ts`, `web/tests/access-panel.test.mjs`, `server/memory_platform/tests/test_connected_apps.py`
 - **Cubre (tests)**: E2E-05
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
@@ -1726,33 +1847,63 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `E2E` → exit 0
 
 **Criterios de aceptación**
-- [ ] Tras revocar, la petición siguiente con ese token recibe 401
-- [ ] Nadie ve credenciales ajenas salvo el admin global
+- [x] Tras revocar, la petición siguiente con ese token recibe 401 — `test_connected_apps` (`RevokeTests`) y `E2E-05-applications`: 200 antes, 401 después
+- [x] Nadie ve credenciales ajenas salvo el admin global — `test_connected_apps` (R32): quien administra el proyecto no ve las de sus miembros, y `project_id` ajeno o inexistente da una lista vacía
+- RED: servidor sin cambiar, `test_connected_apps`, `test_capabilities` y `test_prune_tables`: 9 fallos y 4 errores de 63 (la primera pasada, con 10 errores del `setUp` de la prueba, no cuenta). Portal sin el panel: 8 de 8 fallos en `apps-panel.test.mjs`, y 1 en `access-panel.test.mjs` sin el tipo ni el dueño en la fila · 2026-12-24
+- Mutantes: 9 del servidor (R32: todos ven todo, el admin global solo lo suyo, sin filtro de proyecto, una clave ve más que ella, dueño equivocado, `apps.manage` ausente; R33: cualquier tipo, sin espera, también las vivas) y 9 del portal (ajenas, revocadas, tres sin `<bdi>`, sin confirmación, sin foco, sin mirar la acción, dominio de `http`). Detectados los 18.
+- Verificación local (2026-12-24), solo módulos afectados: once módulos, 288 pruebas, 0 fallos, errores y omitidas. `WEB`: 221 OK, `typecheck` limpio. `E2E`: recorrido completo en Chromium, 27 casos bien y `E2E-05-applications` en rojo por un paso de la propia prueba (cambiar el tamaño no desplaza hasta el foco); corregido, los 12 casos de acceso pasan, exit 0. El recorrido completo se repite al cerrar T-71. `SUITE` completa: pendiente de la CI.
+- **Changelog**: En «Mi cuenta» ves los programas, tokens y claves que entran en Kairos con tu cuenta, y puedes revocar cada uno con una confirmación.
+
+**Notas**:
+- `GET /v1/keys` gana `kind`, `client_id`, `client_name` y `owner` por fila, y `project_id` como parámetro. Una clave sigue viendo solo lo que ya veía.
+- `apps.manage` se publica para cualquier sesión y nunca para una clave. Sus rutas deciden clave a clave, así que no tiene rutas propias en `ACTION_ROUTES`.
+- El panel no enseña las revocadas: ya no entran. Siguen en «Tokens y claves». Las caducadas sí se ven, como «Caducada».
+- R33: los 90 días son fijos (`FIXED_WINDOWS`). `prune-tables` nunca borra una `legacy`, `ci` o `service`.
+- El OpenAPI generado escribe `1` donde antes `1.0` en dos `minimum` de `Retry-After`. Es la salida del guion, repetida dos veces con el mismo resultado; no se ha editado.
+- `test_auth_cache`: el borrado de `api_keys` entra en la lista cerrada, con el predicado exacto.
+- **Revisión independiente (2026-12-24), M1, M4 y M5.** `prune-tables` conserva un token de aplicación terminado mientras otra clave cuente en él su cuota diaria (`quota_root_id`) y entre o haya terminado hace menos de 90 días. Pasa tras volver a la 0.6.0 y rotar allí ese token. Una familia terminada entera se limpia; ninguna versión deja la raíz apuntándose a sí misma, y si lo hiciera también se borraría. El panel enseña cómo empieza cada token, también al confirmar, y el texto de `kairos-mem` vale para otro equipo (R21).
+- RED: M1, `test_prune_tables`, 1 fallo (borra 7 filas y debían ser 4); M4 y M5, `apps-panel.test.mjs`, 4 fallos de 9 · 2026-12-24
+- Mutantes de M1: 6, detectados 5. El otro (quitar `k.id <> t.id`) era equivalente, porque una raíz muerta no cuenta como clave en uso; la condición sobraba y se ha quitado.
+- Medida de M1 en PostgreSQL 17 con 130.000 claves: un solo recorrido por lote (`Hash Anti Join` o `Merge Anti Join`), 0,2 a 0,5 s cada uno; 70.000 borradas en 70 lotes, 13,8 s. `--dry-run` cuenta las mismas.
 
 ### T-71 — Heredadas, rotación, sonda y contrato de clientes OAuth estable
 
-- **Descripción**: `mp_` marcadas «heredada» y `revoke-legacy-keys`; rotar `ci`/`legacy` emite `ci` y `oauth` → 409; `probe-provision` crea `kind=service` (DC-10). El contrato de T-04 pasa a estable con un test que compara cada ejemplo con el servidor aislado; pruebas de portal pendientes de K5.
-- **Estado**: borrador
+- **Descripción**: `mp_` marcadas «heredada» y `revoke-legacy-keys`; rotar `ci`/`legacy` emite `ci` y `oauth` → 409; `probe-provision` crea `kind=service` (DC-10; reglas R28 a R31). El contrato de T-04 pasa a estable con un test que compara cada ejemplo con el servidor aislado; pruebas de portal pendientes de K5.
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 23h · real —
 - **Tiempo IA (ejec.)**: est. 2.36h · real —
 - **Previsión IA**: 652 k in / 57 k out tok
 - **Dependencias**: T-70, T-68
 - **Tipo**: backend
-- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/store_access.py`, `server/memory_platform/probe.py`, `server/memory_platform/tests/test_access_keys.py`, `server/memory_platform/tests/test_probe_provisioning.py`, `server/memory_platform/tests/test_deploy.py`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `scripts/tests/test_contract_examples.py`, `server/memory_platform/tests/e2e_portal.py`
+- **Archivos**: `server/memory_platform/admin.py`, `server/memory_platform/store_access.py`, `server/memory_platform/probe.py`, `server/memory_platform/tests/test_access_keys.py`, `server/memory_platform/tests/test_probe_provisioning.py`, `server/memory_platform/tests/test_deploy.py`, `docs/contracts/kairos-oauth-clients.md`, `docs/contracts/kairos-oauth-clients.examples.json`, `scripts/tests/test_contract_examples.py`, `server/memory_platform/tests/e2e_portal.py`, `server/memory_platform/tests/test_oauth_contract_examples.py`, `server/memory_platform/Dockerfile`, `CHANGELOG.es.md`, `CHANGELOG.md`, `docs/RAG-INDEX.es.md`, `docs/RAG-INDEX.md`, `docs/contracts/README.es.md`, `docs/contracts/README.md`, `docs/contracts/kairos-oauth-clients.es.md`, `docs/identity.es.md`, `docs/identity.md`, `docs/index.es.md`, `docs/index.md`, `docs/integration.es.md`, `docs/integration.md`, `docs/operations-access.es.md`, `docs/operations-access.md`, `scripts/tests/test_rehearse_access_control.py`, `server/memory_platform/tests/store_surface.json`, `server/memory_platform/tests/test_auth_cache.py`, `server/memory_platform/tests/test_migrations_additive.py`, `server/memory_platform/tests/test_legacy_keys.py`, `server/memory_platform/tests/test_oauth_dcr.py`, `server/memory_platform/tests/test_oauth_device.py`, `docs/configuration.md`, `docs/configuration.es.md`, `README.md`, `README.es.md`, `docs/operations-upgrade.md`, `docs/operations-upgrade.es.md`
 - **Verificación**:
   - `SUITE` → 0 fallos, errores y omitidos
   - `SCRIPTS -p test_contract_examples.py` → `OK`
 
 **Criterios de aceptación**
-- [ ] Test con datos sembrados de 0.4.2
-- [ ] Un ejemplo que no coincide deja el test en rojo
+- [x] Test con datos sembrados de 0.4.2 — `test_migrations_additive`, dos pruebas `test_ca44_…`. Base de la 0.4.2 (esquema 15, comparado con el de la etiqueta `v0.4.2`): claves sin caducidad, con ella, rotada en gracia y sucesora; tras migrar conservan sus datos, se listan como `legacy`, entran, y `revoke-legacy-keys` las termina. Base de la 0.4.1: la clave se cambia además por un token de CI
+- [x] Un ejemplo que no coincide deja el test en rojo — `test_oauth_contract_examples`: cada ejemplo se altera en cada dato, uno a uno, y la comparación lo detecta
+- RED: `test_legacy_keys` y `test_oauth_contract_examples` con el servidor de T-70, 11 pruebas: 4 fallos y 5 errores (no existe la orden, y `probe-provision` deja la clave reutilizada en `legacy`). La comparación encontró un ejemplo que no era lo que responde el servidor: al rechazar, la dirección lleva también `error_description`. Se corrige el contrato, porque el servidor cumple el RFC 6749 · 2026-12-24
+- Mutantes: 13, todos detectados: R31 (7: cualquier tipo, sin las que están en gracia, ya revocadas, caducadas, sin auditoría, ensayo que escribe, `--dry-run` que no llega), R30 (3: revoca las de servicio sin marcar, no marca la reutilizada, marca cualquier tipo), R26 (la sonda emite `legacy`, que en T-69 pasaba) y CA-48 (2: otro código de error al canjear y al rotar).
+- Verificación local (2026-12-24), árbol final de las tres tareas, solo módulos afectados: 63 módulos (los obligatorios de la fase, todos los `test_oauth_*` y los que usan `create_key`), 1300 pruebas, 0 fallos, errores y omitidas. Web: 221 OK, `typecheck` limpio. `E2E`: recorrido completo en Chromium, 28 casos, 0 fallos, exit 0. `mcp/`: 172 OK. Guiones: diez módulos, 233 OK, 1 omitida en Windows. `SUITE` completa: pendiente de la CI.
+- **Changelog**: `memory-admin revoke-legacy-keys` retira de una vez las claves `mp_` de todas las personas; con `--dry-run` te dice antes cuáles son y de quién.
 
 **Notas**: Patrón: `store_access.py:290` (`rotate_key`). Patrón: `scripts/tests/test_contract_examples.py`.
+- La rotación (R28, R29) y la clave nueva de la sonda como `service` ya están en T-69; el tipo «heredada» del portal, en T-70. Las pruebas de portal pendientes son `E2E-05-applications` y `E2E-03-agent-keys`.
+- «Clave de una cuenta de servicio» se reconoce por la contraseña reservada de esas cuentas (`SERVICE_PASSWORD_HASH`), con la que nadie puede entrar. Por eso la orden respeta la clave de la sonda aunque `probe-provision` aún no la haya marcado.
+- Solo se cuentan y revocan las claves que todavía entran. Marcar la clave reutilizada deja el evento `key.kind_set`, y se hace una vez.
+- **Unión con T-68 (2026-12-24).** Los diez ejemplos del dispositivo se ejecutan contra el servidor, como los demás; se quitan `NOT_YET` y su guarda. Los diez coinciden. El único que no coincidía era `callback-declined`: el servidor escribe los espacios de la vuelta como `%20` (T-62 fix5) y el ejemplo llevaba `+`. Se corrige el ejemplo. El contrato es estable con todos sus ejemplos comprobados.
+- **Cursor.** Según su documentación registra a la vez una dirección de loopback y `https://www.cursor.com/agents/mcp/oauth/callback`. Sin ese host en `MEMORY_OAUTH_REDIRECT_HOSTS`, `/oauth/register` rechaza las dos con 400 `invalid_redirect_uri`; con él, 201 (`test_oauth_dcr`). El comportamiento no cambia; queda en la guía de configuración. Sin probar con un Cursor real.
+- Verificación de la unión: 64 módulos del servidor (los obligatorios, todos los `test_oauth_*` y los que usan `create_key`), 1356 pruebas, 0 fallos, errores y omitidas; web, 242 de 242 y `tsc` limpio; `e2e_portal` completo en Chromium, 29 de 29; `mcp/`, 189 OK; `scripts/tests`, 435 OK con 10 omitidas en Windows. OpenAPI regenerado en `python:3.13` sin cambios; respecto a `origin/main` no pierde ni cambia nada, y `kairos-mcp.json` es igual. `SUITE` completa: pendiente de la CI.
+- **Revisión independiente (2026-12-24), M7.** «Retirar las claves anteriores» avisa de que también se retiran la clave de `--verify-key-file` y las de los guiones del administrador, y dice cómo sustituirlas antes. «Desde la 0.6.0» enlaza el cambio de `POST /v1/keys`.
+- Verificación de M1 a M7: 28 módulos del servidor (los afectados y todos los de listas cerradas, con `test_no_password_reads`), 648 pruebas, 0 fallos, errores y omitidas; web, 243 de 243 y `tsc` limpio; `e2e_portal` completo en Chromium, 29 de 29; `scripts/tests`, 436 OK con 10 omitidas en Windows.
 
 ### T-72 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 53,5 h de revisión + 0,5 h de cierre. Superficie: phishing del dispositivo, emisión de CI y visibilidad de credenciales ajenas.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 54h · real —
 - **Tiempo IA (ejec.)**: est. 5.54h · real —
 - **Previsión IA**: 1530 k in / 133 k out tok
@@ -1765,18 +1916,21 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+**Notas**: Hecha el 2026-12-24 en dos revisiones de contexto propio y un laboratorio con tres programas reales; ver `review.md`. Queda abierto M-5 de T-68: dos líneas de `design.md` por corregir.
 
 ---
 
 ## Fase 19 — Cierre del hito H3: OAuth para clientes
 
-**Estado**: borrador · **Hito**: H3 · **Estimado**: 17,7h (14,8h base) · **Real**: — · **Coste est.**: 885 € · **Tokens est.**: 1081 k
+**Estado**: en-progreso · **Hito**: H3 · **Estimado**: 17,7h (14,8h base) · **Real**: — · **Coste est.**: 885 € · **Tokens est.**: 1081 k
 
 ### T-73 — Ensayo aislado de H3 (requiere OK para `docker compose up`)
 
 - **Descripción**: **Requiere OK expreso del usuario.** Etapa `h3`: el cliente de pruebas completa código y dispositivo, revoca y recibe 401 en `/v1` y `/mcp`; un token de otro recurso recibe 401.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 8.75h · real —
 - **Tiempo IA (ejec.)**: est. 0.9h · real —
 - **Previsión IA**: 248 k in / 22 k out tok
@@ -1788,15 +1942,24 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `python scripts/rehearse-identity-oauth.py --project-name kairos-oauth-h3 --embed-stub --stage h3` → `code_flow`, `device_flow`, `revoked_everywhere` y `foreign_resource_rejected`
 
 **Criterios de aceptación**
-- [ ] OK del usuario anotado en `Notas`
-- [ ] Proyecto retirado; nada `knowledge-graphs-*`
+- [x] OK del usuario anotado en `Notas`
+- [x] Proyecto retirado; nada `knowledge-graphs-*`
+
+- RED: `H3Tests` falló con `KeyError: 'OAuthRehearsal'` antes de escribir la etapa · 2026-12-24
 
 **Notas**: Incluye 3,75 h de revisión a 0,75 ×.
+
+- OK del usuario (2026-12-22): implementar, probar en Docker local y publicar de forma autónoma.
+- Ensayo real (2026-12-24): `code_flow: true`, `device_flow: true`, `ci_tokens: true`, `revoked_everywhere: true`, `foreign_resource_rejected: true`; `cleanup: complete`. No queda nada de `kairos-oauth-h3`.
+- El token de otro recurso lo emite el propio servidor: después se cambia su `MEMORY_PUBLIC_URL` y ese token recibe 401 en `/v1` y en `/mcp`, mientras uno de CI y uno nuevo entran.
+- **El comando literal no pasó en este equipo**: Docker no tenía subredes libres (`all predefined address pools have been fully subnetted`), por redes de otros proyectos. El ensayo en verde usó el mismo guion con un lanzador fuera del repo que da a las redes del proyecto subredes fijas de `10.245.238.0/24`.
+- Salida: `test_rehearse_identity_oauth` 16 pruebas `OK`; `scripts/tests` completo, 440 `OK` (10 omitidas).
 
 ### T-74 — Revisión del diff completo del hito H3
 
 - **Descripción**: Lentes completas sobre el diff del hito, con la lista MUST de OAuth 2.1.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 2.5h · real —
 - **Previsión IA**: 690 k in / 60 k out tok
@@ -1808,12 +1971,14 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos
+- [x] Sin Critical ni Important abiertos
+
+**Notas**: 2026-12-24, arreglados los seis menores de la revisión (rama `feat/oauth-h3-t74`): `revoke-keys` anula también las aprobaciones pendientes de canje; el paquete rápido toma de `.env` las tres `MEMORY_OAUTH_*`; `MEMORY_PUBLIC_URL` pierde el `:80` de `http://`; y las guías cuentan cómo actualizar el paquete desde la 0.6.0 y cómo volver a ella. `unlink-identity`, `disable-user` y `revoke-legacy-keys` no anulan aprobaciones: por diseño, tampoco quitan los tokens ya emitidos.
 
 ### T-75 — Imagen candidata de H3 en GHCR fijada por digest (requiere OK)
 
 - **Descripción**: **Requiere OK expreso del usuario.** `kairos-api` y `kairos-mcp` con etiqueta `0.5.0-rc.h3` para la CI de `kairos-mem`. Sin OK, K8-b usa imágenes locales y su trabajo de CI espera a H4.
-- **Estado**: borrador
+- **Estado**: cancelado
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Previsión IA**: 14 k in / 1 k out tok
@@ -1825,10 +1990,12 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 **Criterios de aceptación**
 - [ ] OK del usuario anotado; ninguna etiqueta `latest` ni `0.5.0` final
 
+**Notas**: Cancelada el 2026-12-24. La sustituye la publicación de la 0.7.0: la CI de `kairos-mem` puede fijar por digest sus imágenes definitivas.
+
 ### T-76 — Comprobaciones de cierre, CHANGELOG y PR del hito H3 (requiere OK)
 
 - **Descripción**: **El PR requiere OK expreso del usuario.** Suites, contratos, `CHANGELOG*.md` (OAuth, `POST /v1/keys`, nota para custom-agents) y PR.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 1.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.15h · real —
 - **Previsión IA**: 43 k in / 4 k out tok
@@ -1840,7 +2007,9 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
   - `gh pr view --json number,state` → `state: OPEN`
 
 **Criterios de aceptación**
-- [ ] OK del usuario anotado en `Notas`
+- [x] OK del usuario anotado en `Notas`
+
+**Notas**: OK del usuario (2026-12-22): implementar, etiquetar y publicar cada versión sin preguntar. La versión es la 0.7.0. Las guías explican cómo conectar un agente iniciando sesión, sin clave.
 
 ---
 

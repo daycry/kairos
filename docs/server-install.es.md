@@ -2,7 +2,7 @@
 
 # Instalar el servidor desde cero
 
-Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
+Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.6.0](#actualizar-desde-la-060) o [desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
 
 | Modalidad | Para quién | Embeddings |
 |---|---|---|
@@ -56,17 +56,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Instalación sin conexión con el ZIP
 
-[**Descargar Kairos 0.6.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar Kairos 0.7.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión si quieres verificar el ZIP antes de extraerlo.
 
 En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
 
 ```sh
-sha256sum -c kairos-0.6.0-linux-amd64.zip.sha256
+sha256sum -c kairos-0.7.0-linux-amd64.zip.sha256
 ```
 
-En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.6.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.7.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
 
 Descomprime el ZIP en una carpeta nueva. Elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional.
 
@@ -91,6 +91,25 @@ Si la API aún está arrancando, espera unos segundos y repite el último comand
 ### Completar el alta
 
 Sigue los pasos del [primer acceso](#primer-acceso). La búsqueda y los agentes funcionan sin conexión. Para entrar en el portal, el servidor y el navegador necesitan llegar a Google.
+
+## Actualizar desde la 0.6.0
+
+Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para cambiarlo.
+
+1. Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes](../CHANGELOG.es.md).
+2. Para el stack y copia sus seis volúmenes; las órdenes exactas están en [Copiar el paquete rápido](operations-backup.es.md#copiar-el-paquete-rápido). Los agentes y el portal se paran hasta que termina el paso 4.
+3. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva.
+4. Desde la misma carpeta y con el mismo `.env`, ejecuta:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml up -d
+   ```
+
+El portal puede tardar un minuto en volver. Las personas y los agentes entran como antes.
+
+Con el ZIP, ejecuta primero `docker image load -i images.tar` y omite `-f kairos-compose.yaml`. Con Portainer, actualiza el stack con el Compose nuevo.
+
+**Para volver atrás**, revoca antes los tokens `mpo_` que hayas creado, porque [la 0.6.0 no los trata bien](operations-upgrade.es.md#volver-a-la-060). Después ejecuta la misma orden con `kairos-compose-0.6.0.yaml`. La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-060) tiene los detalles.
 
 ## Actualizar desde la 0.5.0
 
@@ -228,8 +247,8 @@ Crea **una regla de configuración** (Rules → Configuration Rules) que apague 
 | Rutas | Para qué |
 |---|---|
 | `/mcp` (y `/mcp/`) | el endpoint MCP |
-| `/.well-known/` | los metadatos de OAuth que leerán los clientes (aún no se sirven) |
-| `/oauth/` | la vuelta de Google (`/oauth/google/callback`) y, más adelante, el flujo de autorización |
+| `/.well-known/` | los metadatos de OAuth que leen los clientes antes de entrar |
+| `/oauth/` | la vuelta de Google (`/oauth/google/callback`) y la entrada de las aplicaciones OAuth |
 
 Expresión de ejemplo: `(http.host eq "kairos.example.com") and (starts_with(http.request.uri.path, "/mcp") or starts_with(http.request.uri.path, "/.well-known/") or starts_with(http.request.uri.path, "/oauth/"))`, con **Browser Integrity Check: Off**. Si tienes reglas WAF o de «Bot Fight Mode» que también actúan sobre esas rutas, ponles una excepción equivalente. No apagues el control para el resto del dominio: el portal sigue protegido.
 
@@ -243,7 +262,7 @@ En una instalación existente, trae el código de la versión nueva como en [Act
 python scripts/deploy-memory.py --apply
 ```
 
-El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.6.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
+El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.7.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
 
 ```powershell
 python scripts/diagnose-deployment.py

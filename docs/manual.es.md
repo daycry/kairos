@@ -8,7 +8,7 @@ Para quien trabaja con el portal: consultar, guardar y revisar memoria, y gestio
 
 1. Si acabas de importar el paquete, abre el portal y completa [el asistente](server-install.es.md). Si tu equipo ya usa Kairos, entra con tu cuenta de Google.
 2. En **Configuración** crea un proyecto de prueba. La captura empieza desactivada. Revisa la política antes de habilitarla.
-3. En **Claves para agentes** crea una clave limitada a ese proyecto. Sigue la [guía de instalación en los agentes](install.es.md) para conectar el primero.
+3. En **Tokens y claves** crea un token limitado a ese proyecto. Sigue la [guía de instalación en los agentes](install.es.md) para conectar el primero.
 4. Guarda una decisión de ejemplo con su motivo. Abre otra sesión y pide al agente que recupere la decisión con su fuente. Contrasta el resultado en **Memoria y aprendizajes**.
 
 La búsqueda funciona sin activar respuestas generadas. Para comparar fragmentos y una respuesta con citas consulta [el flujo de corpus](corpus-generated-answers.es.md).
@@ -55,6 +55,8 @@ Algunas acciones no aparecen si tu cuenta carece de su permiso. No intentes solv
 ## Mi cuenta
 
 Cualquier persona que entre al portal puede abrir **Mi cuenta** junto a **Salir**, incluso sin proyectos asignados. **Identidades vinculadas** muestra las cuentas de Google con las que entras: correo, fecha del vínculo y último acceso. Solo ves las tuyas.
+
+**Aplicaciones conectadas** muestra los programas y automatizaciones que entran en Kairos con tu cuenta, qué proyectos y permisos tienen y cuándo se usaron por última vez. **Revocar** pide confirmación y corta el acceso en la siguiente petición; la memoria guardada no se borra. Si el nombre dice «sin verificar», lo eligió la propia aplicación.
 
 En **Sesiones del portal** aparecen la IP, la fecha de inicio y la caducidad de cada sesión activa. **Sesión actual** identifica este navegador. Para cerrar las demás, pulsa **Cerrar las demás sesiones** y **Confirmar**. **Actualizar lista** permite comprobar los cambios.
 
@@ -272,15 +274,16 @@ En **Configuración → Proyectos y políticas**, un administrador crea el ident
 
 Activar la política permite recibir eventos; no instala capturadores en los clientes. La opción de conservar hechos y relaciones se aplica a nuevos eventos y no demuestra que se hayan reconstruido todos los anteriores. Cambiar la política no aprueba notas ni borra el contenido previo.
 
-### Claves para agentes
+<a id="claves-para-agentes"></a>
+### Tokens y claves
 
-Quien puede emitir claves ve **Configuración → Claves para agentes**. Quien ya no puede, pero conserva alguna, ve **Configuración → Mis claves**, donde puede consultarlas y revocarlas. Durante la emisión o la rotación, guarda el valor mostrado y cierra el aviso antes de cambiar de vista. Selecciona solo los proyectos y permisos necesarios para cada integración. **Caducidad (hora local)** es opcional. Si la dejas vacía, la clave se crea sin caducidad.
+Quien administra algún proyecto ve **Configuración → Tokens y claves**. Quien ya no, pero conserva alguna credencial, ve **Configuración → Mis tokens y claves**, donde puede consultarlas y revocarlas.
 
-En **Conectar un agente**, **Copiar dirección** copia el origen de la plataforma, por ejemplo `https://kairos.example.com`. Usa `/mcp/` para el cliente MCP y `/v1` para la API HTTP, ambos en la raíz de ese origen.
+En **Conectar un agente**, **Copiar dirección** copia el origen de la plataforma, por ejemplo `https://kairos.example.com`. Usa `/mcp/` para el cliente MCP y `/v1` para la API HTTP, ambos en la raíz de ese origen. Un programa con navegador no necesita más: al conectarse, eliges tú a qué proyectos llega.
 
-Al pulsar **Crear clave** o **Rotar** se muestra la nueva clave una sola vez. Usa **Copiar clave** y guárdala en un fichero privado fuera del repositorio consumidor antes de pulsar **Cerrar**. Configura el agente con la ruta del fichero. La lista muestra el prefijo, la caducidad y el último uso de cada clave.
+**Crear un token para una automatización** sirve para un proceso de CI o un servidor sin navegador. Elige solo los proyectos que necesita, los permisos (**Lectura**, **Escritura** o **Lectura y escritura**) y la caducidad (90, 180 o 365 días). Al pulsar **Crear token**, el token se muestra una sola vez: usa **Copiar token** y guárdalo en el almacén de secretos del programa antes de pulsar **Cerrar**. La lista muestra el prefijo, la caducidad y el último uso de cada credencial.
 
-Para sustituir una clave, indica la **Gracia en segundos** y pulsa **Rotar**. El valor inicial es 86400 (24 horas) y el máximo, 604800 (7 días). La anterior sigue funcionando durante ese plazo, como mucho hasta su propia caducidad. Actualiza el agente dentro de ese intervalo. Con cero segundos, **Confirmar** corta el acceso anterior al instante. **Revocar** también exige confirmación y conserva la memoria enviada.
+Las claves `mp_` de versiones anteriores siguen funcionando, pero ya no se crean. Para sustituir una, o un token que va a caducar, indica **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**. El valor inicial es 86400 segundos (24 horas) y el máximo, 604800 (7 días). La anterior sigue funcionando durante ese plazo, como mucho hasta su propia caducidad: actualiza el programa dentro de él. Con cero segundos, **Confirmar** corta el acceso anterior al instante. **Revocar** también exige confirmación y conserva la memoria enviada.
 
 ### Usuarios
 

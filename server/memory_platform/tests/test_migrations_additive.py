@@ -524,6 +524,64 @@ class AccessSchemaTests(unittest.TestCase):
         with ChainClient(create_app(Settings(self.dsn, mount_mcp=False), store=store)) as api:
             health(self, api, {'Authorization': 'Bearer mp_old-key'}, 'p1')
 
+    def test_ca44_a_key_of_that_release_goes_on_as_a_legacy_one_until_the_operator_ends_them(self):
+        """CA-44, with the seeded data: listed as `legacy`, it enters, it may be changed for a token of a CI, and `revoke-legacy-keys` ends it."""
+        from memory_platform.auth import Auth
+        from memory_platform.errors import Unauthorized
+        from memory_platform.tests.accounts import sign_in
+        self.seed_release_041()
+        store = Store(self.dsn)
+        store.migrate()
+        auth = Auth(store)
+        owner = sign_in(auth, 'ana', '192.0.2.9')['actor']
+        self.assertEqual([(key['id'], key['kind'], key['owner']['username'], key['expires_at']) for key in store.list_keys(owner)], [('k1', 'legacy', 'ana', None)])
+        self.assertEqual(auth.authenticate_bearer('mp_old-key')['id'], 'u1')
+        self.assertEqual(store.operator_revoke_legacy_keys(dry_run=True)['keys'], [{'id': 'k1', 'name': 'old', 'owner': 'ana'}])
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute("INSERT INTO memory.project_grants VALUES('u1','p1','admin')")
+        token = store.rotate_key(owner, 'k1')['token']
+        self.assertEqual((token[:4], auth.authenticate_bearer(token)['id'], auth.authenticate_bearer('mp_old-key')['id']), ('mpo_', 'u1', 'u1'))
+        self.assertEqual(store.operator_revoke_legacy_keys()['keys_revoked'], 1)
+        with self.assertRaises(Unauthorized):
+            auth.authenticate_bearer('mp_old-key')
+        self.assertEqual(auth.authenticate_bearer(token)['id'], 'u1')
+
+    def seed_release_042(self):
+        """A database as release 0.4.2 left it, updated from 0.4.1: its `schema.sql` is today's up to version 15 (only the `lock_timeout` came later). With a key that was used and expires, and one
+        rotated an hour ago with a day of grace, as its `rotate_key` wrote them."""
+        from memory_platform.auth import token_hash
+        self.seed_release_041()
+        schema, separator, _ = Path(__file__).parents[1].joinpath('schema.sql').read_text(encoding='utf-8-sig').partition('-- session-index (schema version 18)')
+        self.assertTrue(separator)
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute(schema)
+            self.assertEqual(c.execute('SELECT max(version) FROM memory.schema_versions').fetchone()[0], 15, 'the fixture must be release 0.4.2')
+            self.assertEqual({'kind', 'client_id', 'resource'} & set(self.columns(c, 'api_keys')), set())
+            for key, expires, successor in (('dated', '30 days', None), ('rotated', '23 hours', 'successor'), ('successor', None, None)):
+                c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at,replaced_by,quota_root_id,last_used_at) VALUES(%s,'u1',%s,%s,'mp_0420000',%s::jsonb,%s::jsonb,"
+                          'clock_timestamp()+%s::interval,%s,%s,clock_timestamp())', (key, key, token_hash('mp_' + key), '["p1"]', '["read"]', expires, successor, 'rotated' if key == 'successor' else None))
+
+    def test_ca44_the_keys_of_release_042_go_on_until_the_operator_ends_them(self):
+        """CA-44: with their dates, and also the one in the grace of a rotation."""
+        from memory_platform.auth import Auth
+        from memory_platform.errors import Unauthorized
+        from memory_platform.tests.accounts import sign_in
+        self.seed_release_042()
+        kept = 'SELECT id,expires_at,last_used_at,replaced_by,quota_root_id,scopes FROM memory.api_keys ORDER BY id'
+        with self.psycopg.connect(self.dsn) as c:
+            before = c.execute(kept).fetchall()
+        store = Store(self.dsn)
+        store.migrate()
+        auth, tokens = Auth(store), ('mp_old-key', 'mp_dated', 'mp_rotated', 'mp_successor')
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(c.execute(kept).fetchall(), before)
+        self.assertEqual({key['id']: key['kind'] for key in store.list_keys(sign_in(auth, 'ana', '192.0.2.9')['actor'])}, dict.fromkeys(('k1', 'dated', 'rotated', 'successor'), 'legacy'))
+        self.assertEqual({auth.authenticate_bearer(token)['id'] for token in tokens}, {'u1'})
+        self.assertEqual(store.operator_revoke_legacy_keys(), {'keys_revoked': 4, 'service_keys_skipped': 0})
+        for token in tokens:
+            with self.subTest(token=token), self.assertRaises(Unauthorized):
+                auth.authenticate_bearer(token)
+
     def test_quota_family_migration_combines_today_once_for_an_existing_rotation_chain(self):
         from memory_platform.auth import Auth, token_hash
 

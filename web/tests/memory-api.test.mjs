@@ -44,6 +44,16 @@ test('write quota waits across write routes while reads and authentication reach
   assert.ok(calls.every(url => !url.endsWith('/policy')));
 });
 
+test('too many wrong codes of a device are an error without a wait: nothing else of the portal stops', async t => {
+  t.mock.method(Date, 'now', () => 10_000);
+  const calls = [];
+  const api = new MemoryApi(async url => { calls.push(url); return url.endsWith('/device/verify') ? limited('too_many_codes', '900') : json({}); });
+  for (let turn = 0; turn < 2; turn++) await assert.rejects(api.verifyDeviceCode('BCDF-GHJK'), { status: 429, code: 'too_many_codes', retryAt: 910_000 });
+  await api.request('/v1/projects');
+  await api.request('/v1/events', 'POST', {});
+  assert.equal(calls.length, 4);
+});
+
 test('stream saturation confines the wait to activity', async t => {
   t.mock.method(Date, 'now', () => 10_000);
   const calls = [];
@@ -268,13 +278,31 @@ const accessCalls = async () => {
   await api.userSessions('user/1');
   await api.revokeUserSessions('user/1');
   await api.keys();
-  await api.createKey({ name: 'agente', project_ids: ['alpha'], scopes: ['read'], expires_at: '2027-01-01T00:00:00Z' });
-  await api.createKey({ name: 'sin caducidad', project_ids: ['alpha'], scopes: ['read'] });
-  await api.rotateKey('key/1');
-  await api.rotateKey('key/1', 0);
+  await api.createKey({ name: 'agente', project_ids: ['alpha'], scopes: ['read'], ttl_days: 90 });
+  await api.rotateKey('key/1', 86400, 365);
+  await api.rotateKey('key/1', 0, 90);
   await api.revokeKey('key/1');
+  await api.oauthRequest('request/1');
+  await api.decideOAuthRequest('request/1', { approve: true, project_ids: ['alpha'], level: 'read', ttl_days: 90 });
+  await api.decideOAuthRequest('request/1', { approve: false });
+  await api.verifyDeviceCode('BCDF-GHJK');
   return calls;
 };
+
+test('of two reads of the session at once, the token of the last one asked is the one that is sent', async () => {
+  const answers = [];
+  let sent;
+  const api = new MemoryApi((url, options) => {
+    if (url.endsWith('/me')) return new Promise(resolve => answers.push(token => resolve(json({ ...auth, csrf_token: token }))));
+    sent = options.headers['X-CSRF-Token'];
+    return Promise.resolve(json({ status: 'denied', redirect_to: null }));
+  });
+  const reads = [api.authenticate(), api.authenticate()];
+  answers[1]('of-the-last'); answers[0]('of-the-first');
+  await Promise.all(reads);
+  await api.decideOAuthRequest('request-1', { approve: false });
+  assert.equal(sent, 'of-the-last');
+});
 
 test('each access method calls its /v1 route with its body and the CSRF token of the session', async () => {
   const calls = await accessCalls();
@@ -288,11 +316,14 @@ test('each access method calls its /v1 route with its body and the CSRF token of
     ['GET', '/v1/users/user%2F1/sessions', undefined],
     ['POST', '/v1/users/user%2F1/sessions/revoke', undefined],
     ['GET', '/v1/keys', undefined],
-    ['POST', '/v1/keys', { name: 'agente', project_ids: ['alpha'], scopes: ['read'], expires_at: '2027-01-01T00:00:00Z' }],
-    ['POST', '/v1/keys', { name: 'sin caducidad', project_ids: ['alpha'], scopes: ['read'] }],
-    ['POST', '/v1/keys/key%2F1/rotate', undefined],
-    ['POST', '/v1/keys/key%2F1/rotate', { grace_seconds: 0 }],
+    ['POST', '/v1/keys', { name: 'agente', project_ids: ['alpha'], scopes: ['read'], ttl_days: 90 }],
+    ['POST', '/v1/keys/key%2F1/rotate', { grace_seconds: 86400, ttl_days: 365 }],
+    ['POST', '/v1/keys/key%2F1/rotate', { grace_seconds: 0, ttl_days: 90 }],
     ['DELETE', '/v1/keys/key%2F1', undefined],
+    ['GET', '/v1/oauth/requests/request%2F1', undefined],
+    ['POST', '/v1/oauth/requests/request%2F1/decision', { approve: true, project_ids: ['alpha'], level: 'read', ttl_days: 90 }],
+    ['POST', '/v1/oauth/requests/request%2F1/decision', { approve: false }],
+    ['POST', '/v1/oauth/device/verify', { user_code: 'BCDF-GHJK' }],
   ]);
   for (const call of calls) assert.equal(call.csrf, call.method === 'GET' ? undefined : auth.csrf_token, `${call.method} ${call.url}`);
 });
@@ -339,6 +370,20 @@ const schemaKind = schema => {
   if (one.type === 'object' && one.additionalProperties) return `map<${schemaKind(one.additionalProperties)}>`;
   return one.type === 'integer' ? 'number' : one.type;
 };
+// The same with everything the page of the consent decides on: `null` and the values of an enumeration (sorted; `…` when others may come).
+const exactType = (types, text) => {
+  const options = text.split('|').map(option => option.trim());
+  const alias = options.length === 1 && new RegExp(`export type ${options[0]} = ([^;]*);`).exec(types);
+  if (alias) return exactType(types, alias[1]);
+  if (options.length === 1 && text.endsWith('[]')) return `array<${exactType(types, text.slice(0, -2))}>`;
+  return options.map(option => option === '(string & {})' ? '…' : option).sort().join(' | ');
+};
+const exactSchema = schema => (schema.anyOf ?? [schema]).flatMap(one => {
+  if (one.$ref) return [one.$ref.split('/').at(-1)];
+  if (one.type === 'array') return [`array<${exactSchema(one.items)}>`];
+  if (one.type === 'string' && one.enum) return [...one.enum.map(value => `'${value}'`), ...(one['x-kairos-open-enum'] ? ['…'] : [])];
+  return [one.type === 'integer' ? 'number' : one.type];
+}).sort().join(' | ');
 const typeFields = (types, name) => {
   const body = new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(types);
   assert.ok(body, `interface ${name} in memory-types.ts`);
@@ -348,6 +393,25 @@ const typeFields = (types, name) => {
   }));
 };
 const fieldsOf = schema => Object.fromEntries(Object.entries(schema.properties).map(([key, property]) => [key, { optional: !(schema.required ?? []).includes(key), type: schemaKind(property) }]));
+
+test('the types of the consent are the ones of the contract, with their nulls and values', async () => {
+  const { components: { schemas } } = JSON.parse(await readFile(new URL('../../docs/contracts/memory-platform.openapi.json', import.meta.url), 'utf8'));
+  const types = await readFile(new URL('../src/memory-types.ts', import.meta.url), 'utf8');
+  const members = text => Object.fromEntries(text.split(';').map(field => field.trim()).filter(Boolean).map(field => {
+    const [, key, optional, type] = /^(\w+)(\??):\s*(.+)$/s.exec(field);
+    return [key, (optional ? 'optional ' : '') + exactType(types, type)];
+  }));
+  const wanted = ({ properties, required }) => Object.fromEntries(Object.entries(properties).map(([key, schema]) => [key, (required.includes(key) ? '' : 'optional ') + exactSchema(schema)]));
+  for (const name of ['OAuthApplication', 'OAuthProject', 'OAuthRequest', 'OAuthDecided'])
+    assert.deepEqual(members(new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(types)[1]), wanted(schemas[name]), name);
+  // The body: to refuse is only that; to approve needs every other field, which the contract lets out (or null) because a refusal has none.
+  const { approve, ...choices } = wanted(schemas.OAuthDecision);
+  assert.equal(approve, 'boolean');
+  const decision = /export type OAuthDecision = ([^\n]*);\n/.exec(types)[1];
+  assert.deepEqual([...decision.matchAll(/\{([^}]*)\}/g)].map(arm => members(arm[1])),
+    [{ approve: 'false' }, { approve: 'true', ...Object.fromEntries(Object.entries(choices).map(([key, type]) => [key, type.replace('optional ', '').split(' | ').filter(option => option !== 'null').join(' | ')])) }]);
+  assert.equal(decision.replace(/\{[^}]*\}/g, '').trim(), '|', 'and there is no third one');
+});
 
 test('the identity types of the portal follow the exported contract', async () => {
   const contract = JSON.parse(await readFile(new URL('../../docs/contracts/memory-platform.openapi.json', import.meta.url), 'utf8'));
@@ -360,7 +424,8 @@ test('the identity types of the portal follow the exported contract', async () =
   assert.deepEqual([...action[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort(),
     // The contract only grows, so it keeps the action of the passwords; the server does not publish it and no control of the portal knows it (T-44).
     schemas.Capabilities.properties.actions.items.enum.filter(value => value !== 'account.password').sort());
-  for (const [type, schema] of [['Capabilities', 'Capabilities'], ['Auth', identity], ['Actor', 'Actor'], ['KeyIdentity', 'KeyIdentity'], ['Identity', 'LinkedIdentity']]) {
+  for (const [type, schema] of [['Capabilities', 'Capabilities'], ['Auth', identity], ['Actor', 'Actor'], ['KeyIdentity', 'KeyIdentity'], ['Identity', 'LinkedIdentity'],
+    ...['OAuthApplication', 'OAuthProject', 'OAuthRequest', 'OAuthDecided'].map(name => [name, name])]) {
     assert.deepEqual(typeFields(types, type), fieldsOf(schemas[schema]), `${type} against ${schema}`);
   }
   const rotated = fieldsOf(schemas.KeyRotated);

@@ -1,11 +1,10 @@
 """Store mixin: migration, actors, projects, policy, users and keys."""
-import secrets
 from pathlib import Path
 
 from psycopg import errors as pg_errors
 
 from .config import DEFAULT_PROJECTS_PER_USER, migration_maintenance_work_mem
-from .auth import KEY_EXPIRY_MAX, SCOPES, token_hash
+from .auth import SCOPES
 from .passwords import EXTERNAL_PASSWORD_HASH
 from .privacy import has_sensitive
 from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
@@ -14,12 +13,12 @@ from .store_common import as_dict, canonical, new_id, clean
 from .store_graph import STRUCTURAL_PREDICATES_VERSION
 
 # The closed vocabulary of the instance actions `capabilities` publishes (T-72, design.md O2). Each one names the routes it opens (the table of
-# `tests/test_capabilities.py`): `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `invites.manage` the invitations; `projects.create`
-# POST /v1/projects (any session, T-14; never a key); `account.sessions` the sessions of the caller. Per project, `delegate` adds the
-# permissions the credential may hand on to a new user and `delegate_keys` those it may hand on to a new key (`_delegate`); `projects.<id>` (T-17) the permissions of THIS credential there and,
+# `tests/test_capabilities.py`): `tokens.ci` POST /v1/keys, for a session that administers some project; `users.list` GET /v1/users; `users.manage` disable/enable, grants and the sessions of another user; `invites.manage` the invitations; `projects.create`
+# POST /v1/projects (any session, T-14; never a key); `account.sessions` the sessions of the caller; `apps.manage` what enters as it (`GET /v1/keys` and `DELETE /v1/keys/{id}` decide key by key). Per project, `delegate` adds the
+# permissions a session may hand on, `delegate_keys` those it may give a new token (`_delegate`; both empty for a key, R25); `projects.<id>` (T-17) the permissions of THIS credential there and,
 # for a session, the levels it may share and whether it may offer ownership.
 GLOBAL_ADMIN_ACTIONS = ('invites.manage', 'users.list', 'users.manage')
-SESSION_ACTIONS = ('account.sessions',)
+SESSION_ACTIONS = ('account.sessions', 'apps.manage')
 CHECKED_PERMISSIONS = ('publish', 'read', 'validate', 'write')  # what `projects.<id>.permissions` may hold: the ones a client decides a control with (`admin` is what `_delegate` already shows)
 OWNED_PROJECTS = 'SELECT count(*) AS n FROM memory.projects WHERE owner_actor_id=%s AND NOT personal'  # what the quota counts (`create_project`, `transfer_project`, `project_quota`)
 PROJECT_PERMISSIONS = ('admin', 'publish', 'read', 'validate', 'write')  # what the creator of a project, and its new owner on a transfer (`admin` alone), receive
@@ -68,16 +67,19 @@ def audit_issuance_credential(audit, c, actor, action, resource_id):
 
 def key_alerts(store, actor, key_ids):
     """`(rotated, rotatable)` among these keys, that `list_keys` already showed to the caller (A4). `rotated`: they have a successor (`rotate_key`), so the end of their grace is not an expiry anyone
-    has to act on. `rotatable`: the caller may rotate them, by the rule of `rotate_key` (the owner or the global administrator, with a credential that may issue the key)."""
+    has to act on. `rotatable`: the caller may rotate them, by the rule of `rotate_key` (a session of the owner or of the global administrator that may issue the key; an application, a service
+    or a key with `admin` has no successor)."""
     with store.transaction() as c:
         store._visible_projects(c, actor)  # leaves in the cache of the transaction what `_delegate` would read project by project
-        keys = c.execute('SELECT id,actor_id,project_ids,scopes,COALESCE(quota_root_id,id) AS family,replaced_by FROM memory.api_keys WHERE id=ANY(%s)', (list(key_ids),)).fetchall()
+        keys = c.execute('SELECT id,actor_id,project_ids,scopes,replaced_by,kind FROM memory.api_keys WHERE id=ANY(%s)', (list(key_ids),)).fetchall()
         rotatable = set()
         for key in keys:
+            if key['kind'] not in ('legacy', 'ci') or 'admin' in key['scopes']:
+                continue
             try:
                 if key['actor_id'] != actor['id']:
                     store._global_admin(c, actor)
-                store._delegate(c, actor, key['project_ids'], key['scopes'], family=key['family'])
+                store._delegate(c, actor, key['project_ids'], key['scopes'])
             except (Forbidden, NotFound):
                 continue
             rotatable.add(key['id'])
@@ -132,8 +134,8 @@ class AuthMixin:
                 raise NotFound()
             return
         grants = set(_cached(c, ('grants', actor['id'], project_id), lambda: frozenset(r['permission'] for r in c.execute('SELECT permission FROM memory.project_grants WHERE actor_id=%s AND project_id=%s', (actor['id'], project_id)).fetchall())))
-        # A key issued by the bootstrap actor is bounded by its explicit scope/project list.
-        if row['is_admin'] and key:
+        # `admin` is every permission, for a session and for a key; the key is then bounded by its own list of projects and permissions.
+        if row['is_admin'] or 'admin' in grants:
             grants = set(SCOPES)
         if not grants:
             raise NotFound()
@@ -152,7 +154,8 @@ class AuthMixin:
                             'JOIN memory.api_keys root ON root.id=COALESCE(key.quota_root_id,key.id) WHERE key.id=%s', (credential_id,)).fetchone()
             actor.update(is_admin=False, key_id=credential_id, scopes=key['scopes'], project_ids=key['project_ids'],
                          key={'id': key['id'], 'name': key['name'], 'prefix': key['prefix'], 'expires_at': key['expires_at'].isoformat() if key['expires_at'] else None,
-                                'project_ids': sorted(key['project_ids']), 'scopes': sorted(key['scopes'])},  # T-11: the reach of the key itself (never the grants of its owner)
+                                'project_ids': sorted(key['project_ids']), 'scopes': sorted(key['scopes']),
+                                'kind': key['kind'], 'client_name': key['client_name']},  # T-11: the reach of the key itself (never the grants of its owner)
                          # for the limits of the request only (`limits.Limits.admit`), never published: the count of its daily quota and its own limits (T-56, T-57)
                          key_quota={'root': key['quota_root_id'] or credential_id, 'day': key['quota_day'], 'used': key['quota_used']}, key_limits=key['limits'])
         else:
@@ -215,9 +218,8 @@ class AuthMixin:
         """What the credential may do, asked to the resolver itself (no SQL of its own: it cannot drift from what the routes check). The instance actions:
         those of the global administrator when `_global_admin` admits it (a session, never a key), and the account ones for a session (the check of
         the session routes). Per visible project, each permission that `_delegate` admits alone (`admin` there and the
-        permission, bounded by the projects and permissions of a key): `delegate_keys` for a new key (`create_key`), and `delegate` for a new user
-        (`create_user`), the same map except for a key with an expiry, which `create_user` refuses whatever it delegates (fix1 of the review of phase 13,
-        D1). A capability published here opens nothing: each route still asks the resolver.
+        permission): `delegate_keys` for a new token (`create_ci_token`) and `delegate` for a new user, the same map, empty for a key (R25). A capability published here opens
+        nothing: each route still asks the resolver.
 
         T-17 (CA-15, DC-04): `projects.<id>` per visible project, from the same questions: `permissions`, each of `CHECKED_PERMISSIONS` that `_require` admits for THIS credential (a key is bounded by its own
         scopes, never by the grants of its owner); `share`, the levels `_share_authorize` admits (the check of the routes of the members: a session, `admin` and every permission of the level) and `owner`,
@@ -263,12 +265,8 @@ class AuthMixin:
                 allowed.append(scope)
             if allowed:
                 delegate[project['id']] = allowed
-        try:
-            self._issue_users(c, actor)  # the rule of `create_user` (`may_create`), asked to the same function
-        except Forbidden:
-            users = {}
-        else:
-            users = delegate
+        if delegate:
+            actions.add('tokens.ci')  # the check of `create_ci_token`: a session with `admin` on some project
         quota = self._project_quota(c, actor)
         if not key and actor.get('credential_type') == 'session':
             for offer in self._received_offers(c, actor):
@@ -278,7 +276,7 @@ class AuthMixin:
                 entry['owner_offer'] = self._offer_info(offer)
                 if self._has_owner_room(quota, offer['owner_actor_id'], actor['id']):
                     entry['can_accept_owner_offer'] = True
-        found = {'actions': sorted(actions), 'delegate': users, 'delegate_keys': delegate, 'projects': shown,
+        found = {'actions': sorted(actions), 'delegate': delegate, 'delegate_keys': delegate, 'projects': shown,
                  # T-86 (CA-71): whether the facts a client sends are drawn, in the projects where this credential may do something, and whether the server extracts them itself
                  'features': {'version': 1, 'server_extraction': bool(getattr(self, 'extraction_enabled', False)), 'fact_predicates': STRUCTURAL_PREDICATES_VERSION, 'projects': projection}}
         if quota:
@@ -391,48 +389,16 @@ class AuthMixin:
         return policy
 
 
-    def _issue_users(self, c, actor):
-        """403 for a key that may not create users, whatever it delegates (the one rule of `create_user` and of the `delegate` of `_capabilities`): one that expires (fix1 of the
-        review of phase 13, D1), and one with limits of its own or in its quota family (T-100: a user it created would log in and issue keys with no limits and a family of
-        their own, out of `admin set-key-limits` and of the quota). Any key of the family counts, whatever its state: clearing the limits is `admin set-key-limits` on each key.
-        Such a key may still issue keys: they inherit its limits and its family (`create_key`). A session or the bootstrap is never refused here."""
-        _, key = self._active(c, actor)
-        if not key:
-            return
-        if key['expires_at'] is not None:
-            raise Forbidden('An expiring API key cannot create users')
-        root = key['quota_root_id'] or key['id']
-        if key['limits'] is not None or _cached(c, ('family_limits', root), lambda: c.execute(
-                'SELECT 1 FROM memory.api_keys WHERE (id=%s OR quota_root_id=%s) AND limits IS NOT NULL LIMIT 1', (root, root)).fetchone() is not None):
-            raise Forbidden('An API key with limits, or whose family has them, cannot create users')
-
-    def _delegate(self, c, actor, projects, scopes, *, issue_key=False, family=None):
-        """403/404 unless the credential may hand out `scopes` on `projects`. `family` (a rotation, `rotate_key`): the quota family of the key rotated; a key may only rotate
-        keys of its own family (T-100: any other would give it a token out of its limits and of its quota). A session or the bootstrap is not bound by it."""
+    def _delegate(self, c, actor, projects, scopes):
+        """403/404 unless the credential may hand out `scopes` on `projects`: `admin` and each of them on each project. Never a key (R25: a stolen one would renew itself for ever)."""
+        if self._active(c, actor)[1]:
+            raise Forbidden('An API key cannot hand out access')
         if not projects or not scopes or not set(scopes) <= SCOPES:
             raise Forbidden('Explicit projects and valid scopes are required')
-        row, key = self._active(c, actor)
-        if key and not set(scopes) <= set(key['scopes']):
-            raise Forbidden('Cannot delegate scopes absent from this credential')
         for project in projects:
             self._require(c, actor, project, 'admin')
             for scope in scopes:
                 self._require(c, actor, project, scope)
-        if key and family is not None and (key['quota_root_id'] or key['id']) != family:
-            raise Forbidden('An API key can only rotate keys of its own family')
-        if key and issue_key:
-            # Resolve the current family counters only for actual key issuance, never
-            # while enumerating capabilities. A rotated issuer is not its own root.
-            inherited = c.execute(
-                """SELECT issuer.expires_at, issuer.limits::text AS limits_json,
-                          root.id AS root_id, root.write_quota_day, root.write_quota_used
-                   FROM memory.api_keys issuer
-                   JOIN memory.api_keys root ON root.id=COALESCE(issuer.quota_root_id,issuer.id)
-                   WHERE issuer.id=%s""", (key['id'],)).fetchone()
-            if not inherited:
-                raise Unauthorized()
-            return inherited
-        return None
 
     def create_user(self, actor, user):
         """A user with `scopes` on `project_ids`, which the credential must be able to delegate. No route calls it: `POST /v1/users` answers 410 `use_invitation`, and an account is born when an
@@ -440,7 +406,7 @@ class AuthMixin:
         data = as_dict(user)
         try:
             with self.transaction() as c:
-                # The row of the delegate is locked BEFORE it is authorized (fix1 of the review of phase 3, gap 1; the pattern of `create_key`): a disabling of the delegate or a
+                # The row of the delegate is locked BEFORE it is authorized (fix1 of the review of phase 3, gap 1; the pattern of `issue_token`): a disabling of the delegate or a
                 # replacement of its grants holds that row until it commits, so this waits for it and the check that follows (with the cache emptied) sees it: 401 or 403, nothing created.
                 # If this creation gets there first, they wait for it and come after it; the user created stays (it was authorized when it committed; disabling the delegate or taking its
                 # grants away does not undo the users it created), and the audit shows `user.created` before their event.
@@ -448,7 +414,6 @@ class AuthMixin:
                     c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
                     invalidate_auth(c)
                 self._delegate(c, actor, data['project_ids'], data['scopes'])
-                self._issue_users(c, actor)
                 if c.execute('SELECT 1 FROM memory.actors WHERE username=%s', (data['username'],)).fetchone():
                     raise Conflict('Username already exists')
                 _require_public_metadata(data['username'])
@@ -490,65 +455,30 @@ class AuthMixin:
                     del user['disabled'], user['grants']
             return users
 
-    def create_key(self, actor, key):
-        data = as_dict(key)
-        token, kid = 'mp_'+secrets.token_urlsafe(48), new_id()
-        with self.transaction() as c:
-            # The row of the owner is locked BEFORE the credential is checked (fix2 of the review of phase 2, gap 1): the INSERT of the key only takes `FOR KEY SHARE` on it, which does not
-            # conflict with the `FOR NO KEY UPDATE` of whoever disables the owner or closes its session, so a key made in parallel would escape it. `FOR SHARE` waits for that transaction and, once it
-            # commits, the check below (a new statement, with the cache emptied) sees the session or the key revoked: 401. If this creation wins, the other waits for it.
-            if actor and actor.get('id'):
-                c.execute('SELECT 1 FROM memory.actors WHERE id=%s FOR SHARE', (actor['id'],))
-                invalidate_auth(c)
-            issuer = self._delegate(c, actor, data['project_ids'], data['scopes'], issue_key=True)
-            _require_public_metadata(data['name'])
-            # An expiry is optional (P-03: without it the key never expires), must be in the future by the clock of the database and not later than KEY_EXPIRY_MAX (fix1 of the review of
-            # phase 4, gap 5: it is judged before the value is loaded); it is judged AFTER the caller is authorized (403 first).
-            judged = c.execute('SELECT %s::timestamptz<=clock_timestamp() AS past, %s::timestamptz>%s::timestamptz AS late', (data.get('expires_at'), data.get('expires_at'), KEY_EXPIRY_MAX)).fetchone()
-            if judged['past']:
-                raise MemoryError('invalid_key_expiry', 'The expiry of a key must be in the future', 422)
-            if judged['late']:
-                raise MemoryError('invalid_key_expiry', 'The expiry of a key must not be later than %s' % KEY_EXPIRY_MAX, 422)
-            expires = c.execute('SELECT %s::timestamptz AS at', (data.get('expires_at'),)).fetchone()
-            if issuer and issuer['expires_at'] and (expires['at'] is None or expires['at'] > issuer['expires_at']):
-                raise MemoryError('invalid_key_expiry', 'A key must expire no later than its issuing key', 422)
-            values = (kid, actor['id'], data['name'], token_hash(token), token[:10], canonical(data['project_ids']), canonical(data['scopes']), expires['at'])
-            if issuer:
-                # A key issued by a key (fix1 of T-68, H4): the limits of the issuer and its quota family, as a rotation (`store_access.rotate_key`), so a key cannot escape
-                # `admin set-key-limits` or a spent quota by issuing another. A key issued by a session starts a family of its own (docs/operations.md).
-                c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at,limits,quota_root_id,write_quota_day,write_quota_used) '
-                          'VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s::jsonb,%s,%s,%s)',
-                          (*values, issuer['limits_json'], issuer['root_id'], issuer['write_quota_day'], issuer['write_quota_used']))
-            else:
-                c.execute('INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,expires_at) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s)', values)
-            invalidate_auth(c)
-            self._audit(c, actor, 'key.created', resource_id=kid)
-            audit_issuance_credential(self._audit, c, actor, 'key.created', kid)
-        return {'id': kid, 'name': data['name'], 'token': token, 'key': token, 'project_ids': data['project_ids'], 'scopes': data['scopes'],
-                'expires_at': expires['at'].isoformat() if expires['at'] else None}
-
-    def list_keys(self, actor):
+    def list_keys(self, actor, project_id=None):
+        """What `GET /v1/keys` shows (CA-43, R32): to the global administrator, with a session, every credential; to anybody else its own, also when it administers a project: the list says which
+        programs a person uses. `project_id` narrows what is already seen, so a project of others and one that does not exist are the same empty list."""
         with self.transaction() as c:
             key, every_key = self._admin_somewhere(c, actor)
-            if not every_key:
-                rows = c.execute('SELECT id,name,prefix,project_ids,scopes,revoked_at,created_at,expires_at,last_used_at FROM memory.api_keys WHERE actor_id=%s ORDER BY created_at,id', (actor['id'],)).fetchall()
-                if key:
-                    rows = [r for r in rows if set(r['project_ids']) <= set(key['project_ids']) and set(r['scopes']) <= set(key['scopes'])]
-                if key or actor.get('credential_type') != 'session':
-                    manageable = []
-                    for row in rows:
-                        try:
-                            for project in row['project_ids']:
-                                self._require(c, actor, project, 'admin')
-                        except (NotFound, Forbidden):
-                            if not key:
-                                raise
-                        else:
-                            manageable.append(row)
-                    rows = manageable
-            else:
-                rows = c.execute('SELECT id,name,prefix,project_ids,scopes,revoked_at,created_at,expires_at,last_used_at FROM memory.api_keys ORDER BY created_at,id').fetchall()
-            return clean(rows)
+            rows = c.execute('SELECT k.id,k.name,k.prefix,k.kind,k.client_id,k.client_name,k.project_ids,k.scopes,k.revoked_at,k.created_at,k.expires_at,k.last_used_at,a.id AS owner_id,a.username '
+                             'FROM memory.api_keys k JOIN memory.actors a ON a.id=k.actor_id WHERE %s OR k.actor_id=%s ORDER BY k.created_at,k.id', (every_key, actor['id'])).fetchall()
+            if key:
+                rows = [r for r in rows if set(r['project_ids']) <= set(key['project_ids']) and set(r['scopes']) <= set(key['scopes'])]
+            if key or actor.get('credential_type') != 'session' and not every_key:
+                manageable = []
+                for row in rows:
+                    try:
+                        for project in row['project_ids']:
+                            self._require(c, actor, project, 'admin')
+                    except (NotFound, Forbidden):
+                        if not key:
+                            raise
+                    else:
+                        manageable.append(row)
+                rows = manageable
+            for row in rows:
+                row['owner'] = {'id': row.pop('owner_id'), 'username': row.pop('username')}
+            return clean([row for row in rows if project_id is None or project_id in row['project_ids']])
 
     def revoke_key(self, actor, key_id):
         with self.transaction() as c:
@@ -562,7 +492,7 @@ class AuthMixin:
             if not own_session:
                 for project in row['project_ids']:
                     self._require(c, actor, project, 'admin')
-            # The rows of the OWNER of the key and of the caller, in the order of their ids (T-22; revision of phase 3, attempt 2, gap 1). `create_key`, `create_user` and
+            # The rows of the OWNER of the key and of the caller, in the order of their ids (T-22; revision of phase 3, attempt 2, gap 1). `issue_token`, `create_user` and
             # `rotate_key` take `FOR SHARE` on the row of their actor before they check the credential again: a creation in progress with this key makes the revocation wait
             # for it (what it created stays, it was authorized when it committed), and a creation that comes after the revocation waits for it and is refused with 401. The row of
             # the caller: the end of its own credential (a logout, a revocation, a disabling) waits for this revocation, or makes it wait and then refuse it with 401 (gap 6).

@@ -2,9 +2,50 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.6.0. El CLI `@daycry/kairos` sigue en la 0.4.2; este registro no recoge ninguna publicación suya en npm. El MCP interno, en desuso, sigue disponible en la 0.6.0.
+El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` sigue en la 0.4.2; este registro no recoge ninguna publicación suya en npm. El MCP interno, en desuso, sigue disponible en la 0.7.0.
 
 ## [Sin publicar]
+
+## [0.7.0] - 2026-12-24
+
+**Conecta tus agentes sin copiar claves.** Claude Code, Codex, OpenCode y `kairos-mem` abren Kairos en el navegador, y tú eliges a qué llegan y durante cuánto tiempo. [Cómo conectar](docs/install.es.md#conectar-iniciando-sesión-sin-clave). Para actualizar: [instalación rápida](docs/server-install.es.md#actualizar-desde-la-060) o [despliegue avanzado](docs/operations-upgrade.es.md#desde-la-060-kairos_public_url).
+
+**Cambio incompatible: `POST /v1/keys` ya no crea claves `mp_`.** Ahora crea un token de CI (`mpo_`) que siempre caduca. Las claves que ya tienes siguen valiendo. Si un programa tuyo llama a esta ruta o rota claves, cámbialo antes de actualizar:
+
+- Envía `ttl_days` (90, 180 o 365) y quita `expires_at`. Sin `ttl_days`, o con `expires_at`, responde 422 `invalid_key_expiry`.
+- Envía exactamente los permisos de un nivel: `["read"]`, `["publish","validate","write"]` o `["publish","read","validate","write"]`. Otra combinación, como `["read","write"]`, responde 422 `invalid_level`. Ya no se puede dar `admin`.
+- Usa una sesión del portal con `admin` en los proyectos. Una clave ya no puede crear ni rotar otras, ni a sí misma: recibe 403. Si tenías una automatización que renovaba su propia clave, renuévala tú desde el portal antes de que caduque.
+- Rotar una clave da un token de CI de 90 días, o de los que pida `ttl_days`: ya no conserva la caducidad de la anterior. Una clave con `admin` no se puede rotar: crea un token nuevo y revócala.
+
+### Añadido — OAuth para clientes (identity-oauth, hito H3)
+
+- **Tokens de CI.** Para un proceso sin navegador, crea un token en **Configuración → Tokens y claves**: eliges los proyectos, si puede leer, escribir o las dos cosas, y 90, 180 o 365 días. Se muestra una sola vez. [Identidad](docs/identity.es.md).
+- **Aplicaciones conectadas.** «Mi cuenta» enseña los programas, tokens y claves que entran con tu cuenta, y te deja revocarlos con confirmación. El principio de cada uno distingue dos equipos con el mismo programa. Solo ves los tuyos; el administrador general ve los de todos, con su usuario. `GET /v1/keys` devuelve además el tipo, la aplicación y el dueño de cada uno, y admite `project_id`.
+- **Retirar las claves anteriores.** `memory-admin revoke-legacy-keys` revoca de una vez todas las claves `mp_` de las personas; `--dry-run` dice antes cuáles son y de quién. No toca los tokens ni la clave de la sonda. Mientras no lo ejecutes, siguen valiendo, y el portal las marca como «Clave heredada». [Cómo hacerlo](docs/operations-access.es.md#retirar-las-claves-anteriores).
+- **Contrato de clientes OAuth, estable.** Una prueba compara cada ejemplo con el servidor. [Contrato](docs/contracts/kairos-oauth-clients.es.md).
+- **Limpieza de tokens de aplicaciones.** `prune-tables` borra los que caducaron o se revocaron hace más de 90 días. Nunca borra una clave `mp_`, un token de CI ni la clave de un servicio, ni un token cuya fila todavía necesita otra clave.
+- **Metadatos de OAuth.** El servidor publica los documentos con los que un cliente averigua dónde entrar (`/.well-known/oauth-protected-resource`, el mismo para `/mcp`, y `/.well-known/oauth-authorization-server`). Sus direcciones salen de `MEMORY_PUBLIC_URL`; sin ella responden 404. [Configuración](docs/configuration.es.md#metadatos-de-oauth).
+- **Cada 401 dice dónde entrar.** Los 401 de `/v1` y `/mcp/` llevan `WWW-Authenticate` con la dirección de los metadatos, y `error="invalid_token"` cuando llegó un token. El cuerpo no cambia.
+- **Tokens ligados al servidor.** El servidor solo acepta tokens OAuth (`mpo_`) emitidos para su propia dirección, con los mismos límites, auditoría y revocación que una clave. Las claves `mp_` funcionan como antes. `GET /v1/auth/me` dice el `kind` de la clave y su `client_name`.
+- **Registro de aplicaciones.** Una aplicación OAuth puede registrarse sola en `POST /oauth/register`, hasta 30 veces por hora e IP. Solo puede devolver el navegador al equipo del usuario o a los hosts de `MEMORY_OAUTH_REDIRECT_HOSTS`. `MEMORY_OAUTH_DCR=0` lo cierra, y `prune-tables` borra a los 30 días las que nunca obtuvieron un token. Puede haber 100 de esas por cada IP y 10.000 en total; sin sitio, una nueva ocupa el de la más antigua de más de un día. Registrarse no da ningún acceso. El paquete rápido también toma estas variables de su `.env`. [Configuración](docs/configuration.es.md#aplicaciones-oauth).
+- **Autorización y tokens.** Una aplicación manda al usuario a Kairos y solo obtiene un token cuando él la aprueba con su sesión: qué proyectos, leer o escribir, y durante 90, 180 o 365 días. Nadie da más de lo que tiene, y una clave nunca puede aprobar. El código del navegador sirve una vez y durante 60 segundos; si se usa otra vez, el token deja de valer. La aplicación también puede terminar su token en `POST /oauth/revoke`. La página del portal para aprobar dice quién lo pide, avisa si nadie ha comprobado su nombre y empieza sin ningún proyecto elegido. [Contrato](docs/contracts/kairos-oauth-clients.es.md).
+- **Todo lo de una persona de una vez.** `memory-admin revoke-keys` revoca también sus tokens y las aprobaciones que una aplicación aún no ha usado.
+- **Equipos sin navegador.** Kairos está listo para un programa que muestra un código de 8 letras: `kairos-mem login --device`, que ninguna versión publicada de `kairos-mem` tiene todavía. El usuario escribe el código en `/app/device` desde cualquier otro dispositivo, lo compara y elige el acceso, como con cualquier aplicación. El código vale 10 minutos, la página no envía nada sola y solo puede usarlo `kairos-mem`. Cinco códigos erróneos en 15 minutos impiden al usuario escribir más durante un rato. [Guía de identidad](docs/identity.es.md).
+- **Aplicaciones con documento propio (CIMD).** Apagado por defecto. Con los hosts de `MEMORY_OAUTH_CIMD_HOSTS`, el servidor admite como identificador la dirección de un documento de la aplicación y lo descarga a través de `memory-egress`: solo de esos hosts, sin redirecciones ni direcciones privadas, con un máximo de 5 KB y 5 segundos, y como mucho 5 por minuto para cada IP. Si el documento no se puede descargar, la última copia sirve durante un día; solo la quitan un 404, un 410 o un documento no válido. El servidor avisa al arrancar si solo está en la lista uno de los hosts de Claude Code y Codex, y a una aplicación de un host no permitido se le dice que pida ayuda a quien administra el servidor.
+
+### Corregido
+
+- **La clave de quien administra un proyecto funciona.** `admin` en un proyecto equivale a todos los permisos, para una clave o un token igual que ya lo era para una sesión. Antes, quien aceptaba la propiedad de un proyecto solo tenía `admin`, y sus claves y tokens recibían 403 al leer o escribir. Una clave sigue teniendo solo los proyectos y los permisos que se le dieron.
+- **Redacción de los tokens `mpo_` y de una clave privada pegada a un token.** Un token OAuth se oculta igual que una clave. Un bloque de clave privada sin final, justo detrás de un token, se rechaza ahora como cuando va solo: antes, el texto de la clave quedaba a la vista.
+- **Una herramienta rechazada dice qué falta.** Cuando una aplicación o una clave llama a una herramienta del MCP sin el permiso, el error nombra ahora el permiso y dice que hay que volver a conectar con ese acceso. Antes solo decía «Operation not permitted».
+- **Un acceso terminado también es un 401 en el MCP cuando la llamada es errónea.** Por ejemplo, con argumentos no válidos o una herramienta que no existe. Si el servidor no lo confirma en 3 segundos, el programa recibe el error de la llamada. Antes, el programa recibía el error de los argumentos y no se enteraba de que tenía que volver a entrar.
+- **`/mcp` sin barra final.** El MCP responde en `/mcp` igual que en `/mcp/`. Antes redirigía a una dirección `http://`: detrás de HTTPS, el cliente perdía la credencial por el camino y no llegaba a conectar. La API tampoco redirige ya por una barra final: una dirección con una barra de más responde 404.
+
+### Cambiado
+
+- **kairos-mcp necesita `KAIROS_PUBLIC_URL`.** Los Compose de Kairos la ponen a partir de `MEMORY_PUBLIC_URL`. Si usas uno propio, añade la variable antes de actualizar: sin ella kairos-mcp no arranca. [Actualizar](docs/operations-upgrade.es.md#desde-la-060-kairos_public_url).
+- **`MEMORY_PUBLIC_URL` pierde el `:80` de una dirección `http://`**, como ya perdía el `:443` de una `https://`. Si la tuya lo lleva, registra en Google la dirección de retorno sin el puerto antes de actualizar: `http://localhost/oauth/google/callback`.
+- **Antes de volver a la 0.6.0, revoca los tokens `mpo_`.** Esa versión los deja entrar hasta que caducan, sin comprobar para qué servidor son y sin ocultarlos. [Volver a la 0.6.0](docs/operations-upgrade.es.md#volver-a-la-060).
 
 ## [0.6.0] - 2026-12-23
 

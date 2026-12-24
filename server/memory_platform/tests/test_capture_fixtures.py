@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, Mock, patch
 import httpx
 from fastapi import FastAPI
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.errors import MemoryError
 from memory_platform.models import Event
 from memory_platform.store import Store

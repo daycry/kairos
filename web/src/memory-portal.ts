@@ -1,6 +1,8 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, mergePages, createEvent, lines, safeHttpUrl, can } from './memory-api.ts';
 import { el, button, date, searchText, formatError, panel, field, check, submitButton, formError, dialog } from './portal-ui.ts';
+import { connectEntry, connectPage, devicePage, requestInAddress } from './connect-page.ts';
+import { deviceEntry } from './device-page.ts';
 import { googleEntry, inviteEntry, takeInvitation, takeLoginError } from './entry-pages.ts';
 import { canOpenAccount } from './memory-types.ts';
 import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Policy, Row, Payload } from './memory-types.ts';
@@ -107,6 +109,8 @@ function empty(target: HTMLElement, title: string, message: string): void {
 }
 async function boot(): Promise<void> {
   if (invitation) { showInvite(invitation.token); mount.setAttribute('aria-busy', 'false'); return; }
+  if (location.pathname === connectPage) { showConnect(); mount.setAttribute('aria-busy', 'false'); return; }
+  if (location.pathname === devicePage) { showDevice(); mount.setAttribute('aria-busy', 'false'); return; }
   mount.replaceChildren(el('p', 'boot-status', 'Comprobando tu sesión…'));
   try {
     await loadIdentity(); await loadProjects(); shell();
@@ -126,6 +130,12 @@ async function loadProjects(): Promise<void> {
 }
 function showInvite(token: string): void {
   entryScreen(...inviteEntry(api, token)); document.title = 'Invitación · Kairos';
+}
+function showConnect(): void {
+  entryScreen(connectEntry(api, requestInAddress())); document.title = 'Conectar una aplicación · Kairos';
+}
+function showDevice(): void {
+  entryScreen(deviceEntry(api)); document.title = 'Conectar un equipo · Kairos';
 }
 function showLogin(error?: unknown): void {
   const entry = googleEntry(api, takeLoginError() || (error ? formatError(error) : ''));
@@ -223,7 +233,7 @@ function renderView(focus = true): void {
   if (view === 'account') {
     const signal = controller.signal;
     void import('./account-panel.ts').then(({ mountAccountPanel }) => {
-      if (!signal.aborted) mountAccountPanel({ target: content, api, capabilities, signal });
+      if (!signal.aborted) mountAccountPanel({ target: content, api, capabilities, actorId: actor!.id, signal });
     }).catch(error => { if (!signal.aborted) failure(content, error); });
     return;
   }

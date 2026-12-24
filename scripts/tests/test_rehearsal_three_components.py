@@ -115,6 +115,7 @@ class DeploymentOptionTests(unittest.TestCase):
 class FakePortal:
     """Records every request of `verify_runtime`; answers like a stack whose `/mcp/` takes a Bearer and never the session."""
     instances = []
+    me = {'capabilities': {'actions': ['account.sessions', 'apps.manage']}}
 
     def __init__(self, origin, *, login_origin=None):
         self.calls, self.headers = [], {}
@@ -132,6 +133,8 @@ class FakePortal:
         self.calls.append((method or 'POST', path, bearer))
         if path == '/v1/auth/sessions':
             return {'items': [{'current': True, 'client_ip': self.client_ip}]}
+        if path == '/v1/auth/me':
+            return self.me
         if path == '/v1/keys':
             return {'id': 'key-1', 'token': 'synthetic-token'}
         if path.startswith('/v1/keys/'):
@@ -308,6 +311,17 @@ class RevocationTests(unittest.TestCase):
         calls = FakePortal.instances[0].calls
         self.assertIn(('DELETE', '/v1/keys/key-1', None), calls)
         self.assertEqual(calls[-1][0], 'logout')
+
+    def test_the_roundtrip_asks_for_its_key_as_the_server_it_went_back_to_takes_it(self):
+        """0.6.0 and earlier refuse a field they do not know, and a later one asks for `ttl_days` (review, M6). `apps.manage` came with it."""
+        import tempfile
+        for actions, validity in ((['account.sessions', 'users.manage'], {}), (['account.sessions', 'apps.manage', 'tokens.ci'], {'ttl_days': 90}), (None, {})):
+            portal = self.portal(roundtrip_projects=[deploy.REHEARSAL_PROJECT_ID])
+            portal.me = {'capabilities': {'actions': actions}} if actions else {}
+            with self.subTest(actions=actions), tempfile.TemporaryDirectory() as directory, patch.object(deploy, 'Portal', portal):
+                with self.assertRaises(deploy.DeploymentError):  # `exchange` answers 500, after the key
+                    deploy.roundtrip('http://127.0.0.1:15173', lambda portal: portal.login('synthetic-password'), Path(directory), ROOT)
+                self.assertEqual(portal.keys_body, {'name': 'rehearsal-roundtrip', 'project_ids': [deploy.REHEARSAL_PROJECT_ID], 'scopes': ['publish', 'read', 'validate', 'write'], **validity})
 
     def test_a_failed_roundtrip_revocation_keeps_the_original_error(self):
         import tempfile

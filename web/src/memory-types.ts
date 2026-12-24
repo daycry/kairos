@@ -15,7 +15,7 @@ export interface ProjectCapabilities {
   owner?: boolean;
 }
 /** What the credential may do, computed by the server (`GET /v1/auth/me`): the portal shows controls from it; each route still decides.
- *  `delegate` per project for the grants of a user, `delegate_keys` for a new key (an expiring key issues keys). */
+ *  `delegate` per project for the grants of a user, `delegate_keys` for a new token. */
 export interface Capabilities {
   actions: Action[];
   delegate: Record<string, Scope[]>;
@@ -27,8 +27,10 @@ export interface Capabilities {
 export function canOpenAccount({ actions }: Capabilities): boolean {
   return actions.includes('account.sessions');
 }
+/** How a key was issued; a newer server may send others. */
+export type KeyKind = 'legacy' | 'oauth' | 'ci' | 'service' | (string & {});
 /** The key a bearer request was made with; never the token. */
-export interface KeyIdentity { id: string; name: string; prefix: string; expires_at?: string | null; project_ids?: string[]; scopes?: Scope[] }
+export interface KeyIdentity { id: string; name: string; prefix: string; expires_at?: string | null; project_ids?: string[]; scopes?: Scope[]; kind?: KeyKind; client_name?: string | null }
 export interface Auth { actor: Actor; csrf_token: string; capabilities?: Capabilities | null; key?: KeyIdentity | null }
 export interface WebSession { id: string; created_at?: string | null; expires_at: string; client_ip?: string | null; current: boolean }
 /** An account of Google that opens the portal for the user. */
@@ -42,15 +44,29 @@ export interface Invitation {
 }
 /** An invitation just made: `url` carries its token and is shown once. */
 export interface IssuedInvitation { id: string; url: string; expires_at: string }
+export type ApplicationKind = 'first_party' | 'dcr' | 'cimd' | (string & {});
+export type OAuthFlow = 'code' | 'device' | (string & {});
+/** Who asks for access. `name` is what it says of itself: only `kind` and `host` are true. */
+export interface OAuthApplication { name: string | null; kind: ApplicationKind; host: string | null }
+export interface OAuthProject { id: string; title: string; levels: ShareLevel[] }
+/** An application that waits for the answer of the user. `redirect_uri` is null when it waits elsewhere (the device flow). */
+export interface OAuthRequest {
+  id: string; flow: OAuthFlow; client: OAuthApplication; redirect_uri: string | null; level: ShareLevel;
+  projects: OAuthProject[]; ttl_days: number[]; default_ttl_days: number; account: string; expires_at: string;
+}
+export type OAuthDecision = { approve: false } | { approve: true; project_ids: string[]; level: ShareLevel; ttl_days: number };
+export interface OAuthDecided { status: 'approved' | 'denied'; redirect_to: string | null }
 export interface ProjectGrant { project_id: string; permissions: Scope[] }
 export interface User { id: string; username: string; project_ids: string[]; scopes: Scope[] }
 export interface ListedUser extends User { disabled: boolean; grants: ProjectGrant[] }
 export interface UserState { id: string; username: string; disabled: boolean; sessions_revoked: number }
 export interface UserGrants { id: string; username: string; grants: ProjectGrant[] }
-export interface KeyInput { name: string; project_ids: string[]; scopes: Scope[]; expires_at?: string }
-export interface ApiKey { id: string; name: string; prefix?: string; project_ids: string[]; scopes: Scope[]; revoked_at?: string | null; created_at?: string | null; expires_at?: string | null; last_used_at?: string | null }
+export interface KeyInput { name: string; project_ids: string[]; scopes: Scope[]; ttl_days: number }
+export interface KeyOwner { id: string; username: string }
+/** `kind`, the application and the owner are missing in the answer of a server that only had keys. */
+export interface ApiKey { id: string; name: string; kind?: KeyKind; client_id?: string | null; client_name?: string | null; owner?: KeyOwner; prefix?: string; project_ids: string[]; scopes: Scope[]; revoked_at?: string | null; created_at?: string | null; expires_at?: string | null; last_used_at?: string | null }
 /** A key just made or rotated: the token is shown once and never stored. */
-export interface IssuedKey { id: string; name: string; token: string; project_ids: string[]; scopes: Scope[]; expires_at?: string | null; previous_id?: string; previous_expires_at?: string }
+export interface IssuedKey { id: string; name: string; kind?: KeyKind; token: string; project_ids: string[]; scopes: Scope[]; expires_at?: string | null; previous_id?: string; previous_expires_at?: string }
 export interface Project { id: string; title: string; categories?: string[]; capture_mode?: string; counts?: { notes: number; documents: number; sessions: number; jobs: number } }
 export interface Policy { capture_mode: 'off' | 'summary' | 'full'; temporal_projection: boolean }
 export interface Source { uri: string; label?: string; sha256?: string }

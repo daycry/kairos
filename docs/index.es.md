@@ -2,9 +2,9 @@
 
 # Índice de la documentación de Kairos
 
-Última actualización: 2026-12-22.
+Última actualización: 2026-12-24.
 
-[**Descargar el Compose**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.6.0 · Linux x86-64 · ZIP de 420 MB](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar el Compose**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.7.0 · Linux x86-64 · ZIP de 420 MB](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 **¿Primera instalación?** Sigue la [ruta rápida para Docker o Portainer](server-install.es.md). Si ya tienes un servidor, ve directamente a [conectar tu agente](install.es.md).
 
@@ -22,7 +22,7 @@
 | Gestionar observaciones y trabajo compartido | [Observaciones y equipo](extended-workflows.es.md) |
 | Generar respuestas citadas sobre memorias | [Consultas de corpus](corpus-generated-answers.es.md) |
 | Explorar código local de forma explícita | [Análisis local](code-analysis.es.md) |
-| Validar un cliente contra los esquemas y las herramientas | [Contratos](contracts/README.es.md) · [OAuth para clientes (borrador)](contracts/kairos-oauth-clients.es.md) |
+| Validar un cliente contra los esquemas y las herramientas | [Contratos](contracts/README.es.md) · [OAuth para clientes](contracts/kairos-oauth-clients.es.md) |
 | Verificar el paquete del cliente y su publicación | [Entrega CLI](release-cli.es.md) |
 | Desplegar, comprobar trabajos o recuperar una copia | [Operación](operations.es.md) |
 | Conocer componentes, permisos y límites implementados | [Arquitectura](architecture.es.md) |
@@ -40,7 +40,7 @@ Describe la implementación de este repositorio: 34 herramientas MCP de servidor
 
 | Componente | Versión | Cómo se distribuye |
 |---|---|---|
-| Servidor, portal y `kairos-mcp` | 0.6.0 | [Release](https://github.com/daycry/kairos/releases/latest): Compose con las imágenes en `ghcr.io/daycry/kairos` y ZIP sin conexión |
+| Servidor, portal y `kairos-mcp` | 0.7.0 | [Release](https://github.com/daycry/kairos/releases/latest): Compose con las imágenes en `ghcr.io/daycry/kairos` y ZIP sin conexión |
 | Cliente `@daycry/kairos` | 0.4.2 | Paquete que generas desde un clon. No está en npm |
 
 La rama `main` y las ramas de desarrollo pueden ir por delante de la versión publicada; el [registro de cambios](../CHANGELOG.es.md) dice qué pertenece a cada una. Comprueba la lista real de herramientas de tu servidor: una compilación preparada no cambia un contenedor que ya está en marcha. Un recibo, una prueba unitaria o un estado de salud no acreditan por separado una integración completa con un cliente real.

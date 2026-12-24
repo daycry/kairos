@@ -43,6 +43,11 @@
       "kind": "function",
       "signature": "(self, c, actor)"
     },
+    "_consenting": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor)"
+    },
     "_current_job": {
       "contextmanager": false,
       "kind": "function",
@@ -51,7 +56,7 @@
     "_delegate": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, c, actor, projects, scopes, *, issue_key=False, family=None)"
+      "signature": "(self, c, actor, projects, scopes)"
     },
     "_describe": {
       "contextmanager": false,
@@ -63,15 +68,20 @@
       "kind": "function",
       "signature": "(self, c, actor)"
     },
+    "_has": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id, scopes)"
+    },
     "_has_owner_room": {
       "contextmanager": false,
       "kind": "staticmethod",
       "signature": "(quota, owner, receiver)"
     },
-    "_issue_users": {
+    "_issue_grant": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, c, actor)"
+      "signature": "(self, c, grant)"
     },
     "_item": {
       "contextmanager": false,
@@ -102,6 +112,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, actor, project_id)"
+    },
+    "_make_room": {
+      "contextmanager": false,
+      "kind": "staticmethod",
+      "signature": "(c, most, ip, refusal)"
     },
     "_materialize_extract": {
       "contextmanager": false,
@@ -162,6 +177,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, actor, project_id, permission)"
+    },
+    "_revoke_token": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, key_id, action)"
     },
     "_set_disabled": {
       "contextmanager": false,
@@ -238,15 +258,25 @@
       "kind": "function",
       "signature": "(self, state, binding, client_ip)"
     },
+    "create_ci_token": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, request)"
+    },
+    "create_device_request": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client, resource, scope)"
+    },
     "create_invitation": {
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, email=None, grants=(), ready=None)"
     },
-    "create_key": {
+    "create_oauth_request": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor, key)"
+      "signature": "(self, client, redirect_uri, state, challenge, resource, scope)"
     },
     "create_project": {
       "contextmanager": false,
@@ -257,6 +287,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, user)"
+    },
+    "decide_oauth_request": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, request_id, approve, project_ids=None, level=None, ttl_days=None)"
     },
     "decline_project": {
       "contextmanager": false,
@@ -278,10 +313,20 @@
       "kind": "function",
       "signature": "(self, actor, project_id, document_id)"
     },
+    "exchange_code": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, code, client_id, redirect_uri, verifier)"
+    },
     "fail_job": {
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, job_id, fence, code, retry_at=None, unknown=False)"
+    },
+    "forget_client_document": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client_id)"
     },
     "get_current_items": {
       "contextmanager": false,
@@ -338,6 +383,11 @@
       "kind": "function",
       "signature": "(self, actor, event)"
     },
+    "issue_token": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, kind, name, projects, scopes, ttl_days, *, client_id=None, client_name=None, resource=None, grant_id=None)"
+    },
     "list_activity": {
       "contextmanager": false,
       "kind": "function",
@@ -361,7 +411,7 @@
     "list_keys": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor)"
+      "signature": "(self, actor, project_id=None)"
     },
     "list_members": {
       "contextmanager": false,
@@ -418,6 +468,16 @@
       "kind": "function",
       "signature": "(self, actor, project_id, limit=20, cursor=None)"
     },
+    "oauth_client": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client_id, kind, stale=False)"
+    },
+    "oauth_request": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, request_id)"
+    },
     "offer_project": {
       "contextmanager": false,
       "kind": "function",
@@ -443,6 +503,11 @@
       "kind": "function",
       "signature": "(self, username)"
     },
+    "operator_revoke_legacy_keys": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, dry_run=False)"
+    },
     "operator_set_admin": {
       "contextmanager": false,
       "kind": "function",
@@ -458,6 +523,11 @@
       "kind": "function",
       "signature": "(self, username, email=None)"
     },
+    "poll_device": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, device_code, client_id)"
+    },
     "publish_document": {
       "contextmanager": false,
       "kind": "function",
@@ -472,6 +542,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, client_ip)"
+    },
+    "register_client": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client, client_ip)"
     },
     "remove_member": {
       "contextmanager": false,
@@ -508,6 +583,11 @@
       "kind": "function",
       "signature": "(self, actor, key_id)"
     },
+    "revoke_oauth_token": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, token, client_id)"
+    },
     "revoke_other_sessions": {
       "contextmanager": false,
       "kind": "function",
@@ -521,7 +601,12 @@
     "rotate_key": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor, key_id, grace_seconds=None)"
+      "signature": "(self, actor, key_id, grace_seconds=None, ttl_days=None)"
+    },
+    "save_client_document": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, client, seconds)"
     },
     "save_oidc_state": {
       "contextmanager": false,
@@ -587,6 +672,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id)"
+    },
+    "verify_device_code": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, typed)"
     },
     "withdraw_project_offer": {
       "contextmanager": false,

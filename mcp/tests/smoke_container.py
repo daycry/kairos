@@ -1,4 +1,4 @@
-"""Early check with real parts (T-39, CA-09): the kairos-mcp CONTAINER, started with `KAIROS_API_URL` alone, answers `/health/live` and
+"""Early check with real parts (T-39, CA-09): the kairos-mcp CONTAINER, started with `KAIROS_API_URL` and `KAIROS_PUBLIC_URL` alone, answers `/health/live` and
 lists its 34 tools, next to a simulated `/v1` server, in an isolated Compose project.
 
 Run from the repository root: `python mcp/tests/smoke_container.py`. It builds the image of `mcp/`, starts `compose.smoke.yml` under its own

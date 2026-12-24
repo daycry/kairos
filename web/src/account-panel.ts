@@ -1,4 +1,5 @@
 import type { MemoryApi } from './memory-api.ts';
+import { mountAppsPanel } from './apps-panel.ts';
 import { canOpenAccount, type Capabilities } from './memory-types.ts';
 import { button, confirmAction, el, formatError, formError, identityRows, panel, sessionRows } from './portal-ui.ts';
 
@@ -6,10 +7,11 @@ interface AccountPanel {
   target: HTMLElement;
   api: MemoryApi;
   capabilities: Capabilities;
+  actorId: string;
   signal: AbortSignal;
 }
 
-export function mountAccountPanel({ target, api, capabilities, signal }: AccountPanel): void {
+export function mountAccountPanel({ target, api, capabilities, actorId, signal }: AccountPanel): void {
   if (!canOpenAccount(capabilities)) {
     target.append(el('p', 'hint', 'Mi cuenta requiere una sesión de usuario.'));
     return;
@@ -57,4 +59,6 @@ export function mountAccountPanel({ target, api, capabilities, signal }: Account
     }
   }
   void refresh();
+
+  if (capabilities.actions.includes('apps.manage')) mountAppsPanel({ target: grid, api, actorId, signal });
 }

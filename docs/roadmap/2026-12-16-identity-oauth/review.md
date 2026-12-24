@@ -105,3 +105,96 @@ Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 
 - **Contratos:** MCP sin diferencias incompatibles con la 0.5.0; OpenAPI, solo los textos de las rutas de contraseña retiradas.
 - **Ensayo (T-51):** etapas `h2` y `h1` con todas sus marcas en `true`; actualización real desde la 0.5.0 y vuelta, copia y recuperación, Mapa y lista corta de herramientas. Encontró un defecto (`localhost` frente a `127.0.0.1`, 403), arreglado en `269c7f1`.
 - **Límites declarados:** la fase `verify` de `deploy-memory.py` no llegó a ejecutarse en el ensayo de actualización por la carga del equipo; los correos de `invitations` y `pending_links` no tienen borrado automático; un NUL que entre por el MCP interno en desuso no devuelve cuota.
+
+## Fase 15 — Metadatos, 401 y recurso (T-54 a T-57)
+
+- **Fecha**: 2026-12-23
+- **Revisión**: `1690370..e1f7f45`, un revisor de contexto propio con las lentes de seguridad, corrección, pruebas y documentación: **0 Critical, 1 Important, 3 Minor**, los cuatro corregidos. El coordinador ha leído el diff de los arreglos (`60bdd83`, `6e6e22d`).
+
+| # | Grado | Hallazgo | Arreglo |
+|---|---|---|---|
+| 1 | Important | `/mcp` sin barra final respondía 307 a `http://<Host>/mcp/`: detrás de HTTPS el cliente perdía `Authorization`. También ocurre en la 0.6.0 publicada | `60bdd83`: `/mcp` se atiende igual que `/mcp/` |
+| 2 | Minor | Redirecciones por la barra final hechas con `Host` bajo `/oauth/` | `60bdd83`: `redirect_slashes=False` |
+| 3 | Minor | La prueba de «nunca da más de lo que tiene» solo probaba la falta de `admin` | `6e6e22d`: regla de CA-34 y casos de lectura y escritura |
+| 4 | Minor | Frase ambigua en `CHANGELOG.es.md` | `60bdd83` |
+
+- **CI**: `6e6e22d` con los seis trabajos en verde y 2.721 pruebas del servidor, sin omitidas. El mínimo sube a 2.721.
+- **Sin comprobar**: los tres clientes reales contra este código y detrás de HTTPS (T-75).
+
+## Fase 16 — Clientes OAuth: propios, DCR y CIMD (T-59 y T-60)
+
+- **Fecha**: 2026-12-23
+- **Revisión**: `e1f7f45..b8e0a11`, un revisor de contexto propio (Opus) con las lentes de seguridad, corrección y pruebas: **0 Critical, 0 Important, 5 Minor**, los cinco corregidos. Del mismo encargo salen las reglas R1 a R14 de `design.md`, escritas antes de programar la fase 17.
+
+| # | Grado | Hallazgo | Arreglo |
+|---|---|---|---|
+| A-1 | Minor | La tabla de clientes registrados crece sin tope global | `5be7ab8`, y `2d8a370` tras la revisión de la fase 17 (I-3) |
+| A-2 | Minor | Nombres de aplicación invisibles o con caracteres ignorables | `5be7ab8` |
+| A-3 | Minor | La prueba de compresión no probaba la defensa | `2fdc90e` |
+| A-4 | Minor | Errores de `/oauth/*` sin la forma de los RFC en 413, 429 y 503 | `5be7ab8` |
+| A-5 | Minor | `redirect_uri` con parámetros de la respuesta en su consulta | `5be7ab8` |
+
+- **CI**: `6e3c62b` con los seis trabajos en verde y 2.864 pruebas del servidor, sin omitidas. El mínimo sube a 2.864.
+
+## Fase 17 — Autorización, consentimiento, emisión y revocación (T-62 a T-66)
+
+- **Fecha**: 2026-12-23
+- **Servidor** (`2e5a38d..6b73afe`): 0 Critical, 3 Important, 2 Minor. 34 mutantes, 32 detectados; los dos restantes son equivalentes.
+- **Portal y pruebas** (`6b73afe..d5abca6`): 0 Critical, 2 Important, 7 Minor. 52 mutantes, 37 detectados; los que importaban se cubren en los arreglos.
+- **Confirmación de los arreglos** (hasta `6e3c62b`): 0 Critical, 0 Important, 1 Minor. 8 mutantes, todos detectados. Del mismo encargo salen las reglas R15 a R34 de `design.md`.
+
+| # | Grado | Hallazgo | Arreglo |
+|---|---|---|---|
+| I-1 servidor | Important | Quien solo tiene `admin` en un proyecto aprobaba un token que recibía 403 en todo | `595a432`, `c389914` |
+| I-2 servidor | Important | Una IP sin cuenta agotaba las descargas CIMD de todos | `a175176` |
+| I-3 servidor | Important | 10.000 registros sin token cerraban el DCR hasta 30 días | `2d8a370` |
+| M-1, M-2 servidor | Minor | 404 ante un fallo pasajero de descarga; 503 sin `no-store` | `da8a01b`, `557e8ce` |
+| I-1 portal | Important | Un cambio de cuenta en otra pestaña conservaba lo marcado y casi no se avisaba | `2ca77f7` |
+| I-2 portal | Important | Un token enviado fuera por kairos-mcp no ponía nada en rojo | `6e3c62b` |
+| M-1 a M-7 portal | Minor | Textos ajenos, desbordes en móvil, foco, contrato y controles sin prueba | `2ca77f7`, `6e3c62b` |
+| M-1 confirmación | Minor | Un 401, 403 o 3xx del host borra la copia buena de un documento CIMD | Fase 18 |
+
+- **Programas reales** (laboratorio sobre `dfc5dd1`): los cuatro completan el flujo por HTTP y HTTPS, con `/mcp` y `/mcp/`; resultados en `improvement-plan.md`.
+- **CI**: `6e3c62b` con los seis trabajos en verde y 2.864 pruebas del servidor, sin omitidas.
+- **Sin comprobar**: Google detrás de un dominio HTTPS, Cloudflare, lectores de pantalla, Firefox y Safari.
+
+## Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (T-68 a T-71)
+
+- **Fecha**: 2026-12-24
+- **T-68** (`7cdda17..8049c31`), un revisor de contexto propio (Opus): **0 Critical, 0 Important, 5 Minor**. Cumple R15 a R24.
+- **T-69 a T-71 y la unión de las dos ramas** (hasta `af83767`), otro revisor de contexto propio (Opus): **0 Critical, 0 Important, 7 Minor**. Cumple R25 a R34. Aguantan las rotaciones, revocaciones y cuotas a la vez, la actualización desde 0.4.2, 0.5.0 y 0.6.0, y la marcha atrás a la 0.6.0, con el código de cada versión.
+
+| # | Grado | Hallazgo | Arreglo |
+|---|---|---|---|
+| M-1 T-68 | Minor | Si la cuenta cambia en otra pestaña, `/app/device` decía que el código había caducado | `7604c39` |
+| M-2 T-68 | Minor | `kairos-mcp` respondía 200 a una llamada mal formada con una credencial revocada | `086c136` |
+| M-3 T-68 | Minor | Con la API colgada, un error de argumentos tardaba el plazo entero | `086c136` |
+| M-4 T-68 | Minor | Las guías daban por publicado `kairos-mem login --device` | `7604c39`, `086c136` |
+| M-5 T-68 | Minor | Dos líneas de `design.md` (302 y 318) no dicen lo que hace el servidor: el tope es por usuario, y la copia CIMD se conserva ante cualquier estado que no sea 200, 404 ni 410 | Abierto: solo documentación; el código cumple R18 y T-60 |
+| M-1 T-71 | Minor | `prune-tables` podía borrar la raíz de una familia con una clave viva, tras volver a la 0.6.0 | `c529680` |
+| M-2, M-3, M-7 | Minor | CHANGELOG y guías: 410 y no 403, un nivel que no se puede pedir y el aviso al retirar las claves anteriores | `c529680` |
+| M-4, M-5 | Minor | El portal no distinguía dos equipos con `kairos-mem` y decía «de tu equipo» de uno ajeno | `c529680` |
+| M-6 | Minor | `--rollback --roundtrip` enviaba `ttl_days` a un servidor que no lo conoce | `c529680` |
+
+- **Programas reales** (laboratorio sobre `c529680`): Claude Code, Codex y OpenCode, por HTTP y HTTPS, con `/mcp` y `/mcp/`: 12 de 12 inician sesión, leen, escriben y dejan de entrar al revocar. Claude Code y Codex vuelven a iniciar sesión en las ocho suyas; OpenCode pide antes una confirmación, y se comprobó aparte, por HTTP y con `/mcp`.
+- **CI**: `c529680` con los seis trabajos en verde y 2.947 pruebas del servidor, sin omitidas. El mínimo sube a 2.947.
+- **Sin comprobar**: Google detrás de un dominio HTTPS, Cloudflare, lectores de pantalla, Firefox y Safari, un Cursor real, y el código de 8 letras con `kairos-mem`, que aún no lo tiene (T-77).
+
+## Fase 19 — Cierre del hito H3 (T-73 a T-76)
+
+- **Fecha**: 2026-12-24
+- **Revisión del diff completo** (`origin/main..d765ea4`, 54 commits), un revisor de contexto propio (Opus): **0 Critical, 0 Important, 6 Minor**, los seis corregidos en `1fb8c58`.
+- **Lista MUST**: OAuth 2.1 con PKCE S256, RFC 8414, 9728, 8707, 7591, 7009, 8628, 9207 y 6750, cada una con su código y su prueba. Falta un SHOULD: el 403 no lleva `insufficient_scope`.
+
+| # | Grado | Hallazgo | Arreglo |
+|---|---|---|---|
+| M-1 | Minor | `revoke-keys` no anulaba una aprobación pendiente de canje (60 s) | Se anula en la misma transacción; tres pruebas, una de ellas de carrera |
+| M-2 | Minor | El paquete rápido dejaba fijas las tres `MEMORY_OAUTH_*` | Las toma de `.env` |
+| M-3 | Minor | La vuelta a la 0.6.0 no decía qué pasa con los `mpo_` | Sección nueva en las guías |
+| M-4 | Minor | Faltaban los pasos de 0.6.0 a 0.7.0 del paquete rápido | Sección nueva en las guías |
+| M-5 | Minor | Con `MEMORY_PUBLIC_URL=http://localhost:80` ninguna aplicación podía entrar | Se quita el `:80`, en la API y en `kairos-mcp` |
+| M-6 | Minor | Textos y tabla de variables atrasados | Corregidos |
+
+- **Aguanta**: permisos de los tokens `oauth` y `ci` en todo el OpenAPI, dos instancias sobre la misma base, 25 rondas de canje, desactivación, revocación y purga a la vez, y ningún código ni token en registros, tablas o métricas. Sin datos privados en el diff ni en los commits.
+- **Ensayo `h3`** en Docker, por nginx: `code_flow`, `device_flow`, `ci_tokens`, `revoked_everywhere` y `foreign_resource_rejected` en verde, y todo retirado. Ver T-73.
+- **Sin comprobar**: actualización y vuelta entre la 0.6.0 y la 0.7.0 con imágenes publicadas, Google tras un dominio HTTPS, CIMD contra los hosts reales y la carga sobre las rutas sin cuenta.

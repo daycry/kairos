@@ -8,6 +8,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PATH = HERE.parent / 'contract' / 'kairos-mcp.json'
+# What each tool asks of the credential, to say what is missing after a refusal (never to decide): a copy of `docs/contracts/mcp-tool-permissions.json`, kept equal by the same test.
+PERMISSIONS = json.loads((HERE.parent / 'contract' / 'mcp-tool-permissions.json').read_text(encoding='utf-8'))['tools']
 
 
 def load(path=None):

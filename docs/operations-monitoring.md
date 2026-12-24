@@ -71,6 +71,7 @@ Even so, review any log before you share it.
 | `store_busy`, `store_timeout` | API | A request got a 503; see [503](operations-troubleshooting.md#503-answers) |
 | `layer_failed` | API | A search layer failed and the answer was partial |
 | `unhandled_exception` | API | Unexpected error. Keep the `request_id` for an incident |
+| `oauth_cimd_host_missing` | API, when it starts | `MEMORY_OAUTH_CIMD_HOSTS` has one of `claude.ai` and `chatgpt.com` but not the other, which is in `code`: [its programs do not get in](configuration.md#oauth-applications) |
 | `limit_rejected` | API | A limit refused a request: `code`, `kind` and the `key_id` or `user_id` |
 | `quota_save_deferred` | API | The quota count could not be saved |
 | `google_login_refused` | API | Google answered, but Kairos did not let the person in. `stage` says where (`state`, `token` or `account`) and `code`, why |

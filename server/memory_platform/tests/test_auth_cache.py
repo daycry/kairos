@@ -30,6 +30,7 @@ import psycopg
 from fastapi.testclient import TestClient
 from pglast import ast as pg, parse_sql  # the parser of PostgreSQL 17 (a dependency of the test image only: server/requirements-test.txt)
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import admin, auth_scope
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
@@ -417,7 +418,7 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
     def test_every_function_that_writes_a_permission_table_empties_the_cache_after_the_write(self):
         writers, problems = writers_that_do_not_empty()
         self.assertEqual(problems, [])
-        self.assertTrue({('store_auth.py', 'revoke_key'), ('store_auth.py', 'create_key'), ('store_auth.py', 'create_user'), ('store_auth.py', 'create_project'),
+        self.assertTrue({('store_auth.py', 'revoke_key'), ('store_access.py', 'issue_token'), ('store_access.py', 'issue_service_key'), ('store_auth.py', 'create_user'), ('store_auth.py', 'create_project'),
                          ('store_auth.py', 'bootstrap_user'), ('auth.py', 'logout'), ('auth.py', '_open_session'), ('auth.py', 'refresh_csrf'),
                          ('store_access.py', 'transfer_project'), ('store_access.py', 'set_member'), ('store_access.py', 'remove_member')} <= writers, sorted(writers))
 
@@ -568,13 +569,18 @@ class EveryTransactionTests(unittest.TestCase):
         ('auth.py', 'google_login'): 'the ID token of Google was proved before; it locks the row of the user, reads that it is enabled and opens the session (T-40)',
         ('store_identity.py', 'save_oidc_state'): 'a login that starts: no actor yet (T-40)', ('store_identity.py', 'consume_oidc_state'): 'a login in course: no actor yet (T-40)',
         ('store_identity.py', 'open_invitation'): 'the token of an invitation is the credential: whether it is good, no actor yet (T-47)',
+        ('store_oauth.py', 'register_client'): 'a client that registers itself: no actor (T-59)', ('store_oauth.py', 'oauth_client'): 'the public data of a client by its identifier: no actor (T-59)',
+        ('store_oauth.py', 'save_client_document'): 'the copy of the public document of a client: no actor (T-60)', ('store_oauth.py', 'forget_client_document'): 'the same copy, deleted: no actor (T-60)', ('store_oauth.py', 'create_oauth_request'): 'a client that asks: no actor until a user decides (T-62)',
+        ('store_oauth.py', 'create_device_request'): 'a device that asks: no actor until a user writes its code (T-68)', ('store_oauth.py', 'poll_device'): 'the code of the device is the credential; `issue_token` resolves what its user may do (T-68)',
+        ('store_oauth.py', 'revoke_oauth_token'): 'the token is the credential, and it only ends (T-64)',
+        ('store_oauth.py', 'exchange_code'): 'the code and its verifier are the credential; `issue_token` resolves what its user may do (T-63)',
         ('store_identity.py', 'record_google_failure'): 'a refused login: no actor (T-40)',
         ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
         ('observability.py', '_read'): 'metrics read, no actor', ('store.py', 'transaction'): 'the provider of the transaction', ('auth_scope.py', 'savepoint'): 'a savepoint, not a transaction',
         ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor',
         ('store_access.py', 'operator_set_disabled'): 'operator command (admin disable-user/enable-user): no request actor; the writer it shares with the route (`_set_disabled`) checks the actor when there is one', ('store_jobs.py', 'stored_item_vector'): 'worker, no actor',
         **{('store_access.py', name): 'operator command (memory-admin): no request actor (T-48)' for name in
-           ('operator_link_identity', 'operator_unlink_identities', 'operator_set_admin', 'operator_revoke_keys', 'operator_list_identities')},
+           ('operator_link_identity', 'operator_unlink_identities', 'operator_set_admin', 'operator_revoke_keys', 'operator_revoke_legacy_keys', 'operator_list_identities')},
         ('store_jobs.py', 'job_outcome'): 'worker, keyed by fence', ('store_jobs.py', 'claim_job'): 'worker', ('store_jobs.py', 'renew_lease'): 'worker', ('store_jobs.py', 'complete_job'): 'worker, keyed by fence',
         ('store_jobs.py', 'fail_job'): 'worker, keyed by fence', ('store_pool.py', 'ready_probe'): 'health probe, no actor',
         ('probe.py', 'admin_actor'): 'operator command (admin probe-provision): the administrator the command acts as', ('probe.py', 'provision'): 'operator command: the advisory lock that serialises two provisionings',
@@ -600,16 +606,28 @@ class EveryTransactionTests(unittest.TestCase):
         stale = sorted(set(self.NOT_REQUEST_PATHS) - set(without))
         self.assertEqual(stale, [], 'on the reviewed list but it now resolves permissions (or no longer exists): remove it from the list')
 
+    def test_the_exceptions_of_the_authorization_server_are_these_and_each_says_why(self):
+        """T-66 (CA-39): the only functions of the OAuth modules that act without resolving an actor or that read a permission table. Consenting (`verify_device_code`, `oauth_request`, `decide_oauth_request`) is never one."""
+        modules = {'store_oauth.py', 'oauth_clients.py', 'oauth_routes.py', 'oidc.py', 'store_identity.py', 'routes_identity.py'}
+        paths = {key: why for key, why in self.NOT_REQUEST_PATHS.items() if key[0] in modules}
+        reads = {key: why for key, (_, _, why) in READ_EXCEPTIONS.items() if key[0] in modules or key[1] == 'AccessMixin._revoke_token'}
+        self.assertEqual({name for _, name in paths}, {'register_client', 'oauth_client', 'save_client_document', 'forget_client_document', 'create_oauth_request', 'revoke_oauth_token', 'exchange_code', 'create_device_request', 'poll_device',
+                                                       'save_oidc_state', 'consume_oidc_state', 'open_invitation', 'record_google_failure'})
+        self.assertEqual({name for _, name in reads}, {'OAuthMixin.revoke_oauth_token', 'AccessMixin._revoke_token', 'IdentityMixin.list_invitations'})
+        for key, why in {**paths, **reads}.items():
+            self.assertGreater(len(why), 25, key)
+
 
 # ---- who decides an access and who may write the permission tables (CA-38 a, DC-1, design.md O2) ----
 # The resolver: the only code that READS `project_grants`, the permissions of a key (`api_keys`) or `actors.is_admin` to decide whether a request goes on or which rows it sees.
 # Functions are named WITH THEIR CLASS (`Class.method`, `outer.inner`): a homonym in another class, or a second definition of the same name, does not inherit the entry (and is red).
-RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_issue_users', '_describe', '_visible_projects', '_admin_somewhere', '_received_offers', '_capabilities')} | {
+RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_describe', '_visible_projects', '_admin_somewhere', '_received_offers', '_capabilities')} | {
     ('auth.py', 'Auth.authenticate_bearer'), ('auth.py', 'Auth.authenticate_session')}
 # The closed list of reads that do NOT decide an access (DC-1). (file, function) -> (tables it may read, only `FOR SHARE` locks?, why it does not decide). Every function is named: no wildcard,
 # and every table named must be read (an entry that no longer reads what it declares is stale).
 _PROBE = 'operator command (admin probe-provision) on a direct connection, with no request actor: '
 READ_EXCEPTIONS = {
+    ('store_oauth.py', 'OAuthMixin.revoke_oauth_token'): ({'api_keys'}, False, 'finds the token to revoke as the resource: having it is what lets a client end it (T-64)'),
     ('store_access.py', 'retire_it_service'): ({'api_keys', 'is_admin'}, False, 'verify the provisioned test key and refuse removal of an administrator; _global_admin authorizes the operator'),
     ('corpus_answers.py', 'CorpusAnswers._authorized'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
     ('extended_store.py', 'ExtendedStore._require'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
@@ -632,7 +650,10 @@ READ_EXCEPTIONS = {
     ('store_access.py', 'AccessMixin.set_member'): ({'project_grants'}, False, 'reads the grants of the member it changes (the resource) only to audit the ones before and to keep its `admin`; the caller is decided by `_share_authorize` before and again after the locks'),
     ('store_access.py', 'AccessMixin.remove_member'): ({'project_grants'}, False, 'reads the grants of the member it removes (the resource) to audit the ones before and to answer 404 when there are none; the caller is decided by `_share_authorize` before and again after the locks'),
     # T-20, listed in DC-1 with `list_keys` and `revoke_key` («la rotación nueva»): the key read is the resource rotated, not the credential of the caller
+    ('store_access.py', 'AccessMixin._revoke_token'): ({'api_keys'}, False, 'takes the user of the token it revokes, only to audit it; whoever calls proved the token or the code it came from (T-63, T-64)'),
+    ('store_access.py', 'AccessMixin.operator_revoke_legacy_keys'): ({'api_keys'}, False, 'operator command: finds the keys of before that it ends or, with `--dry-run`, lists with their owner; nobody is authorized by it (T-71)'),
     ('store_access.py', 'AccessMixin.rotate_key'): ({'api_keys'}, False, 'reads the key it rotates as the resource (its owner, to lock that row and to tell the owner from anyone else; its name, projects, permissions and state, to copy them and to refuse a revoked, expired or rotated one); the caller is decided by `_active`, by `_global_admin` when it is not the owner and by `_delegate` on the projects and permissions of that key, before the locks and again after them'),
+    ('admin.py', 'family_in_use'): ({'api_keys'}, False, 'operator command (admin prune-tables): the condition that keeps a dead token while another key counts its quota in it; nobody is authorized by it (T-70)'),
     ('probe.py', 'probe_state'): ({'project_grants', 'is_admin'}, False, _PROBE + 'it reads whether the probe project already has grants of another actor and whether the service actor is an administrator, to refuse to adopt them'),
     ('probe.py', 'admin_actor'): ({'is_admin'}, False, _PROBE + 'it finds the administrator the command acts as (named by the operator, or the first one), no request is being decided'),
     ('probe.py', 'provision_locked'): ({'is_admin', 'api_keys', 'project_grants'}, False, _PROBE + 'it refuses a service actor that became administrator, WRITES its own `is_admin=false` when it creates it (`probe.py` INSERT of the service actor), inserts the grants of that actor and reads `RETURNING 1` to know which were new, and looks up its own key by hash to rotate it, under an advisory lock'),
@@ -643,26 +664,33 @@ READ_TABLES = ('project_grants', 'api_keys')
 WRITE_TABLES = ('actors', 'project_grants', 'api_keys', 'web_sessions')
 # SQL whose table name is not spelled out (an f-string, a `+`, `%`, `.format`, `sql.Identifier`): the scan cannot see WHICH table, so it is an unknown table everywhere except here. Each entry
 # is (the tables it can reach, read from the source of truth; None = any table of the schema), (the restricted tables it may WRITE), why, and an extra check returning problems.
-# Invariant 2 (design.md:71) for `prune_tables`: it deletes sessions that are already dead (expired, or revoked and past the window): no access changes, so there is nothing for
+# Invariant 2 (design.md:71) for `prune_tables`: it deletes sessions, and tokens of applications, that are already dead (expired, or revoked and past the window): no access changes, so there is nothing for
 # `invalidate_auth` to empty (an operator transaction on a direct connection resolves no permissions), and the run leaves ONE `retention_prune` audit event with the rows deleted per table.
 
 
 WEB_SESSIONS_DEAD = '(t.expires_at < %(cutoff)s OR (t.revoked_at IS NOT NULL AND t.revoked_at < %(cutoff)s))'  # the predicate of `admin.py` RETENTION_TABLES: expired, or revoked before the cutoff
+# The same for the tokens of applications (R33), and no other kind of key; nor the one that holds the quota of another key that is not dead.
+FAMILY_IN_USE = ('SELECT 1 FROM memory.api_keys k WHERE k.quota_root_id = t.id '
+                 'AND (k.expires_at IS NULL OR k.expires_at >= %(cutoff)s) AND (k.revoked_at IS NULL OR k.revoked_at >= %(cutoff)s)')
+RETENTION_DEAD = {'web_sessions': WEB_SESSIONS_DEAD, 'api_keys': "t.kind = 'oauth' AND " + WEB_SESSIONS_DEAD + ' AND NOT EXISTS (' + FAMILY_IN_USE + ')'}
 
 
-def _web_sessions_only_dead():
-    """The exact predicate, blanks normalised. A web_sessions that leaves the retention is NOT a failure (it deletes nothing); any other predicate must be reviewed and put here."""
-    keys = [key for key in admin.RETENTION_TABLES if str(key).replace('"', '').strip().lower() == 'web_sessions']  # `'WEB_SESSIONS'` and `'"web_sessions"'` are that table too
-    problems = ['web_sessions appears under several keys of the retention: %r' % keys] if len(keys) > 1 else []
-    for key in keys:
-        predicate = ' '.join(str(admin.RETENTION_TABLES[key][0]).split())
-        if predicate != WEB_SESSIONS_DEAD:
-            problems.append('the retention of web_sessions (key %r) changed: %r is not %r; review that it deletes only dead sessions, then update WEB_SESSIONS_DEAD' % (key, predicate, WEB_SESSIONS_DEAD))
+def _only_dead_credentials():
+    """The exact predicates, blanks normalised. A table that leaves the retention is NOT a failure (it deletes nothing); any other predicate must be reviewed and put here."""
+    problems = []
+    for table, dead in RETENTION_DEAD.items():
+        keys = [key for key in admin.RETENTION_TABLES if str(key).replace('"', '').strip().lower() == table]  # `'WEB_SESSIONS'` and `'"web_sessions"'` are that table too
+        if len(keys) > 1:
+            problems.append('%s appears under several keys of the retention: %r' % (table, keys))
+        for key in keys:
+            predicate = ' '.join(str(admin.RETENTION_TABLES[key][0]).split())
+            if predicate != dead:
+                problems.append('the retention of %s (key %r) changed: %r is not %r; review that it deletes only dead credentials, then update RETENTION_DEAD' % (table, key, predicate, dead))
     return problems
 
 
 DYNAMIC_SQL = {
-    ('admin.py', 'prune_tables'): (lambda sources: set(admin.RETENTION_TABLES), {'web_sessions'}, 'operator retention over its own list of tables; the only restricted table in it is web_sessions, and only dead ones', _web_sessions_only_dead),
+    ('admin.py', 'prune_tables'): (lambda sources: set(admin.RETENTION_TABLES), {'web_sessions', 'api_keys'}, 'operator retention over its own list of tables; the restricted ones in it are web_sessions and api_keys, and only dead sessions and dead tokens of applications', _only_dead_credentials),
     ('admin.py', 'inspect_store'): (None, set(), 'operator command: `SELECT count(*)` over every table of the schema, a number per table', None),
     ('backup.py', 'table_digest'): (None, set(), 'operator backup: one SELECT per table of the schema, hashed row by row into a fingerprint; nothing is returned or written', None),
     ('admin.py', 'derive_single_fragment'): (lambda sources: spelled_tables(sources, 'admin.py', 'derive_single_fragment'), set(), 'operator command: reads the body of one document or item; the two tables are constants of the function', None),
@@ -1236,7 +1264,8 @@ def dynamic_table_violations(sources=None):
                 problems.append('%s:%s may reach any table and composes something that is not a SELECT' % (file, function))
         else:
             problems += ['%s:%s spells no table: what can it reach?' % (file, function)] if not reach else []
-            problems += ['%s:%s can reach %s, a table whose rows decide an access' % (file, function, table) for table in sorted(reach & set(READ_TABLES))]
+            pruned = set(RETENTION_DEAD) if (file, function) == ('admin.py', 'prune_tables') else set()  # its `extra` checks the exact predicate: only credentials that open nothing any more
+            problems += ['%s:%s can reach %s, a table whose rows decide an access' % (file, function, table) for table in sorted(reach & set(READ_TABLES) - pruned)]
             problems += ['%s:%s can write %s, which it does not declare' % (file, function, table) for table in sorted(reach & set(WRITE_TABLES) - writes)]
         problems += extra() if extra else []
     return problems
@@ -1437,8 +1466,9 @@ class ResolverBoundaryTests(unittest.TestCase):
         self.assertEqual(outside, {})
         self.assertEqual(stale, [])
         self.assertEqual(dynamic_table_violations(), [])
-        with patch.dict(admin.RETENTION_TABLES, {'api_keys': ('true', '')}):
-            self.assertTrue(dynamic_table_violations(), 'a credential table in the retention list must fail')
+        for predicate in ('true', WEB_SESSIONS_DEAD, admin.RETENTION_TABLES['api_keys'][0].replace("'oauth'", "'ci'")):
+            with patch.dict(admin.RETENTION_TABLES, {'api_keys': (predicate, '')}):
+                self.assertTrue(dynamic_table_violations(), 'the retention of the keys must keep to dead tokens of applications')
         with patch.dict(admin.RETENTION_TABLES, {'project_grants': ('true', '')}):
             self.assertTrue(dynamic_table_violations())
         with patch.dict(admin.RETENTION_TABLES, {'actors': ('true', '')}):
@@ -1994,7 +2024,7 @@ def store_calls(store, actor, pid, other, key_id):
     document = {'document_id': str(uuid.uuid4()), 'version': 1, 'title': 'T', 'content': 'C', 'source': {'uri': 'fixture://d', 'sha256': hashlib.sha256(b'C').hexdigest()},
                 'validation': {'status': 'validated', 'evidence': ['e'], 'validated_by': 't'}}
     return {
-        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_key': lambda: store.create_key(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read']}),
+        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_ci_token': lambda: store.create_ci_token(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read'], 'ttl_days': 90}),
         'create_project': lambda: store.create_project(actor, {'id': project_name(), 'title': 't'}),
         'create_user': lambda: store.create_user(actor, {'username': 'u-' + uuid.uuid4().hex[:10], 'project_ids': [pid], 'scopes': ['read']}),
         'delete_document': lambda: store.delete_document(actor, pid, 'nope', 1), 'document_manifest': lambda: store.document_manifest(actor, pid),
@@ -2017,6 +2047,8 @@ def store_calls(store, actor, pid, other, key_id):
         'offer_project': lambda: store.offer_project(actor, pid, 'nobody'),
         'create_invitation': lambda: store.create_invitation(actor), 'list_invitations': lambda: store.list_invitations(actor), 'revoke_invitation': lambda: store.revoke_invitation(actor, 'nothing'),
         'transfer_project': lambda: store.transfer_project(actor, pid),
+        'oauth_request': lambda: store.oauth_request(actor, 'nothing'), 'decide_oauth_request': lambda: store.decide_oauth_request(actor, 'nothing', False),
+        'verify_device_code': lambda: store.verify_device_code(actor, 'BBBB-BBBB'),
         'decline_project': lambda: store.decline_project(actor, pid),
         'withdraw_project_offer': lambda: store.withdraw_project_offer(actor, pid),
         'list_members': lambda: store.list_members(actor, pid), 'set_member': lambda: store.set_member(actor, pid, 'nobody', 'read'), 'remove_member': lambda: store.remove_member(actor, pid, 'nobody'),
@@ -2049,7 +2081,7 @@ class RevocationTableTests(Fixture):
         self.pooled_store = self.pooled(1)
 
     def test_the_table_covers_every_store_method_that_takes_an_actor(self):
-        taking = {name for name in dir(Store) if not name.startswith('_') and callable(getattr(Store, name)) and list(inspect.signature(getattr(Store, name)).parameters)[1:2] == ['actor']}
+        taking = {name for name in dir(Store) if not name.startswith('_') and callable(getattr(Store, name)) and not getattr(Store, name).__module__.startswith('memory_platform.tests') and list(inspect.signature(getattr(Store, name)).parameters)[1:2] == ['actor']}
         self.assertEqual(sorted(taking - set(store_calls(self.store, {}, 'p', 'q', 'k'))), [], 'a new method that takes an actor needs its row in `store_calls`')
 
     def test_every_store_method_refuses_the_credential_right_after_it_is_revoked(self):

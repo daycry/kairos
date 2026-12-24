@@ -14,6 +14,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from psycopg import sql
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import agent_store, auth, corpus_answers, store_auth, store_documents, store_ingest
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
@@ -65,6 +66,7 @@ TEXT_WRITES = {
         'Una respuesta o cita que no se puede escanear cuenta como sensible.'),
     ('POST', '/v1/projects'): ('`id`, `title`', ADMIN_POLICY),
     ('POST', '/v1/keys'): ('`name`', ADMIN_POLICY),
+    ('POST', '/oauth/register'): ('`client_name`, `redirect_uris`', 'Rechaza (400 `invalid_client_metadata`), también si el JSON no se puede escanear.'),
 }
 FAMILY_TESTS = {
     ('POST', '/v1/events'): 'test_events_redact_capture',
@@ -78,6 +80,7 @@ FAMILY_TESTS = {
     ('POST', CORPUS + '/answers'): 'test_corpus_answers_reject_sensitive_questions_and_generated_answers',
     ('POST', '/v1/projects'): 'test_admin_writes_reject_secrets_in_names',
     ('POST', '/v1/keys'): 'test_admin_writes_reject_secrets_in_names',
+    ('POST', '/oauth/register'): 'test_a_registration_rejects_secrets',
 }
 # The remaining operations persist no caller-provided free text.
 NO_TEXT_WRITES = {
@@ -101,6 +104,11 @@ NO_TEXT_WRITES = {
     ('POST', '/v1/users'),
     ('POST', '/v1/invitations'),
     ('DELETE', '/v1/invitations/{invitation_id}'),
+    ('POST', '/v1/oauth/requests/{request_id}/decision'),
+    ('POST', '/oauth/token'),
+    ('POST', '/oauth/revoke'),
+    ('POST', '/oauth/device_authorization'),
+    ('POST', '/v1/oauth/device/verify'),
     ('PATCH', '/v1/users/{user_id}'),
     ('PUT', '/v1/users/{user_id}/grants'),
     ('POST', '/v1/users/{user_id}/sessions/revoke'),
@@ -113,6 +121,12 @@ NO_TEXT_WRITES = {
     ('DELETE', '/v1/keys/{key_id}'),
     ('DELETE', PROJECT + '/documents/{document_id}'),
 }
+# Forms of the RFCs, not in the OpenAPI: they have no model to walk.
+FORMS = {
+    ('POST', '/oauth/token'): 'It stores nothing that it receives: the name of the token is the one of the grant, checked when the client registered.',
+    ('POST', '/oauth/revoke'): 'It stores nothing that it receives.',
+    ('POST', '/oauth/device_authorization'): 'It stores nothing that it receives: the client, the resource and the scope are the ones of the server, once recognised.',
+}
 # Expected free strings in otherwise non-persisting request bodies.
 # Exact field lists force a decision when any of these models grows.
 NO_TEXT_BODY_EXCEPTIONS = {
@@ -122,6 +136,8 @@ NO_TEXT_BODY_EXCEPTIONS = {
         {'current_password', 'new_password'}, 'Answers 410 and reads nothing (T-43).'),
     ('POST', '/v1/auth/login'): ({'username', 'password'}, 'Answers 410 and reads nothing (T-43).'),
     ('POST', '/v1/invitations'): ({'email', 'grants[].project_id'}, 'The id of a project that exists or 404, and an e-mail address or 422 (`normal_email`: one @, no space) that only the global administrator lists; no search reads it (T-46).'),
+    ('POST', '/v1/oauth/requests/{request_id}/decision'): ({'project_ids[]'}, 'Existing project references.'),
+    ('POST', '/v1/oauth/device/verify'): ({'user_code'}, 'It is only compared, by its hash, with the codes that this server made; a wrong one is counted and not kept (T-68).'),
     ('POST', '/v1/users'): ({'username', 'password', 'project_ids[]'}, 'Answers 410 and reads nothing (T-43).'),
     ('POST', PROJECT + '/observations/get'): ({'ids[]'}, 'Existing observation references.'),
     ('PUT', '/v1/users/{user_id}/grants'): ({'grants[].project_id'}, 'Existing project references.'),
@@ -201,7 +217,9 @@ class RedactionRouteInventoryTests(unittest.TestCase):
         api = app.openapi()
         models = api['components']['schemas']
         exceptions = set()
-        for method, route in sorted(NO_TEXT_WRITES):
+        self.assertLessEqual(FORMS.keys(), NO_TEXT_WRITES)
+        self.assertFalse([route for _, route in FORMS if route in api['paths']])
+        for method, route in sorted(NO_TEXT_WRITES - FORMS.keys()):
             with self.subTest(method=method, route=route):
                 operation = api['paths'][route.replace('{name:path}', '{name}')][method.lower()]
                 body = operation.get('requestBody', {}).get('content', {}).get('application/json', {})
@@ -523,9 +541,19 @@ class RedactionRouteTests(unittest.TestCase):
             self.assert_rejected('/v1/projects', {
                 'id': self.secret, 'title': 'Fixture',
             }, 'invalid_request', admin)
-        target = {'project_ids': [self.project], 'scopes': ['read']}
-        self.assert_rejected('/v1/keys', dict(target, name=self.secret), 'invalid_request')
+            target = {'project_ids': [self.project], 'scopes': ['read'], 'ttl_days': 90}
+            self.assert_rejected('/v1/keys', dict(target, name=self.secret), 'invalid_request', admin)
 
+    def test_a_registration_rejects_secrets(self):
+        good = {'client_name': 'Fixture', 'redirect_uris': ['http://127.0.0.1/callback'], 'token_endpoint_auth_method': 'none'}
+        with TestClient(self.tracked_app(Settings(self.store.dsn, mount_mcp=False, public_url='https://kairos.example.com'))) as web:
+            for changed in ({'client_name': 'Fixture ' + self.secret}, {'redirect_uris': ['http://127.0.0.1/callback?token=' + self.secret]}):
+                with self.subTest(changed=list(changed)):
+                    response = web.post('/oauth/register', json={**good, **changed})
+                    self.assertEqual((response.status_code, response.json()['error']), (400, 'invalid_client_metadata'), response.text)
+                    self.assertNotIn(self.secret, response.text)
+                    self.assert_secret_absent()
+            self.assertEqual(web.post('/oauth/register', json=good).status_code, 201)
 
     def test_embedded_token_keys_are_redacted_before_persistence(self):
         content = json.dumps({self.secret: 1, 'note': REDACTED}).replace('m', r'\u006d', 1)

@@ -1,4 +1,4 @@
-"""ASGI application of kairos-mcp: `/health/live` and the MCP endpoint `/mcp/` (streamable HTTP, stateless, JSON responses)."""
+"""ASGI application of kairos-mcp: `/health/live` and the MCP endpoint `/mcp`, with or without a final slash (streamable HTTP, stateless, JSON responses)."""
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
@@ -35,26 +35,27 @@ def security(allowed_origins):
     return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=list(dict.fromkeys(hosts)), allowed_origins=list(allowed_origins))
 
 
-def create_app(api_url=None, timeout=None, allowed_origins=(), transport=None, contract=None, max_body_bytes=DEFAULT_MAX_BODY_BYTES, validation_threads=DEFAULT_VALIDATION_THREADS):
+def create_app(api_url=None, timeout=None, allowed_origins=(), transport=None, contract=None, max_body_bytes=DEFAULT_MAX_BODY_BYTES, validation_threads=DEFAULT_VALIDATION_THREADS, public_url=''):
     """`transport` replaces the network (an ASGI transport onto the server in the in-process chain tests); the credential is never configured here."""
     from .translate import Executor
     api_url = parse_api_url(api_url)
     client = ApiClient(api_url, DEFAULT_TIMEOUT if timeout is None else timeout, transport=transport)
     contract = contract or contract_module.load()
     executor = Executor(contract, client)
-    server = build_server(contract, executor.execute, validation_threads)
-    manager = StreamableHTTPSessionManager(app=server, stateless=True, json_response=True, security_settings=security(allowed_origins))
 
     async def mcp_endpoint(scope, receive, send):
         await manager.handle_request(scope, receive, send)
 
-    async def verify(authorization):
-        """The credential is refused only when `/v1` says so: an API that cannot answer is a failure of the calls, not a reason to refuse the request."""
+    async def verify(authorization, seconds=None):
+        """The credential is refused only when `/v1` says so: an API that cannot answer (in `seconds`, when given) is a failure of the calls, not a reason to refuse the request."""
         try:
-            status, _ = await client.send('GET', '/v1/auth/me', authorization)
+            status, _ = await client.send('GET', '/v1/auth/me', authorization, seconds=seconds)
         except ToolError:
             return True
         return status != 401
+
+    server = build_server(contract, executor.execute, validation_threads, verify=verify)
+    manager = StreamableHTTPSessionManager(app=server, stateless=True, json_response=True, security_settings=security(allowed_origins))
 
     @asynccontextmanager
     async def lifespan(app):
@@ -62,7 +63,10 @@ def create_app(api_url=None, timeout=None, allowed_origins=(), transport=None, c
             yield
         await client.aclose()
 
-    app = Starlette(routes=[Route('/health/live', live, methods=['GET']), Mount('/mcp', app=RequireBearer(mcp_endpoint, verify))], lifespan=lifespan)
+    endpoint = RequireBearer(mcp_endpoint, verify, public_url)
+    # `Mount` alone answers `/mcp` with a redirect to `http://<Host>/mcp/`: behind HTTPS the client drops its credential on the way and never gets in.
+    app = Starlette(routes=[Route('/health/live', live, methods=['GET']), Route('/mcp', endpoint), Mount('/mcp', app=endpoint)], lifespan=lifespan)
+    app.router.redirect_slashes = False
     app.add_middleware(BodyLimit, maximum=max_body_bytes)
     app.state.api_url, app.state.client = api_url, client
     return app
@@ -72,7 +76,7 @@ def main():
     import uvicorn
     configure_logging()
     config = from_env()
-    uvicorn.run(create_app(config.api_url, config.timeout, config.allowed_origins, max_body_bytes=config.max_body_bytes, validation_threads=config.validation_threads), host='0.0.0.0', port=PORT, log_config=None, access_log=False)
+    uvicorn.run(create_app(config.api_url, config.timeout, config.allowed_origins, max_body_bytes=config.max_body_bytes, validation_threads=config.validation_threads, public_url=config.public_url), host='0.0.0.0', port=PORT, log_config=None, access_log=False)
 
 
 if __name__ == '__main__':

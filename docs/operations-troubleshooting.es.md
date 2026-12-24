@@ -39,7 +39,9 @@ La última orden es solo para el despliegue avanzado. Reúne el estado y los úl
 | 409 | `conflict` | El cambio no es posible en ese estado: el último administrador, una clave ya rotada… | Lee el mensaje |
 | 409 | `project_owner` | Quieres quitar permisos al dueño de un proyecto | Transfiere antes el proyecto |
 | 410 | `password_auth_removed`, `use_invitation` | El cliente usa contraseñas o altas directas, que ya no existen | Entra con Google; invita con un enlace |
-| 422 | `invalid_key_expiry` | La caducidad ya pasó o supera la de la clave que la crea | Elige otra fecha |
+| 409 | `reconnect_required` | El token de una aplicación no se rota | Vuelve a conectar la aplicación |
+| 422 | `invalid_key_expiry` | Falta `ttl_days` al crear un token, no es 90, 180 ni 365, o la petición lleva `expires_at` | Envía `ttl_days` y quita `expires_at` |
+| 422 | `invalid_level` | Los permisos de un token no son exactamente los de un nivel | Envía los de [un nivel](identity.es.md) |
 | 422 | `invalid_request`, `invalid_grants`, `invalid_user_update`, `invalid_email` | Los datos no cumplen el contrato | Corrige la petición |
 
 ## Respuestas 429
@@ -50,6 +52,7 @@ Todas llevan `Retry-After` con los segundos de espera. El cliente de Kairos espe
 |---|---|---|
 | `rate_limited` | Demasiadas peticiones, demasiados accesos o una escritura grande cuando ya hay otra (`Retry-After: 2`) | Reduce el ritmo. Si el registro tiene `quota_save_deferred`, mira PostgreSQL |
 | `quota_exceeded` | La clave gastó sus escrituras del día. Las lecturas siguen | Espera a las 00:00 UTC o da a la clave [límites propios](operations-access.es.md#dar-límites-propios-a-una-clave) |
+| `too_many_codes` | Cinco códigos erróneos de un equipo sin navegador en 15 minutos | Espera lo que dice la página, 15 minutos como mucho. No se detiene nada más |
 | `too_many_streams` | Demasiadas pestañas o flujos de actividad abiertos | Cierra los que sobren. Cada uno libera su sitio en 30 s |
 
 El registro anota cada rechazo como `limit_rejected`, con el `key_id` o el `user_id`, como mucho una vez por minuto. La métrica es `kairos_limit_rejections_total`.
@@ -114,6 +117,7 @@ Antes de guardar, Kairos busca secretos en el texto. En las capturas los oculta;
 | `POST` | `/v1/projects/{project_id}/corpora/{name:path}/answers` | `question`, `request_id`, respuesta y citas generadas | Rechaza entrada (422 `invalid_agent_input`; JSON que no se puede escanear en `question`, como en `query`), respuesta (`corpus_answer_invalid`) o cita (`corpus_answer_citation_invalid`). Una respuesta o cita que no se puede escanear cuenta como sensible. |
 | `POST` | `/v1/projects` | `id`, `title` | Rechaza (422 `invalid_request`), también si el JSON no se puede escanear. |
 | `POST` | `/v1/keys` | `name` | Rechaza (422 `invalid_request`), también si el JSON no se puede escanear. |
+| `POST` | `/oauth/register` | `client_name`, `redirect_uris` | Rechaza (400 `invalid_client_metadata`), también si el JSON no se puede escanear. |
 
 ## Textos rechazados por privacidad
 

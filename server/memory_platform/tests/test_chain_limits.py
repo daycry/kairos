@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 import unittest
 
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import limits
 from memory_platform.app import create_app
 from memory_platform.config import Settings

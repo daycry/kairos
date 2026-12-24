@@ -65,6 +65,7 @@ NEW_NETWORKS = ('mcp', 'portal-api', 'portal-edge', 'oidc-egress')  # networks t
 BACKFILL_TIMEOUT_SECONDS = 1800  # queues jobs in short transactions; the worker does the embedding after `start`
 BACKFILL_REPORT_KEYS = ('status', 'reason', 'enqueued', 'derived', 'failed', 'pending', 'remaining', 'batches', 'embedding_filled', 'stale_marked')  # counts only, never anything else
 STUB_SERVICE, STUB_PORT, STUB_DIMENSIONS = 'embed-stub', 11434, 768  # the simulated embedding provider of an isolated rehearsal (T-71, T-72); 768 = nomic-embed-text, the vector index
+READ_WRITE = ['publish', 'read', 'validate', 'write']  # the level `read_write`: a token carries exactly the permissions of one
 REHEARSAL_PROJECT_ID = 'rehearsal'
 SPY_QUERY = f"import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:{STUB_PORT}/__spy',timeout=5).read().decode())"
 IMAGE_NAMES = ('api', 'worker', 'mcp', 'web', 'operator')  # what a deployment tags and a rollback restores; never `postgres`: the server of the data directory is not rolled back (T-62, CA-24)
@@ -1880,6 +1881,7 @@ def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1
                 return {'transport': 'MCP HTTP', 'tools': [], 'projects': 0, 'documents_verified': 0, 'mcp_checked': False, 'reason': 'the installation has no projects'}
             granted = sorted(p['id'] for p in manifest['projects'])[:MAX_KEY_PROJECTS]
             key_name = 'deployment-verify-' + uuid.uuid4().hex[:8]
+            # Only a server with passwords (0.5.0 or earlier) gets here: it has no `ttl_days` and refuses a field it does not know.
             created = request('/v1/keys', {'name': key_name, 'project_ids': granted, 'scopes': ['read']})
             temporary_key = created['id']  # before the token: from here on the key has to be revoked
             bearer = created['token']
@@ -2041,7 +2043,10 @@ def roundtrip(origin, enter, key_directory, root, wait_seconds=90, warnings=None
         if REHEARSAL_PROJECT_ID not in {project['id'] for project in portal.request('/v1/projects')['projects']}:  # a retry of a failed rehearsal finds it
             portal.request('/v1/projects', {'id': REHEARSAL_PROJECT_ID, 'title': 'Three-component rehearsal'})
         portal.request('/v1/projects/' + REHEARSAL_PROJECT_ID + '/policy', {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')  # capture is off by default
-        created = portal.request('/v1/keys', {'name': 'rehearsal-roundtrip', 'project_ids': [REHEARSAL_PROJECT_ID], 'scopes': ['read', 'write']})
+        # A rollback leaves an earlier server: 0.6.0 and before have no `ttl_days` and refuse a field they do not know. `apps.manage` came in the release that asks for it.
+        may = (portal.request('/v1/auth/me').get('capabilities') or {}).get('actions') or []
+        validity = {'ttl_days': 90} if 'apps.manage' in may else {}
+        created = portal.request('/v1/keys', {'name': 'rehearsal-roundtrip', 'project_ids': [REHEARSAL_PROJECT_ID], 'scopes': READ_WRITE, **validity})
         key_id, token = created['id'], created['token']
         key_directory.mkdir(parents=True, exist_ok=True)
         path = safe_path(key_directory / 'roundtrip.key')

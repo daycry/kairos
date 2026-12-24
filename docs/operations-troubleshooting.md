@@ -39,7 +39,9 @@ The last command is only for the advanced deployment. It gathers the state and t
 | 409 | `conflict` | The change is not possible in that state: the last administrator, a key already rotated… | Read the message |
 | 409 | `project_owner` | You are trying to take permissions away from the owner of a project | Transfer the project first |
 | 410 | `password_auth_removed`, `use_invitation` | The client uses passwords or direct sign-ups, which no longer exist | Enter with Google; invite with a link |
-| 422 | `invalid_key_expiry` | The expiry is in the past or later than that of the key that creates it | Choose another date |
+| 409 | `reconnect_required` | The token of an application is not rotated | Connect the application again |
+| 422 | `invalid_key_expiry` | `ttl_days` is missing when you create a token, it is not 90, 180 or 365, or the request has `expires_at` | Send `ttl_days` and remove `expires_at` |
+| 422 | `invalid_level` | The permissions of a token are not exactly those of a level | Send those of [a level](identity.md) |
 | 422 | `invalid_request`, `invalid_grants`, `invalid_user_update`, `invalid_email` | The data does not follow the contract | Correct the request |
 
 ## 429 answers
@@ -50,6 +52,7 @@ All of them have `Retry-After` with the seconds to wait. The Kairos client waits
 |---|---|---|
 | `rate_limited` | Too many requests, too many logins, or a large write while there is another one (`Retry-After: 2`) | Slow down. If the log has `quota_save_deferred`, look at PostgreSQL |
 | `quota_exceeded` | The key used up its writes of the day. Reads go on | Wait until 00:00 UTC or give the key [its own limits](operations-access.md#give-a-key-its-own-limits) |
+| `too_many_codes` | Five wrong codes of a computer without a browser in 15 minutes | Wait what the page says, up to 15 minutes. Nothing else stops |
 | `too_many_streams` | Too many tabs or activity streams open | Close the ones you do not need. Each one frees its place within 30 s |
 
 The log records each refusal as `limit_rejected`, with the `key_id` or the `user_id`, at most once a minute. The metric is `kairos_limit_rejections_total`.
@@ -114,6 +117,7 @@ Before it stores the text, Kairos looks for secrets in it. In captures it hides 
 | `POST` | `/v1/projects/{project_id}/corpora/{name:path}/answers` | `question`, `request_id`, generated answer and citations | Refuses the input (422 `invalid_agent_input`; JSON that cannot be scanned in `question`, as in `query`), the answer (`corpus_answer_invalid`) or a citation (`corpus_answer_citation_invalid`). An answer or citation that cannot be scanned counts as sensitive. |
 | `POST` | `/v1/projects` | `id`, `title` | Refuses (422 `invalid_request`), also if the JSON cannot be scanned. |
 | `POST` | `/v1/keys` | `name` | Refuses (422 `invalid_request`), also if the JSON cannot be scanned. |
+| `POST` | `/oauth/register` | `client_name`, `redirect_uris` | Refuses (400 `invalid_client_metadata`), also if the JSON cannot be scanned. |
 
 ## Texts refused for privacy
 
