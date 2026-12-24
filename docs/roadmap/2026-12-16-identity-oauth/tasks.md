@@ -2440,8 +2440,22 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Pruebas en los dos niveles
-- [ ] Archivar no borra filas
+- [ ] Pruebas en los dos niveles — escritas en los dos. DOM en verde: `sessions-panel` 3, `work-board` 15, `project-panel` 7 y `rules-import` 6. Chromium sin ejecutar: `portal_details_flow` y `member_exit_flow` de `e2e_portal.py`. Se marca cuando pasen
+- [x] Archivar no borra filas — `ArchiveStatementsTests` (`test_work_archive.py`): la orden solo pone o quita la fecha, y ningún módulo del servicio borra de las tablas de listas. El recuento de filas antes y después, en `WorkArchiveTests`, necesita PostgreSQL y lo ejecuta la CI
+
+**Notas**: añadidos a la tarea: retirar la oferta en el servidor, salir de un proyecto, código de los rechazos MCP, refuerzo de los scripts del operador y versión recomendada de `kairos-mem` en un solo sitio.
+
+- **Rojos observados**: sesiones, servidor sin módulo y portal 3 de 3; «Última edición», servidor sin función y portal 1 de 15 (enseñaba el identificador); casilla 1 de 7; importar, sin módulo; archivar, servidor 3 de 4 y portal 3 de 14; oferta y salida, servidor 5 de 8 y portal 3 de 21; códigos MCP, sin módulo y luego 6 pruebas; scripts 4 de 4; versión 2 de 5.
+- **Sesiones** (`session_headings.py`): el título es el de la última memoria viva y, si no hay otra, el resumen automático; las iniciativas salen de las etiquetas `iniciativa:` (tres como mucho) o del resumen. Mira las 100 memorias más recientes de cada sesión y solo en la lista paginada: `GET /v1/sessions` sin parámetros no cambia. El identificador queda como dato secundario.
+- **«Última edición»**: esquema **versión 20**, columna nueva y opcional `team_work_lists.updated_credential`. Guarda el tipo y el nombre de la credencial, no una referencia, porque los tokens caducados se purgan. Lo editado antes no dice con qué. Solo en las listas de equipo: las propias son de una persona.
+- **Archivar**: `POST …/work-state/archive` y `…/team-work/archive`, con lectura y escritura, también con la captura apagada. Escribir en una lista archivada la recupera. Lo archivado no sale en lecturas, búsqueda ni brief, pero pedirlo por su nombre lo devuelve con `archived_at`; sigue contando en las cuotas. No hay herramienta MCP nueva.
+- **Importar reglas** (`rules-import.ts`): cada punto de una lista es una regla y un apartado sin lista es una; se guardan sin validar; lo ya guardado (se miran las 500 primeras) sale sin marcar; 256 KiB y 100 reglas como mucho. Sin cambios en el servidor.
+- **Casilla**: solo existe con contenido completo, y sin marcarla no se guarda. Lo segundo falló un momento con la casilla quitada; lo detectó una prueba de `memory-portal` y lo corrige `e1d0254`.
+- **Oferta y salida**: quitar el acceso, o sustituir los permisos de una persona dejando fuera el proyecto, retira su oferta en la misma transacción y con su evento. Desactivar la cuenta ya lo hacía. Bajar el nivel no la retira: la persona sigue dentro y quien ofrece la mantiene. Salir es solo para el acceso propio, con sesión; el propietario recibe 409 y una clave, 403.
+- **Códigos MCP**: `_meta["kairos/code"]` en los resultados con `isError`, en las dos puertas. Los textos y `docs/contracts/kairos-mcp.json` no cambian.
+- **En el navegador, con una API falsa**, a 1280 y 375 px: tarjetas de sesión, archivar y recuperar, importar con una regla rechazada, casilla, salir de un proyecto y oferta con nombre; sin desplazamiento lateral. Ahí salió, y se corrigió, el botón «Archivar» desalineado.
+- **Verde en local**: `npm test` 403 de 403 (eran 387), typecheck y build; `mcp/tests` 194; `test_portal_parity` 3, `test_docs_bilingual` 8 y `test_operator_programs` 4; contrato comprobado con `export-contracts.py --check`.
+- **Pendiente**: en la CI, las pruebas con PostgreSQL (versión 20, archivar, títulos de sesión) y las que necesitan `pglast`; para T-93, los dos flujos de Chromium.
 
 ### T-93 — Reescribir las pruebas existentes del portal y el arnés de Chromium
 
