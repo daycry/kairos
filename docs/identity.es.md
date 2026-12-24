@@ -26,7 +26,7 @@ En este ejemplo **Lucía es la propietaria del proyecto** `equipo-datos`, lo com
 
 ## Miembros de un proyecto
 
-Solo los administradores del proyecto pueden listar sus miembros. El nombre de usuario puede ser un correo si la persona fue invitada con esa dirección. Cualquier usuario con sesión iniciada puede buscar a otra persona por su nombre o correo exacto y ver su nombre de usuario.
+Solo los administradores del proyecto pueden listar sus miembros. El nombre de usuario puede ser un correo si la persona fue invitada con esa dirección. Cualquier usuario con sesión iniciada puede buscar a otra persona por su nombre o correo exacto y ver su nombre de usuario. Quien lee un proyecto ve además el nombre de usuario de la última persona que editó cada lista del equipo, pero solo esa persona y los administradores del proyecto ven el nombre de la aplicación, el token o la clave que usó.
 
 Al cambiar el nivel de acceso de un miembro con `PUT`, se conserva el permiso `admin` si ya lo tenía. Comprueba el campo `admin` en la respuesta o en el listado. Para retirar todos sus permisos sobre el proyecto, incluido `admin`, usa `DELETE` sobre ese miembro.
 

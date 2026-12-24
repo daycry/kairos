@@ -28,7 +28,7 @@ The portal is in Spanish. This page writes its labels as they appear, with a tra
 
 ## Members of a project
 
-Only the administrators of a project can list its members. A username can be an e-mail address when the person was invited with it. Any user with an open session can look up another person by exact username or address, and see their username.
+Only the administrators of a project can list its members. A username can be an e-mail address when the person was invited with it. Any user with an open session can look up another person by exact username or address, and see their username. Whoever reads a project also sees the username of the last person who edited each team list, but only that person and the administrators of the project see the name of the application, token or key they used.
 
 When you change the access level of a member with `PUT`, the member keeps the `admin` permission if they already had it. Check the `admin` field in the answer or in the list. To remove every permission on the project, `admin` included, use `DELETE` on that member.
 

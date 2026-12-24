@@ -118,7 +118,22 @@ class ArchiveStatementsTests(unittest.TestCase):
         row = {'updated_by': 'ana', 'username': 'Ana', 'updated_at': 'now', 'version': 4}
         for kept, shown in (({'kind': 'ci', 'name': 'Nightly', 'version': 4}, {'kind': 'ci', 'name': 'Nightly'}), ({'kind': 'ci', 'name': 'Nightly', 'version': 3}, None), ({'kind': 'ci', 'name': 'Nightly'}, None), (None, None)):
             with self.subTest(kept=kept):
-                self.assertEqual(last_edit({**row, 'updated_credential': kept})['updated_with'], shown)
+                self.assertEqual(last_edit({**row, 'updated_credential': kept}, lambda person: True)['updated_with'], shown)
+
+    def test_the_name_of_a_credential_is_for_its_owner_and_for_whoever_administers_the_project(self):
+        row = {'updated_by': 'ana', 'username': 'Ana', 'updated_at': 'now', 'version': 4, 'updated_credential': {'kind': 'ci', 'name': 'Nightly', 'version': 4}}
+
+        class Grants:
+            def __init__(self, *permissions):
+                self.permissions = permissions
+
+            def _require(self, _c, _actor, _project, permission):
+                if permission not in self.permissions:
+                    raise Forbidden()
+        for person, permissions, name in (('ana', ('read',), 'Nightly'), ('bea', ('read', 'write'), None), ('bea', ('read', 'admin'), 'Nightly')):
+            with self.subTest(person=person, permissions=permissions):
+                shown = last_edit(row, ExtendedStore(Grants(*permissions))._names(None, {'id': person}, 'p1'))
+                self.assertEqual((shown['updated_with'], shown['updated_by_username']), ({'kind': 'ci', 'name': name}, 'Ana'))
 
     def test_a_write_in_a_team_list_locks_the_project_before_the_person_and_keeps_the_version_of_the_credential(self):
         """`remove_member`, `set_member` and `offer_project` lock the project and then the persons: the other way round here, one of the two ends in a deadlock."""

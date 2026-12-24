@@ -231,7 +231,7 @@ Con `write` y la captura activada puedes:
 
 ### Equipo
 
-Las listas que ve cualquiera con `read` en el proyecto. **Última edición** dice quién cambió la lista por última vez y con qué: el portal, una aplicación, un token o una clave. Si dos personas cambian la misma versión, se avisa a la segunda y no se pisa nada.
+Las listas que ve cualquiera con `read` en el proyecto. **Última edición** dice quién cambió la lista por última vez y con qué: el portal, una aplicación, un token o una clave. El nombre de esa aplicación, token o clave solo lo ven su dueño y quien administra el proyecto. Si dos personas cambian la misma versión, se avisa a la segunda y no se pisa nada.
 
 ### Mías
 

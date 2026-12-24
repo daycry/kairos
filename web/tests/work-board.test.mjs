@@ -228,6 +228,9 @@ test('the last edit names the person and what they used, as text and never by an
     [{ updated_by_username: 'ana', updated_with: { kind: 'ci', name: 'Compilación nocturna' } }, /Última edición: ana, con el token Compilación nocturna/],
     [{ updated_by_username: 'ana', updated_with: { kind: 'legacy', name: 'Portátil' } }, /Última edición: ana, con la clave Portátil/],
     [{ updated_by_username: 'ana', updated_with: { kind: 'kind-of-tomorrow', name: 'X' } }, /Última edición: ana, con X/],
+    [{ updated_by_username: 'ana', updated_with: { kind: 'oauth', name: null } }, /Última edición: ana, con una aplicación/],
+    [{ updated_by_username: 'ana', updated_with: { kind: 'ci', name: null } }, /Última edición: ana, con un token/],
+    [{ updated_by_username: 'ana', updated_with: { kind: 'legacy', name: null } }, /Última edición: ana, con una clave/],
     [{ updated_by_username: 'ana', updated_with: null }, /Última edición: ana\s*(Archivar|$)/],
   ]) {
     const now = sample(); Object.assign(now.lists[0], { updated_by: id, ...edit });

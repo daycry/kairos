@@ -294,7 +294,12 @@ function projectView(): void {
   if (tab === 'keys') { accessView('keys'); return; }
   if (tab === 'share') {
     open(import('./members-panel.ts'), ({ mountMembers }, signal) => mountMembers({ target: content, api, signal, capabilities, actorId: actor!.id, projects, projectId, moved: projectsChanged, go: navigate,
-      reload: async () => { await loadIdentity(); await loadProjects(); return { capabilities, projects }; } }));
+      reload: async () => {
+        const before = actor!.id; await loadIdentity(); await loadProjects();
+        // Another account signed in from another tab: what this page says is of the one before, «Tú» included.
+        if (!signal.aborted && actor!.id !== before) await projectsChanged(projectId, 'En este navegador ha entrado otra cuenta. Esta página es ahora la suya.');
+        return { capabilities, projects };
+      } }));
     return;
   }
   if (tab === 'connect') { open(import('./agent-panel.ts'), ({ mountConnect }) => mountConnect({ target: content, capabilities, projects, projectId, go: navigate })); return; }

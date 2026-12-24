@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from . import models, schemas
 from .auth_scope import invalidate_auth
 from .agent_store import apply_fields, archive_row, archived_mark, fields, integer, invalid, revision, text, visible_state
-from .errors import CaptureDisabled, Conflict, MemoryError
+from .errors import CaptureDisabled, Conflict, Forbidden, MemoryError
 from .store import canonical, clean, digest
 
 
@@ -81,11 +81,12 @@ def credential_used(c, actor):
     return {'kind': key['kind'], 'name': key['client_name'] or key['name']} if key else None
 
 
-def last_edit(row):
-    """The credential is the one of this edit only if it was kept with this version: a server of 0.7.0 edits the list and leaves the column as it was."""
+def last_edit(row, names):
+    """The credential is the one of this edit only if it was kept with this version: a server of 0.7.0 edits the list and leaves the column as it was. What a person calls its keys, and
+    the applications it uses, are its own (R32): the name goes only to whom `names` says."""
     used = row['updated_credential'] or {}
     return {'updated_by': row['updated_by'], 'updated_by_username': row['username'], 'updated_at': row['updated_at'],
-            'updated_with': {'kind': used['kind'], 'name': used['name']} if used.get('version') == row['version'] else None}
+            'updated_with': {'kind': used['kind'], 'name': used['name'] if names(row['updated_by']) else None} if used.get('version') == row['version'] else None}
 
 
 class ExtendedStore:
@@ -182,6 +183,14 @@ class ExtendedStore:
             return {'project_id': project, 'items': items, 'next_cursor': next_cursor, 'has_more': more,
                     'summary_only': True, 'scan_limited': len(rows) == 500, 'byte_limited': byte_limited}
 
+    def _names(self, c, actor, project):
+        """Whose credentials the caller sees by their name: its own, and those of everyone if it administers the project."""
+        try:
+            self.store._require(c, actor, project, 'admin')
+        except Forbidden:
+            return lambda person: person == actor['id']
+        return lambda person: True
+
     def team_write(self, actor, project, name, values, request_id, expected_version=None):
         name, values = text(name, 'list'), fields(values)
         request_id, expected_version = text(request_id, 'request_id', 200), revision(expected_version)
@@ -250,12 +259,12 @@ class ExtendedStore:
             rows = c.execute('''SELECT t.name,t.version,t.canonical_hash,t.state,t.updated_by,a.username,t.updated_credential,t.updated_at,t.archived_at
               FROM memory.team_work_lists t JOIN memory.actors a ON a.id=t.updated_by WHERE t.project_id=%s AND (%s::text IS NULL OR t.name=%s) AND (%s OR t.archived_at IS NULL)
               ORDER BY t.archived_at IS NOT NULL,t.name LIMIT 100''', (project, name, name, include_archived or name is not None)).fetchall()
-            result, size, truncated = [], 0, False
+            names, result, size, truncated = self._names(c, actor, project), [], 0, False
             for row in rows:
                 state = visible_state(row['state'], include_closed)
                 if state is not None:
                     item = clean({'list': row['name'], 'version': row['version'], 'hash': row['canonical_hash'],
-                                  'state': state, **last_edit(row), **archived_mark(row)})
+                                  'state': state, **last_edit(row, names), **archived_mark(row)})
                     item_size = len(canonical(item).encode('utf-8'))
                     if size+item_size > 240_000:
                         truncated = True
@@ -272,13 +281,13 @@ class ExtendedStore:
             self._require(c, actor, project, 'read')
             rows = c.execute('''SELECT t.name,t.version,t.canonical_hash,t.state,t.updated_by,a.username,t.updated_credential,t.updated_at
               FROM memory.team_work_lists t JOIN memory.actors a ON a.id=t.updated_by WHERE t.project_id=%s AND t.archived_at IS NULL ORDER BY t.name LIMIT 100''', (project,)).fetchall()
-            matches, size, truncated = [], 0, False
+            names, matches, size, truncated = self._names(c, actor, project), [], 0, False
             for row in rows:
                 state = visible_state(row['state'])
                 if state is None or query.casefold() not in canonical({'list': row['name'], 'state': state}).casefold():
                     continue
                 item = clean({'list': row['name'], 'version': row['version'], 'hash': row['canonical_hash'],
-                              'state': state, **last_edit(row)})
+                              'state': state, **last_edit(row, names)})
                 item_size = len(canonical(item).encode('utf-8'))
                 if len(matches) >= limit or size+item_size > 240_000:
                     truncated = True

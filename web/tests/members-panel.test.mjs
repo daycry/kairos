@@ -183,3 +183,13 @@ test('a name of somebody else is only text, wherever it is said', async () => {
   assert.equal(app.row(hostile).querySelector('h3').querySelector('bdi').textContent, hostile);
   await app.press(app.row(hostile), 'Quitar acceso'); assert.ok(app.dialog().querySelectorAll('bdi').some(node => node.textContent === hostile)); assert.equal(app.dialog().querySelector('b'), null);
 });
+
+test('another account that signs in from another tab gets its own page, never the one of the account before', async () => {
+  let who = 'ana-id'; const mine = [ana, member('bea-id', 'bea@example.com', 'read_write')];
+  const app = await open({}, { handler: path => path === '/v1/auth/me' && who === 'bea-id' ? { actor: { id: 'bea-id', username: 'bea@example.com', scopes: everything, project_ids: ['alpha'] }, csrf_token: 'csrf-bea',
+    capabilities: { ...session, actions: session.actions, projects: { alpha: { permissions: everything, share } } } } : path === '/v1/projects/alpha/members' ? { items: mine } : undefined });
+  assert.match(words(app.row('Ana')), /Tú/); who = 'bea-id';
+  await app.press(app.mount, 'Actualizar la lista');
+  assert.match(words(app.mount), /ha entrado otra cuenta/); assert.doesNotMatch(words(app.row('Ana')), /Tú/); assert.match(words(app.row('bea@example.com')), /Tú/);
+  assert.deepEqual(app.writes(), []);
+});
