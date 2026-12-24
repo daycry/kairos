@@ -115,6 +115,12 @@ class ExtractedLinkTests(unittest.TestCase):
     def setUp(self):
         self.store, self.admin, self.pid = create_core(extraction=True)
         self.store.embedding_enabled = True
+        self.addCleanup(self.close_jobs)
+
+    def close_jobs(self):
+        """The queue is shared with the other tests, and some of them run a worker: nothing of these waits in it."""
+        with self.store.transaction() as c:
+            c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded',lease_until=NULL WHERE project_id=%s AND state IN ('pending','running','unknown')", (self.pid,))
 
     def run_job(self, job_id, receipt, fence=7):
         self.running(job_id, fence)
@@ -159,13 +165,14 @@ class ExtractedLinkTests(unittest.TestCase):
 
     def test_validating_the_parent_keeps_the_validated_memory_and_the_search_finds_it_once(self):
         original, child = self.extracted()
-        self.store.ingest_event(self.admin, self.validated(original, 2))
+        second = self.validated(original, 2)
+        self.store.ingest_event(self.admin, second)
         self.assertEqual(self.linked(original['item_id'], 2)['payload']['validation_status'], 'validated')
         self.assertEqual(self.store.get_item(self.admin, self.pid, child)['version'], 2)
         self.assertEqual([row['item_id'] for row in self.store.search_vectors(self.admin, [self.pid], [1, 0], MODEL)], [child])
         self.assertEqual(sorted(note['item_id'] for note in self.store.list_notes(self.admin, self.pid)), sorted([original['item_id'], child]))
         self.assertEqual(len(self.store.search_native_facts(self.admin, [self.pid], 'fencing')), 1)
-        self.store.ingest_event(self.admin, self.next(original, 3, tags=['another']))  # and again: the link follows each version
+        self.store.ingest_event(self.admin, self.next(second, 3, tags=[*second['payload'].get('tags', []), 'another']))  # and again: the link follows each version
         self.linked(original['item_id'], 3)
 
     FULL = {'evidence': ['PR 12', 'Prueba 3'], 'tags': ['queue', 'team'], 'structured': STRUCTURED,

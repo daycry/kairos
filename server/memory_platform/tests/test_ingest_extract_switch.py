@@ -218,7 +218,7 @@ class ReprocessedJobTests(unittest.TestCase):
         worker = Worker(self.store, settings, {'extract': provider}, worker_id='reprocess-test')
 
         async def drain():
-            for _ in range(50):  # a shared database may hold jobs of other tests: stop as soon as this one is closed
+            for _ in range(500):  # a shared database may hold jobs of other tests: stop as soon as this one is closed
                 if job(self.store, job_id)['state'] == 'succeeded' or not await worker.run_once():
                     return
         asyncio.run(drain())
