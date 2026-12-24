@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from . import models, schemas
 from .auth_scope import invalidate_auth
-from .agent_store import apply_fields, fields, integer, invalid, revision, text, visible_state
+from .agent_store import apply_fields, archive_row, archived_mark, fields, integer, invalid, revision, text, visible_state
 from .errors import CaptureDisabled, Conflict, MemoryError
 from .store import canonical, clean, digest
 
@@ -180,7 +180,7 @@ class ExtendedStore:
             c.execute('''INSERT INTO memory.team_work_lists(project_id,name,version,canonical_hash,state,updated_by)
               VALUES(%s,%s,%s,%s,%s::jsonb,%s) ON CONFLICT(project_id,name) DO UPDATE SET
               version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,state=EXCLUDED.state,
-              updated_by=EXCLUDED.updated_by,updated_at=clock_timestamp()''', (project, name, version+1, checksum, canonical(state), actor['id']))
+              updated_by=EXCLUDED.updated_by,updated_at=clock_timestamp(),archived_at=NULL''', (project, name, version+1, checksum, canonical(state), actor['id']))
             receipt = {'scope': 'team', 'project': project, 'list': name, 'version': version+1,
                        'hash': checksum, 'request_id': request_id, 'updated_by': actor['id'], 'state': visible_state(state)}
             c.execute('''INSERT INTO memory.team_work_entries(project_id,actor_id,list_name,request_id,request_hash,fields,receipt)
@@ -188,22 +188,36 @@ class ExtendedStore:
             self.store._audit(c, actor, 'team.work.updated', project, name)
             return receipt
 
-    def team_read(self, actor, project, name=None, include_closed=False):
+    def team_archive(self, actor, project, name, archived=True, expected_version=None):
+        """Take a shared list out of the boards, or bring it back (T-92, CA-08): only its date changes, no row goes away. Writing in it brings it back as well."""
+        name, expected_version = text(name, 'list'), revision(expected_version)
+        with self.store.transaction() as c:
+            self._require(c, actor, project, 'read')
+            self._require(c, actor, project, 'write')
+            c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('team:'+project,))
+            row = c.execute('SELECT name,version,archived_at FROM memory.team_work_lists WHERE project_id=%s AND name=%s FOR UPDATE', (project, name)).fetchone()
+            row = archive_row(row, archived, expected_version, lambda date: c.execute(
+                f'UPDATE memory.team_work_lists SET archived_at={date} WHERE project_id=%s AND name=%s RETURNING name,version,archived_at', (project, name)).fetchone(),
+                lambda done: self.store._audit(c, actor, 'team.work.' + done, project, name))
+            return clean({'scope': 'team', 'project': project, 'list': name, 'version': row['version'], 'archived_at': row['archived_at']})
+
+    def team_read(self, actor, project, name=None, include_closed=False, include_archived=False):
+        """The archived lists stay out, except with `include_archived` or when one is asked for by its name: who writes in it needs its version."""
         if name is not None:
             text(name, 'list')
         if not isinstance(include_closed, bool):
             invalid('include_closed must be boolean')
         with self.store.transaction() as c:
             self._require(c, actor, project, 'read')
-            rows = c.execute('''SELECT name,version,canonical_hash,state,updated_by,updated_at
-              FROM memory.team_work_lists WHERE project_id=%s AND (%s::text IS NULL OR name=%s)
-              ORDER BY name LIMIT 100''', (project, name, name)).fetchall()
+            rows = c.execute('''SELECT name,version,canonical_hash,state,updated_by,updated_at,archived_at
+              FROM memory.team_work_lists WHERE project_id=%s AND (%s::text IS NULL OR name=%s) AND (%s OR archived_at IS NULL)
+              ORDER BY name LIMIT 100''', (project, name, name, include_archived or name is not None)).fetchall()
             result, size, truncated = [], 0, False
             for row in rows:
                 state = visible_state(row['state'], include_closed)
                 if state is not None:
                     item = clean({'list': row['name'], 'version': row['version'], 'hash': row['canonical_hash'],
-                                  'state': state, 'updated_by': row['updated_by'], 'updated_at': row['updated_at']})
+                                  'state': state, 'updated_by': row['updated_by'], 'updated_at': row['updated_at'], **archived_mark(row)})
                     item_size = len(canonical(item).encode('utf-8'))
                     if size+item_size > 240_000:
                         truncated = True
@@ -219,7 +233,7 @@ class ExtendedStore:
         with self.store.transaction() as c:
             self._require(c, actor, project, 'read')
             rows = c.execute('''SELECT name,version,canonical_hash,state,updated_by,updated_at
-              FROM memory.team_work_lists WHERE project_id=%s ORDER BY name LIMIT 100''', (project,)).fetchall()
+              FROM memory.team_work_lists WHERE project_id=%s AND archived_at IS NULL ORDER BY name LIMIT 100''', (project,)).fetchall()
             matches, size, truncated = [], 0, False
             for row in rows:
                 state = visible_state(row['state'])

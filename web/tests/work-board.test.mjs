@@ -20,8 +20,9 @@ async function fixture({ writable = true, handler, category = '', visibility = '
     get childNodes() { return this.children; }
     set innerHTML(_) { throw new Error('Untrusted work state must remain text'); }
     setAttribute(key, value) { this.attributes[key] = value; }
+    focus() { document.activeElement = this; }
   }
-  const document = { createElement: tag => new Element(tag) };
+  const document = { createElement: tag => new Element(tag), activeElement: undefined };
   const context = vm.createContext({ document, Intl, Date, crypto: webcrypto, AbortController, console });
   const cache = new Map();
   async function load(url) {
@@ -37,7 +38,8 @@ async function fixture({ writable = true, handler, category = '', visibility = '
   module.namespace.mountWorkBoard({ target, api, projects: [{ id: 'alpha', title: 'Proyecto Ágil', capture_mode: 'summary' }], signal: controller.signal, writable: () => writable, visibility, hold: held => holds.push(held), category, announce: message => messages.push(message) });
   await tick();
   const find = predicate => tree(target).find(predicate);
-  return { target, calls, messages, holds, controller, find, async click(text) { const button = find(node => node.tagName === 'button' && node.textContent === text); assert.ok(button, 'Missing '+text); button.dispatchEvent(new Event('click')); await tick(); return button; } };
+  const { MemoryApiError } = cache.get(String(new URL('../src/memory-api.ts', import.meta.url))).namespace;
+  return { document, MemoryApiError, target, calls, messages, holds, controller, find, async click(text) { const button = find(node => node.tagName === 'button' && node.textContent === text); assert.ok(button, 'Missing '+text); button.dispatchEvent(new Event('click')); await tick(); return button; } };
 }
 
 test('work cards use persisted Unicode state, explicit counters and safe text', async () => {
@@ -47,7 +49,7 @@ test('work cards use persisted Unicode state, explicit counters and safe text', 
   assert.match(app.target.textContent, /1 de 1 listas · 2 tareas guardadas/);
   assert.match(app.target.textContent, /<img src=x onerror=alert\(1\)>/);
   assert.equal(app.find(node => node.tagName === 'img'), undefined);
-  assert.equal(app.calls[0].path, '/v1/projects/alpha/work-state?include_closed=true');
+  assert.equal(app.calls[0].path, '/v1/projects/alpha/work-state?include_closed=true&include_archived=true');
 });
 
 test('search and status filter the loaded work without another API request', async () => {
@@ -86,7 +88,7 @@ test('leaving a view prevents a late response from rendering its cards', async (
 
 test('team work uses its own read and write endpoint and shows attribution as text', async () => {
   const app=await fixture({visibility:'team',handler(path){if(path.includes('/team-work'))return{...sample(),lists:sample().lists.map(row=>({...row,updated_by:'Ana: <img src=x> 🌳'}))};}});
-  assert.deepEqual(app.calls.map(c=>c.path),['/v1/projects/alpha/team-work?include_closed=true']);assert.match(app.target.textContent,/Última edición: Ana: <img src=x> 🌳/);assert.equal(app.find(n=>n.tagName==='img'),undefined);
+  assert.deepEqual(app.calls.map(c=>c.path),['/v1/projects/alpha/team-work?include_closed=true&include_archived=true']);assert.match(app.target.textContent,/Última edición: Ana: <img src=x> 🌳/);assert.equal(app.find(n=>n.tagName==='img'),undefined);
   await app.click('Completar');const write=app.calls.find(c=>c.method==='POST');assert.equal(write.path,'/v1/projects/alpha/team-work');assert.equal(write.body.expected_version,3);
 });
 
@@ -175,4 +177,26 @@ test('a successful completion stays locked while a delayed or stale reload redra
   }
   await app.click('Actualizar trabajo');
   assert.match(app.target.textContent, /2 de 2 tareas finalizadas/);
+});
+
+test('a list is archived with its version, leaves the board without leaving the server, and comes back from «Archivadas»', async () => {
+  let archived = null;
+  const app = await fixture({ visibility: 'team', handler(path, method, body) {
+    if (path.endsWith('/team-work/archive')) { archived = body.archived ? '2026-12-24T10:00:00Z' : null; return { project: 'alpha', list: body.list, version: 3, archived_at: archived }; }
+    const now = sample(); if (archived) now.lists[0].archived_at = archived; return now;
+  } });
+  await app.click('Archivar');
+  assert.deepEqual(app.calls.find(call => call.method === 'POST').body, { list: 'Revisión: "Árbol" 🌳', archived: true, expected_version: 3 });
+  assert.doesNotMatch(app.target.textContent, /Conservar nota/); assert.match(app.target.textContent, /0 de 0 listas/); assert.match(app.messages.at(-1), /archivada.*Archivadas/);
+  const state = app.find(node => node.tagName === 'select'); assert.equal(app.document.activeElement, state, 'the button is gone: the keyboard goes where the list can be found');
+  state.value = 'archived'; state.dispatchEvent(new Event('change')); assert.match(app.target.textContent, /Conservar nota.*Archivada el /); assert.equal(app.find(node => node.textContent === 'Completar'), undefined, 'first it comes back');
+  await app.click('Recuperar'); assert.equal(app.calls.filter(call => call.method === 'POST').at(-1).body.archived, false); assert.match(app.target.textContent, /No hay listas archivadas/);
+  state.value = 'all'; state.dispatchEvent(new Event('change')); assert.match(app.target.textContent, /Conservar nota/);
+});
+
+test('whoever only reads has no way to archive, and a list that changed meanwhile is read again and not archived', async () => {
+  let app = await fixture({ writable: false }); assert.equal(app.find(node => node.textContent === 'Archivar'), undefined);
+  app = await fixture({ handler(path) { if (path.endsWith('/archive')) throw new app.MemoryApiError(409, 'conflict'); } });
+  const reads = app.calls.length; await app.click('Archivar');
+  assert.match(app.messages.at(-1), /ha cambiado/); assert.equal(app.calls.length, reads + 2, 'the request and a new read'); assert.ok(app.find(node => node.textContent === 'Archivar'));
 });

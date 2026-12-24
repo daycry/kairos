@@ -43,6 +43,8 @@ Lee la versión vigente antes de cambiar el trabajo compartido. Da `expected_ver
 
 `team_work_read(project, list?, include_closed=false)` lee las listas compartidas. `team_search(project, query="", limit=20)` hace una búsqueda de texto simple, sin distinguir mayúsculas, en los nombres de las listas y los campos de las tareas abiertas. `team_brief(project, limit=20)` da una vista acotada del trabajo compartido vigente. Son vistas de evidencia, no informes generados ni conocimiento validado. Las tareas terminadas y descartadas se ocultan por defecto. Usa `include_closed` para verlas en una lista concreta.
 
+Una lista que ya no hace falta se archiva desde el portal, o con `POST /v1/projects/{project_id}/team-work/archive` y `{ "list": "release", "expected_version": 3 }` (`work-state/archive` para una propia). Deja de salir en las lecturas, la búsqueda y el resumen, pero no se borra nada: sigue contando en las cuotas. Para verla, pídela por su nombre o usa `include_archived=true` en REST; lleva `archived_at`. Vuelve con `"archived": false`, o al guardar en ella otra tarea.
+
 REST usa `GET /v1/projects/{project_id}/team-work` y `POST` en la misma ruta. El cuerpo del POST es `{ "list": "release", "fields": { "task": "Review sources", "status": "doing" }, "request_id": "stable-request-id", "expected_version": 0 }`.
 
 Escribir exige permisos vigentes de lectura y escritura en el proyecto y la captura activada. Leer exige permiso de lectura. Se vuelven a comprobar las claves revocadas, los usuarios deshabilitados y los permisos retirados; las filas de autorización existentes quedan bloqueadas hasta que termina la transacción. Ninguna lista privada se copia automáticamente al trabajo compartido.

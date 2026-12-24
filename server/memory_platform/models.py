@@ -124,6 +124,19 @@ class WorkStateChange(Model):
     request_id: Annotated[str, Field(min_length=1, max_length=200)]
     expected_version: Annotated[int, Field(ge=0, le=2_147_483_646)] | None = None
 
+class WorkListArchive(Model):
+    """`archived: false` brings the list back. `expected_version` refuses it when the list changed meanwhile."""
+    list: Annotated[str, Field(min_length=1, max_length=200)]
+    archived: bool = True
+    expected_version: Annotated[int, Field(ge=0, le=2_147_483_646)] | None = None
+
+class WorkListArchived(Model):
+    """`archived_at`: null when the list is back."""
+    project: str
+    list: str
+    version: int
+    archived_at: AwareDatetime | None
+
 class CorpusSelection(Model):
     name: Annotated[str, Field(min_length=1, max_length=200)]
     description: Annotated[str, Field(max_length=2000)] = ''

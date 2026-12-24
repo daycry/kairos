@@ -5071,6 +5071,79 @@
         "title": "WebSessions",
         "type": "object"
       },
+      "WorkListArchive": {
+        "additionalProperties": false,
+        "description": "`archived: false` brings the list back. `expected_version` refuses it when the list changed meanwhile.",
+        "properties": {
+          "archived": {
+            "default": true,
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maximum": 2147483646.0,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "list": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "List",
+            "type": "string"
+          }
+        },
+        "required": [
+          "list"
+        ],
+        "title": "WorkListArchive",
+        "type": "object"
+      },
+      "WorkListArchived": {
+        "additionalProperties": false,
+        "description": "`archived_at`: null when the list is back.",
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "list": {
+            "title": "List",
+            "type": "string"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "list",
+          "version",
+          "archived_at"
+        ],
+        "title": "WorkListArchived",
+        "type": "object"
+      },
       "WorkStateChange": {
         "additionalProperties": false,
         "properties": {
@@ -10948,6 +11021,16 @@
               "title": "Include Closed",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -11056,6 +11139,75 @@
         "summary": "Write Team Work"
       }
     },
+    "/v1/projects/{project_id}/team-work/archive": {
+      "post": {
+        "description": "Archives a list of the team, or brings it back. Nothing is deleted; writing in the list brings it back as well.",
+        "operationId": "kairos_team_work_archive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkListArchive"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkListArchived"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Archive Team Work"
+      }
+    },
     "/v1/projects/{project_id}/work-state": {
       "get": {
         "operationId": "kairos_work_state_read",
@@ -11093,6 +11245,16 @@
             "schema": {
               "default": false,
               "title": "Include Closed",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
               "type": "boolean"
             }
           }
@@ -11201,6 +11363,75 @@
           }
         },
         "summary": "Write Work State"
+      }
+    },
+    "/v1/projects/{project_id}/work-state/archive": {
+      "post": {
+        "description": "Archives an own list, or brings it back. Nothing is deleted; writing in the list brings it back as well.",
+        "operationId": "kairos_work_state_archive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkListArchive"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkListArchived"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Archive Work State"
       }
     },
     "/v1/queue": {

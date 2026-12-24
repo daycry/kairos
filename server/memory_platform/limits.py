@@ -67,7 +67,7 @@ ROUTE_CLASSES = {
     # writes: they store something (memory, documents, work, corpora, jobs) or change who may do what
     'memory_oauth_decision': 'write', 'memory_oauth_device_verify': 'write',
     'memory_ingest_event': 'write', 'kairos_observation_add': 'write', 'kairos_observation_event': 'write', 'memory_publish_document': 'write', 'memory_delete_document': 'write',
-    'kairos_work_state_write': 'write', 'kairos_team_work_write': 'write', 'kairos_build_corpus': 'write', 'kairos_prime_corpus': 'write', 'kairos_rebuild_corpus': 'write',
+    'kairos_work_state_write': 'write', 'kairos_team_work_write': 'write', 'kairos_work_state_archive': 'write', 'kairos_team_work_archive': 'write', 'kairos_build_corpus': 'write', 'kairos_prime_corpus': 'write', 'kairos_rebuild_corpus': 'write',
     'kairos_corpus_answer': 'write', 'memory_retry_job': 'write', 'memory_create_project': 'write', 'memory_put_policy': 'write', 'kairos_extraction_reprocess': 'write', 'memory_create_key': 'write',
     'memory_rotate_key': 'write', 'memory_revoke_key': 'write', 'memory_create_user': 'write', 'memory_update_user': 'write', 'memory_replace_grants': 'write',
     'memory_revoke_user_sessions': 'write', 'memory_revoke_other_sessions': 'write', 'memory_change_password': 'write', 'memory_transfer_project': 'write',

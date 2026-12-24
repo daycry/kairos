@@ -601,15 +601,21 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     @app.get('/v1/projects/{project_id}/work-state', operation_id='kairos_work_state_read')
     def work_state(project_id: str, list: str | None = Query(default=None, max_length=200),
-                   include_closed: bool = False, actor=Depends(identity)):
+                   include_closed: bool = False, include_archived: bool = False, actor=Depends(identity)):
         from .agent_store import AgentStore
-        return AgentStore(store).work_read(actor, project_id, list, include_closed)
+        return AgentStore(store).work_read(actor, project_id, list, include_closed, include_archived)
 
     @app.post('/v1/projects/{project_id}/work-state', operation_id='kairos_work_state_write')
     def write_work_state(project_id: str, payload: m.WorkStateChange, actor=Depends(identity)):
         from .agent_store import AgentStore
         return AgentStore(store).work_write(actor, project_id, payload.list, payload.fields,
                                            payload.request_id, payload.expected_version)
+
+    @app.post('/v1/projects/{project_id}/work-state/archive', operation_id='kairos_work_state_archive', response_model=m.WorkListArchived)
+    def archive_work_state(project_id: str, payload: m.WorkListArchive, actor=Depends(identity)):
+        """Archives an own list, or brings it back. Nothing is deleted; writing in the list brings it back as well."""
+        from .agent_store import AgentStore
+        return AgentStore(store).work_archive(actor, project_id, payload.list, payload.archived, payload.expected_version)
 
     def session_only(actor=Depends(identity)):
         """R25: a key is refused here, before the body is judged, so the answer says nothing of the key it asks about (the store refuses it too)."""
@@ -623,14 +629,20 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         return store.create_ci_token(actor, payload)
 
     @app.get('/v1/projects/{project_id}/team-work', operation_id='kairos_team_work_read')
-    def team_work(project_id: str, list: str | None = Query(default=None, max_length=200), include_closed: bool = False, actor=Depends(identity)):
+    def team_work(project_id: str, list: str | None = Query(default=None, max_length=200), include_closed: bool = False, include_archived: bool = False, actor=Depends(identity)):
         from .extended_store import ExtendedStore
-        return ExtendedStore(store).team_read(actor, project_id, list, include_closed)
+        return ExtendedStore(store).team_read(actor, project_id, list, include_closed, include_archived)
 
     @app.post('/v1/projects/{project_id}/team-work', operation_id='kairos_team_work_write')
     def write_team_work(project_id: str, payload: m.WorkStateChange, actor=Depends(identity)):
         from .extended_store import ExtendedStore
         return ExtendedStore(store).team_write(actor, project_id, payload.list, payload.fields, payload.request_id, payload.expected_version)
+
+    @app.post('/v1/projects/{project_id}/team-work/archive', operation_id='kairos_team_work_archive', response_model=m.WorkListArchived)
+    def archive_team_work(project_id: str, payload: m.WorkListArchive, actor=Depends(identity)):
+        """Archives a list of the team, or brings it back. Nothing is deleted; writing in the list brings it back as well."""
+        from .extended_store import ExtendedStore
+        return ExtendedStore(store).team_archive(actor, project_id, payload.list, payload.archived, payload.expected_version)
 
     @app.get('/v1/projects/{project_id}/team-search', operation_id='kairos_team_search')
     def team_search(project_id: str, query: str = Query(default='', max_length=2000), limit: int = Query(default=20, ge=1, le=100), actor=Depends(identity)):

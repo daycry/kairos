@@ -341,8 +341,10 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Retire a document | `DELETE /v1/projects/{project_id}/documents/{document_id}` | Publish and, for validated documents, validate | — |
 | Read own work | `GET /v1/projects/{project_id}/work-state` | Read | — |
 | Save own work | `POST /v1/projects/{project_id}/work-state` | Read and write | — |
+| Archive an own list or bring it back | `POST /v1/projects/{project_id}/work-state/archive` | Read and write | — |
 | Read team work | `GET /v1/projects/{project_id}/team-work` | Read | — |
 | Save team work | `POST /v1/projects/{project_id}/team-work` | Read and write | — |
+| Archive a list of the team or bring it back | `POST /v1/projects/{project_id}/team-work/archive` | Read and write | — |
 | See the corpora | `GET /v1/projects/{project_id}/corpora` | Read | — |
 | Create a corpus | `POST /v1/projects/{project_id}/corpora` | Read and write | — |
 | Prepare or restart a conversation | `POST /v1/projects/{project_id}/corpora/{name}/prime` | Read and write | — |

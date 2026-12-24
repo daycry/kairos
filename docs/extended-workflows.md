@@ -104,6 +104,14 @@ a bounded view of current shared work. These are evidence views, not generated
 reports or validated knowledge. Completed and dropped tasks are hidden by default.
 Use `include_closed` to inspect them in a selected list.
 
+A list that is no longer needed is archived from the portal, or with
+`POST /v1/projects/{project_id}/team-work/archive` and
+`{ "list": "release", "expected_version": 3 }` (`work-state/archive` for an own
+one). It leaves the reads, the search and the brief, but nothing is deleted: it
+still counts in the quotas. To see it, ask for it by name or use
+`include_archived=true` in REST; it carries `archived_at`. It comes back with
+`"archived": false`, or when another task is saved in it.
+
 REST uses `GET /v1/projects/{project_id}/team-work` and `POST` at the same path.
 The POST body is `{ "list": "release", "fields": { "task": "Review sources",
 "status": "doing" }, "request_id": "stable-request-id", "expected_version": 0 }`.

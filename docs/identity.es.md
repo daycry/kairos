@@ -335,8 +335,10 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Retirar documento | `DELETE /v1/projects/{project_id}/documents/{document_id}` | Publicación y, para documentos validados, validación | — |
 | Leer trabajo propio | `GET /v1/projects/{project_id}/work-state` | Lectura | — |
 | Guardar trabajo propio | `POST /v1/projects/{project_id}/work-state` | Lectura y escritura | — |
+| Archivar una lista propia o recuperarla | `POST /v1/projects/{project_id}/work-state/archive` | Lectura y escritura | — |
 | Leer trabajo de equipo | `GET /v1/projects/{project_id}/team-work` | Lectura | — |
 | Guardar trabajo de equipo | `POST /v1/projects/{project_id}/team-work` | Lectura y escritura | — |
+| Archivar una lista del equipo o recuperarla | `POST /v1/projects/{project_id}/team-work/archive` | Lectura y escritura | — |
 | Ver corpus | `GET /v1/projects/{project_id}/corpora` | Lectura | — |
 | Crear corpus | `POST /v1/projects/{project_id}/corpora` | Lectura y escritura | — |
 | Preparar o reiniciar conversación | `POST /v1/projects/{project_id}/corpora/{name}/prime` | Lectura y escritura | — |
