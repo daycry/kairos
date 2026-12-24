@@ -2422,9 +2422,19 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `E2E` → exit 0
 
 **Criterios de aceptación**
-- [ ] Compartir, cambiar nivel, quitar y transferir con el efecto de CA-11 y CA-12
+- [x] Compartir, cambiar nivel, quitar y transferir con el efecto de CA-11 y CA-12 — el portal: `members-panel.test.mjs`, 14 pruebas con una API simulada. El efecto en el servidor ya estaba y no cambia: `MemberTests` y `ProjectOwnerTests` (`test_access_authz.py`) y `test_revocation_matrix.py`. Los dos juntos solo los recorre `E2E-06`, sin ejecutar
 
 **Notas**: 10 h de K7 + 8 h de K0-b (P3 3).
+
+- **Rojos observados**: 25 de 25 antes de escribir los paneles: `members-panel` 14, Captura 5, Claves 1, Conectar agente 4 y la pestaña en `portal-routes` 1. Después, el del resultado de «Copiar», que salió al mirar la página.
+- **Pruebas adaptadas**: con un proyecto elegido en el menú, Captura ya no enseña el formulario de otro (antes lo hacía sin decirlo); el aviso dice «Este servidor no extrae hechos»; Claves pide `?project_id=`. El commit de Captura (`9783ece`) dejó en rojo la prueba de ese aviso en `home-panel`; la corrige `01bfe4d`.
+- **Sin cambios en el servidor ni en el contrato.** El cliente del portal acepta ahora un 204, da su propia espera a `/v1/users/lookup` (su límite de 15 minutos habría parado todo el portal) y dice los errores de miembros y transferencia.
+- **Decisiones que DC-11 no fija**: Compartir solo aparece a quien administra algún proyecto o tiene una oferta; se confirma solo lo que quita permisos; el proyecto se ofrece a alguien que ya tiene acceso, y un administrador global puede ofrecérselo a sí mismo; quitar el acceso a quien tiene la oferta la retira antes, porque el servidor la conserva y podría aceptarla; añadir a quien ya está no cambia su nivel, lleva a su fila.
+- **Lo que la API no permite**: quien no administra no puede ver con quién comparte ni salir (403); Captura le dice su acceso y a quién pedírselo. Quien recibe una oferta ve el identificador del proyecto, no quién lo ofrece: la API solo da un identificador de usuario. A quien administra no se le baja el nivel: hay que quitarle el acceso y volver a dárselo.
+- **Órdenes de Conectar agente**: contrastadas con `docs/install.md`, `docs/identity.md` y el README, `getting-started.md` y `sync.md` de `kairos-mem` 1.5.0. No se ha ejecutado ninguna aquí. Cursor sigue sin probar y la página lo dice. La versión está escrita en `agent-panel.ts`: se cambia con cada publicación de `kairos-mem`.
+- **En el navegador, con el build y una API falsa**, a 1280 y 375 px: dar acceso y su error, bajar un nivel, ofrecer, ver la oferta en Inicio, aceptar, salir, extraer lo parado, Claves, y Cursor sin navegador; sin desplazamiento lateral y con el foco en el resultado. Ahí salieron, y se corrigieron, «Quitar acceso» antes que el nivel, las insignias y los botones pegados, las órdenes cortadas en el móvil y el resultado de «Copiar» fuera de la vista.
+- **Verde en local**: `npm test` 387 de 387 (eran 362), typecheck y build; `test_portal_parity` 3 y `test_docs_bilingual` 8.
+- **Pendiente para T-93**: `E2E-06` y la parte de `E2E-11`, escritas y sin ejecutar (solo sintaxis), y `keys_flow`, adaptado a lo plegado. **Para T-92**: enseñar la casilla de consentimiento solo con contenido completo.
 
 ### T-92 — Mejoras P3 1, 2, 4, 5 y 6 del portal
 

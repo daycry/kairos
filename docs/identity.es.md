@@ -116,7 +116,7 @@ A partir de aquí, cada titular usa su propia sesión en su terminal. Si usáis 
 
 ## 3. Proyecto propio y compartido
 
-**Portal.** Como Lucía, crea el proyecto en **Proyecto → Captura**. Un administrador general puede dar acceso después a Marta en **Diagnóstico → Usuarios → Editar permisos**. Un propietario que no es administrador general todavía no tiene pantalla para hacerlo: usa la API.
+**Portal.** Como Lucía, crea el proyecto en **Proyecto → Captura**. Después abre **Proyecto → Compartir**, escribe el correo exacto de Marta, elige el nivel y pulsa **Dar acceso**. En la misma página cambias su nivel o le quitas el acceso.
 
 **API.** Quien crea un proyecto es su propietario y tiene todos los permisos. La captura nace desactivada; el ejemplo la abre a resúmenes para que la máquina pueda guardar una nota. Marta debe haber aceptado su invitación.
 
@@ -302,6 +302,16 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Crear proyecto | `POST /v1/projects` | `projects.create` | — |
 | Consultar política | `GET /v1/projects/{project_id}/policy` | Lectura (el portal la muestra al administrar) | — |
 | Guardar política | `PUT /v1/projects/{project_id}/policy` | Administración del proyecto | — |
+| Ver quién puede entrar en un proyecto | `GET /v1/projects/{project_id}/members` | Administración del proyecto, con sesión | — |
+| Buscar a una persona por su correo o usuario exacto | `GET /v1/users/lookup` | Sesión | — |
+| Dar acceso o cambiar el nivel | `PUT /v1/projects/{project_id}/members/{actor_id}` | Administración del proyecto, con sesión | — |
+| Quitar un acceso, o salir | `DELETE /v1/projects/{project_id}/members/{actor_id}` | Administración del proyecto, con sesión | — |
+| Ofrecer el proyecto a otra persona | `PUT /v1/projects/{project_id}/owner` | Propietario o administración general, con sesión | — |
+| Retirar la oferta | `DELETE /v1/projects/{project_id}/owner/offer` | Propietario o administración general, con sesión | — |
+| Aceptar un proyecto | `POST /v1/projects/{project_id}/owner/accept` | Sesión de quien recibe la oferta | — |
+| Rechazar un proyecto | `POST /v1/projects/{project_id}/owner/decline` | Sesión de quien recibe la oferta | — |
+| Ver si el servidor extrae hechos | `GET /v1/projects/{project_id}/capture-policy` | Lectura (el portal la muestra al administrar) | — |
+| Extraer lo que se quedó parado al estar apagada | `POST /v1/projects/{project_id}/extraction/reprocess` | Administración del proyecto | — |
 | Ver lo pendiente y lo nuevo (Inicio) | `GET /v1/overview` | Lectura | — |
 | Buscar | `POST /v1/search` | Lectura | — |
 | Pedir contexto | `POST /v1/context` | Lectura | — |
@@ -339,6 +349,8 @@ El portal pide `GET /v1/users/directory` para mostrar el estado y los permisos e
 **Solo en consola.** `admin set-key-limits` ajusta los límites individuales de una clave. `admin link-identity`, `admin unlink-identity`, `admin list-identities` y `admin set-admin` gestionan las cuentas de Google y la función de administrador general, `admin revoke-keys` revoca de una vez todas las claves de un usuario y `admin revoke-legacy-keys`, las claves `mp_` de [todas las personas](operations-access.es.md#retirar-las-claves-anteriores). Solo están disponibles para el operador.
 
 ## Transferir la propiedad de un proyecto
+
+**Portal.** En **Proyecto → Compartir**, elige a una de las personas con acceso y pulsa **Ofrecer el proyecto**. Verá la oferta en **Inicio** y podrá aceptarla o rechazarla. Hasta entonces no cambia nada, y puedes pulsar **Retirar la oferta**. Quitar el acceso a una persona desde el portal retira también la oferta que tuviera; con la API son dos llamadas distintas.
 
 El propietario o el administrador general puede ofrecer un proyecto no personal con `PUT /v1/projects/{id}/owner` y el cuerpo `{"actor_id":"id-del-receptor"}`. Si el receptor ya es el propietario, el servidor responde 409 `offer_to_owner` y conserva la oferta anterior sin registrar ningún evento. Si admite la oferta, responde 202 y reemplaza la anterior. Hasta que el receptor acepte, el proyecto conserva su propietario, sus permisos y su cómputo de cuota.
 

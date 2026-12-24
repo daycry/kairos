@@ -53,6 +53,9 @@ def start(dsn):
     # The ones the flows of the users administer.
     store.create_user(admin, {'username': 'managed-person', 'project_ids': ['project-a', 'project-b'], 'scopes': ['read', 'admin']})
     store.create_user(admin, {'username': 'delegated-person', 'project_ids': ['project-a'], 'scopes': ['read']})
+    # The ones who share a project of their own (E2E-06): they change nothing that another flow reads.
+    for username in ('share-owner', 'share-member'):
+        store.create_user(admin, {'username': username, 'project_ids': ['project-a'], 'scopes': ['read']})
     manager = store.create_user(admin, {'username': 'project-manager', 'project_ids': ['project-a'], 'scopes': ['read', 'admin']})
     store.create_key({'id': manager['id'], 'credential_type': 'bootstrap'},
                      {'name': 'fixture-read', 'project_ids': ['project-a'], 'scopes': ['read']})
@@ -85,7 +88,7 @@ def start(dsn):
     secret.write('synthetic-client-secret')
     secret.flush()
     google = GoogleStub(time.time)
-    for username in ('fixture-admin', 'alice', 'reader', 'account-user', 'project-manager', 'managed-person', 'delegated-person', 'connect-user', 'apps-user'):
+    for username in ('fixture-admin', 'alice', 'reader', 'account-user', 'project-manager', 'managed-person', 'delegated-person', 'connect-user', 'apps-user', 'share-owner', 'share-member'):
         link(store, username)
     settings = Settings(dsn,public_url=BASE,oidc_google_client_id='test-client',oidc_google_client_secret_file=secret.name,allowed_origins=(BASE,),cookie_secure=False,ollama_url='http://synthetic.invalid',llm_model='synthetic-fixture-model',corpus_answer_enabled=True)
     api = create_app(settings,store=store)

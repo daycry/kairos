@@ -58,7 +58,7 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
         try { await (yes ? api.acceptProject(id) : api.declineProject(id)); }
         catch (error) { if (!refused(error, 'invalid_owner_offer') || signal.aborted) throw error; await refresh(formatError(error)); return; }
         if (signal.aborted) return;
-        if (yes) await moved(id, ['El proyecto «', isolated(id), '» ya es tuyo.']); else await refresh('Oferta rechazada.');
+        if (yes) await moved(id, ['El proyecto «', title(id), '» ya es tuyo.']); else await refresh('Oferta rechazada.');
       });
       return box;
     }));
@@ -91,10 +91,10 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
     box.append(heading); if (badges.childNodes.length) box.append(badges);
     box.append(el('p', 'hint', member.owner || member.admin ? adminHelp : member.level ? `${levelName(member.level)}. ${levelHelp[member.level]}` : permissionNames(member.permissions)));
     if (member.owner) return box;
-    const form = el('form', 'access-actions'); form.setAttribute('aria-labelledby', heading.id); const feedback = formError(form); const controls: { disabled: boolean }[] = [];
+    const form = el('form', 'access-actions'); form.setAttribute('aria-labelledby', heading.id); const feedback = el('p', 'form-status'); feedback.setAttribute('role', 'status'); const controls: { disabled: boolean }[] = [];
     if (member.admin) { if (!me) box.append(el('p', 'hint', 'Para dejarle solo leer o escribir, quítale el acceso y vuelve a dárselo con ese nivel.')); }
     else {
-      const wanted = levelField(form, 'member-level', member.level ?? '', capabilities.projects?.[id]?.share ?? []); const send = submitButton(form, 'Cambiar nivel'); controls.push(wanted, send);
+      const wanted = levelField(form, 'member-level', member.level ?? '', capabilities.projects?.[id]?.share ?? []); const send = submitButton(form, 'Cambiar nivel'); send.className = 'button secondary'; controls.push(wanted, send);
       form.addEventListener('submit', event => {
         event.preventDefault(); const level = wanted.value as ShareLevel | '';
         if (!level || level === member.level) { feedback.textContent = level ? 'Ya tiene ese nivel.' : 'Elige un nivel.'; return; }
@@ -105,7 +105,7 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
         confirmAction(signal, 'Cambiar el nivel', ['«', name(), `» dejará ${less} en «`, title(id), '». Vale también para sus agentes y tokens, desde su próxima petición. Lo guardado no se borra.'], () => void change());
       });
     }
-    const end = button(me ? 'Salir del proyecto' : 'Quitar acceso', me ? leave : remove, 'button danger quiet'); end.setAttribute('aria-describedby', heading.id); controls.push(end); form.insertBefore(end, feedback); box.append(form);
+    const end = button(me ? 'Salir del proyecto' : 'Quitar acceso', me ? leave : remove, 'button danger quiet'); end.setAttribute('aria-describedby', heading.id); controls.push(end); form.append(end, feedback); box.append(form);
     return box;
 
     function remove(): void {

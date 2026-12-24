@@ -110,18 +110,3 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
     box.append(status);
   }
 }
-
-/** The address an agent needs. Anyone who can enter can connect one: the consent decides what it reaches. */
-export function mountConnect({ target }: { target: HTMLElement }): void {
-  const onboarding = panel('Conectar un agente', 'Basta con la dirección de la plataforma: al conectarse, el programa abre el navegador y tú decides a qué proyectos llega. Solo una automatización sin navegador necesita un token.');
-  const gateway = location.origin;
-  const endpoint = field(onboarding, 'Dirección de la plataforma', { name: 'agent-endpoint', value: gateway, hint: 'Usa una dirección HTTPS accesible desde el equipo del agente.' }) as HTMLInputElement;
-  endpoint.readOnly = true;
-  onboarding.append(el('p', 'hint', 'Conecta el cliente MCP a /mcp/ y la API HTTP a /v1 en esta dirección. La captura se activa por proyecto y cliente.'));
-  const status = formError(onboarding);
-  onboarding.append(button('Copiar dirección', async () => {
-    try { await navigator.clipboard.writeText(gateway); status.textContent = 'Dirección copiada.'; }
-    catch { endpoint.select(); status.textContent = 'Dirección seleccionada. Usa Copiar en el navegador.'; }
-  }, 'button secondary'));
-  target.append(onboarding);
-}
