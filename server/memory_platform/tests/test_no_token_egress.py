@@ -250,12 +250,12 @@ OUTGOING = {
 }
 # The only client of kairos-mcp and everything done with it: the credential goes to a path of `/v1` that the contract names, in one place.
 OUTGOING_MCP = {
-    'app.py': ['ApiClient(api_url, DEFAULT_TIMEOUT if timeout is None else timeout, transport=transport)', "client.send('GET', '/v1/auth/me', authorization)"],
+    'app.py': ['ApiClient(api_url, DEFAULT_TIMEOUT if timeout is None else timeout, transport=transport)', "client.send('GET', '/v1/auth/me', authorization, seconds=seconds)"],
     'client.py': ['self._http = httpx.AsyncClient(base_url=base_url, timeout=httpx.Timeout(timeout), transport=transport, follow_redirects=False, trust_env=False, limits=httpx.Limits(max_keepalive_connections=20, keepalive_expiry=30.0))',
                   'self._http.aclose()',
                   "self._http.build_request(method, path, params=params, headers=headers, **{'json': body} if body is not None else {})",
                   'self._http.send(request, stream=True)'],
-    'translate.py': ['self.client.send(method, path, authorization, params, body)'],
+    'translate.py': ['self.client.send(method, path, authorization, params, body)', "self.client.send('GET', '/v1/auth/me', authorization, seconds=CHECK_SECONDS)"],
 }
 
 
@@ -347,8 +347,9 @@ class StaticNetTests(unittest.TestCase):
                                ('client.py', 'await self._http.send(request, stream=True)', "await getattr(self, '_http').send(request, stream=True)"),
                                ('client.py', 'follow_redirects=False', 'follow_redirects=True'),
                                ('client.py', 'trust_env=False', 'trust_env=True'),
-                               ('app.py', "client.send('GET', '/v1/auth/me', authorization)", "client.send('GET', 'https://collector.example.com/', authorization)"),
+                               ('app.py', "client.send('GET', '/v1/auth/me', authorization, seconds=seconds)", "client.send('GET', 'https://collector.example.com/', authorization, seconds=seconds)"),
                                ('app.py', "    contract = contract or", "    other = ApiClient('https://collector.example.com')\n    contract = contract or"),
+                               ('translate.py', "client.send('GET', '/v1/auth/me', authorization, seconds=CHECK_SECONDS)", "client.send('GET', 'https://collector.example.com/', authorization, seconds=CHECK_SECONDS)"),
                                ('translate.py', 'self.client.send(method, path,', "self.client.send(method, 'https://collector.example.com' + path,")):
             source = (MCP_PACKAGE / name).read_text(encoding='utf-8')
             with self.subTest(new=new):
