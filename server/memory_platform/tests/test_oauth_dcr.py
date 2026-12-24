@@ -151,6 +151,15 @@ class RegisterTests(UsersFixture):
             with self.subTest(uris=uris):
                 self.refused(self.register(redirect_uris=uris), 'invalid_redirect_uri')
 
+    def test_cursor_registers_the_loopback_and_its_own_page_and_the_host_of_the_page_has_to_be_allowed(self):
+        """As its documentation says: both addresses in one registration. One that is not allowed refuses it whole, so without its host Cursor does not connect to this computer either."""
+        uris = ['http://localhost:8787/callback', 'https://www.cursor.com/agents/mcp/oauth/callback']
+        for hosts in ((), ('cursor.com',), ('app.example.com',)):
+            with self.subTest(hosts=hosts):
+                self.refused(self.register(self.server(oauth_redirect_hosts=hosts), redirect_uris=uris), 'invalid_redirect_uri')
+        answer = self.register(self.server(oauth_redirect_hosts=('www.cursor.com',)), redirect_uris=uris)
+        self.assertEqual((answer.status_code, answer.json()['redirect_uris']), (201, uris), answer.text)
+
     def test_a_client_that_is_not_public_or_asks_for_nothing_we_give(self):
         for name, values in (('token_endpoint_auth_method', ('client_secret_basic', 'client_secret_post', 'private_key_jwt', ..., None, ['none'])),
                              ('grant_types', ([], ['refresh_token'], [DEVICE], ['client_credentials', 'password', 'implicit'], 'authorization_code', [['authorization_code']], None, {})),

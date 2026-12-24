@@ -140,7 +140,7 @@ They are three separate projects. Each one works without the other two.
 | [**kairos-mem**](https://github.com/daycry/kairos-mem) | Memory plugin for Claude Code, Codex and OpenCode 2. It keeps on your disk, without an account, the decisions and pending items of each session, and gives them to the agent in the next one | It can sync that memory with a Kairos server that includes OAuth for clients. Version 0.6.0 does not: with it, the plugin only works in local |
 | [**custom-agents**](https://github.com/daycry/custom-agents) | Development workflow: requirements, plan, review and evidence | It publishes approved knowledge in Kairos and shares the state of the work. [Integration](docs/integration.md) |
 
-**`kairos-mem` cannot connect to Kairos 0.6.0.** `kairos-mem login` needs a server that is also an OAuth server for clients, which arrives in a version after 0.6.0; its [contract](docs/contracts/kairos-oauth-clients.md) is still a draft. The API keys of Kairos do not replace it: `kairos-mem` has no command to connect with one. Today agents reach the server with the client and the key described above, or with the [MCP registered by hand](docs/integration.md#short-list-of-tools-for-agents).
+**`kairos-mem` cannot connect to Kairos 0.6.0.** `kairos-mem login` needs a server that is also an OAuth server for clients, which arrives in a version after 0.6.0 ([contract](docs/contracts/kairos-oauth-clients.md)). The API keys of Kairos do not replace it: `kairos-mem` has no command to connect with one. Today agents reach the server with the client and the key described above, or with the [MCP registered by hand](docs/integration.md#short-list-of-tools-for-agents).
 
 ## Security and privacy
 

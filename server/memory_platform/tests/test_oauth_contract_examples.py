@@ -1,7 +1,6 @@
 """CA-48 (T-71): every example of `docs/contracts/kairos-oauth-clients.examples.json` against the answer of this server, which is the contract that `kairos-mem` implements.
 
-Each example is asked for in its own server, with the address of the examples, after what it needs has happened (`EXAMPLES`). What the server cannot answer yet is in `NOT_YET`, with its reason, and
-that list fails by itself as soon as the server can."""
+Each example is asked for in its own server, with the address of the examples, after what it needs has happened (`EXAMPLES`)."""
 import copy
 import json
 import re
@@ -9,9 +8,8 @@ import unittest
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from fastapi.routing import APIRoute
-
 from memory_platform.app import create_app
+from memory_platform.auth import token_hash
 from memory_platform.config import Settings
 from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.chain_harness import ChainClient
@@ -23,10 +21,6 @@ BY_ID = {example['id']: example for example in CONTRACT['examples']}
 URL = CONTRACT['base_url']
 ACCEPT = {'Accept': 'application/json, text/event-stream'}
 CALL = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'projects', 'arguments': {}}}
-DEVICE_ROUTE = '/oauth/device_authorization'
-DEVICE = 'the device flow is T-68: this server does not have its routes yet'
-NOT_YET = {name: DEVICE for name in ('device-authorization', 'device-authorization-foreign-resource', 'device-custom-agents-refused', 'device-authorization-rate-limited', 'device-token-pending',
-                                     'device-token-slow-down', 'device-token-approved', 'device-token-reused', 'device-token-expired', 'device-token-denied')}
 MISSING = object()
 
 
@@ -209,6 +203,31 @@ class Examples(UsersFixture):
         cookie = self.browser['Cookie']
         return self.ask(example, headers={'Origin': URL}, key_id=made['id'], session=cookie, csrf_token=self.csrf)
 
+    # ---- a program without a browser ----
+    def device(self, decision=None):
+        """The `device_code` of a request of the example, which the user decided if there is a `decision`."""
+        started = self.ask(BY_ID['device-authorization'])
+        self.assertEqual(started.status_code, 200, started.text)
+        if decision is not None:
+            headers = {**self.browser, 'X-CSRF-Token': self.csrf}
+            verified = self.http.post('/v1/oauth/device/verify', json={'user_code': started.json()['user_code']}, headers=headers)
+            self.assertEqual(verified.status_code, 200, verified.text)
+            decided = self.http.post('/v1/oauth/requests/%s/decision' % verified.json()['request_id'], json=decision, headers=headers)
+            self.assertEqual(decided.status_code, 200, decided.text)
+        return started.json()['device_code']
+
+    def polled(self, example, decision=None, before=()):
+        """The question of the example, after others: `before` are the errors they got, None for a token."""
+        code = self.device(decision)
+        for error in before:
+            self.assertEqual(self.ask(example, device_code=code).json().get('error'), error)
+        return self.ask(example, device_code=code)
+
+    def expired(self, example):
+        code = self.device()
+        self.observer.execute("UPDATE memory.oauth_grants SET created_at=created_at-interval '601 seconds',expires_at=expires_at-interval '601 seconds' WHERE device_code_hash=%s", (token_hash(code),))
+        return self.ask(example, device_code=code)
+
     def limited(self, example):
         """The one after as many as the description says."""
         for _ in range(int(re.match(r'The (\d+)', example['description']).group(1)) - 1):
@@ -216,6 +235,7 @@ class Examples(UsersFixture):
         return self.ask(example)
 
 
+ALLOW = {'approve': True, 'project_ids': [Examples.PROJECT], 'level': 'read_write', 'ttl_days': 90}
 EXAMPLES = {
     **dict.fromkeys(('as-metadata', 'protected-resource-v1', 'protected-resource-mcp', 'authorize-redirects-to-consent', 'authorize-plain-refused', 'authorize-foreign-resource',
                      'authorize-custom-agents-refused', 'authorize-redirect-other-path-refused', 'token-unknown-client', 'token-custom-agents-refused', 'token-missing-grant-type', 'v1-without-token',
@@ -234,6 +254,14 @@ EXAMPLES = {
     # A message that the server reads: one that is not of MCP is a 400 whoever sends it.
     'mcp-revoked-or-expired-token': lambda test, example: test.ask(example, headers=ACCEPT, json=CALL),
     'token-rate-limited': Examples.limited,
+    **dict.fromkeys(('device-authorization', 'device-authorization-foreign-resource', 'device-custom-agents-refused'), Examples.plain),
+    'device-authorization-rate-limited': Examples.limited,
+    'device-token-pending': Examples.polled,
+    'device-token-slow-down': lambda test, example: test.polled(example, before=('authorization_pending',)),
+    'device-token-approved': lambda test, example: test.polled(example, ALLOW),
+    'device-token-reused': lambda test, example: test.polled(example, ALLOW, before=(None,)),
+    'device-token-expired': Examples.expired,
+    'device-token-denied': lambda test, example: test.polled(example, {'approve': False}),
 }
 # What the browser takes back to the client: an address, and no answer of the server to compare.
 REDIRECTS = {'callback-approved': lambda test: test.decide(), 'callback-declined': lambda test: test.decide(approve=False)}
@@ -276,25 +304,11 @@ class ContractTests(Examples):
 
 
 class CoverageTests(unittest.TestCase):
-    def test_no_example_is_left_without_a_test_or_a_reason(self):
+    def test_no_example_is_left_without_a_test(self):
         self.assertEqual(len(BY_ID), len(CONTRACT['examples']), 'an id that repeats')
-        tables = (EXAMPLES, REDIRECTS, NOT_YET)
+        tables = (EXAMPLES, REDIRECTS)
         self.assertEqual(sorted(name for table in tables for name in table), sorted(BY_ID), 'each example is in one table, and only in one')
         self.assertEqual((CONTRACT['contract_version'], CONTRACT['status']), (1, 'stable'))
-
-    def test_the_examples_of_the_device_flow_come_in_with_its_routes(self):
-        """The one to turn red when the branch with T-68 is merged: move the examples of `NOT_YET` to `EXAMPLES`."""
-        paths = {route.path for route in create_app(Settings('unused', public_url=URL)).routes if isinstance(route, APIRoute)}
-        self.assertIn('/oauth/token', paths)
-        self.assertEqual(self.out_of_date(paths), [])
-        self.assertEqual(self.out_of_date(paths | {DEVICE_ROUTE}), sorted(NOT_YET), 'the guard sees the route')
-        for name in NOT_YET:
-            request = BY_ID[name]['request']
-            self.assertTrue(request['path'] == DEVICE_ROUTE or 'device_code' in request['form'], name + ' does not need the device flow')
-
-    @staticmethod
-    def out_of_date(paths):
-        return sorted(NOT_YET) if DEVICE_ROUTE in paths else []
 
 
 if __name__ == '__main__':

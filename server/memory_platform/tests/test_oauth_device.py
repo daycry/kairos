@@ -13,6 +13,7 @@ from memory_platform.admin import prune_tables
 from memory_platform.auth import token_hash
 from memory_platform.config import RETENTION_DEFAULTS
 from memory_platform.errors import MemoryError, NotFound, StoreBusy
+from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_oauth_authorize import BACK, NOT_FOUND, URL
 from memory_platform.tests.test_oauth_token import FORM, TokenFixture

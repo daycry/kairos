@@ -178,7 +178,7 @@
     {
       "id": "callback-declined",
       "section": "4",
-      "redirect": "http://127.0.0.1:53682/callback?error=access_denied&error_description=The+user+refused&state=synthetic-state-0001&iss=https%3A%2F%2Fkairos.example.test"
+      "redirect": "http://127.0.0.1:53682/callback?error=access_denied&error_description=The%20user%20refused&state=synthetic-state-0001&iss=https%3A%2F%2Fkairos.example.test"
     },
     {
       "id": "token-authorization-code",
