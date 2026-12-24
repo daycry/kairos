@@ -28,7 +28,7 @@ test-plan: test-plan.md
 
 > **Quién ejecuta.** Implementa y revisa **Claude Opus**, nunca Codex (usuario, 2026-12-14). La revisión de seguridad (CA-56) la hace una instancia de Opus con contexto propio que no implementó esa superficie.
 
-> **Repositorios.** Sin campo `Repo`: monorepo `daycry/kairos` (worktree `kg-oauth-identity`, rama `feat/oauth-identity`). Con `Repo: daycry/kairos-mem`: clon `C:\Users\46066917X\OneDrive\Development\docker\kairos-mem`, rutas relativas a él y su `docs/plan-extraccion.md` (`cf50419`).
+> **Repositorios.** Sin campo `Repo`: monorepo `daycry/kairos` (worktree `kg-oauth-identity`, rama `feat/oauth-identity`). Con `Repo: daycry/kairos-mem`: clon `~\OneDrive\Development\docker\kairos-mem`, rutas relativas a él y su `docs/plan-extraccion.md` (`cf50419`).
 
 > **Restricciones duras.** Nada contra `knowledge-graphs-*` (base, contenedores, volúmenes, redes), el portal desplegado ni Google real fuera de CA-55. Migraciones solo aditivas: la versión 16 se cierra en la fase 4. Contratos solo crecen según DC-09 (34 herramientas, mismo orden). Docker en primer plano y de uno en uno; ensayos en proyectos `kairos-oauth-*` desechables. Ningún secreto real en el repo ni en una imagen. `docker-compose.yml` y `web/nginx.conf` los usa la instalación viva: no se recrean sus servicios. Fin de línea conservado (`* -text`). Reloj inyectado, sin `sleep`.
 

@@ -96,7 +96,8 @@ Request identity is scoped to actor and project, while the list and version are
 shared across actors. Reads include `updated_by_username` and `updated_with`, who
 edited the list last and with what: `{"kind": "session", "name": null}` from the
 portal, or the kind and the name of the credential (`oauth`, `ci`, `legacy`); it
-is null for an edit made before this version.
+is null for an edit made before this version. The name is null unless the edit is
+yours or you administer the project.
 Receipts include `updated_by`; the immutable entry also
 retains its actor. The last writer cannot impersonate another actor by setting a
 field in the state.

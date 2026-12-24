@@ -17,11 +17,13 @@ function matchesWork({ project, list }: Entry, query: string): boolean {
 }
 function closed(task: Record<string, Scalar>): boolean { return task.status === 'done' || task.status === 'dropped'; }
 const means: Record<string, string> = { oauth: 'la aplicación ', ci: 'el token ', legacy: 'la clave ' };
-/** Who, and with what: the portal, an application, a token or a key by the name its owner gave it. */
+const unnamed: Record<string, string> = { oauth: 'una aplicación', ci: 'un token', legacy: 'una clave' };
+/** Who, and with what: the portal, an application, a token or a key, by its name if the server gives it: only to its owner and to whoever administers the project. */
 function lastEdit(username: string, used: WorkList['updated_with']): HTMLElement {
   const said = element('span', '', 'Última edición: '); said.append(isolated(username));
   if (used?.kind === 'session') said.append(element('span', '', ', desde el portal'));
   else if (used?.name) said.append(element('span', '', `, con ${means[used.kind] ?? ''}`), isolated(used.name));
+  else if (used && unnamed[used.kind]) said.append(element('span', '', `, con ${unnamed[used.kind]}`));
   return said;
 }
 const doing = (list: WorkList) => list.state.fields.status === 'doing' || Object.values(list.state.tasks).some(task => task.status === 'doing');

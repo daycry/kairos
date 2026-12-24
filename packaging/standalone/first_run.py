@@ -512,7 +512,7 @@ def only_one(wait=0):
                 break
             except BlockingIOError:
                 if time.monotonic() >= limit:
-                    raise Busy('Otro proceso está cambiando la configuración. Espera a que termine y repite el comando. No se ha cambiado nada.') from None
+                    raise Busy('Otro proceso está cambiando la configuración. Espera a que termine y repite el comando. Si nadie más la está cambiando, para los servicios de Kairos y repítelo. No se ha cambiado nada.') from None
             time.sleep(0.1)
         yield
     finally:

@@ -45,8 +45,8 @@ class MCPBoundaryTests(ChainMode, unittest.TestCase):
         from memory_platform.store_ingest import IngestMixin
 
         connection = Mock()
-        # A new request (no previous receipt), followed by the locked project policy.
-        connection.execute.return_value.fetchone.side_effect = [None, {'policy': {'capture_mode': 'off'}}]
+        # A new request (no previous receipt) in a project whose policy is off, in whatever order the store reads them.
+        connection.execute.side_effect = lambda sql, *params: Mock(fetchone=Mock(return_value={'policy': {'capture_mode': 'off'}} if 'FROM memory.projects' in sql else None))
         self.store.transaction.return_value = nullcontext(connection)
         self.store.ingest_event.side_effect = IngestMixin.ingest_event.__get__(self.store)
 

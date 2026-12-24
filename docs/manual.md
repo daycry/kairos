@@ -231,7 +231,7 @@ With `write` and capture on you can:
 
 ### Equipo (Team)
 
-The lists that everybody with `read` on the project can see. **Última edición** (Last edit) says who changed the list last and with what: the portal, an application, a token or a key. If two people change the same version, the second one is told and nothing is overwritten.
+The lists that everybody with `read` on the project can see. **Última edición** (Last edit) says who changed the list last and with what: the portal, an application, a token or a key. The name of that application, token or key is only for its owner and for whoever administers the project. If two people change the same version, the second one is told and nothing is overwritten.
 
 ### Mías (Mine)
 
