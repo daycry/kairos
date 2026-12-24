@@ -16,7 +16,7 @@ La búsqueda y la escritura funcionan aunque el servidor no tenga modelo de leng
 
 Configura un solo servidor MCP llamado `kairos`: dirección base, proyecto y fichero de clave. El agente no necesita conocer los componentes internos, acceder a carpetas remotas ni ejecutar indexaciones.
 
-Crea claves separadas por integración y limita sus permisos. Para consultar y publicar documentos validados en un proyecto basta con `read`, `publish` y `validate`. La [guía de identidad](identity.es.md) muestra cómo emitir, rotar y retirar la clave. La política de captura es una condición adicional: tener `write` no permite saltarse una captura desactivada.
+Crea claves separadas por integración y limita sus permisos. Para consultar y publicar documentos validados en un proyecto, elige **Lectura y escritura**. Ese nivel incluye también `write`: `publish` y `validate` ya no se dan sin él. La [guía de identidad](identity.es.md) muestra cómo emitir, rotar y retirar la clave. La política de captura es una condición adicional: tener `write` no permite saltarse una captura desactivada.
 
 Comprueba la conexión con `projects` y `capture_policy`. Una clave sin `write` puede consultar la política y recibe `capture_allowed: false`.
 

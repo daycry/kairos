@@ -78,7 +78,9 @@ Las claves `mp_…` de la 0.6.0 y versiones anteriores siguen valiendo, y muchas
    docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-legacy-keys --dry-run
    ```
 
-2. Cambia cada programa: conéctalo con OAuth o dale un token de CI.
+2. Cambia cada programa: conéctalo con OAuth o dale un token de CI. **No olvides las claves que usas como administrador**, porque también se retiran:
+   - **La de `--verify-key-file`.** Como administrador general, crea en **Configuración → Tokens y claves** un token de CI con todos los proyectos y el nivel **Lectura**, guárdalo en ese fichero y compruébalo con `python scripts/deploy-memory.py --apply --verify-key-file <fichero>` en tu próxima actualización. Un token admite hasta 100 proyectos. Caduca, así que cámbialo antes.
+   - **Las de tus propios guiones y tareas programadas.** Da a cada uno un token de CI solo con sus proyectos y su nivel.
 3. Retíralas todas a la vez:
 
    ```sh

@@ -250,6 +250,13 @@ def backfill_chunks(store, model, *, batch=200, max_jobs=None, project=None, ret
     return {'enqueued': enqueued, 'derived': derived, 'failed': failed, 'pending': pending, 'remaining': remaining, 'batches': batches, 'embedding_filled': filled, 'stale_marked': stale}
 
 
+def family_in_use():
+    """The other keys that count their quota in the row `t` (`quota_root_id`) and are not dead yet: while there is one, `t` stays, because `_describe` needs it. A root that names itself does not count: it is dead.
+    A function and not a constant: it reads `memory.api_keys`, and `test_auth_cache` lists the functions that may."""
+    return ('SELECT 1 FROM memory.api_keys k WHERE k.quota_root_id = t.id '
+            'AND (k.expires_at IS NULL OR k.expires_at >= %(cutoff)s) AND (k.revoked_at IS NULL OR k.revoked_at >= %(cutoff)s)')
+
+
 # Retention (decision P-03): what `prune-tables` may delete, per table. `%(cutoff)s` is the instant that the window ends at (rows OLDER than it go; a row exactly at it stays).
 # Nothing here is a migration, and every statement takes its values as parameters. Rows are walked in ascending key order with a cursor (`id > after`, `after` starting at the
 # second element), so a batch never looks again at what an earlier one already deleted.
@@ -263,7 +270,8 @@ def backfill_chunks(store, model, *, batch=200, max_jobs=None, project=None, ret
 #   oauth_grants    sign-ins of an OAuth client that are over (`expires_at`: 24 hours after it got its token, or the end of its time if it never did). The ones of a device, ten minutes after:
 #                   it asks by itself, and has to find out that its time ended (`store_oauth.GRANT_SWEEP`).
 #   api_keys        ONLY the tokens of OAuth applications (`kind='oauth'`), 90 days after they expired or were revoked (FIXED_WINDOWS): each sign-in leaves one. Never a `legacy`, `ci` or
-#                   `service` one: somebody issued it and looks for it in the list, and a key that was rotated holds the quota of its successors.
+#                   `service` one: somebody issued it and looks for it in the list. Nor a token that is the root of a quota family (`quota_root_id`) while another key of the family
+#                   enters or ended less than 90 days ago: 0.6.0 could rotate a token into a `legacy` key, which does not enter without the row that holds its quota.
 #   jobs            only `failed` jobs, last scheduled (created_at and available_at) before the window, that NO client can still reach (the MCP/REST contract stays as it is):
 #                   no receipt in `projection_receipts` (the receipt references it and says the work was done), not cited by the receipt of any kept `events` row
 #                   (`event_status` and the idempotent `ingest_event` read it), and not a job of the CURRENT version of its document or item (`document_status` lists those and
@@ -282,7 +290,8 @@ RETENTION_TABLES = {
     'oauth_clients': ("t.kind = 'dcr' AND t.last_token_at IS NULL AND t.created_at < %(cutoff)s "
                       "AND NOT EXISTS (SELECT 1 FROM memory.oauth_grants g WHERE g.client_id = t.client_id AND g.expires_at > clock_timestamp())", ''),
     'oauth_grants': ("t.expires_at < %(cutoff)s AND (t.flow = 'code' OR t.expires_at < %(cutoff)s::timestamptz - interval '10 minutes')", ''),
-    'api_keys': ("t.kind = 'oauth' AND (t.expires_at < %(cutoff)s OR (t.revoked_at IS NOT NULL AND t.revoked_at < %(cutoff)s))", ''),
+    'api_keys': ("t.kind = 'oauth' AND (t.expires_at < %(cutoff)s OR (t.revoked_at IS NOT NULL AND t.revoked_at < %(cutoff)s)) "
+                 'AND NOT EXISTS (' + family_in_use() + ')', ''),
     'events': ('t.created_at < %(cutoff)s', ''),  # before `jobs`: a job cited only by an event this run removes can go in the same run
     'jobs': (JOBS_PREDICATE, ''),
 }

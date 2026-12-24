@@ -15,15 +15,15 @@ test('a connected application shows its program, type, projects, permissions and
   const view = await account([app]);
   const [row] = rows(view);
   assert.equal(row.querySelector('h3').textContent, 'Ejemplo');
-  for (const text of ['Aplicación', 'Nombre que dice la aplicación, sin verificar.', 'alpha, beta', 'Lectura', 'Creación', '2026', 'Caducidad', '2999', 'Último uso', 'Sin uso registrado', 'Activa'])
+  for (const text of ['Aplicación', 'Nombre que dice la aplicación, sin verificar.', 'alpha, beta', 'Lectura', 'Creación', '2026', 'Caducidad', '2999', 'Último uso', 'Sin uso registrado', 'Empieza por', 'mpo_AAAAAA', 'Activa'])
     assert.ok(read(row).includes(text), text);
-  assert.ok(!row.textContent.includes('mcp_synthetic') && !row.textContent.includes('mpo_'), 'what says nothing to a person is not shown');
+  assert.ok(!row.textContent.includes('mcp_synthetic'), 'what says nothing to a person is not shown');
   assert.match(view.mount.textContent, /Quien administra un proyecto no ve los de los demás miembros/);
 });
 
 test('each type says what is known of it, and none says that it is verified', async () => {
   const cases = [
-    [{ client_id: 'kairos-mem', client_name: 'Kairos Mem' }, /Aplicación de Kairos\. Cualquier programa de tu equipo puede presentarse así\./],
+    [{ client_id: 'kairos-mem', client_name: 'Kairos Mem' }, /Dice ser la aplicación de Kairos\. Cualquier programa puede presentarse así, en tu equipo o en otro\./],
     [{ client_id: 'https://app.example.com/client.json' }, /Identificada por su dominio: app\.example\.com\. El nombre lo dice la aplicación\./],
     [{ client_id: 'http://app.example.com/client.json' }, /sin verificar/],
     [{ client_name: null, name: 'mcp_synthetic' }, /Aplicación sin nombre/],
@@ -35,6 +35,23 @@ test('each type says what is known of it, and none says that it is verified', as
   const view = await account(cases.map(([change], index) => ({ ...app, id: 'k' + index, ...change })));
   rows(view).forEach((row, index) => { assert.match(read(row), cases[index][1]); assert.doesNotMatch(row.textContent, /(?<!sin )verificad/i); });
   assert.equal(rows(view).length, cases.length);
+});
+
+test('two machines with the same program are told apart by how their tokens start, also when one is revoked', async () => {
+  const mem = { ...app, client_id: 'kairos-mem', client_name: 'Kairos Mem' };
+  const view = await account([{ ...mem, prefix: 'mpo_AAAAAA' }, { ...mem, id: 'k2', prefix: 'mpo_BBBBBB' }, { ...mem, id: 'k3', prefix: undefined }]);
+  const starts = rows(view).map(row => { const at = row.querySelectorAll('dt').findIndex(dt => dt.textContent === 'Empieza por'); return row.querySelectorAll('dd')[at]?.textContent; });
+  assert.deepEqual(starts, ['mpo_AAAAAA', 'mpo_BBBBBB', undefined]);
+  const asked = [];
+  for (const row of rows(view)) {
+    row.querySelector('button').dispatchEvent(new Event('click'));
+    const dialog = view.body.querySelector('dialog');
+    asked.push(read(dialog));
+    dialog.remove();
+  }
+  assert.match(asked[0], /« ?Kairos Mem ?» ?\(empieza por mpo_AAAAAA ?\) perderá el acceso en su próxima petición\./);
+  assert.match(asked[1], /mpo_BBBBBB/);
+  assert.match(asked[2], /« ?Kairos Mem ?» perderá el acceso en su próxima petición\./);
 });
 
 test('the permissions are the name of the level, or one by one when they are none', async () => {
@@ -62,13 +79,13 @@ test('an expired one is said, and a server that does not know the list is not as
 
 test('what an application or a project is called is text, isolated from the rest', async () => {
   const hostile = '\u202E<img src=x onerror=alert(1)>';
-  const view = await account([{ ...app, client_name: hostile, project_ids: [hostile] }]);
+  const view = await account([{ ...app, client_name: hostile, project_ids: [hostile], prefix: hostile }]);
   const [row] = rows(view);
   assert.equal(row.querySelector('img') ?? undefined, undefined);
-  assert.deepEqual(row.querySelectorAll('bdi').map(node => node.textContent), [hostile, hostile]);
+  assert.deepEqual(row.querySelectorAll('bdi').map(node => node.textContent), [hostile, hostile, hostile]);
   await view.click('Revocar');
   const dialog = view.body.querySelector('dialog');
-  assert.equal(dialog.querySelector('bdi').textContent, hostile);
+  assert.deepEqual(dialog.querySelectorAll('bdi').map(node => node.textContent), [hostile, hostile]);
   assert.equal(dialog.querySelector('img') ?? undefined, undefined);
 });
 

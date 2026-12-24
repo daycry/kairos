@@ -32,6 +32,8 @@ Actualiza primero el servidor y después los clientes. Las colas locales de los 
 
 kairos-mcp necesita ahora la variable `KAIROS_PUBLIC_URL`. El Compose del repositorio y el del paquete rápido ya la ponen a partir de `MEMORY_PUBLIC_URL`, así que con ellos no hay nada que hacer, aunque no tengas URL pública. **Si usas un Compose propio, o solo cambias la imagen, añádela a `memory-mcp` antes de actualizar**, con el valor de `MEMORY_PUBLIC_URL` o vacía. Sin ella el contenedor no arranca, su log nombra la variable y los agentes se quedan sin `/mcp/`.
 
+**Si un programa tuyo crea o rota claves con `POST /v1/keys`, cámbialo antes de actualizar**: necesita `ttl_days` y un nivel, y solo funciona con una sesión del portal. Qué cambiar está en el [CHANGELOG](../CHANGELOG.es.md#sin-publicar). Las claves que ya tienes siguen valiendo hasta que las [retires](operations-access.es.md#retirar-las-claves-anteriores).
+
 ### Desde la 0.5.0: entrar con Google
 
 Desde la 0.6.0 las personas entran solo con Google. Los datos y las claves se conservan y los agentes siguen funcionando, pero **nadie puede entrar en el portal hasta que termines estos pasos**:

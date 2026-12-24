@@ -2043,7 +2043,10 @@ def roundtrip(origin, enter, key_directory, root, wait_seconds=90, warnings=None
         if REHEARSAL_PROJECT_ID not in {project['id'] for project in portal.request('/v1/projects')['projects']}:  # a retry of a failed rehearsal finds it
             portal.request('/v1/projects', {'id': REHEARSAL_PROJECT_ID, 'title': 'Three-component rehearsal'})
         portal.request('/v1/projects/' + REHEARSAL_PROJECT_ID + '/policy', {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')  # capture is off by default
-        created = portal.request('/v1/keys', {'name': 'rehearsal-roundtrip', 'project_ids': [REHEARSAL_PROJECT_ID], 'scopes': READ_WRITE, 'ttl_days': 90})
+        # A rollback leaves an earlier server: 0.6.0 and before have no `ttl_days` and refuse a field they do not know. `apps.manage` came in the release that asks for it.
+        may = (portal.request('/v1/auth/me').get('capabilities') or {}).get('actions') or []
+        validity = {'ttl_days': 90} if 'apps.manage' in may else {}
+        created = portal.request('/v1/keys', {'name': 'rehearsal-roundtrip', 'project_ids': [REHEARSAL_PROJECT_ID], 'scopes': READ_WRITE, **validity})
         key_id, token = created['id'], created['token']
         key_directory.mkdir(parents=True, exist_ok=True)
         path = safe_path(key_directory / 'roundtrip.key')

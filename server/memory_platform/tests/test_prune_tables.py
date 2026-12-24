@@ -14,6 +14,7 @@ import uuid
 
 from memory_platform import admin
 from memory_platform.admin import content_manifest, main, prune_tables, store_fingerprints
+from memory_platform.auth import Auth, token_hash
 from memory_platform.config import RETENTION_DEFAULTS, retention_windows
 from memory_platform.errors import NotFound
 from memory_platform.store import Store
@@ -148,6 +149,30 @@ class PruneTests(PruneDatabase):
         self.assertEqual(self.rows('api_keys'), before)
         self.assertEqual(prune_tables(self.store, {**self.windows(), 'api_keys': 1}, batch=1, now=NOW)['tables']['api_keys']['deleted'], 3, 'the 90 days are not configurable')
         self.assertEqual(before - self.rows('api_keys'), {'oauth-expired-91', 'oauth-revoked-91', 'oauth-revoked-91-expired-10'})
+
+    def test_r33_the_root_of_a_family_with_a_key_that_enters_stays(self):
+        """0.6.0 rotated the token of an application into a `legacy` key whose quota is counted in the row of the token (`quota_root_id`): without that row the key does not enter (review, M1)."""
+        dead, live = (91, None), (None, None)
+        families = {'live': [live], 'chain': [dead, live], 'recent': [(89, None)], 'expired-recent-revoked-old': [(89, 91)], 'over': [dead, (-1, 91)], 'alone': [], 'itself': []}
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute("INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES('a1','p1','read')")
+
+            def add(key, kind, ended, root):
+                expires, revoked = (None if days is None else ago(days) for days in ended)
+                c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes,kind,expires_at,revoked_at,created_at,quota_root_id) "
+                          "VALUES(%s,'a1','k',%s,'p','[\"p1\"]','[\"read\"]',%s,%s,%s,%s,%s)", (key, token_hash('mp_' + key), kind, expires, revoked, ago(1000), root))
+            for name, successors in families.items():
+                add(name, 'oauth', dead, name if name == 'itself' else None)
+                for index, ended in enumerate(successors):
+                    add(f'{name}-{index}', 'legacy', ended, name)
+        enters = Auth(self.store)
+        before = self.rows('api_keys')
+        self.assertEqual(enters.authenticate_bearer('mp_live-0')['key_quota']['root'], 'live')
+        self.assertEqual(prune_tables(self.store, self.windows(), dry_run=True, now=NOW)['tables']['api_keys']['would_delete'], 4)
+        self.assertEqual(prune_tables(self.store, self.windows(), batch=1, now=NOW)['tables']['api_keys']['deleted'], 4)
+        self.assertEqual(before - self.rows('api_keys'), {'expired-recent-revoked-old', 'over', 'alone', 'itself'}, 'a family that is over is cleaned')
+        for key in ('live-0', 'chain-1'):
+            self.assertEqual(enters.authenticate_bearer('mp_' + key)['key_id'], key)
 
     def test_a_job_with_a_receipt_is_never_deleted_however_old(self):
         with self.psycopg.connect(self.dsn) as c:

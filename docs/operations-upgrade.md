@@ -32,6 +32,8 @@ Update the server first and the clients afterwards. The local queues of the clie
 
 kairos-mcp now needs the variable `KAIROS_PUBLIC_URL`. The Compose file of the repository and the one of the quick package already set it from `MEMORY_PUBLIC_URL`, so with them there is nothing to do, even if you have no public URL. **If you keep a Compose file of your own, or change only the image, add it to `memory-mcp` before you update**, with the value of `MEMORY_PUBLIC_URL` or empty. Without it the container does not start, its log names the variable and agents lose `/mcp/`.
 
+**If a program of yours creates or rotates keys with `POST /v1/keys`, change it before you update**: it needs `ttl_days` and a level, and only works with a session of the portal. What to change is in the [CHANGELOG](../CHANGELOG.md#unreleased). The keys you already have still work until you [retire them](operations-access.md#retire-the-earlier-keys).
+
 ### From 0.5.0: sign-in with Google
 
 From 0.6.0 people sign in only with Google. Data and keys are kept and agents keep working, but **nobody can enter the portal until you finish these steps**:

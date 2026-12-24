@@ -25,7 +25,7 @@ export const keyKind = ({ kind }: ApiKey): string => kinds[kind ?? 'legacy'] ?? 
 export function keyOrigin({ kind, client_id }: ApiKey): HTMLElement[] {
   if (kind !== 'oauth') return kind === 'legacy' ? [el('p', 'hint', 'De una versión anterior. Sigue funcionando; ya no se crean más de este tipo.')] : [];
   const hint = el('p', 'hint');
-  if (client_id === 'kairos-mem') hint.append(el('span', '', 'Aplicación de Kairos. Cualquier programa de tu equipo puede presentarse así.'));
+  if (client_id === 'kairos-mem') hint.append(el('span', '', 'Dice ser la aplicación de Kairos. Cualquier programa puede presentarse así, en tu equipo o en otro.'));
   else if (client_id?.startsWith('https://') && URL.canParse(client_id)) hint.append(el('span', '', 'Identificada por su dominio: '), isolated(new URL(client_id).host), el('span', '', '. El nombre lo dice la aplicación.'));
   else hint.append(el('span', '', 'Nombre que dice la aplicación, sin verificar.'));
   return [hint];

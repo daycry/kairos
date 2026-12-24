@@ -7,6 +7,8 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 LEVELS = [['read'], ['publish', 'validate', 'write'], ['publish', 'read', 'validate', 'write']]
 # It issues its key only in a server with passwords (0.5.0 or earlier), which has no levels and refuses a field it does not know; in a later one it is given a key (`verify --key-file`).
 EARLIER_SERVERS = {('deploy-memory.py', 'verify_runtime')}
+# It talks to the release just installed or to the one a rollback went back to, and asks the server which it is: `test_rehearsal_three_components` runs both.
+EITHER_SERVER = {('deploy-memory.py', 'roundtrip')}
 
 
 def requests():
@@ -29,14 +31,15 @@ class KeyRequestTests(unittest.TestCase):
     def test_every_new_key_has_a_validity_and_the_permissions_of_a_level(self):
         found = list(requests())
         self.assertGreaterEqual(len(found), 9)
-        self.assertLessEqual(EARLIER_SERVERS, {(script, function) for script, function, _ in found})
+        self.assertLessEqual(EARLIER_SERVERS | EITHER_SERVER, {(script, function) for script, function, _ in found})
         for script, function, fields in found:
             with self.subTest(script=script, function=function):
                 self.assertNotIn('expires_at', fields)
                 if (script, function) in EARLIER_SERVERS:
                     self.assertNotIn('ttl_days', fields)
                     continue
-                self.assertEqual(ast.literal_eval(fields['ttl_days']), 90)
+                if (script, function) not in EITHER_SERVER:
+                    self.assertEqual(ast.literal_eval(fields['ttl_days']), 90)
                 try:
                     scopes = ast.literal_eval(fields['scopes'])
                 except ValueError:

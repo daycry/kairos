@@ -42,13 +42,16 @@ export function mountAppsPanel({ target, api, actorId, signal }: AppsPanel): voi
     const facts = el('dl', 'key-dates');
     const fact = (label: string, ...value: HTMLElement[]) => { const dd = el('dd'); dd.append(...value); facts.append(el('dt', '', label), dd); };
     fact('Tipo', el('span', '', keyKind(item)), ...keyOrigin(item));
+    // How it starts is all that tells two machines with the same program apart: it is in the file or the settings of each one.
+    const start = item.prefix;
+    if (start) fact('Empieza por', isolated(start));
     fact('Proyectos', ...item.project_ids.flatMap((project, index) => index ? [el('span', '', ', '), isolated(project)] : [isolated(project)]));
     fact('Permisos', el('span', '', permissionNames(item.scopes)));
     fact('Creación', el('span', '', date(item.created_at)));
     fact('Caducidad', el('span', '', item.expires_at ? date(item.expires_at) : 'Sin caducidad'));
     fact('Último uso', el('span', '', item.last_used_at ? date(item.last_used_at) : 'Sin uso registrado'));
     const revoke = button('Revocar', () => confirmAction(signal, 'Revocar el acceso',
-      ['«', isolated(name), '» perderá el acceso en su próxima petición. La memoria guardada no se borra.'], () => void end()), 'button danger quiet');
+      ['«', isolated(name), '»', ...(start ? [' (empieza por ', isolated(start), ')'] : []), ' perderá el acceso en su próxima petición. La memoria guardada no se borra.'], () => void end()), 'button danger quiet');
     revoke.setAttribute('aria-describedby', heading.id);
     article.append(heading, badge, facts, revoke);
     async function end() {

@@ -16,7 +16,7 @@ Search and writing work even if the server has no language model. The [key of th
 
 Configure a single MCP server called `kairos`: base address, project and key file. The agent does not need to know the internal components, reach remote folders or run any indexing.
 
-Create separate keys per integration and limit their permissions. To read and publish validated documents in a project, `read`, `publish` and `validate` are enough. The [identity guide](identity.md) shows how to issue, rotate and retire the key. The capture policy is an extra condition: having `write` does not get past a capture that is off.
+Create separate keys per integration and limit their permissions. To read and publish validated documents in a project, choose **Lectura y escritura** (Read and write). That level also includes `write`: `publish` and `validate` are no longer given without it. The [identity guide](identity.md) shows how to issue, rotate and retire the key. The capture policy is an extra condition: having `write` does not get past a capture that is off.
 
 Check the connection with `projects` and `capture_policy`. A key without `write` can read the policy and receives `capture_allowed: false`.
 

@@ -653,6 +653,7 @@ READ_EXCEPTIONS = {
     ('store_access.py', 'AccessMixin._revoke_token'): ({'api_keys'}, False, 'takes the user of the token it revokes, only to audit it; whoever calls proved the token or the code it came from (T-63, T-64)'),
     ('store_access.py', 'AccessMixin.operator_revoke_legacy_keys'): ({'api_keys'}, False, 'operator command: finds the keys of before that it ends or, with `--dry-run`, lists with their owner; nobody is authorized by it (T-71)'),
     ('store_access.py', 'AccessMixin.rotate_key'): ({'api_keys'}, False, 'reads the key it rotates as the resource (its owner, to lock that row and to tell the owner from anyone else; its name, projects, permissions and state, to copy them and to refuse a revoked, expired or rotated one); the caller is decided by `_active`, by `_global_admin` when it is not the owner and by `_delegate` on the projects and permissions of that key, before the locks and again after them'),
+    ('admin.py', 'family_in_use'): ({'api_keys'}, False, 'operator command (admin prune-tables): the condition that keeps a dead token while another key counts its quota in it; nobody is authorized by it (T-70)'),
     ('probe.py', 'probe_state'): ({'project_grants', 'is_admin'}, False, _PROBE + 'it reads whether the probe project already has grants of another actor and whether the service actor is an administrator, to refuse to adopt them'),
     ('probe.py', 'admin_actor'): ({'is_admin'}, False, _PROBE + 'it finds the administrator the command acts as (named by the operator, or the first one), no request is being decided'),
     ('probe.py', 'provision_locked'): ({'is_admin', 'api_keys', 'project_grants'}, False, _PROBE + 'it refuses a service actor that became administrator, WRITES its own `is_admin=false` when it creates it (`probe.py` INSERT of the service actor), inserts the grants of that actor and reads `RETURNING 1` to know which were new, and looks up its own key by hash to rotate it, under an advisory lock'),
@@ -668,8 +669,10 @@ WRITE_TABLES = ('actors', 'project_grants', 'api_keys', 'web_sessions')
 
 
 WEB_SESSIONS_DEAD = '(t.expires_at < %(cutoff)s OR (t.revoked_at IS NOT NULL AND t.revoked_at < %(cutoff)s))'  # the predicate of `admin.py` RETENTION_TABLES: expired, or revoked before the cutoff
-# The same for the tokens of applications (R33), and no other kind of key.
-RETENTION_DEAD = {'web_sessions': WEB_SESSIONS_DEAD, 'api_keys': "t.kind = 'oauth' AND " + WEB_SESSIONS_DEAD}
+# The same for the tokens of applications (R33), and no other kind of key; nor the one that holds the quota of another key that is not dead.
+FAMILY_IN_USE = ('SELECT 1 FROM memory.api_keys k WHERE k.quota_root_id = t.id '
+                 'AND (k.expires_at IS NULL OR k.expires_at >= %(cutoff)s) AND (k.revoked_at IS NULL OR k.revoked_at >= %(cutoff)s)')
+RETENTION_DEAD = {'web_sessions': WEB_SESSIONS_DEAD, 'api_keys': "t.kind = 'oauth' AND " + WEB_SESSIONS_DEAD + ' AND NOT EXISTS (' + FAMILY_IN_USE + ')'}
 
 
 def _only_dead_credentials():

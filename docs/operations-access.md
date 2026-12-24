@@ -78,7 +78,9 @@ The `mp_…` keys of 0.6.0 and earlier still work, and many never expire. When y
    docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-legacy-keys --dry-run
    ```
 
-2. Change each program: connect it with OAuth or give it a CI token.
+2. Change each program: connect it with OAuth or give it a CI token. **Do not forget the keys that you use as the administrator**, because they are retired too:
+   - **The one of `--verify-key-file`.** As the general administrator, create a CI token in **Configuración → Tokens y claves** with all the projects and the level **Lectura** (Read), save it in that file, and check it with `python scripts/deploy-memory.py --apply --verify-key-file <file>` in your next update. A token takes up to 100 projects. It expires, so replace it before then.
+   - **The ones of your own scripts and scheduled tasks.** Give each one a CI token with only its projects and its level.
 3. Retire them all at once:
 
    ```sh

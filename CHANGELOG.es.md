@@ -10,16 +10,16 @@ El servidor y kairos-mcp están en la versión 0.6.0. El CLI `@daycry/kairos` si
 
 - Envía `ttl_days` (90, 180 o 365) y quita `expires_at`. Sin `ttl_days`, o con `expires_at`, responde 422 `invalid_key_expiry`.
 - Envía exactamente los permisos de un nivel: `["read"]`, `["publish","validate","write"]` o `["publish","read","validate","write"]`. Otra combinación, como `["read","write"]`, responde 422 `invalid_level`. Ya no se puede dar `admin`.
-- Usa una sesión del portal con `admin` en los proyectos. Una clave ya no puede crear ni rotar otras (ni a sí misma), ni crear usuarios: recibe 403. Si tenías una automatización que renovaba su propia clave, renuévala tú desde el portal antes de que caduque.
+- Usa una sesión del portal con `admin` en los proyectos. Una clave ya no puede crear ni rotar otras, ni a sí misma: recibe 403. Si tenías una automatización que renovaba su propia clave, renuévala tú desde el portal antes de que caduque.
 - Rotar una clave da un token de CI de 90 días, o de los que pida `ttl_days`: ya no conserva la caducidad de la anterior. Una clave con `admin` no se puede rotar: crea un token nuevo y revócala.
 
 ### Añadido — OAuth para clientes (identity-oauth, hito H3)
 
 - **Tokens de CI.** Para un proceso sin navegador, crea un token en **Configuración → Tokens y claves**: eliges los proyectos, si puede leer, escribir o las dos cosas, y 90, 180 o 365 días. Se muestra una sola vez. [Identidad](docs/identity.es.md).
-- **Aplicaciones conectadas.** «Mi cuenta» enseña los programas, tokens y claves que entran con tu cuenta, y te deja revocarlos con confirmación. Solo ves los tuyos; el administrador general ve los de todos, con su usuario. `GET /v1/keys` devuelve además el tipo, la aplicación y el dueño de cada uno, y admite `project_id`.
+- **Aplicaciones conectadas.** «Mi cuenta» enseña los programas, tokens y claves que entran con tu cuenta, y te deja revocarlos con confirmación. El principio de cada uno distingue dos equipos con el mismo programa. Solo ves los tuyos; el administrador general ve los de todos, con su usuario. `GET /v1/keys` devuelve además el tipo, la aplicación y el dueño de cada uno, y admite `project_id`.
 - **Retirar las claves anteriores.** `memory-admin revoke-legacy-keys` revoca de una vez todas las claves `mp_` de las personas; `--dry-run` dice antes cuáles son y de quién. No toca los tokens ni la clave de la sonda. Mientras no lo ejecutes, siguen valiendo, y el portal las marca como «Clave heredada». [Cómo hacerlo](docs/operations-access.es.md#retirar-las-claves-anteriores).
 - **Contrato de clientes OAuth, estable.** Una prueba compara cada ejemplo con el servidor. [Contrato](docs/contracts/kairos-oauth-clients.es.md).
-- **Limpieza de tokens de aplicaciones.** `prune-tables` borra los que caducaron o se revocaron hace más de 90 días. Nunca borra una clave `mp_`, un token de CI ni la clave de un servicio.
+- **Limpieza de tokens de aplicaciones.** `prune-tables` borra los que caducaron o se revocaron hace más de 90 días. Nunca borra una clave `mp_`, un token de CI ni la clave de un servicio, ni un token cuya fila todavía necesita otra clave.
 - **Metadatos de OAuth.** El servidor publica los documentos con los que un cliente averigua dónde entrar (`/.well-known/oauth-protected-resource`, el mismo para `/mcp`, y `/.well-known/oauth-authorization-server`). Sus direcciones salen de `MEMORY_PUBLIC_URL`; sin ella responden 404. [Configuración](docs/configuration.es.md#metadatos-de-oauth).
 - **Cada 401 dice dónde entrar.** Los 401 de `/v1` y `/mcp/` llevan `WWW-Authenticate` con la dirección de los metadatos, y `error="invalid_token"` cuando llegó un token. El cuerpo no cambia.
 - **Tokens ligados al servidor.** El servidor solo acepta tokens OAuth (`mpo_`) emitidos para su propia dirección, con los mismos límites, auditoría y revocación que una clave. Las claves `mp_` funcionan como antes. `GET /v1/auth/me` dice el `kind` de la clave y su `client_name`.

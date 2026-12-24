@@ -640,11 +640,11 @@ def applications_flow(page, other, client):
 
     activate(page.locator('[data-view=account]'))
     row = page.locator('.app-row').filter(has=page.get_by_role('heading', name='nightly-build', exact=True))
-    for text in ('Token para una automatización', 'project-a', 'Lectura', 'Creación', 'Caducidad', 'Activa'):
+    for text in ('Token para una automatización', 'Empieza por', token[:10], 'project-a', 'Lectura', 'Creación', 'Caducidad', 'Activa'):
         expect(row).to_contain_text(text)
     expect(row).not_to_contain_text('Sin uso registrado')  # the read above
     application = page.locator('.app-row').filter(has=page.get_by_role('heading', name='Example Editor', exact=True))
-    for text in ('Aplicación', 'Nombre que dice la aplicación, sin verificar.', 'project-a', 'Lectura'):
+    for text in ('Aplicación', 'Nombre que dice la aplicación, sin verificar.', 'Empieza por', 'mpo_', 'project-a', 'Lectura'):
         expect(application).to_contain_text(text)
     expect(page.locator('.app-row').filter(has_text='Clave heredada')).to_contain_text('old-script')
     expect(page.locator('.app-row')).to_have_count(3)
@@ -667,7 +667,7 @@ def applications_flow(page, other, client):
         snapshot(page, 'E2E-05-applications-' + name)
         page.keyboard.press('Enter')
         question = page.get_by_role('dialog')
-        expect(question).to_contain_text('«Example Editor» perderá el acceso en su próxima petición.')
+        expect(question).to_contain_text(re.compile(r'«Example Editor» \(empieza por mpo_\S{6}\) perderá el acceso en su próxima petición\.'))
         in_view(button(question, 'Confirmar'))
         snapshot(page, 'E2E-05-confirm-' + name)
         activate(button(question, 'Cerrar'))
