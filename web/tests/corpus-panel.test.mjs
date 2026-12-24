@@ -9,8 +9,8 @@ const saved = (primed=true) => ({name:'Árbol: "uno,dos" 🌳',version:2,count:3
 const answer = (id,status='completed') => ({request_id:id,status,session_id:'session-real',generation:2,model:'configured-model',reserved_token_units:240,
   result:{answer:'Respuesta: <img src=x onerror=alert(1)> "sí", árbol 🌳',citations:[{ref:'episodic:alpha:source:2',quote:'Cita: <script>texto</script>, "área" 🌳'}]}});
 async function panel({projects=[{id:'alpha',title:'Proyecto Ágil'}],writable=true,category='',handler}={}){
-  const {document}=createDom();const context=vm.createContext({document,crypto:webcrypto,AbortController,console});
-  const m=await moduleLoader(context)(new URL('../src/corpus-panel.ts',import.meta.url));await m.evaluate();const target=document.createElement('main');const controller=new AbortController();const calls=[];
+  const {document,body}=createDom();const context=vm.createContext({document,crypto:webcrypto,AbortController,console});
+  const m=await moduleLoader(context)(new URL('../src/corpus-panel.ts',import.meta.url));await m.evaluate();const target=document.createElement('main');body.append(target);const controller=new AbortController();const calls=[];
   const api={async request(path,method='GET',body,signal){calls.push({path,method,body:body&&JSON.parse(JSON.stringify(body)),signal});const custom=await handler?.(path,method,body);return custom===undefined?{items:[saved()]}:custom;}};
   m.namespace.mountCorpusPanel({target,api,projects,signal:controller.signal,writable,category});await tick();
   const {find,named,click,submit}=fixtureApi(target,{settle:tick});

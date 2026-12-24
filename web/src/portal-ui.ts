@@ -91,8 +91,9 @@ export function dialog(title: string, subtitle?: Sentence): { dialog: HTMLDialog
   const d = el('dialog', 'dialog'); const top = el('header', 'dialog-heading'); const heading = el('h2', '', title); heading.tabIndex = -1; heading.id = `dialog-${crypto.randomUUID()}`; d.setAttribute('aria-labelledby', heading.id);
   top.append(heading, button('Cerrar', () => { const event = new Event('cancel', { cancelable: true }); if (d.dispatchEvent(event)) d.close(); }, 'button quiet')); const body = el('div', 'dialog-body'); if (subtitle) { const text = el('p', 'muted'); text.append(...[subtitle].flat().map(part => typeof part === 'string' ? el('span', '', part) : part)); body.append(text); } const status = el('p', 'form-status'); status.setAttribute('role', 'status');
   d.append(top, body, status); document.body.append(d); const trigger = document.activeElement as HTMLElement | null;
+  // The browser gives the focus back at `close()` and says `close` later: by then, whoever closed this may have put it in its place. Only a lost focus is looked after here.
   // What is behind may have been read again, without the button that opened this: then, the dialog below, or the page.
-  d.addEventListener('close', () => { d.remove(); (trigger?.isConnected ? trigger : [...document.querySelectorAll('dialog')].filter(other => other.open).at(-1)?.querySelector('h2') ?? document.querySelector<HTMLElement>('#main'))?.focus(); }, { once: true }); d.showModal(); return { dialog: d, body, status };
+  d.addEventListener('close', () => { d.remove(); if (document.activeElement && document.activeElement !== document.body) return; (trigger?.isConnected ? trigger : [...document.querySelectorAll('dialog')].filter(other => other.open).at(-1)?.querySelector('h2') ?? document.querySelector<HTMLElement>('#main'))?.focus(); }, { once: true }); d.showModal(); return { dialog: d, body, status };
 }
 
 export function fieldError(input: HTMLElement, error: HTMLElement): (message?: string) => void {
