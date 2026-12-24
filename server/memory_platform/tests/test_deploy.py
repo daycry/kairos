@@ -644,6 +644,48 @@ class BackupTimeoutTests(unittest.TestCase):
                 self.assertEqual(deploy.main(argv), 0)
             self.assertEqual(json.loads(output.getvalue())['backup_timeout_seconds'], expected)
 
+    def test_the_copy_before_a_migration_stays_in_the_clear_whatever_env_says_of_the_ones_made_by_hand(self):
+        """memory-admin takes MEMORY_BACKUP_* from `.env`: an encrypted copy, or a refusal, would stop `--verify-backup` and the deployment itself."""
+        with workspace() as root:
+            instance = deploy.Deployment(arguments(), root)
+            with patch.object(instance, 'run', return_value='{}') as run:
+                instance.long_operator('backup', '--output', '/backups/x.dump')
+                instance.operator('inspect')
+            backup, inspect = (call.args[0] for call in run.call_args_list)
+            service = backup.index('memory-admin', backup.index('run'))
+            self.assertEqual(backup[service - 4:service], ['-e', 'MEMORY_BACKUP_RECIPIENTS_FILE=', '-e', 'MEMORY_BACKUP_REQUIRE_ENCRYPTION=0'])
+            self.assertNotIn('-e', inspect)
+
+    def test_an_override_file_that_compose_would_read_is_never_ignored_in_silence(self):
+        def run(argv, root):
+            with patch.object(deploy.subprocess, 'run'), patch.object(deploy.Deployment, 'apply'), patch.object(deploy.Deployment, 'rollback'), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(deploy.main(argv, root), 0)
+            return out.getvalue(), err.getvalue()
+        for name in deploy.OVERRIDE_FILES:
+            with workspace() as root:
+                self.assertNotIn('override', run([], root)[1])
+                (root / name).write_text('services: {}', encoding='utf-8')
+                for argv in ([], ['--rollback'], ['--apply'], ['--apply', '--rollback']):
+                    with self.subTest(name=name, argv=argv):
+                        out, err = run(argv, root)
+                        self.assertEqual(err.count(name + ': not used.'), 2 if '--apply' in argv else 1, 'and again at the end of what changed the services')
+                        self.assertIn('docker compose --profile memory up -d', err)
+                        if '--apply' not in argv:
+                            self.assertNotIn('override', json.dumps(json.loads(out)))
+                self.assertIsNone(deploy.override_warning(root, 'kairos-rehearsal-synthetic'), 'a rehearsal never touches the installation')
+
+    def test_the_override_file_is_in_the_report_and_not_in_the_commands(self):
+        with workspace() as root:
+            (root / 'docker-compose.override.yml').write_text('services: {}', encoding='utf-8')
+            seen = []
+            with patch.object(deploy.subprocess, 'run'), patch.object(deploy.Deployment, 'apply', lambda self: seen.append((self.report['warnings'], self.compose))), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(deploy.main(['--apply'], root), 0)
+            (warnings, command), = seen
+            self.assertIn('docker-compose.override.yml', warnings[0])
+            self.assertFalse([part for part in command if 'override' in str(part)])
+
     def test_a_command_that_times_out_has_its_container_stopped_and_removed_and_the_error_is_kept(self):
         with workspace() as root:
             instance = deploy.Deployment(arguments(), root)

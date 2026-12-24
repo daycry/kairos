@@ -57,6 +57,8 @@ BACKUP_TIMEOUT_MAX_SECONDS = 86400  # a timeout is a bound: 0 or "no limit" woul
 EXIT_LOCKED, EXIT_NO_PREVIOUS_IMAGES, EXIT_ALREADY_AT_PREVIOUS = 3, 4, 5  # exit codes of `deployment_locked`, `no_previous_images` and `already_at_previous` (documented in docs/operations.md)
 LOCK_OFFSET = 1 << 30  # Windows: the byte that is locked lies far beyond the content, because a locked region cannot be read by other processes (a refusal reads the owner)
 LOCK_FILE = 'deployment.lock'  # in the private directory of the project: held with an operating-system lock by the deployment that runs, emptied (never deleted) when it ends (T-61, CA-23)
+# What `docker compose` adds by itself to docker-compose.yml when it gets no `-f`. The deployment always gives one, so it never reads them: `override_warning` says so.
+OVERRIDE_FILES = ('compose.override.yml', 'compose.override.yaml', 'docker-compose.override.yml', 'docker-compose.override.yaml')
 ISOLATED_PRIVATE_FILES = ('memory-platform.env', 'compose.override.yml', 'deployment-status.json', 'deployment-status.tmp', LOCK_FILE)
 VOLUMES = (DEFAULT_PROJECT + '_memory-postgres-data', DEFAULT_PROJECT + '_memory-backups')
 SERVICES = ('memory-egress', 'memory-api', 'memory-worker', 'memory-mcp', 'memory-web')
@@ -1028,7 +1030,10 @@ class Deployment:
                 override = directory / 'operator-image.json'
                 override.write_text(json.dumps({'services': {'memory-admin': {'image': image, 'pull_policy': 'never'}}}), encoding='utf-8')
                 compose = compose + ['-f', str(override)]
-            command = compose + ['run', '--rm', '--no-deps', '-T'] + (['--name', name] if name else []) + ['memory-admin', *args]
+            # The copy before a migration stays as it always was, whatever `.env` says of the ones made by hand: in the clear, in the volume, because `--verify-backup` and a restore read it without the
+            # private key, which is not on this machine.
+            clear = [part for setting in ('MEMORY_BACKUP_RECIPIENTS_FILE=', 'MEMORY_BACKUP_REQUIRE_ENCRYPTION=0') for part in ('-e', setting)] if args[0] == 'backup' else []
+            command = compose + ['run', '--rm', '--no-deps', '-T'] + (['--name', name] if name else []) + clear + ['memory-admin', *args]
             return decode_json(self.run_reaping(command, name, timeout))
 
     def container_name(self, what):
@@ -2151,6 +2156,16 @@ def failure_hints(report, phase):
     return hints
 
 
+def override_warning(root, project):
+    """The warning about the override files of the installation, or None. They are not used on purpose: one that is forgotten, or half edited, could open a port, change an image or a volume in the middle
+    of a deployment, and every check of this program is about docker-compose.yml. A rehearsal has a file of its own and never the ones of the installation."""
+    found = [name for name in OVERRIDE_FILES if (Path(root) / name).is_file()] if project == DEFAULT_PROJECT else []
+    if not found:
+        return None
+    return (f"{', '.join(found)}: not used. The deployment and --rollback only read docker-compose.yml, so the services that they recreate lose what that file changes. Move the variables to .env if you can; "
+            'for the rest, when this ends run: docker compose --profile memory up -d memory-api memory-worker memory-mcp memory-web (docs/operations-tuning.md, "How to change a value").')
+
+
 def main(argv=None, root=ROOT):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true')
@@ -2201,6 +2216,8 @@ def main(argv=None, root=ROOT):
             deployment_secret_dir(args, root, private)
         except DeploymentError as exc:
             parser.error(str(exc))
+        if override := override_warning(root, args.project_name):
+            print('WARNING: ' + override, file=sys.stderr)  # the plan on stdout stays JSON
         verifying = args.verify_backup if args.verify_backup is not None else args.project_name != DEFAULT_PROJECT
         if args.rollback:
             print(json.dumps({'mode': 'dry-run', 'phases': ROLLBACK_PHASES + (('roundtrip',) if args.roundtrip else ()), 'rollback': True, 'services': [ROLLBACK_SERVICES[n] for n in ROLLBACK_SERVICES],
@@ -2230,7 +2247,12 @@ def main(argv=None, root=ROOT):
             elif lock.leftover is not None:  # CA-23 «se informa»: the file was not empty, so the deployment that wrote it did not end (or, on a shared disk, may still be running)
                 deployment.report['previous_run_interrupted'] = owner_fields(lock.leftover)
                 print(lock.leftover_warning(lock.leftover), file=sys.stderr)
+            override = override_warning(root, deployment.project)
+            if override:
+                deployment.warn(override)
             deployment.rollback() if args.rollback else deployment.apply()
+            if override:  # again, as the last line: the services that run now are without it
+                print('WARNING: ' + override, file=sys.stderr, flush=True)
             return 0
         except (NoPreviousImages, AlreadyAtPrevious) as exc:  # nothing was touched, and the report (with the tags) is left as it is
             with ignoring_signals():
