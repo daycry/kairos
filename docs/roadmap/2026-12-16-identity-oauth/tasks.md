@@ -2400,6 +2400,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 - **Verde en local**: `npm test` 391 de 392 (la que falla, «Captura says whether the server extracts facts», es de T-91 y la corrige `01bfe4d` en su rama), typecheck y build; `test_extracted_link` 7 ejecutadas y 10 omitidas; `export-contracts.py --check` sin diferencias; `test_docs_bilingual` 8.
 - **Pendiente para la CI**: `ExtractedLinkTests` (2 pruebas nuevas), la de sesiones por agente en `test_overview` y en `test_portal_collections`, y `derived`.
 
+**CI de los arreglos · 2026-12-24**: `46bced7`, run 51586959329, 6 de 6 en verde; servidor, 3.005 pruebas, 0 fallos y 0 omitidas. La anterior (`9d6d5e8`) dio 2 fallos de las pruebas: una seguía la regla antigua y otra atendía una cola compartida con tope de 50 trabajos. Dos revisiones independientes: la primera, 1 crítico y 4 importantes; la segunda, 2 importantes y 4 menores. Todos corregidos. El criterio se marca al subir el mínimo de pruebas con el recuento del portal completo.
+
 ---
 
 ## Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76)
@@ -2527,9 +2529,9 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 
 **Criterios de aceptación**
 - [x] La API no escribe nunca `provider` ni `settings`; solo el trabajo `reconfigure` — una vez sellados (en el alta los escribe el asistente, como antes). Evidencia: `test_a_change_waits_for_the_job_and_the_api_writes_neither_volume`, `test_only_the_setup_writes_the_provider_volume_and_inference_reads_it`
-- [ ] Tras reconfigurar, `sealed()` es verdadero y el cambio se aplica al reiniciar
+- [x] Tras reconfigurar, `sealed()` es verdadero y el cambio se aplica al reiniciar — ensayo en Docker del 2026-12-24 sobre `b96627b`: tras `reconfigure`, `sealed()` verdadero, ficheros de root en solo lectura y la API sin permiso de escritura; API y worker se reinician solos y el panel enseña lo nuevo.
 - [x] La clave no aparece en la respuesta, el registro ni la auditoría; un usuario no admin recibe 403 — evidencia: `test_the_panel_sees_what_is_in_use_and_whether_there_is_a_key_never_the_key`, `test_only_the_global_administrator_with_a_session_reads_asks_or_cancels`, `test_a_wrong_change_is_refused_and_a_key_is_never_accepted_nor_kept` (con PostgreSQL) y las de `ReconfigureTests`, que buscan la clave en toda la salida del trabajo
-- [ ] El ensayo del paquete cubre activar la extracción tras el alta
+- [x] El ensayo del paquete cubre activar la extracción tras el alta — mismo ensayo: con la extracción activada después del alta, `extract` termina en 3-7 s y la memoria aparece al buscar.
 
 **Notas**: Pedido por el usuario el 2026-12-17: hoy el LLM solo se configura en el alta, porque el sellado de T-100 de access-control deja los volúmenes en solo lectura y no hay procedimiento posterior.
 
@@ -2549,6 +2551,10 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 - Menores: una petición hecha mientras se aplica otra sigue pendiente (`seen`); un cambio cortado ya en uso se anota una sola vez en la auditoría; filtro de direcciones con la lista cerrada de servicios (una prueba la compara con `stack.py`), nombres de Docker e IPv4 dentro de IPv6; claves pegadas rechazadas; `-` quita la clave de un servidor propio; PowerShell y tiempo real del reinicio en las guías; error de carga anunciado; DC-18 en `design.md`.
 - Verde en local: `test_standalone_*.py` 118 (9 omitidas), `web` 251, typecheck, `test_portal_parity` 3, `test_docs_bilingual` 8, `test_ci_workflow` 54 y 13 ficheros del servidor (listas cerradas, contrato, redacción) 273, 102 omitidas sin PostgreSQL. Las pruebas con PostgreSQL de este fix, entre ellas la carrera de quien pierde el rol, **no se han ejecutado**: quedan para la CI.
 - Límites nuevos: una clave sin prefijo conocido y de menos de 32 caracteres seguidos no se distingue de un modelo, y una de 32 o más en la dirección no se distingue del identificador de una cuenta. Un cambio cortado que termina `seal` no se anota hasta el siguiente `reconfigure`.
+
+**Ensayo en Docker · 2026-12-24 (`b96627b`)**: 11 cambios de modelo sin un solo 502 en `/mcp`, también con API, worker y MCP intercambiando su dirección. Cortes con `docker kill` antes de cada uno de los 15 pasos: siempre queda una configuración entera y sellada. La clave, con 0 apariciones en registros, `docker inspect`, `pg_dumpall`, ficheros de PostgreSQL y 1.639 respuestas de la API. 25 direcciones no admitidas dan 422. Actualización desde la 0.7.0 y vuelta, con modelo, clave y datos conservados. La API deja de responder entre 30 y 65 s en cada cambio, medidos con el equipo cargado.
+
+**Límites**: si `reconfigure` se corta entre los pasos 7 y 13 y se vuelve a la 0.7.0 sin repetirlo, la extracción falla hasta repetirlo (se documenta en T-94). Sin probar: OpenAI, Anthropic y OpenCode reales, Linux nativo, Portainer y el panel en un navegador. El Compose de la 0.7.0 se generó desde su etiqueta.
 
 ### T-95 — Revisión y cierre de fase
 
