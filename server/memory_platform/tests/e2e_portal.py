@@ -277,11 +277,13 @@ def run_browser(store,admin):
             page.keyboard.press('Escape')
             page.reload()
             current=page.get_by_role('article').filter(has=page.get_by_role('heading',name='Corrección vigente QA',exact=True))
-            expect(current).to_contain_text('Sustituye al elemento')
             expect(page.get_by_role('heading',name='Aprendizaje anterior QA',exact=True)).to_have_count(0)
             corrected=next(row for row in store.list_notes(admin,'project-a',100) if row['title']=='Corrección vigente QA')
-            current.get_by_role('button',name='Retirar memoria',exact=True).click()
+            current.get_by_role('button',name='Corrección vigente QA',exact=True).click()
             d=page.get_by_role('dialog')
+            expect(d.locator('.memory-chain')).to_contain_text('Sustituye a')
+            expect(d.get_by_role('button',name='Aprendizaje anterior QA',exact=True)).to_be_visible()
+            d.get_by_role('button',name='Retirar',exact=True).click()
             d.get_by_role('button',name='Confirmar retirada',exact=True).click()
             expect(d.get_by_role('status')).to_contain_text('Retirada recibida')
             page.keyboard.press('Escape')
@@ -376,6 +378,62 @@ def run_browser(store,admin):
             expect(failed.first).to_be_visible()
             expect(root.get_by_role('button',name='Reintentar pendientes',exact=True).first).to_be_visible()
         check('E2E-05-real-pg-failed-job',operations,root)
+        def visitor(user,view='home'):
+            """Another person, in a browser of their own."""
+            target=browser.new_context(viewport={'width':1280,'height':900},locale='es-ES',timezone_id='Europe/Madrid').new_page()
+            login(target,user)
+            target.goto(BASE+'/portal.html?project=project-a&view='+view)
+            return target
+        def home():
+            # Who may write retries from the notice itself; the operations are only for the administrator.
+            page.goto(BASE+'/app/?project=project-a')
+            expect(page.get_by_role('heading',name='Inicio',exact=True)).to_be_visible()
+            notices=page.locator('.home-notices')
+            expect(notices).to_contain_text('fallido')
+            expect(notices.get_by_text('Reintentar',exact=True)).to_be_visible()
+            expect(notices.get_by_text('Revisar',exact=True)).to_have_count(0)
+            for name in ('Pendiente de ti','Desde tu última visita','Trabajo en curso','Accesos rápidos'):
+                expect(page.get_by_role('heading',name=name,exact=True)).to_be_visible()
+            # Who only reads has nothing to do about it, and no notice.
+            reading=visitor('reader')
+            expect(reading.get_by_role('heading',name='Pendiente de ti',exact=True)).to_be_visible()
+            expect(reading.locator('.home-notices')).to_have_count(0)
+            reading.context.close()
+            # The administrator is taken to the operations that failed, and is asked before the capture is turned on.
+            as_admin('home')
+            root.locator('.home-notices').get_by_text('Revisar',exact=True).click()
+            expect(root.get_by_role('combobox',name='Estado de las operaciones',exact=True)).to_have_value('failed')
+            root.goto(BASE+'/app/')
+            row=root.locator('.home-notices li').filter(has_text='Captura apagada')
+            row.get_by_text('Activar',exact=True).click()
+            expect(root.get_by_role('dialog')).to_contain_text('Captura apagada')
+            root.keyboard.press('Escape')
+            expect(row.get_by_role('button')).to_be_focused()
+            assert store.get_policy(admin,'capture-off')['capture_mode']=='off'
+            # Nothing of a project one cannot read, and the question goes to Buscar without being written in the address.
+            page.goto(BASE+'/app/')
+            expect(page.get_by_role('heading',name='Pendiente de ti',exact=True)).to_be_visible()
+            assert 'Privado Beta' not in page.locator('body').inner_text()
+            assert page.evaluate('Object.keys(localStorage)') == []
+            page.get_by_label('¿Qué necesitas saber?',exact=True).fill('fencing')
+            page.keyboard.press('Enter')
+            expect(page.get_by_label('¿Qué necesitas resolver?',exact=True)).to_have_value('fencing')
+            assert 'fencing' not in page.url
+            # The keyboard alone retries; without notices there is no block.
+            page.goto(BASE+'/app/?project=project-a')
+            page.locator('.home-notices').get_by_role('button').first.focus()
+            page.keyboard.press('Enter')
+            confirm=page.get_by_role('dialog').get_by_role('button',name='Confirmar',exact=True)
+            confirm.focus()
+            page.keyboard.press('Enter')
+            expect(page.locator('.home-status')).to_contain_text('En marcha otra vez')
+            expect(page.locator('.home-status')).to_be_focused()
+            expect(page.locator('.home-notices')).to_have_count(0)
+            page.set_viewport_size({'width':375,'height':812})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            snapshot(page,'E2E-07-home-phone')
+            page.set_viewport_size({'width':1280,'height':900})
+        check('E2E-07-home-notices',home,page)
         def pagination():
             from memory_platform.tests.test_store import event
             for index in range(55):
@@ -405,6 +463,64 @@ def run_browser(store,admin):
             expect(page.get_by_role('heading',name='Nueva memoria recibida por SSE',exact=True)).to_be_visible(timeout=15000)
             expect(activity.get_by_text('Memoria actualizada con la actividad recibida',exact=True)).to_be_visible()
         check('E2E-07-real-sse-memory-refresh',activity_live,page)
+        def one_card():
+            from memory_platform.tests.test_store import event
+            title='Ficha única QA'
+            written=[event('project-a',generate=False,session_id='qa-ficha',event_type='learning',occurred_at=f'2026-11-0{5+version}T10:00:00Z',
+                           payload={'title':title,'content':f'Texto de la versión {version} <b>literal</b>','evidence':['fixture://ficha'],'validation_status':'unverified'}) for version in (1,2,3)]
+            for version,value in enumerate(written,1):
+                store.ingest_event(admin,{**value,'item_id':written[0]['item_id'],'version':version})
+            def opened(target,name=title):
+                target.get_by_role('button',name=name,exact=True).first.click()
+                card=target.get_by_role('dialog').locator('.memory-card')
+                expect(card.locator('.memory-versions button')).to_have_text(['v3','v2','v1'])
+                return card
+            seen=[]
+            page.goto(BASE+'/portal.html?project=project-a&view=memory')
+            card=opened(page)
+            for said in ('Sin validar','Versión 3','fixture','qa-ficha','fixture://ficha'):
+                expect(card).to_contain_text(said)
+            assert card.locator('b, a').count()==0
+            expect(card.get_by_role('button',name='Validar',exact=True)).to_have_count(0)
+            expect(card.get_by_role('button',name='Corregir',exact=True)).to_be_visible()
+            seen.append(card.inner_text())
+            card.get_by_role('button',name='v1',exact=True).click()
+            expect(card).to_contain_text('Texto de la versión 1')
+            expect(card.get_by_role('button',name='Corregir',exact=True)).not_to_be_visible()
+            card.get_by_role('button',name='qa-ficha',exact=True).click()
+            expect(page.get_by_role('heading',name='Sesiones',exact=True)).to_be_visible()
+            page.get_by_role('button',name='Ver memoria de esta sesión',exact=True).click()
+            page.get_by_role('dialog').get_by_role('button',name=title,exact=True).click()
+            card=page.locator('.memory-card')
+            expect(card.locator('.memory-versions button')).to_have_text(['v3','v2','v1'])
+            seen.append(card.inner_text())
+            page.goto(BASE+'/portal.html?project=project-a&view=search')
+            page.get_by_label('¿Qué necesitas resolver?',exact=True).fill(title)
+            page.locator('.search-panel').get_by_role('button',name='Buscar',exact=True).click()
+            seen.append(opened(page).inner_text())
+            assert len(set(seen))==1, seen
+            reading=visitor('reader','memory')
+            card=opened(reading)
+            for name in ('Validar','Corregir','Retirar'):
+                expect(card.get_by_role('button',name=name,exact=True)).to_have_count(0)
+            reading.context.close()
+            # From Inicio, by who may validate: the next version, without the whole form.
+            validating=visitor('connect-user')
+            validating.get_by_text('Abrir la última',exact=True).click()
+            d=validating.get_by_role('dialog')
+            expect(d.get_by_role('heading',name=title,exact=True)).to_be_visible()
+            d.get_by_role('button',name='Validar',exact=True).click()
+            expect(d.get_by_label('Título',exact=True)).to_have_count(0)
+            d.get_by_role('button',name='Confirmar validación',exact=True).click()
+            expect(d.locator('.memory-versions button')).to_have_text(['v4','v3','v2','v1'])
+            expect(d.get_by_role('status')).to_contain_text('Ahora es la versión 4')
+            current=next(row for row in store.list_notes(admin,'project-a',100) if row['item_id']==written[0]['item_id'])
+            assert (current['version'],current['validation_status'],current['content'])==(4,'validated','Texto de la versión 3 <b>literal</b>'),current
+            validating.set_viewport_size({'width':375,'height':812})
+            assert d.evaluate('(node)=>node.scrollWidth<=node.clientWidth')
+            snapshot(validating,'E2E-09-card-phone')
+            validating.context.close()
+        check('E2E-09-one-memory-card',one_card,page)
         def logout():
             page.get_by_role('button',name='Salir',exact=True).click()
             expect(page.get_by_role('button',name='Entrar con Google',exact=True)).to_be_visible()
