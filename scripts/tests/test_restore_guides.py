@@ -24,10 +24,7 @@ def section(text, heading):
 
 class RestoreGuideTests(unittest.TestCase):
     def each(self):
-        for name, headings in GUIDES.items():
-            text = (ROOT / name).read_text(encoding='utf-8')
-            with self.subTest(guide=name):
-                yield tuple(section(text, heading) for heading in headings)
+        return [tuple(section((ROOT / name).read_text(encoding='utf-8'), heading) for heading in headings) for name, headings in GUIDES.items()]
 
     def test_the_swap_stops_every_service_of_the_database_and_starts_again_the_optional_ones(self):
         services = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))['services']
