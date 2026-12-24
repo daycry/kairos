@@ -2435,12 +2435,21 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] La API no escribe nunca `provider` ni `settings`; solo el trabajo `reconfigure`
+- [x] La API no escribe nunca `provider` ni `settings`; solo el trabajo `reconfigure` — una vez sellados (en el alta los escribe el asistente, como antes). Evidencia: `test_a_change_waits_for_the_job_and_the_api_writes_neither_volume`, `test_only_the_setup_writes_the_provider_volume_and_inference_reads_it`
 - [ ] Tras reconfigurar, `sealed()` es verdadero y el cambio se aplica al reiniciar
-- [ ] La clave no aparece en la respuesta, el registro ni la auditoría; un usuario no admin recibe 403
+- [x] La clave no aparece en la respuesta, el registro ni la auditoría; un usuario no admin recibe 403 — evidencia: `test_the_panel_sees_what_is_in_use_and_whether_there_is_a_key_never_the_key`, `test_only_the_global_administrator_with_a_session_reads_asks_or_cancels`, `test_a_wrong_change_is_refused_and_a_key_is_never_accepted_nor_kept` (con PostgreSQL) y las de `ReconfigureTests`, que buscan la clave en toda la salida del trabajo
 - [ ] El ensayo del paquete cubre activar la extracción tras el alta
 
 **Notas**: Pedido por el usuario el 2026-12-17: hoy el LLM solo se configura en el alta, porque el sellado de T-100 de access-control deja los volúmenes en solo lectura y no hay procedimiento posterior.
+
+**Implementación (2026-12-24, rama `feat/portal-h4-llm`)**:
+- Rojo observado: `test_generation` → `ImportError: cannot import name 'generation'`; `test_standalone_*.py` → 113 pruebas, 8 fallos y 13 errores; `generation-panel.test.mjs` → 8 de 8 con `ENOENT`; `test_portal_parity` → 2 fallos hasta completar la tabla de `docs/identity*.md`; `test_ci_workflow.py` → 1 error, regresión de este cambio (cargaba `first_run.py` sin `memory_platform`), corregida.
+- La petición del portal es un evento de auditoría sin clave (`generation.requested|cancelled|applied`): sin migración. El operador la aplica con `docker compose run --rm reconfigure`, que la valida otra vez, la confirma y pide la clave por la terminal.
+- El único paso que cambia la instalación es el renombrado de `installed.json`. API y worker lo vigilan y terminan solos; los arranca `restart: unless-stopped`. Ningún contenedor tiene el socket de Docker.
+- Verde en local (Windows): `test_standalone_*.py` 113 (9 omitidas), `web` 251, typecheck, `test_portal_parity` 3, `test_docs_bilingual` 8, `test_ci_workflow` 54. Servidor con PostgreSQL: 17 ejecutadas y 1 fallo de la propia prueba (`…Z` frente a `+00:00`), corregido y **no repetido** con PostgreSQL.
+- Pendiente, por falta de disco para usar Docker: el criterio 2 (`sealed()` real con root y reinicio real; en las pruebas están simulados), el criterio 4 (el ensayo no se ha ampliado ni ejecutado), la `SUITE` con PostgreSQL y la comparación del contrato en `python:3.13` (se exportó con el Python 3.13 local).
+- Límites: no se detecta un nombre público que resuelva a una dirección interna; la poda de auditoría (365 días) borra una petición tan antigua.
+- Falta montar el panel en Diagnóstico (`diagnostics-panel.ts` es de otra rama).
 
 ### T-95 — Revisión y cierre de fase
 

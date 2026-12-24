@@ -842,7 +842,8 @@ class ReleaseContractTests(unittest.TestCase):
         script = textwrap.dedent(job.split("memory-api python - <<'PY'\n", 1)[1].split('          PY\n', 1)[0])
         spec = importlib.util.spec_from_file_location('first_run', root / 'packaging/standalone/first_run.py')
         first_run = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(first_run)
+        with mock.patch.object(sys, 'path', [str(root / 'server'), *sys.path]):  # it imports memory_platform.generation, which its image has
+            spec.loader.exec_module(first_run)
         sent = []
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(sys.modules, first_run=first_run), \
                 mock.patch('urllib.request.urlopen', side_effect=lambda request, **options: sent.append(request) or mock.MagicMock()):
