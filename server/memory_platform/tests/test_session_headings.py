@@ -52,10 +52,11 @@ class SessionHeadingsTests(unittest.TestCase):
         save('tagged', 4, 'PostToolUse: ok', 'agent-activity', ['iniciativa:noise'])
         save('summary', 1, 'Session 2026-11-04', 'agent-session', content=json.dumps({'iniciativa': 'demo'}))
         save('technical', 1, 'PostToolUse: ok', 'agent-activity')
-        for more in ({}, {'order': 'recent'}):
-            with self.subTest(**more):
-                page = PortalStore(store).page(actor, project, 'sessions', **more)
-                found = {item['id']: (item['title'], item['initiatives']) for item in page['items']}
+        lists = {'by id': lambda: PortalStore(store).page(actor, project, 'sessions')['items'], 'recent': lambda: PortalStore(store).page(actor, project, 'sessions', order='recent')['items'],
+                 'the route without filters': lambda: store.list_sessions(actor, project)}
+        for name, items in lists.items():
+            with self.subTest(name):
+                found = {item['id']: (item['title'], item['initiatives']) for item in items()}
                 self.assertEqual(found, {'tagged': ('Another step', ['oauth', 'portal']), 'summary': ('Session 2026-11-04', ['demo']), 'technical': (None, [])})
 
     def test_a_session_of_another_project_with_the_same_id_lends_nothing(self):

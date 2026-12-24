@@ -2,7 +2,7 @@
 
 # Instalar el servidor desde cero
 
-Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.6.0](#actualizar-desde-la-060) o [desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
+Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.7.0](#actualizar-desde-la-070), [desde la 0.6.0](#actualizar-desde-la-060) o [desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
 
 | Modalidad | Para quién | Embeddings |
 |---|---|---|

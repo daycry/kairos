@@ -2,7 +2,7 @@
 
 # Install the server from scratch
 
-This guide installs a new instance. To update a quick install that already has data, go to [update from 0.6.0](#update-from-060) or [from 0.5.0](#update-from-050); for an advanced deployment, use [operations and recovery](operations-upgrade.md#update). To connect an agent to a server that already works, use [client installation](install.md).
+This guide installs a new instance. To update a quick install that already has data, go to [update from 0.7.0](#update-from-070), [from 0.6.0](#update-from-060) or [from 0.5.0](#update-from-050); for an advanced deployment, use [operations and recovery](operations-upgrade.md#update). To connect an agent to a server that already works, use [client installation](install.md).
 
 | Kind | For whom | Embeddings |
 |---|---|---|

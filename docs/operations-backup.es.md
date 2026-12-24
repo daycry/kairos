@@ -323,6 +323,8 @@ El nombre debe empezar por `kairos-ops-`. Termina con `restored_and_content_veri
 
 El paquete rápido no incluye `memory-admin` ni la copia programada. Se copia parado, y sus seis volúmenes van **siempre juntos**: la contraseña de uno abre los datos de otro. La 0.5.0 solo tiene cinco: quita `identity` de las listas de abajo.
 
+**Si copias para actualizar Kairos, no ejecutes la última línea**, `docker compose -p kairos start`: la versión anterior volvería a arrancar, y lo que guardara entonces no estaría en la copia.
+
 En Linux o macOS:
 
 ```sh
