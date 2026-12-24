@@ -12,6 +12,8 @@ import unittest
 from unittest.mock import patch
 
 from memory_platform import generation
+from memory_platform.errors import Forbidden
+from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.test_access_users import UsersFixture
 
 KEY = 'synthetic-provider-key-0123456789'
@@ -53,6 +55,42 @@ class ChoiceTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError) as wrong:
                 generation.check_endpoint(bad)
             self.assertEqual(str(wrong.exception), 'endpoint')
+
+    def test_another_name_or_form_of_our_own_services_is_refused_and_a_machine_of_yours_is_not(self):
+        for bad in ('memory-api.kairos_inference:8790', 'kairos-memory-api-1:8790', 'kairos_memory-api_1:8790', 'other-memory-postgres-1.other_memory-data', 'kairos-inference-1:8090', 'oidc-listener:8080', '0123456789ab:8790',
+                    'ip6-localhost:8090', 'ip6-loopback', 'localhost.localdomain', 'instance-data', 'instance-data.ec2.internal', 'metadata.goog', '192.0.0.192',
+                    '[64:ff9b::a9fe:a9fe]', '[64:ff9b:1::7f00:1]', '[::7f00:1]', '[::169.254.169.254]', '[2002:a9fe:a9fe::1]', '[::ffff:0:7f00:1]', '[::ffff:7f00:1]'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                generation.check_endpoint('http://' + bad)
+        for good in ('memory-box:11434/v1', 'memory-server.lan:11434', 'memory-api.example.com', 'gpu_box:8000', 'gpu-inference-1:8000', 'inference.lan:8000', '[64:ff9b::c0a8:114]:8000', '[2001:db8::7f00:1]:8000'):
+            with self.subTest(good=good):
+                self.assertEqual(generation.check_endpoint('http://' + good), 'http://' + good)
+
+    def test_a_key_pasted_as_the_model_or_in_the_path_is_refused_and_real_names_are_not(self):
+        run = 'a1B2c3D4' * 8
+        for key in ('gsk_' + run[:52], 'xai-' + run + run[:16], 'nvapi-' + 'aB3-x_9Q' * 8, 'sk-live-abc123def456', 'csk-' + run[:48], run[:32], '0123456789abcdef' * 4, 'openai/' + run[:40]):
+            with self.subTest(key=key[:8]):
+                self.refused('model', model=key)
+        for path in ('sk-live-abc123def456', 'gsk_' + run[:52], 'sk%2Dlive%2Dabc123def456'):
+            with self.subTest(path=path[:8]):
+                self.refused('endpoint', endpoint='https://llm.example.com/' + path)
+        for model in ('gpt-4o-mini', 'gpt-4.1-2025-04-14', 'claude-sonnet-4-5-20250929', 'anthropic/claude-3.7-sonnet:thinking', 'qwen2.5:14b-instruct-q4_K_M', 'meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8',
+                      'deepseek-ai/DeepSeek-R1-Distill-Qwen-32B', 'hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M', 'ft:gpt-4o-mini-2024-07-18:my-org:custom-suffix:AbCd1234', 'accounts/fireworks/models/llama-v3p1-405b-instruct',
+                      'pplx-70b-online', 'xai/grok-4-fast-reasoning', 'mistralai/Mixtral-8x22B-Instruct-v0.1', 'nvidia/llama-3.1-nemotron-ultra-253b-v1', 'us.anthropic.claude-sonnet-4-20250514-v1:0', '3f2504e0-4f89-41d3-9a0c-0305e82c3301'):
+            with self.subTest(model=model):
+                self.assertEqual(generation.choice(**{**ASKED, 'model': model})['model'], model)
+        account = 'https://api.example.com/client/v4/accounts/' + '0123456789abcdef' * 2 + '/ai/v1'
+        self.assertEqual(generation.check_endpoint(account), account, 'the identifier of an account in an address is not a key')
+
+    def test_an_event_closes_only_the_requests_that_it_saw(self):
+        asked = {'id': 'B', **ASKED}
+        for action, details, expected in (('applied', {'id': 'A', 'seen': 4}, False), ('applied', {'id': 'other', 'seen': 5}, True), ('applied', {'id': 'other', 'seen': 6}, True), ('applied', {'id': 'B', 'seen': 0}, True),
+                                          ('applied', {'id': 'other'}, False), ('cancelled', {'id': 'A', 'seen': 4}, False), ('cancelled', {'id': 'invalid', 'seen': 5}, True)):
+            with self.subTest(action=action, details=details):
+                self.assertIs(generation.closed(5, asked, [json.dumps(details)]), expected)
+        for text in ('', None, '[]', 'x', '{"seen": "5"}', '{"seen": null}'):
+            self.assertFalse(generation.closed(5, asked, [text]))
+            self.assertFalse(generation.closed(5, {'id': None}, [text]), 'one that somebody changed, without an identifier')
 
     def test_the_key_is_required_where_it_is_and_never_travels_in_the_clear(self):
         for provider in generation.CLOUD:
@@ -204,10 +242,10 @@ class GenerationRoutes(Files, UsersFixture):
         self.assertEqual((found['pending'], found['applied']), (None, False), 'this process still runs with the earlier settings')
         with patch.dict(os.environ, {'MEMORY_GENERATION': pending['id']}):
             self.assertIs(self.state()['applied'], True)
-        generation.applied(self.store, 'g9', generation.OFF, False)
+        generation.applied(self.store, 'g9', generation.OFF, False, generation.last_request(self.store))
         self.package()
         self.assertIsNone(self.state()['pending'], 'the operator applied another one afterwards')
-        self.assertEqual(json.loads(self.audited()[-1][2]), {'id': 'g9', 'new_key': False, **generation.OFF})
+        self.assertEqual(json.loads(self.audited()[-1][2]), {'id': 'g9', 'new_key': False, 'seen': generation.last_request(self.store), **generation.OFF})
 
     def test_a_wrong_change_is_refused_and_a_key_is_never_accepted_nor_kept(self):
         self.package()
@@ -222,6 +260,63 @@ class GenerationRoutes(Files, UsersFixture):
                     self.assertNotIn(KEY, json.dumps(answer))
         self.assertNotIn(KEY, errors.getvalue() + output.getvalue())
         self.assertEqual(self.audited(), [])
+
+    def test_whoever_asks_or_withdraws_loses_the_role_at_the_same_time(self):
+        self.package()
+        pending = self.ask(ASKED)['pending']['id']
+        self.make_admin('bea')
+        actor = sign_in(self.auth, 'root-user', '198.51.100.71')['actor']
+        withdraw = lambda: self.store.operator_set_admin('root-user', False)['administrator']
+        for name, change in (('asking', lambda: generation.request(self.store, None, actor, LOCAL)), ('withdrawing', lambda: generation.cancel(self.store, None, actor, pending))):
+            with self.subTest(name):
+                waited, withdrawn, refused = self.run_pair(withdraw, change, 'user.admin_withdrawn')
+                self.assertEqual((waited, withdrawn, type(refused)), (True, False, Forbidden))
+                self.store.operator_set_admin('root-user', True)
+        self.assertEqual([row[0] for row in self.audited()], ['generation.requested'], 'neither asked nor withdrawn')
+
+    def test_no_actor_is_never_the_console(self):
+        self.package()
+        for call in (lambda: generation.state(self.store, None, None), lambda: generation.request(self.store, None, None, ASKED), lambda: generation.cancel(self.store, None, None, 'x')):
+            with self.assertRaises(Exception):
+                call()
+        self.assertEqual(self.audited(), [])
+
+    def test_the_form_of_the_identifier_is_checked_after_the_role_and_before_the_deployment(self):
+        root, headers = self.root()
+        bea, theirs = self.session('bea')
+        for package in (False, True):
+            if package:
+                self.package()
+            for spoiled in ('a%00b', 'not-an-id'):
+                with self.subTest(package=package, spoiled=spoiled):
+                    answer = root.delete('/v1/generation/requests/' + spoiled, headers=headers)
+                    self.assertEqual((answer.status_code, answer.json()['error']['code']), (422, 'invalid_id'), answer.text)
+                    self.assertEqual(bea.delete('/v1/generation/requests/' + spoiled, headers=theirs).status_code, 403)
+
+    def test_a_request_made_while_the_job_applies_another_one_still_waits(self):
+        self.package()
+        self.ask(ASKED)
+        shown = generation.waiting(self.store)
+        newer = self.ask(LOCAL)['pending']['id']
+        self.package(MEMORY_GENERATION=shown['id'])
+        generation.applied(self.store, shown['id'], ASKED, True, shown['seen'])
+        self.assertEqual(self.state()['pending']['id'], newer)
+        self.assertNotIn('seen', self.state()['pending'])
+        generation.applied(self.store, 'typed', generation.OFF, False, generation.last_request(self.store))
+        self.assertIsNone(self.state()['pending'], 'one typed in the terminal replaces the one that waited when it started')
+
+    def test_a_change_in_use_without_its_event_is_noted_once(self):
+        self.package()
+        generation.note_in_use(self.store)
+        self.assertEqual(self.audited(), [], 'the choice of the setup is not a change')
+        asked = self.ask(ASKED)['pending']['id']
+        self.package(MEMORY_GENERATION=asked)
+        for _ in range(2):
+            generation.note_in_use(self.store)
+        rows = [json.loads(row[2]) for row in self.audited() if row[0] == 'generation.applied']
+        self.assertEqual([(row['id'], row['new_key'], row['provider'], row['model']) for row in rows], [(asked, None, 'openai', 'model-0')], 'once, with what is in use; whether the key changed is not known')
+        generation.applied(self.store, asked, ASKED, True, 0)
+        self.assertEqual(len([row for row in self.audited() if row[0] == 'generation.applied']), 1)
 
     def test_the_advanced_deployment_is_read_only(self):
         found = self.state()

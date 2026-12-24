@@ -585,6 +585,10 @@ class EveryTransactionTests(unittest.TestCase):
         ('store_jobs.py', 'fail_job'): 'worker, keyed by fence', ('store_pool.py', 'ready_probe'): 'health probe, no actor',
         ('probe.py', 'admin_actor'): 'operator command (admin probe-provision): the administrator the command acts as', ('probe.py', 'provision'): 'operator command: the advisory lock that serialises two provisionings',
         ('probe.py', 'provision_locked'): 'operator command: makes the probe project, its service actor and key', ('probe.py', 'purge_retired'): 'operator command (admin probe): deletes the rows of the retired notes of kairos-probe, that project only',
+        **{('generation.py', name): 'operator command (memory-admin generation-*): no request actor; the route has its own function, which resolves the administrator (T-106)' for name in
+           ('operator_state', 'operator_request', 'operator_cancel')},
+        **{('generation.py', name): 'the job `reconfigure` of the quick package, that only who has Docker on the host can run: no request actor (T-106)' for name in
+           ('waiting', 'last_request', 'applied', 'note_in_use')},
     }
 
     def test_every_transaction_resolves_permissions_or_is_on_the_reviewed_list(self):

@@ -9,7 +9,7 @@ const messages: Record<string, string> = {
   corpus_answer_budget_exceeded: 'Se ha alcanzado el presupuesto de admisión de este corpus. Reiniciar la conversación no restablece ese presupuesto.',
   corpus_answer_input_budget: 'La selección y el historial superan el tamaño admitido. Acota las fuentes o empieza una conversación nueva.',
   generation_managed_by_environment: 'Esta instalación configura la generación de texto con variables de entorno.',
-  invalid_generation_model: 'Comprueba el ID del modelo: letras, números y los signos . / : _ -. En OpenCode va sin prefijo y no puede ser uno de los gratuitos.',
+  invalid_generation_model: 'Comprueba el ID del modelo: letras, números y los signos . / : _ -. No puede parecer una clave: esa la pide la orden que aplica el cambio. En OpenCode va sin prefijo y no puede ser uno de los gratuitos.',
   invalid_generation_endpoint: 'Comprueba la dirección del servidor: la URL base, http:// o https://, sin usuario ni parámetros. No puede ser un servicio de Kairos ni una dirección interna del contenedor.',
   invalid_generation_functions: 'Activa la extracción, las respuestas o las dos. Para apagar la generación de texto, elige «Apagada».',
   validation_error: 'Revisa los campos y sus límites antes de volver a enviar.',

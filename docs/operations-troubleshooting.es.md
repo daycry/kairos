@@ -118,6 +118,7 @@ Antes de guardar, Kairos busca secretos en el texto. En las capturas los oculta;
 | `POST` | `/v1/projects` | `id`, `title` | Rechaza (422 `invalid_request`), también si el JSON no se puede escanear. |
 | `POST` | `/v1/keys` | `name` | Rechaza (422 `invalid_request`), también si el JSON no se puede escanear. |
 | `POST` | `/oauth/register` | `client_name`, `redirect_uris` | Rechaza (400 `invalid_client_metadata`), también si el JSON no se puede escanear. |
+| `POST` | `/v1/generation/requests` | `model`, `endpoint` | Rechaza (422 `invalid_generation_model` o `invalid_generation_endpoint`), también una cadena larga sin separadores en `model`. |
 
 ## Textos rechazados por privacidad
 

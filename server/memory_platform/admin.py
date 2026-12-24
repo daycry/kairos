@@ -377,9 +377,9 @@ IDENTITY_COMMANDS = {
 
 # The text generation of the quick package (CA-76): the same change as the panel; the job `reconfigure` applies it. No option takes a key.
 GENERATION_COMMANDS = {
-    'generation-status': ('generation', lambda store, settings, args: generation.state(store, settings)),
-    'generation-request': ('generation_requested', lambda store, settings, args: generation.request(store, settings, None, {name: getattr(args, name) for name in generation.FIELDS})),
-    'generation-cancel': ('generation_cancelled', lambda store, settings, args: generation.cancel(store, settings, None)),
+    'generation-status': ('generation', lambda store, settings, args: generation.operator_state(store, settings)),
+    'generation-request': ('generation_requested', lambda store, settings, args: generation.operator_request(store, settings, {name: getattr(args, name) for name in generation.FIELDS})),
+    'generation-cancel': ('generation_cancelled', lambda store, settings, args: generation.operator_cancel(store, settings)),
 }
 
 
