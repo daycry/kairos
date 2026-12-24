@@ -1,7 +1,7 @@
 import { MemoryApiError, mergePages, type MemoryApi } from './memory-api.ts';
 import { mountList } from './list-panel.ts';
 import type { Project, Row, SessionSummary } from './memory-types.ts';
-import { badge, button, date, dialog, el, empty, formatError, isolated, list, rows, text } from './portal-ui.ts';
+import { badge, button, date, dialog, el, empty, formatError, isolated, list, paragraph, rows, text } from './portal-ui.ts';
 
 export interface SessionsPanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; projects: Project[]; category: string;
@@ -19,7 +19,7 @@ export function mountSessions(options: SessionsPanel): (manual?: boolean) => Pro
     const only = el('p', 'callout list-only'); only.append(el('span', '', kind === 'session' ? 'Solo la sesión ' : 'Solo las sesiones de '), isolated(value), el('span', '', '. '), button('Ver todas las sesiones', options.showAll, 'button secondary'));
     options.target.append(only);
   }
-  return mountList({ ...options, only: kind ? { [kind === 'session' ? 'session_id' : 'agent_id']: value } : undefined, endpoint: 'sessions', card: row => sessionCard(options, row), filterLabel: 'Filtrar sesiones cargadas por sesión o agente',
+  return mountList({ ...options, only: kind ? { [kind === 'session' ? 'session_id' : 'agent_id']: value } : undefined, endpoint: 'sessions', card: row => sessionCard(options, row), filterLabel: 'Filtrar por título, iniciativa, agente o identificador', searched: row => [text(row.title), ...list(row.initiatives), text(row.agent_id), text(row.session_id ?? row.id), text(row.project_id)],
     nothing: ['Todavía no hay sesiones', 'Conecta un agente y activa la captura del proyecto. Sus sesiones aparecerán aquí.'] });
 }
 
@@ -34,16 +34,20 @@ export function deliveryCard(row: Row): HTMLElement {
 
 function sessionCard(options: SessionsPanel, row: Row): HTMLElement {
   const { api } = options; const project = text(row.project_id);
-  const card = el('article', 'result-card'); const id = text(row.session_id ?? row.id); card.append(el('div', 'card-meta', project), el('h3', '', id || 'Sesión sin identificador'),
-    el('p', '', `Agente: ${text(row.agent_id, list(row.agent_ids).join(', ') || 'No indicado')}`), el('p', 'hint', `${date(row.started_at ?? row.created_at ?? row.occurred_at)}${row.ended_at ? ` → ${date(row.ended_at)}` : ''}`));
+  const card = el('article', 'result-card'); const id = text(row.session_id ?? row.id); const agent = text(row.agent_id, list(row.agent_ids).join(', ')); const initiatives = list(row.initiatives);
+  const name = text(row.title, initiatives[0] ?? (agent ? `Sesión de ${agent}` : 'Sesión')); const heading = el('h3'); heading.append(isolated(name));
+  const meta = el('div', 'card-meta'); meta.append(isolated(options.projects.find(p => p.id === project)?.title ?? project), el('span', '', `${date(row.started_at ?? row.created_at ?? row.occurred_at)}${row.ended_at ? ` → ${date(row.ended_at)}` : ''}`));
+  card.append(meta, heading);
+  if (initiatives.length) card.append(paragraph('', [initiatives.length === 1 ? 'Iniciativa: ' : 'Iniciativas: ', ...initiatives.flatMap((one, at) => at ? [' · ', isolated(one)] : [isolated(one)])]));
+  card.append(paragraph('', ['Agente: ', isolated(agent || 'No indicado')]), paragraph('hint', ['Identificador: ', isolated(id || 'no indicado')]));
   if (row.summary) card.append(el('p', 'excerpt', text(row.summary)));
   const actions = el('div', 'card-actions'); card.append(actions);
   if (!id) return card;
   actions.append(
-    button('Ver resumen', () => void showSummary(options, project, id), 'button secondary'),
-    button('Ver memoria de esta sesión', () => showPages(options, `Sesión ${id}`, 'notes', options.memoryCard, ['Esta sesión no tiene memoria vigente', 'El filtro se aplica a todas las notas del proyecto antes de paginar.'],
+    button('Ver resumen', () => void showSummary(options, project, id, name), 'button secondary'),
+    button('Ver memoria de esta sesión', () => showPages(options, `Memoria de «${name}»`, 'notes', options.memoryCard, ['Esta sesión no tiene memoria vigente', 'El filtro se aplica a todas las notas del proyecto antes de paginar.'],
       { project, id, loading: 'Cargando memoria de la sesión…' }), 'button secondary'),
-    button('Ver entregas', () => showPages(options, `Entregas de la sesión ${id}`, 'activity-log', deliveryCard, ['Sin entregas de esta sesión', 'El servidor no conserva entregas con este identificador.'],
+    button('Ver entregas', () => showPages(options, `Entregas de «${name}»`, 'activity-log', deliveryCard, ['Sin entregas de esta sesión', 'El servidor no conserva entregas con este identificador.'],
       { project, id, loading: 'Cargando entregas de la sesión…' }), 'button secondary'));
   return card;
 
@@ -68,8 +72,8 @@ function sessionCard(options: SessionsPanel, row: Row): HTMLElement {
   }
 }
 
-async function showSummary({ api, failure }: SessionsPanel, project: string, id: string): Promise<void> {
-  const { body, dialog: d } = dialog(`Resumen de la sesión ${id}`); const abort = new AbortController(); d.addEventListener('close', () => abort.abort(), { once: true });
+async function showSummary({ api, failure }: SessionsPanel, project: string, id: string, name: string): Promise<void> {
+  const { body, dialog: d } = dialog(`Resumen de «${name}»`); const abort = new AbortController(); d.addEventListener('close', () => abort.abort(), { once: true });
   const section = (title: string, items: string[], nothing: string) => {
     body.append(el('h3', '', title)); if (!items.length) { body.append(el('p', 'muted', nothing)); return; }
     const ul = el('ul', 'evidence'); for (const item of items) ul.append(el('li', '', item)); body.append(ul);

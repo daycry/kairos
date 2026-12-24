@@ -22,7 +22,7 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 - **Memoria tiene la pestaña Documentos**, y las memorias y las reglas se filtran por su validación. `GET /v1/projects/{id}/manifest` devuelve además el título y la categoría de cada documento vigente.
 - **Las fuentes ya no son enlaces.** La dirección que guarda una memoria se enseña como texto: cópiala si te fías de ella.
 - **Qué cambia para los demás.** Quien no es administrador global ya no ve en el portal las operaciones ni el historial de eventos. Si puede escribir, desde Inicio ve la causa de los trabajos fallidos, los reintenta y concilia los que no tienen resultado. La API les responde igual que antes.
-- **Sesiones cuenta qué hizo cada una.** Su memoria, sus herramientas, sus tareas y sus entregas se abren cuando las pides.
+- **Sesiones cuenta de qué iba cada una y qué hizo.** La reconoces por su título, su iniciativa y su fecha; `GET /v1/sessions` da `title` e `initiatives`. Su memoria, sus herramientas, sus tareas y sus entregas se abren cuando las pides.
 - **El aviso de trabajos fallidos solo cuenta los que se arreglan reintentando.** Los de versiones ya sustituidas siguen en Diagnóstico. `GET /v1/jobs` admite `retryable=true`. El esquema pasa a la versión 19, que solo añade un índice.
 - **«Ver sesiones» busca todas las de ese agente**, no solo entre las cargadas. `GET /v1/sessions` admite `agent_id`.
 - **Comparte un proyecto desde el portal.** Proyecto → Compartir enseña quién puede entrar y qué puede hacer cada persona. Das acceso con un correo o usuario exacto, cambias el nivel o lo quitas, y te dice qué pierde cada persona antes de confirmar. Cualquiera que no sea la persona propietaria puede salir.

@@ -22,7 +22,7 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 - **Memoria has a Documentos (Documents) tab**, and the memories and the rules are filtered by their validation. `GET /v1/projects/{id}/manifest` also gives the title and the category of each document in force.
 - **Sources are no longer links.** The address a memory keeps is shown as text: copy it if you trust it.
 - **What changes for the rest.** Whoever is not a global administrator no longer sees the operations or the history of events in the portal. If they can write, from Inicio they see why the jobs failed, retry them and reconcile the ones without a result. The API answers them as before.
-- **Sesiones says what each one did.** Its memory, its tools, its tasks and its deliveries open when you ask for them.
+- **Sesiones says what each one was about and what it did.** You recognise it by its title, its initiative and its date; `GET /v1/sessions` gives `title` and `initiatives`. Its memory, its tools, its tasks and its deliveries open when you ask for them.
 - **The notice of failed jobs only counts the ones that trying again can fix.** The ones of versions already replaced are still in Diagnóstico. `GET /v1/jobs` accepts `retryable=true`. The schema moves to version 19, which only adds an index.
 - **«Ver sesiones» (See sessions) looks for all the ones of that agent**, not only among the loaded. `GET /v1/sessions` accepts `agent_id`.
 - **Share a project from the portal.** Proyecto → Compartir (Project → Share) shows who may enter and what each person can do. You give access with an exact email or username, change the level or remove it, and it tells you what each person loses before you confirm. Anybody who is not the owner can leave.
