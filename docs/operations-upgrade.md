@@ -160,10 +160,11 @@ Only the missing versions affect you:
 | 11 and 12 | Indexes of the job queue | Writes to `jobs` |
 | 13, 14 and 15 | Data of keys, sessions and login attempts | Use of keys, sessions and login attempts; small tables |
 | 18 | Index of memories by session | Writes to `memory_items` |
+| 19 | Index of the failed jobs that can be retried | Writes to `jobs` |
 | 16 | Identities, invitations and four indexes | Writes to `memory_items` and `jobs`; at the end, also `api_keys` and `projects` |
 | 17 | Ownership offers of a project | `projects`, for an instant |
 
-The table follows the order in which they are applied: 18 goes before 16.
+The table follows the order in which they are applied: 18 and 19 go before 16.
 
 Times measured on an isolated database. Take them as an order of magnitude, because they depend on the disk and the CPU:
 

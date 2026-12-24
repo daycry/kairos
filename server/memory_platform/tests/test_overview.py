@@ -208,6 +208,21 @@ class OverviewTests(OverviewFixture):
         project = self.get('/v1/overview', self.session('ana'))['projects'][0]
         self.assertEqual((project['capture_mode'], project['temporal_projection']), ('off', False), 'a reader sees the state of the project, not something to do')
 
+    def test_the_jobs_that_trying_again_does_not_fix_raise_no_alert_and_the_figure_is_the_length_of_the_listing_it_leads_to(self):
+        def alerts():
+            return [(alert['count'], alert.get('capped')) for alert in self.get('/v1/overview', self.session('bea'))['attention'] if alert['kind'] == 'jobs_failed' and alert['project_id'] == 'p1']
+        for index, code in enumerate(('superseded', 'destination_retired', 'extraction_disabled')*3):
+            self.job('p1', 'failed', NOW-timedelta(minutes=index), error_code=code)
+        self.assertEqual(alerts(), [])
+        old = [self.job('p1', 'failed', NOW-timedelta(days=400)), self.job('p1', 'failed', NOW-timedelta(days=300), error_code='provider_error')]
+        self.assertEqual(alerts(), [(2, None)])
+        listed = self.listed('/v1/jobs', self.bearer(), 'p1', state='failed', retryable='true', order='recent')
+        self.assertEqual([job['id'] for job in listed], old[::-1])
+        everything = self.listed('/v1/jobs', self.bearer(), 'p1', state='failed')
+        self.assertEqual(len(everything), 11, 'Diagnostics still shows every failure')
+        project = next(project for project in self.get('/v1/overview', self.session('bea'))['projects'] if project['project_id'] == 'p1')
+        self.assertEqual(project['jobs']['counts']['failed'], 11)
+
     def test_the_alerts_of_tokens_are_only_of_the_credentials_the_caller_sees(self):
         def age(key, **columns):
             with self.store.transaction() as c:

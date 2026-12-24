@@ -197,6 +197,14 @@ class StaticTests(unittest.TestCase):
         self.assertNotIn('admin.py', MIGRATION_SOURCES)
         self.assertIn('DELETE FROM memory.', (PACKAGE / 'admin.py').read_text(encoding='utf-8'))  # the delete lives there, outside the migration sources
 
+    def test_version_19_is_built_before_version_16_and_its_condition_is_the_one_the_portal_asks(self):
+        """The planner uses a partial index only if the query says its condition: the list of codes of the schema and the one of the portal are the same."""
+        from memory_platform.portal_store import RETRYABLE
+        text = (PACKAGE / 'schema.sql').read_text(encoding='utf-8')
+        self.assertRegex(text, r"SET LOCAL lock_timeout = '5s';\nDO \$retryablejobs\$")
+        self.assertIn('jobs_failed_retryable ON memory.jobs(project_id, created_at, id) WHERE '+RETRYABLE.replace('j.', '')+';', text)
+        self.assertLess(text.index('jobs_failed_retryable ON memory.jobs'), text.index('ALTER TABLE memory.projects ADD COLUMN IF NOT EXISTS owner_actor_id'))
+
     def test_every_registration_of_a_version_leaves_an_existing_one_alone(self):
         """Versions 8 to 12 register themselves inside `DO` blocks after a `RETURN` that a migrated database never passes, so no behavioural test reaches them
         on a repeated migrate: the statement itself is checked, in every migration source (a bare INSERT would collide, a DO UPDATE would rewrite the date)."""
@@ -679,6 +687,28 @@ class AccessSchemaTests(unittest.TestCase):
         with self.psycopg.connect(self.dsn) as c:
             self.assertEqual(c.execute(definition).fetchone()[0], self.V18_INDEX)
 
+    V19_INDEX = ("CREATE INDEX jobs_failed_retryable ON memory.jobs USING btree (project_id, created_at, id) WHERE ((state = 'failed'::text) AND "
+                 "(COALESCE(error_code, ''::text) <> ALL (ARRAY['destination_retired'::text, 'extraction_disabled'::text, 'superseded'::text])))")
+
+    def test_version_19_adds_one_index_once_and_takes_no_strong_lock_behind_its_guard(self):
+        store = Store(self.dsn)
+        store.migrate()
+        definition = "SELECT indexdef FROM pg_indexes WHERE schemaname='memory' AND indexname='jobs_failed_retryable'"
+        with self.psycopg.connect(self.dsn) as c:
+            first = catalog_snapshot(c)
+            self.assertEqual(c.execute(definition).fetchone()[0], self.V19_INDEX)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(catalog_snapshot(c), first)
+            self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=19').fetchone()[0], 1)
+        self.assertEqual({t: m & STRONG for t, m in section_table_locks(self.psycopg, self.dsn, 'retryablejobs').items() if m & STRONG}, {})
+        self.assertTrue(section_table_locks(self.psycopg, self.dsn, 'retryablejobs', guarded=False).get('jobs', set()) & STRONG, 'the measure must see the lock of the section without its guard')
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute('DROP INDEX memory.jobs_failed_retryable')
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(c.execute(definition).fetchone()[0], self.V19_INDEX)
+
     def test_a_migration_with_an_open_write_gives_up_in_seconds_leaves_nothing_and_can_be_repeated(self):
         """The first statements of `schema.sql` lock `memory_items` too (`CREATE INDEX IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`): without a limit of their own they waited for ever."""
         store = Store(self.dsn)
@@ -789,8 +819,9 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
         expected['columns'][('api_keys', 'quota_root_id')] = ('text', 'YES', None)
-        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17, 18}  # version 14 only updates data
+        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17, 18, 19}  # version 14 only updates data
         expected['indexes'][('memory_items', 'memory_items_session')] = self.V18_INDEX
+        expected['indexes'][('jobs', 'jobs_failed_retryable')] = self.V19_INDEX
         for column in ('offer_to', 'offer_by'):
             expected['columns'][('projects', column)] = ('text', 'YES', None)
         expected['columns'][('projects', 'offer_at')] = ('timestamp with time zone', 'YES', None)

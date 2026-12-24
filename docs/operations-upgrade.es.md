@@ -160,10 +160,11 @@ Solo te afectan las versiones que faltan:
 | 11 y 12 | Índices de la cola de trabajos | Escrituras en `jobs` |
 | 13, 14 y 15 | Datos de claves, sesiones e intentos de acceso | Uso de claves, sesiones e intentos de acceso; tablas pequeñas |
 | 18 | Índice de memorias por sesión | Escrituras en `memory_items` |
+| 19 | Índice de los trabajos fallidos que se pueden reintentar | Escrituras en `jobs` |
 | 16 | Identidades, invitaciones y cuatro índices | Escrituras en `memory_items` y `jobs`; al final, también `api_keys` y `projects` |
 | 17 | Ofertas de propiedad de un proyecto | `projects`, un instante |
 
-La tabla sigue el orden en que se aplican: la 18 va antes que la 16.
+La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16.
 
 Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dependen del disco y de la CPU:
 

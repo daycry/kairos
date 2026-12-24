@@ -54,7 +54,7 @@
       },
       "Attention": {
         "additionalProperties": false,
-        "description": "Something the caller can act on. `jobs_failed`: `count` failed jobs (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of\n`count` memories without drawing them (only for who can `enable` it); `token_expiring` (less than 7 days: `rotate`, or `review` for who may not) and `token_unused` (45 days: `revoke`): a credential of `GET /v1/keys`.",
+        "description": "Something the caller can act on. `jobs_failed`: `count` failed jobs that trying again may fix, as `GET /v1/jobs?retryable=true` lists them (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of\n`count` memories without drawing them (only for who can `enable` it); `token_expiring` (less than 7 days: `rotate`, or `review` for who may not) and `token_unused` (45 days: `revoke`): a credential of `GET /v1/keys`.",
         "properties": {
           "action": {
             "enum": [
@@ -6954,6 +6954,24 @@
               ],
               "description": "Only the jobs in this state, filtered in the server before the page.",
               "title": "State"
+            }
+          },
+          {
+            "description": "With `true`, only the failed jobs that trying again may fix: not `superseded`, `destination_retired` nor `extraction_disabled`.",
+            "in": "query",
+            "name": "retryable",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With `true`, only the failed jobs that trying again may fix: not `superseded`, `destination_retired` nor `extraction_disabled`.",
+              "title": "Retryable"
             }
           },
           {

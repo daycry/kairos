@@ -347,6 +347,21 @@ BEGIN
 END
 $sessionindex$;
 
+-- retryable-jobs (schema version 19)
+-- One partial index for the failed jobs that trying again may fix, which the portal counts and lists (`portal_store.RETRYABLE` holds the same condition: the planner uses the index only then). The
+-- failures of the other three codes are never removed by trying again and only grow; without the index an old real failure is found by reading all of them. BEFORE version 16 and not built with
+-- CONCURRENTLY, as version 18: the first run takes SHARE on `memory.jobs` (its writes wait, reads do not) until the COMMIT of the whole migration. Additive; a previous release ignores it.
+SET LOCAL lock_timeout = '5s';
+DO $retryablejobs$
+BEGIN
+    IF EXISTS (SELECT 1 FROM memory.schema_versions WHERE version = 19) AND to_regclass('memory.jobs_failed_retryable') IS NOT NULL THEN
+        RETURN;
+    END IF;
+    CREATE INDEX IF NOT EXISTS jobs_failed_retryable ON memory.jobs(project_id, created_at, id) WHERE state='failed' AND COALESCE(error_code,'') NOT IN ('destination_retired','extraction_disabled','superseded');
+    INSERT INTO memory.schema_versions(version) VALUES (19) ON CONFLICT (version) DO NOTHING;
+END
+$retryablejobs$;
+
 -- identity-schema (schema version 16)
 -- Everything the identity-oauth initiative needs from the database (DC-05), in ONE block that no milestone reopens: the identities of an actor, the pending links and invitations,
 -- the OIDC state, the OAuth clients and grants, the owner of a project, the kind of a credential, and the four indexes that the measurement of T-02 admitted (the index of

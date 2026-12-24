@@ -646,7 +646,7 @@ class OverviewProject(Model):
     activity: OverviewActivity
 
 class Attention(Model):
-    """Something the caller can act on. `jobs_failed`: `count` failed jobs (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of
+    """Something the caller can act on. `jobs_failed`: `count` failed jobs that trying again may fix, as `GET /v1/jobs?retryable=true` lists them (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of
     `count` memories without drawing them (only for who can `enable` it); `token_expiring` (less than 7 days: `rotate`, or `review` for who may not) and `token_unused` (45 days: `revoke`): a credential of `GET /v1/keys`."""
     kind: Annotated[Literal['jobs_failed', 'token_expiring', 'capture_off', 'facts_off', 'token_unused'], Field(json_schema_extra=OPEN)]
     action: Annotated[Literal['retry', 'review', 'rotate', 'revoke', 'enable'], Field(json_schema_extra=OPEN)]

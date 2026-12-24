@@ -19,6 +19,9 @@ ALIASES = {'sessions': 's', 'jobs': 'j', 'history': 'e', 'activity-log': 'e'}  #
 RECENT_DATES = {'notes': 'occurred_at', 'sessions': 'started_at', 'jobs': 'created_at', 'activity-log': 'created_at', 'history': 'created_at'}
 VALIDATION_STATUSES = ('observed', 'unverified', 'validated')
 JOB_STATES = ('pending', 'running', 'succeeded', 'failed', 'unknown')
+# The failed jobs that trying again may fix. Not the ones of a version that is no longer the current one, nor of a destination that no longer exists, nor the extractions of a server that does not
+# extract (`POST /v1/projects/{id}/extraction/reprocess` revives those). Literal, as the condition of the index `jobs_failed_retryable` (schema version 19) that serves it.
+RETRYABLE = "j.state='failed' AND COALESCE(j.error_code,'') NOT IN ('destination_retired','extraction_disabled','superseded')"
 VALIDATION_KINDS = ('notes', 'rules')
 VALIDATION = "COALESCE(i.payload->>'validation_status','observed')"  # the status `Store._item` shows
 
@@ -26,7 +29,7 @@ VALIDATION = "COALESCE(i.payload->>'validation_status','observed')"  # the statu
 VALIDATION_SCAN = 10_000
 
 
-def added_filters(kind, order, since, validation_status, state):
+def added_filters(kind, order, since, validation_status, state, retryable=None):
     """The filters of A2 and A3 that were asked for (CA-62, CA-64), checked. Only those that are present: without them the binding of a cursor, and so the answer, is the one of before."""
     found = {}
     if order is not None:
@@ -50,6 +53,10 @@ def added_filters(kind, order, since, validation_status, state):
         if state not in JOB_STATES or kind != 'jobs':
             raise MemoryError('invalid_filter', 'Unsupported job state filter', 422)
         found['state'] = state
+    if retryable:
+        if kind != 'jobs':
+            raise MemoryError('invalid_filter', 'Unsupported retryable filter', 422)
+        found['retryable'] = True
     return found
 
 
@@ -95,7 +102,7 @@ class PortalStore:
     def __init__(self, store):
         self.store = store
 
-    def page(self, actor, project, kind='notes', *, category='', session_id='', query='', limit=50, cursor=None, order=None, since=None, validation_status=None, state=None):
+    def page(self, actor, project, kind='notes', *, category='', session_id='', query='', limit=50, cursor=None, order=None, since=None, validation_status=None, state=None, retryable=None):
         if kind not in ('notes', 'observations', 'rules', 'activity-log', 'sessions', 'jobs', 'history'):
             raise MemoryError('invalid_collection', 'Unknown portal collection', 422)
         if not isinstance(limit, int) or not 1 <= limit <= 100:
@@ -104,12 +111,14 @@ class PortalStore:
         for key, maximum in (('category', 200), ('session_id', 200), ('query', 4000)):
             if not isinstance(filters[key], str) or len(filters[key]) > maximum:
                 raise MemoryError('invalid_filter', 'Collection filter exceeds its bound', 422)
-        added = added_filters(kind, order, since, validation_status, state)
+        added = added_filters(kind, order, since, validation_status, state, retryable)
         filters.update(added)
         binding = digest(filters)
         date, anchor = cursor_anchor(cursor, binding, 'order' in filters)
         seek, place, ordering = page_order(kind, filters, date, anchor)
         by_state, state_value = ('AND j.state=%s', (state,)) if 'state' in filters else ('', ())
+        if 'retryable' in filters:
+            by_state = f'{by_state} AND {RETRYABLE}'
         by_validation, validation_value = (f'AND {VALIDATION}=%s', (validation_status,)) if 'validation_status' in filters else ('', ())
         edge = None
         with self.store.transaction() as c:
