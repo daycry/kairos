@@ -3766,6 +3766,7 @@
                 "type": "null"
               }
             ],
+            "description": "Accepted and not applied: a project is always created with `off`. Use `PUT /v1/projects/{project_id}/policy`.",
             "title": "Capture Mode"
           },
           "id": {
@@ -3782,6 +3783,7 @@
                 "type": "null"
               }
             ],
+            "description": "Accepted and not applied: a project is always created with `false`. Use `PUT /v1/projects/{project_id}/policy`.",
             "title": "Temporal Projection"
           },
           "title": {

@@ -246,6 +246,21 @@ class ProjectOwnerTests(OwnerHelpers, AccessAuthzFixture):
         self.assertEqual(self.create(client, headers, 'mine').status_code, 409, 'an id that exists is a conflict, not a second owner')
         self.assertEqual(self.owner('mine'), ana)
 
+    def test_a_project_is_born_with_the_capture_off_and_the_answer_says_what_it_did_not_apply(self):
+        client, headers = self.session('ana')
+        for number, (sent, ignored) in enumerate((({}, None), ({'capture_mode': 'off', 'temporal_projection': False}, None), ({'capture_mode': None, 'temporal_projection': None}, None),
+                                                  ({'capture_mode': 'full'}, ['capture_mode']), ({'capture_mode': 'summary', 'temporal_projection': True}, ['capture_mode', 'temporal_projection']))):
+            with self.subTest(sent=sent):
+                project = f'born-{number}'
+                made = client.post('/v1/projects', json={'id': project, 'title': 'Born', **sent}, headers=headers)
+                self.assertEqual(made.status_code, 200, made.text)
+                off = {'capture_mode': 'off', 'temporal_projection': False}
+                self.assertEqual(made.json(), {'id': project, 'title': 'Born', **off, **({'ignored': ignored} if ignored else {})})
+                self.assertEqual(client.get(f'/v1/projects/{project}/policy').json(), off, 'nobody chose to store what people write')
+        wanted = {'capture_mode': 'summary', 'temporal_projection': True}
+        self.assertEqual(client.put('/v1/projects/born-4/policy', json=wanted, headers=headers).status_code, 200)
+        self.assertEqual(client.get('/v1/projects/born-4/policy').json(), wanted, 'the route of the policy is the one that opens it')
+
     def test_a_key_or_a_token_never_creates_a_project(self):
         for name in ('key of the global administrator', 'key of a project administrator'):
             with self.subTest(profile=name):

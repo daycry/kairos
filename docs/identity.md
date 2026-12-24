@@ -124,6 +124,8 @@ From here on, each person uses their own session in their own terminal. If you u
 
 **API.** Whoever creates a project owns it and has every permission. Capture starts off; the example opens it to summaries so that the machine can save a note. Marta must have accepted her invitation.
 
+The policy is set in its own call. If you send `capture_mode` or `temporal_projection` when you create the project, they are not applied: the answer names them in `ignored`. So a script never starts to save what people write without somebody choosing it.
+
 ```python
 titular = entrar("lucia")
 _ = titular.post("/v1/projects", json={"id": proyecto, "title": "Equipo de datos"}).raise_for_status()
