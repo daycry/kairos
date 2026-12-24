@@ -71,7 +71,7 @@ An administrator asks for the change in **Diagnóstico → Generación de texto*
 docker compose -p kairos -f kairos-compose.yaml run --rm reconfigure
 ```
 
-It shows the change, asks you to confirm it and, if needed, asks for the key. The API and the worker then restart by themselves. [All the steps](../packaging/standalone/README.md#change-it-after-the-setup).
+It shows the change, asks you to confirm it and, if needed, asks for the key. The API and the worker then restart by themselves; the portal can take half a minute, or a little more, to come back. [All the steps](../packaging/standalone/README.md#change-it-after-the-setup).
 
 From the console you can see what is in use, leave a change or withdraw it. No option takes a key:
 
@@ -83,7 +83,7 @@ docker compose -p kairos exec memory-api python -m memory_platform.admin generat
 
 | Symptom | What to do |
 |---|---|
-| The panel still says **Pendiente** (Pending) | Nobody has run `reconfigure`, or it was cut before the end. Run it again |
+| The panel still says **Pendiente** (Pending) | Nobody has run `reconfigure`, or it was cut before the end. Run it again: it says whether the earlier attempt was finished or discarded |
 | The change is applied but the earlier model is still in use | Restart `memory-api` and `memory-worker` with `docker compose -p kairos restart memory-api memory-worker` |
 | `reconfigure` says that the settings are not sealed | Run `docker compose -p kairos up -d`, wait for `seal` to end and repeat |
 

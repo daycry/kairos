@@ -71,7 +71,7 @@ Un administrador pide el cambio en **Diagnóstico → Generación de texto**. Ap
 docker compose -p kairos -f kairos-compose.yaml run --rm reconfigure
 ```
 
-Muestra el cambio, pide que lo confirmes y, si hace falta, pide la clave. Después la API y el trabajador se reinician solos. [Todos los pasos](../packaging/standalone/README.es.md#cambiarla-después-del-alta).
+Muestra el cambio, pide que lo confirmes y, si hace falta, pide la clave. Después la API y el trabajador se reinician solos; el portal puede tardar en volver medio minuto o algo más. [Todos los pasos](../packaging/standalone/README.es.md#cambiarla-después-del-alta).
 
 Desde la consola puedes ver qué está en uso, dejar un cambio o retirarlo. Ninguna opción acepta una clave:
 
@@ -83,7 +83,7 @@ docker compose -p kairos exec memory-api python -m memory_platform.admin generat
 
 | Síntoma | Qué hacer |
 |---|---|
-| El panel sigue diciendo **Pendiente** | Nadie ha ejecutado `reconfigure`, o se cortó antes de acabar. Ejecútalo otra vez |
+| El panel sigue diciendo **Pendiente** | Nadie ha ejecutado `reconfigure`, o se cortó antes de acabar. Ejecútalo otra vez: dice si el intento anterior se terminó o se descartó |
 | El cambio está aplicado pero sigue en uso el modelo anterior | Reinicia `memory-api` y `memory-worker` con `docker compose -p kairos restart memory-api memory-worker` |
 | `reconfigure` dice que la configuración no está sellada | Ejecuta `docker compose -p kairos up -d`, espera a que termine `seal` y repite |
 

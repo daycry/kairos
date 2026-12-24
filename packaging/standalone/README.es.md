@@ -238,6 +238,8 @@ Para un servidor compatible en el host, indica la URL base, por ejemplo `http://
 
 Kairos rechaza las direcciones que apuntan a sí mismo: `localhost`, sus propios servicios y la dirección de metadatos de una nube. No comprueba a qué resuelve un nombre público: usa solo servidores de confianza.
 
+No escribas nunca una clave en el modelo ni en la dirección. Kairos rechaza lo que parece una, pero no puede reconocerlas todas: una corta y sin prefijo conocido quedaría en la auditoría y se vería en el panel. Si te pasa, revócala en el proveedor.
+
 ### Cambiarla después del alta
 
 Puedes activar o apagar la generación de texto, o cambiar el proveedor, el modelo o la clave, en cualquier momento. Un administrador prepara el cambio en el portal y lo aplica quien tiene Docker en el servidor:
@@ -250,7 +252,7 @@ Puedes activar o apagar la generación de texto, o cambiar el proveedor, el mode
    ```
 
 3. La orden muestra el cambio. Comprueba la dirección y responde `s`. Si hace falta una clave, escríbela ahí: no se muestra.
-4. `memory-api` y `memory-worker` se reinician solos en unos segundos. Si hay un trabajo largo en marcha, el trabajador lo termina antes.
+4. `memory-api` y `memory-worker` se reinician solos. El portal puede tardar en volver medio minuto o algo más: antes, la API termina las conexiones abiertas. Si hay un trabajo largo en marcha, el trabajador lo termina antes.
 
 La clave nunca pasa por el portal: no está en la base de datos, la auditoría, la orden ni las variables. El panel solo dice si hay una. Si cambia el proveedor o la dirección, la orden vuelve a pedir la clave: la anterior nunca se envía a otro sitio.
 
@@ -260,13 +262,21 @@ Sin el portal, la misma orden pregunta todos los datos. Usa `--manual` para salt
 docker compose -p kairos -f kairos-compose.yaml run --rm -T reconfigure < generation.json
 ```
 
+En PowerShell:
+
+```powershell
+Get-Content -Raw generation.json | docker compose -p kairos -f kairos-compose.yaml run --rm -T reconfigure
+```
+
 ```json
 {"provider": "openai", "model": "id-del-modelo", "extraction": true, "answers": false, "key": "tu-clave"}
 ```
 
 `provider` es `off`, `local`, `openai`, `anthropic` u `opencode`; `local` necesita además `endpoint`. Sin `key` se conserva la clave en uso si el destino es el mismo.
 
-Si se corta a medias, repítela: queda entera la configuración anterior o la nueva. Portainer no puede hacer las preguntas: ejecuta la orden en una terminal del host, con el mismo fichero y el nombre de tu stack en `-p`.
+Para quitar la clave de un servidor propio con `https://`, escribe `-` cuando la orden la pida, o envía `"key": ""` en el JSON.
+
+Si se corta a medias, repítela: queda entera la configuración anterior o la nueva, y la orden dice cuál. Portainer no puede hacer las preguntas: ejecuta la orden en una terminal del host, con el mismo fichero y el nombre de tu stack en `-p`.
 
 ## Dónde se guardan los secretos
 

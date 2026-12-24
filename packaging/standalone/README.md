@@ -240,6 +240,8 @@ For a compatible server on the host, give the base URL, for example `http://host
 
 Kairos refuses the addresses that point to itself: `localhost`, its own services and the metadata address of a cloud. It does not check what a public name resolves to: use only servers you trust.
 
+Never type a key in the model or in the address. Kairos refuses what looks like one, but it cannot recognise every key: a short one without a known prefix would stay in the audit and be seen in the panel. If that happens, revoke it at the provider.
+
 ### Change it after the setup
 
 You can turn text generation on or off, or change the provider, the model or the key, at any time. An administrator prepares the change in the portal, and whoever has Docker on the server applies it:
@@ -252,7 +254,7 @@ You can turn text generation on or off, or change the provider, the model or the
    ```
 
 3. The command shows the change. Check the address and answer `s` (yes). If it needs a key, type it there: it is not shown.
-4. `memory-api` and `memory-worker` restart by themselves in a few seconds. If a long job is running, the worker ends it first.
+4. `memory-api` and `memory-worker` restart by themselves. The portal can take half a minute, or a little more, to come back: the API first ends the connections that are open. If a long job is running, the worker ends it first.
 
 The key never goes through the portal: it is not in the database, the audit, the command or the variables. The panel only says whether there is one. If the provider or the address changes, the command asks for a key again: the earlier one is never sent to another place.
 
@@ -262,13 +264,21 @@ Without the portal, the same command asks for everything. Use `--manual` to skip
 docker compose -p kairos -f kairos-compose.yaml run --rm -T reconfigure < generation.json
 ```
 
+In PowerShell:
+
+```powershell
+Get-Content -Raw generation.json | docker compose -p kairos -f kairos-compose.yaml run --rm -T reconfigure
+```
+
 ```json
 {"provider": "openai", "model": "model-id", "extraction": true, "answers": false, "key": "your-key"}
 ```
 
 `provider` is `off`, `local`, `openai`, `anthropic` or `opencode`; `local` also needs `endpoint`. Without `key`, the one in use is kept if the destination is the same.
 
-If it is cut halfway, repeat it: either the earlier configuration or the new one stays, whole. Portainer cannot ask the questions: run the command in a terminal of the host, with the same file and the name of your stack in `-p`.
+To remove the key of your own `https://` server, type `-` when the command asks for it, or send `"key": ""` in the JSON.
+
+If it is cut halfway, repeat it: either the earlier configuration or the new one stays, whole, and the command says which one. Portainer cannot ask the questions: run the command in a terminal of the host, with the same file and the name of your stack in `-p`.
 
 ## Where the secrets are kept
 
